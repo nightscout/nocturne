@@ -41,6 +41,7 @@
   import { channelLabel as channelKindLabel } from "#lib/components/alerts/channelText.svelte.js";
   import {
     channelStateOf,
+    hasUnreadState,
     toChannelDef,
     toChannelRequest,
     type ChannelDef,
@@ -246,7 +247,8 @@
     run(async () => {
       if (!elsewhere && permission === "default")
         permission = await requestNotificationPermission();
-      if (!status.saved || JSON.stringify(edits()) !== unedited) await save();
+      const unread = elsewhere && hasUnreadState(channels);
+      if (!status.saved || unread || JSON.stringify(edits()) !== unedited) await save();
       test = await sendSetupTestAlert();
       ticked = [];
       answer = "asking";

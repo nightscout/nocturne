@@ -280,6 +280,75 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<DateTime?>(LiveActivationEnd, id)).Should().Equal([at.AddHours(1)]);
     }
 
+    /// <summary>
+    /// A switch that ended before the window, sent again through the V4 API under its key. Sent an hour long inside a
+    /// temporary switch the credential reads, it would end that one too.
+    /// </summary>
+    [Theory]
+    [InlineData(-50, null, HttpStatusCode.OK)]
+    [InlineData(-48, 60, HttpStatusCode.OK)]
+    [InlineData(-27, 60, HttpStatusCode.OK)]
+    [InlineData(-2, 60, HttpStatusCode.Conflict)]
+    [InlineData(-27, 600, HttpStatusCode.Conflict)]
+    [InlineData(-27, null, HttpStatusCode.Conflict)]
+    public async Task An_uploaded_profile_switch_stored_before_the_window_stays_as_stored_with_its_neighbours(
+        int resentAtHours, int? resentMinutes, HttpStatusCode expected)
+    {
+        var now = DateTime.UtcNow;
+        now = new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
+        var source = $"uploader-{NewLegacyId()}";
+        object Switch(string key, int atHours, int? minutes, string? notes = null) => new
+        {
+            timestamp = Iso(now.AddHours(atHours)),
+            dataSource = source,
+            syncIdentifier = key,
+            baseProfileName = key,
+            durationMinutes = minutes,
+            notes,
+        };
+        const string uploads = "/api/v4/profile/activations/uploads";
+        foreach (var made in new[]
+        {
+            Switch("Weekday", -80, null),
+            Switch("Weekend", -50, null, "the stored note"),
+            Switch("Night", -30, null),
+            Switch("Sport", -28, 600),
+        })
+            (await AuthenticatedClient.PostAsJsonAsync(uploads, made)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        const string stored = """
+            SELECT concat_ws(' ', base_profile_name, round(extract(epoch FROM start_timestamp - @now) / 3600),
+                round(extract(epoch FROM end_timestamp - @now) / 3600), requested_duration_ms, additional_properties, sys_updated_at)
+            FROM profile_activations WHERE data_source = @key AND deleted_at IS NULL ORDER BY start_timestamp
+            """;
+        async Task<List<string>> StoredAsync()
+        {
+            await using var conn = await TenantConnectionAsync();
+            return await conn.QueryAsync(stored, reader => reader.GetString(0), ("key", source), ("now", now));
+        }
+        var before = await StoredAsync();
+        before.Should().HaveCount(4);
+        before[0].Should().StartWith("Weekday -80 -50");
+        before[1].Should().StartWith("Weekend -50 -30");
+        before[3].Should().StartWith("Sport -28 -18");
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var response = await clamped.PostAsJsonAsync(uploads, Switch("Weekend", resentAtHours, resentMinutes));
+
+        var answer = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(expected, answer);
+        (await StoredAsync()).Should().Equal(before);
+        answer.Should().NotContain("the stored note");
+        if (expected != HttpStatusCode.OK)
+            return;
+
+        long Mills(double hours) => new DateTimeOffset(now.AddHours(hours)).ToUnixTimeMilliseconds();
+        var answered = JsonNode.Parse(answer)!;
+        answered["startMills"]!.GetValue<long>().Should().Be(Mills(resentAtHours));
+        answered["endMills"]!.GetValue<long>().Should().Be(
+            Mills(resentMinutes is { } minutes ? resentAtHours + minutes / 60.0 : -30), "the next switch the credential reads starts there");
+    }
+
     [Fact]
     public async Task A_profile_switch_stored_before_the_window_resent_as_a_note_is_dropped_and_the_switch_it_ended_runs_on()
     {
@@ -2010,6 +2079,29 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
                 [.. (await ServedAroundAsync(at)).Select(Content)],
                 [.. answered.Select(t => before.IndexOf((string)t["_id"]!))]);
         }
+    }
+
+    [Fact]
+    public async Task Documents_around_a_resend_of_a_hidden_treatment_in_one_request_are_answered_in_order_and_stored_once()
+    {
+        var at = ThreeDaysAgo();
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            At("""{"eventType":"Correction Bolus","insulin":1.35,"notes":"stored"}""", at),
+        });
+        var stored = (string)(await ServedAroundAsync(at)).Single()["_id"]!;
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var answer = await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            At("""{"eventType":"Correction Bolus","insulin":0.55,"notes":"before"}""", at.AddMinutes(5)),
+            At("""{"eventType":"Correction Bolus","insulin":1.35,"notes":"again"}""", at),
+            At("""{"eventType":"Correction Bolus","insulin":0.75,"notes":"after"}""", at.AddMinutes(10)),
+        });
+
+        JsonNode.Parse(answer)!.AsArray().Select(t => (string)t!["notes"]!).Should().Equal("before", "again", "after");
+        Ids(answer)[1].Should().Be(stored);
+        (await ServedAroundAsync(at)).Select(t => (string)t["notes"]!).Should().Equal("again", "before", "after");
     }
 
     [Theory]

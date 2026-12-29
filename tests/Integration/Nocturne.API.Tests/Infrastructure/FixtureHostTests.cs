@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Sockets;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -19,6 +21,60 @@ public class FixtureHostTests : ApiIntegrationTestBase
 {
     public FixtureHostTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
         : base(fixture, output) { }
+
+    /// <summary>A fixture whose first port another process already listens on.</summary>
+    private sealed class TakenPortFixture : ApiIntegrationTestFixture, IDisposable
+    {
+        private readonly TcpListener _holder = new(IPAddress.Loopback, 0);
+        private bool _given;
+
+        public TakenPortFixture() => _holder.Start();
+
+        public int TakenPort => ((IPEndPoint)_holder.LocalEndpoint).Port;
+
+        private protected override int NextPort()
+        {
+            if (_given)
+                return FreeLoopbackPort();
+            _given = true;
+            return TakenPort;
+        }
+
+        public void Dispose() => _holder.Dispose();
+    }
+
+    [Fact]
+    public async Task A_host_whose_port_is_taken_starts_on_another_one()
+    {
+        using var fixture = new TakenPortFixture();
+        try
+        {
+            await fixture.InitializeAsync();
+
+            new Uri(fixture.ApiBaseUrl).Port.Should().NotBe(fixture.TakenPort);
+        }
+        finally
+        {
+            await fixture.DisposeAsync();
+        }
+    }
+
+    /// <summary>Two sockets can both bind a port until one of them listens, and the other's listen then fails.</summary>
+    [Fact]
+    public void A_port_taken_between_the_bind_and_the_listen_counts_as_taken()
+    {
+        using var first = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        using var second = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        first.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        second.Bind(first.LocalEndPoint!);
+        first.Listen();
+        var refused = second.Invoking(s => s.Listen()).Should().Throw<SocketException>().Which;
+
+        ApiIntegrationTestFixture.IsPortTaken(new IOException("bind", new AggregateException(refused, refused))).Should().BeTrue();
+        ApiIntegrationTestFixture.IsPortTaken(new IOException("bind", refused)).Should().BeTrue();
+        ApiIntegrationTestFixture.IsPortTaken(
+            new IOException("bind", new AggregateException(new SocketException((int)SocketError.AccessDenied)))).Should().BeFalse();
+    }
 
     /// <summary>See <see cref="ApiIntegrationTestFixture.RemoveJobScheduler"/>.</summary>
     [Fact]

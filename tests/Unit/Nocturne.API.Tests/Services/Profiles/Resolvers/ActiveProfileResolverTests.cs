@@ -77,7 +77,7 @@ public class ActiveProfileResolverTests
         var activations = new Mock<IProfileActivationResolver>();
         activations
             .Setup(a => a.GetRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(segments);
+            .Returns(segments.ToAsyncEnumerable());
         var settings = new Mock<ITherapySettingsRepository>();
         settings.Setup(s => s.GetStoreIndexAsync(It.IsAny<CancellationToken>())).ReturnsAsync(documents);
         return new ActiveProfileResolver(

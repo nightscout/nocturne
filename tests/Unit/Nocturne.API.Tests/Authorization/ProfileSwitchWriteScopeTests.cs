@@ -64,6 +64,9 @@ public class ProfileSwitchWriteScopeTests
                 Mills = 1796119200000,
             });
         _treatments
+            .Setup(t => t.FindSameEventIdsAsync(It.IsAny<IReadOnlyCollection<Treatment>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Treatment, string>());
+        _treatments
             .Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         _treatments

@@ -150,6 +150,13 @@ public interface ITreatmentService
     Task<string?> FindSameEventIdAsync(Treatment treatment, bool upload, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <see cref="FindSameEventIdAsync"/> for each of <paramref name="treatments"/>, read together. A
+    /// treatment that matches none has no entry.
+    /// </summary>
+    Task<IReadOnlyDictionary<Treatment, string>> FindSameEventIdsAsync(
+        IReadOnlyCollection<Treatment> treatments, bool upload, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Replaces the stored treatment <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
     /// to, when the caller's history clamp hides it, so a clamped writer re-sending a treatment without an id
     /// stores it once, as an unclamped one does. Answers what the replace served, or <see langword="null"/> when
@@ -164,6 +171,12 @@ public interface ITreatmentService
     /// <param name="cancellationToken">Cancels the replace.</param>
     Task<Treatment?> ReplaceHiddenSameEventAsync(
         Treatment treatment, bool upload, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether <see cref="ReplaceHiddenSameEventAsync"/> looks for a stored treatment at all: the caller's history clamp
+    /// can hide one at the time of <paramref name="treatment"/>. It reads nothing.
+    /// </summary>
+    bool MayRepeatHidden(Treatment treatment);
 
     /// <summary>
     /// The stored treatment that a v3 create without an <c>identifier</c> repeats
@@ -595,6 +608,14 @@ public interface ITreatmentService
     Task<T> AnnouncingRowsAsync<T>(
         Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write, Guid? joins = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="AnnouncingRowsAsync{T}"/> for a <paramref name="write"/> that changes the food of the stored carbs
+    /// <paramref name="carbIntakeIds"/> and leaves the carbs. A treatment whose food changed is sent again to an upstream
+    /// that accepted it before, and no other is.
+    /// </summary>
+    Task<T> AnnouncingFoodsAsync<T>(
+        Func<Task<IReadOnlyCollection<Guid>>> carbIntakeIds, Func<Task<T>> write, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Runs <paramref name="purge"/>, a delete of every record of a source, which can cover years. v1 and v3 clients are
