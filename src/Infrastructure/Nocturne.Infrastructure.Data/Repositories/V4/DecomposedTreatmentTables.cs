@@ -231,6 +231,9 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<List<KeptSend>> KeptSendsAsync(
         NocturneDbContext db, Guid[] rowIds, bool deleted, bool? byPerson, CancellationToken ct);
 
+    /// <summary>The live rows of this table under <paramref name="legacyIds"/> that hold a send upstream accepted.</summary>
+    internal abstract Task<List<KeptSend>> KeptSendsUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
+
     /// <summary>This source's live rows and user tombstones under <paramref name="legacyIds"/>.</summary>
     internal abstract Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct);
@@ -324,6 +327,9 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override async Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
     {
         var rows = Under(db, legacyIds).AsNoTracking();
+        if (rows is IQueryable<BolusCalculationEntity> calculations)
+            return await CalculationsAsync(db, calculations, ct);
+
         var keyed = rows is IQueryable<TempBasalEntity> temps
             ? temps.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, e.SyncIdentifier, IsExtendedBolus = e.ExtendedBolusRate != null })
             : IsSyncKeyed
@@ -331,6 +337,22 @@ internal sealed class DecomposedTreatmentTable<T>(
             : rows.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, SyncIdentifier = (string?)null, IsExtendedBolus = false });
         return [.. (await keyed.ToListAsync(ct))
             .Select(e => new StoredGroupRow(Model, e.LegacyId!, e.CorrelationId, e.DataSource, e.SyncIdentifier, e.IsExtendedBolus))];
+    }
+
+    private async Task<List<StoredGroupRow>> CalculationsAsync(
+        NocturneDbContext db, IQueryable<BolusCalculationEntity> rows, CancellationToken ct)
+    {
+        var calculations = (await rows.ToListAsync(ct)).ConvertAll(BolusCalculationMapper.ToDomainModel);
+        if (calculations.Count == 0)
+            return [];
+
+        Guid?[] ids = [.. calculations.Select(c => (Guid?)c.Id)];
+        var boluses = (await db.Boluses.AsNoTracking().Where(b => ids.Contains(b.BolusCalculationId)).ToListAsync(ct))
+            .ConvertAll(BolusMapper.ToDomainModel);
+        return calculations.ConvertAll(c => new StoredGroupRow(
+            Model, c.LegacyId!, c.CorrelationId, c.DataSource, SyncIdentifier: null,
+            IsUploadedCalculation: TreatmentUploadedEventType.For(
+                c, boluses.Find(b => b.BolusCalculationId == c.Id && b.LegacyId == c.LegacyId)) is not null));
     }
 
     internal override async Task<IReadOnlyList<IV4Record>> StoredAtAsync(NocturneDbContext db, DateTime[] times, CancellationToken ct) =>
@@ -518,6 +540,10 @@ internal sealed class DecomposedTreatmentTable<T>(
         => rowsOf(db).IncludingDeleted()
             .Where(e => rowIds.Contains(e.Id) && (e.DeletedAt != null) == deleted
                 && (byPerson == null || EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) == byPerson))
+            .KeptSendsAsync(e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), ct);
+
+    internal override Task<List<KeptSend>> KeptSendsUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
+        => rowsOf(db).Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId) && e.DeletedAt == null)
             .KeptSendsAsync(e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), ct);
 
     internal override async Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(

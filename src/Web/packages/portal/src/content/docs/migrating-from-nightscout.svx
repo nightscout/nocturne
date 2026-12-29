@@ -1,0 +1,199 @@
+---
+title: Migrating from Nightscout
+---
+
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+  import Screenshot from '#lib/components/docs/Screenshot.svelte';
+</script>
+
+# Migrating from Nightscout to Nocturne
+
+Nocturne serves the Nightscout API (V1, V2 and V3). An app that uploads to Nightscout or reads
+from it also works with Nocturne: you change the site address and the token in the app.
+Loop, AAPS, Trio, iAPS, xDrip+ and the follower apps stay as they are.
+
+The move has five steps:
+
+1. Get a Nocturne site.
+2. Import your Nightscout data.
+3. Run the two sites side by side, if you want to.
+4. Move your apps, one at a time.
+5. Turn Nightscout off.
+
+You can stop after any step and continue later. The import only reads from Nightscout. It does not
+change or delete the data there.
+
+<Callout type="warning" title="Keep your device alarms switched on">
+
+  During the move, some apps send to one site and some to the other, and an alert can be late or
+  missing. Keep the alarms of your CGM app, pump and loop app on. Nocturne is not a medical
+  device, and nothing here is medical advice.
+
+</Callout>
+
+## Nocturne as a Nightscout alternative
+
+Nocturne is a new server, not a new version of Nightscout. These parts are different:
+
+| | Nightscout | Nocturne |
+| --- | --- | --- |
+| Database | MongoDB | PostgreSQL |
+| People on one installation | One | Many, each with their own site address |
+| Sign-in | One shared API secret | A [passkey](/docs/authentication/passkeys) for each person, and a token for each app |
+| Cloud data, such as Dexcom or LibreLinkUp | Bridge plugins and uploaders | Connectors that you set up in the app |
+| Sensor and site age | CAGE, SAGE, IAGE and BAGE pills | [Trackers](/docs/trackers) |
+| Alarms | High and low levels | [Alert rules](/docs/alerts) with conditions, times and channels |
+
+## Before you start
+
+You need:
+
+- The address of your Nightscout site and its API secret (`API_SECRET`).
+- If the Nightscout site no longer runs: the MongoDB connection string and the database name.
+- Access to the settings of each phone app that uses Nightscout.
+
+Make a list of the apps that upload to Nightscout, and of the people, watches and displays that
+read from it. You use this list in step 4.
+
+## Step 1: Get a Nocturne site
+
+Choose one:
+
+- **A managed service.** A provider runs Nocturne for you. See [Managed service](/docs/managed-service).
+  If you do not want to run your own server, you can use Nocturne.run and its
+  [migration guide](https://nocturne.run/guides/migrate-nightscout-to-nocturne).
+- **Your own server.** On a Linux server, the [install script](/docs/installation/install-script)
+  does the work. The [installation guide](/docs/installation) compares it with the other methods.
+
+Open your new site and create your account. This account is the **owner** of the site. Only an
+account with full access can import data.
+
+## Step 2: Import your Nightscout data
+
+1. In Nocturne, open **Legacy > Move from Nightscout**.
+2. On the **New migration** tab, select the migration source:
+   - **Nightscout API** is correct for most people. Enter the Nightscout URL and the API secret. If
+     anyone can read your site without a secret, you can leave the secret empty.
+   - **MongoDB (advanced)** reads the database directly. Enter the connection string and the
+     database name. Use it if the Nightscout site no longer runs, or if the API is too slow for a
+     long history.
+3. To import only a part of your history, set a start date and an end date. To import all of it,
+   leave the dates empty.
+4. Select **Test connection**.
+5. When the test is successful, select **Start migration**.
+
+Nocturne imports glucose entries, treatments, device statuses, profiles, foods and activities. The
+import runs on the server, so you can close the page. The **Progress** tab shows how far it is, and
+the **History** tab shows the result, with the number of records that Nocturne could not import.
+
+When the import is complete, open some days that you know in
+[Day in review](/docs/reports/day-in-review) and compare them with Nightscout.
+
+## Step 3: Run Nightscout and Nocturne side by side
+
+This step is optional. It lets you move your apps over days or weeks, because Nocturne continues to
+get the new records from Nightscout.
+
+1. Open **Site settings > Connectors & apps** and add the **Nightscout** connector.
+2. Enter the URL and the API secret of your Nightscout site.
+3. Set how often Nocturne reads from Nightscout. The default is each 5 minutes.
+4. Set **History to import**. If you did step 2, a short time is sufficient.
+5. Switch the connection on.
+
+To also send new records from Nocturne to Nightscout, turn on **Enable write-back**. Then a person
+or an app that still reads Nightscout sees the data of the apps that you moved. Write-back
+needs the API secret.
+
+## Step 4: Move your apps
+
+Move one app, check it, and then move the next one. Start with the apps that upload.
+
+### Loop, AAPS, Trio, iAPS and xDrip+
+
+For each app and phone:
+
+1. In Nocturne, create an API token as in
+   [API keys for AID apps](/docs/connecting-apps/aid-app-keys#create-the-key). That page gives the
+   permissions that each app needs.
+2. In the app, open the Nightscout settings.
+3. Replace the Nightscout address with the address of your Nocturne site, for example
+   `https://nocturne.example.com`.
+4. Replace the API secret or access token with the new token.
+5. In Nocturne, open **Site settings > Connectors & apps**. Make sure that the connection of the app
+   shows **Active**. [Labels and status](/docs/data-sources/labels) tells you what each status means.
+
+Do not use one token for many apps. With one token for each app, you can revoke the access of one
+phone and not stop the others.
+
+If the app shows an error, see
+[If the key has too few permissions](/docs/connecting-apps/aid-app-keys#if-the-key-has-too-few-permissions).
+
+### Data that comes from a cloud account
+
+If Nightscout got your readings from Dexcom Share, LibreLinkUp or CareLink through a bridge, you do
+not need the bridge in Nocturne. Add the account as a connector in **Site settings > Connectors &
+apps**.
+
+<Screenshot id="connect-data-source" />
+
+### Follower apps, watch faces and displays
+
+Give each follower app the address of your Nocturne site and a token that can only read.
+
+A person does not always need an app or a token. Nocturne has other ways to
+[share your data](/docs/sharing):
+
+- a [member account](/docs/sharing/members) for a caregiver or a clinician
+- a [guest link](/docs/sharing/guest-links) for one visit
+- a [public link](/docs/sharing/public-link) that opens without a sign-in
+- a [clock](/docs/sharing/clock) for a screen in a room
+
+### Alarms
+
+Nightscout alarms do not continue in Nocturne by themselves. Make an
+[alert rule](/docs/alerts/building-rules) for each alarm that you use, and
+[test it](/docs/alerts/testing) before you turn Nightscout off.
+
+## Step 5: Turn Nightscout off
+
+If you used the Nightscout connector in step 3, open **Legacy > Move from Nightscout** and select the
+**Status** tab. The **Safe to disconnect** card shows one of these:
+
+| Status | What to do |
+| --- | --- |
+| Not ready | Read the list of blockers. For example, the connector is off, or Nocturne has not imported your history. |
+| Almost ready | One thing is left, such as write-back that is off. |
+| Safe to disconnect | The connector gets your records, and write-back operates correctly. |
+
+This card does not know which site your apps use. Before you turn Nightscout off, make sure that:
+
+- each app on your list shows **Active** in **Site settings > Connectors & apps**
+- each person who follows you can open Nocturne
+- your alert rules reach you
+
+Then:
+
+1. Turn the Nightscout connector off in Nocturne.
+2. Export the MongoDB database of Nightscout, and keep the file.
+3. Stop the Nightscout site.
+
+If you find a gap in your history later, put the export in a MongoDB database and import it with a
+date range.
+
+## Common questions
+
+### Can I go back to Nightscout?
+
+Yes, while your Nightscout site still runs. Put the old address and API secret back in your apps.
+If write-back was on, Nightscout also has the records that Nocturne sent to it.
+
+### Does the import delete or change data in Nightscout?
+
+No. The import only reads. Write-back is a different function, and it is off until you turn it on.
+
+### Can an AI agent help me with the move?
+
+Yes. The `nocturne-from-nightscout` skill has these steps in a form for agents. See
+[Agent skills](/docs/ai-skills). Type the API secret and the connection string into Nocturne
+yourself. Do not give them to the agent.

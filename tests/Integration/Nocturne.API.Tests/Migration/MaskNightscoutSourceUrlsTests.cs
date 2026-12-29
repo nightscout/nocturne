@@ -9,11 +9,13 @@ using Moq;
 using Nocturne.API.Services.Migration;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Migrations;
+using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
 using Xunit;
@@ -26,10 +28,12 @@ namespace Nocturne.API.Tests.Integration.Migration;
 /// no scheme, a non-ASCII segment, segments either side of the mask's length), three of one tenant
 /// sharing a base, one tenant beside it with the same base, a tenant whose sites are only legacy
 /// rows ranked by their last migration and then their creation, and a MongoDB source. Then runs the
-/// rewrite a second time, and imports the same site again through the service.
+/// rewrite a second time, keys the digests as a start does (<see cref="MigrationSourceHashRewrite"/>), and
+/// imports the same site again through the service.
 /// </summary>
 public class MaskNightscoutSourceUrlsFixture : IAsyncLifetime
 {
+    private const string InstanceKey = "mask-nightscout-sources-test-instance-key";
     private const string PriorMigration = "20261124082620_RekeyConnectorResumeState";
     private const string ThisMigration = "20261124161251_MaskNightscoutSourceUrls";
 
@@ -141,11 +145,19 @@ public class MaskNightscoutSourceUrlsFixture : IAsyncLifetime
         await using (var context = new NocturneDbContext(Options(_migrator)))
             await context.GetService<IMigrator>().MigrateAsync();
 
+        await using (var provider = TestContexts.BuildProvider(database.AppConnectionString))
+            await MigrationSourceHashRewrite.RunAsync(
+                provider.GetRequiredService<ITenantRepository>(), provider.GetRequiredService<INocturneDbContextFactory>(),
+                InstanceKey, NullLogger.Instance, CancellationToken.None);
+
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { [ServiceNames.ConfigKeys.InstanceKey] = InstanceKey })
+            .Build();
         _reader = new NocturneDbContext(Options(database.AppConnectionString)) { TenantId = TenantA };
         var service = new MigrationJobService(
             NullLogger<MigrationJobService>.Instance,
-            new ServiceCollection().BuildServiceProvider(),
-            new ConfigurationBuilder().Build(),
+            new ServiceCollection().AddSingleton<IConfiguration>(configuration).BuildServiceProvider(),
+            configuration,
             _reader.AsFactory(),
             Mock.Of<ISecretEncryptionService>(s => s.Encrypt(It.IsAny<string>()) == "sealed"),
             TimeProvider.System);
@@ -225,6 +237,9 @@ public class MaskNightscoutSourceUrlsTests(MaskNightscoutSourceUrlsFixture fixtu
 {
     private const string MaskedUrl = "ns.example.com/AGYL…";
 
+    private static string ExpectedLegacyIdentifier(string url) =>
+        HashUtils.Sha256Hex(ConnectorAddress.Display(url));
+
     private MaskNightscoutSourceUrlsFixture.SourceRow Source(Guid id) => fixture.Sources.Single(s => s.Id == id);
 
     [Theory]
@@ -235,7 +250,7 @@ public class MaskNightscoutSourceUrlsTests(MaskNightscoutSourceUrlsFixture fixtu
     {
         var winner = Source(MaskNightscoutSourceUrlsFixture.Current);
 
-        winner.Identifier.Should().Be(MigrationJob.ApiSourceIdentifier(url));
+        winner.Identifier.Should().Be(ExpectedLegacyIdentifier(url));
         winner.Url.Should().Be(MaskedUrl);
     }
 
@@ -269,7 +284,7 @@ public class MaskNightscoutSourceUrlsTests(MaskNightscoutSourceUrlsFixture fixtu
     {
         var source = Source(MaskNightscoutSourceUrlsFixture.Schemeless);
 
-        source.Identifier.Should().Be(MigrationJob.ApiSourceIdentifier(MaskNightscoutSourceUrlsFixture.SchemelessLegacyUrl));
+        source.Identifier.Should().Be(ExpectedLegacyIdentifier(MaskNightscoutSourceUrlsFixture.SchemelessLegacyUrl));
         source.Url.Should().Be("ns.other.example:8443/nightscout/Long…");
         fixture.Runs.Single(r => r.SourceId == MaskNightscoutSourceUrlsFixture.Schemeless).Description.Should().Be(source.Url);
     }
@@ -280,7 +295,7 @@ public class MaskNightscoutSourceUrlsTests(MaskNightscoutSourceUrlsFixture fixtu
         var other = Source(MaskNightscoutSourceUrlsFixture.OtherTenant);
 
         other.TenantId.Should().Be(MaskNightscoutSourceUrlsFixture.TenantB);
-        other.Identifier.Should().Be(MigrationJob.ApiSourceIdentifier(MaskNightscoutSourceUrlsFixture.CurrentUrl));
+        other.Identifier.Should().Be(ExpectedLegacyIdentifier(MaskNightscoutSourceUrlsFixture.CurrentUrl));
         other.Url.Should().Be(MaskedUrl);
         fixture.Runs.Single(r => r.TenantId == MaskNightscoutSourceUrlsFixture.TenantB).Description.Should().Be(MaskedUrl);
     }
@@ -312,7 +327,7 @@ public class MaskNightscoutSourceUrlsTests(MaskNightscoutSourceUrlsFixture fixtu
     [InlineData(MaskNightscoutSourceUrlsFixture.DefaultHttpPortUrl, "port.example/nightscout")]
     public void A_legacy_url_is_masked_and_digested_as_the_import_does(string url, string masked)
     {
-        var source = fixture.Sources.Single(s => s.Identifier == MigrationJob.ApiSourceIdentifier(url));
+        var source = fixture.Sources.Single(s => s.Identifier == ExpectedLegacyIdentifier(url));
 
         source.Url.Should().Be(masked);
         fixture.Runs.Single(r => r.SourceId == source.Id).Description.Should().Be(masked);
@@ -332,7 +347,7 @@ public class MaskNightscoutSourceUrlsTests(MaskNightscoutSourceUrlsFixture fixtu
     [InlineData(MaskNightscoutSourceUrlsFixture.TiedUrl, MaskNightscoutSourceUrlsFixture.TiedNewerId, MaskNightscoutSourceUrlsFixture.TiedOlderId)]
     public void Among_legacy_rows_the_last_migrated_wins_then_the_newest(string site, string winner, string loser)
     {
-        fixture.Sources.Where(s => s.Identifier == MigrationJob.ApiSourceIdentifier(site))
+        fixture.Sources.Where(s => s.Identifier == ExpectedLegacyIdentifier(site))
             .Should().ContainSingle().Which.Id.Should().Be(Guid.Parse(winner));
         fixture.Sources.Should().NotContain(s => s.Id == Guid.Parse(loser));
         fixture.Runs.Where(r => r.SourceId == Guid.Parse(winner)).Should().HaveCount(2);

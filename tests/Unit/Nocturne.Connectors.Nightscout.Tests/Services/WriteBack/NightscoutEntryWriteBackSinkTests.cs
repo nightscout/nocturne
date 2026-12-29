@@ -60,6 +60,18 @@ public class NightscoutEntryWriteBackSinkTests
         upstream.Bodies.Should().ContainSingle().Subject.AsArray().Should().ContainSingle().Subject!.AsObject();
 
     [Theory]
+    [InlineData("https://nightscout.example.com")]
+    [InlineData]
+    public async Task Each_request_has_the_permit_for_the_approved_origins(params string[] approved)
+    {
+        var upstream = new HeldUpstream { ById = Held(), ApprovedOrigins = approved };
+
+        await Sink(upstream).OnUpdatedAsync(Edited());
+
+        upstream.Permits.Should().HaveCount(2).And.OnlyContain(origins => origins.SequenceEqual(approved));
+    }
+
+    [Theory]
     [InlineData(null)]
     [InlineData("another-key")]
     public async Task An_edit_in_place_is_one_POST_that_names_the_copy_by_its_time_and_not_by_an_id(string? identifier)

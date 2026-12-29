@@ -60,6 +60,21 @@ public class BaseDomainOptions
         return SubdomainParser.Extract(requestHost.Host, baseHost) is { } slug && SubdomainParser.IsWrappedHost(slug);
     }
 
+    /// <summary>
+    /// Whether <paramref name="uri"/> is on the apex or a subdomain of the base domain, on its port.
+    /// True for any address when no base domain is configured.
+    /// </summary>
+    public bool Covers(Uri uri)
+    {
+        if (string.IsNullOrWhiteSpace(BaseDomain))
+            return true;
+        var (host, port) = SplitHostPort();
+        return host is not null
+            && (port is { } own ? uri.Port == own : uri.IsDefaultPort)
+            && (uri.Host.Equals(host, StringComparison.OrdinalIgnoreCase)
+                || uri.Host.EndsWith("." + host, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <inheritdoc cref="SplitHostPort()"/>
     public static (string? Host, int? Port) SplitHostPort(string value)
     {

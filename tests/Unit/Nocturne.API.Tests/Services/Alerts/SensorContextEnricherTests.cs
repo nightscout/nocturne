@@ -16,6 +16,7 @@ using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Tests.Services.Alerts.Engines;
 using Nocturne.API.Tests.Services.Glucose;
 using Nocturne.API.Tests.TestDoubles;
@@ -371,6 +372,7 @@ public partial class SensorContextEnricherTests
     {
         var tick = Now.AddDays(-7);
         DateTime? asOf = replay ? tick : null;
+        var newestStart = replay ? tick : Now + FutureDatedReadings.Margin;
         DateTimeOffset? forecastAt = replay ? new DateTimeOffset(tick) : null;
         var live = !replay;
         _iobCalculator.Setup(s => s.CalculateTotalAsync(It.IsAny<List<Bolus>>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), It.IsAny<long?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
@@ -397,7 +399,7 @@ public partial class SensorContextEnricherTests
         _cobCalculator.Verify(s => s.CalculateTotalAsync(It.IsAny<List<CarbIntake>>(), It.IsAny<List<Bolus>?>(), It.IsAny<List<TempBasal>?>(), It.IsAny<PumpSuspensions>(), It.IsAny<long>(), live, It.IsAny<Action<IReadOnlyList<MissingTherapySetting>>?>(), It.IsAny<CancellationToken>()), Times.Once);
         _predictionService.Verify(p => p.GetPredictionsAsync(It.IsAny<string?>(), forecastAt, It.IsAny<Nocturne.Core.Models.V4.SensorGlucose?>(), It.IsAny<CancellationToken>()), Times.Once);
         _reservoirEstimator.Verify(e => e.GetEstimateAsync(asOf, It.IsAny<CancellationToken>()), Times.Once);
-        _deviceEventRepository.Verify(r => r.GetLatestByEventTypeAsync(DeviceEventType.SensorStart, asOf, It.IsAny<CancellationToken>()), Times.Once);
+        _deviceEventRepository.Verify(r => r.GetLatestByEventTypeAsync(DeviceEventType.SensorStart, newestStart, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -514,7 +516,7 @@ public partial class SensorContextEnricherTests
     public async Task LiveIob_IsCalculatedFresh_NotServedFromTheReadersOneMinuteCache()
     {
         var cache = TestTenantCache.Create(partition: "full");
-        cache.SetLocal("iobcob:current", new IobCobReading(
+        cache.SetLocal($"iobcob:current:{ScheduleReading.Aaps}", new IobCobReading(
             new IobResult { Iob = 9.0 }, new CobResult { Cob = 90 },
             new IobCobInputs([], [], [], PumpSuspensions.None)), TimeSpan.FromMinutes(1));
         var enricher = BuildEnricher(iobCobCache: cache);
@@ -908,7 +910,7 @@ public partial class SensorContextEnricherTests
         asked.Should().Contain([DeviceEventType.SiteChange, DeviceEventType.PodChange, DeviceEventType.PodActivated]);
     }
 
-    /// <summary>A replay reads the site change as it stood at its tick; a live pass reads the latest.</summary>
+    /// <summary>A replay reads the site change as it stood at its tick; a live pass reads the latest a wrong clock can date.</summary>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -928,7 +930,7 @@ public partial class SensorContextEnricherTests
         else
             await enricher.EnrichAsync(BaseContext(), [rule], CancellationToken.None);
 
-        asOf.Should().Be(replay ? tick : null);
+        asOf.Should().Be(replay ? tick : Now + FutureDatedReadings.Margin);
     }
 
     [NativeTheory]
@@ -981,7 +983,7 @@ public partial class SensorContextEnricherTests
     {
         var enricher = BuildEnricher();
         var lastCycle = _timeProvider.GetUtcNow().UtcDateTime.AddMinutes(-7);
-        _apsSnapshotRepository.Setup(r => r.GetLatestTimestampAsOfAsync(null, It.IsAny<CancellationToken>()))
+        _apsSnapshotRepository.Setup(r => r.GetLatestTimestampAsOfAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(lastCycle);
         var rule = MakeRule(AlertConditionType.LoopStale, """{"schema_version":2,"operator":">","minutes":15}""");
 
@@ -989,7 +991,7 @@ public partial class SensorContextEnricherTests
 
         enriched.LastApsCycleAt.Should().Be(lastCycle);
         enriched.HasEverApsCycled.Should().BeTrue();
-        _apsSnapshotRepository.Verify(r => r.GetLatestTimestampAsOfAsync(null, It.IsAny<CancellationToken>()), Times.Once);
+        _apsSnapshotRepository.Verify(r => r.GetLatestTimestampAsOfAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Once);
         _apsSnapshotRepository.Verify(r => r.GetLatestEnactedTimestampAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _apsSnapshotRepository.Verify(r => r.GetLatestSensitivityRatioAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         _pumpSnapshotRepository.Verify(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -1000,7 +1002,7 @@ public partial class SensorContextEnricherTests
     {
         var enricher = BuildEnricher();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
+        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddMinutes(-2), BatteryPercent = 65 });
         SpansStored(PumpSpan(PumpModeState.Suspended.ToString(), now.AddMinutes(-3)));
         var rule = MakeRule(AlertConditionType.PumpSuspended, """{"schema_version":2,"is_active":true}""");
@@ -1166,7 +1168,7 @@ public partial class SensorContextEnricherTests
     public async Task A_suspension_stored_in_another_case_is_the_open_suspension(string state)
     {
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
+        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddMinutes(-2) });
         SpansStored(PumpSpan(state, now.AddMinutes(-3)));
         var rule = MakeRule(AlertConditionType.PumpSuspended, SuspendedRule);
@@ -2047,7 +2049,7 @@ public partial class SensorContextEnricherTests
         var enricher = BuildEnricher();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         // The default PumpFreshnessThreshold is 10 minutes.
-        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
+        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddMinutes(-minutesAgo), BatteryPercent = 50 });
         SpansStored(PumpSpan(PumpModeState.Suspended.ToString(), now.AddMinutes(-30)));
         var rule = MakeRule(AlertConditionType.PumpSuspended, """{"schema_version":2,"is_active":true}""");
@@ -2238,7 +2240,7 @@ public partial class SensorContextEnricherTests
     {
         // Case 1: repo returns a value → HasEverApsSensitivity = true.
         var enricher1 = BuildEnricher();
-        _apsSnapshotRepository.Setup(r => r.GetLatestSensitivityRatioAsync(null, It.IsAny<CancellationToken>()))
+        _apsSnapshotRepository.Setup(r => r.GetLatestSensitivityRatioAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(0.85m);
         var rule = MakeRule(AlertConditionType.SensitivityRatio, """{"schema_version":2,"operator":"<","value":0.9}""");
 
@@ -2249,12 +2251,12 @@ public partial class SensorContextEnricherTests
 
         // Case 2: repo returns null → HasEverApsSensitivity stays false.
         var apsRepo2 = new Mock<IApsSnapshotRepository>();
-        apsRepo2.Setup(r => r.GetLatestSensitivityRatioAsync(null, It.IsAny<CancellationToken>()))
+        apsRepo2.Setup(r => r.GetLatestSensitivityRatioAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((decimal?)null);
         var deps2 = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System,
+                TestTenantCache.Create(partition: null), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System,
                 NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object, _cobCalculator.Object, _treatmentService.Object,
             _deviceEventRepository.Object, _pumpSnapshotRepository.Object,
@@ -2339,7 +2341,7 @@ public partial class SensorContextEnricherTests
         var enricher = BuildEnricher(
             options: new AlertEvaluationOptions { PumpFreshnessThreshold = TimeSpan.FromMinutes(30) });
         var now = _timeProvider.GetUtcNow().UtcDateTime;
-        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(null, It.IsAny<CancellationToken>()))
+        _pumpSnapshotRepository.Setup(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new PumpSnapshot { Timestamp = now.AddMinutes(-11), BatteryPercent = 50 });
         SpansStored(PumpSpan(PumpModeState.Suspended.ToString(), now.AddMinutes(-15)));
         var rule = MakeRule(AlertConditionType.PumpSuspended, """{"schema_version":2,"is_active":true}""");
@@ -2356,7 +2358,7 @@ public partial class SensorContextEnricherTests
         var enricher = BuildEnricher();
         var now = _timeProvider.GetUtcNow().UtcDateTime;
         _uploaderSnapshotRepository
-            .Setup(r => r.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UploaderSnapshot
             {
                 Timestamp = now.AddDays(-9),
@@ -2383,7 +2385,7 @@ public partial class SensorContextEnricherTests
     public async Task A_rule_on_the_transmitters_resistance_fires_on_the_one_it_reported()
     {
         _uploaderSnapshotRepository
-            .Setup(r => r.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, null, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetLatestOfTypeAsync(TransmitterStatus.UploaderType, It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new UploaderSnapshot
             {
                 Timestamp = Now.AddMinutes(-30),
@@ -2470,7 +2472,7 @@ public partial class SensorContextEnricherTests
             .Setup(s => s.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, CancellationToken _) => [new ProfileSpan("Default", from, to, null)]);
         var five = new DateTime(2026, 3, 22, 5, 0, 0, DateTimeKind.Utc);
-        var six = five.AddHours(1);
+        var six = five.AddHours(1).AddSeconds(-30);
         var context = BaseContext() with { LatestValue = 75m };
 
         foreach (var rule in TargetAndBucketRules())
@@ -3491,7 +3493,7 @@ public partial class SensorContextEnricherTests
                         new(0, long.MaxValue, new TherapySnapshot(4, 30, null, null, 0, null, null)),
                     }))),
                 MockBasalSegments.None().Object, _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                iobCobCache ?? TestTenantCache.Create(partition: null), reads ?? new CategoryReadContext(), _timeProvider, NullLogger<IobCobReader>.Instance),
+                iobCobCache ?? TestTenantCache.Create(partition: null), new ScheduleConvention(), reads ?? new CategoryReadContext(), _timeProvider, NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
             _treatmentService.Object,

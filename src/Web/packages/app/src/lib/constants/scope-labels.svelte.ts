@@ -45,7 +45,7 @@ export function scopeLabels(): Record<Scope, string> {
     "alerts.acknowledge": "Silence an alarm for all members for a time",
     "reports.read": "View reports and analytics",
     "goals.write": "Propose goals. Only an owner can set, accept, decline or retire a goal",
-    "identity.read": "View basic account info",
+    "identity.read": "View your email address and linked accounts",
     "sharing.readwrite": "Manage sharing settings",
     "heartrate.read": "View heart rate data",
     "heartrate.readwrite": "View, record and remove heart rate data",
@@ -193,7 +193,7 @@ export function scopeCategories(): ScopeCategory[] {
     },
     {
       label: "Identity",
-      description: "Display name, email, and account details",
+      description: "Email address and linked accounts",
       group: "account",
       read: "identity.read",
     },

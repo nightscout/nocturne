@@ -235,6 +235,15 @@ public class LegacyTreatmentTablesTests
     }
 
     [Fact]
+    public void TheLookupsAreEveryTableInItsOrderWithTheSpanTablesAsOne()
+    {
+        LegacyTreatmentTables.Lookups
+            .SelectMany<ILegacyTreatmentLookup, ILegacyTreatmentLookup>(lookup =>
+                lookup == LegacyTreatmentTables.StateSpanLookup ? LegacyTreatmentTables.StateSpanTables : [lookup])
+            .Should().Equal(LegacyTreatmentTables.All);
+    }
+
+    [Fact]
     public void EveryTableReadsItsInstantsAsOneIndexableAnyNotAWindowOverItsWholeTable()
     {
         using var context = new NocturneDbContext(
@@ -244,7 +253,7 @@ public class LegacyTreatmentTablesTests
         };
         var instants = new[] { DateTime.UtcNow, DateTime.UtcNow.AddMinutes(1) };
 
-        foreach (var table in LegacyTreatmentTables.All)
+        foreach (var table in LegacyTreatmentTables.All.Concat(LegacyTreatmentTables.Lookups))
         {
             var sql = table.AtQuery(context, instants).ToQueryString();
 

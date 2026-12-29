@@ -819,14 +819,21 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     {
         try
         {
-            return Rounded(held.TryReadDecimal(key)) == Rounded(observed.TryReadDecimal(key));
+            return !HoldsUnreadable(held, key) && !HoldsUnreadable(observed, key)
+                && Rounded(held.TryReadDecimal(key)) == Rounded(observed.TryReadDecimal(key));
         }
         catch (OverflowException)
         {
-            // A sent number that no decimal holds cannot be compared.
             return false;
         }
     }
+
+    /// <summary>Whether a number is held that no decimal holds, which <c>TryReadDecimal</c> reads as missing.</summary>
+    private static bool HoldsUnreadable(Dictionary<string, object> metadata, string key) =>
+        metadata.TryReadDouble(key) is not null && metadata.TryReadDecimal(key) is null;
+
+    private static bool HoldsUnreadableScale(Dictionary<string, object> metadata) =>
+        HoldsUnreadable(metadata, "multiplier") || HoldsUnreadable(metadata, "insulinNeedsScaleFactor");
 
     private static bool IsSameValue(Dictionary<string, object> held, Dictionary<string, object> observed, string key) =>
         held.TryReadString(key) == observed.TryReadString(key) && IsSameNumber(held, observed, key);
@@ -841,6 +848,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         {
             return held is not null
                 && held.TryReadString("name") == observed.TryReadString("name")
+                && !HoldsUnreadableScale(held) && !HoldsUnreadableScale(observed)
                 && Rounded(held.OverrideScaleFactor()) == Rounded(observed.OverrideScaleFactor());
         }
         catch (OverflowException)

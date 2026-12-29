@@ -8,10 +8,13 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.Health;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -342,6 +345,88 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         var row = await read.SleepSessions.AsNoTracking().SingleAsync(s => s.OriginalId == "sleep-hidden");
         row.Id.Should().Be(storedId);
         row.CreatedAt.Should().Be(StoredCreatedAt);
+    }
+
+    [Theory]
+    [InlineData(ProfileActivationOrigin.Connector, null, true)]
+    [InlineData(ProfileActivationOrigin.Uploader, "treatment", true)]
+    [InlineData(ProfileActivationOrigin.Uploader, null, false)]
+    public async Task ProfileActivation_StoredBeforeTheWindow_IsKnownByWhoWroteIt(
+        ProfileActivationOrigin origin, string? legacyId, bool heldByAnother)
+    {
+        await SeedAsync(db => db.ProfileActivations.Add(ProfileActivationMapper.ToEntity(new ProfileActivation
+        {
+            Id = Guid.CreateVersion7(), Timestamp = DateTime.UtcNow.AddDays(-7), EndTimestamp = DateTime.UtcNow.AddDays(-6),
+            Origin = origin, LegacyId = legacyId, DataSource = "pump-cloud", SyncIdentifier = "switch-1",
+            BaseProfileName = "Weekday",
+        })));
+        await using var scope = ClampedScope();
+        var repository = new ProfileActivationRepository(
+            Factory(scope), Mock.Of<IAuditContext>(), NullLogger<ProfileActivationRepository>.Instance);
+
+        (await repository.FindBySyncIdentifierAsync("pump-cloud", "switch-1")).Should().BeNull();
+        (await repository.IsHeldByAnotherWriterAsync("pump-cloud", "switch-1")).Should().Be(heldByAnother);
+        (await repository.IsHeldByAnotherWriterAsync("pump-cloud", "switch-2")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SleepSession_StoredBeforeTheWindowAndAddressedById_KeepsItsSourceRecordAndAnswersTheOneSent()
+    {
+        var start = DateTime.UtcNow.AddDays(-7);
+        Guid storedId;
+        await using (var unclamped = _provider.CreateAsyncScope())
+        {
+            TenantReaderData.Resolve(unclamped.ServiceProvider, _tenant);
+            var stored = Session(start, "sleep-of-a-watch", createdAt: StoredCreatedAt);
+            stored.Source = SleepSource.Oura;
+            storedId = Guid.Parse((await new SleepSessionRepository(Factory(unclamped), time: TimeProvider.System)
+                .UpsertSessionAsync(stored)).Id!);
+        }
+
+        await using var scope = ClampedScope();
+        var request = Session(start, "sent-original-id", createdAt: null);
+        request.Id = storedId.ToString();
+        request.Source = SleepSource.Manual;
+        var answered = await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(request);
+
+        answered.Source.Should().Be(SleepSource.Manual);
+        answered.OriginalId.Should().Be("sent-original-id");
+        await using var read = await OwnerAsync();
+        var row = await read.SleepSessions.AsNoTracking().SingleAsync(s => s.Id == storedId);
+        (row.Source, row.OriginalId).Should().Be((nameof(SleepSource.Oura), "sleep-of-a-watch"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SleepSession_StoredBeforeTheWindow_KeepsWhatIsNotTheWritersAndDoesNotAnswerIt(bool sentAsActivity)
+    {
+        var start = DateTime.UtcNow.AddDays(-7);
+        await using (var unclamped = _provider.CreateAsyncScope())
+        {
+            TenantReaderData.Resolve(unclamped.ServiceProvider, _tenant);
+            await new SleepSessionRepository(Factory(unclamped), time: TimeProvider.System).UpsertSessionAsync(
+                Session(start, "sleep-edited", createdAt: null));
+            await using var db = await Factory(unclamped).CreateAsync();
+            var stored = await db.SleepSessions.SingleAsync(s => s.OriginalId == "sleep-edited");
+            (stored.SleepScore, stored.EditedFields) = (12, sentAsActivity ? null : ["SleepScore", "Stages"]);
+            db.SleepStages.Add(new SleepStageEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = _tenant, SleepSessionId = stored.Id, StartTime = start, EndTime = start.AddHours(1), Stage = "Deep",
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using var scope = ClampedScope();
+        var sent = Session(start, "sleep-edited", createdAt: null);
+        sent.SentAsActivity = sentAsActivity;
+        var answered = await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(sent);
+
+        (answered.SleepScore, answered.Stages).Should().BeEquivalentTo(((short?)null, new List<SleepStageInterval>()));
+        await using var read = await OwnerAsync();
+        var row = await read.SleepSessions.AsNoTracking().Include(s => s.Stages).SingleAsync(s => s.OriginalId == "sleep-edited");
+        row.SleepScore.Should().Be(12);
+        row.Stages.Should().ContainSingle();
     }
 
     [Fact]

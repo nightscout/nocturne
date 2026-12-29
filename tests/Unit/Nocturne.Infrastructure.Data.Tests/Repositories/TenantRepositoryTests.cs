@@ -59,6 +59,26 @@ public class TenantRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ADeletedTenantTakesItsImportsWithItAndLeavesThoseOfAnother()
+    {
+        var gone = await CreateAsync(new NewTenant("gone", "Gone"));
+        foreach (var tenant in new[] { gone, _tenant })
+        {
+            await using var seed = _db.CreateContext(tenant);
+            var source = new MigrationSourceEntity { Id = Guid.CreateVersion7(), TenantId = tenant, SourceIdentifier = "source" };
+            seed.MigrationSources.Add(source);
+            seed.MigrationRuns.Add(new MigrationRunEntity { Id = Guid.CreateVersion7(), TenantId = tenant, SourceId = source.Id });
+            await seed.SaveChangesAsync();
+        }
+
+        (await Tenants().DeleteAsync(gone, CancellationToken.None)).Should().BeTrue();
+
+        await using var db = _db.CreateContext(Guid.Empty);
+        (await db.MigrationSources.IgnoreQueryFilters().Select(s => s.TenantId).ToListAsync()).Should().Equal(_tenant);
+        (await db.MigrationRuns.IgnoreQueryFilters().Select(r => r.TenantId).ToListAsync()).Should().Equal(_tenant);
+    }
+
+    [Fact]
     public async Task TheSoleTenantIsTheOneActiveNonDemoTenantOrNothing()
     {
         (await Tenants().FindSoleTenantAsync(CancellationToken.None))!.Id.Should().Be(_tenant);

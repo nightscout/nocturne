@@ -88,6 +88,16 @@ public sealed class SelfAdmissionResponseTests
         ShouldBeCoded(result, StatusCodes.Status403Forbidden, SelfAdmission.OwnInviteCode);
     }
 
+    [Theory]
+    [InlineData(IMemberInviteService.MakerMayNotGiveCode)]
+    [InlineData(IMemberInviteService.RemovedSinceCode)]
+    public async Task Accepting_an_invite_that_gives_nothing_answers_400_with_its_code(string code)
+    {
+        var result = await AcceptAsync(new AcceptMemberInviteResult(false, code, "refused"));
+
+        ShouldBeCoded(result, StatusCodes.Status400BadRequest, code);
+    }
+
     [Fact]
     public async Task Accepting_an_invite_as_a_member_let_in_directly_still_answers_400_with_no_code()
     {

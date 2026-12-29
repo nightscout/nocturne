@@ -96,6 +96,7 @@ public class NightscoutDeviceStatusWriteBackSink(
             .Select(item => new SentDocument(item.Id!, IsNocturnes: true))], CancellationToken.None);
 
     public Task<TResult> DeletingAsync<TResult>(
-        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default) =>
-        DeletingAsync(async () => OwnDocuments(await sentIds.GetSentIdsAsync(ids, ct)), delete, deleted, ct);
+        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default,
+        Action<IReadOnlyCollection<string>>? committed = null) =>
+        DeletingAsync(sentIds, ids, delete, deleted, ct, committed);
 }

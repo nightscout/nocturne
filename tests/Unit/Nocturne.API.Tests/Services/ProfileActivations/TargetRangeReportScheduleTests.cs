@@ -35,11 +35,14 @@ public sealed class TargetRangeReportScheduleTests : IDisposable
     {
         var repository = new Mock<IProfileActivationRepository>();
         repository
-            .Setup(r => r.GetOverlappingAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetOverlappingWithoutSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime to, int _, CancellationToken _) => _stored
                 .Where(a => a.StartTimestamp <= to && (a.EndTimestamp is null || a.EndTimestamp > from))
                 .OrderBy(a => a.StartTimestamp)
                 .ToList());
+        repository
+            .Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => _stored.Where(a => ids.Contains(a.Id)).ToList());
         repository
             .Setup(r => r.GetEffectiveSourcesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -56,7 +59,7 @@ public sealed class TargetRangeReportScheduleTests : IDisposable
             .ReturnsAsync((string profile, CancellationToken _) => _schedules.Where(t => t.ProfileName == profile).ToList());
 
         var stores = new ProfileStoreTimelineSource(_therapy.Object);
-        var activations = new ProfileActivationResolver(repository.Object, stores, TestTenantCache.Create(_cache));
+        var activations = new ProfileActivationResolver(repository.Object, stores, TestTenantCache.Create(_cache), new ScheduleConvention());
         _sut = new TargetRangeResolver(
             _ranges.Object,
             _therapy.Object,
@@ -164,7 +167,7 @@ public sealed class TargetRangeReportScheduleTests : IDisposable
         var schedule = await _sut.FindPermanentScheduleAsync(Noon);
 
         ScheduleRanges(schedule, 900).Should().Equal(await PointRangesAsync(900));
-        if (timeshiftMs != 0)
+        if (ScheduleShift.WholeHours(timeshiftMs) != 0)
             schedule!.Entries.Select(e => e.TimeAsSeconds).Should().OnlyHaveUniqueItems().And.BeInAscendingOrder().And.Contain(0);
     }
 
@@ -203,7 +206,7 @@ public sealed class TargetRangeReportScheduleTests : IDisposable
 
         var schedule = await _sut.FindPermanentScheduleAsync(Noon);
 
-        ScheduleResolution.FindRangeAtTime(schedule!.Entries, 22 * 3600).Should().Be((100d, 140d));
+        ScheduleResolution.FindRangeAtTime(schedule!.Entries, 4 * 3600).Should().Be((100d, 140d));
     }
 
     [Fact]

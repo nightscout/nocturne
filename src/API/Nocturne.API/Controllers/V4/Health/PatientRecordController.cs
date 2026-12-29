@@ -101,10 +101,22 @@ public class PatientRecordController : ControllerBase
     [RequireScope(Scope.TherapyReadWrite)]
     [RemoteForm(Invalidates = ["GetPatientRecord", "TenantSettings_GetPatientRelationship"])]
     [ProducesResponseType(typeof(PatientRecord), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PatientRecord>> UpdatePatientRecord(
         [FromBody] PatientRecord model,
         CancellationToken cancellationToken = default)
     {
+        // The form sends every field back, so a stored timezone that names no zone does not block the other fields.
+        if (!string.IsNullOrEmpty(model.Timezone)
+            && !TimeZoneHelper.TryGetTimeZoneInfoFromId(model.Timezone, out _)
+            && (await _recordRepo.GetAsync(cancellationToken))?.Timezone != model.Timezone)
+        {
+            return this.BadRequestValidationProblem(new Dictionary<string, string[]>
+            {
+                [nameof(PatientRecord.Timezone)] = ["Timezone must name a time zone."],
+            });
+        }
+
         var updated = await _recordRepo.UpdateAsync(model, WriteOrigin.Live, cancellationToken);
         return Ok(updated);
     }
@@ -265,7 +277,7 @@ public class PatientRecordController : ControllerBase
         await ResolveDeviceIdAsync(model, cancellationToken);
         var created = await _deviceRepo.CreateAsync(model, WriteOrigin.Live, cancellationToken);
         await _primaryCgm.KeepFirstAsync(WriteOrigin.Live, cancellationToken);
-        await _deviceHistory.ExplainAsync(previous: null, created, cancellationToken);
+        await _deviceHistory.ExplainWrittenAsync([created.Id], cancellationToken);
         if (HttpContext.GetSubjectIdString() is { } userId)
             await _trackerProvisioner.ProvisionAsync(created, userId, cancellationToken);
         return CreatedAtAction(nameof(GetDevices), created);
@@ -284,12 +296,10 @@ public class PatientRecordController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         await ResolveDeviceIdAsync(model, cancellationToken);
-        var previous = await _deviceRepo.GetByIdAsync(id, cancellationToken);
         var updated = await _deviceRepo.UpdateAsync(id, model, WriteOrigin.Live, cancellationToken);
         if (await _primaryCgm.KeepFirstAsync(WriteOrigin.Live, cancellationToken) is { } moved && moved.Id == id)
             updated = moved;
-        if (previous is not null)
-            await _deviceHistory.ExplainAsync(previous, updated, cancellationToken);
+        await _deviceHistory.ExplainWrittenAsync([id], cancellationToken);
         return Ok(updated);
     }
 

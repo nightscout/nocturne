@@ -132,7 +132,7 @@ public static class StateSpanMetadataExtensions
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="decimal"/>; returns <see langword="null"/>
-    /// if missing, non-finite, or unparseable. Numeric strings are parsed with
+    /// if missing, past what a decimal holds, or unparseable. Numeric strings are parsed with
     /// <see cref="CultureInfo.InvariantCulture"/>.
     /// </summary>
     public static decimal? TryReadDecimal(this IDictionary<string, object>? metadata, string key)
@@ -141,6 +141,14 @@ public static class StateSpanMetadataExtensions
         if (!metadata.TryGetValue(key, out var v) || v is null) return null;
         return CoerceDecimal(v);
     }
+
+    /// <summary>As <see cref="TryReadDecimal"/>, without its fraction; null when no <see cref="int"/> holds it.</summary>
+    public static int? TryReadInt32(this IDictionary<string, object>? metadata, string key) =>
+        metadata.TryReadInt64(key) is >= int.MinValue and <= int.MaxValue and var value ? (int)value : null;
+
+    /// <summary>As <see cref="TryReadDecimal"/>, without its fraction; null when no <see cref="long"/> holds it.</summary>
+    public static long? TryReadInt64(this IDictionary<string, object>? metadata, string key) =>
+        metadata.TryReadDecimal(key) is >= long.MinValue and <= long.MaxValue and var value ? (long)value : null;
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="double"/> with every digit it was stored with, by
@@ -165,6 +173,9 @@ public static class StateSpanMetadataExtensions
             _ => null,
         };
     }
+
+    /// <summary>Whether a metadata value is a boolean true, as written or as read back from JSON.</summary>
+    public static bool IsTrue(object? value) => value is true or JsonElement { ValueKind: JsonValueKind.True };
 
     /// <summary>Whether <see cref="CollectionKey"/> says the span was decomposed from a devicestatus <c>override</c>.</summary>
     public static bool IsFromDeviceStatus(this IDictionary<string, object>? metadata) =>
@@ -244,11 +255,14 @@ public static class StateSpanMetadataExtensions
         return names;
     }
 
+    /// <summary>Just below <see cref="decimal.MaxValue"/>, so that every number up to it converts.</summary>
+    private const double LargestDecimal = 7.9e28;
+
     private static decimal? CoerceDecimal(object v) => v switch
     {
         decimal d => d,
-        double dbl when double.IsFinite(dbl) => dbl.ToDecimal(),
-        float f when float.IsFinite(f) => f.ToDecimal(),
+        double dbl when ValueLimits.IsWithin(dbl, LargestDecimal) => dbl.ToDecimal(),
+        float f when ValueLimits.IsWithin(f, LargestDecimal) => f.ToDecimal(),
         int i => i,
         long l => l,
         string s when decimal.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) => p,

@@ -43,7 +43,8 @@ public sealed class UploadedProfileSwitchesTests : IDisposable
         var therapy = new Mock<ITherapySettingsRepository>();
         therapy.Setup(r => r.GetByProfileNameAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _resolver = new ProfileActivationResolver(
-            _repository, new ProfileStoreTimelineSource(therapy.Object), TestTenantCache.Create(_memory));
+            _repository, new ProfileStoreTimelineSource(therapy.Object), TestTenantCache.Create(_memory),
+            new ScheduleConvention());
         _uploaded = new UploadedProfileSwitches(
             _repository, ProfileActivationTestDeps.Writer(_repository),
             Mock.Of<IPatientDeviceRepository>(), Mock.Of<IPatientDeviceStamper>());
@@ -78,6 +79,23 @@ public sealed class UploadedProfileSwitchesTests : IDisposable
 
     private async Task<Guid?> AppliesAtAsync(DateTime at) =>
         (await _resolver.GetAtAsync(new DateTimeOffset(at).ToUnixTimeMilliseconds()))?.Activation.Id;
+
+    /// <summary>A caller limited to recent history does not read the older switch its key names.</summary>
+    [Fact]
+    public async Task AKeyAnotherWriterHoldsIsRefusedWhenTheCallerCannotReadItsSwitch()
+    {
+        var activations = new Mock<IProfileActivationRepository>();
+        activations.Setup(a => a.IsHeldByAnotherWriterAsync(Uploader, "switch-1", It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var uploaded = new UploadedProfileSwitches(
+            activations.Object, ProfileActivationTestDeps.Writer(_repository),
+            Mock.Of<IPatientDeviceRepository>(), Mock.Of<IPatientDeviceStamper>());
+
+        (await uploaded.UpsertAsync(Switch("switch-1", T0, "Weekday"), default)).Outcome
+            .Should().Be(UploadedProfileSwitchOutcome.OwnedByAnother);
+
+        activations.Verify(a => a.UpsertAsync(
+            It.IsAny<ProfileActivation>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 
     [Fact]
     public async Task AnUploadIsARequestedUploaderActivationKeyedByItsSyncIdentifier()

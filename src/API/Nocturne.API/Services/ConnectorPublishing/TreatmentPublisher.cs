@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.Uploads;
@@ -35,6 +36,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     private readonly IBasalInjectionRepository _basalInjectionRepository;
     private readonly IPatientInsulinRepository _patientInsulinRepository;
     private readonly IBasalRateResolver _basalRateResolver;
+    private readonly ScheduleConvention _convention;
     private readonly IPatientDeviceStamper _patientDeviceStamper;
     private readonly MutationAuditHorizon _auditHorizon;
     private readonly TimeProvider _clock;
@@ -45,6 +47,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         IBasalInjectionRepository basalInjectionRepository,
         IPatientInsulinRepository patientInsulinRepository,
         IBasalRateResolver basalRateResolver,
+        ScheduleConvention convention,
         IPatientDeviceStamper patientDeviceStamper,
         MutationAuditHorizon auditHorizon,
         IAuditContext auditContext,
@@ -63,6 +66,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         _basalInjectionRepository = basalInjectionRepository ?? throw new ArgumentNullException(nameof(basalInjectionRepository));
         _patientInsulinRepository = patientInsulinRepository ?? throw new ArgumentNullException(nameof(patientInsulinRepository));
         _basalRateResolver = basalRateResolver ?? throw new ArgumentNullException(nameof(basalRateResolver));
+        _convention = convention ?? throw new ArgumentNullException(nameof(convention));
         _patientDeviceStamper = patientDeviceStamper ?? throw new ArgumentNullException(nameof(patientDeviceStamper));
         _auditHorizon = auditHorizon ?? throw new ArgumentNullException(nameof(auditHorizon));
     }
@@ -374,7 +378,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 if (scheduleAsRead)
                     await ForgetUnknownSchedulesAsync(recordList, source, cancellationToken);
                 // Another server's record may come from before it had a schedule.
-                await new RelativeTempBasalRates(_basalRateResolver).ResolveAsync(
+                await new RelativeTempBasalRates(_basalRateResolver, _convention).ResolveAsync(
                     recordList.Where(t => t is { ExtendedBolusRate: not null, ScheduledRate: null }), cancellationToken);
                 await ReconcileTempBasalWindowAsync(recordList, refused, source, kept, reconcile, positionOf, origin, cancellationToken);
             });

@@ -271,6 +271,9 @@ public interface IStateSpanService
         DateTime? to = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>The number of activities <see cref="GetActivitiesAsync"/> returns with no page.</summary>
+    Task<int> CountActivitiesAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Returns the latest start timestamp across activity-category state spans written by
     /// <paramref name="source"/>, or <c>null</c> when it has written none at or before

@@ -273,6 +273,9 @@ public enum RoleChangeOutcome
 
     /// <summary>A team's access gives the role, and only an owner of the site may make this change to its permissions.</summary>
     HeldByTeamOwnerOnly,
+
+    /// <summary>A member holds no permission but those the role gives, so it may not be deleted.</summary>
+    LeavesMembersWithNone,
 }
 
 /// <summary>What a role edit found, and the role after it when it changed.</summary>

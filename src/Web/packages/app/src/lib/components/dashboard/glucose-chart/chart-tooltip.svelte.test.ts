@@ -467,7 +467,7 @@ describe("notes on the chart", () => {
 
     await marks().click();
 
-    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("n");
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("n", new Date(note.time));
   });
 
   it("prints no mark, since nobody can open its text on paper", async () => {
