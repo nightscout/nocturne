@@ -84,15 +84,6 @@ public class MigrationMongoSourceTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var accepted = 0;
-        var accepting = Task.Run(async () =>
-        {
-            while (true)
-            {
-                using var connection = await listener.AcceptTcpClientAsync();
-                Interlocked.Increment(ref accepted);
-            }
-        });
         var connectionString =
             $"mongodb://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}/?heartbeatFrequencyMS=500&serverSelectionTimeoutMS=300";
 
@@ -102,10 +93,10 @@ public class MigrationMongoSourceTests
         closed.Dispose();
 
         var useClosed = async () => await closed.Database.ListCollectionNamesAsync();
-        var useKept = async () => await kept.Database.ListCollectionNamesAsync();
         await useClosed.Should().ThrowAsync<ObjectDisposedException>();
-        await useKept.Should().ThrowAsync<TimeoutException>("nothing there speaks MongoDB, and the client still asks");
-        accepted.Should().BeGreaterThan(0);
+        var received = ReceivesAsync(listener);
+        (await AskAsync(kept, until: () => received.IsCompleted)).Should().BeOfType<TimeoutException>("nothing there speaks MongoDB");
+        received.IsCompletedSuccessfully.Should().BeTrue("the client still asks");
     }
 
     [Theory]
@@ -117,22 +108,6 @@ public class MigrationMongoSourceTests
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
-        var received = 0;
-        var accepting = Task.Run(async () =>
-        {
-            while (true)
-            {
-                using var connection = await listener.AcceptTcpClientAsync();
-                try
-                {
-                    Interlocked.Add(ref received, await connection.GetStream().ReadAsync(new byte[1024]));
-                }
-                catch (IOException)
-                {
-                    // The driver closed the connection.
-                }
-            }
-        });
         var judged = new ConcurrentBag<IPAddress>();
         using var source = MigrationMongoSource.Open(
             string.Format(connectionString, ((IPEndPoint)listener.LocalEndpoint).Port) + "serverSelectionTimeoutMS=500",
@@ -144,11 +119,11 @@ public class MigrationMongoSourceTests
                 return allowed;
             });
 
-        var use = async () => await source.Database.ListCollectionNamesAsync();
-        await use.Should().ThrowAsync<TimeoutException>();
+        var received = ReceivesAsync(listener);
+        await AskAsync(source, until: () => allowed ? received.IsCompleted : !judged.IsEmpty);
 
         judged.Should().NotBeEmpty().And.OnlyContain(address => IPAddress.IsLoopback(address));
-        (received > 0).Should().Be(allowed);
+        received.IsCompletedSuccessfully.Should().Be(allowed);
     }
 
     [Theory]
