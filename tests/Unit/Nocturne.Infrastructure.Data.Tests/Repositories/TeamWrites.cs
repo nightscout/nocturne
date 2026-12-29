@@ -60,13 +60,13 @@ internal static class TeamWrites
 
     public static async Task<TeamStaffChange> UpdateStaffAsync(
         INocturneDbContextFactory contexts, Guid teamId, Guid callerSubjectId, Guid staffSubjectId,
-        TeamStaffNarrowing narrowing, DateTime now)
+        TeamStaffNarrowing narrowing, DateTime now, TeamStaffNarrowing? read = null)
     {
         await using var unit = await DbUnitOfWork.OpenPlatformAsync(contexts);
         return await unit.CommitAsync(async ct =>
         {
             var (change, changes) = await TeamRepository.LockStaffUpdateAsync(
-                unit, teamId, callerSubjectId, staffSubjectId, narrowing, now, ct);
+                unit, teamId, callerSubjectId, staffSubjectId, narrowing, read, now, ct);
             if (changes is not null)
                 await ApplyAsync(unit, changes, ct, now);
             return change;

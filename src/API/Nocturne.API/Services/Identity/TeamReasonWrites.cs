@@ -95,12 +95,12 @@ internal static class TeamReasonWrites
     /// <inheritdoc cref="TeamRepository.LockStaffUpdateAsync"/>
     public static Task<Written<TeamStaffChange>> UpdateStaffAsync(
         INocturneDbContextFactory contexts, GrantRevocationService grantRevocation, Guid teamId, Guid callerSubjectId,
-        Guid staffSubjectId, TeamStaffNarrowing narrowing, DateTime now, CancellationToken ct) =>
+        Guid staffSubjectId, TeamStaffNarrowing narrowing, TeamStaffNarrowing? read, DateTime now, CancellationToken ct) =>
         RunWithNoticesAsync<TeamStaffChange>(
             "staff edit",
             token => DbUnitOfWork.OpenPlatformAsync(contexts, token),
             async (unit, token) =>
-                await TeamRepository.LockStaffUpdateAsync(unit, teamId, callerSubjectId, staffSubjectId, narrowing, now, token),
+                await TeamRepository.LockStaffUpdateAsync(unit, teamId, callerSubjectId, staffSubjectId, narrowing, read, now, token),
             grantRevocation, now, ct);
 
     /// <inheritdoc cref="TeamRepository.LockAccessApprovalAsync"/>

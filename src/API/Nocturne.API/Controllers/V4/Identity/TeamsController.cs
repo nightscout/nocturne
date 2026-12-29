@@ -381,8 +381,9 @@ public class TeamsController(
     }
 
     /// <summary>
-    /// Sets what narrows a staff member: the role ceiling, the 24-hour limit and the end. A change that
-    /// gives them more than they held sends the sites that decide for themselves back to waiting.
+    /// Sets what narrows a staff member: the role ceiling, the 24-hour limit and the end, sent whole. With <c>seen</c>,
+    /// only what differs from it is changed, and the rest stays as it is stored. A change that gives them more than they
+    /// held sends the sites that decide for themselves back to waiting.
     /// </summary>
     [HttpPut("{teamId:guid}/staff/{subjectId:guid}")]
     [RemoteCommand(Invalidates = ["GetTeam"])]
@@ -403,7 +404,10 @@ public class TeamsController(
         if (NarrowingProblem(request.RoleCeilingSlug, request.LimitTo24Hours, request.EndsAt, refusePassedEnd: false, out var narrowing) is { } problem)
             return problem;
 
-        return await access.UpdateStaffAsync(teamId, callerId, subjectId, narrowing!, ct) switch
+        var read = request.Seen is { } seen
+            ? new TeamStaffNarrowing(seen.RoleCeilingSlug, seen.LimitTo24Hours, AccessEndRequest.Instant(seen.EndsAt))
+            : null;
+        return await access.UpdateStaffAsync(teamId, callerId, subjectId, narrowing!, ct, read) switch
         {
             TeamStaffChange.Changed => NoContent(),
             TeamStaffChange.EndPassed => PassedEndProblem(),
@@ -873,8 +877,16 @@ public sealed record CreateTeamStaffInviteRequest(
 /// <summary>A new staff invite. <paramref name="Token"/> is never returned again.</summary>
 public sealed record TeamStaffInviteCreated(Guid Id, string Token, string InviteUrl, DateTime ExpiresAt);
 
-/// <summary>What narrows a staff member: see <see cref="CreateTeamStaffInviteRequest"/>. <paramref name="EndsAt"/> null means no end.</summary>
-public sealed record UpdateTeamStaffRequest(string? RoleCeilingSlug, bool LimitTo24Hours, DateTimeOffset? EndsAt);
+/// <summary>
+/// What narrows a staff member: see <see cref="CreateTeamStaffInviteRequest"/>. <paramref name="EndsAt"/> null means no
+/// end. <paramref name="Seen"/> is what the editor saw, so that the edit changes only what differs from it. Omit it to
+/// set all three.
+/// </summary>
+public sealed record UpdateTeamStaffRequest(
+    string? RoleCeilingSlug, bool LimitTo24Hours, DateTimeOffset? EndsAt, SeenTeamStaff? Seen = null);
+
+/// <summary>What an editor saw of what narrows a staff member.</summary>
+public sealed record SeenTeamStaff(string? RoleCeilingSlug, bool LimitTo24Hours, DateTimeOffset? EndsAt);
 
 /// <summary>
 /// An access link to make. <paramref name="RoleSlug"/> is the suggested role, a seed role for data

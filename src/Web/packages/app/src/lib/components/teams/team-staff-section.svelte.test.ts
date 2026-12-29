@@ -121,11 +121,47 @@ describe("TeamStaffSection", () => {
       expect(mocks.updateStaff).toHaveBeenCalledWith({
         teamId,
         subjectId: jo,
-        request: { roleCeilingSlug: undefined, limitTo24Hours: true, endsAt: undefined },
+        request: {
+          roleCeilingSlug: undefined,
+          limitTo24Hours: true,
+          endsAt: undefined,
+          seen: { roleCeilingSlug: undefined, limitTo24Hours: false, endsAt: undefined },
+        },
       })
     );
     await expect.element(form).not.toBeInTheDocument();
     await expect.element(page.getByRole("button", { name: "Edit Jo" })).toHaveFocus();
+  });
+
+  it("sends what the form showed when it opened, also when the staff are read again", async () => {
+    const shown = {
+      roleCeilingSlug: "viewer",
+      limitTo24Hours: false,
+      endsAt: "2099-03-10T10:30:00.123Z",
+    };
+    const screen = await render(TeamStaffSection, props({ staff: [staffMember({ narrowing: shown })] }));
+
+    await page.getByRole("button", { name: "Edit Jo" }).click();
+    await screen.rerender(
+      props({
+        staff: [
+          staffMember({
+            narrowing: { roleCeilingSlug: "caretaker", limitTo24Hours: true, endsAt: undefined },
+          }),
+        ],
+      })
+    );
+    const form = page.getByRole("form", { name: "Change the access of Jo" });
+    await form.getByLabelText("Only the last 24 hours").click();
+    await form.getByRole("button", { name: "Save" }).click();
+
+    await vi.waitFor(() =>
+      expect(mocks.updateStaff).toHaveBeenCalledWith({
+        teamId,
+        subjectId: jo,
+        request: { ...shown, limitTo24Hours: true, seen: shown },
+      })
+    );
   });
 
   it("keeps the form open with the reason when saving fails", async () => {

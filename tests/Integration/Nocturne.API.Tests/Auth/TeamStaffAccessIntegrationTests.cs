@@ -622,6 +622,17 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         var listed = (await managerClient.GetFromJsonAsync<JsonElement>($"/api/v4/me/teams/{teamId}"))
             .GetProperty("staff").EnumerateArray().Should().ContainSingle().Subject;
         listed.GetRawText().Should().Contain(RoleSeeds.Viewer);
+
+        // The page that was open showed neither the ceiling, the limit nor the end
+        (await managerClient.PutAsJsonAsync(
+                $"/api/v4/me/teams/{teamId}/staff/{staff}",
+                new { roleCeilingSlug = RoleSeeds.Caretaker, limitTo24Hours = false, seen = new { limitTo24Hours = false } }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var narrowing = (await managerClient.GetFromJsonAsync<JsonElement>($"/api/v4/me/teams/{teamId}"))
+            .GetProperty("staff").EnumerateArray().Single().GetProperty("narrowing");
+        narrowing.GetProperty("roleCeilingSlug").GetString().Should().Be(RoleSeeds.Caretaker);
+        narrowing.GetProperty("limitTo24Hours").GetBoolean().Should().BeTrue();
+        narrowing.GetProperty("endsAt").GetDateTimeOffset().Should().Be(end);
     }
 
     [Fact]
