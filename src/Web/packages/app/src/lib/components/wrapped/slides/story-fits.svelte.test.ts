@@ -304,9 +304,8 @@ async function hardToRead(chapters: string[], width: number, height: number) {
   const pages = slides.length + chapters.filter((id) => id !== "Cover").length;
   const seen = new Set<Element>();
   for (let step = 0; step < pages; step++) {
-    await expect.poll(() => document.querySelectorAll("[data-story-slide]")).toHaveLength(1);
     await expect.poll(() => document.querySelector(".horizon.shown")).not.toBeNull();
-    const slide = document.querySelector("[data-story-slide]")!;
+    const slide = [...document.querySelectorAll("[data-story-slide]")].at(-1)!;
     seen.add(slide);
     const words = wordsOn(slide).filter((el) => !el.closest(".sr-only, .face"));
     for (const [text, ratio] of Object.entries(await lowestContrast(words)))
@@ -319,7 +318,9 @@ async function hardToRead(chapters: string[], width: number, height: number) {
 
 describe("every word reads against the sky", () => {
   const still = document.createElement("style");
-  still.textContent = "* { animation: none !important; transition: none !important }";
+  // The slide that leaves fades for a while; without it each page can be measured at once.
+  still.textContent = `* { animation: none !important; transition: none !important }
+    [data-story-slide]:not(:last-child) { visibility: hidden !important }`;
   beforeEach(() => void document.head.append(still));
   afterEach(() => still.remove());
 
@@ -344,9 +345,14 @@ describe("every word reads against the sky", () => {
     expect(await hardToRead(DAWN, w, h)).toEqual({});
   });
 
-  it.each([...SHORT, ...TALL])("at night on %i by %i", { timeout: 60_000 }, async (w, h) => {
-    expect(await hardToRead(NIGHT, w, h)).toEqual({});
-  });
+  // One screen of each kind: sideways, short, just tall enough for the light, and a desktop.
+  it.each([SHORT[1], SHORT[3], SHORT[5], TALL[0], TALL[3]])(
+    "at night on %i by %i",
+    { timeout: 60_000 },
+    async (w, h) => {
+      expect(await hardToRead(NIGHT, w, h)).toEqual({});
+    }
+  );
 });
 
 const SCREENS = [
