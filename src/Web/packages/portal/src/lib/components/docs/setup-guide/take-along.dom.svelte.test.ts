@@ -163,7 +163,7 @@ describe("a plan from a link", () => {
       visit(HASH.slice(0, length));
       show(SetupGuide, {});
       expect(text()).toContain("This link is not complete");
-      expect(text()).toContain("Make a new one on the other device.");
+      expect(text()).toContain("Make a new link on the other device.");
       expect(control("Use the plan from the link")).toBeUndefined();
     }
     await press("Open my plan");
