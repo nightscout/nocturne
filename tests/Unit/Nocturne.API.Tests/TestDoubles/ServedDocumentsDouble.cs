@@ -41,10 +41,24 @@ internal sealed class ServedDocumentsDouble
         foods.Setup(s => s.GetFoodByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string id, CancellationToken _) => Read<Food>(id));
 
+        var heartRates = new Mock<IHeartRateService>();
+        heartRates.Setup(s => s.GetHeartRateByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => Read<HeartRate>(id));
+        var stepCounts = new Mock<IStepCountService>();
+        stepCounts.Setup(s => s.GetStepCountByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => Read<StepCount>(id));
+        var bodyWeights = new Mock<IBodyWeightService>();
+        bodyWeights.Setup(s => s.GetBodyWeightByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => Read<BodyWeight>(id));
+        var fluidIntakes = new Mock<IFluidIntakeService>();
+        fluidIntakes.Setup(s => s.GetFluidIntakeByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => Read<FluidIntake>(id));
+
         _services = new ServiceCollection()
             .AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor())
             .AddSingleton(entries.Object).AddSingleton(statuses.Object).AddSingleton(activities.Object)
             .AddSingleton(profiles.Object).AddSingleton(foods.Object)
+            .AddSingleton(heartRates.Object).AddSingleton(stepCounts.Object).AddSingleton(bodyWeights.Object).AddSingleton(fluidIntakes.Object)
             .BuildServiceProvider();
     }
 

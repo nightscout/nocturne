@@ -66,7 +66,7 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
         var publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(),
             Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IPatientDeviceStamper>(), history ?? Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(),
+            Mock.Of<IPatientDeviceStamper>(), history ?? Mock.Of<IPatientDeviceHistory>(h => h.ExplainAsync(It.IsAny<PatientDevice?>(), It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()) == Task.FromResult(true)), Mock.Of<IPrimaryCgm>(),
             new AuditContext(),
             Mock.Of<IApsSnapshotRepository>(),
             Devices(tenant),
@@ -74,7 +74,7 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
             Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<ITreatmentService>(),
             Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System,
-            new PublishSkipTally(),
+            new InMemoryConnectorStateStore(), new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<DevicePublisher>.Instance);
@@ -121,10 +121,14 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
         var tenant = await SeedTenantAsync();
         var refused = new PatientDevice
         {
-            Id = Guid.CreateVersion7(), DeviceCategory = DeviceCategory.CGM, Manufacturer = "Dexcom", Model = "G7",
+            Id = Guid.CreateVersion7(),
+            DeviceCategory = DeviceCategory.CGM,
+            Manufacturer = "Dexcom",
+            Model = "G7",
             SerialNumber = new string('x', 257),
         };
         var history = new Mock<IPatientDeviceHistory>();
+        history.Setup(h => h.ExplainAsync(It.IsAny<PatientDevice?>(), It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         await SyncAsync(tenant, history.Object, refused, Sent());
 

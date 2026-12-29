@@ -286,17 +286,13 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
 
     /// <summary>
     /// <see cref="IUpstreamDeletion{T}.DeletingAsync{TResult}"/>, with <paramref name="readSent"/> giving the documents the
-    /// records were sent as.
+    /// records were sent as, before the delete.
     /// </summary>
     protected async Task<TResult> DeletingAsync<TResult>(
         Func<Task<IEnumerable<SentDocument>>> readSent, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct)
     {
         IReadOnlyCollection<SentDocument> sent = [];
-        await LoggingUnsentDeleteAsync(async () =>
-        {
-            if (!NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is not null)
-                sent = [.. await readSent()];
-        }, ct);
+        await LoggingUnsentDeleteAsync(async () => sent = await ReadIfReadyAsync(readSent, ct), ct);
 
         var result = await delete();
         if (sent.Count > 0 && deleted(result))
@@ -304,6 +300,29 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             await RemoveAsync(sent, CancellationToken.None);
         return result;
     }
+
+    /// <summary>
+    /// <see cref="DeletingAsync{TResult}(Func{Task{IEnumerable{SentDocument}}}, Func{Task{TResult}}, Func{TResult, bool}, CancellationToken)"/>
+    /// for the collections whose deleted rows keep what was sent. It is read after the delete, so that it names a first
+    /// send accepted before the delete was committed.
+    /// </summary>
+    protected async Task<TResult> DeletingAsync<TResult>(
+        IWriteBackSentIds<T> sentIds, IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted)
+    {
+        var result = await delete();
+        if (deleted(result))
+        {
+            IReadOnlyCollection<SentDocument> sent = [];
+            await LoggingUnsentDeleteAsync(async () => sent = await ReadIfReadyAsync(
+                async () => OwnDocuments(await sentIds.GetSentIdsAsync(ids, CancellationToken.None)), CancellationToken.None), CancellationToken.None);
+            await RemoveAsync(sent, CancellationToken.None);
+        }
+
+        return result;
+    }
+
+    private async Task<IReadOnlyCollection<SentDocument>> ReadIfReadyAsync(Func<Task<IEnumerable<SentDocument>>> readSent, CancellationToken ct) =>
+        !NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is not null ? [.. await readSent()] : [];
 
     /// <inheritdoc cref="IUpstreamDeletion{T}.RemoveAsync"/>
     public Task RemoveAsync(IReadOnlyCollection<string> sentIds, CancellationToken ct = default) =>

@@ -14,6 +14,7 @@ namespace Nocturne.Core.Models.Identity;
 /// invisible in the columns and is knowable only by attempting the decrypt. All three fall back
 /// to "regenerate to see a link", and leave the link itself working, since resolution reads the digest.
 /// </param>
+/// <param name="DeletionStartedAt">When its deletion began; null when none has.</param>
 public sealed record TenantRecord(
     Guid Id,
     string Slug,
@@ -36,7 +37,8 @@ public sealed record TenantRecord(
     DateTime SysCreatedAt,
     DateTime SysUpdatedAt,
     DemoTenantConfig? DemoConfig,
-    DateTime? SlugChangedAt = null);
+    DateTime? SlugChangedAt = null,
+    DateTime? DeletionStartedAt = null);
 
 /// <summary>A demo tenant's operational state, which survives its resets.</summary>
 /// <param name="Kind">A <see cref="Demo.DemoTenantKind"/>.</param>
@@ -72,6 +74,7 @@ public sealed record NewTenant(
     DemoTenantConfig? DemoConfig = null);
 
 /// <summary>Changes to a tenant's columns; a null member leaves its column as it is.</summary>
+/// <param name="DeletionStartedAt">Kept only when none is stored, so a repeated deletion keeps the first time.</param>
 public sealed record TenantEdit(
     string? DisplayName = null,
     string? Slug = null,
@@ -86,7 +89,8 @@ public sealed record TenantEdit(
     DateTime? OnboardingCompletedAt = null,
     DateTime? SetupHubEnrolledAt = null,
     string? SetupStripDismissedRevision = null,
-    DemoConfigEdit? DemoConfig = null);
+    DemoConfigEdit? DemoConfig = null,
+    DateTime? DeletionStartedAt = null);
 
 /// <summary>
 /// Changes to a tenant's demo configuration, stored with the tenant edit that carries it; the row

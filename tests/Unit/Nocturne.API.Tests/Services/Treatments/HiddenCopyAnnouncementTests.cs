@@ -47,6 +47,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(TenantId);
     private readonly List<(string Action, string Id)> _sent = [];
     private readonly List<(string Action, string Id)> _writeBack = [];
+    private readonly List<Treatment> _created = [];
     private readonly List<Treatment> _documents = [];
     private readonly List<(string Id, string Json)> _v1 = [];
     private readonly Dictionary<string, string> _v3 = [];
@@ -77,7 +78,11 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
         var writeBack = new Mock<IDataEventSink<Treatment>>();
         writeBack.Setup(s => s.OnCreatedAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
-            .Callback<IReadOnlyList<Treatment>, CancellationToken>((items, _) => _writeBack.AddRange(items.Select(t => ("create", t.Id!))))
+            .Callback<IReadOnlyList<Treatment>, CancellationToken>((items, _) =>
+            {
+                _writeBack.AddRange(items.Select(t => ("create", t.Id!)));
+                _created.AddRange(items);
+            })
             .Returns(Task.CompletedTask);
         writeBack.Setup(s => s.OnUpdatedAsync(It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
             .Callback<Treatment, CancellationToken>((item, _) =>
@@ -115,7 +120,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         var overlapping = scope ?? Scope();
         var changes = new SubscribersPublisher(
             hiddenCopies, new InterruptedAnnouncement(between),
-            new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(overlapping, contexts)));
+            new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(overlapping, overlapping, contexts)));
         var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes);
         var carbs = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, changes);
         var checks = new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, changes);
@@ -2645,6 +2650,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         (sent.EventType, sent.Notes) = (eventType, "before");
         if (eventType == "BG Check")
             (sent.Glucose, sent.GlucoseType, sent.Units) = (120, "Finger", "mg/dl");
+        if (eventType == "Temp Basal")
+            (sent.Absolute, sent.Duration) = (1.2, 30);
         return sent;
     }
 
@@ -2674,6 +2681,10 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("BG Check", false, true)]
     [InlineData("Site Change", true, true)]
     [InlineData("Site Change", false, true)]
+    [InlineData("Temp Basal", true, false)]
+    [InlineData("Temp Basal", false, false)]
+    [InlineData("Temp Basal", true, true)]
+    [InlineData("Temp Basal", false, true)]
     public async Task A_change_of_a_dose_sent_as_another_event_reaches_clients_whole(string eventType, bool byTheDose, bool socket)
     {
         await UploadAsync(DoseAs(eventType, OtherPump));
@@ -2688,6 +2699,174 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         HoldsOnce(3, 24);
         var upstream = _documents.Should().ContainSingle().Subject;
         (upstream.EventType, upstream.Insulin, upstream.Carbs, upstream.Glucose).Should().Be((eventType, 3, 24, eventType == "BG Check" ? 120 : null));
+    }
+
+    /// <summary>A dose sent as another event is served as two treatments, and upstream holds the one document that was sent.</summary>
+    [Theory]
+    [InlineData("BG Check")]
+    [InlineData("Site Change")]
+    [InlineData("Temp Basal")]
+    public async Task A_dose_sent_as_another_event_is_created_whole(string eventType)
+    {
+        await UploadAsync(DoseAs(eventType, OtherPump));
+
+        (await ServedAsync()).Should().HaveCount(2);
+        _sent.Select(s => s.Action).Should().Equal("create", "create");
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+        _documents.Should().BeEmpty();
+        var upstream = _created.Should().ContainSingle().Subject;
+        (upstream.EventType, upstream.Insulin, upstream.Carbs, upstream.Glucose, upstream.Notes)
+            .Should().Be((eventType, 2.35, 24, eventType == "BG Check" ? 120 : null, "before"));
+    }
+
+    /// <summary>Reads show another source's copy of the temp basal, under whose id clients hold it.</summary>
+    [Theory]
+    [InlineData(Relay)]
+    [InlineData(Pump)]
+    public async Task A_change_of_a_dose_whose_temp_basal_has_a_copy_tells_of_the_one_shown(string first)
+    {
+        await UploadAsync(Dose("Temp Basal", first));
+        var sent = DoseAs("Temp Basal", OtherPump);
+        await UploadAsync(sent);
+        await ReloadAsync();
+
+        await ChangeAsync(socket: false, sent.Id!, new { absolute = 0.7, insulin = 3 });
+
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(3, 24);
+    }
+
+    /// <summary>A temp basal that does not read back is told of as its row held it, which is without the dose.</summary>
+    [Fact]
+    public async Task A_dose_sent_with_a_temp_basal_that_does_not_read_back_is_told_of_once()
+    {
+        var writer = Writer(new Between(WriteStep.BeforeTheEvent, async () =>
+        {
+            await using var db = await _contexts.CreateAsync();
+            await db.TempBasals.ExecuteDeleteAsync();
+        }, typeof(TempBasal)));
+
+        await writer.CreateTreatmentsAsync([DoseAs("Temp Basal", OtherPump)]);
+
+        HoldsOnce(2.35, 24);
+    }
+
+    [Theory]
+    [InlineData("BG Check")]
+    [InlineData("Site Change")]
+    [InlineData("Temp Basal")]
+    public async Task A_dose_sent_again_as_another_event_is_updated_whole(string eventType)
+    {
+        var sent = DoseAs(eventType, OtherPump);
+        var again = Resent(DoseAs(eventType, OtherPump), sent.Id, carbs: 30);
+        await UploadAsync(sent);
+        Forget();
+        again.Notes = "after";
+
+        await UploadAsync(again);
+
+        _sent.Select(s => s.Action).Should().Equal("update", "update");
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 30);
+        var upstream = _documents.Should().ContainSingle().Subject;
+        (upstream.EventType, upstream.Insulin, upstream.Carbs, upstream.Notes).Should().Be((eventType, 2.35, 30, "after"));
+    }
+
+    /// <summary>Clients hold the dose already, and get only the other event as a new document.</summary>
+    [Theory]
+    [InlineData("BG Check")]
+    [InlineData("Site Change")]
+    [InlineData("Temp Basal")]
+    public async Task A_stored_dose_sent_again_as_another_event_creates_only_that_event(string eventType)
+    {
+        var sent = Meal(OtherPump);
+        var again = DoseAs(eventType, OtherPump);
+        (again.Id, again.Mills) = (sent.Id, sent.Mills);
+        await UploadAsync(sent);
+        Forget();
+
+        await UploadAsync(again);
+
+        _sent.Select(s => s.Action).Should().BeEquivalentTo("update", "create");
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+    }
+
+    /// <summary>Clients hold the bolus, which gains carbs and is then served second.</summary>
+    [Fact]
+    public async Task A_stored_bolus_sent_again_with_carbs_and_a_temp_basal_is_updated()
+    {
+        var sent = Dose("Correction Bolus", OtherPump);
+        var again = DoseAs("Temp Basal", OtherPump);
+        (again.Id, again.Mills) = (sent.Id, sent.Mills);
+        await UploadAsync(sent);
+        Forget();
+
+        await UploadAsync(again);
+
+        _sent.Select(s => s.Action).Should().BeEquivalentTo("update", "create");
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+    }
+
+    /// <summary>Reads show another source's copy of the fingerstick, whose text is not that of the document sent.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_dose_sent_as_a_fingerstick_that_reads_hide_goes_upstream_with_its_own_text(bool changed)
+    {
+        var shown = DoseAs("BG Check", Pump);
+        (shown.Insulin, shown.Carbs, shown.Notes) = (null, null, "of the other source");
+        await UploadAsync(shown);
+        var sent = DoseAs("BG Check", OtherPump);
+        await UploadAsync(sent);
+
+        if (changed)
+        {
+            await ReloadAsync();
+            _documents.Clear();
+            await ChangeAsync(socket: false, sent.Id!, new { insulin = 3 });
+        }
+
+        var upstream = changed ? _documents.Should().ContainSingle().Subject : _created.Last();
+        (upstream.EventType, upstream.Insulin, upstream.Carbs, upstream.Notes).Should().Be(("BG Check", changed ? 3 : 2.35, 24, "before"));
+    }
+
+    /// <summary>Reads show another source's copy of the dose, which clients hold.</summary>
+    [Theory]
+    [InlineData("BG Check")]
+    [InlineData("Site Change")]
+    [InlineData("Temp Basal")]
+    public async Task A_dose_sent_as_another_event_that_reads_hide_creates_that_event_alone(string eventType)
+    {
+        await UploadAsync(Meal(Pump));
+
+        await UploadAsync(DoseAs(eventType, Relay));
+
+        (await ServedAsync()).Should().HaveCount(2);
+        await HoldsWhatReadsServeAsync();
+        HoldsOnce(2.35, 24);
+    }
+
+    [Theory]
+    [InlineData("BG Check", true)]
+    [InlineData("BG Check", false)]
+    [InlineData("Site Change", true)]
+    [InlineData("Site Change", false)]
+    [InlineData("Temp Basal", true)]
+    [InlineData("Temp Basal", false)]
+    public async Task A_batch_with_a_dose_sent_as_another_event_sends_each_treatment_once(string eventType, bool first)
+    {
+        var plain = Dose("Correction Bolus", Pump, At + 3_600_000);
+        var dose = DoseAs(eventType, OtherPump);
+
+        await Service.CreateTreatmentsAsync(first ? [dose, plain] : [plain, dose]);
+
+        (await ServedAsync()).Should().HaveCount(3);
+        _sent.Select(s => s.Action).Should().Equal("create", "create", "create");
+        await HoldsWhatReadsServeAsync();
+        _created.Select(t => t.EventType).Should().BeEquivalentTo(eventType, "Correction Bolus");
     }
 
     /// <summary>Reads show another source's copy of the dose, and the fingerstick it was sent as is still the app's own.</summary>
@@ -3909,7 +4088,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     /// <summary>What a V4 request publishes to: it sends no event of a treatment.</summary>
     private SubscribersPublisher V4Publisher(OverlappingWrites? scope = null) =>
-        new(new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(scope ?? Scope(), _contexts)));
+        new(new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(scope ?? Scope(), Scope(), _contexts)));
 
     private static Type? LastModelOf(string eventType) => eventType == "Meal Bolus" ? typeof(CarbIntake) : null;
 

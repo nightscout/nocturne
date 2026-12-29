@@ -8,8 +8,8 @@ namespace Nocturne.Core.Contracts.Events;
 /// A document is proven once upstream accepted a send of it that wrote no document upstream may have held before.
 /// The proof is the id it was sent under, kept on its rows. It stays when the rows are deleted or replaced and when a
 /// later pull claims them, so a delete never asks for their source again. Recording it is no change of the record:
-/// it moves no update time and leaves no audit entry. Only live rows take it, so a document that is deleted while its
-/// first send is under way stays upstream.
+/// it moves no update time and leaves no audit entry. The live rows take it, or the deleted ones of a document that was
+/// deleted while its send was under way.
 /// </remarks>
 /// <typeparam name="T">The document the records go upstream as.</typeparam>
 public interface IWriteBackSentIds<T>

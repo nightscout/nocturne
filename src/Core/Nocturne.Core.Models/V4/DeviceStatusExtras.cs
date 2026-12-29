@@ -14,7 +14,8 @@ namespace Nocturne.Core.Models.V4;
 public class DeviceStatusExtras
 {
     /// <summary>
-    /// UUID v7 primary key.
+    /// The primary key: a UUID v7, or, for a status with no snapshot, one that begins with the id it was uploaded with
+    /// (<see cref="MongoObjectId.NewRowId"/>).
     /// </summary>
     public Guid Id { get; set; }
 

@@ -244,8 +244,14 @@ public class MealReadServiceTests : IDisposable
         _dbContext.CarbIntakes.Add(new CarbIntakeEntity { Id = Guid.CreateVersion7(), TenantId = TestTenantId, Timestamp = at, Carbs = 60, CorrelationId = group });
         _dbContext.Boluses.Add(new BolusEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = TestTenantId, Timestamp = at, CorrelationId = group,
-            Insulin = 6, ImmediateInsulin = 2, BolusType = "Dual", Duration = 240,
+            Id = Guid.CreateVersion7(),
+            TenantId = TestTenantId,
+            Timestamp = at,
+            CorrelationId = group,
+            Insulin = 6,
+            ImmediateInsulin = 2,
+            BolusType = "Dual",
+            Duration = 240,
         });
         await _dbContext.SaveChangesAsync();
 
@@ -527,5 +533,87 @@ public class MealReadServiceTests : IDisposable
 
         body.SelectMany(e => e.CarbIntakes).Select(c => c.Id)
             .Should().BeEquivalentTo(new[] { atFrom.Id, atTo.Id });
+    }
+
+    private async Task<(MealEvent Meal, Guid Shown, Guid[] Copies)> ReadCopiesAsync(
+        string source, Action<CarbIntakeEntity>? shown = null, bool shownIsInTheMeal = true, int copyWithFoods = -1)
+    {
+        var at = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var (meal, elsewhere) = (Guid.NewGuid(), Guid.NewGuid());
+        CarbIntakeEntity[] carbs = [.. Enumerable.Range(0, 2).Select(_ => SeedCarbIntake(at, 45, meal, source)), SeedCarbIntake(at, 45, shownIsInTheMeal ? meal : elsewhere, source)];
+        BolusEntity[] doses = [.. Enumerable.Range(0, 2).Select(_ => SeedBolus(at, 2, meal, source)), SeedBolus(at, 2, shownIsInTheMeal ? meal : elsewhere, source)];
+        SeedCarbIntake(at, 10, meal, source);
+        SeedBolus(at, 0.5, meal, source);
+        shown?.Invoke(carbs[2]);
+        Guid[] copies = [.. carbs[..2].Select(c => c.Id).Order()];
+        if (copyWithFoods >= 0)
+            _dbContext.TreatmentFoods.Add(new TreatmentFoodEntity { Id = Guid.CreateVersion7(), TenantId = TestTenantId, CarbIntakeId = copies[copyWithFoods], Carbs = 45 });
+        await DuplicateGroups.LinkAsync(_dbContext, RecordType.CarbIntake, carbs[2].Id, carbs[0].Id, carbs[1].Id);
+        await DuplicateGroups.LinkAsync(_dbContext, RecordType.Bolus, doses[2].Id, doses[0].Id, doses[1].Id);
+
+        var read = (await GetMeals(at.AddHours(-1), at.AddHours(1))).Single(m => m.CorrelationId == meal);
+        read.Boluses.Any(b => b.Id == doses[2].Id).Should().Be(shownIsInTheMeal);
+        return (read, carbs[2].Id, copies);
+    }
+
+    /// <summary>A meal has its shown record, or one copy where that is in another meal.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetMeals_AnEventItsSourceHoldsSeveralTimes_CountsOnce(bool shownIsInTheMeal)
+    {
+        var (meal, shown, _) = await ReadCopiesAsync(DataSources.TidepoolConnector, shownIsInTheMeal: shownIsInTheMeal);
+
+        (meal.TotalCarbs, meal.TotalInsulin).Should().Be((55, 2.5));
+        meal.CarbIntakes.Any(c => c.Id == shown).Should().Be(shownIsInTheMeal);
+    }
+
+    /// <summary>A copy with foods stays beside it, since both hold something that a person can have entered.</summary>
+    [Theory]
+    [InlineData(-1, 60)]
+    [InlineData(1, 105)]
+    public async Task GetMeals_AShownRecordThatAPersonChanged_StandsForItsCopiesWithoutFoods(int copyWithFoods, double total)
+    {
+        var (meal, _, _) = await ReadCopiesAsync(DataSources.TidepoolConnector, shown =>
+        {
+            shown.Carbs = 50;
+            shown.EditedFields = [nameof(CarbIntake.Carbs)];
+        }, copyWithFoods: copyWithFoods);
+
+        meal.TotalCarbs.Should().Be(total);
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, true)]
+    [InlineData(0, false)]
+    [InlineData(1, false)]
+    public async Task GetMeals_ACopyWithFoods_TakesThePlaceOfTheOthers(int copy, bool shownIsInTheMeal)
+    {
+        var (meal, _, copies) = await ReadCopiesAsync(DataSources.TidepoolConnector, shownIsInTheMeal: shownIsInTheMeal, copyWithFoods: copy);
+
+        meal.TotalCarbs.Should().Be(55);
+        meal.CarbIntakes.Select(c => c.Id).Should().Contain(copies[copy]);
+    }
+
+    [Fact]
+    public async Task GetMeals_AChangedRecordInNoMeal_DoesNotStandForTheCopiesOfOtherFoods()
+    {
+        var at = new DateTime(2026, 3, 1, 12, 0, 0, DateTimeKind.Utc);
+        var changed = SeedCarbIntake(at, 50, null, DataSources.TidepoolConnector);
+        changed.EditedFields = [nameof(CarbIntake.Carbs)];
+        var copy = SeedCarbIntake(at.AddHours(3), 20, null, DataSources.TidepoolConnector);
+        await DuplicateGroups.LinkAsync(_dbContext, RecordType.CarbIntake, SeedCarbIntake(at.AddHours(3), 20, null, "nocturne-web").Id, copy.Id);
+
+        (await GetMeals(at.AddHours(-1), at.AddHours(4))).SelectMany(m => m.CarbIntakes).Select(c => c.Id)
+            .Should().Contain([changed.Id, copy.Id]);
+    }
+
+    [Fact]
+    public async Task GetMeals_ASourceThatHoldsEachEventOnce_KeepsEveryRecord()
+    {
+        var (meal, _, _) = await ReadCopiesAsync("nocturne-web");
+
+        (meal.TotalCarbs, meal.TotalInsulin).Should().Be((145, 6.5));
     }
 }

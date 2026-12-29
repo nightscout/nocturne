@@ -255,8 +255,29 @@ internal sealed class LegacyTreatmentStore(
             served.Add(other);
 
         var whole = ProjectAlone(doses);
-        AddBeside(whole, beside);
+        await AddBesideAsync(whole, beside, record, legacyId, ct);
         return new SplitUpload(whole, served);
+    }
+
+    /// <inheritdoc cref="ITreatmentStore.WithBesideAsync"/>
+    internal async Task<Treatment> WithBesideAsync(Treatment dose, string legacyId, CancellationToken ct)
+    {
+        if (await BesideDoseAsync(legacyId, ct) is not var (beside, record))
+            return dose;
+
+        var whole = dose.ShallowCopy();
+        await AddBesideAsync(whole, beside, record, legacyId, ct);
+        return whole;
+    }
+
+    private async Task AddBesideAsync(Treatment dose, Treatment beside, IV4Record? record, string legacyId, CancellationToken ct)
+    {
+        AddBeside(dose, beside);
+        // Another app's document of the dose may take it, whose key names none of these rows.
+        dose.CarriedRows = [.. new[] { dose.RecordId, dose.CarbsRecordId, beside.RecordId }.OfType<Guid>().Distinct()];
+        // The text of a fingerstick or a temp basal is a record of its own.
+        if (record is not (null or Note) && (await _repositories.Notes.GetByLegacyIdsAsync([legacyId], ct)).FirstOrDefault() is { } note)
+            NoteBeside.Of(note).ServeOn(dose);
     }
 
     private static readonly IReadOnlyList<ILegacyKeyedTreatmentTable> DoseTables =
@@ -276,13 +297,17 @@ internal sealed class LegacyTreatmentStore(
     }
 
     /// <summary>
-    /// The exercise, the fingerstick or the other event stored under <paramref name="legacyId"/> beside its dose, with its
-    /// record unless it is a state span.
+    /// The exercise, the temp basal, the fingerstick or the other event stored under <paramref name="legacyId"/> beside its
+    /// dose, with its record unless it is a state span. An extended bolus is part of the dose.
     /// </summary>
     private async Task<(Treatment Upload, IV4Record? Record)?> BesideDoseAsync(string legacyId, CancellationToken ct)
     {
         if (await _projection.GetUploadedStateSpanTreatmentAsync(legacyId, ct) is { } span)
             return (span, null);
+
+        var tempBasals = LegacyTreatmentTables.KeyedTableOf<TempBasal>();
+        if (await tempBasals.Records.FindAsync(_repositories, new LegacyRecordKey.LegacyId(legacyId), ct) is TempBasal { ExtendedBolusRate: null } tempBasal)
+            return (tempBasals.Project(tempBasal, CarbFoodIndex.Empty), tempBasal);
 
         foreach (var table in TablesBesideDose.Where(t => t.Model != typeof(BolusCalculation)))
         {
@@ -320,7 +345,7 @@ internal sealed class LegacyTreatmentStore(
             return stored;
 
         TakeFields(stored, ProjectAlone(doses), DoseFields.Contains);
-        stored.HasDoseBeside = !TreatmentTypes.IsTempBasal(stored.EventType);
+        stored.HasDoseBeside = true;
         // Carbs that joined the bolus under a key of their own are not of this document, and stay.
         if (doses is [Bolus { CorrelationId: { } group }]
             && (await _repositories.CarbIntakes.GetGroupCarbsAsync([group], ct)).Any())
@@ -345,7 +370,8 @@ internal sealed class LegacyTreatmentStore(
     private static void AddBeside(Treatment dose, Treatment beside)
     {
         TakeFields(dose, beside, field => !DoseFields.Contains(field) && !RowFields.Contains(field)
-            && (field is not ("duration" or "durationInMilliseconds") || beside is { HasSetDuration: true, Duration: > 0 }));
+            && (field is not ("duration" or "durationInMilliseconds") || beside is { HasSetDuration: true, Duration: > 0 }
+                || TreatmentTypes.IsTempBasal(beside.EventType)));
         dose.EventType = beside.EventType;
         dose.HasDoseBeside = true;
     }
@@ -621,6 +647,38 @@ internal sealed class LegacyTreatmentStore(
             .OfType<IV4Record>()
             .ToList();
         return (null, null, served.Find(record => record is not TempBasal) is (Bolus or CarbIntake) and var dose ? dose : served.FirstOrDefault());
+    }
+
+    /// <summary>
+    /// The records of <paramref name="result"/> that reads serve as a treatment beside the one that names it
+    /// (<see cref="NamedBy"/>): the event a dose was sent as, or the dose sent as an exercise or another span. None for a
+    /// treatment served as one. A Note is part of what it was written beside.
+    /// </summary>
+    internal static DecompositionResult? BesideOf(DecompositionResult result)
+    {
+        var isDose = NamedBy(result).Served is not (Bolus or CarbIntake);
+        bool IsBeside(object record) => record is IV4Record and not Note
+            && isDose == (record is Bolus or CarbIntake || LegacyTreatmentTables.IsPartOfDose(record));
+        if (!result.StoredRecords.Any(record => record is Bolus or CarbIntake)
+            || !result.StoredRecords.Any(record => IsBeside(record)))
+            return null;
+
+        var beside = new DecompositionResult { CorrelationId = result.CorrelationId };
+        beside.CreatedRecords.AddRange(result.CreatedRecords.Where(IsBeside));
+        beside.UpdatedRecords.AddRange(result.UpdatedRecords.Where(IsBeside));
+        beside.UnchangedRecords.AddRange(result.UnchangedRecords.Where(IsBeside));
+        return beside;
+    }
+
+    /// <summary>
+    /// The treatment <see cref="BesideOf"/> records are served as, named by its row, which costs no read. Carbs can be
+    /// served with a bolus of another upload, so they are resolved by their id.
+    /// </summary>
+    internal static StoredTreatment ToBeside(DecompositionResult beside)
+    {
+        var record = NamedBy(beside).Served!;
+        var treatment = LegacyTreatmentTables.ProjectAlone(record)!;
+        return new StoredTreatment.Named(treatment, record.Mills) { ServedId = record is CarbIntake ? null : treatment.Id };
     }
 
     /// <inheritdoc cref="ITreatmentStore.ReadBackAsync"/>
