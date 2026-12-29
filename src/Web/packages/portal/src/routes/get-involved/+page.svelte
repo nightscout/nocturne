@@ -153,14 +153,6 @@
   }
 </script>
 
-<svelte:head>
-  <title>Get Involved - Nocturne</title>
-  <meta
-    name="description"
-    content="Nocturne is built by volunteers. You don't need to write code to contribute. Here's where to start."
-  />
-</svelte:head>
-
 <div class="max-w-[1200px] mx-auto px-6">
   <section class="pt-20 pb-16 max-w-[760px]">
     <h1 class="text-headline font-bold text-foreground m-0 mb-5 text-balance">
