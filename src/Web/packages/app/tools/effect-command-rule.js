@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 const APP = resolve(import.meta.dirname, "..");
 const REMOTE_MODULE = /\.remote(\.[jt]s)?$/;
 const COMMAND_EXPORT = /^export const (\w+)\s*=\s*command\s*\(/gm;
+const RE_EXPORT = /^export \{([^}]*)\} from ["']([^"']+)["']/gm;
 
 // Array methods that run their callback before they return.
 const RUNS_NOW = new Set([
@@ -27,7 +28,16 @@ const commandsOf = (source, importer) => {
     ? resolve(APP, "src", path.slice(1))
     : resolve(dirname(importer), path);
   if (!existsSync(file)) return null;
-  return new Set([...readFileSync(file, "utf8").matchAll(COMMAND_EXPORT)].map(([, name]) => name));
+  const text = readFileSync(file, "utf8");
+  const commands = new Set([...text.matchAll(COMMAND_EXPORT)].map(([, name]) => name));
+  for (const [, names, from] of text.matchAll(RE_EXPORT)) {
+    const origin = commandsOf(from, file);
+    for (const entry of names.split(",")) {
+      const [name, exported = name] = entry.trim().split(/\s+as\s+/);
+      if (origin?.has(name)) commands.add(exported);
+    }
+  }
+  return commands;
 };
 
 const isFunction = (node) =>
@@ -46,6 +56,8 @@ const maySkip = (parent, child) => {
       return child !== parent.test;
     case "LogicalExpression":
       return child === parent.right;
+    case "AssignmentExpression":
+      return child === parent.right && ["??=", "||=", "&&="].includes(parent.operator);
     case "SwitchCase":
       return true;
     case "WhileStatement":
@@ -63,11 +75,15 @@ const maySkip = (parent, child) => {
 /** Whether `fn` has always awaited something by the time it reaches `call`. */
 const awaitedBefore = (fn, call, awaits) =>
   awaits.some((node) => {
-    if (node.range[1] > call.range[0]) return false;
+    if (contains(node, call) || node.range[1] > call.range[1]) return false;
     for (let child = node; ; child = child.parent) {
       if (child === fn) return true;
       if (isFunction(child)) return false;
-      if (contains(child.parent, call)) return contains(fn, child) && !maySkip(child.parent, child);
+      if (contains(child.parent, call))
+        return (
+          contains(fn, child) &&
+          (child.parent.type === "SwitchCase" || !maySkip(child.parent, child))
+        );
       if (maySkip(child.parent, child)) return false;
     }
   });
@@ -95,8 +111,8 @@ const isTracked = (call, awaits) => {
  * A command's call reads and writes its own pending count before it returns, so an effect that
  * tracks the call runs again because of it, without end.
  *
- * The rule sees a command imported from its own .remote module and called in the effect's own text.
- * It does not see a call through a helper, a prop or a local variable that holds the command.
+ * The rule does not see a call through a helper, even one declared in the effect, nor through a
+ * prop or a local variable that holds the command.
  */
 export const effectCommand = {
   rules: {
@@ -126,7 +142,10 @@ export const effectCommand = {
               const isNamespace = specifier.type === "ImportNamespaceSpecifier";
               for (const { identifier } of variable.references) {
                 const { parent } = identifier;
-                const isMember = parent.type === "MemberExpression" && parent.object === identifier;
+                const isMember =
+                  parent.type === "MemberExpression" &&
+                  parent.object === identifier &&
+                  !parent.computed;
                 if (isNamespace && !isMember) continue;
                 const callee = isNamespace ? parent : identifier;
                 const call = callee.parent;

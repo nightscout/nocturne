@@ -23,6 +23,7 @@ const tracked = [{ messageId: "tracked" }];
 const withImport = (code) => `import { save, load } from "./sample.remote";\n${code}`;
 const safe = (name, code) => ({ name, filename, code: withImport(code) });
 const flagged = (name, code) => ({ ...safe(name, code), errors: tracked });
+const inAsync = (code) => `$effect(() => { (async () => { ${code} })(); });`;
 
 new RuleTester({ languageOptions }).run("effect/no-tracked-command (script)", rule, {
   valid: [
@@ -37,6 +38,10 @@ new RuleTester({ languageOptions }).run("effect/no-tracked-command (script)", ru
       "after an await in a condition",
       "$effect(() => { (async () => { if (await ready()) save(id); })(); });"
     ),
+    safe("after an await in its argument", inAsync("await save(await load(id));")),
+    safe("after an await in its case", inAsync("switch (a) { case 1: await tick(); save(id); }")),
+    safe("after an await in its branch", inAsync("if (a) { await tick(); save(id); }")),
+    safe("after an awaited assignment", inAsync("const x = await load(id); save(x);")),
     safe("a then callback", "$effect(() => { load(id).then(() => save(id)); });"),
     safe("a catch callback", "$effect(() => { load(id).catch(() => save(id)); });"),
     safe("a timer", "$effect(() => { setTimeout(() => save(id), 100); });"),
@@ -59,6 +64,7 @@ new RuleTester({ languageOptions }).run("effect/no-tracked-command (script)", ru
     },
     // The limit the rule documents.
     safe("a helper", "const send = () => save(id);\n$effect(() => { send(); });"),
+    safe("a helper in the effect", "$effect(() => { const send = () => save(id); send(); });"),
   ],
   invalid: [
     flagged("a direct call", "$effect(() => { save(id); });"),
@@ -81,7 +87,31 @@ new RuleTester({ languageOptions }).run("effect/no-tracked-command (script)", ru
       "after an await of another function",
       "$effect(() => { const later = async () => { await tick(); }; save(id); });"
     ),
-    flagged("each item of a list", "$effect(() => { ids.forEach((id) => save(id)); });"),
+    flagged("an await that holds the call", inAsync("await all([load(id), save(id)]);")),
+    flagged("after an await behind &&", inAsync("a && (await tick()); save(id);")),
+    flagged("after an await behind ??=", inAsync("a ??= await load(id); save(id);")),
+    flagged("in the next case", inAsync("switch (a) { case 1: await tick(); case 2: save(id); }")),
+    flagged("after a switch", inAsync("switch (a) { case 1: await tick(); } save(id);")),
+    flagged("after a while loop", inAsync("while (a) { await tick(); } save(id);")),
+    flagged("after a for loop", inAsync("for (; a; ) { await tick(); } save(id);")),
+    flagged("after a for...in loop", inAsync("for (const x in a) { await tick(); } save(id);")),
+    flagged("after a for...of loop", inAsync("for (const x of a) { await tick(); } save(id);")),
+    flagged("after a catch", inAsync("try { open(); } catch { await tick(); } save(id);")),
+    flagged("an effect after a top-level await", "await tick();\n$effect(() => { save(id); });"),
+    ...[
+      "every",
+      "filter",
+      "find",
+      "findIndex",
+      "flatMap",
+      "forEach",
+      "map",
+      "reduce",
+      "some",
+      "sort",
+    ].map((method) =>
+      flagged(`a callback of ${method}`, `$effect(() => { ids.${method}((id) => save(id)); });`)
+    ),
     flagged(
       "a promise executor",
       "$effect(() => { new Promise((done) => save(id).then(done)); });"
@@ -97,6 +127,12 @@ new RuleTester({ languageOptions }).run("effect/no-tracked-command (script)", ru
       filename,
       code: 'import * as remote from "./sample.remote";\n$effect(() => { remote.load(id); remote.save(id); });',
       errors: [{ messageId: "tracked", data: { name: "remote.save" } }],
+    },
+    {
+      name: "a re-export",
+      filename,
+      code: 'import { send, read } from "./reexport.remote";\n$effect(() => { read(id); send(id); });',
+      errors: [{ messageId: "tracked", data: { name: "send" } }],
     },
     {
       name: "a missing module",
