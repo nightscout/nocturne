@@ -9,8 +9,8 @@
   <GuideHeading>This link is not complete</GuideHeading>
   <div class="mt-4 max-w-prose space-y-2 text-muted-foreground">
     <p class="text-foreground">
-      A part of the link is missing, so the guide does not use its plan. Make a new one on the other
-      device.
+      A part of the link is missing, so the guide does not use its plan. Make a new link on the
+      other device.
     </p>
     <p>
       Open your plan there, and select “Continue on another device”. Copy the full link, or use the
