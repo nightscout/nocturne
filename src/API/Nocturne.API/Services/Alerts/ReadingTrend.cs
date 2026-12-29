@@ -9,7 +9,8 @@ namespace Nocturne.API.Services.Alerts;
 /// <c>trend</c> bucket of <see cref="SensorContext"/>.
 /// </summary>
 /// <remarks>
-/// A stored (vendor) <see cref="SensorGlucose.TrendRate"/> is used unchanged. Without one, the rate
+/// A stored (vendor) <see cref="SensorGlucose.TrendRate"/> is used unchanged. Without one, or with one
+/// past <see cref="ValueLimits.GlucoseMgdlPerMinute"/>, the rate
 /// is derived from the reading and the nearest earlier reading of its stream
 /// (<see cref="CanonicalGlucoseStream.StreamKey"/>) from its uploader
 /// (<see cref="V4RecordBase.DataSource"/>), when that reading is at least <see cref="MinGap"/>
@@ -46,7 +47,7 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
     public static ReadingTrend Of(
         SensorGlucose reading, IEnumerable<(SensorGlucose Reading, Guid? DuplicateOf)> earlier)
     {
-        var rate = reading.TrendRate?.ToDecimal() ?? Derive(reading, PreviousOf(reading, earlier));
+        var rate = VendorRate(reading)?.ToDecimal() ?? Derive(reading, PreviousOf(reading, earlier));
         return new ReadingTrend(rate, rate is { } r ? BucketOf(r) : BucketOf(reading.Direction));
     }
 
@@ -58,7 +59,7 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
     public static async Task<ReadingTrend> ForAsync(
         SensorGlucose reading, ICanonicalGlucoseService canonical, CancellationToken ct)
     {
-        if (reading.TrendRate is not null || !AlertReadings.HasValue(reading))
+        if (VendorRate(reading) is not null || !AlertReadings.HasValue(reading))
             return Of(reading, []);
 
         var previous = await canonical.GetStreamPredecessorAsync(reading, reading.Timestamp - MaxGap, ct);
@@ -87,6 +88,9 @@ internal readonly record struct ReadingTrend(decimal? Rate, TrendBucket? Bucket)
                         && CanonicalGlucoseStream.StreamKey(c) == stream)
             .MaxBy(c => c.Timestamp);
     }
+
+    private static double? VendorRate(SensorGlucose reading) =>
+        reading.TrendRate.OrUnknown(ValueLimits.GlucoseMgdlPerMinute);
 
     private static decimal? Derive(SensorGlucose reading, SensorGlucose? previous)
     {

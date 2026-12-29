@@ -1,0 +1,534 @@
+{
+  "/": {
+    "heading": "Open-source diabetes dashboard",
+    "line": "Works with your Nightscout apps",
+    "alt": "Open-source diabetes dashboard, beside a screenshot of Nocturne"
+  },
+  "/features": {
+    "heading": "Features",
+    "alt": "Features, beside a screenshot of Nocturne"
+  },
+  "/demo": {
+    "heading": "Live demo",
+    "alt": "Live demo, beside a screenshot of Nocturne"
+  },
+  "/faq": {
+    "heading": "FAQ",
+    "alt": "FAQ, beside a screenshot of Nocturne"
+  },
+  "/roadmap": {
+    "heading": "Roadmap",
+    "alt": "Roadmap, beside a screenshot of Nocturne"
+  },
+  "/changelog": {
+    "heading": "Changelog",
+    "alt": "Changelog, beside the commands that update Nocturne"
+  },
+  "/blog": {
+    "heading": "Blog",
+    "alt": "Blog, beside a screenshot of Nocturne"
+  },
+  "/get-involved": {
+    "heading": "Get involved",
+    "alt": "Get involved, beside the commands that start Nocturne from its source"
+  },
+  "/studio": {
+    "heading": "Studio",
+    "alt": "Studio, beside a screenshot of Nocturne"
+  },
+  "/docs": {
+    "heading": "Documentation",
+    "alt": "Documentation, beside a screenshot of Nocturne"
+  },
+  "/docs/getting-started": {
+    "heading": "Quick start",
+    "line": "Getting started",
+    "alt": "Quick start, beside a screenshot of Nocturne"
+  },
+  "/docs/migrating-from-nightscout": {
+    "heading": "Migrating from Nightscout",
+    "line": "Getting started",
+    "alt": "Migrating from Nightscout, beside the logos of Nightscout and Nocturne"
+  },
+  "/docs/managed-service": {
+    "heading": "Managed service providers",
+    "line": "Managed service",
+    "alt": "Managed service providers, beside the logos of nocturne.run and Nocturne"
+  },
+  "/docs/installation": {
+    "heading": "Installation",
+    "alt": "Installation, beside the logos of Docker Compose, Podman, Proxmox and Home Assistant"
+  },
+  "/docs/installation/install-script": {
+    "heading": "Install script",
+    "line": "Installation",
+    "alt": "Install script, beside the command that installs Nocturne"
+  },
+  "/docs/installation/docker-compose": {
+    "heading": "Docker Compose",
+    "line": "Installation",
+    "alt": "Docker Compose, beside the logos of Docker Compose and Nocturne"
+  },
+  "/docs/installation/podman": {
+    "heading": "Podman",
+    "line": "Installation",
+    "alt": "Podman, beside the logos of Podman and Nocturne"
+  },
+  "/docs/installation/portainer": {
+    "heading": "Portainer",
+    "line": "Installation",
+    "alt": "Portainer, beside the logos of Portainer and Nocturne"
+  },
+  "/docs/installation/oracle-cloud": {
+    "heading": "Oracle Cloud",
+    "line": "Installation",
+    "alt": "Oracle Cloud, beside the logos of Oracle and Nocturne"
+  },
+  "/docs/installation/proxmox": {
+    "heading": "Proxmox VE",
+    "line": "Installation",
+    "alt": "Proxmox VE, beside the logos of Proxmox and Nocturne"
+  },
+  "/docs/installation/home-assistant": {
+    "heading": "Home Assistant",
+    "line": "Installation",
+    "alt": "Home Assistant, beside the logos of Home Assistant and Nocturne"
+  },
+  "/docs/installation/byo-postgres": {
+    "heading": "Bring your own PostgreSQL",
+    "line": "Installation",
+    "alt": "Bring your own PostgreSQL, beside the logos of PostgreSQL and Nocturne"
+  },
+  "/docs/installation/reverse-proxy": {
+    "heading": "Bring your own reverse proxy",
+    "line": "Installation",
+    "alt": "Bring your own reverse proxy, beside the logos of nginx and Nocturne"
+  },
+  "/docs/installation/lost-env-file": {
+    "heading": "Lost the .env file",
+    "line": "Installation",
+    "alt": "Lost the .env file, beside an .env file with no keys"
+  },
+  "/docs/installation/move-server": {
+    "heading": "Move to another server",
+    "line": "Installation",
+    "alt": "Move to another server, beside the commands that stop and start Nocturne"
+  },
+  "/docs/authentication": {
+    "heading": "Authentication",
+    "alt": "Authentication, beside a screenshot of Nocturne"
+  },
+  "/docs/authentication/passkeys": {
+    "heading": "Passkeys and fallbacks",
+    "line": "Authentication",
+    "alt": "Passkeys and fallbacks, beside a screenshot of Nocturne"
+  },
+  "/docs/authentication/request-membership": {
+    "heading": "Request membership",
+    "line": "Authentication",
+    "alt": "Request membership, beside a screenshot of Nocturne"
+  },
+  "/docs/authentication/google": {
+    "heading": "Sign in with Google",
+    "line": "Authentication",
+    "alt": "Sign in with Google, beside the logos of Google and Nocturne"
+  },
+  "/docs/authentication/github": {
+    "heading": "Sign in with GitHub",
+    "line": "Authentication",
+    "alt": "Sign in with GitHub, beside the logos of GitHub and Nocturne"
+  },
+  "/docs/authentication/apple": {
+    "heading": "Sign in with Apple",
+    "line": "Authentication",
+    "alt": "Sign in with Apple, beside the logos of Apple and Nocturne"
+  },
+  "/docs/authentication/oidc": {
+    "heading": "Generic OIDC sign-in",
+    "line": "Authentication",
+    "alt": "Generic OIDC sign-in, beside the address of an OpenID Connect discovery document"
+  },
+  "/docs/sharing": {
+    "heading": "Sharing & privacy",
+    "alt": "Sharing & privacy, beside a screenshot of Nocturne"
+  },
+  "/docs/sharing/public-link": {
+    "heading": "Public share link",
+    "line": "Sharing & privacy",
+    "alt": "Public share link, beside a screenshot of Nocturne"
+  },
+  "/docs/sharing/members": {
+    "heading": "Member accounts and invites",
+    "line": "Sharing & privacy",
+    "alt": "Member accounts and invites, beside a screenshot of Nocturne"
+  },
+  "/docs/sharing/guest-links": {
+    "heading": "Temporary guest links",
+    "line": "Sharing & privacy",
+    "alt": "Temporary guest links, beside a screenshot of Nocturne"
+  },
+  "/docs/sharing/clock": {
+    "heading": "Clocks",
+    "line": "Sharing & privacy",
+    "alt": "Clocks, beside a screenshot of Nocturne"
+  },
+  "/docs/food": {
+    "heading": "Food & carbs",
+    "alt": "Food & carbs, beside a screenshot of Nocturne"
+  },
+  "/docs/food/carbs": {
+    "heading": "Carb entries",
+    "line": "Food & carbs",
+    "alt": "Carb entries, beside a screenshot of Nocturne"
+  },
+  "/docs/food/catalog": {
+    "heading": "The food catalog",
+    "line": "Food & carbs",
+    "alt": "The food catalog, beside a screenshot of Nocturne"
+  },
+  "/docs/food/meals": {
+    "heading": "Meals and food attribution",
+    "line": "Food & carbs",
+    "alt": "Meals and food attribution, beside a screenshot of Nocturne"
+  },
+  "/docs/food/deduplication": {
+    "heading": "Duplicate carbs",
+    "line": "Food & carbs",
+    "alt": "Duplicate carbs, beside a screenshot of Nocturne"
+  },
+  "/docs/trackers": {
+    "heading": "Trackers",
+    "alt": "Trackers, beside a screenshot of Nocturne"
+  },
+  "/docs/trackers/setting-up": {
+    "heading": "Setting up a tracker",
+    "line": "Trackers",
+    "alt": "Setting up a tracker, beside a screenshot of Nocturne"
+  },
+  "/docs/trackers/everyday-use": {
+    "heading": "Everyday use of trackers",
+    "line": "Trackers",
+    "alt": "Everyday use of trackers, beside a screenshot of Nocturne"
+  },
+  "/docs/reports": {
+    "heading": "Reports",
+    "alt": "Reports, beside a report in Nocturne"
+  },
+  "/docs/reports/executive-summary": {
+    "heading": "Executive summary",
+    "line": "Reports",
+    "alt": "Executive summary, beside a report in Nocturne"
+  },
+  "/docs/reports/agp": {
+    "heading": "Glucose profile (AGP)",
+    "line": "Reports",
+    "alt": "Glucose profile (AGP), beside a report in Nocturne"
+  },
+  "/docs/reports/glucose-distribution": {
+    "heading": "Glucose distribution",
+    "line": "Reports",
+    "alt": "Glucose distribution, beside a report in Nocturne"
+  },
+  "/docs/reports/hourly-stats": {
+    "heading": "Hourly patterns",
+    "line": "Reports",
+    "alt": "Hourly patterns, beside a report in Nocturne"
+  },
+  "/docs/reports/readings": {
+    "heading": "Readings",
+    "line": "Reports",
+    "alt": "Readings, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/day-in-review": {
+    "heading": "Day in review",
+    "line": "Reports",
+    "alt": "Day in review, beside a report in Nocturne"
+  },
+  "/docs/reports/week-to-week": {
+    "heading": "Week to week",
+    "line": "Reports",
+    "alt": "Week to week, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/comparison": {
+    "heading": "Comparison",
+    "line": "Reports",
+    "alt": "Comparison, beside a report in Nocturne"
+  },
+  "/docs/reports/trends": {
+    "heading": "Trends",
+    "line": "Reports",
+    "alt": "Trends, beside a report in Nocturne"
+  },
+  "/docs/reports/year-overview": {
+    "heading": "Year overview",
+    "line": "Reports",
+    "alt": "Year overview, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/ehba1c": {
+    "heading": "Estimated HbA1c",
+    "line": "Reports",
+    "alt": "Estimated HbA1c, beside a report in Nocturne"
+  },
+  "/docs/reports/treatments": {
+    "heading": "Treatment log",
+    "line": "Reports",
+    "alt": "Treatment log, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/insulin-delivery": {
+    "heading": "Insulin delivery",
+    "line": "Reports",
+    "alt": "Insulin delivery, beside a report in Nocturne"
+  },
+  "/docs/reports/basal-analysis": {
+    "heading": "Basal analysis",
+    "line": "Reports",
+    "alt": "Basal analysis, beside a report in Nocturne"
+  },
+  "/docs/reports/idp": {
+    "heading": "Insulin dosing profile",
+    "line": "Reports",
+    "alt": "Insulin dosing profile, beside a report in Nocturne"
+  },
+  "/docs/reports/site-change-impact": {
+    "heading": "Site change impact",
+    "line": "Reports",
+    "alt": "Site change impact, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/loop-analysis": {
+    "heading": "Loop analysis",
+    "line": "Reports",
+    "alt": "Loop analysis, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/loop-analysis/daily-profile": {
+    "heading": "Loop daily profile",
+    "line": "Reports",
+    "alt": "Loop daily profile, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/loop-analysis/meals-and-events": {
+    "heading": "Meals and events",
+    "line": "Reports",
+    "alt": "Meals and events, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/loop-analysis/prediction-accuracy": {
+    "heading": "Loop prediction accuracy",
+    "line": "Reports",
+    "alt": "Loop prediction accuracy, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/loop-analysis/loop-health": {
+    "heading": "Loop health",
+    "line": "Reports",
+    "alt": "Loop health, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/loop-analysis/settings-evidence": {
+    "heading": "Settings evidence",
+    "line": "Reports",
+    "alt": "Settings evidence, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/loop-analysis/recurring-events": {
+    "heading": "Recurring events",
+    "line": "Reports",
+    "alt": "Recurring events, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/data-quality": {
+    "heading": "Data quality",
+    "line": "Reports",
+    "alt": "Data quality, beside a report in Nocturne"
+  },
+  "/docs/reports/battery": {
+    "heading": "Battery",
+    "line": "Reports",
+    "alt": "Battery, beside a report in Nocturne"
+  },
+  "/docs/reports/steps": {
+    "heading": "Step count",
+    "line": "Reports",
+    "alt": "Step count, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/heart-rate": {
+    "heading": "Heart rate",
+    "line": "Reports",
+    "alt": "Heart rate, beside a report in Nocturne"
+  },
+  "/docs/reports/sleep": {
+    "heading": "Sleep & overnight",
+    "line": "Reports",
+    "alt": "Sleep & overnight, beside a screenshot of Nocturne"
+  },
+  "/docs/reports/custom": {
+    "heading": "Custom reports",
+    "line": "Reports",
+    "alt": "Custom reports, beside a screenshot of Nocturne"
+  },
+  "/docs/alerts": {
+    "heading": "Alerts",
+    "alt": "Alerts, beside a screenshot of Nocturne"
+  },
+  "/docs/alerts/building-rules": {
+    "heading": "Building an alert rule",
+    "line": "Alerts",
+    "alt": "Building an alert rule, beside a screenshot of Nocturne"
+  },
+  "/docs/alerts/conditions": {
+    "heading": "Alert conditions",
+    "line": "Alerts",
+    "alt": "Alert conditions, beside a screenshot of Nocturne"
+  },
+  "/docs/alerts/combining": {
+    "heading": "Combining alert conditions",
+    "line": "Alerts",
+    "alt": "Combining alert conditions, beside a screenshot of Nocturne"
+  },
+  "/docs/alerts/sustained": {
+    "heading": "Alert conditions that must last",
+    "line": "Alerts",
+    "alt": "Alert conditions that must last, beside a screenshot of Nocturne"
+  },
+  "/docs/alerts/when-an-alert-fires": {
+    "heading": "When an alert fires",
+    "line": "Alerts",
+    "alt": "When an alert fires, beside a screenshot of Nocturne"
+  },
+  "/docs/alerts/recipes": {
+    "heading": "Example alert rules",
+    "line": "Alerts",
+    "alt": "Example alert rules, beside a screenshot of Nocturne"
+  },
+  "/docs/alerts/testing": {
+    "heading": "Testing alert rules",
+    "line": "Alerts",
+    "alt": "Testing alert rules, beside a screenshot of Nocturne"
+  },
+  "/docs/alerts/email": {
+    "heading": "Email alerts with Resend",
+    "line": "Alerts",
+    "alt": "Email alerts with Resend, beside a screenshot of Nocturne"
+  },
+  "/docs/bots": {
+    "heading": "Chat bots",
+    "alt": "Chat bots, beside the logos of Discord, Slack, Telegram and WhatsApp"
+  },
+  "/docs/bots/discord": {
+    "heading": "Discord bot",
+    "line": "Chat bots",
+    "alt": "Discord bot, beside the logos of Discord and Nocturne"
+  },
+  "/docs/bots/slack": {
+    "heading": "Slack bot",
+    "line": "Chat bots",
+    "alt": "Slack bot, beside the logos of Slack and Nocturne"
+  },
+  "/docs/bots/telegram": {
+    "heading": "Telegram bot",
+    "line": "Chat bots",
+    "alt": "Telegram bot, beside the logos of Telegram and Nocturne"
+  },
+  "/docs/bots/whatsapp": {
+    "heading": "WhatsApp bot",
+    "line": "Chat bots",
+    "alt": "WhatsApp bot, beside the logos of WhatsApp and Nocturne"
+  },
+  "/docs/data-sources/labels": {
+    "heading": "Labels and status",
+    "line": "Data sources",
+    "alt": "Labels and status, beside a screenshot of Nocturne"
+  },
+  "/docs/data-sources/google-health": {
+    "heading": "Google Health",
+    "line": "Data sources",
+    "alt": "Google Health, beside the logos of Google Health and Nocturne"
+  },
+  "/docs/data-sources/oura": {
+    "heading": "Oura",
+    "line": "Data sources",
+    "alt": "Oura, beside the logos of Oura and Nocturne"
+  },
+  "/docs/configuration": {
+    "heading": "Configuration guide",
+    "line": "Configuration",
+    "alt": "Configuration guide, beside a screenshot of Nocturne"
+  },
+  "/docs/usage-report": {
+    "heading": "Usage report",
+    "line": "Configuration",
+    "alt": "Usage report, beside the part of the usage report that is always sent"
+  },
+  "/docs/page-counts": {
+    "heading": "Page counts",
+    "line": "Configuration",
+    "alt": "Page counts, beside the count of one page on one day"
+  },
+  "/docs/updates": {
+    "heading": "Database updates as a separate step",
+    "line": "Configuration",
+    "alt": "Database updates as a separate step, beside the command that updates the database"
+  },
+  "/docs/observability": {
+    "heading": "OpenTelemetry",
+    "line": "Observability",
+    "alt": "OpenTelemetry, beside the OpenTelemetry settings"
+  },
+  "/docs/windows-widget": {
+    "heading": "Windows 11 widget",
+    "line": "Windows widget",
+    "alt": "Windows 11 widget, beside the Nocturne logo of the Windows widget"
+  },
+  "/docs/browser-extension": {
+    "heading": "Browser extension",
+    "alt": "Browser extension, beside the popup of the browser extension"
+  },
+  "/docs/pebble": {
+    "heading": "Pebble watchface",
+    "alt": "Pebble watchface, beside the Nocturne watchface for Pebble"
+  },
+  "/docs/connecting-apps": {
+    "heading": "App authorization with OAuth",
+    "line": "Connecting apps",
+    "alt": "App authorization with OAuth, beside a screenshot of Nocturne"
+  },
+  "/docs/connecting-apps/device-flow": {
+    "heading": "Mobile and device flow",
+    "line": "Connecting apps",
+    "alt": "Mobile and device flow, beside a screenshot of Nocturne"
+  },
+  "/docs/connecting-apps/aid-app-keys": {
+    "heading": "API keys for AID apps",
+    "line": "Connecting apps",
+    "alt": "API keys for AID apps, beside a screenshot of Nocturne"
+  },
+  "/docs/connecting-apps/n8n": {
+    "heading": "n8n and automation tools",
+    "line": "Connecting apps",
+    "alt": "n8n and automation tools, beside the logos of n8n and Nocturne"
+  },
+  "/docs/connecting-apps/alexa": {
+    "heading": "Alexa",
+    "line": "Connecting apps",
+    "alt": "Alexa, beside a question to Alexa and its answer"
+  },
+  "/docs/sdks": {
+    "heading": "Official SDKs",
+    "line": "SDKs",
+    "alt": "Official SDKs, beside the command that installs an SDK"
+  },
+  "/docs/ai-skills": {
+    "heading": "Agent skills",
+    "line": "AI agents",
+    "alt": "Agent skills, beside the command that installs the agent skills"
+  },
+  "/scalar": {
+    "heading": "API reference",
+    "alt": "API reference, beside endpoints of the Nocturne and Nightscout APIs"
+  },
+  "/docs/windows-widget-privacy": {
+    "heading": "Windows widget privacy policy",
+    "alt": "Windows widget privacy policy, beside the Nocturne logo of the Windows widget"
+  },
+  "/docs/browser-extension-privacy": {
+    "heading": "Browser extension privacy policy",
+    "alt": "Browser extension privacy policy, beside the settings of the browser extension"
+  },
+  "/docs/pebble-privacy": {
+    "heading": "Pebble watchface privacy policy",
+    "alt": "Pebble watchface privacy policy, beside the Nocturne watchface for Pebble"
+  }
+}

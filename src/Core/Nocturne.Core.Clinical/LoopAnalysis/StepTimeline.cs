@@ -17,6 +17,21 @@ public static class SortedSearch
         }
         return lo;
     }
+
+    /// <summary>
+    /// Index of the first element of <paramref name="sorted"/> for which <paramref name="reached"/> holds, or
+    /// its count when it holds for none. Once it holds it must hold for every later element.
+    /// </summary>
+    public static int FirstWhere<T>(IReadOnlyList<T> sorted, Func<T, bool> reached)
+    {
+        int lo = 0, hi = sorted.Count;
+        while (lo < hi)
+        {
+            var mid = (lo + hi) >>> 1;
+            if (reached(sorted[mid])) hi = mid; else lo = mid + 1;
+        }
+        return lo;
+    }
 }
 
 /// <summary>A value held over <c>[Start, End)</c>.</summary>

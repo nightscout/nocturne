@@ -82,7 +82,7 @@ public static partial class ContributionValidation
     {
         var value = GitHubPrClient.SanitizeMetadata(name);
         value = markdown
-            ? value.Replace("\\", "\\\\").Replace("@", "\\@").Replace("#", "\\#").Replace("`", "\\`")
+            ? value.Replace("\\", "\\\\").Replace("@", "\\@").Replace("#", "\\#").Replace("`", "\\`").Replace("[", "\\[").Replace("]", "\\]")
             : new string([.. value.Where(c => c is not '@' and not '#')]);
 
         // Last, because dropping a "#" above can splice a reference back

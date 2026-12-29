@@ -36,6 +36,7 @@ public class AccessRequestController(
     ISubjectDeletion subjectDeletion,
     IAccessRequestService accessRequests,
     ITenantAccessor tenantAccessor,
+    ITenantRepository tenants,
     ILogger<AccessRequestController> logger) : ControllerBase
 {
     [HttpGet]
@@ -45,12 +46,25 @@ public class AccessRequestController(
     {
         var pending = await subjects.ListPendingAccessRequestsAsync(ct);
 
-        return Ok(pending.Select(s => new AccessRequestDto
+        var here = tenantAccessor.Context?.TenantId;
+        var requests = new List<(SubjectRecord Subject, bool CanApproveHere, Guid? Site)>();
+        foreach (var subject in pending)
         {
-            SubjectId = s.Id,
-            Name = s.Name,
-            Message = s.AccessRequestMessage,
-            CreatedAt = s.CreatedAt,
+            var madeHere = here is { } tenant && await accessRequests.IsMadeOnAsync(subject, tenant, ct);
+            requests.Add((subject, madeHere || here is null, madeHere ? here : subject.AccessRequestTenantId));
+        }
+
+        var siteIds = requests.Select(r => r.Site).OfType<Guid>().Distinct().ToList();
+        var names = (await tenants.GetManyAsync(siteIds, ct)).ToDictionary(t => t.Id, t => t.DisplayName);
+
+        return Ok(requests.Select(r => new AccessRequestDto
+        {
+            SubjectId = r.Subject.Id,
+            Name = r.Subject.Name,
+            Message = r.Subject.AccessRequestMessage,
+            CreatedAt = r.Subject.CreatedAt,
+            SiteName = r.Site is { } site ? names.GetValueOrDefault(site) : null,
+            CanApproveHere = r.CanApproveHere,
         }).ToList());
     }
 
@@ -67,7 +81,8 @@ public class AccessRequestController(
         [FromBody] ApproveAccessRequestRequest request,
         CancellationToken ct)
     {
-        if (await HttpContext.IsCallerInactiveAsync(ct))
+        // The route is also served at the server's own address, where no tenant is resolved.
+        if (await HttpContext.IsCallerInactiveAsync(ct) || await HttpContext.IsSessionCallerInactiveAsync(ct))
             return Challenge();
 
         if (HttpContext.CallerGrantCeiling() is not { } ceiling)
@@ -112,6 +127,13 @@ public class AccessRequestController(
                 return this.BadRequestProblem(AccessEndRequest.OwnerDetail);
             case ApproveAccessRequestOutcome.AlreadyMember:
                 return Problem(detail: "The subject is already a member.", statusCode: 409, title: "Conflict");
+            case ApproveAccessRequestOutcome.MadeElsewhere:
+                return Problem(
+                    detail: "This request was made on another site. Approve it there.", statusCode: 409, title: "Conflict");
+            case ApproveAccessRequestOutcome.SiteUnknown:
+                return Problem(
+                    detail: "It is not known which site this request was made on. The person must request access again.",
+                    statusCode: 409, title: "Conflict");
             case ApproveAccessRequestOutcome.NotFound:
                 return NotFound();
             default:
@@ -135,7 +157,11 @@ public class AccessRequestController(
         if (subject is not { ApprovalStatus: nameof(ApprovalStatus.Pending) })
             return NotFound();
 
-        var refusal = (await subjectDeletion.DeleteAsync(subjectId, evenLastOwner: false, ct)).Change switch
+        var change = (await subjectDeletion.DeletePendingAsync(subjectId, ct)).Change;
+        if (change is SubjectChange.NotFound)
+            return NotFound();
+
+        var refusal = change switch
         {
             SubjectChange.LastOwnerOf lastOwnerOf =>
                 $"The subject is the only owner, or the last owner who can sign in, of: {string.Join(", ", lastOwnerOf.OwnedTenants.Select(t => t.Slug))}.",
@@ -160,6 +186,12 @@ public class AccessRequestDto
     public string Name { get; set; } = string.Empty;
     public string? Message { get; set; }
     public DateTime CreatedAt { get; set; }
+
+    /// <summary>The site the person asked to join; null when it is not known or no longer exists.</summary>
+    public string? SiteName { get; set; }
+
+    /// <summary>Whether the request can be approved on this host: it was made on its site, or the host has none.</summary>
+    public bool CanApproveHere { get; set; }
 }
 
 public class ApproveAccessRequestRequest

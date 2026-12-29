@@ -1238,6 +1238,38 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<Guid>(LiveCarbs, retyped)).Should().BeEmpty();
     }
 
+    /// <param name="uploaded">Whether the calculation is an uploaded wizard's, and not a pump connector's.</param>
+    /// <param name="typed">Whether the wizard was stored with its type, as those before it was kept are not.</param>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task A_meal_changed_before_the_window_keeps_only_a_pumps_calculation(bool uploaded, bool typed)
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        await SeedMealAsync(at, id, "mylife-connector", $"sync-{NewLegacyId()}", 2, 30);
+        await ExecuteAsync(
+            """
+            INSERT INTO bolus_calculations (id, tenant_id, legacy_id, data_source, correlation_id, carb_ratio, additional_properties, "timestamp")
+            SELECT @calculation, @tenant, @key, data_source, correlation_id, 12, @properties::jsonb, @at FROM boluses WHERE legacy_id = @key;
+            UPDATE boluses SET bolus_calculation_id = @calculation WHERE legacy_id = @key AND @uploaded;
+            """,
+            id,
+            ("calculation", Guid.CreateVersion7()), ("at", at),
+            ("properties", typed ? """{"eventType":"Bolus Wizard"}""" : DBNull.Value), ("uploaded", uploaded));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            Sourced(new { _id = id, eventType = "Meal Bolus", insulin = 3.0, carbs = 30.0, created_at = Iso(at) }, "loop"),
+        });
+
+        (await ColumnAsync<double>("SELECT insulin FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", id)).Should().Equal([3.0]);
+        (await ColumnAsync<Guid>("SELECT id FROM bolus_calculations WHERE legacy_id = @key AND deleted_at IS NULL", id))
+            .Should().HaveCount(uploaded ? 0 : 1);
+    }
+
     private static object PreBolusMeal(DateTime at, double insulin, double carbs) => new
     {
         eventType = "Meal Bolus",

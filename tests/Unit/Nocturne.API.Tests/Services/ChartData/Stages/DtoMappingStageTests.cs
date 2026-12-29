@@ -85,6 +85,36 @@ public class DtoMappingStageTests
     }
 
     [Fact]
+    public async Task A_food_with_an_offset_names_the_carbs_it_belongs_to_and_labels_only_them()
+    {
+        CarbIntake Meal(string uploadedAs) => new()
+        {
+            Id = Guid.NewGuid(),
+            LegacyId = uploadedAs,
+            Carbs = 40,
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(StartTime).UtcDateTime,
+        };
+        var (other, meal) = (Meal("other"), Meal("meal"));
+        _mockTreatmentFoodService
+            .Setup(s => s.GetByCarbIntakeIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new TreatmentFood { CarbIntakeId = meal.Id, Carbs = 30, FoodName = "Pasta" },
+                new TreatmentFood { CarbIntakeId = meal.Id, Carbs = 10, FoodName = "Cake", TimeOffsetMinutes = 30 },
+            ]);
+
+        var result = await _stage.ExecuteAsync(
+            new ChartDataContext { StartTime = StartTime, EndTime = EndTime, DisplayCarbIntakes = [other, meal] },
+            CancellationToken.None);
+
+        result.CarbMarkers.Select(m => (m.RecordId, m.TreatmentId, m.Label, m.IsOffset)).Should().BeEquivalentTo(
+            new (Guid?, string?, string?, bool)[]
+            {
+                (other.Id, "other", null, false), (meal.Id, "meal", "Pasta", false), (meal.Id, "meal", "Cake", true),
+            });
+    }
+
+    [Fact]
     public async Task ExecuteAsync_MapsAllMarkersAndSpans()
     {
         // Arrange

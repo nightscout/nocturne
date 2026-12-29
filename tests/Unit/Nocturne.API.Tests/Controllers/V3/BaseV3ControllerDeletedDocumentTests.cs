@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V3;
+using Nocturne.API.Services.Legacy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Entries;
@@ -95,7 +96,7 @@ public class BaseV3ControllerDeletedDocumentTests
         var service = new Mock<ITreatmentService>();
         service.Setup(s => s.GetTreatmentTombstonesAsync("t1", It.IsAny<CancellationToken>())).ReturnsAsync(tombstones);
         return WithContext(new TreatmentsController(
-            Mock.Of<IDocumentProcessingService>(), service.Object, NullLogger<TreatmentsController>.Instance));
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance), service.Object, NullLogger<TreatmentsController>.Instance));
     }
 
     private static EntriesController Entries(IReadOnlyList<StoredTombstone> tombstones)

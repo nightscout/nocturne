@@ -7,6 +7,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using OpenApi.Remote.Attributes;
 
@@ -19,13 +20,15 @@ namespace Nocturne.API.Controllers.V4.Identity;
 /// sessions also ends the trust of every other trusted device.
 /// </summary>
 /// <remarks>
-/// A session is a refresh-token rotation chain sharing a single OIDC session ID.
+/// A session is a refresh-token rotation chain sharing a single OIDC session ID. A session opened from a sign-in link
+/// (<see cref="AuthContext.IsHandedOff"/>) ends itself only: ending the person's other sessions asks for a sign-in.
 /// </remarks>
 /// <seealso cref="IRefreshTokenService"/>
 [ApiController]
 [Tags("Identity")]
 [Route("api/v4/account/sessions")]
 [Authorize]
+[RequireSession]
 [Produces("application/json")]
 public class SessionsController : ControllerBase
 {
@@ -97,6 +100,7 @@ public class SessionsController : ControllerBase
     [DenyDemoSubject]
     [RemoteCommand(Invalidates = ["List"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> Revoke(string sessionId, CancellationToken ct)
     {
@@ -104,6 +108,11 @@ public class SessionsController : ControllerBase
         if (subjectId is null)
         {
             return Unauthorized();
+        }
+
+        if (IsHandedOff && sessionId != HttpContext.GetAuthContext()?.SessionId)
+        {
+            return RequireInteractiveSessionAttribute.SignInRequired(HttpContext);
         }
 
         // The revoke is subject-scoped, so a session ID belonging to another subject
@@ -136,12 +145,18 @@ public class SessionsController : ControllerBase
     [RemoteCommand(Invalidates = ["List", "TrustedDevices_List"])]
     [ProducesResponseType(typeof(RevokeOthersResultDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<RevokeOthersResultDto>> RevokeOthers()
     {
         var subjectId = HttpContext.GetSubjectId();
         if (subjectId is null)
         {
             return Unauthorized();
+        }
+
+        if (IsHandedOff)
+        {
+            return RequireInteractiveSessionAttribute.SignInRequired(HttpContext);
         }
 
         // Without a resolvable current session (e.g. bearer-token caller with no session
@@ -172,6 +187,8 @@ public class SessionsController : ControllerBase
 
         return Ok(new RevokeOthersResultDto { RevokedTokenCount = ended.Tokens });
     }
+
+    private bool IsHandedOff => HttpContext.GetAuthContext() is { IsHandedOff: true };
 
     /// <summary>
     /// Resolves the session key of the request's refresh-token cookie, or null when

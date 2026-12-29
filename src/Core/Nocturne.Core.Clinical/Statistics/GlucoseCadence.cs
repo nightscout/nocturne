@@ -166,6 +166,49 @@ internal static class GlucoseCadence
     }
 
     /// <summary>
+    /// The intervals a source can send at that are longer than the fastest CGM's own, longest first.
+    /// </summary>
+    private static readonly double[] SourceIntervals = [MaxCadenceMinutes, 5];
+
+    /// <summary>
+    /// How much of one of <see cref="SourceIntervals"/> an interval must reach. A poll every five minutes of a sensor that
+    /// reads every minute often finds the reading of the fourth.
+    /// </summary>
+    private const double SourceIntervalShare = 0.75;
+
+    /// <summary>
+    /// How many of the sensor's own intervals one must be longer than to be the source's: two are one lost reading:
+    /// four minutes for a two-minute sensor.
+    /// </summary>
+    private const double LostReadingIntervals = 2.25;
+
+    /// <summary>The fewest intervals that show what a source sends at: an hour of fifteen-minute history.</summary>
+    private const int MinSourceIntervals = 4;
+
+    /// <summary>
+    /// The longest of <see cref="SourceIntervals"/> that three quarters of <paramref name="intervals"/> reach, for a sensor
+    /// that reads every <paramref name="sensorMinutes"/>; zero when they reach none, and null when too few of them are
+    /// evidence (<see cref="MinCadenceEvidenceMinutes"/> to <see cref="MaxCadenceEvidenceMinutes"/>).
+    /// </summary>
+    /// <remarks>
+    /// Lost readings leave longer intervals beside the usual ones. The median of a series that lost many is the length of
+    /// a dropout, and would count the time without readings as covered. The shortest quarter still shows how often the
+    /// source sends.
+    /// </remarks>
+    internal static double? SourceIntervalMinutes(IEnumerable<double> intervals, double sensorMinutes)
+    {
+        var shown = GlucoseStatistics.Ascending(
+            intervals.Where(interval => interval is >= MinCadenceEvidenceMinutes and <= MaxCadenceEvidenceMinutes));
+        if (shown.Length < MinSourceIntervals)
+            return null;
+
+        var shortest = GlucoseStatistics.Percentile(shown, 25);
+        return shortest < sensorMinutes * LostReadingIntervals
+            ? 0
+            : SourceIntervals.FirstOrDefault(interval => shortest >= interval * SourceIntervalShare);
+    }
+
+    /// <summary>
     /// The minutes each reading of a time-ordered series stands for, and whether a gap follows it.
     /// A reading stands for the interval to the next one, up to twice the cadence of the intervals
     /// around it, unless that interval is a gap: longer than both

@@ -253,10 +253,115 @@ public class AlertReplayReadScopeTests
         result.FactTimelines.Keys.Should().BeEquivalentTo(["reservoir"]);
     }
 
+    // ── the rule a request brings ─────────────────────────────────────────────────────────────
+
+    private const string Threshold = """{"schema_version":2,"operator":"<","value":70}""";
+    private const string Bolus = """{"schema_version":2,"operator":">=","minutes":60}""";
+
+    public static TheoryData<AlertConditionType, string, string?, string[]> RulesOfARequest => new()
+    {
+        { AlertConditionType.Threshold, Threshold, null, [Scope.GlucoseRead] },
+        { AlertConditionType.Reservoir, """{"schema_version":2,"operator":"<=","value":20}""", null, [Scope.DevicesRead] },
+        { AlertConditionType.TimeSinceLastBolus, Bolus, null, [Scope.TreatmentsRead] },
+        { AlertConditionType.SleepSessionActive, """{"schema_version":2,"is_active":true}""", null, [Scope.SleepRead] },
+        { AlertConditionType.StateSpanActive, """{"schema_version":2,"category":"Exercise","is_active":true}""", null, [Scope.TreatmentsRead] },
+        { AlertConditionType.StateSpanActive, """{"schema_version":2,"category":"PumpConnectivity","is_active":true}""", null, [Scope.DevicesRead] },
+        {
+            AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""", null,
+            [Scope.GlucoseRead, Scope.TherapyRead]
+        },
+        {
+            AlertConditionType.Composite,
+            """{"schema_version":2,"operator":"and","conditions":[{"type":"not","not":{"child":{"type":"threshold","threshold":{"operator":"<","value":70}}}},{"type":"sustained","sustained":{"minutes":5,"child":{"type":"time_since_last_bolus","time_since_last_bolus":{"operator":">=","minutes":60}}}}]}""",
+            null, [Scope.GlucoseRead, Scope.TreatmentsRead]
+        },
+        {
+            AlertConditionType.Reservoir, """{"schema_version":2,"operator":"<=","value":20}""",
+            """{"schema_version":2,"type":"threshold","threshold":{"operator":"<","value":70}}""", [Scope.DevicesRead, Scope.GlucoseRead]
+        },
+        { AlertConditionType.TimeOfDay, """{"schema_version":2,"from":"08:00","to":"09:00"}""", null, [] },
+    };
+
+    [Theory]
+    [MemberData(nameof(RulesOfARequest))]
+    public async Task ARuleOfTheRequest_NeedsTheReadScopeOfEveryRecordItTests(
+        AlertConditionType type, string conditionParams, string? autoResolveParams, string[] needed)
+    {
+        var rule = NewRuleDefinition() with
+        {
+            ConditionType = type,
+            ConditionParams = conditionParams,
+            AutoResolveEnabled = autoResolveParams is not null,
+            AutoResolveParams = autoResolveParams,
+        };
+
+        (await AnswersAsync(rule, [Scope.AlertsRead, .. needed])).Should().AllBeOfType<OkObjectResult>();
+        foreach (var missing in needed)
+        {
+            (await AnswersAsync(rule, [Scope.AlertsReadWrite, .. needed.Where(scope => scope != missing)]))
+                .Should().AllBeOfType<ScopeForbiddenResult>($"the rule tests what {missing} reads");
+        }
+    }
+
+    [Fact]
+    public void EveryKindOfCondition_HasItsReadScopes()
+    {
+        foreach (var kind in Enum.GetValues<AlertConditionType>().Where(kind => kind != AlertConditionType.StateSpanActive))
+        {
+            var definition = NewRuleDefinition();
+            AlertRuleScopeGuard.ScopesOf(new ReplayRuleOverride(
+                    null, "rule", kind, definition.ConditionParams, definition.Severity, false, false, null))
+                .Should().NotContain(Scope.FullAccess, $"{kind} needs an entry in {nameof(AlertRuleScopeGuard)}");
+        }
+    }
+
+    [Theory]
+    [InlineData(RoleSeeds.Owner)]
+    [InlineData(RoleSeeds.Admin)]
+    [InlineData(RoleSeeds.Caretaker)]
+    [InlineData(RoleSeeds.Clinician)]
+    public async Task AlertHoldingSeedRoles_TryEveryKindOfRule(string role)
+    {
+        var scopes = Scope.NormalizeMemberPermissions(RoleSeeds.Permissions[role]).ToArray();
+        foreach (var kind in Enum.GetValues<AlertConditionType>())
+        {
+            var rule = NewRuleDefinition() with
+            {
+                ConditionType = kind,
+                ConditionParams = kind == AlertConditionType.StateSpanActive ? """{"schema_version":2,"category":"Travel","is_active":true}""" : "{}",
+            };
+            (await AnswersAsync(rule, scopes)).Should().AllBeOfType<OkObjectResult>($"{role} may try a {kind} rule");
+        }
+    }
+
+    private static async Task<IReadOnlyList<IActionResult?>> AnswersAsync(ReplayRuleDefinition rule, string[] scopes)
+    {
+        var service = new Mock<IAlertReplayService>();
+        service
+            .Setup(s => s.ReplayDryRunAsync(
+                It.IsAny<DateOnly?>(), It.IsAny<string?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<ReplayRuleOverride>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(OneTimelinePerCategory());
+        service
+            .Setup(s => s.FindFiringsAsync(It.IsAny<ReplayRuleOverride>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AlertFiringSearchResult(DateTime.UnixEpoch, DateTime.UnixEpoch, HasReadings: true, Total: 0, []));
+        var httpContext = new DefaultHttpContext();
+        httpContext.Items["GrantedScopes"] = Granted(scopes);
+        var controller = new AlertReplayController(service.Object)
+        {
+            ControllerContext = new ControllerContext { HttpContext = httpContext },
+        };
+        return
+        [
+            (await controller.ReplayDryRun(new AlertReplayDryRunRequest(null, null, rule), CancellationToken.None)).Result,
+            (await controller.FindFirings(new AlertFiringSearchRequest(rule), CancellationToken.None)).Result,
+        ];
+    }
+
     private static ReplayRuleDefinition NewRuleDefinition() => new(
         Id: null,
         Name: "rule",
-        ConditionType: AlertConditionType.Threshold,
+        ConditionType: AlertConditionType.Reservoir,
         ConditionParams: "{}",
         Severity: AlertRuleSeverity.Warning,
         AllowThroughDnd: false,

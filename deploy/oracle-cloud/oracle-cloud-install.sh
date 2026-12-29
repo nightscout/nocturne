@@ -585,10 +585,11 @@ ensure_docker() {
     systemctl enable --now docker >/dev/null 2>&1 || true
     return 0
   fi
-  local try
+  local try script
+  script=$(mktemp)
   for try in $(seq 1 20); do
-    if curl -fsSL -o /tmp/get-docker.sh https://get.docker.com && sh /tmp/get-docker.sh; then
-      rm -f /tmp/get-docker.sh
+    if curl -fsSL -o "$script" https://get.docker.com && sh "$script"; then
+      rm -f "$script"
       systemctl enable --now docker
       info "installed Docker"
       return 0
@@ -596,6 +597,7 @@ ensure_docker() {
     info "could not install Docker (attempt $try); this server may have no internet access yet. Retrying in 30s"
     sleep 30
   done
+  rm -f "$script"
   warn "giving up on installing Docker. Check that this server can reach the internet. If it can, get.docker.com may not support this system: install Docker yourself and run this again."
   return 1
 }
@@ -1048,16 +1050,20 @@ cat > /etc/fah-client/config.xml <<EOF
 </config>
 EOF
 
+package_dir=$(mktemp -d)
+# apt reads the package as its own user.
+chmod 755 "$package_dir"
+package="$package_dir/fah-client.deb"
 for try in $(seq 1 10); do
-  if curl -fsSL -o /tmp/fah-client.deb https://download.foldingathome.org/releases/public/fah-client/debian-stable-arm64/release/latest.deb; then
+  if curl -fsSL -o "$package" https://download.foldingathome.org/releases/public/fah-client/debian-stable-arm64/release/latest.deb; then
     break
   fi
   echo "[nocturne] Folding@home download failed (attempt $try); retrying in 30s"
   sleep 30
 done
-[[ -f /tmp/fah-client.deb ]] || { echo "[nocturne] could not download the Folding@home client"; exit 1; }
-DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/fah-client.deb
-rm -f /tmp/fah-client.deb
+[[ -f "$package" ]] || { echo "[nocturne] could not download the Folding@home client"; exit 1; }
+DEBIAN_FRONTEND=noninteractive apt-get install -y "$package"
+rm -rf "$package_dir"
 
 cat > /etc/systemd/system/nocturne-folding-start.service <<EOF
 [Unit]
@@ -1401,7 +1407,7 @@ ssh_run() {
       -o ConnectTimeout=10 -o ServerAliveInterval=15 "ubuntu@$PUBLIC_IP" "$@"
 }
 push_file() {  # push_file <local> <remote path> <mode>
-  ssh_run "cat > /tmp/nocturne-push && sudo install -D -m $3 /tmp/nocturne-push $2 && rm -f /tmp/nocturne-push" < "$1"
+  ssh_run "f=\$(mktemp) && cat > \$f && sudo install -D -m $3 \$f $2 && rm -f \$f" < "$1"
 }
 
 log "Instance setup"

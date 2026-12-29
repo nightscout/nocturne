@@ -394,7 +394,7 @@ ssh_run() {
       -o ConnectTimeout=10 -o ServerAliveInterval=15 "ubuntu@$PUBLIC_IP" "$@"
 }
 push_file() {  # push_file <local> <remote path> <mode>
-  ssh_run "cat > /tmp/nocturne-push && sudo install -D -m $3 /tmp/nocturne-push $2 && rm -f /tmp/nocturne-push" < "$1"
+  ssh_run "f=\$(mktemp) && cat > \$f && sudo install -D -m $3 \$f $2 && rm -f \$f" < "$1"
 }
 
 log "Instance setup"

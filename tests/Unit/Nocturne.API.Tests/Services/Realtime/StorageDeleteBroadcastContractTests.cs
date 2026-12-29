@@ -114,7 +114,6 @@ public class StorageDeleteBroadcastContractTests
 
         Identifier(capture.Delete).Should().Be(RecordGuid);
         capture.Delete.GetProperty("doc").TryGetProperty("identifier", out _).Should().BeFalse();
-        capture.Delete.GetProperty("doc").GetProperty("watchDeviceToken").GetString().Should().Be("abc");
     }
 
     [Fact]

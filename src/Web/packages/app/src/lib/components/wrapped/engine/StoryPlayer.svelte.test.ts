@@ -4,6 +4,7 @@ import { page, userEvent } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
 import type { SlideEntry, StorySlide } from "./story.js";
 
+import { CHAPTERS } from "./chapters.js";
 import StoryPlayer from "./StoryPlayer.svelte";
 import { plot, registry } from "./dot-field.svelte.js";
 
@@ -170,6 +171,161 @@ describe("StoryPlayer", () => {
 
     await page.getByRole("button", { name: "Play" }).click();
     await expect.element(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  });
+
+  /** Whether the element draws a focus frame. */
+  const framed = (el: Element) => {
+    const { outlineStyle, outlineWidth } = getComputedStyle(el);
+    return outlineStyle !== "none" && parseFloat(outlineWidth) > 0;
+  };
+
+  it("draws no frame around the story or a slide that takes the focus", async () => {
+    await player({ index: 2 });
+    const main = page.getByRole("main").element() as HTMLElement;
+    await expect.element(page.getByRole("main")).toHaveFocus();
+    // A key first, so the browser shows where a script puts the focus.
+    await userEvent.keyboard("{Shift}");
+    main.blur();
+    main.focus();
+    expect(main.matches(":focus-visible")).toBe(true);
+    expect(framed(main)).toBe(false);
+
+    const slide = () => page.getByRole("region").last();
+    (slide().element() as HTMLElement).focus();
+    await userEvent.keyboard("{ArrowRight}");
+    await expect.element(page.getByText("Slide kit")).toBeVisible();
+    await expect.poll(() => document.activeElement?.textContent).toContain("Slide kit");
+    expect(document.activeElement!.matches(":focus-visible")).toBe(true);
+    expect(framed(document.activeElement!)).toBe(false);
+  });
+
+  it("keeps the focus ring of a button and a link for the keyboard", async () => {
+    await player({ slide: linked_snippet, paused: true });
+    await expect.element(page.getByRole("link", { name: "More about it" })).toBeVisible();
+
+    for (const control of [
+      page.getByRole("button", { name: "Play" }),
+      page.getByRole("link", { name: "Close" }),
+      page.getByRole("link", { name: "More about it" }),
+    ]) {
+      for (let i = 0; i < 8 && document.activeElement !== control.element(); i++)
+        await userEvent.keyboard("{Tab}");
+      await expect.element(control).toHaveFocus();
+      expect(framed(control.element())).toBe(true);
+    }
+  });
+
+  it("keeps the focus ring of a menu item, which a script gives the focus", async () => {
+    await player();
+    const item = document.createElement("div");
+    item.tabIndex = -1;
+    document.querySelector(".wrapped-story")!.append(item);
+    await userEvent.keyboard("{Shift}");
+    item.focus();
+    expect(item.matches(":focus-visible")).toBe(true);
+    // The browser draws a ring of its own where the story draws none.
+    expect(getComputedStyle(item).outlineStyle).toBe("solid");
+  });
+
+  it.each([
+    ["forward", 0, "{ArrowRight}", "Cover", "Coda"],
+    ["back", 1, "{ArrowLeft}", "Coda", "Cover"],
+  ] as const)(
+    "keeps the colors of a slide's own chapter while it leaves %s",
+    async (_way, index, key, from, to) => {
+      const words = createRawSnippet((entry: () => SlideEntry<StorySlide>) => ({
+        render: () => `<div class="slide-body"><p>Slide <em>${kindOf(entry())}</em></p></div>`,
+      }));
+      await player({
+        slide: words,
+        paused: true,
+        index,
+        slides: [
+          { kind: "one", chapter: "Cover", seconds: 10 },
+          { kind: "two", chapter: "Coda", seconds: 10 },
+        ],
+      });
+      const slides = () => [...document.querySelectorAll<HTMLElement>("[data-story-slide]")];
+      await expect.poll(() => slides()).toHaveLength(1);
+      const leaving = slides()[0]!;
+      const accent = (el: Element) => getComputedStyle(el).getPropertyValue("--chapter-accent");
+      const probe = leaving.querySelector("em")!;
+      expect(accent(leaving)).toBe(CHAPTERS[from].accent);
+      const before = { color: getComputedStyle(probe).color, sky: leaving.dataset.sky };
+
+      await userEvent.keyboard(key);
+      let faded = 0;
+      while (leaving.isConnected) {
+        const { opacity } = getComputedStyle(leaving);
+        if (Number(opacity) < 1) faded++;
+        expect(accent(leaving)).toBe(CHAPTERS[from].accent);
+        expect(leaving.dataset.sky).toBe(before.sky);
+        expect(getComputedStyle(probe).color).toBe(before.color);
+        await new Promise((done) => requestAnimationFrame(done));
+      }
+      expect(faded).toBeGreaterThan(2);
+      expect(accent(slides()[0]!)).toBe(CHAPTERS[to].accent);
+    }
+  );
+
+  it("pushes the dots away from the mouse, further while pressed, and a click still moves on", async () => {
+    let drawn: number[] = [];
+    vi.spyOn(CanvasRenderingContext2D.prototype, "clearRect").mockImplementation(() => {
+      drawn = [];
+    });
+    vi.spyOn(CanvasRenderingContext2D.prototype, "arc").mockImplementation((x) => {
+      drawn.push(x);
+    });
+    /** How far the dots of the chart are from the place it gives them. */
+    const pushed = () =>
+      drawn.length > 0 ? Math.max(...drawn.map((x) => Math.abs(x - 220))) : Infinity;
+    const at_220: typeof slide_snippet = createRawSnippet(
+      (entry: () => SlideEntry<StorySlide>) => ({
+        render: () => `<div style="position:fixed;inset:0"><p>Slide ${kindOf(entry())}</p></div>`,
+        setup: (el) =>
+          plot(el as HTMLElement, {
+            slide: entry(),
+            build: ({ dots }) => dots.map(() => ({ x: 220, y: 300, r: 2, c: "white", a: 1 })),
+          }).destroy,
+      })
+    );
+    await player({ index: 2, slide: at_220 });
+    await expect.element(page.getByText("Slide readings")).toBeVisible();
+    await expect.poll(pushed, { timeout: 4_000 }).toBeLessThan(1);
+
+    const stage = page.getByRole("region").last();
+    const left = stage.element().getBoundingClientRect();
+    const position = { x: 200 - left.x, y: 300 - left.y };
+    const touch = { pointerType: "touch", clientX: 200, clientY: 300, bubbles: true, buttons: 1 };
+    stage.element().dispatchEvent(new PointerEvent("pointermove", touch));
+    await new Promise((done) => setTimeout(done, 300));
+    expect(pushed()).toBeLessThan(1);
+
+    await stage.hover({ position });
+    await expect.poll(pushed).toBeGreaterThan(28);
+    expect(pushed()).toBeLessThan(32);
+
+    // What a dialog or a menu puts in the story's element is not the story.
+    const overlay = document.createElement("div");
+    document.querySelector(".wrapped-story")!.append(overlay);
+    const over = { pointerType: "mouse", clientX: 200, clientY: 300, bubbles: true };
+    overlay.dispatchEvent(new PointerEvent("pointermove", over));
+    await expect.poll(pushed, { timeout: 4_000 }).toBeLessThan(1);
+    overlay.remove();
+
+    document.querySelector(".sky")!.dispatchEvent(new PointerEvent("pointermove", over));
+    await expect.poll(pushed).toBeGreaterThan(28);
+    document.querySelector(".wrapped-story")!.dispatchEvent(new PointerEvent("pointerleave", over));
+    await expect.poll(pushed, { timeout: 4_000 }).toBeLessThan(1);
+
+    const press = { pointerType: "mouse", clientX: 200, clientY: 300, bubbles: true };
+    stage.element().dispatchEvent(new PointerEvent("pointerdown", { ...press, buttons: 1 }));
+    await expect.poll(pushed).toBeGreaterThan(85);
+    stage.element().dispatchEvent(new PointerEvent("pointercancel", press));
+
+    await stage.click({ position });
+    await expect.element(page.getByText("Slide kit")).toBeVisible();
+    vi.restoreAllMocks();
   });
 
   it("announces the position politely", async () => {

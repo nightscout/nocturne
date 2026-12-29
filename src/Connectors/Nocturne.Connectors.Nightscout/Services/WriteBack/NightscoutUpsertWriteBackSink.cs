@@ -67,8 +67,9 @@ public abstract class NightscoutUpsertWriteBackSink<T>(
             .Select(item => new SentDocument(idOf(item)!, !MongoObjectId.IsObjectIdAnyCase(idOf(item)) || IsNewHere(item)))], CancellationToken.None);
 
     public Task<TResult> DeletingAsync<TResult>(
-        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default) =>
-        DeletingAsync(async () => OwnDocuments(await sentIds.GetSentIdsAsync(ids, ct)), delete, deleted, ct);
+        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default,
+        Action<IReadOnlyCollection<string>>? committed = null) =>
+        DeletingAsync(sentIds, ids, delete, deleted, ct, committed);
 
     /// <remarks>An ObjectId may name the original of another writer, so its document needs the proof its rows keep.</remarks>
     protected override async Task<IReadOnlyCollection<SentDocument>> OwnDocumentsOfAsync(T sent, CancellationToken ct) =>

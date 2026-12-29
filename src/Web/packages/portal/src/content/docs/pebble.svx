@@ -4,9 +4,7 @@ title: Pebble watchface
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
-  import inRange from '#lib/assets/pebble/emery_in-range.png';
-  import high from '#lib/assets/pebble/emery_high.png';
-  import low from '#lib/assets/pebble/emery_low.png';
+  import PebbleWatchfaces from '#lib/components/docs/PebbleWatchfaces.svelte';
 </script>
 
 # Nocturne for Pebble
@@ -14,11 +12,7 @@ title: Pebble watchface
 The Nocturne watchface shows the time and your current glucose on a Pebble watch. It works
 with a hosted site and with a site you host yourself.
 
-<div class="not-prose my-6 flex flex-wrap gap-4">
-  <img src={inRange} width="200" height="228" class="rounded-lg" alt="The watchface with a glucose of 117 in range, a flat trend arrow, a graph, and insulin and carbs on board" />
-  <img src={high} width="200" height="228" class="rounded-lg" alt="The watchface with a high glucose of 11.8 on a blue background and a rising trend arrow" />
-  <img src={low} width="200" height="228" class="rounded-lg" alt="The watchface with a low glucose of 66 on a red background and a falling trend arrow" />
-</div>
+<PebbleWatchfaces />
 
 <Callout type="warning" title="The watchface does not send glucose alerts">
 

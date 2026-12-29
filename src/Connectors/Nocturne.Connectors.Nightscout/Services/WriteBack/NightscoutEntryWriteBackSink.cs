@@ -116,5 +116,5 @@ public class NightscoutEntryWriteBackSink(
 
     /// <summary>The time with its offset, from which Nightscout takes the <c>sysTime</c> and the <c>utcOffset</c> it stores.</summary>
     private static string At(DateTimeOffset time, int? utcOffsetMinutes) =>
-        time.ToOffset(TimeSpan.FromMinutes(utcOffsetMinutes ?? 0)).ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture);
+        time.ToOffset(ValueLimits.UtcOffsetOf(utcOffsetMinutes)).ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz", CultureInfo.InvariantCulture);
 }
