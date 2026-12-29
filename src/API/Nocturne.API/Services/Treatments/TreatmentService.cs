@@ -464,6 +464,11 @@ internal class TreatmentService : ITreatmentService
             : write();
 
     /// <inheritdoc />
+    public Task<T> AnnouncingFoodsAsync<T>(
+        Func<Task<IReadOnlyCollection<Guid>>> carbIntakeIds, Func<Task<T>> write, CancellationToken cancellationToken = default) =>
+        _rowChanges is null ? write() : _rowChanges.AnnounceFoodsAsync(carbIntakeIds, write, _meals, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<T> AnnouncingPurgeAsync<T>(
         DateTime now, Func<DateTime, DateTime, Task<ILookup<Type, Guid>>> current, Func<Task<T>> purge, Func<T, long> deleted,
         CancellationToken cancellationToken = default)

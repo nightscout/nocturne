@@ -165,6 +165,19 @@ public class TreatmentFoodRepository : ITreatmentFoodRepository
             cancellationToken);
     }
 
+    /// <inheritdoc />
+    public async Task<Guid?> GetCarbIntakeOfLineAsync(
+        Guid lineId,
+        CancellationToken cancellationToken = default
+    )
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        return await lease.Context.TreatmentFoods.AsNoTracking()
+            .Where(line => line.Id == lineId)
+            .Select(line => (Guid?)line.CarbIntakeId)
+            .FirstOrDefaultAsync(cancellationToken);
+    }
+
     /// <summary>
     /// Create a food breakdown entry, or return the entry of the same carb intake that has its id already.
     /// </summary>
