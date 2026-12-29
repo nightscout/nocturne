@@ -32,7 +32,7 @@
   $effect(() => {
     const question = settled.current;
     const ask = ++asked;
-    // Untracked for the reason ForecastOffWarning gives.
+    // Untracked for the reason CustomReportQuery gives.
     void untrack(() => checkAutoResolveOverlap(JSON.parse(question))).then(
       (answer) => {
         if (ask === asked) overlapping = answer.overlaps ? question : null;

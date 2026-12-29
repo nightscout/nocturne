@@ -42,8 +42,7 @@
       return;
     }
     const ask = ++asked;
-    // A command reads and writes its own `pending` when it is called, so a tracked call would run
-    // this effect again without end.
+    // Untracked for the reason CustomReportQuery gives.
     void untrack(() => classifyForecastUse({ condition: JSON.parse(condition) })).then(
       (answer) => {
         if (ask === asked) use = answer.forecastUse ?? AlertForecastUse.None;

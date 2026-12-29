@@ -154,7 +154,7 @@
   $effect(() => {
     const input = settledRequirementInput.current;
     if (input === null) return;
-    // Untracked for the reason ForecastOffWarning gives.
+    // Untracked for the reason CustomReportQuery gives.
     void untrack(() => classifyRelayChannelRequirement(JSON.parse(input))).then(
       (answer) => {
         answered = { input, requirement: answer.requirement ?? RelayChannelRequirement.None };

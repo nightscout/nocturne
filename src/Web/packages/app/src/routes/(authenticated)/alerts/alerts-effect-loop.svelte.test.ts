@@ -76,13 +76,9 @@ vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", async () =
     commands: ["update", "updateRelayFallback"],
   })
 );
-vi.mock("#lib/api/generated/uiSettings.generated.remote.js", async () => ({
-  ...(await (
-    await import("#lib/test-stubs/kit-remote.js")
-  ).remoteModule({
-    queries: ["getEffectiveAlarm"],
-  })),
-}));
+vi.mock("#lib/api/generated/uiSettings.generated.remote.js", async () =>
+  (await import("#lib/test-stubs/kit-remote.js")).remoteModule({ queries: ["getEffectiveAlarm"] })
+);
 vi.mock("#lib/api/predictions.remote.js", async () =>
   (await import("#lib/test-stubs/kit-remote.js")).remoteModule({ queries: ["getPredictionStatus"] })
 );
@@ -130,8 +126,15 @@ const alert = (id: string, over: object = {}) => ({
 const settle = (ms = 700) => new Promise((resolve) => setTimeout(resolve, ms));
 const count = (name: string) => sent.filter((s) => s === name).length;
 
-/** The distinct errors of the page, and how often it asked `command`. */
-const outcome = (command: string) => ({ errors: [...new Set(run.errors)], asked: count(command) });
+/** Expects the page to ask `command` once, with time for a loop to show. */
+async function expectAskedOnce(command: string) {
+  await expect.poll(() => count(command), { timeout: 10_000 }).toBeGreaterThan(0);
+  await settle();
+  expect({ errors: [...new Set(run.errors)], asked: count(command) }).toEqual({
+    errors: [],
+    asked: 1,
+  });
+}
 
 let run: ReturnType<typeof answerRemotes>;
 
@@ -233,19 +236,21 @@ describe("the other alerts pages", () => {
     channels: [{ channelType: "in_app", offered: true, viaRelay }],
   });
   it.each([
-    ["no channel", false, 0],
-    ["a channel", true, 1],
+    ["no channel", false],
+    ["a channel", true],
   ])(
     "settles on the new alert's delivery step while %s goes through the relay",
-    async (_which, viaRelay, asked) => {
+    async (_which, viaRelay) => {
       answers.getChannelStatuses = relay(viaRelay);
       await open(NewAlertPage);
       await page.getByTestId("alert-type-low").click();
       await page.getByRole("button", { name: "Next" }).click();
       await expect.element(page.getByRole("heading", { name: "Where it goes" })).toBeVisible();
-      await settle();
 
-      expect(outcome("classifyRelayChannelRequirement")).toEqual({ errors: [], asked });
+      if (viaRelay) return expectAskedOnce("classifyRelayChannelRequirement");
+      await settle();
+      expect(run.errors).toEqual([]);
+      expect(count("classifyRelayChannelRequirement")).toBe(0);
     }
   );
 });
@@ -269,7 +274,7 @@ describe("the rule editor", () => {
     };
     await open(RuleEditorPage);
 
-    expect(outcome("checkAutoResolveOverlap")).toEqual({ errors: [], asked: 1 });
+    await expectAskedOnce("checkAutoResolveOverlap");
   });
 
   it("settles on a forecast rule while the forecast lacks a setting", async () => {
@@ -277,7 +282,7 @@ describe("the rule editor", () => {
     answers.getPredictionStatus = { available: false, missingSetting: "isf" };
     await open(RuleEditorPage);
 
-    expect(outcome("classifyForecastUse")).toEqual({ errors: [], asked: 1 });
+    await expectAskedOnce("classifyForecastUse");
   });
 
   it("settles on a rule while a channel goes through the relay", async () => {
@@ -287,6 +292,6 @@ describe("the rule editor", () => {
     };
     await open(RuleEditorPage);
 
-    expect(outcome("classifyRelayChannelRequirement")).toEqual({ errors: [], asked: 1 });
+    await expectAskedOnce("classifyRelayChannelRequirement");
   });
 });

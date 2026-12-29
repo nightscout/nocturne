@@ -1,8 +1,7 @@
 /**
  * Remote modules on Kit's own `query` and `command`, for a test of what the reactivity of Kit's
- * client does to a page: `./remote-resource` does not mirror it (a command's `pending` there is a
- * plain number). A test mocks the three Kit modules `./kit-client` names, and the remote modules
- * with {@link remoteModule}.
+ * client does to a page: `./remote-resource` mirrors only part of it. A test mocks the three Kit
+ * modules `./kit-client` names, and the remote modules with {@link remoteModule}.
  */
 import { vi } from "vitest";
 // @ts-expect-error -- Kit publishes no path to it
@@ -27,7 +26,8 @@ export async function remoteModule(names: { queries?: string[]; commands?: strin
   ]);
 }
 
-const ANSWER_LIMIT = 50;
+/** How many calls of one command are answered. */
+const ANSWER_LIMIT = 3;
 
 /** Answers every remote request from {@link answers}, and gathers the page's uncaught errors. */
 export function answerRemotes(): { errors: string[]; stop(): void } {
@@ -40,7 +40,8 @@ export function answerRemotes(): { errors: string[]; stop(): void } {
     const name = id.split("/")[1];
     sent.push(name);
     // Each answer to a looping command starts the loop again, which would hang the test.
-    if (sent.filter((other) => other === name).length > ANSWER_LIMIT) return new Promise(() => {});
+    if (init?.method === "POST" && sent.filter((other) => other === name).length > ANSWER_LIMIT)
+      return new Promise(() => {});
     const value = answers[name];
     return Response.json({
       type: "result",
