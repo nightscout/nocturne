@@ -12,6 +12,7 @@ import { endOf, readCopy } from "./plan-copy.js";
 import PlanMap from "./PlanMap.svelte";
 import SetupGuide from "./SetupGuide.svelte";
 import StepScreen from "./StepScreen.svelte";
+import { chapterTitle } from "./text.svelte.js";
 import type { Answers, QuestionId } from "./types.js";
 
 const NAME = "Zebedee";
@@ -320,4 +321,22 @@ it("marks a finished step on paper with a line, because a browser prints no back
     expect(mark.outerHTML).not.toMatch(/\bbg-/);
   }
   expect(marks.filter((mark) => mark.querySelector("svg"))).toHaveLength(1);
+});
+
+it("says on paper which part the person left for later, until it is finished", () => {
+  plan(PLAN);
+  const alerts = guide.plan.chapters.find(({ id }) => id === "alerts")!;
+  const LEFT = "You left this part for later.";
+  show(OnePage, {});
+  expect(text()).not.toContain(LEFT);
+  guide.setAside(alerts);
+  show(OnePage, {});
+  expect(text().split(LEFT)).toHaveLength(2);
+  const heading = [...document.querySelectorAll("h2")].find((h) =>
+    h.textContent.includes(chapterTitle("alerts"))
+  );
+  expect(heading?.nextElementSibling?.textContent).toBe(LEFT);
+  for (const step of alerts.steps) guide.finish(step);
+  show(OnePage, {});
+  expect(text()).not.toContain(LEFT);
 });
