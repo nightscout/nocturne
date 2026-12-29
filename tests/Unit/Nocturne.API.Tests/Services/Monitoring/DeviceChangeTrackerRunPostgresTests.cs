@@ -1302,7 +1302,7 @@ public sealed class DeviceChangeTrackerRunPostgresTests(DeviceChangeTrackerRunPo
         await using (var db = await _contexts.CreateAsync())
         {
             recorded = DeviceEventMapper.ToDomainModel(
-                await db.DeviceEvents.SingleAsync(e => e.SyncIdentifier == TrackerDeviceEventWriter.StartKey(manual.Id)));
+                await db.DeviceEvents.SingleAsync(e => e.SyncIdentifier == TrackerStartEvent.KeyOf(manual.Id)));
             var group = Guid.CreateVersion7();
             await LinkApartAsync(recorded);
             await db.LinkedRecords.ExecuteUpdateAsync(s => s

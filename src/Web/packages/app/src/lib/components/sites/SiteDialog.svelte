@@ -19,7 +19,7 @@
   import { refreshSiteQueries } from "./refresh-site-queries";
   import { siteKindLabel } from "./site-labels.svelte";
   import { deviceCategoryOf } from "./site-devices";
-  import { fromLocalInput, toLocalInput } from "./local-input";
+  import { clockInputMills, clockInputValue } from "#lib/utils/clock-input.js";
 
   interface Props {
     kind: SitePlacementKind;
@@ -35,13 +35,18 @@
   const id = $props.id();
   const NO_DEVICE = "none";
 
+  /** The value of a time field, empty for no time. */
+  function shown(time: string | Date | null | undefined): string {
+    return time ? clockInputValue(new Date(time).getTime()) : "";
+  }
+
   let site = $state<SiteRequest | null>(
     untrack(() =>
       placement ? { zone: placement.bodySite, orientation: placement.orientation } : null
     )
   );
-  let placedAt = $state(untrack(() => toLocalInput(placement?.timestamp ?? new Date())));
-  let removedAt = $state(untrack(() => toLocalInput(placement?.removedAt)));
+  let placedAt = $state(untrack(() => shown(placement?.timestamp ?? new Date())));
+  let removedAt = $state(untrack(() => shown(placement?.removedAt)));
   let notes = $state(untrack(() => placement?.notes ?? ""));
   let deviceId = $state<string>();
   const submission = useToastSubmission("Could not save the site");
@@ -60,7 +65,8 @@
 
   /** The time as entered, or as stored when the field still shows it: the field has no seconds. */
   function timeOf(entered: string, stored: string | undefined): string | undefined {
-    return stored && entered === toLocalInput(stored) ? stored : fromLocalInput(entered);
+    if (stored && entered === shown(stored)) return stored;
+    return entered === "" ? undefined : new Date(clockInputMills(entered)).toISOString();
   }
 
   const endsBeforeStart = $derived(

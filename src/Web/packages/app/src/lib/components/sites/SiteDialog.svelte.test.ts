@@ -9,7 +9,7 @@ import { updatedBy } from "#lib/test-stubs/remote-resource.js";
 import { renderDialog } from "#lib/test-utils/overlay-focus.js";
 import SiteDialog from "./SiteDialog.svelte";
 import { SITE_MAP } from "./site-fixtures";
-import { toLocalInput } from "./local-input";
+import { clockInputValue } from "#lib/utils/clock-input.js";
 
 const calls = vi.hoisted(() => ({
   create: vi.fn(async (_request: unknown) => ({})),
@@ -127,7 +127,7 @@ describe("SiteDialog", () => {
       onClose: () => {},
     });
     const removed = page.getByLabelText("Removed (optional)");
-    await removed.fill(toLocalInput("2026-12-19T07:00:00.000Z"));
+    await removed.fill(clockInputValue(Date.parse("2026-12-19T07:00:00.000Z")));
     await expect.element(page.getByRole("alert")).toBeVisible();
     await expect.element(save()).toBeDisabled();
     await removed.fill("");

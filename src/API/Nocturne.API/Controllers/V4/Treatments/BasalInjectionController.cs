@@ -75,6 +75,17 @@ public class BasalInjectionController(
     protected override bool MintsGroup => true;
 
     /// <inheritdoc/>
+    [ScopeDecidedBy(typeof(SiteWriteScope))]
+    public override Task<ActionResult<BasalInjection>> Create([FromBody] CreateBasalInjectionRequest request, CancellationToken ct = default)
+        => base.Create(request, ct);
+
+    /// <inheritdoc/>
+    [ScopeDecidedBy(typeof(SiteWriteScope))]
+    public override Task<ActionResult<BasalInjection[]>> CreateBulk(
+        [FromBody] IReadOnlyList<CreateBasalInjectionRequest> requests, CancellationToken ct = default)
+        => base.CreateBulk(requests, ct);
+
+    /// <inheritdoc/>
     protected override async Task<ObjectResult?> OnBeforeCreateAsync(
         BasalInjection model, CreateBasalInjectionRequest request, CancellationToken ct)
     {

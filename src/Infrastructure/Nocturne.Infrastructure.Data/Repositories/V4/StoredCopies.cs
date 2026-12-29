@@ -519,6 +519,7 @@ public static class StoredCopies
                 (own.RemovedAt, own.RemovedAtSetByUser) = (taken.RemovedAt, taken.RemovedAtSetByUser);
                 (own.BodySite, own.RawBodySite) = (taken.BodySite, taken.RawBodySite);
                 (own.Orientation, own.RawOrientation) = (taken.Orientation, taken.RawOrientation);
+                (own.Notes, own.EditedByUser) = (taken.Notes ?? own.Notes, true);
             }
         }
     }

@@ -75,6 +75,17 @@ public class BolusController(
         => base.GetAll(from, to, limit, offset, sort, device, source, includeTotal, ct);
 
     /// <inheritdoc/>
+    [ScopeDecidedBy(typeof(SiteWriteScope))]
+    public override Task<ActionResult<Bolus>> Create([FromBody] CreateBolusRequest request, CancellationToken ct = default)
+        => base.Create(request, ct);
+
+    /// <inheritdoc/>
+    [ScopeDecidedBy(typeof(SiteWriteScope))]
+    public override Task<ActionResult<Bolus[]>> CreateBulk(
+        [FromBody] IReadOnlyList<CreateBolusRequest> requests, CancellationToken ct = default)
+        => base.CreateBulk(requests, ct);
+
+    /// <inheritdoc/>
     /// <remarks>
     /// V4 REST writes bypass the connector/decomposer ingest paths, so attribution happens here —
     /// otherwise direct API records stay unstamped and only ever surface as pseudo-devices.

@@ -233,6 +233,7 @@ internal static class SitePlacementSettlement
     public static async Task<int> SettleAsync(NocturneDbContext db, Changes changes, CancellationToken ct)
     {
         await db.LockForTransactionAsync(LockClass, db.TenantId, ct);
+        await db.PlanForEachArrayAsync(changes.Sources.Values.Select(ids => ids.Count).DefaultIfEmpty().Max(), ct);
         return await db.WriteWithHistoryClampLiftedAsync(token => db.WithoutSiteSettlementAsync(async () =>
         {
             var tracked = db.ChangeTracker.Entries<SitePlacementEntity>().Select(e => e.Entity).ToHashSet<object>(ReferenceEqualityComparer.Instance);
@@ -557,6 +558,7 @@ internal static class SitePlacementSettlement
             .Select(e => new { e.Id, e.Timestamp, e.EventType, e.PatientDeviceId })
             .ToListAsync(ct);
         Guid[] eventIds = [.. events.Select(e => e.Id)];
+        await db.PlanForEachArrayAsync(eventIds.Length, ct);
         var placing = (await db.SitePlacements.AsNoTracking()
             .Where(p => p.DeviceEventId != null && eventIds.Contains(p.DeviceEventId.Value))
             .Select(p => p.DeviceEventId!.Value).ToListAsync(ct)).ToHashSet();
@@ -717,6 +719,12 @@ internal static class SitePlacementSettlement
         await db.DeviceEvents.Where(e => deviceEvents.Contains(e.Id))
             .ExecuteUpdateAsync(s => s.SetProperty(e => e.SysUpdatedAt, now), ct);
     }
+
+    /// <summary>The placements, deleted ones too, of the rows <paramref name="ids"/> of <paramref name="type"/>. An erase of a row takes its placement along.</summary>
+    public static async Task<Guid[]> PlacementsOfAsync(NocturneDbContext db, Type type, Guid[] ids, CancellationToken ct) =>
+        SourceTypes.Contains(type)
+            ? await PlacedBy(db.SitePlacements.IgnoreQueryFilters([NocturneDbContext.SoftDeleteFilterKey]), type, ids).Select(p => p.Id).ToArrayAsync(ct)
+            : [];
 
     private static IQueryable<SitePlacementEntity> PlacedBy(IQueryable<SitePlacementEntity> placements, Type type, Guid[] ids) =>
         type == typeof(DeviceEventEntity) ? placements.Where(p => p.DeviceEventId != null && ids.Contains(p.DeviceEventId.Value))
