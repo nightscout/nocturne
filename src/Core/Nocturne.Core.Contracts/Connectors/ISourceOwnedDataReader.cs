@@ -51,6 +51,19 @@ public interface ISourceOwnedDataReader
     /// <summary>Whether any table holds a live row <paramref name="source"/> owns, by either of its handles.</summary>
     Task<bool> HoldsRowsAsync(string source, CancellationToken ct);
 
+    /// <summary>What persons did to the records <paramref name="selector"/> names.</summary>
+    /// <remarks>
+    /// Less than there was: an edit from before edited fields were kept is not known, and a deleted record is erased after
+    /// its retention time.
+    /// </remarks>
+    Task<PersonChanges> PersonChangesAsync(RecordSelector selector, CancellationToken ct);
+
+    /// <summary>
+    /// The UTC days on which <paramref name="source"/> has a record of <paramref name="model"/> whose legacy id starts with
+    /// <paramref name="idPrefix"/>.
+    /// </summary>
+    Task<IReadOnlySet<DateTime>> DaysOfIdsAsync(string source, Type model, string idPrefix, CancellationToken ct);
+
     /// <summary>
     /// The records <paramref name="source"/> owns, counted by data type, non-zero only. A record that
     /// several tables hold parts of (a profile store) counts once; every other table counts by its rows.
@@ -86,3 +99,7 @@ public interface ISourceOwnedDataReader
     /// <summary>The oldest time among the source's treatment rows, or null when it has none.</summary>
     Task<DateTime?> OldestTreatmentTimestampAsync(string source, CancellationToken ct);
 }
+
+/// <param name="Edited">The records that hold a person's edit, as they are served.</param>
+/// <param name="Deleted">How many records a person deleted.</param>
+public sealed record PersonChanges(IReadOnlyList<object> Edited, long Deleted);

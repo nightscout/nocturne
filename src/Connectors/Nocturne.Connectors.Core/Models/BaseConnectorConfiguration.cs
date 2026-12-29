@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
@@ -248,6 +250,15 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     /// </summary>
     public virtual ConnectorHistoryReach HistoryReach() =>
         ConnectorRegistrationAttribute.Find(GetType())?.HistoryReach ?? ConnectorHistoryReach.Whole;
+
+    /// <summary>
+    ///     Has the configuration read its source as the stored records were read (<paramref name="readMode"/>, stored under
+    ///     <see cref="ConnectorVendorStateKeys.ReadMode"/>) when the settings ask for another way. Nothing for a connector
+    ///     with one way.
+    /// </summary>
+    public virtual void GoOnReading(JsonNode? readMode)
+    {
+    }
 
     /// <summary>
     ///     Where a re-correction of already-imported data starts when this configuration has the

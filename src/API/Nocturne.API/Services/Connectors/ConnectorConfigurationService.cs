@@ -744,7 +744,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
             return null;
 
         var entity = await _configurations.FindAsync(connectorName, ct);
-        return entity is null ? null : await BindStoredAsync(entity, configType, connectorName, ct);
+        if (entity is null || await BindStoredAsync(entity, configType, connectorName, ct) is not { } config)
+            return null;
+
+        config.GoOnReading(entity.VendorStateJson is { } state ? JsonNode.Parse(state)?[ConnectorVendorStateKeys.ReadMode] : null);
+        return config;
     }
 
     private async Task<BaseConnectorConfiguration?> BindStoredAsync(

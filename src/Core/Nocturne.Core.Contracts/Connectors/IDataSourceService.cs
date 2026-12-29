@@ -1,4 +1,5 @@
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 
 namespace Nocturne.Core.Contracts.Connectors;
@@ -119,6 +120,22 @@ public interface IDataSourceService
         bool allowReimport = false,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// Deletes a part of a connector's records and leaves the connector free to send them again, as
+    /// <see cref="DeleteConnectorDataAsync"/> with re-import does for all of them. It refuses while a sync of the connector
+    /// runs, which could store what it read before the delete.
+    /// </summary>
+    /// <param name="connectorId">The connector ID.</param>
+    /// <param name="part">
+    /// What goes. Food log entries go when <see cref="SourcePart.Kinds"/> has <see cref="ConnectorFoodEntry"/>.
+    /// </param>
+    /// <param name="clears">The state that goes with the records.</param>
+    /// <param name="deleted">Runs once the records are gone, before a sync can start.</param>
+    /// <param name="cancellationToken">Stops the delete before it starts.</param>
+    Task<DataSourceDeleteResult> DeleteConnectorPartAsync(
+        string connectorId, SourcePart part, ConnectorStateSlots clears, Func<Task> deleted,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Whether the connector holds any record, by reads an index serves: a row of its data source id,

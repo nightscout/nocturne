@@ -823,6 +823,12 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
+    ///     Whether the connector stores <paramref name="record"/>. One it leaves out is stored already in a way the
+    ///     record's own id does not show.
+    /// </summary>
+    protected virtual bool Stores(object record) => true;
+
+    /// <summary>
     ///     Publishes one record type's batch through its <see cref="PublishRoutes"/> entry when the
     ///     type is active, reporting progress and recording the outcome through
     ///     <see cref="RecordPublishOutcome(SyncResult, SyncDataType, int, bool, string?)"/>.
@@ -847,8 +853,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     optional arguments. The batch is stamped, gated and counted as the route's would be.
     /// </param>
     /// <returns>
-    ///     Whether the batch reached the tenant. An inactive type, an empty batch and a rejected
-    ///     publish are alike <c>false</c>: no record was accepted in any of them.
+    ///     Whether the batch reached the tenant, or the connector stores none of it (<see cref="Stores"/>). An
+    ///     inactive type, an empty batch and a rejected publish are alike <c>false</c>: no record was accepted in any of them.
     /// </returns>
     protected async Task<bool> PublishRecordTypeAsync<T>(
         SyncResult result,
@@ -870,11 +876,14 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
         if (!activeTypes.Contains(type)) return false;
 
-        if (records.Count == 0)
+        var stored = records.TrueForAll(Stores) ? records : records.FindAll(Stores);
+        if (stored.Count == 0)
         {
             RecordPublishOutcome(result, type, 0, success: true);
-            return false;
+            return records.Count > 0;
         }
+
+        records = stored;
 
         await ReportSyncMessageAsync(SyncMessageType.PublishingDataType,
             new() { ["count"] = records.Count.ToString(), ["dataType"] = type.ToString() },

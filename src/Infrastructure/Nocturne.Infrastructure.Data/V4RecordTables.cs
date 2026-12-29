@@ -268,6 +268,17 @@ internal static class V4RecordTables
             ? ((TimedRecordTable<T>)timed).EventTime
             : throw new InvalidOperationException($"{typeof(T).Name} is not a record table with an event time.");
 
+    private static readonly Dictionary<Type, Type> ModelsByEntity = All.ToDictionary(t => t.Entity, t => t.Model);
+
+    /// <summary>The model the rows of <paramref name="entity"/> are read as, or null when it is not a record table.</summary>
+    internal static Type? ModelOf(Type entity) => ModelsByEntity.GetValueOrDefault(entity);
+
+    /// <summary>The property of <paramref name="entity"/> that holds its event time.</summary>
+    internal static string EventTimeNameOf(Type entity) =>
+        TimedByEntity.TryGetValue(entity, out var timed)
+            ? timed.EventTimeName
+            : throw new InvalidOperationException($"{entity.Name} is not a record table with an event time.");
+
     private static readonly HashSet<string> RowStamps =
     [
         nameof(ISystemCreated.SysCreatedAt),
@@ -639,6 +650,18 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     public abstract Task<List<Guid>> CurrentAsync(
         NocturneDbContext db, RecordSelector selector, DateTime since, DateTime now, CancellationToken ct);
 
+    /// <summary>
+    /// The live rows <paramref name="selector"/> names that hold a person's edit, as models. None for a table that keeps
+    /// no edited fields or that deduplication does not read.
+    /// </summary>
+    public abstract Task<IReadOnlyList<object>> EditedAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
+
+    /// <summary>How many of the rows <paramref name="selector"/> names a person deleted.</summary>
+    public abstract Task<int> CountDeletedByPersonAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
+
+    /// <summary>The UTC days on which the source has a live row whose legacy id starts with <paramref name="idPrefix"/>.</summary>
+    public abstract Task<List<DateTime>> DaysOfIdsAsync(NocturneDbContext db, string source, string idPrefix, CancellationToken ct);
+
     /// <summary>Releases the user tombstones of the rows <paramref name="selector"/> names.</summary>
     public abstract Task<int> AllowReimportAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct);
@@ -941,6 +964,32 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         return [.. recent, .. temporary.Where(a => a.RequestedDurationMs > (now - a.Timestamp).TotalMilliseconds).Select(a => a.Id)];
     }
 
+    public override async Task<IReadOnlyList<object>> EditedAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct)
+    {
+        if (!typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T)) || Deduplication is null)
+            return [];
+
+        var ids = await Selected(db, selector)
+            .Where(e => EF.Property<string[]?>(e, nameof(IPersonEditedEntity.EditedFields)) != null)
+            .Select(e => e.Id)
+            .ToArrayAsync(ct);
+        return await Deduplication.LiveModelsAsync(db, ids, ct);
+    }
+
+    public override Task<int> CountDeletedByPersonAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct) =>
+        Selected(db, selector).IncludingDeleted()
+            .CountAsync(e => e.DeletedAt != null && EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), ct);
+
+    public override Task<List<DateTime>> DaysOfIdsAsync(NocturneDbContext db, string by, string idPrefix, CancellationToken ct)
+    {
+        var time = V4RecordTables.MemberName(ReadByEventTime.EventTime);
+        return ReadOwned(db, by)
+            .Where(e => EF.Property<string>(e, nameof(ILegacyIdentified.LegacyId)).StartsWith(idPrefix))
+            .Select(e => EF.Property<DateTime>(e, time).Date)
+            .Distinct()
+            .ToListAsync(ct);
+    }
+
     /// <remarks>Releases the blocks of the erased rows <paramref name="selector"/> names too (<see cref="RecreationBlockStore.ReleaseAsync{TEntity}"/>).</remarks>
     public override async Task<int> AllowReimportAsync(
         NocturneDbContext db, RecordSelector selector, IAuditContext? audit, CancellationToken ct)
@@ -962,6 +1011,9 @@ internal abstract class TimedRecordTable(V4RecordTable table)
 {
     public V4RecordTable Table { get; } = table;
 
+    /// <summary>The property that holds the event time.</summary>
+    public abstract string EventTimeName { get; }
+
     /// <summary>
     /// The source's count and the part of it from <paramref name="last24Hours"/> on, with its latest
     /// and oldest times, all from one read of its rows.
@@ -982,6 +1034,8 @@ internal sealed class TimedRecordTable<T>(V4RecordTable<T> table, Expression<Fun
     where T : class, ITenantScoped, ISoftDeletable, IIdentified, IWriterStamped
 {
     private readonly string _eventTimeName = V4RecordTables.MemberName(eventTime);
+
+    public override string EventTimeName => _eventTimeName;
 
     public new V4RecordTable<T> Table => table;
 

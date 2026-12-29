@@ -17,17 +17,25 @@ public abstract record RecordSelector
     /// <summary>The scope the delete's bulk audit summary is recorded under.</summary>
     public abstract string Scope { get; }
 
-    public static RecordSelector ForSource(string source) => new BySource(source);
+    public static RecordSelector ForSource(string source, SourcePart? part = null) => new BySource(source, part);
 
     public static RecordSelector ForWriters(IReadOnlyCollection<Guid> grantIds) =>
         grantIds.Count == 0
             ? throw new ArgumentException("A writer selector needs at least one grant id.", nameof(grantIds))
             : new ByWriters([.. grantIds.Distinct().Order()]);
 
-    /// <summary>The rows whose <c>data_source</c> or <c>device</c> is <paramref name="Source"/>.</summary>
-    public sealed record BySource(string Source) : RecordSelector
+    /// <summary>
+    /// The rows whose <c>data_source</c> or <c>device</c> is <paramref name="Source"/>, or only the
+    /// <paramref name="Part"/> of them.
+    /// </summary>
+    public sealed record BySource(string Source, SourcePart? Part = null) : RecordSelector
     {
-        public override string Scope => $"data_source={Source}";
+        public override string Scope => Part switch
+        {
+            null => $"data_source={Source}",
+            { From: { } from } => $"data_source={Source};from={from:yyyy-MM-ddTHH:mm:ssZ}",
+            _ => $"data_source={Source};from=start",
+        };
     }
 
     /// <summary>The rows whose <c>writer_grant_id</c> is one of <paramref name="GrantIds"/>.</summary>

@@ -362,6 +362,32 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<PersonChanges> PersonChangesAsync(RecordSelector selector, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        await db.HoldConnectionOpenAsync(ct);
+        var edited = new List<object>();
+        long deleted = 0;
+        foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
+        {
+            if (selector is RecordSelector.BySource { Part: { } part } && !part.Kinds.ContainsKey(table.Model))
+                continue;
+            edited.AddRange(await table.EditedAsync(db, selector, ct));
+            deleted += await table.CountDeletedByPersonAsync(db, selector, ct);
+        }
+
+        return new PersonChanges(edited, deleted);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlySet<DateTime>> DaysOfIdsAsync(
+        string source, Type model, string idPrefix, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return (await V4RecordTables.All.Single(t => t.Model == model).DaysOfIdsAsync(db, source, idPrefix, ct)).ToHashSet();
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<ILookup<Type, Guid>> CurrentTreatmentRowsAsync(
         RecordSelector selector, DateTime since, DateTime now, CancellationToken ct)
     {
@@ -465,7 +491,7 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
 
             // The food catalog is no V4 record table, and a purge leaves its foods, but a connector's write
             // leaves out the ones a person deleted.
-            if (selector is RecordSelector.BySource { Source: var source })
+            if (selector is RecordSelector.BySource { Source: var source, Part: null })
             {
                 if (await db.AuditedAllowReimportAsync(db.Foods.Where(f => f.ExternalSource == source), _audit, selector.Scope, ct) > 0)
                     written.Add(typeof(Food));

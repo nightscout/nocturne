@@ -69,6 +69,11 @@ public class GlookoConnectorService
 
     public override string ServiceName => "Glooko";
 
+    /// <summary>The mode the stored records are of and where they start, read once per run.</summary>
+    private GlookoReadState? _readState;
+
+    protected override bool Stores(object record) => GlookoModeKinds.Stores(_readState, record);
+
     private const string SyncSucceededMessage = "Sync completed successfully";
 
     protected override Task PrepareSignInAsync(
@@ -358,6 +363,9 @@ public class GlookoConnectorService
 
         try
         {
+            // Not best effort: without it the run could store a second time what another mode stored.
+            _readState = await VendorStateAsync<GlookoReadState>(ConnectorVendorStateKeys.ReadMode, cancellationToken);
+
             // See GlookoSyncContext: this run's entire working state lives here, never on the service.
             var context = new GlookoSyncContext(config, ConnectorSource, _glookoLogger, Clock)
             {
@@ -1482,7 +1490,7 @@ public class GlookoConnectorService
         [
             .. v3BolusCarbIntakes,
             .. historyMeals.Select(meal => meal.Carbs),
-            .. graphStored ? graphCarbs.Alone : [],
+            .. graphStored ? await WithoutStoredAppCarbsAsync(graphCarbs.Alone, activeTypes, windowFrom, windowTo, cancellationToken) : [],
         ];
         if (v3Histories is not null && activeTypes.Contains(SyncDataType.CarbIntake))
             TakeMeals(context.V4TreatmentMapper.MealRecords(v3Histories, v3Data, storesFoods: activeTypes.Contains(SyncDataType.Food)));
@@ -1650,6 +1658,27 @@ public class GlookoConnectorService
         meals.Select(meal => (Meal: meal.Carbs.LegacyId!, Place: meal.GraphLegacyId))
             .Concat(mealBoluses.BolusOfMeal.Select(pair => (Meal: pair.Key, Place: pair.Value)))
             .ToLookup(place => place.Meal, place => place.Place, StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The points of <paramref name="points"/> that are not carbs logged in the app which SSV2 stored, and which a change
+    ///     to V3 left (<see cref="GlookoModeKinds"/>). The graph draws those again, under an id of its own.
+    /// </summary>
+    private async Task<IReadOnlyList<CarbIntake>> WithoutStoredAppCarbsAsync(
+        IReadOnlyList<CarbIntake> points, HashSet<SyncDataType> activeTypes, DateTime from, DateTime to,
+        CancellationToken cancellationToken)
+    {
+        if (points.Count == 0 || _readState?.NotBefore is null || !activeTypes.Contains(SyncDataType.CarbIntake)
+            || Publisher is not { IsAvailable: true } publisher)
+            return points;
+
+        var logged = (await publisher.Treatments.GetStoredCarbIntakesAsync(ConnectorSource, from, to, cancellationToken) ?? [])
+            .Where(GlookoV4TreatmentMapper.IsOfApp)
+            .Select(carbs => (carbs.Timestamp.Ticks / TimeSpan.TicksPerSecond, carbs.Carbs))
+            .ToHashSet();
+        return logged.Count == 0
+            ? points
+            : [.. points.Where(point => !logged.Contains((point.Timestamp.Ticks / TimeSpan.TicksPerSecond, point.Carbs)))];
+    }
 
     /// <summary>
     ///     Counts the graph carbs a window leaves out and that no earlier run stored, and logs as counts only what all of
@@ -1927,6 +1956,7 @@ public class GlookoConnectorService
         if (!activeTypes.Contains(SyncDataType.Food))
             return [];
 
+        foodEntryImports = foodEntryImports.FindAll(import => Stores(import.Entry));
         if (foodEntryImports.Count == 0)
         {
             RecordPublishOutcome(result, SyncDataType.Food, 0, success: true);

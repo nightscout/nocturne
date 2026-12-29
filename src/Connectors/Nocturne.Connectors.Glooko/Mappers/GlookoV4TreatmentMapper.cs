@@ -16,13 +16,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<GlookoConnectorConfiguration>();
 
-    private const string CarbsEventKind = "carbs_event";
-    private const string ExtendedCarbsKind = "extended_carbs";
-    private const string ExtendedBolusKind = "extended_bolus";
+    internal const string CarbsEventKind = "carbs_event";
+    internal const string ExtendedCarbsKind = "extended_carbs";
+    internal const string ExtendedBolusKind = "extended_bolus";
     internal const string InjectionBasalKind = "injection_basal";
     internal const string InjectionBolusKind = "injection_bolus";
-    private const string InsulinEventBasalKind = "insulin_event_basal";
-    private const string InsulinEventBolusKind = "insulin_event_bolus";
+    internal const string InsulinEventBasalKind = "insulin_event_basal";
+    internal const string InsulinEventBolusKind = "insulin_event_bolus";
     private const string InsulinEventFeed = "insulin_event";
     private const string InjectionBolusSeries = "injectionBolus";
     private const string AutomaticBolusSeries = "automaticBolus";
@@ -826,6 +826,25 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         row.SyncIdentifier is { } key
         && LegacyIds.KeyAfter(CarbsEventKind, key) is null
         && LegacyIds.KeyAfter(ExtendedCarbsKind, key) is null;
+
+    /// <summary>Whether a stored carb intake is an SSV2 carbs event: carbs a person logged in the app.</summary>
+    internal static bool IsOfApp(CarbIntake row) =>
+        row.LegacyId is { } id && LegacyIds.KeyAfter(CarbsEventKind, id) is not null;
+
+    /// <summary>
+    /// Whether <paramref name="legacyId"/> is the id of a graph point (<see cref="GraphCarbIntakeLegacyId"/>) with this time
+    /// and these carbs. Every offset a time zone can have is tried, as for <see cref="IsMealAndItsGraphPoint"/>.
+    /// </summary>
+    public static bool IsGraphPoint(string legacyId, DateTime timestamp, double carbs)
+    {
+        for (var offset = TimeSpan.FromHours(-12); offset <= TimeSpan.FromHours(14); offset += TimeSpan.FromMinutes(15))
+        {
+            if (GraphCarbIntakeLegacyId(timestamp + offset, carbs) == legacyId)
+                return true;
+        }
+
+        return false;
+    }
 
     /// <summary>
     /// The amount in the ids of a V3 bolus and its carbs. It is not the dose: the ids of stored rows hold it, so a

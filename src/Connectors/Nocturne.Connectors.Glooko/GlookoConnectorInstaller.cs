@@ -1,5 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Nocturne.Connectors.Core.Extensions;
+using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
@@ -19,6 +21,8 @@ public class GlookoConnectorInstaller()
     protected override void InstallAdditional(IServiceCollection services, GlookoConnectorConfiguration config)
     {
         services.AddConnectorCredentialVerifier<GlookoCredentialVerifier>();
+        services.AddScoped<ConnectorConfigurationLoader<GlookoConnectorConfiguration>>();
+        services.Replace(ServiceDescriptor.Scoped<IConnectorConfigurationLoader<GlookoConnectorConfiguration>, GlookoConfigurationLoader>());
         services.AddHttpClient(GlookoAuthTokenProvider.RegionLookupClientName)
             .ConfigureConnectorClient(
                 null, userAgent: GlookoConstants.UserAgent, timeout: GlookoConstants.RegionLookupTimeout);
