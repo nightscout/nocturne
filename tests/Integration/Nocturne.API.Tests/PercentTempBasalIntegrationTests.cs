@@ -450,6 +450,113 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
     }
 
     /// <summary>
+    /// Nightscout drops an insulin of 0, so it says nothing of the rate, with carbs beside it or without.
+    /// </summary>
+    [Theory]
+    [InlineData(-50.0, 30, null, 0.4)]
+    [InlineData(-50.0, 30, 24.0, 0.4)]
+    [InlineData(null, 30, null, null)]
+    [InlineData(null, 30, 24.0, null)]
+    [InlineData(null, 0, null, 0.0)]
+    public async Task AnInsulinOfZero_IsNoRate(double? percent, int duration, double? carbs, double? storedRate)
+    {
+        await PostAsync("/api/v1/profile", FlatProfile(StoreName(), 0.8, DaysAgo(2)));
+        var createdAt = At(DaysAgo(0.2));
+
+        await PostAsync("/api/v1/treatments", new Dictionary<string, object?>
+        {
+            ["_id"] = ObjectIdFor($"zero-{percent}-{duration}-{carbs}"),
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = createdAt,
+            ["percent"] = percent,
+            ["duration"] = duration,
+            ["insulin"] = 0,
+            ["carbs"] = carbs,
+        }.Where(field => field.Value is not null).ToDictionary());
+
+        (await StoredAtAsync(createdAt)).Rate.Should().Be(storedRate);
+        (await StoredBolusesAsync(createdAt)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The insulin of a dose that a person deleted does not come back as basal when the app sends the upload again without
+    /// its carbs. A temp basal that never had a dose keeps what it delivered.
+    /// </summary>
+    [Theory]
+    [InlineData(-50.0, null, 30, 0.4, 30)]
+    [InlineData(null, null, 30, null, 30)]
+    [InlineData(null, 1.0, null, 1.0, 0)]
+    public async Task ADoseAPersonDeleted_DoesNotComeBackAsBasal(
+        double? percent, double? rate, int? duration, double? storedRate, int storedMinutes)
+    {
+        await PostAsync("/api/v1/profile", FlatProfile(StoreName(), 0.8, DaysAgo(2)));
+        var createdAt = At(DaysAgo(0.2));
+        var otherAt = At(DaysAgo(0.3));
+        Dictionary<string, object?> Upload(string at, double? carbs) => new Dictionary<string, object?>
+        {
+            ["_id"] = ObjectIdFor($"deleted-{percent}-{rate}-{at}"),
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = at,
+            ["percent"] = percent,
+            ["rate"] = rate,
+            ["duration"] = duration,
+            ["insulin"] = 2,
+            ["carbs"] = carbs,
+        }.Where(field => field.Value is not null).ToDictionary();
+        await PostAsync("/api/v1/treatments", Upload(createdAt, 24));
+        await DeleteDosesAsync(createdAt);
+
+        // An app sends it more than once, and another temp basal with what it delivered beside it.
+        for (var sent = 0; sent < 2; sent++)
+        {
+            await PostAsync("/api/v1/treatments", new[] { Upload(createdAt, null), Upload(otherAt, null) });
+
+            var tempBasal = await StoredAtAsync(createdAt);
+            tempBasal.Rate.Should().Be(storedRate);
+            (tempBasal.EndTimestamp - tempBasal.StartTimestamp).Should().Be(TimeSpan.FromMinutes(storedMinutes));
+            (await StoredBolusesAsync(createdAt)).Should().BeEmpty();
+
+            var other = await StoredAtAsync(otherAt);
+            other.Rate.Should().Be(rate ?? 4);
+            (other.EndTimestamp - other.StartTimestamp).Should().Be(TimeSpan.FromMinutes(duration ?? 120));
+        }
+    }
+
+    /// <summary>Only a person's delete says that insulin was a dose to leave out, not the app's own upload without it.</summary>
+    [Fact]
+    public async Task ADoseTheAppTookBack_SaysNothingOfInsulinItSendsLater()
+    {
+        var createdAt = At(DaysAgo(0.2));
+        Dictionary<string, object> Upload() => new()
+        {
+            ["_id"] = ObjectIdFor("taken back"),
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = createdAt,
+            ["duration"] = 30,
+        };
+        await PostAsync("/api/v1/treatments", new Dictionary<string, object>(Upload()) { ["insulin"] = 2, ["carbs"] = 24 });
+        await PostAsync("/api/v1/treatments", Upload());
+        (await StoredBolusesAsync(createdAt)).Should().BeEmpty();
+
+        await PostAsync("/api/v1/treatments", new Dictionary<string, object>(Upload()) { ["insulin"] = 0.25 });
+
+        (await StoredAtAsync(createdAt)).Rate.Should().Be(0.5);
+    }
+
+
+    private async Task DeleteDosesAsync(string createdAt)
+    {
+        var at = Uri.EscapeDataString(createdAt);
+        var client = CreateAuthenticatedClient();
+        foreach (var route in new[] { "insulin/boluses", "nutrition/carbs" })
+        {
+            var rows = (await client.GetFromJsonAsync<JsonElement>($"/api/v4/{route}?from={at}&to={at}")).GetProperty("data");
+            var id = rows.EnumerateArray().Should().ContainSingle().Subject.GetProperty("id").GetString();
+            (await client.DeleteAsync($"/api/v4/{route}/{id}")).EnsureSuccessStatusCode();
+        }
+    }
+
+    /// <summary>
     /// A rate that cannot be read leaves the stored one, also where only the bolus stored beside it says that the insulin
     /// is a dose.
     /// </summary>

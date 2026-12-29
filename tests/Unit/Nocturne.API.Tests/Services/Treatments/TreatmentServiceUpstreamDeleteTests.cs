@@ -41,7 +41,7 @@ public class TreatmentServiceUpstreamDeleteTests
     /// <summary>Has the store name <paramref name="keys"/> as the documents of what a delete took.</summary>
     private void MayRemove(params string[] keys) =>
         _store.Setup(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), false, It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. keys.Select(key => new SentDocument(key, IsNocturnes: true))]);
+            .ReturnsAsync([.. keys.Select(key => new DeletedDocument(Row, new SentDocument(key, IsNocturnes: true), HeldLive: false))]);
 
     private static readonly Guid Row = Guid.Parse("0195f000-0000-7000-8000-000000000001");
 

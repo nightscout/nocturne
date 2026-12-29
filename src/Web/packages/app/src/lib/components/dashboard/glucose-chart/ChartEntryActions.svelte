@@ -37,7 +37,6 @@
   let actionsOpen = $derived(pickingPoint || markerPick != null);
   const pointTime = $derived(markerPick?.time ?? inspection.timestamp ?? null);
   const inspectOptions = $derived(markerPick ? [] : (inspection.pickerOptions ?? []));
-  const bgCheck = $derived(markerPick ? null : (inspection.bgCheckSummary ?? null));
 
   const held = ({ id }: EntryRef) => realtimeStore.findEntryById(id);
 
@@ -181,7 +180,6 @@
   bind:open={actionsOpen}
   timestamp={pointTime}
   {inspectOptions}
-  {bgCheck}
   {entries}
   {entriesRead}
   editable={entries.every(({ kind }) => canWriteEntryKind(kind))}

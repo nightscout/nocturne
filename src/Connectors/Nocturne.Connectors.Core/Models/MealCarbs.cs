@@ -43,6 +43,12 @@ public sealed record MealEntry(string LegacyId, double Carbs, bool Deleted, IRea
     /// </summary>
     public string? CopyOf { get; init; }
 
+    /// <summary>
+    ///     Whether a person deleted the carbs of the bolus while this entry was stored beside them. The entry is what they kept,
+    ///     also when it is not stored now.
+    /// </summary>
+    public bool Kept { get; init; }
+
     /// <summary>What an entry and its copies share.</summary>
     internal string Event => CopyOf ?? LegacyId;
 }
@@ -186,7 +192,7 @@ public sealed record MealCarbs(IReadOnlyList<CarbIntake> Write, IReadOnlySet<str
                 // A copy of what is stored goes beside it. It is what is left when the source drops the stored one.
                 var stored = present.Where(entry => places[entry.LegacyId].Row is { Edited: false })
                     .Select(entry => entry.Event).ToHashSet(StringComparer.Ordinal);
-                leftOut.UnionWith(unstored.Where(entry => !stored.Contains(entry.Event)).Select(entry => entry.LegacyId));
+                leftOut.UnionWith(unstored.Where(entry => !entry.Kept && !stored.Contains(entry.Event)).Select(entry => entry.LegacyId));
                 return;
             }
 

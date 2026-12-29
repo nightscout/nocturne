@@ -43,12 +43,8 @@ public abstract class NightscoutKeyedWriteBackSink<T>(
     /// <summary>The key upstream holds <paramref name="item"/> under.</summary>
     protected virtual string? KeyOf(T item) => item.Id;
 
-    /// <remarks>
-    /// None for a record that was pulled or imported: an edit may have moved its original into the document it wrote, and
-    /// whether a person or the system deleted the record is not known here.
-    /// </remarks>
-    protected override async Task<IReadOnlyCollection<SentDocument>> OwnDocumentsOfAsync(T sent, CancellationToken ct) =>
-        KeyOf(sent) is { Length: > 0 } key && !await keys.IsHeldBeforeAsync(key, ct) ? OwnDocuments([key]) : [];
+    protected override async Task<IReadOnlyCollection<SentDocument>> DocumentsOfAsync(T sent, CancellationToken ct) =>
+        KeyOf(sent) is { Length: > 0 } key ? await keys.GetDocumentsOfOvertakenAsync(key, ct) : [];
 
     protected override Task<bool> RemoveSentAsync(NightscoutConnectorConfiguration config, SentDocument document, CancellationToken ct) =>
         keys.RecordRemovalAsync(document.Id, () => base.RemoveSentAsync(config, document, ct), ct);

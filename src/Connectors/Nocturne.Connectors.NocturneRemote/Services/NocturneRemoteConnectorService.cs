@@ -443,7 +443,8 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                     SyncDataType.BolusCalculations => CrawlV4Async<BolusCalculation>(type, NocturneRemoteConstants.BolusCalculations, await ResumeBoundAsync(type)),
                     SyncDataType.Notes => CrawlV4Async<Note>(type, NocturneRemoteConstants.Notes, await ResumeBoundAsync(type)),
                     SyncDataType.DeviceEvents => CrawlV4Async<DeviceEvent>(type, NocturneRemoteConstants.DeviceEvents, await ResumeBoundAsync(type)),
-                    SyncDataType.StateSpans => CrawlTypeAsync(type, from => SyncStateSpansAsync(from, request.To, config, result, activeTypes, cancellationToken)),
+                    SyncDataType.StateSpans => CrawlTypeAsync(type, async from => await SyncStateSpansAsync(
+                        from, await CrawlStateBoundAsync(ActivationCollection), request.To, config, result, activeTypes, cancellationToken)),
                     SyncDataType.Profiles => SyncProfilesAsync(config, result, activeTypes, cancellationToken),
                     SyncDataType.DeviceStatus => CrawlTypeAsync(type, from => SyncDeviceStatusAsync(from, request.To, config, result, cancellationToken)),
                     SyncDataType.Activity => CrawlActivityAsync(await ResumeBoundAsync(type)),
@@ -586,8 +587,17 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
             ? await publisher.Copied.GetLeftWholeAsync<T>([.. records.Select(record => record.LegacyId!)], ConnectorSource, ct)
             : new HashSet<string>();
 
+    private const string ActivationCollection = "ProfileActivations";
+
+    /// <summary>How many profile activations are stored between two looks at the time a run has left: each is settled on its own.</summary>
+    private const int ActivationPageSize = 500;
+
+    /// <param name="activationsFrom">
+    ///     Where the crawls of the activations stand, or null until they have reached any. They keep a crawl state of
+    ///     their own: a mirror can hold switches and no span, and a history too long for one run goes on in the next.
+    /// </param>
     private async Task<PagedCrawlOutcome> SyncStateSpansAsync(
-        DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
+        DateTime? from, DateTime? activationsFrom, DateTime? to, NocturneRemoteConnectorConfiguration config, SyncResult result,
         HashSet<SyncDataType> activeTypes, CancellationToken ct)
     {
         var spans = await CrawlAsync(SyncDataType.StateSpans, from, to,
@@ -597,18 +607,11 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
                 await WithoutReopenedAsync(ImportHelper.PrepareStateSpansForImport(page), ct), config, ct),
             config, result, ct);
 
-        // A crawl that resumed below its bound replayed spans there, so the activations reach as far.
-        var activationsFrom = spans.Oldest < from ? spans.Oldest : from;
-        // A mirror that holds no span has no point to resume from, though its switches were copied before.
-        var isFirst = activationsFrom is null && to is null && await ResumeStampAsync(ActivationsCopiedKey, ct) is null;
-        if (activationsFrom is null && to is null && !isFirst)
-            activationsFrom = Clock.GetUtcNow().UtcDateTime - MonthWindow;
-        if (await FetchAppliedProfileActivationsAsync(activationsFrom, to, config, ct) is { } activations
-            && await PublishRecordTypeAsync(result, activeTypes,
-                activations.Select(ToProfileActivation).ToList(), config, ct,
-                "profile activations")
-            && isFirst)
-            await SetResumeStampAsync(ActivationsCopiedKey, Clock.GetUtcNow().UtcDateTime, ct);
+        await CrawlAsync(SyncDataType.StateSpans, activationsFrom, to,
+            (pageFrom, pageTo) => FetchProfileActivationPagesAsync(pageFrom, pageTo, to, config, ct),
+            activation => activation.StartTimestamp,
+            page => PublishByRouteAsync(page, config, ct),
+            config, result, ct, ActivationPageSize, ActivationCollection);
 
         if (from is not null && to is null && !_glucoseRefused)
             await foreach (var missed in FetchMissedExclusionEndsAsync(config, ct))
@@ -677,12 +680,59 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     }
 
     /// <summary>
-    ///     The activations in force on the remote during the window, as far back as it reads for one request when
-    ///     <paramref name="from"/> is null, or null from a remote that predates them, whose profile switches arrive as the Profile spans
+    ///     The activations in force on the remote from <paramref name="from"/> to <paramref name="until"/> that started by
+    ///     <paramref name="startedBy"/>, newest first.
+    /// </summary>
+    /// <remarks>
+    ///     A switch can apply long after it started, once what ran over it is over. So a crawl that goes on below what it
+    ///     copied asks for the whole time again, and not only for the time before its mark. A remote can answer with only the
+    ///     newest of a long history and does not say so, so it is asked again below the oldest it gave until it gives none
+    ///     that is older.
+    /// </remarks>
+    private async IAsyncEnumerable<ProfileActivation[]> FetchProfileActivationPagesAsync(
+        DateTime? from, DateTime? startedBy, DateTime? until, NocturneRemoteConnectorConfiguration config,
+        [EnumeratorCancellation] CancellationToken ct)
+    {
+        var bound = until;
+        // A page is filled before it is given: one with only the switch at the mark would move a crawl no further.
+        ProfileActivation[] unsent = [];
+        // One that gave activations before has them: a 404 of a proxy must not end a history that is still owed.
+        var hasActivations = await HasReachMarkAsync(ActivationCollection, ct);
+        while (await FetchAppliedProfileActivationsAsync(from, bound, config, ct, hasActivations) is { Count: > 0 } served)
+        {
+            hasActivations = true;
+            var older = served.Select(ToProfileActivation)
+                .Where(activation => bound is null || activation.StartTimestamp < bound)
+                .OrderByDescending(activation => activation.StartTimestamp)
+                .ToList();
+            if (older.Count == 0)
+                break;
+
+            foreach (var page in unsent.Concat(older.Where(activation => !(activation.StartTimestamp > startedBy))).ToList().Chunk(ActivationPageSize))
+            {
+                unsent = page;
+                if (page.Length < ActivationPageSize)
+                    break;
+                yield return page;
+                unsent = [];
+            }
+
+            bound = older[^1].StartTimestamp;
+            if (bound <= (from ?? DateTime.UnixEpoch))
+                break;
+        }
+
+        if (unsent.Length > 0)
+            yield return unsent;
+    }
+
+    /// <summary>
+    ///     The activations in force on the remote during the window, from its first one when <paramref name="from"/> is
+    ///     null, or null from a remote that predates them, whose profile switches arrive as the Profile spans
     ///     <see cref="SyncStateSpansAsync"/> already replayed.
     /// </summary>
     private async Task<List<ProfileActivationDto>?> FetchAppliedProfileActivationsAsync(
-        DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, CancellationToken ct)
+        DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, CancellationToken ct, bool hasActivations = false)
     {
         // Left out, the remote reads it as a month before the end.
         var url = $"{NocturneRemoteConstants.ProfileActivations}?applied=true&from={(from ?? DateTime.UnixEpoch).ToUniversalTime():o}";
@@ -692,7 +742,7 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
         try
         {
             using var response = await GetWithHeadersAsync(BuildAbsoluteUrl(url), _authHeaders, ct);
-            if (response.StatusCode == HttpStatusCode.NotFound)
+            if (response.StatusCode == HttpStatusCode.NotFound && !hasActivations)
                 return null;
             if (response.IsSuccessStatusCode
                 && await DeserializeResponseAsync<List<ProfileActivationDto>>(response, ct) is { } activations)

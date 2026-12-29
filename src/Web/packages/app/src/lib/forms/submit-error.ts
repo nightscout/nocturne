@@ -115,6 +115,15 @@ export function errorCode(err: unknown): string | undefined {
   return parseCode(body.code);
 }
 
+/** How many people the refused change affects, when the rejection carries the number. */
+export function errorAffectedUserCount(err: unknown): number | undefined {
+  const body = errorBody(err);
+  if (body === undefined || !("affectedUserCount" in body)) return undefined;
+
+  const { affectedUserCount } = body;
+  return typeof affectedUserCount === "number" ? affectedUserCount : undefined;
+}
+
 /** The scopes a refusal names as missing, when the server sent them. */
 export function errorScopes(err: unknown): string[] | undefined {
   const body = errorBody(err);

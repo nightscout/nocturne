@@ -362,7 +362,9 @@ internal class ActivityService : IActivityService
                 var inserted = decomposed.CreatedRecords.Select(decomposed.GroupOf).OfType<Guid>().ToHashSet();
                 created.AddRange(sensorDataActivities.Where((_, index) => inserted.Contains(decomposed.Groups[index])));
                 updated.AddRange(sensorDataActivities.Where((_, index) => wrote[index] && !inserted.Contains(decomposed.Groups[index])));
-                updated.AddRange(storedSleep);
+                if (origin == WriteOrigin.Live)
+                    foreach (var night in storedSleep)
+                        updated.Add(await AsStoredAsync(night));
             }
 
             // Process regular activities through existing StateSpan path
@@ -487,7 +489,7 @@ internal class ActivityService : IActivityService
 
                 var upsertedSession = await _sleepService.UpsertSessionAsync(sleepSession, cancellationToken);
                 var upsertedActivity = ActivityStateSpanMapper.SleepSessionToActivity(upsertedSession);
-                await BroadcastActivityUpdateAsync(upsertedActivity, id, cancellationToken);
+                await BroadcastActivityUpdateAsync(await AsStoredAsync(upsertedActivity), id, cancellationToken);
                 _logger.LogDebug("Successfully upserted sleep session for activity ID: {Id}", id);
                 return upsertedActivity;
             }
@@ -537,6 +539,10 @@ internal class ActivityService : IActivityService
 
         return _documentProcessingService.ProcessDocuments(activityList).ToList();
     }
+
+    /// <inheritdoc cref="ServedDocuments.AsStoredAsync"/>
+    private Task<Activity> AsStoredAsync(Activity night) =>
+        _served is null ? Task.FromResult(night) : _served.AsStoredAsync(night);
 
     private Task AnnounceAsync(IReadOnlyList<Activity> written, IReadOnlyList<string> deletedIds, Func<Task> send) =>
         _served is null

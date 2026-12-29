@@ -32,7 +32,7 @@ internal readonly record struct CrossedRow(string Document, Guid Row);
 /// <remarks>
 /// It is the memory of one process, as SignalR's groups are. A tenant keeps its latest <see cref="NotesPerTenant"/>
 /// notes, one for each time a write notes a row. A legacy upload of treatments notes each of its rows twice, with its V4 events and
-/// with its treatment events, and a temp basal's document once, so a write that overlaps a live batch of about a third of
+/// with its treatment events, and a temp basal's document once; a delete that goes upstream notes each of its rows once more. So a write that overlaps a live batch of about a third of
 /// that many rows can miss a note. Of a backfill only the rows clients are told of are noted.
 /// </remarks>
 internal sealed class RecentWrites(TimeProvider clock)

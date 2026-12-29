@@ -11,7 +11,7 @@ flowchart TD
         direction TB
         T1["<b>Target 1: GenerateClient</b><br/>NSwag (ASP.NET Core → OpenAPI 3.0)<br/><code>nswag.json</code>"]
         T2["<b>Target 2: GenerateZodSchemas</b><br/><code>pnpm run generate-zod-schemas</code><br/>OpenAPI JSON Schema → Zod validators"]
-        T3["<b>Target 3: GenerateApiConstants</b><br/><code>pnpm run generate-api-constants</code><br/>x-known-oauth-clients, x-credential-routes → constants"]
+        T3["<b>Target 3: GenerateApiConstants</b><br/><code>pnpm run generate-api-constants</code><br/>x-known-oauth-clients, x-credential-routes,<br/>x-scope-rules → constants"]
         T4["<b>Target 4: GenerateRemoteFunctions</b><br/><code>pnpm run generate-remote-functions</code><br/>Reads [Remote*] annotations from spec<br/>and signatures from the client"]
         T1 --> T2
         T1 --> T3
@@ -24,6 +24,7 @@ flowchart TD
             CLIENT["<b>nocturne-api-client.ts</b><br/>Typed TS classes per controller<br/>(NSwag)"]
             ZOD["<b>schemas.ts</b><br/>Zod validators per DTO<br/><code>satisfies z.ZodType&lt;Dto&gt;</code>"]
             KNOWN["<b>known-oauth-clients.ts</b><br/>Known OAuth clients"]
+            RULES["<b>scope-rules.ts</b><br/>What each scope covers"]
         end
         REMOTE["<b>*.generated.remote.ts</b><br/><code>app/src/lib/api/generated/</code><br/>query() / command() wrappers<br/>per [Remote*] endpoint"]
         APICLIENT["<b>api-client.generated.ts</b><br/><code>lib/api/</code><br/>Barrel re-export importing from<br/><code>@nocturne/api-client</code>"]
@@ -47,6 +48,7 @@ flowchart TD
     T1 --> CLIENT
     T2 --> ZOD
     T3 --> KNOWN
+    T3 --> RULES
     T4 --> REMOTE
     T4 --> APICLIENT
 
@@ -70,5 +72,5 @@ flowchart TD
 
     class DM,CTRL,META backendNode
     class T1,T2,T3,T4 buildNode
-    class OAS,CLIENT,ZOD,KNOWN,REMOTE,APICLIENT genNode
+    class OAS,CLIENT,ZOD,KNOWN,RULES,REMOTE,APICLIENT genNode
     class HOOKS,LOAD,REMOTEFN,PAGE feNode

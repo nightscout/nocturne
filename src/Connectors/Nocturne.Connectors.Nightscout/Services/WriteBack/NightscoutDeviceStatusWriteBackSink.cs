@@ -36,7 +36,7 @@ public class NightscoutDeviceStatusWriteBackSink(
     protected override string Endpoint => "/api/v1/devicestatus";
 
     /// <remarks>The copy an edit made of a status that came from upstream is all that is left of it there, so only a proven one goes.</remarks>
-    protected override async Task<IReadOnlyCollection<SentDocument>> OwnDocumentsOfAsync(DeviceStatus sent, CancellationToken ct) =>
+    protected override async Task<IReadOnlyCollection<SentDocument>> DocumentsOfAsync(DeviceStatus sent, CancellationToken ct) =>
         sent.Id is { Length: > 0 } id ? OwnDocuments(await sentIds.GetSentIdsAsync([id], ct)) : [];
 
     protected override bool IsAlreadyStored(string refusal)

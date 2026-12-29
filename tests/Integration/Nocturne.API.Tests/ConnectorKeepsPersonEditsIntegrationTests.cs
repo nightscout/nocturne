@@ -399,16 +399,23 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
     }
 
     [Theory]
-    [InlineData("/api/v1/activity")]
-    [InlineData("/api/v4/activity/{0}")]
-    public async Task An_app_that_edits_a_night_as_an_activity_leaves_its_stages_and_score(string route)
+    [InlineData("/api/v1/activity", true, false)]
+    [InlineData("/api/v1/activity", true, true)]
+    [InlineData("/api/v1/activity", false, false)]
+    [InlineData("/api/v1/activity", false, true)]
+    [InlineData("/api/v4/activity/{0}", true, false)]
+    [InlineData("/api/v4/activity/{0}", true, true)]
+    [InlineData("/api/v4/activity/{0}", false, false)]
+    [InlineData("/api/v4/activity/{0}", false, true)]
+    public async Task An_edit_of_a_night_as_an_activity_leaves_its_stages_score_and_length(
+        string route, bool saysTheLength, bool signedIn)
     {
         var id = $"night-{Guid.NewGuid():N}";
         await PublishAsync(p => p.Metadata.PublishSleepSessionsAsync(
             [
                 new SleepSession
                 {
-                    StartTime = Stored, EndTime = Stored.AddHours(8), DurationMs = 28_800_000, TotalSleepMs = 25_000_000, SleepScore = 81,
+                    StartTime = Stored, EndTime = Stored.AddHours(6), DurationMs = 21_600_000, TotalSleepMs = 20_000_000, SleepScore = 81,
                     Source = SleepSource.Oura, OriginalId = id,
                     Stages = [new() { StartTime = Stored, EndTime = Stored.AddHours(1), Stage = SleepStageType.Deep }],
                 },
@@ -420,23 +427,49 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
             return await db.SleepSessions.AsNoTracking().Include(s => s.Stages).SingleAsync(s => s.OriginalId == id);
         }
         var night = await NightAsync();
-        using var app = CreateAuthenticatedClient();
+        using var client = signedIn ? await SignedInAsync() : CreateAuthenticatedClient();
 
-        var response = await app.PutAsJsonAsync(string.Format(route, night.Id), new JsonObject
+        var response = await client.PutAsJsonAsync(string.Format(route, night.Id), new JsonObject
         {
             ["_id"] = night.Id.ToString(),
             ["type"] = "sleep",
             ["mills"] = new DateTimeOffset(Stored).ToUnixTimeMilliseconds(),
             ["created_at"] = "2026-11-03T12:00:00.000Z",
-            ["duration"] = 480,
+            ["duration"] = saysTheLength ? 360 : null,
             ["notes"] = "slept badly",
         });
 
         response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
         var after = await NightAsync();
         after.MetadataJson.Should().Contain("slept badly");
-        (after.Id, after.SleepScore, after.TotalSleepMs).Should().Be((night.Id, night.SleepScore, night.TotalSleepMs));
+        (after.Id, after.SleepScore, after.TotalSleepMs, after.EndTime, after.DurationMs)
+            .Should().Be((night.Id, night.SleepScore, night.TotalSleepMs, night.EndTime, night.DurationMs));
+        (await response.Content.ReadFromJsonAsync<JsonObject>())!["duration"]!.GetValue<double>().Should().Be(360);
+        after.EditedFields.Should().BeEquivalentTo(signedIn ? ["Metadata/notes"] : null);
         after.Stages.Should().ContainSingle().Which.Stage.Should().Be(nameof(SleepStageType.Deep));
+    }
+
+    [Fact]
+    public async Task A_night_uploaded_again_under_its_id_without_a_duration_keeps_its_length()
+    {
+        var id = MongoObjectId.NewObjectId();
+        using var app = CreateAuthenticatedClient();
+        JsonObject Night(double? duration, string notes) => new()
+        {
+            ["_id"] = id,
+            ["type"] = "sleep",
+            ["created_at"] = "2026-11-03T12:00:00.000Z",
+            ["duration"] = duration,
+            ["notes"] = notes,
+        };
+        (await app.PostAsJsonAsync("/api/v1/activity", new JsonArray(Night(390, "first")))).EnsureSuccessStatusCode();
+
+        (await app.PostAsJsonAsync("/api/v1/activity", new JsonArray(Night(null, "second")))).EnsureSuccessStatusCode();
+
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var night = await db.SleepSessions.AsNoTracking().SingleAsync(s => s.OriginalId == id);
+        night.MetadataJson.Should().Contain("second");
+        (night.EndTime - night.StartTime).Should().Be(TimeSpan.FromMinutes(390));
     }
 
     private static Treatment Meal(string id, DateTime at, double insulin, double carbs) => new()
