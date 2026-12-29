@@ -363,8 +363,10 @@ const units = ({ asker }: StepReader) => ({
 /** Back to the setup, which the person has open. */
 const OPEN_SETUP = () => ({ label: "Open my site", path: "/setup", setup: "go-on" }) as const;
 
-const setupBody = () => [
-  "Your new site asks some questions. It asks some of this again, because the guide does not send your answers.",
+const setupBody = ({ carries }: StepReader) => [
+  carries
+    ? "Your new site asks some questions. It asks some of this again, because the button brings only the names of products."
+    : "Your new site asks some questions. It asks some of this again, because the guide does not send your answers.",
   "Keep this page open, and come back to it for each answer.",
 ];
 
@@ -607,7 +609,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     const scans = isApp && productOf(id).steps.includes("scan-code");
     return {
       title: "Go through the setup in Nocturne",
-      body: setupBody(),
+      body: setupBody(reader),
       device: "here",
       asked: [
         ...firstAnswers(reader, false),
@@ -645,7 +647,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
   "connect-nightscout-in-setup": ({ product, reader }) => ({
     title: "Go through the setup in Nocturne",
     body: [
-      ...setupBody(),
+      ...setupBody(reader),
       "Nocturne only reads from Nightscout. It does not change the data there.",
     ],
     device: "here",
@@ -675,7 +677,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
   }),
   "skip-source-in-setup": ({ reader }) => ({
     title: "Go through the setup in Nocturne",
-    body: setupBody(),
+    body: setupBody(reader),
     device: "here",
     asked: [
       ...firstAnswers(reader, false),
