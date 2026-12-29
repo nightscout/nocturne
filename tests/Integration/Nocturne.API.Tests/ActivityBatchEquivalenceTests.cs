@@ -143,15 +143,9 @@ public class ActivityBatchEquivalenceTests : ApiIntegrationTestBase
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         var session = new SleepSessionEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = Fixture.TenantId,
-            OriginalId = originalId,
-            Source = ActivityStateSpanMapper.StoredSleepSessionSource,
-            Type = "Overnight",
-            DetectionMethod = "Manual",
-            StartTime = at,
-            EndTime = at.AddHours(8),
-            DeletedAt = at,
+            Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, OriginalId = originalId,
+            Source = ActivityStateSpanMapper.StoredSleepSessionSource, Type = "Overnight", DetectionMethod = "Manual",
+            StartTime = at, EndTime = at.AddHours(8), DeletedAt = at,
         };
         db.Add(session);
         db.Entry(session).Property("DeletedByUser").CurrentValue = true;
@@ -212,22 +206,12 @@ public class ActivityBatchEquivalenceTests : ApiIntegrationTestBase
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         var userHeartRate = new HeartRateEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = Fixture.TenantId,
-            OriginalId = UserDeletedId(seed),
-            Timestamp = at,
-            Bpm = 60,
-            DeletedAt = at,
+            Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, OriginalId = UserDeletedId(seed), Timestamp = at, Bpm = 60, DeletedAt = at,
         };
         var userSteps = new StepCountEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = Fixture.TenantId,
-            DataSource = DataSources.XDrip,
-            SyncIdentifier = $"steps-total:{XDripMills(seed, 3)}",
-            Timestamp = at,
-            Metric = 10,
-            DeletedAt = at,
+            Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, DataSource = DataSources.XDrip,
+            SyncIdentifier = $"steps-total:{XDripMills(seed, 3)}", Timestamp = at, Metric = 10, DeletedAt = at,
         };
         db.AddRange(
             userHeartRate,
@@ -235,21 +219,12 @@ public class ActivityBatchEquivalenceTests : ApiIntegrationTestBase
             new HeartRateEntity
             {
                 Id = RecordIdKey.ParseIdToGuid(SweptId(seed)),
-                TenantId = Fixture.TenantId,
-                OriginalId = SweptId(seed),
-                Timestamp = at,
-                Bpm = 61,
-                DeletedAt = at,
+                TenantId = Fixture.TenantId, OriginalId = SweptId(seed), Timestamp = at, Bpm = 61, DeletedAt = at,
             },
             new HeartRateEntity
             {
-                Id = Guid.CreateVersion7(),
-                TenantId = Fixture.TenantId,
-                DataSource = DataSources.XDrip,
-                SyncIdentifier = $"hr-bpm:{XDripMills(seed, 5)}",
-                Timestamp = at,
-                Bpm = 62,
-                DeletedAt = at,
+                Id = Guid.CreateVersion7(), TenantId = Fixture.TenantId, DataSource = DataSources.XDrip,
+                SyncIdentifier = $"hr-bpm:{XDripMills(seed, 5)}", Timestamp = at, Bpm = 62, DeletedAt = at,
             });
         db.Entry(userHeartRate).Property("DeletedByUser").CurrentValue = true;
         db.Entry(userSteps).Property("DeletedByUser").CurrentValue = true;
@@ -287,10 +262,7 @@ public class ActivityBatchEquivalenceTests : ApiIntegrationTestBase
 
         Activity Of(string? id, string type, long mills, Dictionary<string, object> props) => new()
         {
-            Id = id,
-            Type = type,
-            Mills = mills,
-            EnteredBy = random.NextDouble() < 0.5 ? "xDrip" : "watch",
+            Id = id, Type = type, Mills = mills, EnteredBy = random.NextDouble() < 0.5 ? "xDrip" : "watch",
             AdditionalProperties = props.ToDictionary(p => p.Key, p => (object)JsonSerializer.SerializeToElement(p.Value)),
         };
 

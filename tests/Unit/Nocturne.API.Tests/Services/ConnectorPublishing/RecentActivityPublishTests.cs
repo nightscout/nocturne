@@ -77,26 +77,13 @@ public class RecentActivityPublishTests : IDisposable
         _context.StepCounts.Add(new StepCountEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, OriginalId = "act-steps", Timestamp = now, Metric = 500 });
         _context.SleepSessions.Add(new SleepSessionEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            OriginalId = "act-sleep",
-            Source = ActivityStateSpanMapper.StoredSleepSessionSource,
-            StartTime = now.AddHours(-8),
-            EndTime = now,
-            Type = "sleep",
-            DetectionMethod = "manual",
+            Id = Guid.CreateVersion7(), TenantId = TenantId, OriginalId = "act-sleep", Source = ActivityStateSpanMapper.StoredSleepSessionSource,
+            StartTime = now.AddHours(-8), EndTime = now, Type = "sleep", DetectionMethod = "manual",
         });
         _context.SleepSessions.Add(new SleepSessionEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            OriginalId = "act-sleep-deleted",
-            Source = ActivityStateSpanMapper.StoredSleepSessionSource,
-            StartTime = now.AddHours(-8),
-            EndTime = now,
-            Type = "sleep",
-            DetectionMethod = "manual",
-            DeletedAt = now,
+            Id = Guid.CreateVersion7(), TenantId = TenantId, OriginalId = "act-sleep-deleted", Source = ActivityStateSpanMapper.StoredSleepSessionSource,
+            StartTime = now.AddHours(-8), EndTime = now, Type = "sleep", DetectionMethod = "manual", DeletedAt = now,
         });
         await _context.SaveChangesAsync();
         MarkDeletedByUser(_context.StateSpans.IgnoreQueryFilters().Single(s => s.LegacyId == "act-user-deleted"));
@@ -149,14 +136,8 @@ public class RecentActivityPublishTests : IDisposable
         var now = DateTime.UtcNow;
         _context.SleepSessions.Add(new SleepSessionEntity
         {
-            Id = Guid.CreateVersion7(),
-            TenantId = TenantId,
-            OriginalId = "act-shared-sleep-id",
-            Source = "Apple",
-            StartTime = now.AddHours(-8),
-            EndTime = now,
-            Type = "sleep",
-            DetectionMethod = "manual",
+            Id = Guid.CreateVersion7(), TenantId = TenantId, OriginalId = "act-shared-sleep-id", Source = "Apple",
+            StartTime = now.AddHours(-8), EndTime = now, Type = "sleep", DetectionMethod = "manual",
         });
         await _context.SaveChangesAsync();
 

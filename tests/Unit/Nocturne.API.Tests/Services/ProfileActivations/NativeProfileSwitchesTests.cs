@@ -74,9 +74,7 @@ public sealed class NativeProfileSwitchesTests : IDisposable
         origins.Setup(o => o.OfAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string name, CancellationToken _) => new ProfileOrigin
             {
-                ProfileName = name,
-                Source = _sources.GetValueOrDefault(name).Source,
-                SourceName = _sources.GetValueOrDefault(name).App,
+                ProfileName = name, Source = _sources.GetValueOrDefault(name).Source, SourceName = _sources.GetValueOrDefault(name).App,
             });
 
         var stores = new ProfileStoreTimelineSource(_therapy.Object);

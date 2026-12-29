@@ -73,9 +73,7 @@ public partial class CareLinkConnectorServiceTests
         fixture.PublishedGlucose.Should().ContainSingle().Which.Mgdl.Should().Be(120);
         BodyOf(service, PeriodicEndpoint).Should().Equal(new Dictionary<string, string>
         {
-            ["username"] = "user@example.com",
-            ["role"] = "patient",
-            ["patientId"] = "own-id",
+            ["username"] = "user@example.com", ["role"] = "patient", ["patientId"] = "own-id",
         });
     }
 
@@ -163,9 +161,7 @@ public partial class CareLinkConnectorServiceTests
         fixture.PublishedGlucose.Should().ContainSingle();
         BodyOf(service, PeriodicEndpoint).Should().Equal(new Dictionary<string, string>
         {
-            ["username"] = "user@example.com",
-            ["role"] = "carepartner",
-            ["patientId"] = "patient-2",
+            ["username"] = "user@example.com", ["role"] = "carepartner", ["patientId"] = "patient-2",
         });
     }
 
@@ -179,9 +175,7 @@ public partial class CareLinkConnectorServiceTests
         fixture.PublishedGlucose.Should().ContainSingle();
         BodyOf(service, "/display/data").Should().Equal(new Dictionary<string, string>
         {
-            ["username"] = "user@example.com",
-            ["role"] = "carepartner",
-            ["patientId"] = "patient-2",
+            ["username"] = "user@example.com", ["role"] = "carepartner", ["patientId"] = "patient-2",
         });
     }
 
@@ -280,9 +274,7 @@ public partial class CareLinkConnectorServiceTests
         var fixture = new ServiceFixture(handler, withPublisher: true,
             config: new CareLinkConnectorConfiguration
             {
-                Username = "user@example.com",
-                Server = "EU",
-                RefreshToken = entered,
+                Username = "user@example.com", Server = "EU", RefreshToken = entered,
             },
             secrets: entered is null ? null : new() { ["refreshToken"] = entered });
         var request = new SyncRequest { DataTypes = [SyncDataType.Glucose] };
