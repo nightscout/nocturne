@@ -210,6 +210,73 @@ public static class PersonEdits
         },
     ];
 
+    private static readonly Field<MeterGlucoseEntity>[] MeterGlucoseFields =
+    [
+        Time<MeterGlucoseEntity>(),
+        Of<MeterGlucoseEntity, double>(nameof(MeterGlucose.Mgdl), e => e.Mgdl, (e, v) => e.Mgdl = v),
+    ];
+
+    /// <remarks>The slope, the intercept and the scale are one formula, so an edit of one keeps the three.</remarks>
+    private static readonly Field<CalibrationEntity>[] CalibrationFields =
+    [
+        Time<CalibrationEntity>(),
+        Of<CalibrationEntity, (double? Slope, double? Intercept, double? Scale)>(
+            nameof(Calibration.Slope),
+            e => (e.Slope, e.Intercept, e.Scale),
+            (e, v) => (e.Slope, e.Intercept, e.Scale) = v,
+            (before, after) => UnlessLeftOut(before.Slope, after.Slope) || UnlessLeftOut(before.Intercept, after.Intercept)
+                || UnlessLeftOut(before.Scale, after.Scale)) with
+        {
+            Properties = [nameof(CalibrationEntity.Slope), nameof(CalibrationEntity.Intercept), nameof(CalibrationEntity.Scale)],
+        },
+    ];
+
+    /// <remarks>The recommended dose and its two parts are one field, since the parts add up to it.</remarks>
+    private static readonly Field<BolusCalculationEntity>[] BolusCalculationFields =
+    [
+        Time<BolusCalculationEntity>(),
+        Of<BolusCalculationEntity, (double? Glucose, string? Source)>(
+            nameof(BolusCalculation.BloodGlucoseInput),
+            e => (e.BloodGlucoseInput, e.BloodGlucoseInputSource),
+            (e, v) => (e.BloodGlucoseInput, e.BloodGlucoseInputSource) = v,
+            (before, after) => UnlessLeftOut(before.Glucose, after.Glucose) || UnlessLeftOut(before.Source, after.Source)) with
+        {
+            Properties = [nameof(BolusCalculationEntity.BloodGlucoseInput), nameof(BolusCalculationEntity.BloodGlucoseInputSource)],
+        },
+        Of<BolusCalculationEntity, double?>(nameof(BolusCalculation.CarbInput), e => e.CarbInput, (e, v) => e.CarbInput = v, UnlessLeftOut),
+        Of<BolusCalculationEntity, double?>(
+            nameof(BolusCalculation.InsulinOnBoard), e => e.InsulinOnBoard, (e, v) => e.InsulinOnBoard = v, UnlessLeftOut),
+        Of<BolusCalculationEntity, (double? Whole, double? ForCorrection, double? ForCarbs)>(
+            nameof(BolusCalculation.InsulinRecommendation),
+            e => (e.InsulinRecommendation, e.InsulinRecommendationForCorrection, e.InsulinRecommendationForCarbs),
+            (e, v) => (e.InsulinRecommendation, e.InsulinRecommendationForCorrection, e.InsulinRecommendationForCarbs) = v,
+            (before, after) => UnlessLeftOut(before.Whole, after.Whole) || UnlessLeftOut(before.ForCorrection, after.ForCorrection)
+                || UnlessLeftOut(before.ForCarbs, after.ForCarbs)) with
+        {
+            Properties =
+            [
+                nameof(BolusCalculationEntity.InsulinRecommendation), nameof(BolusCalculationEntity.InsulinRecommendationForCorrection),
+                nameof(BolusCalculationEntity.InsulinRecommendationForCarbs),
+            ],
+        },
+        Of<BolusCalculationEntity, double?>(nameof(BolusCalculation.CarbRatio), e => e.CarbRatio, (e, v) => e.CarbRatio = v, UnlessLeftOut),
+        Of<BolusCalculationEntity, string?>(
+            nameof(BolusCalculation.CalculationType), e => e.CalculationType, (e, v) => e.CalculationType = v, UnlessLeftOut),
+        Of<BolusCalculationEntity, double?>(
+            nameof(BolusCalculation.InsulinProgrammed), e => e.InsulinProgrammed, (e, v) => e.InsulinProgrammed = v, UnlessLeftOut),
+        Of<BolusCalculationEntity, double?>(
+            nameof(BolusCalculation.EnteredInsulin), e => e.EnteredInsulin, (e, v) => e.EnteredInsulin = v, UnlessLeftOut),
+        Of<BolusCalculationEntity, (double? Now, double? Extended)>(
+            nameof(BolusCalculation.SplitNow),
+            e => (e.SplitNow, e.SplitExt),
+            (e, v) => (e.SplitNow, e.SplitExt) = v,
+            (before, after) => UnlessLeftOut(before.Now, after.Now) || UnlessLeftOut(before.Extended, after.Extended)) with
+        {
+            Properties = [nameof(BolusCalculationEntity.SplitNow), nameof(BolusCalculationEntity.SplitExt)],
+        },
+        Of<BolusCalculationEntity, double?>(nameof(BolusCalculation.PreBolus), e => e.PreBolus, (e, v) => e.PreBolus = v, UnlessLeftOut),
+    ];
+
     /// <remarks>
     /// A person sets the start, the end or both. An end they set stands for the length, so it follows the source to another
     /// start; with their start alone, the end is the one the source sends. An end another span gave the row
@@ -475,6 +542,9 @@ public static class PersonEdits
             case TempBasalEntity tempBasal: Write(tempBasal, TempBasalFields, writer, write); break;
             case BasalInjectionEntity injection: Write(injection, BasalInjectionFields, writer, write); break;
             case SensorGlucoseEntity reading: Write(reading, SensorGlucoseFields, writer, write); break;
+            case MeterGlucoseEntity reading: Write(reading, MeterGlucoseFields, writer, write); break;
+            case CalibrationEntity calibration: Write(calibration, CalibrationFields, writer, write); break;
+            case BolusCalculationEntity calculation: Write(calculation, BolusCalculationFields, writer, write); break;
             case BodyWeightEntity weight: Write(weight, BodyWeightFields, writer, write); break;
             case HeartRateEntity heartRate: Write(heartRate, HeartRateFields, writer, write); break;
             case StepCountEntity steps: Write(steps, StepCountFields, writer, write); break;
@@ -649,6 +719,9 @@ public static class PersonEdits
             case (TempBasalEntity row, TempBasalEntity from): Take(row, from, TempBasalFields, keptIsLater); break;
             case (BasalInjectionEntity row, BasalInjectionEntity from): Take(row, from, BasalInjectionFields, keptIsLater); break;
             case (SensorGlucoseEntity row, SensorGlucoseEntity from): Take(row, from, SensorGlucoseFields, keptIsLater); break;
+            case (MeterGlucoseEntity row, MeterGlucoseEntity from): Take(row, from, MeterGlucoseFields, keptIsLater); break;
+            case (CalibrationEntity row, CalibrationEntity from): Take(row, from, CalibrationFields, keptIsLater); break;
+            case (BolusCalculationEntity row, BolusCalculationEntity from): Take(row, from, BolusCalculationFields, keptIsLater); break;
             case (StateSpanEntity row, StateSpanEntity { EditedFields: { } edited }):
                 row.EditedFields = [.. (row.EditedFields ?? []).Union(edited).Order(StringComparer.Ordinal)];
                 break;
@@ -674,6 +747,9 @@ public static class PersonEdits
             TempBasalEntity tempBasal => Of(tempBasal, TempBasalFields),
             BasalInjectionEntity injection => Of(injection, BasalInjectionFields),
             SensorGlucoseEntity reading => Of(reading, SensorGlucoseFields),
+            MeterGlucoseEntity reading => Of(reading, MeterGlucoseFields),
+            CalibrationEntity calibration => Of(calibration, CalibrationFields),
+            BolusCalculationEntity calculation => Of(calculation, BolusCalculationFields),
             StateSpanEntity span => Of(span, FieldsOf(span.EditedFields)),
             BodyWeightEntity weight => Of(weight, BodyWeightFields),
             HeartRateEntity heartRate => Of(heartRate, HeartRateFields),

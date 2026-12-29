@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
 using Nocturne.Core.Constants;
 
@@ -22,8 +23,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="BGCheck"/>
 /// <seealso cref="SensorGlucose"/>
 [JsonSchemaFlatten]
-public class MeterGlucose : V4RecordBase, IDeviceAttributed
+public class MeterGlucose : V4RecordBase, IDeviceAttributed, IPersonEditable, IPartlyMarkedEdits
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public string[]? EditedFields { get; set; }
+
     /// <summary>
     /// Foreign key to the <see cref="PatientDevice"/> (meter) this reading is attributed to.
     /// </summary>
