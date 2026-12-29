@@ -37,6 +37,9 @@ public interface ISleepService
         SleepSource? source = null,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Repositories.ISleepSessionRepository.CountSessionsStartingInAsync"/>
+    Task<int> CountSessionsStartingInAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
+
     Task<SleepSession?> GetSessionByIdAsync(Guid id, CancellationToken cancellationToken = default);
 
     /// <inheritdoc cref="Repositories.ISleepSessionRepository.GetSessionBySourceRecordAsync"/>

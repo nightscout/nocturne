@@ -1351,4 +1351,57 @@ public class CobCalculatorTests
     }
 
     #endregion
+
+    [Theory]
+    [InlineData(3e9)]
+    [InlineData(1e300)]
+    [InlineData(double.PositiveInfinity)]
+    public async Task CarbsNobodyCanEat_LeaveCobUnknown_OnceTheyAreOnBoard(double carbs)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        CarbIntake At(int minutesAgo, double grams) => new()
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(now - minutesAgo * 60_000L).UtcDateTime,
+            Carbs = grams,
+        };
+
+        (await _calculator.CalculateFromTreatmentsAsync([At(30, carbs), At(20, 40)], null, null, PumpSuspensions.None, now)).Should().BeNull();
+        _calculator.FromCarbIntakes([At(30, carbs), At(20, 40)], null, null, MatchingSnapshot(), (_, _) => DefaultBasalRate, now).Should().BeNull();
+        (await _calculator.CalculateFromTreatmentsAsync([At(-5, carbs), At(20, 40)], null, null, PumpSuspensions.None, now))!.Cob.Should().BeGreaterThan(0);
+    }
+
+    [Theory]
+    [InlineData(1e-300)]
+    [InlineData(1e-9)]
+    public void AnAbsorptionRateNearZero_DecaysWithoutEnd(double rate)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        var snapshot = new TherapySnapshot(
+            dia: DefaultDIA, carbsPerHour: rate, timezone: null, ccpPercentage: null, ccpTimeshiftMs: 0, sensitivityEntries: null,
+            carbRatioEntries: [new ScheduleEntry { TimeAsSeconds = 0, Value = CarbRatio }]);
+        var carbs = new CarbIntake { Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(now - 30 * 60_000L).UtcDateTime, Carbs = 40 };
+
+        _calculator.FromCarbIntakes([carbs], null, null, snapshot, (_, _) => DefaultBasalRate, now)!.Cob.Should().BeInRange(0, 40);
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue)]
+    [InlineData(int.MinValue)]
+    [InlineData(-2880)]
+    [InlineData(-60)]
+    [InlineData(2881)]
+    public async Task AnAbsorptionTimeNoMealHas_ReadsAsNotSet(int minutes)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        CarbIntake At(int minutesAgo, int? absorption) => new()
+        {
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(now - minutesAgo * 60_000L).UtcDateTime,
+            Carbs = 40,
+            AbsorptionTime = absorption,
+        };
+        async Task<double> CobWith(int? absorption) =>
+            (await _calculator.CalculateFromTreatmentsAsync([At(40, null), At(20, absorption)], null, null, PumpSuspensions.None, now))!.Cob;
+
+        (await CobWith(minutes)).Should().Be(await CobWith(null)).And.BeGreaterThan(0);
+    }
 }

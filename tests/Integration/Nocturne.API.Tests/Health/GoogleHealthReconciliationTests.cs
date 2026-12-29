@@ -225,6 +225,38 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
         Assert.Equal("retained", (await db.SleepSessions.AsNoTracking().SingleAsync()).OriginalId);
     }
 
+    /// <summary>Google names a record under the time it holds, so one a person moved into the window is not in its answer.</summary>
+    [Fact]
+    public async Task Reconciliation_leaves_the_records_a_person_changed()
+    {
+        await using var db = Context();
+        await UseTenantAsync(db, tenantId);
+        var at = from.AddMinutes(10).UtcDateTime;
+        string[] edited = ["Timestamp"];
+        foreach (var (key, marks) in new[] { ("edited", edited), ("untouched", null) })
+        {
+            db.HeartRates.Add(new HeartRateEntity { Id = Guid.NewGuid(), Timestamp = at, Bpm = 60, DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = key, EditedFields = marks });
+            db.StepCounts.Add(new StepCountEntity { Id = Guid.NewGuid(), Timestamp = at, Metric = 42, DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = key, EditedFields = marks });
+            db.FluidIntakes.Add(new FluidIntakeEntity { Id = Guid.NewGuid(), Timestamp = at, VolumeMl = 200, DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = key, EditedFields = marks });
+            db.BodyWeights.Add(new BodyWeightEntity { Id = Guid.NewGuid(), Mills = new DateTimeOffset(at).ToUnixTimeMilliseconds(), WeightKg = 70, DataSource = GoogleHealthReadingWriter.Source, SyncIdentifier = key, EditedFields = marks });
+            db.SleepSessions.Add(new SleepSessionEntity { Id = Guid.NewGuid(), StartTime = at.AddHours(-8), EndTime = at, Source = "Google", SourceApp = "Google Health", OriginalId = key, EditedFields = marks });
+        }
+        await db.SaveChangesAsync();
+        var writer = Writer(db);
+        string[] types = ["heart-rate", "steps", "hydration-log", "weight", "sleep"];
+
+        var run = await writer.BeginReconciliationAsync(types, from, from.AddDays(1), default);
+        foreach (var type in types)
+            await writer.StageReconciliationIdsAsync(run, type, ["another"], default);
+        await writer.CompleteReconciliationAsync(run, default);
+
+        Assert.Equal("edited", (await db.HeartRates.AsNoTracking().SingleAsync()).SyncIdentifier);
+        Assert.Equal("edited", (await db.StepCounts.AsNoTracking().SingleAsync()).SyncIdentifier);
+        Assert.Equal("edited", (await db.FluidIntakes.AsNoTracking().SingleAsync()).SyncIdentifier);
+        Assert.Equal("edited", (await db.BodyWeights.AsNoTracking().SingleAsync()).SyncIdentifier);
+        Assert.Equal("edited", (await db.SleepSessions.AsNoTracking().SingleAsync()).OriginalId);
+    }
+
     [Fact]
     public async Task Interrupted_reconciliation_does_not_delete_data_or_require_persistent_staging()
     {
@@ -607,7 +639,7 @@ public sealed class GoogleHealthReconciliationTests(GoogleHealthPostgresFixture 
                 Mock.Of<ICarbIntakeRepository>(r => r.GetWrittenByAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<CancellationToken>()) == Task.FromResult<IReadOnlyList<CarbIntake>>(Array.Empty<CarbIntake>())), Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ITenantOwnerResolver>(),
                 tenant.Object, new AuditContext(), TimeProvider.System, NullLogger<GoogleHealthNutritionWriter>.Instance),
             Transactions(db),
-            new SleepSessionRepository(db.AsFactory(), time: TimeProvider.System), tenant.Object, TimeProvider.System,
+            new SleepSessionRepository(db.AsFactory(), time: TimeProvider.System), tenant.Object, new AuditContext(), TimeProvider.System,
             NullLogger<GoogleHealthReadingWriter>.Instance);
     }
 

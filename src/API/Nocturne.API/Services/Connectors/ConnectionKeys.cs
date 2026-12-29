@@ -6,7 +6,7 @@ namespace Nocturne.API.Services.Connectors;
 /// <summary>
 /// The connection a record belongs to, as the connections list attributes them
 /// (<see cref="ConnectionService"/>). One app is one connection however many credentials, logins and
-/// device strings it has: a verified app's grants fold under its publisher's software id, any other
+/// device strings it has: the grants of an app of the known-app directory fold under its software id, any other
 /// app's under its client, and a token is its own. A record no credential wrote belongs to the
 /// connector its data source names, else to that data source or device, as one key, where the list
 /// draws each data source and device of such rows as its own stream.
@@ -20,7 +20,7 @@ public static class ConnectionKeys
     /// <summary>The connection a credential's records belong to.</summary>
     public static string Of(OAuthGrantRecord grant) =>
         grant.GrantType == OAuthGrantTypes.App
-            ? $"app:{(grant.ClientIdentity == OAuthClientIdentity.Verified ? grant.Client?.SoftwareId : null)
+            ? $"app:{(grant.ClientIdentity is OAuthClientIdentity.Verified or OAuthClientIdentity.Claimed ? grant.Client?.SoftwareId : null)
                 ?? grant.ClientEntityId?.ToString() ?? grant.Id.ToString()}"
             : $"token:{grant.Id}";
 

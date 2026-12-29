@@ -30,7 +30,8 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// refused. A sign-in ceremony mints for the subject it proves, and is not listed. Enrolling or
 /// replacing one of the caller's own sign-in factors (a passkey, an authenticator, recovery codes,
 /// an identity provider link, a recovery email) is a writer, since the factor outlives the session
-/// that enrolled it. Each use is bound, however the receiver is reached or spelt, and a call through an
+/// that enrolled it. Removing one is a writer too, since the factors that stay decide who signs in, and
+/// so is creating a site, which makes the caller its owner. Each use is bound, however the receiver is reached or spelt, and a call through an
 /// implementation is a call of the interface's method. A writer another type calls for the action (a
 /// service) is seen only when that service's method is a writer itself. A call is not checked to come before
 /// the write it guards.
@@ -74,14 +75,19 @@ public class CredentialWriterGuardTests
         "IConnectorConfigurationService.SaveSecretsAsync",
         "IAuthorizationService.CreateSubjectAsync",
         "ITeamRepository.CreateInviteAsync",
+        "ITeamRepository.CreateStaffInviteAsync",
         "ITeamRepository.CreateAccessLinkAsync",
         "IMembershipRequestService.ApproveRequestAsync",
         "IAccessRequestService.ApproveAsync",
         "ITenantCreationInviteService.CreateAsync",
+        "ITenantCreationInviteService.CreateTenantAsync",
         "ILoginCodeService.IssueAsync",
         "ILoginCodeService.IssueJudgedAsync",
         "ILoginCodeService.IssueEmailedAsync",
         "TeamAccessService.ApproveAsync",
+        "TeamAccessService.UpdateStaffAsync",
+        "TeamAccessService.AddToGroupAsync",
+        "TeamAccessService.SetStaffReachAsync",
         "ChatIdentityService.ClaimPendingLinkAsync",
         "ITenantService.AddMemberAsync",
         "ITenantService.ProvisionWithOwnerAsync",
@@ -118,6 +124,15 @@ public class CredentialWriterGuardTests
         "ISubjectRepository.AddSetupOwnerOidcIdentityAsync",
         "ISubjectRepository.TakeUnclaimedOidcIdentityAsync",
         "ISubjectService.SetEmailForOperatorAsync",
+        "ISubjectService.ConfirmEmailAsync",
+        "ISubjectService.AttachOidcIdentityAsync",
+        "IOidcProviderService.CreateProviderAsync",
+        "IOidcProviderService.UpdateProviderAsync",
+        "IOidcProviderService.EnableProviderAsync",
+        "ITotpService.RemoveCredentialAsync",
+        "ISubjectService.TryRemovePasskeyCredentialAsync",
+        "ISubjectService.TryRemoveOidcIdentityAsync",
+        "ITenantService.CreateAsync",
     ];
 
     /// <summary>The types of <see cref="Writers"/> by method name.</summary>

@@ -156,7 +156,6 @@ type TestStore = StoreInternals &
     | "awaitsFirstRead"
     | "lastUpdated"
     | "timeSinceReading"
-    | "findEntryByTreatmentId"
     | "now"
   >;
 
@@ -1150,17 +1149,6 @@ describe("RealtimeStore native record broadcasts", () => {
     store.handleCreate(care("bolus", { id: "old", insulin: 1, mills: minutesAgo(60 * 48) }));
 
     expect(store.treatmentRevision).toBe(before);
-    store.destroy();
-  });
-});
-
-describe("RealtimeStore record of a chart marker", () => {
-  it.each(["b1", "legacy-1"])("is the bolus with the id or the legacy id %s", (markerId) => {
-    const store = makeStore();
-    const bolus = { id: "b1", legacyId: "legacy-1", insulin: 2.5, mills: 1_000 };
-    store.boluses = [{ id: "b2", legacyId: "legacy-2", insulin: 1, mills: 2_000 }, bolus];
-
-    expect(store.findEntryByTreatmentId(markerId)).toEqual({ kind: "bolus", data: bolus });
     store.destroy();
   });
 });

@@ -147,6 +147,7 @@ public sealed class HubCredentialVerifier(IServiceProvider services, TimeProvide
                        && await SubjectAsync(admin) is { IsActivePlatformAdmin: true }
                        && (source.ExpiresAt is null || source.ExpiresAt > timeProvider.GetUtcNow())
                        && !(source.GrantId is { } jti && await IsTokenRevokedAsync(jti))
+                       && await HasSessionAsync(admin, source.SessionId)
                     ? granted
                     : null;
         }
@@ -174,8 +175,11 @@ public sealed class HubCredentialVerifier(IServiceProvider services, TimeProvide
         }
         else if (source.GrantId is { } tokenGrant)
         {
-            if (!IsLive(await GrantAsync(tenant.TenantId, tokenGrant)))
+            if (await GrantAsync(tenant.TenantId, tokenGrant) is not { } grant || !IsLive(grant))
                 return null;
+
+            credentialScopes = Scope.Common(credentialScopes, Scope.Normalize(grant.Scopes));
+            credentialLimit |= grant.LimitTo24Hours;
         }
         else if (SessionCredentials.IsSession(source.AuthType))
         {

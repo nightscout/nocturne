@@ -162,6 +162,6 @@
     authorized: null,
     runtimeState: loaded,
     head: {Scrubbed},
-    anonymousReadAccess: true
+    anonymousReadAccess: false
   }
 }

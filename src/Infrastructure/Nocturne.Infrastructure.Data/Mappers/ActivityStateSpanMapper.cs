@@ -19,6 +19,9 @@ public static class ActivityStateSpanMapper
 
     private const string MotionClassKey = "class";
 
+    /// <summary>The metadata key a night uploaded as an activity keeps the activity's type under.</summary>
+    internal const string SleepActivityTypeKey = "v1ActivityType";
+
     /// <summary>
     /// The <c>enteredBy</c> a Nightscout client is served for an activity span that no uploader named.
     /// </summary>
@@ -92,6 +95,7 @@ public static class ActivityStateSpanMapper
             TotalSleepMs = durationMs,
             Metadata = BuildSleepMetadata(activity),
             DataSource = activity.DataSource,
+            SentAsActivity = true,
         };
         ActivityRouting.KeySleepSession(session, activity.Id);
         return session;
@@ -405,7 +409,7 @@ public static class ActivityStateSpanMapper
         if (!string.IsNullOrEmpty(activity.EnteredBy))
             metadata[UploadedAppFields.EnteredByKey] = activity.EnteredBy;
         if (!string.IsNullOrEmpty(activity.Type))
-            metadata["v1ActivityType"] = activity.Type;
+            metadata[SleepActivityTypeKey] = activity.Type;
 
         return metadata.Count > 0 ? metadata : null;
     }

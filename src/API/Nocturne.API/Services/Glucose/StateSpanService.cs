@@ -401,6 +401,10 @@ public class StateSpanService : IStateSpanService
     }
 
     /// <inheritdoc />
+    public Task<int> CountActivitiesAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default) =>
+        _repository.CountActivityStateSpansAsync(from, to, cancellationToken);
+
+    /// <inheritdoc />
     public Task<DateTime?> GetLatestActivityTimestampAsync(
         string source,
         DateTime notAfter,

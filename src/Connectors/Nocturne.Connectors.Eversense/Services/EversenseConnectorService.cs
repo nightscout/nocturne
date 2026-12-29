@@ -41,22 +41,6 @@ public class EversenseConnectorService
 
     public override string ServiceName => "Eversense Now";
 
-    /// <summary>
-    ///     The person to read: the configured one (case-insensitive), or the only one the account follows when
-    ///     none is configured. Null rather than another person, since alerts and doses follow the readings
-    ///     that are stored.
-    /// </summary>
-    public static EversensePatientDatum? SelectPatient(
-        IReadOnlyList<EversensePatientDatum> patients,
-        string? patientUsername)
-    {
-        if (string.IsNullOrWhiteSpace(patientUsername))
-            return patients.Count == 1 ? patients[0] : null;
-
-        return patients.FirstOrDefault(p =>
-            string.Equals(p.UserName, patientUsername.Trim(), StringComparison.OrdinalIgnoreCase));
-    }
-
     /// <inheritdoc />
     protected override bool NeedsSignIn(SyncRequest request, EversenseConnectorConfiguration config) =>
         ResolveActiveTypes(request, config).Contains(SyncDataType.Glucose);
@@ -111,22 +95,26 @@ public class EversenseConnectorService
                 ConnectorSource,
                 patients.Count);
 
-            var patient = SelectPatient(patients, config.PatientUsername);
+            var (patient, problem) = LinkedPerson.Choose(
+                patients, config.PatientUsername, IdOf, p => p.UserName);
 
             if (patient == null)
             {
-                var configured = !string.IsNullOrWhiteSpace(config.PatientUsername);
                 result.Success = false;
-                result.Reason = configured
-                    ? ConnectorSyncReason.EversensePersonNotFollowed
-                    : ConnectorSyncReason.EversenseFollowsSeveral;
+                result.Reason = problem == ConnectorSyncReason.PatientNotChosen
+                    ? ConnectorSyncReason.EversenseFollowsSeveral
+                    : problem;
                 result.Errors.Add(
-                    (configured
-                        ? "This Eversense account does not follow the configured patient username. It follows "
-                        : "This Eversense account follows multiple people (") +
-                    string.Join(", ", patients.Select(p => p.UserName)) +
-                    (configured ? "." : ").") +
-                    " Set the patient username to the one you want to sync, then sync again.");
+                    $"No one person to sync is named among the people this Eversense account follows ({patients.Count}). " +
+                    "Set the patient username to the one you want to sync, then sync again.");
+                return result;
+            }
+
+            if (await KeepPersonAsync(
+                    new ListedPerson(IdOf(patient) ?? "", patient.UserName),
+                    named: !string.IsNullOrWhiteSpace(config.PatientUsername), cancellationToken) is { } other)
+            {
+                RecordFetchFailure(result, "The Eversense account now follows a different person", other);
                 return result;
             }
 
@@ -152,6 +140,9 @@ public class EversenseConnectorService
 
         return result;
     }
+
+    private static string? IdOf(EversensePatientDatum patient) =>
+        patient.UserId > 0 ? patient.UserId.ToString(CultureInfo.InvariantCulture) : patient.UserName;
 
     /// <summary>
     ///     The span of one history request. Kept to a day so a long catch-up is many small reads

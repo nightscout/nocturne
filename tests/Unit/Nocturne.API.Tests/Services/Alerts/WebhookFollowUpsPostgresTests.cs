@@ -51,6 +51,7 @@ public sealed class WebhookFollowUpsPostgresTests(WebhookFollowUpsPostgresTests.
     private readonly ISecretEncryptionService _encryption = WebhookTestHarness.Encryption();
     private readonly Mock<ISignalRBroadcastService> _broadcast = new();
     private readonly List<WebhookFollowUps> _followUps = [];
+    private bool _isDemo;
 
     [Fact]
     public async Task A_webhook_that_asks_for_it_is_told_once_when_the_alert_it_got_ends()
@@ -82,6 +83,18 @@ public sealed class WebhookFollowUpsPostgresTests(WebhookFollowUpsPostgresTests.
     public async Task A_webhook_nobody_turned_it_on_for_hears_neither_an_end_nor_an_acknowledgement()
     {
         var alert = await AlertAsync(Asking() with { SendsFollowUps = false });
+
+        await AcknowledgeAsync(alert);
+        await CloseAsync(alert);
+
+        (await ToldAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_demo_site_tells_no_webhook()
+    {
+        _isDemo = true;
+        var alert = await AlertAsync(Asking());
 
         await AcknowledgeAsync(alert);
         await CloseAsync(alert);
@@ -532,7 +545,7 @@ public sealed class WebhookFollowUpsPostgresTests(WebhookFollowUpsPostgresTests.
                 WebhookTestHarness.Sender(_receiver), _encryption, NullLogger<WebhookProvider>.Instance))
             .BuildServiceProvider();
         var followUps = new WebhookFollowUps(
-            services.GetRequiredService<IServiceScopeFactory>(), SettableTenantAccessor.Resolved(_tenant), TimeProvider.System,
+            services.GetRequiredService<IServiceScopeFactory>(), SettableTenantAccessor.Resolved(_tenant, isDemo: _isDemo), TimeProvider.System,
             NullLogger<WebhookFollowUps>.Instance);
         lock (_followUps)
             _followUps.Add(followUps);

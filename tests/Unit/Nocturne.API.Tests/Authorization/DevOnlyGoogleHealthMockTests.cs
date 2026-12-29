@@ -6,6 +6,7 @@ using Microsoft.Extensions.Hosting;
 using Moq;
 using Nocturne.API.Authorization;
 using Nocturne.Connectors.GoogleHealth.Services;
+using Nocturne.Infrastructure.Outbound;
 using Xunit;
 
 namespace Nocturne.API.Tests.Authorization;
@@ -36,14 +37,17 @@ public class DevOnlyGoogleHealthMockTests
         destination.Uri!.AbsoluteUri.Should().Be(redirected
             ? "http://mocks:8080/googlehealth/openidconnect.googleapis.com/v1/userinfo?test=value"
             : "https://openidconnect.googleapis.com/v1/userinfo?test=value");
+        destination.IsPermitted.Should().Be(redirected, "the fake vendor is on the private network of its stack");
     }
 
     private sealed class CaptureHandler : HttpMessageHandler
     {
         public Uri? Uri { get; private set; }
+        public bool IsPermitted { get; private set; }
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             Uri = request.RequestUri;
+            IsPermitted = PrivateAddressPermit.Covers(Uri!);
             return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
         }
     }
