@@ -4924,6 +4924,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         public IReadOnlySet<StateSpan> EndedByAStatus { get; private set; } = new HashSet<StateSpan>();
 
+        /// <remarks>None: an event repeats no state.</remarks>
+        public IReadOnlySet<StateSpan> Repeated { get; } = new HashSet<StateSpan>();
+
         /// <summary>The time a cut of each of <see cref="EndedByAStatus"/> frees, once folded.</summary>
         public IReadOnlyList<RemovedPumpEvents.Uncovered> Freed() =>
             [.. _statusEnds.Where(e => e.Key.EndTimestamp < e.Value).Select(e => new RemovedPumpEvents.Uncovered(e.Key.EndTimestamp!.Value, e.Value))];
@@ -4950,19 +4953,25 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 return;
 
             var snapshots = decomposer._pumpSnapshots;
+            var delivering = (await snapshots.GetFirstDeliveringAfterAsync(
+                    [.. inside.Concat<PumpTransition>(unended).Select(t => t.At).Distinct()], [], storedBy, ct))
+                .OrderBy(p => p.Timestamp).ToList();
+            // Those with one delivering status next after them are in one run, or in none. With no such status none is ended.
+            var lastBeforeADelivering = unended
+                .GroupBy(s => delivering.FirstOrDefault(p => p.Timestamp > s.At)?.Id).Where(g => g.Key is not null)
+                .Select(g => g.Max(s => s.At));
             var sent = new List<DateTime>();
-            foreach (var at in inside.Concat<PumpTransition>(unended).Select(t => t.At).Distinct())
+            foreach (var at in inside.Select(r => r.At).Concat(lastBeforeADelivering).Distinct())
             {
                 if ((await snapshots.GetNearestReportingAsync(at, after: null, storedBy, ct)).FirstOrDefault() is { } before
                     && V4Models.PumpSnapshotSuspension.SaysSuspended(before) == true)
                     sent.Add(before.Timestamp);
             }
 
-            var through = inside.Concat<PumpTransition>(unended).Max(t => t.At);
             ResumedRuns = await ResumedRun.ReadAsync(
                 snapshots, decomposer._stateSpanService, sent,
-                from => decomposer._repositories.DeviceEvents.GetKeyedTimelineAsync(
-                    from, TimeBounds.Later(from, through), [DeviceEventType.PumpResume], storedBy, ct),
+                (from, through) => decomposer._repositories.DeviceEvents.GetKeyedTimelineAsync(
+                    from, through, [DeviceEventType.PumpResume], storedBy, ct),
                 spans, storedBy, ct);
             if (inside.Count == 0)
                 return;
@@ -4972,12 +4981,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             PumpModeSpanClock.Transition? OpenerOf(StateSpan span) =>
                 PumpModeFolder.OpenerId(span) is { } id && openers.TryGetValue(id, out var opener) ? PumpModeFolder.TransitionOf(opener) : null;
 
-            List<PumpModeSpanClock.Transition> delivering =
+            List<PumpModeSpanClock.Transition> resumed =
             [
-                .. (await snapshots.GetFirstDeliveringAfterAsync([.. inside.Select(r => r.At)], [], storedBy, ct)).Select(PumpModeFolder.TransitionOf),
+                .. delivering.Select(PumpModeFolder.TransitionOf),
                 .. ResumedRuns.Select(r => r.Delivering).OfType<PumpModeSpanClock.Transition>(),
             ];
-            var ended = cut.ToLookup(s => delivering.Any(e => e.Ended(s, OpenerOf(s))));
+            var ended = cut.ToLookup(s => resumed.Any(e => e.Ended(s, OpenerOf(s))));
             var expiries = await new ExpiredSuspensions(snapshots, decomposer._stateSpanService, storedBy)
                 .EndsAroundAsync(inside, ended[false], OpenerOf, ct);
             var byStatus = ended[true].Concat(ended[false].Where(s => expiries.Any(e => e.Ended(s, OpenerOf(s))))).ToList();
@@ -5012,7 +5021,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         /// <remarks>Of a suspend after the resume event inside a run, the status that ended the run.</remarks>
         public PumpModeSpanClock.Transition? StoredResumeOf(PumpTransition.Suspend suspend) =>
             _storedResumes.TryGetValue(suspend, out var resume) ? resume
-                : ResumedRuns.FirstOrDefault(r => r.Resume.At <= suspend.At && r.Delivering?.At > suspend.At)?.Delivering;
+                : ResumedRuns.FirstOrDefault(r => r.Resume.At <= suspend.At && r.End?.At > suspend.At)?.End;
 
         /// <summary>
         /// Reads what <see cref="StoredResumeOf"/> answers, for the suspends of <paramref name="transitions"/>, the

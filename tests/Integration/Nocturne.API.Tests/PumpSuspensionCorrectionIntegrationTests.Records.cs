@@ -227,6 +227,19 @@ public partial class PumpSuspensionCorrectionIntegrationTests
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(7)), (At(10), (DateTime?)At(11))]);
     }
 
+    /// <summary>A person who ends a suspension where it starts says that there was none.</summary>
+    [Fact]
+    public async Task A_suspension_a_person_ended_at_its_start_stays_so_when_its_status_is_sent_again()
+    {
+        var history = History("-5d 0s 5s 10d");
+        await SendAllAsync(history);
+        await EditOnlySuspensionAsync(new { endMills = Mills(At(0)) });
+
+        await SendAsync(history[1]);
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(0))]);
+    }
+
     [Fact]
     public async Task Deleting_a_status_keeps_an_end_a_person_set()
     {

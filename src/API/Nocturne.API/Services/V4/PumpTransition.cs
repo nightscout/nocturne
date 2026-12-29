@@ -109,6 +109,12 @@ internal interface IPumpTransitionRecords
     IReadOnlySet<StateSpan> EndedByAStatus { get; }
 
     /// <summary>
+    /// The spans ended at their own start because their status repeated a suspension
+    /// (<see cref="PumpSuspensionFold.EndRepeated"/>), of the suspends of the batch, which repeat none now. They open again.
+    /// </summary>
+    IReadOnlySet<StateSpan> Repeated { get; }
+
+    /// <summary>
     /// The first stored resume after each of <paramref name="inside"/>, transitions dated inside an ended suspension:
     /// the one that ended that suspension when a resume did, or the resume of a suspend dated inside it. Also the
     /// first after each of <paramref name="movedStarts"/>, in the same read: where a suspension starts that may have been

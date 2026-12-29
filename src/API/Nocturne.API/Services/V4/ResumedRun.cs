@@ -15,15 +15,20 @@ namespace Nocturne.API.Services.V4;
 /// <param name="First">The key of the span the first status of the run opens (<see cref="PumpSuspensionSpanKeys"/>).</param>
 /// <param name="Later">The keys of those the others open.</param>
 /// <param name="Delivering">The status that says the pump delivers after the run, when one is stored.</param>
+/// <param name="End">
+/// What <paramref name="Delivering"/> ends as a resume (<see cref="PumpModeFolder.ResumeOf"/>): long after the last status of
+/// the run it does not say when the pump resumed.
+/// </param>
 internal sealed record ResumedRun(
-    PumpModeSpanClock.Transition Resume, string First, IReadOnlySet<string> Later, PumpModeSpanClock.Transition? Delivering)
+    PumpModeSpanClock.Transition Resume, string First, IReadOnlySet<string> Later, PumpModeSpanClock.Transition? Delivering,
+    PumpModeSpanClock.Transition? End)
 {
     /// <summary>The spans of the run whose end a person set.</summary>
     private IReadOnlySet<StateSpan> EndedByAPerson { get; init; } = new HashSet<StateSpan>();
 
     /// <summary>
     /// The runs that hold the suspended statuses sent at <paramref name="sent"/> and that one of the resume events
-    /// <paramref name="resumesAfter"/> reads is dated inside. Reads into <paramref name="spans"/> the suspensions their
+    /// <paramref name="resumesBetween"/> reads is dated inside. Reads into <paramref name="spans"/> the suspensions their
     /// statuses opened.
     /// </summary>
     /// <remarks>
@@ -33,13 +38,13 @@ internal sealed record ResumedRun(
     /// <param name="snapshots">Reads the statuses.</param>
     /// <param name="stateSpans">Reads the suspensions.</param>
     /// <param name="sent">When the statuses were sent.</param>
-    /// <param name="resumesAfter">The stored resume events after a time, at least through the last that could be in a run.</param>
+    /// <param name="resumesBetween">The stored resume events from a time through another, among any others.</param>
     /// <param name="spans">The spans the fold holds.</param>
     /// <param name="storedBy">Given, only the snapshots stored by then are read.</param>
     /// <param name="ct">Cancels the reads.</param>
     public static async Task<IReadOnlyList<ResumedRun>> ReadAsync(
         IPumpSnapshotRepository snapshots, IStateSpanService stateSpans, IEnumerable<DateTime> sent,
-        Func<DateTime, Task<IReadOnlyList<DeviceEvent>>> resumesAfter, SpanState spans, DateTime? storedBy, CancellationToken ct)
+        Func<DateTime, DateTime, Task<IReadOnlyList<DeviceEvent>>> resumesBetween, SpanState spans, DateTime? storedBy, CancellationToken ct)
     {
         var read = new List<SuspendedRun>();
         var resumed = new List<ResumedRun>();
@@ -49,17 +54,21 @@ internal sealed record ResumedRun(
                 || await SuspendedRun.AroundAsync(snapshots, at, storedBy, ct) is not { } run)
                 continue;
             read.Add(run);
-            if ((await snapshots.GetByIdsPastClampAsync([run.Ids[0]], ct)).FirstOrDefault() is not { } first)
+            var ends = await snapshots.GetByIdsPastClampAsync([.. new[] { run.Ids[0], run.LastId }.Distinct()], ct);
+            if (ends.FirstOrDefault(p => p.Id == run.Ids[0]) is not { } first || ends.FirstOrDefault(p => p.Id == run.LastId) is not { } last)
                 continue;
 
             var from = PumpModeFolder.TransitionOf(first).At;
-            var resume = (await resumesAfter(from)).Where(e => e.Timestamp > from && e.CreatedAt > first.Timestamp).MinBy(e => e.Timestamp);
             PumpModeSpanClock.Transition? delivering = run.Delivering is { } next ? PumpModeFolder.TransitionOf(next) : null;
-            if (resume is null || resume.Timestamp >= delivering?.At || resume.Timestamp > run.Last + PumpSuspensionFold.Expiry)
+            var through = TimeBounds.Earlier(run.Last + PumpSuspensionFold.Expiry, delivering?.At);
+            var resume = (await resumesBetween(from, TimeBounds.Later(from, through)))
+                .Where(e => e.Timestamp > from && e.Timestamp <= through && e.CreatedAt > first.Timestamp).MinBy(e => e.Timestamp);
+            if (resume is null || resume.Timestamp == delivering?.At)
                 continue;
             resumed.Add(new(
                 new(resume.Timestamp, resume.CreatedAt), PumpSuspensionSpanKeys.OfStatus(first.Id),
-                run.Ids.Skip(1).Select(PumpSuspensionSpanKeys.OfStatus).ToHashSet(StringComparer.Ordinal), delivering));
+                run.Ids.Skip(1).Select(PumpSuspensionSpanKeys.OfStatus).ToHashSet(StringComparer.Ordinal), delivering,
+                run.Delivering is null ? null : PumpModeFolder.ResumeOf(run.Delivering, last) with { SuspendedSince = run.Since }));
         }
 
         if (resumed.Count == 0)

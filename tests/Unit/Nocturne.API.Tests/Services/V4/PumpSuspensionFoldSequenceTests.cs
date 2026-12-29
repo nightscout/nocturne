@@ -481,6 +481,16 @@ public class PumpSuspensionFoldSequenceTests
     public async Task ASuspensionAfterAResumeEvent_IsOneOfItsOwn(string arrivals, string expected) =>
         Text(Joined(Suspending(await SpansOfAsync(arrivals)))).Should().Be(expected);
 
+    /// <summary>A delivering status long after the run does not say when the pump resumed.</summary>
+    [Fact]
+    public async Task ASuspendAfterAResumeEvent_EndsNoLaterThanAnExpiry() =>
+        Text(Suspending(await SpansOfAsync("1 s0 | 151 s150 | 5001 r5000 | 5002 R60 | 5003 S100"))).Should().Be("0-60 100-1540");
+
+    /// <summary>A suspension that a resume of its own time ended suspends nothing when its status is sent again.</summary>
+    [Fact]
+    public async Task ASuspensionEndedAtItsOwnStart_StaysSo_WhenItsStatusIsSentAgain() =>
+        Text(await SpansOfAsync("1 r-5 | 11 s10 | 12 R10 | 21 r20 | 22 s10")).Should().Be("10-10");
+
     /// <summary>With no delivering status between, a suspended status after the resume event reports nothing new.</summary>
     [Fact]
     public async Task ASuspensionAfterAResumeEvent_WithNoDeliveringStatusBetween_IsNotSeen() =>
@@ -504,6 +514,29 @@ public class PumpSuspensionFoldSequenceTests
         }
     }
 
+    public static TheoryData<string> OrdersWithASecondSuspensionOfAnEvent =>
+        [.. Permutations(["s0", "R20", "s45", "r70", "S40"]).Select(order => string.Join(' ', order)), "s45 r70 s0 R20,S40"];
+
+    /// <summary>
+    /// The suspend event ends with the statuses in every order. A status that arrives while it is open repeats it, so one
+    /// before it can open none (<see cref="PumpSuspensionFold"/>).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(OrdersWithASecondSuspensionOfAnEvent))]
+    public async Task ASuspendEventAfterAResumeEvent_EndsWithTheStatusesInEveryOrder(string arrivals)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        foreach (var (arrival, order) in arrivals.Split(' ').Select((a, i) => (a, i)))
+            await pump.ArriveAsync(300 + (10 * order), arrival.Replace(',', ' '));
+
+        var suspended = Text(Joined(Suspending(await pump.SuspensionsAsync())));
+        if (arrivals.IndexOf("S40", StringComparison.Ordinal) > arrivals.IndexOf("s0", StringComparison.Ordinal))
+            suspended.Should().Be("0-20 40-70");
+        else
+            suspended.Should().BeOneOf("0-20 40-70", "40-70");
+    }
+
     [Theory]
     [MemberData(nameof(OrdersWithASecondSuspension))]
     public async Task ASecondSuspensionOfTheStatuses_StaysInEveryOrder(string arrivals, string expected)
@@ -511,7 +544,7 @@ public class PumpSuspensionFoldSequenceTests
         using var pump = new Pump(Source.Treatments);
 
         foreach (var (arrival, order) in arrivals.Split(' ').Select((a, i) => (a, i)))
-            await pump.ArriveAsync(300 + (10 * order), arrival);
+            await pump.ArriveAsync(300 + (10 * order), arrival.Replace(',', ' '));
 
         Text(Joined(Suspending(await pump.SuspensionsAsync()))).Should().Be(expected);
     }
