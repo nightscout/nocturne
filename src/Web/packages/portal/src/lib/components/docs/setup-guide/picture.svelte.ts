@@ -7,7 +7,7 @@ import { selectedOptions, type Reading } from "./answers.js";
 import { productOfSystem, type Plan } from "./plan.js";
 import { product } from "./products.js";
 import { sourcesOf, type Connection } from "./progress.js";
-import { DISPLAYS, PEOPLE, PLACE_IDS } from "./questions.svelte.js";
+import { DISPLAYS, PLACE_IDS, wayInOf } from "./questions.svelte.js";
 import type { Answers, Option, PictureNode, QuestionId, SetupPictureModel } from "./types.js";
 
 /** The picture of the setup. It has an empty place for each part that has no answer yet. */
@@ -89,7 +89,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
       title: people.length === 1 ? people[0].title : "Other people",
       detail: people.length === 1 ? undefined : people.map(({ title }) => title).join(", "),
       icon: Users,
-      needs: people.flatMap(({ id }) => PEOPLE[id as keyof typeof PEOPLE] ?? []),
+      needs: people.flatMap(({ id }) => wayInOf(id) ?? []),
     });
   }
   if (shows.length === 0) {

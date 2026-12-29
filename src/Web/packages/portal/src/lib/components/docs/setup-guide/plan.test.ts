@@ -20,6 +20,21 @@ const NEW: Selections = { start: "new", hosting: "hosted" };
 const SITE: Selections = { ...NEW, hasSite: true };
 const NIGHTSCOUT: Selections = { start: "nightscout", hosting: "hosted" };
 
+describe("a person who sets it up for someone else", () => {
+  const plan = planFor({ ...NEW, sensor: "dexcom-g7", handOver: true });
+
+  it("hands the site over at the end, and leaves the alerts to the new owner", () => {
+    expect(stepsOf(plan, "followers")).toEqual(["hand-over"]);
+    expect(stepsOf(plan, "alerts")).toEqual(["keep-device-alarms"]);
+    expect(order(plan).at(-1)).toBe("followers");
+  });
+
+  it("does so after the screens and the people that they selected", () => {
+    const more = planFor({ ...NEW, sensor: "dexcom-g7", handOver: true, products: ["clock"] });
+    expect(stepsOf(more, "followers")).toEqual(["make-clock", "open-clock", "hand-over"]);
+  });
+});
+
 describe("a person without a site", () => {
   const products = ["clock", "googlehealth", "email"] as const;
 
@@ -109,18 +124,13 @@ describe("a person without a site", () => {
       products: ["tidepool"],
     } as const;
     const hosted = planFor({ ...NEW, ...answers });
-    expect(stepsOf(hosted, "site")).toEqual([
-      "sign-up-provider",
-      "open-site",
-      "start-first-run",
-      "connect-in-setup",
-    ]);
+    expect(stepsOf(hosted, "site")).toEqual(["sign-up-provider", "open-site", "connect-in-setup"]);
     expect(productsOf(hosted, "site")).toEqual(["dexcom"]);
     expect(productsOf(hosted, "insulin")).toEqual(["tandem"]);
     expect(order(hosted)).not.toContain("glucose");
 
     const own = planFor({ ...NEW, ...answers, hosting: "self-hosted" });
-    expect(stepsOf(own, "site")).toEqual(["open-site", "start-first-run", "connect-in-setup"]);
+    expect(stepsOf(own, "site")).toEqual(["open-site", "connect-in-setup"]);
 
     const nightscout = planFor({ ...NIGHTSCOUT, ...answers });
     expect(stepsOf(nightscout, "site").at(-1)).toBe("connect-nightscout-in-setup");
@@ -139,7 +149,6 @@ describe("a person without a site", () => {
     expect(stepsOf(plan, "site")).toEqual([
       "sign-up-provider",
       "open-site",
-      "start-first-run",
       "skip-source-in-setup",
     ]);
   });

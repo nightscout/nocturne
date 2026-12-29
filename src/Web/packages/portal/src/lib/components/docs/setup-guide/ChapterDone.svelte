@@ -7,8 +7,8 @@
   import { open } from "./open.js";
   import type { Chapter } from "./plan.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import { deviceText, stepProduct, stepText } from "./steps.svelte.js";
-  import { chapterResult, chapterTitle, limitText } from "./text.svelte.js";
+  import { chapterLimits, placeText } from "./steps.svelte.js";
+  import { chapterResult, chapterTitle } from "./text.svelte.js";
 
   interface Props {
     chapter: Chapter;
@@ -23,15 +23,7 @@
   const isReading = $derived(chapter.id === "first-reading");
   const next = $derived(guide.next);
   const step = $derived(next && guide.nextStep(next));
-  const device = $derived(
-    next &&
-      step &&
-      deviceText(
-        stepText(step, next.id, guide.stepReader).device,
-        guide.stepReader,
-        stepProduct(step).name
-      )
-  );
+  const device = $derived(next && step && placeText(step, next.id, guide.stepReader));
 </script>
 
 <div class="grid grid-cols-1 gap-12 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
@@ -45,7 +37,7 @@
     <GuideHeading>{chapterResult(chapter)}</GuideHeading>
     <div class="mt-4 max-w-prose space-y-2 text-lead text-muted-foreground">
       {#if isReading}
-        {#each chapter.limits as limit (limit)}<p>{limitText(limit)}</p>{/each}
+        {#each chapterLimits(chapter) as limit (limit)}<p>{limit}</p>{/each}
         <p>
           The most important part is done. You can stop here, today or for good.
           {#if next}The other parts add to it.{/if}

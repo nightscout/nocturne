@@ -14,8 +14,9 @@ export type Screen =
  * an address of a site and anything else that a person types never gets into it.
  */
 export function screenOf(hash: string): Screen {
-  const [, name, id] = /^#?([^/]*)(?:\/(.+))?$/.exec(hash) ?? [];
-  if (id !== undefined) {
+  const [name, ...rest] = hash.replace(/^#/, "").split("/");
+  const id = rest.join("/");
+  if (id !== "") {
     if (name === "step" || name === "stuck") return { kind: "step", id, stuck: name === "stuck" };
     return name === "done" ? { kind: "done", id } : { kind: "front" };
   }

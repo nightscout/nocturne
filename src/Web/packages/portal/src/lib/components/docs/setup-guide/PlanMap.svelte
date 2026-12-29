@@ -18,15 +18,8 @@
   import { isExtra } from "./progress.js";
   import { QUESTION_OF, voice } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import { deviceText, stepProduct, stepText } from "./steps.svelte.js";
-  import {
-    chapterResult,
-    chapterTitle,
-    coveredText,
-    limitText,
-    needText,
-    waitText,
-  } from "./text.svelte.js";
+  import { chapterLimits, placeText, stepProduct } from "./steps.svelte.js";
+  import { chapterResult, chapterTitle, coveredText, needText, waitText } from "./text.svelte.js";
 
   const asker = $derived(guide.reading.asker);
   const plan = $derived(guide.plan);
@@ -36,11 +29,15 @@
   const instead = $derived(next && next.asks.length > 0 ? guide.nextAfter(next) : undefined);
   const title = (chapter: Chapter) => chapterTitle(chapter.id, guide.moves);
 
-  const covered = $derived(plan.chapters.filter(({ status }) => status === "covered"));
+  const isCovered = ({ status }: Chapter) => status === "covered";
+  /** The list below names the pump itself, when an app has the data of the pump. */
+  const covered = $derived(
+    plan.covered.some(({ what }) => what === "pump") ? [] : plan.chapters.filter(isCovered)
+  );
   const done = $derived(plan.chapters.filter((chapter) => guide.finished(chapter)));
   const waiting = $derived(
     plan.chapters.filter(
-      (chapter) => chapter !== next && !guide.finished(chapter) && !covered.includes(chapter)
+      (chapter) => chapter !== next && !guide.finished(chapter) && !isCovered(chapter)
     )
   );
   /** The parts before the first glucose. All the others can wait. */
@@ -83,9 +80,7 @@
 
   const deviceOf = (chapter: Chapter) => {
     const step = guide.nextStep(chapter);
-    if (!step) return "";
-    const { device } = stepText(step, chapter.id, guide.stepReader);
-    return deviceText(device, guide.stepReader, stepProduct(step).name);
+    return step ? placeText(step, chapter.id, guide.stepReader) : "";
   };
 
   /** What a person selected, by name. */
@@ -206,16 +201,9 @@
               {#each needs as need (need)}<li>{need}</li>{/each}
             </ul>
           {/if}
-          {#each next.limits as limit (limit)}
-            <p class="mt-4 text-sm">{limitText(limit)}</p>
+          {#each chapterLimits(next) as limit (limit)}
+            <p class="mt-4 text-sm">{limit}</p>
           {/each}
-          {#if next.alternatives.length > 0}
-            <p class="mt-4 text-sm text-muted-foreground">
-              There is also a different way:
-              {formatList(next.alternatives.map((id) => product(id).name))}. Set up only one of
-              them.
-            </p>
-          {/if}
           <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
             <Button size="cta" onclick={() => go(next)}>
               {next.steps.some((step) => guide.isDone(step)) ? "Continue" : "Start this part"}

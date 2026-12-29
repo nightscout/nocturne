@@ -26,16 +26,22 @@ export type AppPath =
   | `/settings/connectors/${ConnectorId}`
   | `/settings/connectors?connect=${UploaderId}`;
 
-const pattern = (route: string) =>
-  route.replace(/[.*+?^${}()|\\]/g, "\\$&").replace(/\[[^\]]+\]/g, "[^/]+");
+const isParameter = (part: string) => part.startsWith("[");
 
 /** The route of the list that an address opens. */
 export function screenAt(path: string): string | undefined {
   const [address] = path.split("?");
-  return (
-    APP_SCREENS.find((route) => route === address) ??
-    APP_SCREENS.find((route) => new RegExp(`^${pattern(route)}$`).test(address))
-  );
+  const parts = address.split("/");
+  const fits = (route: string) => {
+    const own = route.split("/");
+    return (
+      own.length === parts.length &&
+      own.every(
+        (part, index) => part === parts[index] || (isParameter(part) && parts[index] !== "")
+      )
+    );
+  };
+  return APP_SCREENS.find((route) => route === address) ?? APP_SCREENS.find(fits);
 }
 
 /** The screens of the list that the app no longer has. `pages` are its page files. */
@@ -47,10 +53,10 @@ export function missingScreens(
     pages.map((page) => {
       const parts = page
         .replaceAll("\\", "/")
-        .replace(/(?:^|\/)\+page(?:@[^/]*)?\.svelte$/, "")
         .split("/")
+        .slice(0, -1)
         // A group has no part in the address.
-        .filter((part) => part !== "" && !/^\(.+\)$/.test(part));
+        .filter((part) => !part.startsWith("("));
       return `/${parts.join("/")}`;
     })
   );

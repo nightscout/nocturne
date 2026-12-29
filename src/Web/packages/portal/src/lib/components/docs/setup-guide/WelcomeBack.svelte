@@ -3,7 +3,7 @@
   import DocsHero from "#lib/components/docs/DocsHero.svelte";
   import GuideHeading from "./GuideHeading.svelte";
   import SetupPicture from "./SetupPicture.svelte";
-  import { deviceText, stepProduct, stepText } from "./steps.svelte.js";
+  import { placeText, stepText } from "./steps.svelte.js";
   import { guide } from "./guide.svelte.js";
   import { open } from "./open.js";
 
@@ -44,12 +44,12 @@
         Your place is still here. The next step is ready when you are.
       {/if}
     </p>
-    {#if step && text}
+    {#if next && step && text}
       <div class="mt-8 max-w-prose border-l border-border pl-4">
         <p class="text-sm text-muted-foreground">Your next step</p>
         <p class="mt-1 text-lg font-medium">{text.title}</p>
         <p class="mt-1 text-sm text-muted-foreground">
-          {deviceText(text.device, guide.stepReader, stepProduct(step).name)}
+          {placeText(step, next.id, guide.stepReader)}
         </p>
       </div>
     {/if}

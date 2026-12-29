@@ -77,6 +77,9 @@ export const PEOPLE = {
   clinic: "guest-link",
 } as const satisfies Record<string, ProductId>;
 
+export const wayInOf = (person: string): ProductId | undefined =>
+  Object.entries(PEOPLE).find(([id]) => id === person)?.[1];
+
 const words = (...parts: (string | readonly string[] | undefined)[]) =>
   parts.flatMap((part) => part ?? []).join(" ");
 

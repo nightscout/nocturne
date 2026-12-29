@@ -1,7 +1,7 @@
 import type { UploaderId } from "@nocturne/api-client/data-sources";
 import { LINKS } from "#lib/data/links.js";
 import { matrix } from "./matrix.js";
-import type { ChapterId, PlanStep } from "./plan.js";
+import type { Chapter, ChapterId, PlanStep } from "./plan.js";
 import {
   PRODUCTS,
   SYSTEM_PRODUCTS,
@@ -11,6 +11,7 @@ import {
   type StepKind,
 } from "./products.js";
 import { voice, type Asker } from "./questions.svelte.js";
+import { limitText } from "./text.svelte.js";
 import type { Device, DocsPath, Fix, StepText } from "./types.js";
 
 /*
@@ -428,6 +429,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
   }),
   "connect-in-setup": ({ product: { id, name }, reader }) => {
     const isApp = isUploader(id);
+    const scans = isApp && productOf(id).steps.includes("scan-code");
     return {
       title: "Go through the setup in Nocturne",
       body: setupBody(),
@@ -447,7 +449,9 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
             ]),
       ],
       sees: isApp
-        ? "What the app needs to connect. Keep that page open, and come back here."
+        ? scans
+          ? `A QR code for ${name}. Keep that page open, and come back here.`
+          : "“Nocturne URL” and “API key”, each with a button to copy it. Keep that page open, and come back here."
         : "The words “You are in.” Select “Continue setting up”, and then come back here.",
       calm: calmSetup(),
       fixes: [],
@@ -1056,6 +1060,22 @@ export function stepProduct({
 export function stepText(step: PlanStep, chapter: ChapterId, reader: StepReader): StepText {
   const about = { step, product: stepProduct(step), inSetup: chapter === "site", reader };
   return TEXTS[step.kind](about);
+}
+
+/** The limits of a chapter, each with the product that has it. A limit of the plan has none. */
+export function chapterLimits({ limits, steps }: Pick<Chapter, "limits" | "steps">): string[] {
+  return limits.map((limit) => {
+    const by = steps.find((step) => step.product && productOf(step.product).limits.includes(limit));
+    return by ? `${stepProduct(by).name}: ${limitText(limit)}` : limitText(limit);
+  });
+}
+
+/** Where a person does a step, in words. */
+export function placeText(step: PlanStep, chapter: ChapterId, reader: StepReader): string {
+  const { device } = stepText(step, chapter, reader);
+  // A browser is not a thing that a phone has.
+  const app = step.product === "phone-browser" ? undefined : stepProduct(step).name;
+  return deviceText(device, reader, app);
 }
 
 export interface Community {

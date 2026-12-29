@@ -14,7 +14,7 @@
   import { isExtra } from "./progress.js";
   import ReadingPicture from "./ReadingPicture.svelte";
   import SiteButton from "./SiteButton.svelte";
-  import { deviceText, stepProduct, stepText } from "./steps.svelte.js";
+  import { placeText, stepText } from "./steps.svelte.js";
   import StuckHelp from "./StuckHelp.svelte";
   import { chapterTitle } from "./text.svelte.js";
   import ViewersScreen from "./ViewersScreen.svelte";
@@ -30,7 +30,7 @@
   const chapter = $derived(place.chapter);
   const steps = $derived(chapter.steps);
   const text = $derived(stepText(step, chapter.id, guide.stepReader));
-  const device = $derived(deviceText(text.device, guide.stepReader, stepProduct(step).name));
+  const device = $derived(placeText(step, chapter.id, guide.stepReader));
   const DeviceIcon = $derived(
     text.device === "here" ? Laptop : text.device === "server" ? Server : Smartphone
   );

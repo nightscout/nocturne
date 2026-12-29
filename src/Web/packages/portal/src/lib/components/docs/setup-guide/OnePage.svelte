@@ -8,8 +8,8 @@
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
   import { isExtra } from "./progress.js";
-  import { deviceText, stepProduct, stepText, type StepReader } from "./steps.svelte.js";
-  import { chapterResult, chapterTitle, limitText } from "./text.svelte.js";
+  import { chapterLimits, placeText, stepText, type StepReader } from "./steps.svelte.js";
+  import { chapterResult, chapterTitle } from "./text.svelte.js";
 
   let named = $state(true);
   const asker = $derived(guide.reading.asker);
@@ -58,8 +58,8 @@
             <span class="font-normal text-muted-foreground">(optional)</span>
           {/if}
         </h2>
-        {#each chapter.limits as limit (limit)}
-          <p class="mt-1 text-sm font-medium">{limitText(limit)}</p>
+        {#each chapterLimits(chapter) as limit (limit)}
+          <p class="mt-1 text-sm font-medium">{limit}</p>
         {/each}
         <ol class="mt-2 list-none space-y-2 p-0 print:space-y-1">
           {#each chapter.steps as step (step.id)}
@@ -76,7 +76,7 @@
               <span class="min-w-0">
                 <span class="block">{text.title}</span>
                 <span class="block text-sm text-muted-foreground">
-                  {deviceText(text.device, reader, stepProduct(step).name)}. You see: {text.sees}
+                  {placeText(step, chapter.id, reader)}. You see: {text.sees}
                 </span>
                 {#if step.kind === "check-nobody-uses-nightscout"}
                   <span class="block text-sm font-medium">{text.body[0]}</span>
