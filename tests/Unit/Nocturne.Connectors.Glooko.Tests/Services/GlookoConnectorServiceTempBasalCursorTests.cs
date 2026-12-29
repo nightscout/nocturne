@@ -46,6 +46,6 @@ public class GlookoConnectorServiceTempBasalCursorTests
         await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.TempBasals] }, config, CancellationToken.None);
 
-        state.Vendor.ContainsKey(GlookoConstants.TemporaryBasalsPath).Should().Be(lands);
+        state.Vendor.ContainsKey(GlookoConstants.Ssv2CursorKey(GlookoConstants.TemporaryBasalsPath, SyncDataType.TempBasals)).Should().Be(lands);
     }
 }

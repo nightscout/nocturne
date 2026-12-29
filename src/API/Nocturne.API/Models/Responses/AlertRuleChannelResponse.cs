@@ -25,6 +25,9 @@ public class AlertRuleChannelResponse
     public int SortOrder { get; set; }
     /// <summary>The lowest escalation level a send goes to this channel at; 0 for every send.</summary>
     public int FromLevel { get; set; }
+    /// <summary>Whether a <c>webhook</c> channel also gets a message when an alert it got ends or is
+    /// acknowledged. False for every other channel type.</summary>
+    public bool SendsFollowUps { get; set; }
     /// <summary>Channel-specific config (e.g. device_action capabilities). Null when unset. A caller
     /// who may not edit alert rules gets only the capabilities of a <c>device_action</c> channel.</summary>
     public object? Metadata { get; set; }

@@ -19,6 +19,7 @@ using Nocturne.Infrastructure.Cache.Services;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -33,6 +34,8 @@ namespace Nocturne.API.Tests.Middleware.Handlers;
 /// </summary>
 public class PlatformAccessCookieHandlerTests : IDisposable
 {
+    private const string Session = "operator-session";
+
     private readonly Guid _tenantId = Guid.CreateVersion7();
     private readonly Guid _otherTenantId = Guid.CreateVersion7();
     private readonly Guid _subjectId = Guid.CreateVersion7();
@@ -60,6 +63,14 @@ public class PlatformAccessCookieHandlerTests : IDisposable
         {
             ctx.Subjects.Add(new SubjectEntity { Id = _subjectId, Name = "Operator", IsActive = true, IsPlatformAdmin = true });
             ctx.Subjects.Add(new SubjectEntity { Id = _revokedSubjectId, Name = "Ex-Operator", IsActive = true, IsPlatformAdmin = false });
+            foreach (var subject in new[] { _subjectId, _revokedSubjectId })
+            {
+                ctx.RefreshTokens.Add(new RefreshTokenEntity
+                {
+                    Id = Guid.CreateVersion7(), SubjectId = subject, OidcSessionId = Session, TokenHash = $"hash-{subject}",
+                    ExpiresAt = DateTime.UtcNow.AddDays(1),
+                });
+            }
             ctx.SaveChanges();
         }
 
@@ -81,13 +92,16 @@ public class PlatformAccessCookieHandlerTests : IDisposable
             .ConfigureWarnings(w => w.Ignore(RelationalEventId.PendingModelChangesWarning)));
         services.AddDataServices();
         services.AddSingleton(AccountLinkRoutes.Off);
+        services.AddSingleton<IFirstPartyTokenRepository>(
+            new EfFirstPartyTokenRepository(_db.ContextFactory.AsNocturneFactory()));
         var provider = services.BuildServiceProvider();
         var scopeFactory = provider.GetRequiredService<IServiceScopeFactory>();
 
         _handler = new PlatformAccessCookieHandler(
             scopeFactory,
             NullLogger<PlatformAccessCookieHandler>.Instance,
-            Options.Create(_oidc));
+            Options.Create(_oidc),
+            TimeProvider.System);
     }
 
     public void Dispose() => _db.Dispose();
@@ -104,6 +118,30 @@ public class PlatformAccessCookieHandlerTests : IDisposable
         result.AuthContext!.AuthType.Should().Be(AuthType.PlatformAccess);
         result.AuthContext.SubjectId.Should().Be(_subjectId);
         result.AuthContext.Permissions.Should().Contain("*");
+    }
+
+    [Fact]
+    public async Task GrantOfAnEndedSession_Skips()
+    {
+        var context = BuildContext(_tenantId, cookieValue: MintGrant(_subjectId, _tenantId, platformAccess: true));
+        (await _handler.AuthenticateAsync(context)).AuthContext!.SessionId.Should().Be(Session);
+
+        using (var ctx = _db.CreateContext())
+        {
+            ctx.RefreshTokens.Single(t => t.SubjectId == _subjectId).RevokedAt = DateTime.UtcNow;
+            ctx.SaveChanges();
+        }
+
+        (await _handler.AuthenticateAsync(context)).ShouldSkip.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task GrantThatNamesNoSession_Skips()
+    {
+        var context = BuildContext(
+            _tenantId, cookieValue: MintGrant(_subjectId, _tenantId, platformAccess: true, sessionId: null));
+
+        (await _handler.AuthenticateAsync(context)).ShouldSkip.Should().BeTrue();
     }
 
     [Fact]
@@ -226,7 +264,7 @@ public class PlatformAccessCookieHandlerTests : IDisposable
         result.ShouldSkip.Should().BeTrue();
     }
 
-    private string MintGrant(Guid subjectId, Guid tenantId, bool platformAccess) =>
+    private string MintGrant(Guid subjectId, Guid tenantId, bool platformAccess, string? sessionId = Session) =>
         _jwt.GenerateAccessToken(
             new SubjectInfo { Id = subjectId, Name = "Platform Operator", Email = "ops@example.com" },
             permissions: ["*"],
@@ -236,7 +274,8 @@ public class PlatformAccessCookieHandlerTests : IDisposable
             limitTo24Hours: false,
             tenantId: tenantId,
             lifetime: TimeSpan.FromMinutes(30),
-            platformAccess: platformAccess);
+            platformAccess: platformAccess,
+            sessionId: sessionId);
 
     private DefaultHttpContext BuildContext(Guid? tenant, string? cookieValue)
     {

@@ -120,7 +120,8 @@ public class RoleController : ControllerBase
     /// already holds may stay. A role a team's access gives cannot be given a permission that runs the site
     /// (409, <c>role_held_by_team</c>), and only an owner may add a permission to it or remove one
     /// (409, <c>role_held_by_team_owner_only</c>), but a caller held to no membership may remove one. A caller limited to the last 24 hours cannot change a role
-    /// that a member or a live invite with full history has (403).
+    /// that a member or a live invite with full history has, nor give a role a permission whose holders are not limited
+    /// to them (403).
     /// </summary>
     /// <inheritdoc cref="ITenantRoleService.UpdateRoleAsync"/>
     [HttpPut("{id:guid}")]
@@ -133,7 +134,6 @@ public class RoleController : ControllerBase
     public async Task<IActionResult> UpdateRole(
         Guid id,
         [FromBody] UpdateRoleRequest request,
-        [FromServices] PublicAccessCacheService publicAccessCache,
         CancellationToken ct)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
@@ -150,6 +150,11 @@ public class RoleController : ControllerBase
         var grantedScopes = ceiling.Scopes;
         if (await _roleService.GetRoleByIdAsync(_tenantAccessor.TenantId, id, grantedScopes, ct) is not { } role)
             return NotFound();
+
+        if (ceiling.HistoryClamped
+            && MemberScopeResolver.IsExemptFromHistoryClamp(request.Permissions)
+            && !MemberScopeResolver.IsExemptFromHistoryClamp(role.Permissions))
+            return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: StatusCodes.Status403Forbidden);
 
         var violation = Scope.ValidateGrant(request.Permissions.Except(role.Permissions), grantedScopes);
         if (violation != null)
@@ -169,7 +174,7 @@ public class RoleController : ControllerBase
         catch (CallerAccessLoweredException lowered)
         {
             return await this.JudgeAgainAsync(
-                lowered, Scope.RolesManage, () => UpdateRole(id, request, publicAccessCache, ct));
+                lowered, Scope.RolesManage, () => UpdateRole(id, request, ct));
         }
 
         if (result == null)
@@ -177,9 +182,6 @@ public class RoleController : ControllerBase
 
         if (!result.Ok)
             return SaveProblem(result.Refusal);
-
-        if (holders.HeldByPublic.Contains(id))
-            publicAccessCache.Evict(_tenantAccessor.TenantId);
 
         return Ok(result.Role);
     }
@@ -196,8 +198,7 @@ public class RoleController : ControllerBase
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
-    public async Task<IActionResult> DeleteRole(
-        Guid id, [FromServices] PublicAccessCacheService publicAccessCache, CancellationToken ct)
+    public async Task<IActionResult> DeleteRole(Guid id, CancellationToken ct)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
@@ -220,14 +221,11 @@ public class RoleController : ControllerBase
         }
         catch (CallerAccessLoweredException lowered)
         {
-            return await this.JudgeAgainAsync(lowered, Scope.RolesManage, () => DeleteRole(id, publicAccessCache, ct));
+            return await this.JudgeAgainAsync(lowered, Scope.RolesManage, () => DeleteRole(id, ct));
         }
 
         if (!result.Ok)
             return RefusalProblem(result.Refusal, StatusCodes.Status400BadRequest);
-
-        if (holders.HeldByPublic.Contains(id))
-            publicAccessCache.Evict(_tenantAccessor.TenantId);
 
         return NoContent();
     }

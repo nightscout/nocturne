@@ -14,6 +14,7 @@ using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
@@ -31,6 +32,7 @@ public class AlertDeliveryEndpointTests
     private readonly SettableTenantAccessor _tenantAccessor = new();
     private readonly Mock<ILogger<AlertsController>> _loggerMock = new();
     private readonly Mock<IRelayDiscordNotice> _relayDiscord = new();
+    private readonly Mock<IRelayNoticeOutbox> _relayNotices = new();
 
     private AlertsController CreateController()
     {
@@ -63,7 +65,7 @@ public class AlertDeliveryEndpointTests
         var controller = CreateController();
 
         // Act
-        var result = await controller.MarkDelivered(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
+        var result = await controller.MarkDelivered(deliveryId, request, _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
 
         // Assert
         result.Should().BeOfType<NoContentResult>();
@@ -78,16 +80,16 @@ public class AlertDeliveryEndpointTests
     {
         // Arrange
         var deliveryId = Guid.NewGuid();
-        var request = new MarkFailedRequest { Error = "timeout" };
+        var request = new MarkFailedRequest { Error = "timeout", Failure = ChatSendFailure.NotSent };
         var controller = CreateController();
 
         // Act
-        var result = await controller.MarkFailed(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
+        var result = await controller.MarkFailed(deliveryId, request, _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
 
         // Assert
         result.Should().BeOfType<NoContentResult>();
         _deliveryServiceMock.Verify(
-            s => s.MarkFailedAsync(deliveryId, "timeout", It.IsAny<CancellationToken>()),
+            s => s.MarkFailedAsync(deliveryId, "timeout", ChatSendFailure.NotSent, It.IsAny<CancellationToken>()),
             Times.Once);
         _relayDiscord.Verify(n => n.RaiseAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -98,9 +100,12 @@ public class AlertDeliveryEndpointTests
         var deliveryId = Guid.NewGuid();
         var request = new MarkFailedRequest { Error = "relay down", RelayFault = true };
 
-        await CreateController().MarkFailed(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
+        var controller = CreateController();
+        controller.HttpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, AuthType = AuthType.InstanceKey };
 
-        _deliveryServiceMock.Verify(s => s.MarkRelayFailedAsync(deliveryId, "relay down", It.IsAny<CancellationToken>()), Times.Once);
+        await controller.MarkFailed(deliveryId, request, _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
+
+        _deliveryServiceMock.Verify(s => s.MarkRelayFailedAsync(deliveryId, "relay down", ChatSendFailure.Unknown, It.IsAny<CancellationToken>()), Times.Once);
         _deliveryServiceMock.VerifyNoOtherCalls();
     }
 
@@ -108,48 +113,82 @@ public class AlertDeliveryEndpointTests
     public async Task MarkFailed_for_an_account_the_relay_holds_no_link_for_tells_its_member()
     {
         var deliveryId = Guid.NewGuid();
-        var request = new MarkFailedRequest { Error = "not linked", RelayError = RelayProtocol.ChatErrors.NotLinked };
+        var request = new MarkFailedRequest { Error = "not linked", RelayError = RelayProtocol.ChatErrors.NotLinked, Failure = ChatSendFailure.Refused };
 
-        var result = await CreateController().MarkFailed(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
+        var result = await CreateController().MarkFailed(deliveryId, request, _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
-        _deliveryServiceMock.Verify(s => s.MarkFailedAsync(deliveryId, "not linked", It.IsAny<CancellationToken>()), Times.Once);
+        _deliveryServiceMock.Verify(s => s.MarkFailedAsync(deliveryId, "not linked", ChatSendFailure.Refused, It.IsAny<CancellationToken>()), Times.Once);
         _relayDiscord.Verify(n => n.RaiseAsync(deliveryId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// The relay is one for every tenant and pauses for all of them, so only the instance's own bot counts for
+    /// or against it. The report of any other credential still settles its own delivery.
+    /// </summary>
+    [Theory]
+    [InlineData(AuthType.InstanceKey, true)]
+    [InlineData(AuthType.ApiKey, false)]
+    [InlineData(AuthType.DirectGrant, false)]
+    [InlineData(AuthType.SessionCookie, false)]
+    [InlineData(AuthType.PlatformAccess, false)]
+    public async Task Only_the_instances_own_bot_counts_for_the_relay(AuthType caller, bool counts)
+    {
+        var deliveryId = Guid.NewGuid();
+        var controller = CreateController();
+        controller.HttpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, AuthType = caller };
+
+        await controller.MarkFailed(
+            deliveryId, new MarkFailedRequest { Error = "down", RelayFault = true }, _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
+        await controller.MarkDelivered(
+            deliveryId, new MarkDeliveredRequest { PlatformMessageId = "m" }, _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
+
+        var (forTheRelay, forTheDelivery) = counts ? (Times.Once(), Times.Never()) : (Times.Never(), Times.Once());
+        _deliveryServiceMock.Verify(s => s.MarkRelayFailedAsync(deliveryId, "down", ChatSendFailure.Unknown, It.IsAny<CancellationToken>()), forTheRelay);
+        _deliveryServiceMock.Verify(s => s.MarkFailedAsync(deliveryId, "down", ChatSendFailure.Unknown, It.IsAny<CancellationToken>()), forTheDelivery);
+        _deliveryServiceMock.Verify(s => s.MarkRelayDeliveredAsync(deliveryId, "m", null, It.IsAny<CancellationToken>()), forTheRelay);
+        _deliveryServiceMock.Verify(s => s.MarkDeliveredAsync(deliveryId, "m", null, It.IsAny<CancellationToken>()), forTheDelivery);
+        _relayNotices.Verify(n => n.MarkFailedAsync(deliveryId, "down", ChatSendFailure.Unknown, It.IsAny<CancellationToken>()), forTheRelay);
+        _relayNotices.Verify(n => n.MarkDeliveredAsync(deliveryId, It.IsAny<CancellationToken>()), forTheRelay);
     }
 
     [Fact]
     public async Task MarkFailed_with_a_platform_message_records_that_message_failed()
     {
         var deliveryId = Guid.NewGuid();
-        var request = new MarkFailedRequest { Error = "window closed", PlatformMessageId = "wamid.1" };
+        var request = new MarkFailedRequest { Error = "window closed", PlatformMessageId = "wamid.1", Failure = ChatSendFailure.Refused };
         var controller = CreateController();
 
-        var result = await controller.MarkFailed(deliveryId, request, _relayDiscord.Object, CancellationToken.None);
+        var result = await controller.MarkFailed(deliveryId, request, _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
 
         result.Should().BeOfType<NoContentResult>();
         _deliveryServiceMock.Verify(
-            s => s.MarkSentMessageFailedAsync(deliveryId, "wamid.1", "window closed", It.IsAny<CancellationToken>()),
+            s => s.MarkSentMessageFailedAsync(deliveryId, "wamid.1", "window closed", ChatSendFailure.Refused, It.IsAny<CancellationToken>()),
             Times.Once);
         _deliveryServiceMock.Verify(
-            s => s.MarkFailedAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            s => s.MarkFailedAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<ChatSendFailure>(), It.IsAny<CancellationToken>()),
             Times.Never);
     }
 
     [Fact]
-    public async Task GetPendingDeliveries_ReturnsMatchingDeliveries()
+    public async Task A_report_of_a_relay_notice_goes_to_the_notice_and_to_no_alert()
     {
-        // This endpoint queries the DbContext directly, so a full test requires
-        // an in-memory database. We verify the controller can be instantiated
-        // and the endpoint signature is correct. Integration tests cover the query logic.
+        var notice = Guid.NewGuid();
+        _relayNotices.Setup(n => n.MarkDeliveredAsync(notice, It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _relayNotices.Setup(n => n.MarkFailedAsync(notice, "refused", ChatSendFailure.Refused, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
-        // Arrange
         var controller = CreateController();
+        controller.HttpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, AuthType = AuthType.InstanceKey };
 
-        // The endpoint requires a real DbContext for the query.
-        // Verify the method exists and accepts the expected parameters.
-        var method = typeof(AlertsController).GetMethod("GetPendingDeliveries");
-        method.Should().NotBeNull();
-        method!.ReturnType.Should().Be(typeof(Task<ActionResult<List<PendingDeliveryResponse>>>));
+        await controller.MarkDelivered(
+            notice, new MarkDeliveredRequest(), _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
+        await controller.MarkFailed(
+            notice, new MarkFailedRequest { Error = "refused", Failure = ChatSendFailure.Refused },
+            _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
+
+        _relayNotices.VerifyAll();
+        _deliveryServiceMock.VerifyNoOtherCalls();
+        _relayDiscord.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -157,7 +196,8 @@ public class AlertDeliveryEndpointTests
     {
         var tenant = Guid.CreateVersion7();
         var ctx = new NocturneDbContext(new DbContextOptionsBuilder<NocturneDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options) { TenantId = tenant };
+            .UseInMemoryDatabase(Guid.NewGuid().ToString()).Options)
+        { TenantId = tenant };
         var payload = new Nocturne.Core.Models.AlertPayload
         {
             Kind = Nocturne.Core.Models.Alerts.AlertPayloadKind.Excursion,
@@ -216,24 +256,13 @@ public class AlertDeliveryEndpointTests
     }
 
     [Fact]
-    public void GetPendingDeliveries_RequiresAlertsReadWrite()
-    {
-        var gate = typeof(AlertsController).GetMethod(nameof(AlertsController.GetPendingDeliveries))!
-            .GetCustomAttributes(typeof(RequireScopeAttribute), inherit: true)
-            .Cast<RequireScopeAttribute>()
-            .Should().ContainSingle().Subject;
-
-        gate.RequiredScopes.Should().Equal(Scope.AlertsReadWrite);
-    }
-
-    [Fact]
-    public void GetPendingDeliveries_RefusesAnAlertsReadOnlyCaller()
+    public void GetDeliveryPayload_RefusesAnAlertsReadOnlyCaller()
     {
         Authorize(new HashSet<string> { Scope.AlertsRead }).Should().BeOfType<ScopeForbiddenResult>();
     }
 
     [Fact]
-    public void GetPendingDeliveries_RefusesAGuestLinkCaller()
+    public void GetDeliveryPayload_RefusesAGuestLinkCaller()
     {
         var guestScopes = Scope.Normalize(
             Scope.ValidateGrantScopes(Scope.AllowedGuestScopes, OAuthGrantTypes.Guest));
@@ -245,7 +274,7 @@ public class AlertDeliveryEndpointTests
     [Theory]
     [InlineData(Scope.AlertsReadWrite)]
     [InlineData(Scope.FullAccess)]
-    public void GetPendingDeliveries_AdmitsAnAlertsReadWriteCaller(string scope)
+    public void GetDeliveryPayload_AdmitsAnAlertsReadWriteCaller(string scope)
     {
         Authorize(new HashSet<string> { scope }).Should().BeNull();
     }
@@ -253,7 +282,7 @@ public class AlertDeliveryEndpointTests
     private static IActionResult? Authorize(IReadOnlySet<string> grantedScopes) =>
         ActionGate.Evaluate(
             typeof(AlertsController),
-            nameof(AlertsController.GetPendingDeliveries),
+            nameof(AlertsController.GetDeliveryPayload),
             grantedScopes,
             new AuthContext { IsAuthenticated = true });
 

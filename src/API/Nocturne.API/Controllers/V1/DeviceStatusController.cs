@@ -186,7 +186,6 @@ public class DeviceStatusController : ControllerBase
                 }
             }
 
-            using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
             var created = await _deviceStatuses.CreateDeviceStatusesAsync(
                 deviceStatusEntries, cancellationToken: cancellationToken);
 

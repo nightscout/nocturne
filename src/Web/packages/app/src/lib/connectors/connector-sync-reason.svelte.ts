@@ -1,10 +1,20 @@
-import { ConnectorSourceEnd, ConnectorSyncReason } from "#lib/api/index.js";
+import {
+  ConnectorRead,
+  ConnectorSourceEnd,
+  ConnectorSyncReason,
+  type ConnectorFailedRead,
+} from "#lib/api/index.js";
+import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
 import { ownMessage } from "#lib/utils/own-message.js";
 
 const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.Failed]: "The last sync failed. Try again, or check the connector settings.",
   [ConnectorSyncReason.TurnedOff]: "The connector is turned off.",
   [ConnectorSyncReason.NotSetUp]: "The connector is not configured. Enter the required settings.",
+  [ConnectorSyncReason.OwnAddressNeedsOwnSecret]:
+    "This connector uses its own address, so it cannot use the secret of this server. Enter the password, API secret or token for this address.",
+  [ConnectorSyncReason.ServerSettingsForOneSite]:
+    "The connector settings of this server apply only while the server has one site. Enter the settings of this site.",
   [ConnectorSyncReason.UnreadableSettings]:
     "Nocturne cannot read the saved settings. Enter them again.",
   [ConnectorSyncReason.UnreadableAddress]:
@@ -49,6 +59,8 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "Nocturne could not save the data it fetched. Try again later.",
   [ConnectorSyncReason.RequestRefused]:
     "Nocturne did not send the request to the service. Check the connector settings.",
+  [ConnectorSyncReason.PrivateAddressNotAllowed]:
+    "This address is on the private network of the server, and the server has more than one site. Ask a platform administrator to save the connector settings and allow the address while the service is running. If they did that already, the service redirects to a different private address. Enter that address in the settings.",
   [ConnectorSyncReason.TimedOut]: "The sync took too long and was stopped. It will try again.",
   [ConnectorSyncReason.Stalled]: "The sync stopped getting data. It will try again.",
   [ConnectorSyncReason.AlreadyRunning]: "A sync is already running. Wait for it to finish.",
@@ -59,6 +71,12 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "The last re-import did not reach all the stored data. It corrected only the entries changed most recently.",
   [ConnectorSyncReason.SyncCutShort]:
     "The last sync stopped before it read the full date range. Some entries in the range can be missing. Try a later start date. For scheduled syncs, decrease Lookback days in the connector settings.",
+  [ConnectorSyncReason.PatientNotChosen]:
+    "This account can see the data of more than one person, and Nocturne does not know which one to use. In the connector settings, use Patient ID to choose the person whose data you want.",
+  [ConnectorSyncReason.PatientNotFound]:
+    "This account cannot see the data of the person that is set in the connector settings, so Nocturne stored no data. Make sure that this person shares their data with the account, or correct the person in the settings.",
+  [ConnectorSyncReason.OtherPersonListed]:
+    "This account no longer shows the person whose data Nocturne stored. It shows a different person. Nocturne stores no data until you choose whose data to use.",
   [ConnectorSyncReason.GlookoInsulinHeld]:
     "Insulin from Glooko is not arriving. IOB can be too low. Nocturne tries again at each sync.",
   [ConnectorSyncReason.GlookoTimeZonesUnreadable]:
@@ -73,12 +91,10 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
     "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again.",
   [ConnectorSyncReason.EversenseFollowsSeveral]:
     "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, set Patient username to the email address of the person whose data you want.",
-  [ConnectorSyncReason.EversensePersonNotFollowed]:
-    "This account does not follow the person in the Patient username setting, so Nocturne stored no data. Make sure that this person shares data with the account in Eversense NOW, or change Patient username in the connector settings.",
-  [ConnectorSyncReason.LibreLinkUpFollowsSeveral]:
-    "This account follows more than one person in LibreLinkUp, and Nocturne does not know which one to use. In the connector settings, set Patient ID to the ID of the person whose data you want. The administrator of the Nocturne server can find the name and ID of each person in the server log.",
-  [ConnectorSyncReason.LibreLinkUpPersonNotFollowed]:
-    "This account does not follow the person in the Patient ID setting, so Nocturne stored no data. Make sure that this person shares data with the account in LibreLinkUp, or change Patient ID in the connector settings. The administrator of the Nocturne server can find the name and ID of each person that the account follows in the server log.",
+  [ConnectorSyncReason.TandemNoPump]:
+    "This Tandem Source account has no pump. Use the account that your pump uploads to, then sync again.",
+  [ConnectorSyncReason.TandemPumpUnknown]:
+    "No pump on this Tandem Source account has the serial number in the connector settings. Correct the serial number, or remove it to use the pump with the newest data.",
   [ConnectorSyncReason.TwiistFollowsNobody]:
     "Nobody shares Twiist data with this account. In the Twiist app, share the data with this account, or use the account that already gets the data. Then sync again.",
   [ConnectorSyncReason.TwiistFollowsSeveral]:
@@ -156,15 +172,25 @@ const sourceEndMessages: Record<ConnectorSourceEnd, string> = {
 
 /**
  * The sentence for a reason the server stored, or the generic failed line for none or an unknown
- * one. A `sourceEnd` that the server serves beside the reason adds its own sentences.
+ * one. The read that failed follows it, with the status number of the answer: "(Profiles, 400)". A
+ * `sourceEnd` that the server serves beside the reason adds its own sentences.
  */
 export function syncReasonText(
   reason: ConnectorSyncReason | string | null | undefined,
-  sourceEnd?: ConnectorSourceEnd | null
+  sourceEnd?: ConnectorSourceEnd | null,
+  failedRead?: ConnectorFailedRead | null
 ): string {
-  const text = knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed];
-  const end = ownMessage(sourceEndMessages, sourceEnd);
-  return end ? `${text} ${end}` : text;
+  const text = [
+    knownSyncReasonText(reason) ?? reasonMessages[ConnectorSyncReason.Failed],
+    failedRead?.read ? `(${failedReadText(failedRead.read, failedRead.status)})` : undefined,
+    ownMessage(sourceEndMessages, sourceEnd),
+  ];
+  return text.filter(Boolean).join(" ");
+}
+
+function failedReadText(read: ConnectorRead, status: number | null | undefined): string {
+  const label = read === ConnectorRead.Treatments ? "Treatments" : dataTypeLabel(read);
+  return status == null ? label : `${label}, ${status}`;
 }
 
 export function knownSyncReasonText(

@@ -72,7 +72,7 @@ public static class TreatmentFallbackKey
     private static bool HoldsInsulin(Treatment treatment) =>
         treatment.Insulin is > 0 || treatment.UnreadDoses.HasFlag(UnreadDoses.Insulin);
 
-    private static bool HoldsFood(Treatment treatment) =>
+    public static bool HoldsFood(Treatment treatment) =>
         treatment.Carbs is > 0 || treatment.Fat is > 0 || treatment.Protein is > 0 || treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs);
 
     /// <summary>Whether both name the same device and app, or both name none.</summary>

@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Authorization;
 using Nocturne.API.Services.Health;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Events;
@@ -10,6 +11,7 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Xunit;
 
@@ -52,6 +54,14 @@ public class ActivityServiceFindTests
                     .Take(count)
                     .ToList();
             });
+        _stateSpans.Setup(s => s.CountActivitiesAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, CancellationToken _) => _stored.Count(a => IsIn(Utc(a), from, to)));
+        _heartRates.Setup(s => s.CountHeartRatesAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, bool _, CancellationToken _) => _storedHeartRates.Count(h => IsIn(h.Timestamp, from, to)));
+        _stepCounts.Setup(s => s.CountStepCountsAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, bool _, CancellationToken _) => _storedStepCounts.Count(c => IsIn(c.Timestamp, from, to)));
+        _sleep.Setup(s => s.CountSessionsStartingInAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((DateTime? from, DateTime? to, CancellationToken _) => _storedSleep.Count(n => IsIn(n.StartTime, from, to)));
         _heartRates
             .Setup(s => s.GetHeartRatesAsync(
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
@@ -62,6 +72,22 @@ public class ActivityServiceFindTests
                     .ToList());
         _stepCounts
             .Setup(s => s.GetStepCountsAsync(
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? from, DateTime? to, CancellationToken _) =>
+                (IEnumerable<StepCount>)_storedStepCounts
+                    .Where(c => (from is null || c.Timestamp >= from) && (to is null || c.Timestamp <= to))
+                    .ToList());
+        _heartRates
+            .Setup(s => s.GetStoredHeartRatesAsync(
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync((int _, int _, DateTime? from, DateTime? to, CancellationToken _) =>
+                (IEnumerable<HeartRate>)_storedHeartRates
+                    .Where(h => (from is null || h.Timestamp >= from) && (to is null || h.Timestamp <= to))
+                    .ToList());
+        _stepCounts
+            .Setup(s => s.GetStoredStepCountsAsync(
                 It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync((int _, int _, DateTime? from, DateTime? to, CancellationToken _) =>
@@ -100,14 +126,14 @@ public class ActivityServiceFindTests
         var to = Day1.AddHours(12);
         var find = $"find[created_at][$gte]={from:O}&find[created_at][$lte]={to:O}";
 
-        var result = await _service.GetActivitiesAsync(find: find, count: 10);
+        var result = await _service.GetActivitiesAsync(ActivityReadScopeGuard.EveryCategory, find: find, count: 10);
 
         result.Select(a => a.Id).Should().Equal("d1");
         _stateSpans.Verify(s => s.GetActivitiesAsync(
             It.IsAny<int>(), 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
-        _heartRates.Verify(s => s.GetHeartRatesAsync(
+        _heartRates.Verify(s => s.GetStoredHeartRatesAsync(
             It.IsAny<int>(), 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
-        _stepCounts.Verify(s => s.GetStepCountsAsync(
+        _stepCounts.Verify(s => s.GetStoredStepCountsAsync(
             It.IsAny<int>(), 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
         _sleep.Verify(s => s.GetSessionsAsync(
             from, to, It.IsAny<SleepSessionType?>(), It.IsAny<SleepSource?>(), It.IsAny<int>(), 0,
@@ -121,16 +147,11 @@ public class ActivityServiceFindTests
     {
         _stored = [Run("d1", Day1)];
 
-        var result = await _service.GetActivitiesAsync(find: find, count: 10);
-        var counts = await _service.CountActivitiesByCategoryAsync(
-            new HashSet<string>
-            {
-                Nocturne.Core.Models.Authorization.Scope.TreatmentsRead,
-                Nocturne.Core.Models.Authorization.Scope.HeartRateRead,
-            }, find);
+        var result = await _service.GetActivitiesAsync(ActivityReadScopeGuard.EveryCategory, find: find, count: 10);
+        var count = await _service.CountActivitiesAsync(find);
 
         result.Should().BeEmpty();
-        counts.Should().NotBeEmpty().And.OnlyContain(c => c.Value == 0);
+        count.Should().Be(0);
         _stateSpans.VerifyNoOtherCalls();
         _heartRates.VerifyNoOtherCalls();
         _stepCounts.VerifyNoOtherCalls();
@@ -146,10 +167,26 @@ public class ActivityServiceFindTests
                 .Select(i => Run($"swim{i}", Day1.AddMinutes(-i), type: "Swim")))
             .ToList();
 
-        var result = await _service.GetActivitiesAsync(find: "find[type][$eq]=Swim", count: 2);
+        var result = await _service.GetActivitiesAsync(ActivityReadScopeGuard.EveryCategory, find: "find[type][$eq]=Swim", count: 2);
 
         result.Select(a => a.Id).Should().Equal("swim0", "swim1");
         _stateSpanFetchCount.Should().BeGreaterThan(32, "the filter runs after the fetch");
+    }
+
+    [Fact]
+    public async Task ACategoryNotAskedFor_TakesNoPlaceInThePage()
+    {
+        _stored = [Run("run", Day1)];
+        _storedHeartRates = Enumerable.Range(1, 5)
+            .Select(i => new HeartRate { Id = $"hr{i}", Bpm = 60 + i, Timestamp = Day1.AddMinutes(i) })
+            .ToList();
+        var treatments = new HashSet<string> { Scope.TreatmentsRead };
+
+        var first = await _service.GetActivitiesAsync(treatments, count: 1);
+        var second = await _service.GetActivitiesAsync(treatments, count: 1, skip: 1);
+
+        first.Select(a => a.Id).Should().Equal("run");
+        second.Should().BeEmpty();
     }
 
     [Fact]
@@ -163,8 +200,8 @@ public class ActivityServiceFindTests
         ];
         var bounds = $"find[created_at][$gte]={Day1:O}&find[created_at][$lte]={Day1.AddHours(12):O}";
 
-        var bounded = await _service.GetActivitiesAsync(find: bounds, count: 10);
-        var narrowed = await _service.GetActivitiesAsync(find: bounds + "&find[type][$eq]=Swim", count: 10);
+        var bounded = await _service.GetActivitiesAsync(ActivityReadScopeGuard.EveryCategory, find: bounds, count: 10);
+        var narrowed = await _service.GetActivitiesAsync(ActivityReadScopeGuard.EveryCategory, find: bounds + "&find[type][$eq]=Swim", count: 10);
 
         bounded.Select(a => a.Id).Should().BeEquivalentTo("run", "swim");
         narrowed.Select(a => a.Id).Should().Equal("swim");
@@ -188,6 +225,7 @@ public class ActivityServiceFindTests
             .ReturnsAsync([started]);
 
         var result = await _service.GetActivitiesAsync(
+            ActivityReadScopeGuard.EveryCategory,
             find: $"find[created_at][$gte]={from:O}", count: 10);
 
         result.Should().BeEmpty();
@@ -211,6 +249,7 @@ public class ActivityServiceFindTests
             .ReturnsAsync([Session("inside", to.AddHours(-2)), Session("after", to.AddHours(2))]);
 
         var result = await _service.GetActivitiesAsync(
+            ActivityReadScopeGuard.EveryCategory,
             find: $"find[created_at][$gte]={Day1:O}&find[created_at][$lte]={to:O}", count: 10);
 
         result.Select(a => a.Id).Should().Equal("inside");
@@ -222,6 +261,7 @@ public class ActivityServiceFindTests
         _stored = [Run("d1", Day1)];
 
         await _service.GetActivitiesAsync(
+            ActivityReadScopeGuard.EveryCategory,
             find: $"find[created_at][$gte]={Day1:O}", count: 5, skip: 3);
 
         _stateSpanFetchCount.Should().Be(8);
@@ -252,14 +292,14 @@ public class ActivityServiceFindTests
             new SleepSession { Id = "sleep-overlaps", StartTime = from.AddHours(-3), EndTime = from.AddHours(5) },
         ];
 
-        var result = await _service.GetActivitiesAsync(count: 20, from: from, to: to);
+        var result = await _service.GetActivitiesAsync(ActivityReadScopeGuard.EveryCategory, count: 20, from: from, to: to);
 
         result.Select(a => a.Id).Should().BeEquivalentTo("span-in", "hr-in", "steps-in", "sleep-in");
         _stateSpans.Verify(s => s.GetActivitiesAsync(
             It.IsAny<int>(), 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
-        _heartRates.Verify(s => s.GetHeartRatesAsync(
+        _heartRates.Verify(s => s.GetStoredHeartRatesAsync(
             It.IsAny<int>(), 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
-        _stepCounts.Verify(s => s.GetStepCountsAsync(
+        _stepCounts.Verify(s => s.GetStoredStepCountsAsync(
             It.IsAny<int>(), 0, from, to, It.IsAny<CancellationToken>()), Times.Once);
         _sleep.Verify(s => s.GetSessionsAsync(
             from, to, It.IsAny<SleepSessionType?>(), It.IsAny<SleepSource?>(), It.IsAny<int>(), 0,
@@ -282,7 +322,7 @@ public class ActivityServiceFindTests
             new SleepSession { Id = "next-millisecond", StartTime = Day1.AddMilliseconds(1), EndTime = Day1.AddHours(2) },
         ];
 
-        var result = await _service.GetActivitiesAsync(count: 10, from: Day1.AddHours(-1), to: to);
+        var result = await _service.GetActivitiesAsync(ActivityReadScopeGuard.EveryCategory, count: 10, from: Day1.AddHours(-1), to: to);
 
         result.Select(a => a.Id).Should().BeEquivalentTo("later-in-the-millisecond", "at-the-bound");
     }
@@ -300,10 +340,11 @@ public class ActivityServiceFindTests
         var find = $"find[created_at][$gte]={Day1.AddHours(1):O}&find[created_at][$lte]={Day1.AddHours(10):O}";
 
         var result = await _service.GetActivitiesAsync(
+            ActivityReadScopeGuard.EveryCategory,
             find: find, count: 10, from: Day1.AddHours(4), to: Day1.AddHours(18));
 
         result.Select(a => a.Id).Should().Equal("inside");
-        _heartRates.Verify(s => s.GetHeartRatesAsync(
+        _heartRates.Verify(s => s.GetStoredHeartRatesAsync(
             It.IsAny<int>(), 0, Day1.AddHours(4), Day1.AddHours(10), It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -333,6 +374,8 @@ public class ActivityServiceFindTests
 
         counts.Values.Should().OnlyContain(c => c == 1);
         counts.Should().HaveCount(4);
+        _heartRates.Verify(s => s.GetHeartRatesAsync(
+            It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -348,6 +391,9 @@ public class ActivityServiceFindTests
         swims.Should().Be(10);
         fromTheWatch.Should().Be(30);
     }
+
+    private static bool IsIn(DateTime at, DateTime? from, DateTime? to) =>
+        (from is null || at >= from) && (to is null || at <= to);
 
     private static DateTime Utc(Activity a) =>
         DateTimeOffset.FromUnixTimeMilliseconds(a.Mills).UtcDateTime;

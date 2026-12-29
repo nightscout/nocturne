@@ -200,6 +200,20 @@ public class SleepReportCalculatorTests
             .Should().BeApproximately(100, 0.001);
     }
 
+    [Fact]
+    public void ComputeOvernightTir_SaysHowMuchOfTheNightWasPastTheRange()
+    {
+        var session = MakeSession();
+        var readings = Enumerable.Range(0, 20).Select(i => MakeGlucose(session.StartTime.AddMinutes(60 + 5 * i), i < 5 ? 401 : 120)).ToList();
+        foreach (var reading in readings.Take(5))
+            reading.OutsideSensorRange = SensorRangeSide.Above;
+
+        var result = Clinical.Sleep.SleepReportCalculator.ComputeOvernightTir(session, readings, _thresholds)!;
+
+        result.OutsideSensorRange.Should().Be(new SensorRangeShare(0, 25));
+        Clinical.Sleep.SleepReportCalculator.ComputeOvernightTir(session, readings.Skip(5), _thresholds)!.OutsideSensorRange.Should().BeNull();
+    }
+
     // ── Hypo Events ───────────────────────────────────────────────────────
 
     [Fact]
@@ -1166,5 +1180,20 @@ public class SleepReportCalculatorTests
         result.Should().ContainSingle();
         result[0].WeekStart.Should().Be(new DateTime(2026, 1, 12));
         result[0].DaysInRange.Should().Be(7);
+    }
+
+    [Theory]
+    [InlineData(long.MaxValue)]
+    [InlineData(long.MinValue)]
+    public void A_latency_nobody_has_reads_as_unknown(long latency)
+    {
+        var session = MakeSession();
+        var readings = new[] { MakeGlucose(session.StartTime.AddMinutes(10), 50), MakeGlucose(session.StartTime.AddMinutes(15), 120) };
+        session.SleepLatencyMs = null;
+        var expected = Clinical.Sleep.SleepReportCalculator.ComputeOvernightTir(session, readings, _thresholds);
+        session.SleepLatencyMs = latency;
+
+        Clinical.Sleep.SleepReportCalculator.ComputeOvernightTir(session, readings, _thresholds).Should().BeEquivalentTo(expected);
+        Clinical.Sleep.SleepReportCalculator.ComputeHypoEvents(session, readings, [], _thresholds).Should().NotBeNull();
     }
 }

@@ -1352,7 +1352,11 @@ public class V4ToLegacyProjectionServiceTests
         _bolusRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(1);
         _bgCheckRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(4);
         _deviceEventRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(8);
-        _tempBasalRepo.Setup(r => r.CountAsync(from, to, null, null, It.IsAny<CancellationToken>())).ReturnsAsync(16);
+        _dbContext.TempBasals.AddRange(Enumerable.Range(0, 16).Select(i => new TempBasalEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = from.AddMinutes(i), Origin = nameof(TempBasalOrigin.ExtendedBolus),
+            CorrelationId = Guid.CreateVersion7(), ExtendedBolusRate = i % 2 == 0 ? 1 : null,
+        }));
         _dbContext.BolusCalculations.AddRange(Enumerable.Range(0, 32).Select(i => new BolusCalculationEntity
         {
             Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = from.AddMinutes(i), CorrelationId = Guid.CreateVersion7(),
@@ -1557,13 +1561,17 @@ public class V4ToLegacyProjectionServiceTests
 
     /// <summary>Only the id a group is served under reaches its primary; the primary's own id is itself.</summary>
     [Fact]
-    public async Task GetServedPrimaryIds_ReachesThePrimaryFromTheGroupsIdentityOnly()
+    public async Task GetServedGroups_ReachesThePrimaryFromTheGroupsIdentityOnly()
     {
         var (relay, device) = await SeedRelayLedGroupAsync();
 
-        (await _service.GetServedPrimaryIdsAsync([new Bolus { Id = relay.Id }, new Bolus { Id = device.Id }]))
-            .Should().Equal(new Dictionary<Guid, Guid> { [relay.Id] = device.Id });
-        (await _service.GetServedPrimaryIdsAsync([new SensorGlucose { Id = relay.Id }]))
+        var groups = await _service.GetServedGroupsAsync([new Bolus { Id = relay.Id }, new Bolus { Id = device.Id }]);
+
+        groups.Keys.Should().BeEquivalentTo([relay.Id, device.Id]);
+        groups[relay.Id].ReachedFrom(relay.Id).Should().Be(device.Id);
+        groups[device.Id].ReachedFrom(device.Id).Should().BeNull();
+        groups[device.Id].Copies.ServedId.Should().Be(relay.Id.ToString());
+        (await _service.GetServedGroupsAsync([new SensorGlucose { Id = relay.Id }]))
             .Should().BeEmpty("a reading is not a treatment");
     }
 

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Connectors.Core.Utilities;
 
@@ -63,8 +64,9 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
                 carbs.CorrelationId = bolus.CorrelationId ??= Batch(wizard.Id);
         }
 
+        // Of the copies Tidepool holds of one dose the first counts, so the one in the group of a meal comes first.
         return new TidepoolTreatments(
-            [.. mappedBoluses.Select(b => b.Mapped)], [.. mappedCarbs.Select(c => c.Mapped)], batches)
+            [.. mappedBoluses.Select(b => b.Mapped).OrderBy(b => b.CorrelationId is null)], [.. mappedCarbs.Select(c => c.Mapped)], batches)
         {
             CarbsInExchanges = (foods ?? []).Count(food => food is { Time: not null } && IsInExchanges(food)),
             MealEntries = MealEntriesOf(wizards, [.. given.Where(c => !IsWizard(c.Source))]),
@@ -82,6 +84,23 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
             return batch.Id;
         }
     }
+
+    /// <summary>
+    /// The boluses of <paramref name="boluses"/>. <see cref="MapTreatments"/> leaves out one with no amount that can be read,
+    /// and one that gave something at no time.
+    /// </summary>
+    public static IReadOnlyList<FeedRecord> BolusRecords(TidepoolBolus[]? boluses) =>
+    [
+        .. (boluses ?? []).OfType<TidepoolBolus>().Select(bolus => new FeedRecord(
+            UnreadRecord.KeyOf("bolus", string.IsNullOrEmpty(bolus.Id) ? bolus.Time?.ToUniversalTime().Ticks : bolus.Id),
+            bolus.Time?.ToUniversalTime(),
+            IsUnread: AmountOf(bolus) is not { } amount || (bolus.Time is null && amount > 0))),
+    ];
+
+    private static double? AmountOf(TidepoolBolus bolus) =>
+        bolus.Normal is null && bolus.Extended is null
+            ? null
+            : (bolus.Normal ?? 0) + (bolus.Extended ?? 0) is >= 0 and var total ? total : null;
 
     /// <summary>The foods that repeat the carbs of a wizard, one for each. Such a food joins the group of the wizard.</summary>
     private static List<MealEntry> MealEntriesOf(
@@ -181,10 +200,7 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
 
     private Bolus? MapBolus(TidepoolBolus bolus)
     {
-        if (bolus.Normal is null && bolus.Extended is null) return null;
-
-        var totalInsulin = (bolus.Normal ?? 0) + (bolus.Extended ?? 0);
-        if (totalInsulin < 0) return null;
+        if (AmountOf(bolus) is not { } totalInsulin) return null;
 
         var timestamp = bolus.Time!.Value.ToUniversalTime();
 

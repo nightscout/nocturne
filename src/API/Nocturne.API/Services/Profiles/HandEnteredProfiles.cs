@@ -181,6 +181,9 @@ internal sealed class HandEnteredProfiles(
                 .ToListAsync(token);
             if (taken.Contains(name, StringComparer.OrdinalIgnoreCase))
                 throw new ConflictRefusedException("A profile with this name already exists. Use another name.");
+            if (await db.TherapySettings.Where(t => t.LegacyId == null).Select(t => t.ProfileName).Distinct().CountAsync(token)
+                >= ProfileStoreLimits.MaxStores)
+                throw ProfileStoreLimits.NoRoom();
 
             var now = Now();
             var settings = await NewestAsync(db, profileName, token);
@@ -204,7 +207,7 @@ internal sealed class HandEnteredProfiles(
     {
         if (uploaded.UpdatedRecently)
             throw new ConflictRefusedException(
-                $"The profile {uploaded.ProfileName} had an update in the last {ProfileOrigin.RecentUpdateWindow.TotalDays:0} days, so a profile you enter cannot become the default.");
+                $"The profile {uploaded.DisplayName} had an update in the last {ProfileOrigin.RecentUpdateWindow.TotalDays:0} days, so a profile you enter cannot become the default.");
     }
 
     /// <summary>Now, to the millisecond, which is what a v1 or v3 client reads and saves back.</summary>

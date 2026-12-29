@@ -45,6 +45,12 @@ internal static class StoredStrings
 
     private static void Walk(object node, IReadOnlyCollection<string>? named, Func<string, string> clean, int depth)
     {
+        if (node is JsonObject json)
+        {
+            WalkJson(json, clean, depth);
+            return;
+        }
+
         foreach (var member in PlanOf(node.GetType()).Members)
         {
             if (member.Extension)
@@ -63,6 +69,19 @@ internal static class StoredStrings
             var replacement = Visit(value, member.Shape, clean, depth + 1);
             if (!ReferenceEquals(replacement, value) && member.Set is { } set)
                 set(node, replacement);
+        }
+    }
+
+    /// <remarks>A changed member keeps its place: an ack repeats the document as it was sent.</remarks>
+    private static void WalkJson(JsonObject json, Func<string, string> clean, int depth)
+    {
+        for (var i = 0; i < json.Count; i++)
+        {
+            if (json.GetAt(i).Value is not { } value)
+                continue;
+            var replacement = Visit(value, Shape.Node, clean, depth + 1);
+            if (!ReferenceEquals(replacement, value))
+                json.SetAt(i, (JsonNode?)replacement);
         }
     }
 

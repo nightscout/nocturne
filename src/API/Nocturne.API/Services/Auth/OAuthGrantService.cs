@@ -27,7 +27,7 @@ public class OAuthGrantService : IOAuthGrantService
     /// Initialises a new <see cref="OAuthGrantService"/>.
     /// </summary>
     /// <param name="contexts">Opens the unit of work a consent or a revoke runs on.</param>
-    /// <param name="grants">The stored grants. <see cref="IsGrantLiveAsync"/> pins the token's
+    /// <param name="grants">The stored grants. <see cref="FindLiveGrantAsync"/> pins the token's
     /// tenant rather than reading its scope's: it runs inside the authentication handlers, which may
     /// hold a scope with no tenant resolved.</param>
     /// <param name="clientService">Used to resolve client metadata (currently unused in this implementation).</param>
@@ -116,9 +116,14 @@ public class OAuthGrantService : IOAuthGrantService
             return;
         }
 
-        var outcome = await _grantRevocation.StageAsync(unit, grant, _time.GetUtcNow().UtcDateTime, ct);
-        await unit.CommitAsync(token => unit.Context.SaveChangesAsync(token), ct);
-        _grantRevocation.EvictSessions([grant]);
+        var outcome = await unit.CommitAsync(
+            async token =>
+            {
+                var staged = await _grantRevocation.StageAsync(unit, grant, _time.GetUtcNow().UtcDateTime, token);
+                await unit.Context.SaveChangesAsync(token);
+                return staged;
+            },
+            ct: ct);
 
         _logger.LogInformation(
             "OAuthAudit: {Event} grant_id={GrantId} subject_id={SubjectId} revoked_tokens={TokenCount} revoked_devices={DeviceCount}",
@@ -140,7 +145,7 @@ public class OAuthGrantService : IOAuthGrantService
     }
 
     /// <inheritdoc />
-    public async Task<bool> IsGrantLiveAsync(
+    public async Task<OAuthGrantState?> FindLiveGrantAsync(
         Guid grantId,
         Guid tenantId,
         CancellationToken ct = default)
@@ -148,7 +153,7 @@ public class OAuthGrantService : IOAuthGrantService
         var state = await _grants.GetStateAsync(tenantId, grantId, ct);
 
         // No row means the grant was deleted, belongs to another tenant, or never existed.
-        return state is not null && state.IsLiveAt(_time.GetUtcNow().UtcDateTime);
+        return state?.IsLiveAt(_time.GetUtcNow().UtcDateTime) == true ? state : null;
     }
 
     /// <inheritdoc />
@@ -187,8 +192,13 @@ public class OAuthGrantService : IOAuthGrantService
             throw new InputRefusedException("A grant needs at least one scope.");
         }
 
-        var updated = await _grants.UpdateAsync(grant.Id, new OAuthGrantEdit(label, validatedScopes), ct)
+        await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
+        var updated = await new OAuthGrantRepository(unit).UpdateAsync(grant.Id, new OAuthGrantEdit(label, validatedScopes), ct)
             ?? throw new InvalidOperationException($"Grant {grant.Id} vanished while it was edited.");
+        // The unused codes of a narrowed grant expire with the change.
+        if (validatedScopes is not null && grant.Scopes.Any(held => !Scope.Satisfies(validatedScopes, held)))
+            await new OAuthTokenRepository(unit).ExpireUnusedCodesOfGrantsAsync([grant.Id], _time.GetUtcNow().UtcDateTime, ct);
+        await unit.CommitAsync(token => unit.Context.SaveChangesAsync(token), ct);
 
         _logger.LogInformation(
             "OAuthAudit: {Event} grant_id={GrantId} subject_id={SubjectId}",

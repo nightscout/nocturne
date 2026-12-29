@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Serializers;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 
@@ -101,6 +102,14 @@ internal class EntryService : IEntryService
     }
 
     /// <inheritdoc />
+    public async Task<Entry?> GetUploadedEntryAsync(string id, CancellationToken cancellationToken = default) =>
+        (await _store.GetUploadAsync(id, cancellationToken))?.Entry;
+
+    /// <inheritdoc />
+    public Task SettleServedIdsAsync(IReadOnlyList<Entry> entries, CancellationToken cancellationToken = default) =>
+        _decomposer.SettleServedIdsAsync(entries, cancellationToken);
+
+    /// <inheritdoc />
     public async Task<Entry?> CheckForDuplicateEntryAsync(
         string? device,
         string type,
@@ -118,10 +127,12 @@ internal class EntryService : IEntryService
     {
         var futureDated = FutureDated(processed, uploader).ToDictionary(r => r.Index);
         _processing.PurifyDocuments(processed);
+        // An entry that deletes names its reading only by its id, never by its time.
+        await _decomposer.SettleServedIdsAsync(processed.Where(e => e.IsValid == false), cancellationToken);
         var refused = new List<BulkWriteRejection<Entry>>();
 
         var probes = processed
-            .Select(entry => new EntryDuplicateProbe(entry.Device, entry.Type, entry.Mills))
+            .Select(entry => new EntryDuplicateProbe(entry.Device, entry.Type, RepresentableInstant.Clamp(entry.Mills)))
             .ToArray();
 
         var duplicates = await _store.CheckDuplicatesAsync(probes, cancellationToken);
@@ -202,12 +213,12 @@ internal class EntryService : IEntryService
         if (resent.Mgdl == 0)
             carried.Remove("mgdl");
 
-        JsonMergePatch.ApplyInPlace(stored, JsonSerializer.SerializeToElement(carried), CarrySgvAndMgdl);
+        JsonMergePatch.ApplyInPlace(stored, JsonSerializer.SerializeToElement(carried), CarryValue);
         return stored;
     }
 
     private static readonly JsonSerializerOptions CarriedFields =
-        new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+        new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, Converters = { new FiniteDoubleConverter() } };
 
     /// <summary>
     /// Records one line when a large upload is almost entirely already stored, which is what a
@@ -320,6 +331,9 @@ internal class EntryService : IEntryService
     private static string? ReasonNotToWrite(Entry entry) =>
         IsStored(entry) ? UnstorableText.ReasonFor(entry) : null;
 
+    private static string? ReasonNotToDate(Entry entry, DateTimeOffset now) =>
+        IsStored(entry) && FutureDatedReadings.IsRefused(entry.Mills, now) ? FutureDatedReadings.Message : null;
+
     private static bool IsStored(Entry entry) => entry.Type is { } type && ValidEntryTypes.Contains(type);
 
     /// <summary>
@@ -330,8 +344,7 @@ internal class EntryService : IEntryService
     private IReadOnlyList<BulkWriteRejection<Entry>> FutureDated(IReadOnlyList<Entry> entries, string? uploader)
     {
         var now = _time.GetUtcNow();
-        var (_, refused) = UnstorableText.Split(
-            entries, e => IsStored(e) && FutureDatedReadings.IsRefused(e.Mills, now) ? FutureDatedReadings.Message : null);
+        var (_, refused) = UnstorableText.Split(entries, e => ReasonNotToDate(e, now));
         if (refused.Count == 0)
             return refused;
 
@@ -340,7 +353,7 @@ internal class EntryService : IEntryService
             refused.Count,
             entries.Count,
             FutureDatedReadings.Margin,
-            DateTimeOffset.FromUnixTimeMilliseconds(refused.Max(r => r.Record.Mills)),
+            RepresentableInstant.Clamp(refused.Max(r => r.Record.Mills)).ToUtcDateTime(),
             LogText.Sanitize(uploader));
         return refused;
     }
@@ -403,10 +416,33 @@ internal class EntryService : IEntryService
         Entry entry,
         CancellationToken cancellationToken = default)
     {
-        if (await _store.GetForEditAsync(id, cancellationToken) is not { } existing) return null;
+        return await WriteOntoAsync(id, entry, await _store.GetForEditAsync(id, cancellationToken), cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// A reading the sensor marked as not glucose stays one when the upload has no verdict of its own: v1 and v3 serve no
+    /// such reading, and most apps do not know the field.
+    /// </remarks>
+    public async Task<Entry?> ReplaceEntryAsync(string id, Entry entry, CancellationToken cancellationToken = default)
+    {
+        var stored = await _store.GetUploadAsync(id, cancellationToken);
+        if (stored?.Named is SensorGlucose reading && !reading.IsTrusted() && SensorGlucoseWireFields.ParseQuality(entry.Quality) is null)
+        {
+            entry.Quality = stored.Entry.Quality;
+            entry.SensorStatus ??= stored.Entry.SensorStatus;
+        }
+
+        return await WriteOntoAsync(id, entry, stored, cancellationToken);
+    }
+
+    private async Task<Entry?> WriteOntoAsync(
+        string id, Entry entry, EditedEntry? existing, CancellationToken cancellationToken)
+    {
+        if (existing is null) return null;
 
         entry.Id = id;
-        await UnstorableText.RefuseEditAsync(entry, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
+        await RefuseEditAsync(entry, existing.Entry.Mills);
         await _decomposer.EditAsync(entry, existing.StoredFor(entry.Type), WriteOrigin.Live, cancellationToken);
 
         entry.Id = id;
@@ -428,15 +464,28 @@ internal class EntryService : IEntryService
             return null;
 
         var existing = edited.Entry;
+        var storedMills = existing.Mills;
         ApplyJsonPatch(existing, patchData, _processing);
         existing.Id = id;
-        await UnstorableText.RefuseEditAsync(existing, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
+        await RefuseEditAsync(existing, storedMills);
 
         await _decomposer.EditAsync(existing, edited.StoredFor(existing.Type), WriteOrigin.Live, cancellationToken);
 
         existing.Id = id;
         return existing;
     }
+
+    /// <summary>
+    /// Refuses an edit whose text cannot be stored, or that gives the reading a date <see cref="FutureDatedReadings"/>
+    /// refuses. A reading that holds such a date already can be edited at it.
+    /// </summary>
+    /// <exception cref="InputRefusedException">The edit cannot be stored.</exception>
+    private Task RefuseEditAsync(Entry edited, long storedMills) =>
+        UnstorableText.RefuseEditAsync(
+            edited,
+            entry => (entry.Mills == storedMills ? null : ReasonNotToDate(entry, _time.GetUtcNow())) ?? UnstorableText.ReasonFor(entry),
+            UnstorableText.Of,
+            _rejected);
 
     private static void ApplyJsonPatch(Entry entry, JsonElement patchData, IDocumentProcessingService processing)
     {
@@ -445,24 +494,38 @@ internal class EntryService : IEntryService
         var originalId = entry.Id;
         var originalType = entry.Type;
 
-        JsonMergePatch.ApplyClientPatch(entry, patchData, CarrySgvAndMgdl);
+        JsonMergePatch.ApplyClientPatch(entry, patchData);
         processing.SanitizeNamed(entry, JsonMergePatch.NamesOf(patchData));
 
         entry.Id = originalId;
         if (EntryTypePatch.KeepsStoredType(patchData))
             entry.Type = originalType;
+        CarryValue(entry, patchData);
         EntryTypePatch.SettleCalibration(entry, originalType, patchData.TryGetProperty("isCalibration", out _));
     }
 
-    private static void CarrySgvAndMgdl(Entry patched, JsonElement patchData)
+    /// <summary>
+    /// Carries a value the patch names as <c>mgdl</c>, or as the field its type holds, to the other of the two: they are
+    /// one stored value.
+    /// </summary>
+    private static void CarryValue(Entry patched, JsonElement patchData)
     {
-        // The existing entry's sgv and mgdl are one stored value, so a patch that moves only one of them carries the other.
-        var patchesSgv = patchData.TryGetProperty("sgv", out _);
-        var patchesMgdl = patchData.TryGetProperty("mgdl", out _);
-        if (patchesSgv && !patchesMgdl && patched.Sgv is { } sgv)
-            patched.Mgdl = sgv;
-        else if (patchesMgdl && !patchesSgv && patched.Mgdl != 0)
-            patched.Sgv = patched.Mgdl;
+        var isMeter = string.Equals(patched.Type, "mbg", StringComparison.OrdinalIgnoreCase);
+        bool Patches(string field) => patchData.TryGetProperty(field, out _);
+
+        if (!Patches("mgdl"))
+        {
+            // A sensor reading that the patch makes a meter reading has its value in sgv.
+            if ((Patches("sgv") || Patches("mbg")) && (isMeter ? patched.Mbg ?? patched.Sgv : patched.Sgv) is { } own)
+                patched.Mgdl = own;
+        }
+        else if (patched.Mgdl != 0)
+        {
+            if (isMeter && !Patches("mbg"))
+                patched.Mbg = patched.Mgdl;
+            else if (!isMeter && !Patches("sgv"))
+                patched.Sgv = patched.Mgdl;
+        }
     }
 
     /// <inheritdoc />

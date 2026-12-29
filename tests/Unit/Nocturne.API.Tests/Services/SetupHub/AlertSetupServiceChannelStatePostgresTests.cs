@@ -66,7 +66,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
 
     private static readonly SaveAlertSetupRequest Discord = Request(ChannelType.DiscordChannel, DiscordChannelId);
 
-    private async Task<Setup> CreateAsync(TestRelayGate? relay = null)
+    private async Task<Setup> CreateAsync(TestRelayGate? relay = null, RuleScopeClass scope = RuleScopeClass.Undirected, RuleAlertsOn on = RuleAlertsOn.None)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -79,7 +79,10 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         var classifier = new Mock<IRuleScopeClassifier>();
         classifier
             .Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
-            .Returns(RuleScopeClass.Undirected);
+            .Returns(scope);
+        classifier
+            .Setup(c => c.AlertsOn(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
+            .Returns(on);
         var service = new AlertSetupService(
             contexts,
             new TenantRepository(contexts),
@@ -128,7 +131,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
 
     /// <summary>Sends the starter rules to a Discord channel that <paramref name="adder"/> typed in and that has stopped.</summary>
     private static Task<AlertSetupStatus> SaveStoppedAsync(Setup setup, Guid adder) =>
-        setup.Service.SaveAsync(adder, Yesterday, Discord, CancellationToken.None);
+        setup.Service.SaveAsync(new(adder, Yesterday, ReadAsMember: false), Discord, CancellationToken.None);
 
     private async Task StopAsync(Setup setup, StarterAlertKind kind)
     {
@@ -144,7 +147,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
     {
         var setup = await CreateAsync();
 
-        var saved = await setup.Service.SaveAsync(setup.Owner, null, Discord, CancellationToken.None);
+        var saved = await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Discord, CancellationToken.None);
 
         var channel = saved.Channels.Should().ContainSingle().Subject;
         channel.State.Should().Be(AlertChannelState.Active);
@@ -174,7 +177,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         var setup = await CreateAsync();
         await LinkTelegramAsync(setup.Tenant, setup.Owner, OwnerTelegramId);
         await LinkTelegramAsync(setup.Tenant, await MemberAsync(setup.Tenant, "Partner"), PartnerTelegramId);
-        await setup.Service.SaveAsync(setup.Owner, null, Request(ChannelType.TelegramDm, null), CancellationToken.None);
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Request(ChannelType.TelegramDm, null), CancellationToken.None);
         (await ShownAsync(setup)).State.Should().Be(AlertChannelState.Active);
 
         await using (var db = Context(setup.Tenant))
@@ -192,7 +195,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
     {
         var relay = TestRelayGate.Carrying(ChannelType.DiscordChannel);
         var setup = await CreateAsync(relay);
-        await setup.Service.SaveAsync(setup.Owner, null, Discord, CancellationToken.None);
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Discord, CancellationToken.None);
         relay.Health = TestRelayGate.PlanEnded;
         var readsBefore = relay.HealthReads;
 
@@ -205,7 +208,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
     public async Task A_channel_that_stopped_on_one_rule_only_is_shown_as_stopped()
     {
         var setup = await CreateAsync();
-        await setup.Service.SaveAsync(setup.Owner, null, Discord, CancellationToken.None);
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Discord, CancellationToken.None);
         await StopAsync(setup, StarterAlertKind.High);
 
         var channel = await ShownAsync(setup);
@@ -223,7 +226,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         await Rules(setup.Tenant).DeleteAsync(
             (await StoredAsync(setup.Tenant))[StarterAlertKind.High].AlertRuleId, CancellationToken.None);
 
-        var saved = await setup.Service.SaveAsync(setup.Owner, null, Discord, CancellationToken.None);
+        var saved = await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Discord, CancellationToken.None);
 
         saved.Channels.Should().ContainSingle().Which.State.Should().Be(AlertChannelState.Stopped);
         var stored = await StoredAsync(setup.Tenant);
@@ -244,7 +247,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         var twice = Request(ChannelType.DiscordChannel, DiscordChannelId);
         twice.Channels!.Add(new CreateAlertRuleChannelRequest { ChannelType = ChannelType.DiscordChannel, Destination = DiscordChannelId });
 
-        var saved = await setup.Service.SaveAsync(setup.Owner, null, twice, CancellationToken.None);
+        var saved = await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), twice, CancellationToken.None);
 
         saved.Channels.Should().NotBeEmpty().And.OnlyContain(c => c.State == AlertChannelState.Stopped);
         var stored = (await Rules(setup.Tenant).GetStarterRulesAsync(CancellationToken.None)).Values.SelectMany(r => r.Channels);
@@ -255,12 +258,12 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
     public async Task Saving_a_channel_twice_in_one_list_does_not_stop_it_on_a_rule_where_it_sends()
     {
         var setup = await CreateAsync();
-        await setup.Service.SaveAsync(setup.Owner, null, Discord, CancellationToken.None);
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Discord, CancellationToken.None);
         await StopAsync(setup, StarterAlertKind.High);
         var twice = Request(ChannelType.DiscordChannel, DiscordChannelId);
         twice.Channels!.Add(new CreateAlertRuleChannelRequest { ChannelType = ChannelType.DiscordChannel, Destination = DiscordChannelId });
 
-        await setup.Service.SaveAsync(setup.Owner, null, twice, CancellationToken.None);
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), twice, CancellationToken.None);
 
         var stored = await Rules(setup.Tenant).GetStarterRulesAsync(CancellationToken.None);
         stored[StarterAlertKind.UrgentLow].Channels.Should().NotBeEmpty().And.OnlyContain(c => c.StopsAt == null);
@@ -273,13 +276,13 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         var setup = await CreateAsync();
         var request = Request(ChannelType.DiscordChannel, DiscordChannelId);
         request = request with { Rules = request.Rules.ConvertAll(r => r.Kind == StarterAlertKind.High ? r with { IsEnabled = false } : r) };
-        await setup.Service.SaveAsync(setup.Owner, null, request, CancellationToken.None);
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), request, CancellationToken.None);
         await StopAsync(setup, StarterAlertKind.High);
 
         var shown = await ShownAsync(setup);
         shown.State.Should().Be(AlertChannelState.Stopped);
 
-        var kept = await setup.Service.KeepChannelAsync(setup.Owner, null, shown.Id, CancellationToken.None);
+        var kept = await setup.Service.KeepChannelAsync(new(setup.Owner, null, ReadAsMember: false), shown.Id, CancellationToken.None);
         kept.Channels.Should().ContainSingle().Which.State.Should().Be(AlertChannelState.Active);
     }
 
@@ -288,13 +291,13 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
     {
         var setup = await CreateAsync();
         var sitter = await MemberAsync(setup.Tenant, "Sitter");
-        await setup.Service.SaveAsync(sitter, null, Discord, CancellationToken.None);
+        await setup.Service.SaveAsync(new(sitter, null, ReadAsMember: false), Discord, CancellationToken.None);
         await StopAsync(setup, StarterAlertKind.Low);
         await StopAsync(setup, StarterAlertKind.High);
         var ends = DateTime.UtcNow.AddDays(2);
 
         var kept = await setup.Service.KeepChannelAsync(
-            setup.Owner, ends, (await ShownAsync(setup)).Id, CancellationToken.None);
+            new(setup.Owner, ends, ReadAsMember: false), (await ShownAsync(setup)).Id, CancellationToken.None);
 
         kept.Channels.Should().ContainSingle().Which.State.Should().Be(AlertChannelState.Active);
         var stored = await StoredAsync(setup.Tenant);
@@ -310,15 +313,137 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         }
     }
 
+    private static readonly SaveAlertSetupRequest DiscordKeeping = Discord with
+    {
+        Rules = Discord.Rules.ConvertAll(r => r.Kind == StarterAlertKind.Low ? r with { Threshold = 75 } : r),
+        KeepChannels = true,
+    };
+
+    private static AlertRuleChannelWrite Channel(ChannelType type, string destination, int fromLevel = 0) =>
+        new(type, destination, AddedBySubjectId: null, StopsAt: null, RecipientSubjectId: null, FromLevel: fromLevel);
+
+    /// <summary>What the rule's own page stores.</summary>
+    private async Task GiveAsync(Setup setup, StarterAlertKind kind, params AlertRuleChannelWrite[] channels)
+    {
+        var rules = Rules(setup.Tenant);
+        var rule = (await rules.GetStarterRulesAsync(CancellationToken.None))[kind].Rule.Id;
+        await rules.ReplaceChannelsAsync(rule, channels, kept: null, CancellationToken.None);
+    }
+
+    private async Task<Dictionary<StarterAlertKind, string[]>> DestinationsAsync(Setup setup) =>
+        (await Rules(setup.Tenant).GetStarterRulesAsync(CancellationToken.None))
+            .ToDictionary(r => r.Key, r => r.Value.Channels.OrderBy(c => c.SortOrder).Select(c => c.Destination).ToArray());
+
+    private static async Task<StarterAlertKind[]> KindsAsync(Setup setup, Func<StarterAlertRule, bool> which) =>
+        [.. (await setup.Service.GetAsync(setup.Owner, CancellationToken.None)).Rules.Where(which).Select(r => r.Kind)];
+
+    [Fact]
+    public async Task A_save_that_keeps_the_channels_changes_a_threshold_and_no_channel()
+    {
+        var setup = await CreateAsync();
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Discord, CancellationToken.None);
+        await GiveAsync(setup, StarterAlertKind.High, Channel(ChannelType.ResendEmail, "one@example.invalid"));
+        var before = await StoredAsync(setup.Tenant);
+
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), DiscordKeeping, CancellationToken.None);
+
+        (await StoredAsync(setup.Tenant)).Should().BeEquivalentTo(before);
+        (await Rules(setup.Tenant).GetStarterRulesAsync(CancellationToken.None))[StarterAlertKind.Low]
+            .Rule.ConditionParams.Should().Contain("75");
+    }
+
+    [Fact]
+    public async Task A_save_that_keeps_the_channels_needs_none_and_gives_a_rule_it_creates_the_ones_sent()
+    {
+        var setup = await CreateAsync();
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Discord, CancellationToken.None);
+        await GiveAsync(setup, StarterAlertKind.High, Channel(ChannelType.ResendEmail, "one@example.invalid"));
+
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), DiscordKeeping with { Channels = [] }, CancellationToken.None);
+        await Rules(setup.Tenant).DeleteAsync(
+            (await StoredAsync(setup.Tenant))[StarterAlertKind.Low].AlertRuleId, CancellationToken.None);
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), DiscordKeeping, CancellationToken.None);
+
+        var stored = await DestinationsAsync(setup);
+        stored[StarterAlertKind.Low].Should().Equal(DiscordChannelId);
+        stored[StarterAlertKind.High].Should().Equal("one@example.invalid");
+    }
+
+    [Fact]
+    public async Task A_starter_rule_with_channels_of_its_own_is_named_until_a_save_replaces_them()
+    {
+        var setup = await CreateAsync();
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Discord, CancellationToken.None);
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().BeEmpty();
+        await GiveAsync(setup, StarterAlertKind.Low, Channel(ChannelType.DiscordChannel, DiscordChannelId, fromLevel: 1));
+        await GiveAsync(
+            setup, StarterAlertKind.High,
+            Channel(ChannelType.DiscordChannel, DiscordChannelId), Channel(ChannelType.ResendEmail, "one@example.invalid"));
+        var partner = await MemberAsync(setup.Tenant, "Partner");
+        await setup.Service.SetUrgentLowRecipientAsync(setup.Owner, partner, alerted: true, CancellationToken.None);
+
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().Equal(StarterAlertKind.Low, StarterAlertKind.High);
+
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Discord, CancellationToken.None);
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().BeEmpty();
+        (await DestinationsAsync(setup))[StarterAlertKind.High].Should().Equal(DiscordChannelId);
+    }
+
+    [Fact]
+    public async Task A_starter_rule_whose_webhook_alone_hears_that_an_alert_ended_has_channels_of_its_own()
+    {
+        const string url = "https://hook.example.invalid/a";
+        var setup = await CreateAsync();
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Request(ChannelType.Webhook, url), CancellationToken.None);
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().BeEmpty();
+
+        await GiveAsync(setup, StarterAlertKind.High, Channel(ChannelType.Webhook, url) with { SendsFollowUps = true });
+
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().Equal(StarterAlertKind.High);
+    }
+
+    [Fact]
+    public async Task A_starter_rule_that_sends_only_to_another_member_is_named_and_is_not_what_the_item_shows()
+    {
+        var setup = await CreateAsync();
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Discord, CancellationToken.None);
+        var partner = (await MemberAsync(setup.Tenant, "Partner")).ToString();
+        await GiveAsync(setup, StarterAlertKind.UrgentLow, Channel(ChannelType.InApp, partner));
+        await GiveAsync(
+            setup, StarterAlertKind.High, Channel(ChannelType.DiscordChannel, DiscordChannelId), Channel(ChannelType.InApp, partner));
+        await GiveAsync(setup, StarterAlertKind.NoReadings);
+
+        (await KindsAsync(setup, r => r.OnlyToMembers)).Should().Equal(StarterAlertKind.UrgentLow);
+        (await KindsAsync(setup, r => r.HasOwnChannels)).Should().Equal(StarterAlertKind.UrgentLow);
+        (await KindsAsync(setup, r => r.HasNoChannel)).Should().Equal(StarterAlertKind.NoReadings);
+        (await ShownAsync(setup)).Destination.Should().Be(DiscordChannelId);
+    }
+
+    [Fact]
+    public async Task A_kept_channel_that_cannot_carry_an_urgent_alert_stops_the_rule_from_being_turned_on_and_not_from_being_saved()
+    {
+        var setup = await CreateAsync(TestRelayGate.Carrying(ChannelType.DiscordChannel), RuleScopeClass.Low, RuleAlertsOn.Low);
+        await setup.Service.SaveAsync(
+            new(setup.Owner, null, ReadAsMember: false), Request(ChannelType.ResendEmail, "one@example.invalid"), CancellationToken.None);
+        await GiveAsync(setup, StarterAlertKind.UrgentLow, Channel(ChannelType.DiscordChannel, DiscordChannelId));
+
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), DiscordKeeping, CancellationToken.None);
+        var off = DiscordKeeping with { Rules = DiscordKeeping.Rules.ConvertAll(r => r with { IsEnabled = r.Kind != StarterAlertKind.UrgentLow }) };
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), off, CancellationToken.None);
+        var turnOn = () => setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), DiscordKeeping, CancellationToken.None);
+
+        await turnOn.Should().ThrowAsync<InputRefusedException>();
+    }
+
     [Fact]
     public async Task A_channel_that_goes_to_a_member_cannot_be_kept()
     {
         var setup = await CreateAsync();
         await LinkTelegramAsync(setup.Tenant, setup.Owner, OwnerTelegramId);
-        await setup.Service.SaveAsync(setup.Owner, null, Request(ChannelType.TelegramDm, null), CancellationToken.None);
+        await setup.Service.SaveAsync(new(setup.Owner, null, ReadAsMember: false), Request(ChannelType.TelegramDm, null), CancellationToken.None);
         var channel = await ShownAsync(setup);
 
-        var keep = () => setup.Service.KeepChannelAsync(setup.Owner, null, channel.Id, CancellationToken.None);
+        var keep = () => setup.Service.KeepChannelAsync(new(setup.Owner, null, ReadAsMember: false), channel.Id, CancellationToken.None);
 
         await keep.Should().ThrowAsync<InputRefusedException>().WithMessage("Only a channel with a typed-in destination can be kept.*");
     }
@@ -329,7 +454,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         var setup = await CreateAsync();
         await SaveStoppedAsync(setup, setup.Owner);
 
-        var keep = () => setup.Service.KeepChannelAsync(setup.Owner, null, Guid.NewGuid(), CancellationToken.None);
+        var keep = () => setup.Service.KeepChannelAsync(new(setup.Owner, null, ReadAsMember: false), Guid.NewGuid(), CancellationToken.None);
 
         await keep.Should().ThrowAsync<KeyNotFoundException>();
         (await ShownAsync(setup)).State.Should().Be(AlertChannelState.Stopped);
@@ -345,7 +470,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
             await db.Database.ExecuteSqlRawAsync(
                 "UPDATE tenants SET patient_relationship = 'Helper' WHERE id = {0}", setup.Tenant);
 
-        var keep = () => setup.Service.KeepChannelAsync(setup.Owner, null, channel.Id, CancellationToken.None);
+        var keep = () => setup.Service.KeepChannelAsync(new(setup.Owner, null, ReadAsMember: false), channel.Id, CancellationToken.None);
 
         await keep.Should().ThrowAsync<ConflictRefusedException>();
     }
@@ -382,6 +507,44 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
         });
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_channel_stops_with_the_access_its_member_has_when_it_is_stored(bool keep)
+    {
+        var setup = await CreateAsync();
+        var sitter = await MemberAsync(setup.Tenant, "Sitter");
+        if (keep)
+            await SaveStoppedAsync(setup, setup.Owner);
+        var shown = keep ? await ShownAsync(setup) : null;
+        var ends = DateTime.UtcNow.AddDays(2);
+        await using (var db = Context(setup.Tenant))
+            await db.TenantMembers.Where(m => m.SubjectId == sitter).ExecuteUpdateAsync(s => s.SetProperty(m => m.AccessEndsAt, ends));
+        var readBefore = new CredentialMaker(sitter, AccessEndsAt: null, ReadAsMember: true);
+
+        await (shown is null
+            ? setup.Service.SaveAsync(readBefore, Discord, CancellationToken.None)
+            : setup.Service.KeepChannelAsync(readBefore, shown.Id, CancellationToken.None));
+
+        (await StoredAsync(setup.Tenant)).Values.Should().AllSatisfy(c =>
+        {
+            c.AddedBySubjectId.Should().Be(sitter);
+            c.StopsAt.Should().BeCloseTo(ends, TimeSpan.FromMilliseconds(1));
+        });
+    }
+
+    [Fact]
+    public async Task A_member_removed_since_the_request_read_them_stores_no_channel()
+    {
+        var setup = await CreateAsync();
+
+        var save = () => setup.Service.SaveAsync(
+            new CredentialMaker(Guid.NewGuid(), AccessEndsAt: null, ReadAsMember: true), Discord, CancellationToken.None);
+
+        await save.Should().ThrowAsync<MemberAccessChangedException>();
+        (await StoredAsync(setup.Tenant)).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Keeping_a_channel_no_starter_rule_has_answers_404()
     {
@@ -415,7 +578,7 @@ public class AlertSetupServiceChannelStatePostgresTests(AlertSetupServiceChannel
                     kept: null, CancellationToken.None);
             await unit.Context.SaveChangesAsync();
 
-            keep = setup.Service.KeepChannelAsync(setup.Owner, null, shown.Id, CancellationToken.None);
+            keep = setup.Service.KeepChannelAsync(new(setup.Owner, null, ReadAsMember: false), shown.Id, CancellationToken.None);
             await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, keep);
             await saving.CommitAsync();
         }

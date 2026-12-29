@@ -35,13 +35,17 @@ public class ExerciseAdjustmentsController(IExerciseAdjustmentService service) :
 {
     /// <summary>
     /// Every temporary target and override identity used, with how often and for how long, the Loop
-    /// override presets that never ran, and which are marked as exercise.
+    /// override presets that never ran, and which are marked as exercise. The presets that never ran
+    /// need therapy.read.
     /// </summary>
     [HttpGet]
     [RemoteQuery]
     [ProducesResponseType(typeof(ExerciseAdjustmentList), StatusCodes.Status200OK)]
     public async Task<ActionResult<ExerciseAdjustmentList>> GetExerciseAdjustments(CancellationToken cancellationToken) =>
-        Ok(await service.GetAsync(cancellationToken));
+        Ok(await service.GetAsync(ReadsPresets(), cancellationToken));
+
+    /// <summary>The override presets are part of the therapy settings.</summary>
+    private bool ReadsPresets() => Scope.Satisfies(HttpContext.GetGrantedScopes(), Scope.TherapyRead);
 
     /// <summary>
     /// Replaces the identities Loop Analysis counts as exercise with <c>marked</c>, and the overrides it
@@ -67,7 +71,7 @@ public class ExerciseAdjustmentsController(IExerciseAdjustmentService service) :
         if (HttpContext.IsCallerHistoryClamped())
             return Forbid();
 
-        return Ok(await service.SaveAsync(ExerciseMarks.Of(request.Marked, request.NotExercise), cancellationToken));
+        return Ok(await service.SaveAsync(ExerciseMarks.Of(request.Marked, request.NotExercise), ReadsPresets(), cancellationToken));
     }
 }
 

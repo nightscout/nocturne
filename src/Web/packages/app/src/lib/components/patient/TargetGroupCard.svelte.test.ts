@@ -62,6 +62,7 @@ vi.mock("#lib/api/generated/profiles.generated.remote.js", async () => {
             therapySettings: therapy_settings,
             origins: therapy_settings.map(({ profileName }) => ({
               profileName,
+              displayName: `${profileName} (shown)`,
               isEditable: !uploaded.includes(profileName),
             })),
             defaultProfileName: default_profile_name,
@@ -134,7 +135,7 @@ describe("TargetGroupCard", () => {
     await expect.poll(() => set_args).toEqual([{ group: DiabetesPopulation.PregnancyType1 }]);
     await expect.element(suggestion()).toBeVisible();
     await expect.element(suggestion()).toMatchTextContent(/63/);
-    await expect.element(suggestion()).toMatchTextContent(/default profile, “Weekend”/);
+    await expect.element(suggestion()).toMatchTextContent(/default profile, “Weekend \(shown\)”/);
     expect(range_writes).toEqual([]);
 
     await page.getByRole("button", { name: "Use the consensus range" }).click();

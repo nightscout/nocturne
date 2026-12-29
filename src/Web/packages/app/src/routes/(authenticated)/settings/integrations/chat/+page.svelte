@@ -12,7 +12,7 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
   import { platformName } from "@nocturne/bot/platform-names";
-  import { EmptyState } from "#lib/components/shared/index.js";
+  import { EmptyState, ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import {
     getLinks,
     setDefault,
@@ -21,6 +21,7 @@
   } from "#lib/api/generated/chatIdentities.generated.remote.js";
   import { getDiscordConfig } from "./discord.remote";
   import DiscordSection from "./DiscordSection.svelte";
+  import FormError from "#lib/forms/FormError.svelte";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
 
   // Queries
@@ -32,6 +33,12 @@
   let editingId: string | null = $state(null);
   let editLabel = $state("");
   let editDisplayName = $state("");
+
+  /** Why the edit cannot be saved: a link always has a label and a display name. */
+  const editIssues = $derived([
+    ...(editLabel.trim() ? [] : ["Enter a label."]),
+    ...(editDisplayName.trim() ? [] : ["Enter a display name."]),
+  ]);
 
   // Action states
   let actionError = $state<string | null>(null);
@@ -64,15 +71,13 @@
   }
 
   async function handleUpdateLink(id: string) {
+    if (editIssues.length > 0) return;
     isSavingEdit = true;
     actionError = null;
     try {
       await updateLink({
         id,
-        request: {
-          label: editLabel || undefined,
-          displayName: editDisplayName || undefined,
-        },
+        request: { label: editLabel.trim(), displayName: editDisplayName.trim() },
       });
       cancelEdit();
     } catch (err) {
@@ -122,7 +127,14 @@
       </Card.Description>
     </Card.Header>
     <Card.Content class="space-y-3">
-      {#if links.length === 0}
+      {#if linksQuery.current === undefined && linksQuery.error}
+        <ReadFailed
+          compact
+          message="Could not load the chat accounts. Reload the page to try again."
+        />
+      {:else if linksQuery.current === undefined}
+        <ReadPending />
+      {:else if links.length === 0}
         <EmptyState
           art="chat-bubble"
           title="No chat accounts linked yet"
@@ -152,10 +164,11 @@
                     required
                   />
                 </div>
+                <FormError issues={editIssues} />
                 <div class="flex gap-2">
                   <Button
                     size="sm"
-                    disabled={isSavingEdit}
+                    disabled={isSavingEdit || editIssues.length > 0}
                     onclick={() => handleUpdateLink(link.id ?? "")}
                   >
                     {#if isSavingEdit}

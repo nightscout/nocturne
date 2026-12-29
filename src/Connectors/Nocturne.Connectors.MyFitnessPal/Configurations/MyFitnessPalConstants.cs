@@ -78,6 +78,12 @@ public static class MyFitnessPalConstants
     public static readonly DateTime DiaryStart = DateTime.UnixEpoch;
 
     /// <summary>
+    ///     How far before the oldest deleted entry a sync reads to import it again. The entry can come back at an
+    ///     earlier hour of its day: without the meal name it had, it is read as eaten at midday.
+    /// </summary>
+    public static readonly TimeSpan ReimportMargin = TimeSpan.FromDays(2);
+
+    /// <summary>
     ///     Upper bound on pages fetched in a single sync, so a corrupt cursor cannot loop forever.
     /// </summary>
     public const int MaxPagesPerSync = 200;

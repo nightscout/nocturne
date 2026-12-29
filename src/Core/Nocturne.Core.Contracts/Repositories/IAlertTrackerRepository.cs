@@ -65,6 +65,16 @@ public interface IAlertTrackerRepository
         DateTime? renotifyFrom,
         CancellationToken ct = default);
 
+    /// <summary>
+    /// Records that the alerts of <paramref name="heldBackBy"/>, and no others, hold the rule back from
+    /// <paramref name="at"/> on: starts a hold-back for each new one and ends each that is not named.
+    /// </summary>
+    Task RecordHoldBacksAsync(
+        Guid alertRuleId,
+        IReadOnlyCollection<Guid> heldBackBy,
+        DateTime at,
+        CancellationToken ct = default);
+
     /// <summary>The excursion with <paramref name="excursionId"/>, or <c>null</c> if there is none.</summary>
     Task<AlertExcursion?> GetExcursionAsync(
         Guid excursionId,

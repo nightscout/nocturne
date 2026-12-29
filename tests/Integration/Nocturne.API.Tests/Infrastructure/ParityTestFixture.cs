@@ -65,6 +65,19 @@ public class ParityTestFixture : IAsyncLifetime
         }
     }
 
+    /// <summary>Sets the glucose units of the Nocturne tenant, "mg/dl" or "mmol"; null is the mg/dL it starts with.</summary>
+    public async Task SetTenantUnitsAsync(string? units, CancellationToken cancellationToken = default)
+    {
+        await using var conn = new NpgsqlConnection(_stack!.SuperuserConnectionString);
+        await conn.OpenAsync(cancellationToken);
+        await using var cmd = new NpgsqlCommand("UPDATE tenants SET default_glucose_units = $1 WHERE id = $2", conn)
+        {
+            Parameters = { new() { Value = (object?)units ?? DBNull.Value }, new() { Value = _stack.TenantId } },
+        };
+        await cmd.ExecuteNonQueryAsync(cancellationToken);
+        await ApiIntegrationTestFixture.ClearApiCachesAsync(_stack.Services, _stack.TenantId, cancellationToken);
+    }
+
     /// <summary>
     /// Cleans up test data from both Nightscout and Nocturne.
     /// IMPORTANT: This must complete fully before the next test starts.

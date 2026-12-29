@@ -10,8 +10,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// repository sends are explained as <c>nocturne_app</c>.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class LastSensorReadingsPlanTests(RlsCompletenessFixture fx)
+public class LastSensorReadingsPlanTests() : MigratedDatabase("last_readings_plan")
 {
     [Theory]
     [InlineData(false)]
@@ -21,12 +20,12 @@ public class LastSensorReadingsPlanTests(RlsCompletenessFixture fx)
         var tenant = Guid.NewGuid();
         var (battery, lifeLeft) = stated ? ("g % 101", "g") : ("NULL", "NULL");
         await PlanTestSupport.SeedAsync(
-            fx, tenant, "sensor_state_reports",
+            this, tenant, "sensor_state_reports",
             "(id, tenant_id, timestamp, reported_field, reported_value, transmitter_battery_percent, sensor_life_left_minutes, sys_created_at, sys_updated_at)",
             $"gen_random_uuid(), @tid, now() - make_interval(mins => g), 'xdripjs.state', '6', {battery}, {lifeLeft}, now(), now()",
             20_000);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         var capture = new QueryPlans.LastReaderCapture();
         await using var ctx = TestContexts.ContextOver(conn, tenant, capture);

@@ -42,6 +42,17 @@ internal static class GlookoSyncHarness
         UseV3Api = useV3Api,
     };
 
+    /// <summary>A metadata publisher whose store has no food linked to a carb intake.</summary>
+    public static Mock<IMetadataPublisher> MetadataWithNoFoodLinks()
+    {
+        var metadata = new Mock<IMetadataPublisher>();
+        metadata
+            .Setup(m => m.GetLinkedCarbIntakesAsync(
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<string, string?>());
+        return metadata;
+    }
+
     public static RecordingGlookoConnectorService Service(
         GlookoEndpointHandler handler,
         PublishKind? rejected = null,
@@ -61,6 +72,12 @@ public enum ExpiredSessionAnswer
 {
     /// <summary>A 200 carrying the sign-in page the redirect lands on.</summary>
     SignInPage,
+
+    /// <summary><see cref="SignInPage"/> that begins with a byte order mark.</summary>
+    SignInPageWithMark,
+
+    /// <summary><see cref="SignInPage"/> without a content type.</summary>
+    SignInPageWithoutType,
 
     /// <summary>A 401.</summary>
     Unauthorized,
@@ -152,6 +169,8 @@ internal sealed class InterceptingPublisher(
 
     public IConnectorStateStore State { get; } = state ?? inner?.State ?? new InMemoryConnectorStateStore();
 
+    public IUnreadRecordKeeper Unread { get; } = inner?.Unread ?? new InMemoryUnreadRecordKeeper();
+
     public int SkippedDeleted => inner?.SkippedDeleted ?? 0;
 
     public int Refused => inner?.Refused ?? 0;
@@ -216,9 +235,12 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
     private readonly TimeProvider _clock;
     private readonly bool _refuses;
     private readonly string? _region;
+    private readonly bool _withoutPatient;
 
     /// <param name="region">The region the session records it signed in on; null records none.</param>
-    public StaticGlookoTokenProvider(TimeProvider? clock = null, bool refuses = false, string? region = null)
+    /// <param name="withoutPatient">Whether the session records no patient code.</param>
+    public StaticGlookoTokenProvider(
+        TimeProvider? clock = null, bool refuses = false, string? region = null, bool withoutPatient = false)
         : base(
             new HttpClient(),
             new ConnectorTokenCache(clock ?? TimeProvider.System),
@@ -231,6 +253,7 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
         _clock = clock ?? TimeProvider.System;
         _refuses = refuses;
         _region = region;
+        _withoutPatient = withoutPatient;
     }
 
     protected override Task<(string? Token, DateTime ExpiresAt, IReadOnlyDictionary<string, string>? Metadata)> AcquireTokenAsync(
@@ -248,11 +271,9 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
         var userData = JsonSerializer.Serialize(
             new GlookoUserData { User = new GlookoUserLogin { GlookoCode = GlookoSyncHarness.PatientCode } });
 
-        var metadata = new Dictionary<string, string>
-        {
-            ["SessionCookie"] = cookie,
-            ["UserData"] = userData,
-        };
+        var metadata = new Dictionary<string, string> { ["SessionCookie"] = cookie };
+        if (!_withoutPatient)
+            metadata["UserData"] = userData;
         if (_region is not null)
             metadata[RegionMetadataKey] = _region;
 
@@ -314,8 +335,12 @@ internal sealed class StaticGlookoTokenProvider : GlookoAuthTokenProvider
 /// <param name="withEveryBolusSeries">
 ///     Whether the V3 graph also carries the other two bolus series, empty, as an answer that holds every bolus does.
 /// </param>
+/// <param name="tempBasalRate">
+///     The rate of each temporary basal, as JSON. Null gives the V2 ones a rate and sends no V3 ones.
+/// </param>
 /// <param name="hoursIntoWindow">How many hours later in its window each record lies.</param>
 /// <param name="foodCarbs">The carbs of each food, as JSON: the V2 foods, and the food of the V3 history meal.</param>
+/// <param name="mealCarbs">The total of the V3 history meal, as JSON.</param>
 internal sealed class GlookoEndpointHandler(
     Func<int, int>? recordsPerWindow = null,
     IReadOnlyCollection<string>? failingPaths = null,
@@ -329,10 +354,12 @@ internal sealed class GlookoEndpointHandler(
     bool withGuidlessFoods = false,
     bool withoutLgsPlgs = false,
     string foodCarbs = "30.0",
+    string mealCarbs = "30.0",
     string v2BolusInsulin = "2.5",
     string v3BolusAmounts = "\"deliveredUnits\":2.5",
     string? v3PenAmounts = null,
     bool withEveryBolusSeries = false,
+    string? tempBasalRate = null,
     int hoursIntoWindow = 0) : HttpMessageHandler
 {
     private readonly Func<int, int> _recordsPerWindow = recordsPerWindow ?? (_ => 1);
@@ -362,6 +389,12 @@ internal sealed class GlookoEndpointHandler(
     {
         get { lock (_gate) return [.. _windows]; }
     }
+
+    /// <summary>Where the first window starts, without the margin the V3 route reads before it.</summary>
+    public DateTime FirstWindowStart(bool useV3Api = true) =>
+        DateTime.Parse(Windows[0].Start, System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.AdjustToUniversal | System.Globalization.DateTimeStyles.AssumeUniversal)
+        + (useV3Api ? Nocturne.Connectors.Glooko.Mappers.GlookoGraphCarbs.Margin : TimeSpan.Zero);
 
     /// <summary>The hosts every request went to.</summary>
     public IReadOnlyCollection<string> Hosts
@@ -393,14 +426,16 @@ internal sealed class GlookoEndpointHandler(
             && cookies.Contains(StaticGlookoTokenProvider.CookieFor(1)))
         {
             lock (_gate) _expiredRequests++;
-            return Task.FromResult(answer == ExpiredSessionAnswer.Unauthorized
-                ? new HttpResponseMessage(HttpStatusCode.Unauthorized)
-                : new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent(
-                        "<!DOCTYPE html><html><head><title>Sign in | Glooko</title></head><body></body></html>",
-                        Encoding.UTF8, "text/html"),
-                });
+            if (answer == ExpiredSessionAnswer.Unauthorized)
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.Unauthorized));
+
+            var page = new StringContent(
+                (answer == ExpiredSessionAnswer.SignInPageWithMark ? "\uFEFF" : "")
+                + "<!DOCTYPE html><html><head><title>Sign in | Glooko</title></head><body></body></html>",
+                Encoding.UTF8, "text/html");
+            if (answer == ExpiredSessionAnswer.SignInPageWithoutType)
+                page.Headers.ContentType = null;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = page });
         }
 
         if (!healed && forbiddenPaths?.Any(forbidden => Matches(path, forbidden)) == true)
@@ -429,13 +464,13 @@ internal sealed class GlookoEndpointHandler(
 
         if (Matches(path, GlookoConstants.V3HistoriesPath))
             return Json(withHistoryMeals
-                ? withGuidlessFoods ? GuidlessHistoryMealsPayload : HistoryMealsPayload(foodCarbs)
+                ? withGuidlessFoods ? GuidlessHistoryMealsPayload : HistoryMealsPayload(foodCarbs, mealCarbs)
                 : "{\"histories\":[]}");
 
         var window = ResolveWindow(request.RequestUri?.Query ?? string.Empty);
 
         if (Matches(path, GlookoConstants.V3GraphDataPath))
-            return Json(GraphPayload(window, withBolusAndGlucose, withoutLgsPlgs, v3BolusAmounts, v3PenAmounts, withEveryBolusSeries));
+            return Json(GraphPayload(window, withBolusAndGlucose, withoutLgsPlgs, v3BolusAmounts, v3PenAmounts, withEveryBolusSeries, tempBasalRate));
 
         if (Matches(path, GlookoConstants.SuspendBasalsPath))
             return Json(Records("suspendBasals", window,
@@ -443,7 +478,7 @@ internal sealed class GlookoEndpointHandler(
 
         if (Matches(path, GlookoConstants.TemporaryBasalsPath))
             return Json(Records("temporaryBasals", window,
-                at => $"{{\"timestamp\":\"{Iso(at)}\",\"duration\":1800,\"rate\":0.5}}"));
+                at => $"{{\"timestamp\":\"{Iso(at)}\",\"duration\":1800,\"rate\":{tempBasalRate ?? "0.5"}}}"));
 
         if (Matches(path, GlookoConstants.ScheduledBasalsPath))
             return Json("{\"scheduledBasals\":[]}");
@@ -503,13 +538,17 @@ internal sealed class GlookoEndpointHandler(
     /// Glooko sends a series without points.
     /// </summary>
     private static string GraphPayload(
-        Window window, bool withBolusAndGlucose, bool withoutLgsPlgs, string v3BolusAmounts, string? v3PenAmounts, bool withEveryBolusSeries)
+        Window window, bool withBolusAndGlucose, bool withoutLgsPlgs, string v3BolusAmounts, string? v3PenAmounts, bool withEveryBolusSeries,
+        string? tempBasalRate)
     {
         var series = string.Join(",",
             Property("suspendBasal", window, at => $"{{\"x\":{Unix(at)},\"duration\":1800,\"label\":\"Suspended\"}}"),
             Property("reservoirChange", window, at => $"{{\"x\":{Unix(at)},\"label\":\"Reservoir change\"}}"),
             Property("pumpAlarm", window, at => $"{{\"x\":{Unix(at)},\"alarmType\":\"OCCLUSION\",\"label\":\"Occlusion\"}}"),
-            "\"scheduledBasal\":[]", "\"temporaryBasal\":[]");
+            "\"scheduledBasal\":[]",
+            tempBasalRate is null
+                ? "\"temporaryBasal\":[]"
+                : Property("temporaryBasal", window, at => $"{{\"x\":{Unix(at)},\"duration\":1800,\"y\":{tempBasalRate}}}"));
         if (!withoutLgsPlgs)
             series += ",\"lgsPlgs\":[]";
         if (withEveryBolusSeries)
@@ -542,10 +581,10 @@ internal sealed class GlookoEndpointHandler(
     /// <summary>
     /// One meal of one food, which the V3 path maps to a single carb intake and a single food entry.
     /// </summary>
-    private static string HistoryMealsPayload(string foodCarbs) =>
+    private static string HistoryMealsPayload(string foodCarbs, string mealCarbs) =>
         $$$"""
         {"histories":[{"type":"meals","guid":"meal-1","item":{
-          "guid":"meal-1","timestamp":"2026-01-10T08:00:00Z","type":"breakfast","carbs":30.0,
+          "guid":"meal-1","timestamp":"2026-01-10T08:00:00Z","type":"breakfast","carbs":{{{mealCarbs}}},
           "foods":[{"guid":"food-1","name":"Toast","carbs":{{{foodCarbs}}}}]}}]}
         """;
 

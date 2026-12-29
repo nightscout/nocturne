@@ -140,7 +140,7 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System).AsOwner();
         return (controller, tenant, rule, failure);
     }
 
@@ -295,6 +295,27 @@ public class AlertRulesControllerRearmPostgresTests(AlertRulesControllerRearmPos
         (await db.AlertConditionTimers.AsNoTracking().Select(t => t.ConditionPath).ToListAsync())
             .Should().BeEquivalentTo("threshold", "snooze[1].sustained");
         (await StoredAsync(tenant, rule)).Should().Be((70, true, true));
+    }
+
+    [NativeTheory]
+    [InlineData("""{"audio":{"enabled":true,"customSoundId":"custom-1"},"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}""")]
+    [InlineData("""{"audio":null,"snooze":{"maxCount":5}}""")]
+    [InlineData("""{"visual":{},"audio":{},"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}""")]
+    [InlineData("""{"visual":{"flashEnabled":true},"snooze":{"maxCount":5}}""")]
+    public async Task A_save_stores_the_client_configuration_without_its_sound_and_visual_settings(string sent)
+    {
+        var (controller, tenant, rule, _) = await CreateAsync();
+        var request = EditedConditions();
+        request.ClientConfiguration = JsonSerializer.Deserialize<JsonElement>(sent);
+
+        await controller.UpdateRule(rule, request, CancellationToken.None);
+
+        await using var db = Context(tenant, new Failure());
+        var stored = JsonDocument.Parse(await db.AlertRules.AsNoTracking().Select(r => r.ClientConfiguration).SingleAsync());
+        JsonElement.DeepEquals(
+                stored.RootElement,
+                JsonDocument.Parse("""{"snooze":{"maxCount":5}}""").RootElement)
+            .Should().BeTrue();
     }
 
     private const string CompositeBody =

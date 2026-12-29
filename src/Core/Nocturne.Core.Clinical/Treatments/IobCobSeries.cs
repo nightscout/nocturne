@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -14,8 +15,9 @@ namespace Nocturne.Core.Clinical.Treatments;
 /// <param name="IobSource">Device or calculated.</param>
 /// <param name="Cob">Grams; null when it is unknown (<see cref="ICobCalculator.FromCarbIntakes"/>).</param>
 /// <param name="CobSource">Device or calculated.</param>
-/// <param name="CobMissingSettings">The settings whose absence made <paramref name="Cob"/> null; null when it is known.</param>
+/// <param name="CobMissingSettings">The settings whose absence made <paramref name="Cob"/> null; null when it is known, or hidden history does.</param>
 /// <param name="ExtendedBolusCountedWhole">As <see cref="IobResult.ExtendedBolusCountedWhole"/>; false on a device's <paramref name="Iob"/>.</param>
+/// <param name="IobNeedsHiddenHistory">Whether <paramref name="Iob"/> is null because of <see cref="VisibleHistory.InsulinReadableFrom"/>.</param>
 public readonly record struct IobCobTick(
     long Mills,
     double? Iob,
@@ -25,7 +27,8 @@ public readonly record struct IobCobTick(
     double? BolusIob = null,
     double? BasalIob = null,
     IReadOnlyList<MissingTherapySetting>? CobMissingSettings = null,
-    bool ExtendedBolusCountedWhole = false);
+    bool ExtendedBolusCountedWhole = false,
+    bool IobNeedsHiddenHistory = false);
 
 /// <summary>
 /// IOB and COB at every tick of a window, preferring the devices' own values.
@@ -39,7 +42,7 @@ public readonly record struct IobCobTick(
 /// <para>
 /// Treatments are kept in time-sorted arrays and the active window is tracked with two-pointer
 /// indices that advance with each tick: only boluses and temp basals within DIA hours of the tick
-/// contribute to IOB, and only carb intakes within 6 hours to COB, so the inner-loop work is
+/// contribute to IOB, and only carb intakes within <see cref="IIobCobReader.CarbLookbackHours"/> to COB, so the inner-loop work is
 /// O(ticks + active window) rather than O(ticks × treatments). The window is the longest DIA in
 /// play: the timeline's longest over <c>[startTime, endTime]</c> or the DIA of any bolus's or temp basal's own curve
 /// (<see cref="LongestDiaMs"/>), which the calculator reads in preference. Temp basals and pump suspensions count as delivered
@@ -52,7 +55,8 @@ public readonly record struct IobCobTick(
 /// </remarks>
 public static class IobCobSeries
 {
-    private const long CobAbsorptionMs = 6L * 60 * 60 * 1000;
+    private const long CarbLookbackMs = IIobCobReader.CarbLookbackHours * LocalSlotBinning.HourMs;
+    private const long InsulinLookbackMs = IIobCobReader.InsulinLookbackHours * LocalSlotBinning.HourMs;
 
     /// <param name="suspensions">Read beside the temp basals; see <see cref="StatisticsService.ClipOverlappingTempBasals"/>.</param>
     /// <param name="timeline">Covers <see cref="IobCobSeriesWindow.TherapyStart"/> to <see cref="IobCobSeriesWindow.TimelineEnd"/>: insulin on board reads it at the tick, and carbs on board as <see cref="ICobCalculator.FromCarbIntakes"/> says.</param>
@@ -69,6 +73,11 @@ public static class IobCobSeries
     /// <param name="endTime">The last tick that can be reached, in Unix milliseconds.</param>
     /// <param name="intervalMs">The time between ticks in milliseconds.</param>
     /// <param name="ct">Cancels the build.</param>
+    /// <param name="historyVisibleFrom">
+    /// The edge of a history-clamped reader (<see cref="CategoryReadContextExtensions.HistoryVisibleFrom"/>), or null for
+    /// any other. A calculated value is null where <see cref="VisibleHistory"/> gives the reader none; a device's stands. The
+    /// wait takes the longest DIA of all the ticks, so it can be longer than for a reading at one time, never shorter.
+    /// </param>
     public static List<IobCobTick> Build(
         IIobCalculator iobCalculator,
         ICobCalculator cobCalculator,
@@ -83,7 +92,8 @@ public static class IobCobSeries
         long endTime,
         long nowMills,
         long intervalMs,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        long? historyVisibleFrom = null)
     {
         var ticks = new List<IobCobTick>();
 
@@ -104,9 +114,14 @@ public static class IobCobSeries
             .ToList();
         var sortedTempBasals = StatisticsService.ClipOverlappingTempBasals(tempBasals ?? [], suspensions, Math.Min(endTime, nowMills));
 
-        var diaMs = LongestDiaMs(
-            given.Select(b => b.Bolus.InsulinContext).Concat(sortedTempBasals.Select(p => p.InsulinContext)),
-            timeline, startTime, endTime);
+        TreatmentInsulinContext?[] contexts =
+            [.. given.Select(b => b.Bolus.InsulinContext), .. sortedTempBasals.Select(p => p.InsulinContext)];
+        var diaMs = LongestDiaMs(contexts, timeline, startTime, endTime);
+        // The carb delay also reads the activity before the first tick, under the settings in force then.
+        var settled = new SettledInsulinActivity(InsulinLookbackMs - LongestDiaMs(contexts, timeline, long.MinValue, endTime));
+
+        var insulinReadableFrom = VisibleHistory.InsulinReadableFrom(
+            historyVisibleFrom, LongestDiaMs(contexts, timeline, Math.Max(startTime, historyVisibleFrom ?? startTime), endTime));
 
         int insulinHi = 0,
             insulinLo = 0;
@@ -114,6 +129,8 @@ public static class IobCobSeries
             carbLo = 0;
         int basalHi = 0,
             basalLo = 0;
+        int carbInsulinLo = 0,
+            carbBasalLo = 0;
 
         for (long t = startTime; t <= endTime; t += intervalMs)
         {
@@ -130,18 +147,40 @@ public static class IobCobSeries
 
             while (insulinLo < insulinHi && sortedBoluses[insulinLo].Mills < t - diaMs)
                 insulinLo++;
-            while (carbLo < carbHi && sortedCarbs[carbLo].Mills < t - CobAbsorptionMs)
+            while (carbLo < carbHi && sortedCarbs[carbLo].Mills < t - CarbLookbackMs)
                 carbLo++;
             // Pieces do not overlap, so they end in the order they start.
             while (basalLo < basalHi && sortedTempBasals[basalLo].EndMills!.Value <= t - diaMs)
                 basalLo++;
+            while (carbInsulinLo < insulinHi && sortedBoluses[carbInsulinLo].Mills < t - InsulinLookbackMs)
+                carbInsulinLo++;
+            while (carbBasalLo < basalHi && sortedTempBasals[carbBasalLo].EndMills!.Value <= t - InsulinLookbackMs)
+                carbBasalLo++;
 
             var device = deviceReadings?.At(t, live: t <= nowMills && nowMills < t + intervalMs);
 
-            var actingBoluses = sortedBoluses.GetRange(insulinLo, insulinHi - insulinLo);
-            actingBoluses.AddRange(extendedBoluses
-                .Where(b => b.Bolus.Mills <= t && b.EndMills >= t - diaMs)
-                .Select(b => b.Bolus));
+            List<Bolus> BolusesSince(int lo, long since) =>
+            [
+                .. sortedBoluses.GetRange(lo, insulinHi - lo),
+                .. extendedBoluses.Where(b => b.Bolus.Mills <= t && b.EndMills >= since).Select(b => b.Bolus),
+            ];
+
+            // The carb delay reads the activity while the carbs were absorbed, so insulin that acts no more at the
+            // tick counts, as it does in a reading at one time.
+            CobResult? CobOf(List<CarbIntake> intakes, Action<IReadOnlyList<MissingTherapySetting>>? onUnknown = null) =>
+                cobCalculator.FromCarbIntakes(
+                    intakes,
+                    BolusesSince(carbInsulinLo, t - InsulinLookbackMs),
+                    basalHi > carbBasalLo
+                        ? sortedTempBasals.GetRange(carbBasalLo, basalHi - carbBasalLo)
+                        : null,
+                    timeline,
+                    scheduled.Under,
+                    t,
+                    onUnknown,
+                    settled);
+
+            var actingBoluses = BolusesSince(insulinLo, t - diaMs);
             var basalCount = basalHi - basalLo;
 
             double? iob;
@@ -149,10 +188,17 @@ public static class IobCobSeries
             double? bolusIob = null,
                 basalIob = null;
             var extendedCountedWhole = false;
+            var iobNeedsHiddenHistory = false;
             if (device?.Iob?.Iob is { } deviceIob)
             {
                 iob = deviceIob;
                 iobSource = IobCobSource.Device;
+            }
+            else if (t < insulinReadableFrom)
+            {
+                iob = null;
+                iobSource = IobCobSource.Calculated;
+                iobNeedsHiddenHistory = true;
             }
             else
             {
@@ -180,27 +226,24 @@ public static class IobCobSeries
                 cob = deviceCob;
                 cobSource = IobCobSource.Device;
             }
+            else if (historyVisibleFrom is not null
+                && !VisibleHistory.CarbsReadableAt(
+                    t, insulinReadableFrom, sortedCarbs.GetRange(carbLo, carbHi - carbLo), before => CobOf(before)?.Cob))
+            {
+                cob = null;
+                cobSource = IobCobSource.Calculated;
+            }
             else
             {
                 var carbCount = carbHi - carbLo;
                 var cobResult = carbCount > 0
-                    ? cobCalculator.FromCarbIntakes(
-                        sortedCarbs.GetRange(carbLo, carbCount),
-                        actingBoluses,
-                        basalCount > 0
-                            ? sortedTempBasals.GetRange(basalLo, basalCount)
-                            : null,
-                        timeline,
-                        scheduled.Under,
-                        t,
-                        missing => cobMissingSettings = missing
-                    )
+                    ? CobOf(sortedCarbs.GetRange(carbLo, carbCount), missing => cobMissingSettings = missing)
                     : new CobResult { Cob = 0 };
                 cob = cobResult?.Cob;
                 cobSource = IobCobSource.Calculated;
             }
 
-            ticks.Add(new IobCobTick(t, iob, iobSource, cob, cobSource, bolusIob, basalIob, cobMissingSettings, extendedCountedWhole));
+            ticks.Add(new IobCobTick(t, iob, iobSource, cob, cobSource, bolusIob, basalIob, cobMissingSettings, extendedCountedWhole, iobNeedsHiddenHistory));
         }
 
         return ticks;

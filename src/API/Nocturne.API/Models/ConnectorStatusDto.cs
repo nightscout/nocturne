@@ -61,10 +61,21 @@ public class ConnectorStatusDto
     public ConnectorSourceEnd? SourceEnd { get; set; }
 
     /// <summary>
+    /// The read that <see cref="StateReason"/> is about, when it is about one.
+    /// </summary>
+    public ConnectorFailedRead? StateRead { get; set; }
+
+    /// <summary>
     /// Why the connector sends no write-back, or null when it does. Reading from the source is not
     /// affected, so this does not change <see cref="Status"/>.
     /// </summary>
     public ConnectorWriteBackPause? WriteBackPause { get; set; }
+
+    /// <summary>
+    /// What the syncs of the connector could not read, or null when they read everything or a person dismissed it. The
+    /// connector still syncs, so this does not change <see cref="Status"/>.
+    /// </summary>
+    public ConnectorUnreadRecordsDto? Unread { get; set; }
 
     /// <summary>
     /// When the connector last attempted to sync

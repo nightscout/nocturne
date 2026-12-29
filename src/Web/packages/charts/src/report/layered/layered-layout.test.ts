@@ -1009,6 +1009,66 @@ describe("small multiples", () => {
   });
 });
 
+describe("a field with a highest value for its axis", () => {
+  const band = { top: 10, bottom: 110, height: 100 };
+  const basal = { name: "rate", label: "Basal", kind: "number" as const, unit: "U/h" };
+  const basalTrack = (rates: number[], axisMax?: number, ...others: ReportLayer[]) =>
+    track([
+      layer({
+        mark: "area",
+        unit: "U/h",
+        bindings: { x: "time", y: ["rate"] },
+        fields: [time, { ...basal, axisMax }],
+        rows: rates.map((rate, i) => ({ time: i, rate })),
+      }),
+      ...others,
+    ]);
+  const plain = sideScales(basalTrack([0.8, 1.5]), band, null).left!;
+
+  it("scales to that value and cuts a higher one at the edge", () => {
+    const left = sideScales(basalTrack([0.8, 1080, 1.5], 1.5), band, null).left!;
+
+    expect(left.domain).toEqual(plain.domain);
+    expect(left.toPixel(1.5)).toBeCloseTo(plain.toPixel(1.5));
+    expect(left.toPixel(1.5)).toBeGreaterThan(band.top);
+    expect(left.toPixel(1080)).toBe(band.top);
+  });
+
+  it("does not reach further than its rows", () => {
+    expect(sideScales(basalTrack([0.8], 1.5), band, null).left!.domain).toEqual(
+      sideScales(basalTrack([0.8]), band, null).left!.domain
+    );
+  });
+
+  it("still reaches to a higher value of another field on the side", () => {
+    const scheduled = layer({
+      id: "s",
+      unit: "U/h",
+      bindings: { x: "time", y: ["scheduled"] },
+      fields: [time, { ...basal, name: "scheduled" }],
+      rows: [{ time: 0, scheduled: 2.4 }],
+    });
+
+    const left = sideScales(basalTrack([0.8, 1080], 0.8, scheduled), band, null).left!;
+
+    expect(left.domain[1]).toBeCloseTo(2.4 * 1.08);
+  });
+
+  it("holds across panels that share a scale", () => {
+    const cut = basalTrack([0.8, 1080], 0.8);
+    const other = basalTrack([1.5]);
+    const shared = sharedValueExtents([
+      { tracks: [cut], thresholds: null },
+      { tracks: [other], thresholds: null },
+    ]);
+
+    expect(shared.t.left).toEqual([0, 1.5]);
+    const scale = sideScales(cut, band, null, shared.t).left!;
+    expect(scale.domain).toEqual(sideScales(other, band, null, shared.t).left!.domain);
+    expect(scale.toPixel(1080)).toBe(band.top);
+  });
+});
+
 describe("event group hues", () => {
   it("are the engine's five group tokens in order, the sixth group again as the first", () => {
     expect(COHORT_HUES).toEqual([

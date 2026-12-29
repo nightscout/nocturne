@@ -4,6 +4,7 @@ using System.Text.Json.Serialization;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.API.Tests.Integration.Infrastructure;
 
@@ -13,7 +14,9 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// </summary>
 public sealed class BroadcastLog
 {
-    private static readonly JsonSerializerOptions Json = new() { ReferenceHandler = ReferenceHandler.IgnoreCycles };
+    // With the converter the hubs send with.
+    private static readonly JsonSerializerOptions Json =
+        new() { ReferenceHandler = ReferenceHandler.IgnoreCycles, Converters = { new FiniteDoubleConverter() } };
 
     private readonly ConcurrentQueue<string> _sent = new();
 
@@ -24,8 +27,17 @@ public sealed class BroadcastLog
     /// <summary>The ids of the legacy treatments clients are told to drop, which <see cref="Sent"/> holds too.</summary>
     public IReadOnlyList<string?> DeletedTreatments => [.. _deletedTreatments];
 
+    private readonly ConcurrentQueue<(string Action, Treatment Treatment)> _served = new();
+
+    /// <summary>What clients of the legacy <c>treatments</c> collection are told of what reads serve, in order; <see cref="Sent"/> holds it too.</summary>
+    public IReadOnlyList<(string Action, Treatment Treatment)> Served => [.. _served];
+
+    /// <summary>The ids of the legacy treatments clients are told to add, not to replace.</summary>
+    public IReadOnlyList<string?> CreatedTreatments => [.. _served.Where(told => told.Action == "create").Select(told => told.Treatment.Id)];
+
     public void Clear()
     {
+        _served.Clear();
         _sent.Clear();
         _deletedTreatments.Clear();
     }
@@ -92,6 +104,9 @@ public sealed class BroadcastLog
                 log.Record(item);
             foreach (var item in removed)
                 log._deletedTreatments.Enqueue(item.Id);
+            foreach (var (action, items) in new[] { ("delete", removed), ("create", created), ("update", updated) })
+                foreach (var item in items)
+                    log._served.Enqueue((action, item));
             return inner.OnServedChangedAsync(created, updated, removed, ct);
         }
 

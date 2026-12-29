@@ -514,8 +514,11 @@ public class StateSpansController : ControllerBase
 
         try
         {
-            var result = await _stateSpanService.UpdateStateSpanAsync(
-                id, updated, StateSpanWriteScopeGuard.WritableCategories(HttpContext.GetGrantedScopes()), WriteOrigin.Live, cancellationToken);
+            var result = await this.AnnouncingRowsAsync(
+                typeof(StateSpan), existing.RecordId is { } rowId ? [rowId] : [],
+                () => _stateSpanService.UpdateStateSpanAsync(
+                    id, updated, StateSpanWriteScopeGuard.WritableCategories(HttpContext.GetGrantedScopes()), WriteOrigin.Live, cancellationToken),
+                cancellationToken);
             return result is null ? NotFound() : Ok(result);
         }
         catch (StateSpanCategoryRefusedException refused)
@@ -534,16 +537,13 @@ public class StateSpansController : ControllerBase
 
     /// <summary>
     /// Leaves out the length <paramref name="updated"/> was uploaded with when the edit gave it another end or start.
-    /// v1 and v3 serve that length ahead of the span's bounds.
     /// </summary>
     private static void DropUploadedDurationOf(StateSpan updated, StateSpan existing)
     {
         if (updated.EndTimestamp is not { } end || end - updated.StartTimestamp == existing.EndTimestamp - existing.StartTimestamp)
             return;
 
-        updated.Metadata = updated.Metadata?
-            .Where(field => field.Key is not (StateSpanMetadataExtensions.UploadedDurationKey or UploadedLength.ExactKey))
-            .ToDictionary(field => field.Key, field => field.Value);
+        updated.Metadata = updated.Metadata.WithoutUploadedLength();
     }
 
     /// <summary>
@@ -633,6 +633,7 @@ public class StateSpansController : ControllerBase
     /// restored. The caller needs write access to the category of every span restored.
     /// </remarks>
     [HttpPost("restore")]
+    [RemoteCommand]
     [ScopeDecidedBy(typeof(StateSpanWriteScopeGuard))]
     [ProducesResponseType(typeof(StateSpanBulkRestoreResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]

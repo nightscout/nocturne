@@ -8,7 +8,7 @@
   }: {
     connectorId: string;
     historyCardId?: string | null;
-    extras?: Snippet<[{ connector: { id: string } }]>;
+    extras?: Snippet<[{ connector: { id: string; dataSourceId?: string } }]>;
   } = $props();
 </script>
 
@@ -17,4 +17,4 @@
 {:else if historyCardId}
   <a href="#{historyCardId}">history link</a>
 {/if}
-{@render extras?.({ connector: { id: connectorId } })}
+{@render extras?.({ connector: { id: connectorId, dataSourceId: `${connectorId}-connector` } })}

@@ -14,6 +14,12 @@ internal enum TreatmentWriteMode
     /// </summary>
     Upload,
 
-    /// <summary>An edit by id (a PUT, a PATCH, a socket update): no part of the stored treatment is claimed.</summary>
+    /// <summary>An edit by id (a PUT, a socket update): no part of the stored treatment is claimed.</summary>
     Edit,
+
+    /// <summary>
+    /// An edit of only the fields it names (a PATCH). It is handed all that was uploaded with the treatment, since the
+    /// client may have read only the dose of an exercise.
+    /// </summary>
+    Patch,
 }

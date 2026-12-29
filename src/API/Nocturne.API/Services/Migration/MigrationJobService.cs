@@ -30,6 +30,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.API.Services.Migration;
 
@@ -194,7 +195,8 @@ public class MigrationJobService : IMigrationJobService
 
         var job = new MigrationJob(jobId, tenantId, request, jobInfo, tenantContext, _logger, _serviceProvider, _timeProvider)
         {
-            StoredRequest = _secrets.Encrypt(System.Text.Json.JsonSerializer.Serialize(request)),
+            StoredRequest = _secrets.Encrypt(System.Text.Json.JsonSerializer.Serialize(
+                new StoredMigrationRequest(request) { PermittedOrigins = PrivateAddressPermit.Origins })),
             Starter = starter,
         };
 
@@ -245,6 +247,7 @@ public class MigrationJobService : IMigrationJobService
 
         var job = MigrationJob.Resume(run, request, tenant, _logger, _serviceProvider, _timeProvider);
         _running[run.Id] = job;
+        using var reach = PrivateAddressPermit.Enter(request.PermittedOrigins);
         try
         {
             await job.ExecuteAsync(SliceLength, ct);
@@ -260,14 +263,14 @@ public class MigrationJobService : IMigrationJobService
         return await LiveRuns(after, tenant.TenantId).AnyAsync(r => r.Id == run.Id, ct);
     }
 
-    private StartMigrationRequest? ReadRequest(MigrationRunEntity run)
+    private StoredMigrationRequest? ReadRequest(MigrationRunEntity run)
     {
         if (string.IsNullOrEmpty(run.RequestEncrypted) || !_secrets.TryDecrypt(run.RequestEncrypted, out var request))
             return null;
 
         try
         {
-            return System.Text.Json.JsonSerializer.Deserialize<StartMigrationRequest>(request);
+            return System.Text.Json.JsonSerializer.Deserialize<StoredMigrationRequest>(request);
         }
         catch (System.Text.Json.JsonException)
         {
@@ -422,6 +425,7 @@ public class MigrationJobService : IMigrationJobService
                     MigrationFailureCause.ApiSecretRejected => MigrationConnectionFailure.ApiSecretRejected,
                     MigrationFailureCause.Unreachable => MigrationConnectionFailure.Unreachable,
                     MigrationFailureCause.NotSent => MigrationConnectionFailure.NotSent,
+                    MigrationFailureCause.PrivateAddressNotAllowed => MigrationConnectionFailure.PrivateAddressNotAllowed,
                     MigrationFailureCause.Status => MigrationConnectionFailure.SourceError,
                     _ => MigrationConnectionFailure.Failed,
                 },
@@ -438,7 +442,8 @@ public class MigrationJobService : IMigrationJobService
         var httpClient = CreateSourceClient(address, apiSecret);
         var status = await MigrationJob.ReadFromSourceAsync(
             httpClient, "api/v1/status.json", "status", ct, NightscoutRead.ImportProbe);
-        var profiles = await MigrationJob.ReadFromSourceAsync(httpClient, "api/v1/profile.json", "profile", ct);
+        var profiles = await MigrationJob.ReadFromSourceAsync(
+            httpClient, "api/v1/profile.json", "profile", ct, maxBytes: MigrationJob.ProbeMaxBytes);
         return NightscoutDisplaySettings.Parse(status, profiles);
     }
 
@@ -453,6 +458,12 @@ public class MigrationJobService : IMigrationJobService
 
         return httpClient;
     }
+
+    /// <summary>Opens a MongoDB source, held to the addresses the current flow may reach (<see cref="IPrivateAddressRule"/>).</summary>
+    internal static Task<MigrationMongoSource> OpenMongoAsync(
+        IServiceProvider services, string connectionString, string databaseName, CancellationToken ct) =>
+        MigrationMongoSource.OpenAsync(
+            connectionString, databaseName, services.GetRequiredService<IPrivateAddressRule>(), ct);
 
     private async Task<TestMigrationConnectionResult> TestMongoConnectionAsync(
         TestMigrationConnectionRequest request,
@@ -477,12 +488,25 @@ public class MigrationJobService : IMigrationJobService
             };
         }
 
-        var client = new MongoClient(request.MongoConnectionString);
-        var database = client.GetDatabase(request.MongoDatabaseName);
+        if (MigrationMongoSource.Refusal(request.MongoConnectionString, request.MongoDatabaseName) is { } refusal)
+            return new TestMigrationConnectionResult { IsSuccess = false, Failure = refusal };
 
-        // List collections
-        var collections = await database.ListCollectionNamesAsync(cancellationToken: ct);
-        var collectionList = await collections.ToListAsync(ct);
+        using var source = await OpenMongoAsync(_serviceProvider, request.MongoConnectionString, request.MongoDatabaseName, ct);
+        var database = source.Database;
+
+        List<string> collectionList;
+        try
+        {
+            collectionList = await source.ListCollectionNamesAsync(ct);
+        }
+        catch (MigrationSourceException ex) when (ex.Cause is MigrationFailureCause.PrivateAddressNotAllowed)
+        {
+            return new TestMigrationConnectionResult
+            {
+                IsSuccess = false,
+                Failure = MigrationConnectionFailure.PrivateAddressNotAllowed,
+            };
+        }
 
         // Get counts for main collections
         long entryCount = 0;
@@ -1643,7 +1667,7 @@ internal class MigrationJob
     /// <summary>A cause that belongs to the connection, so every remaining collection would meet it too.</summary>
     private static bool IsConnectionLevel(MigrationFailureCause cause) =>
         cause is MigrationFailureCause.ApiSecretRejected or MigrationFailureCause.Unreachable
-            or MigrationFailureCause.NotSent;
+            or MigrationFailureCause.NotSent or MigrationFailureCause.PrivateAddressNotAllowed;
 
     /// <summary>Set when a connection-level failure ended the run's remaining collections early.</summary>
     private MigrationFailureCause? _abandonedAfter;
@@ -1763,6 +1787,20 @@ internal class MigrationJob
         return string.Join(", ", parts);
     }
 
+    /// <summary>
+    /// The largest answer a probe takes. It reads a site's settings, which are a few hundred kilobytes
+    /// at most, while whoever asks waits.
+    /// </summary>
+    internal const long ProbeMaxBytes = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// The largest answer an import takes in one read. The largest real ones are a page of
+    /// <see cref="DeviceStatusPageSize"/> device statuses with their predictions, at up to 100 KB each,
+    /// a page of small records widened to <see cref="BackwardTimePager.MaxWidestPageSize"/>, and a whole
+    /// profile history.
+    /// </summary>
+    internal const long ImportMaxBytes = 256 * 1024 * 1024;
+
     /// <summary>Reads one URL from the source and returns the body as a string.</summary>
     /// <remarks>
     /// <paramref name="read"/> says what this read is, for the wording a failure gets. Collections
@@ -1771,13 +1809,16 @@ internal class MigrationJob
     /// </remarks>
     internal static Task<string> ReadFromSourceAsync(
         HttpClient httpClient, string url, string label, CancellationToken ct,
-        NightscoutRead read = NightscoutRead.ImportCollection) =>
-        ReadBodyFromSourceAsync(httpClient, url, label, read, (content, token) => content.ReadAsStringAsync(token), ct);
+        NightscoutRead read = NightscoutRead.ImportCollection, long? maxBytes = null) =>
+        ReadBodyFromSourceAsync(
+            httpClient, url, label, read,
+            maxBytes ?? (read == NightscoutRead.ImportProbe ? ProbeMaxBytes : ImportMaxBytes),
+            (content, token) => content.ReadAsStringAsync(token), ct);
 
     /// <summary>Reads the body as UTF-8, regardless of the declared charset.</summary>
     internal static Task<T[]> ReadPageFromSourceAsync<T>(
-        HttpClient httpClient, string url, string label, CancellationToken ct) =>
-        ReadBodyFromSourceAsync(httpClient, url, label, NightscoutRead.ImportCollection, async (content, token) =>
+        HttpClient httpClient, string url, string label, CancellationToken ct, long maxBytes = ImportMaxBytes) =>
+        ReadBodyFromSourceAsync(httpClient, url, label, NightscoutRead.ImportCollection, maxBytes, async (content, token) =>
         {
             await using var stream = await content.ReadAsStreamAsync(token);
             return await System.Text.Json.JsonSerializer.DeserializeAsync<T[]>(stream, JsonDefaults.CaseInsensitive, token) ?? [];
@@ -1789,7 +1830,7 @@ internal class MigrationJob
     /// mistake a rejection for the end of the data.
     /// </summary>
     private static async Task<T> ReadBodyFromSourceAsync<T>(
-        HttpClient httpClient, string url, string label, NightscoutRead read,
+        HttpClient httpClient, string url, string label, NightscoutRead read, long maxBytes,
         Func<HttpContent, CancellationToken, Task<T>> readBody, CancellationToken ct)
     {
         using var readToken = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -1798,7 +1839,13 @@ internal class MigrationJob
         using var response = await SendToSourceAsync(httpClient, url, label, read, readToken.Token, ct);
         try
         {
+            await response.Content.LoadIntoBufferAsync(maxBytes, readToken.Token);
             return await readBody(response.Content, readToken.Token);
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            throw new MigrationSourceException(
+                $"The source answered {label} with more than Nocturne reads in one answer.", MigrationFailureCause.Internal, ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException && !ct.IsCancellationRequested)
         {
@@ -1820,7 +1867,11 @@ internal class MigrationJob
         catch (Nocturne.Infrastructure.Outbound.OutboundRefusedException ex)
         {
             throw new MigrationSourceException(
-                ex.Message, ex.IsFinal ? MigrationFailureCause.NotSent : MigrationFailureCause.Unreachable, ex);
+                ex.Message,
+                ex.IsPrivateAddress ? MigrationFailureCause.PrivateAddressNotAllowed
+                    : ex.IsFinal ? MigrationFailureCause.NotSent
+                    : MigrationFailureCause.Unreachable,
+                ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !jobToken.IsCancellationRequested)
         {
@@ -2042,7 +2093,7 @@ internal class MigrationJob
         to => $"&find[date][$lte]={to.ToMills()}",
         page =>
         {
-            var dated = page.Where(d => d.Mills > 0).ToList();
+            var dated = page.Where(HasInstant).ToList();
             return dated.Count == 0
                 ? null
                 : dated.Min(d => d.Mills).ToUtcDateTime();
@@ -2050,10 +2101,11 @@ internal class MigrationJob
         to => to,
         TimeSpan.Zero,
         from => $"&find[date][$gte]={from.ToMills()}",
-        (d, window) => d.Mills <= 0 || window.Holds(d.Mills.ToUtcDateTime()),
-        page => page.Any(d => d.Mills > 0)
-            ? page.Max(d => d.Mills).ToUtcDateTime()
-            : null);
+        (d, window) => !HasInstant(d) || window.Holds(d.Mills.ToUtcDateTime()),
+        page => page.Where(HasInstant).Select(d => (DateTime?)d.Mills.ToUtcDateTime()).Max());
+
+    private static bool HasInstant(ProcessableDocumentBase document) =>
+        document.Mills > 0 && RepresentableInstant.Holds(document.Mills);
 
     /// <summary>
     ///     Every other collection pages on the ISO-8601 <c>created_at</c> string, inside the
@@ -2569,7 +2621,9 @@ internal class MigrationJob
                     return null;
                 }
             },
-            ct);
+            ct,
+            cutAt: count => _logger.LogWarning(
+                "Read the newest {Count} profile documents and left out the older ones", count));
 
         if (history is null)
         {
@@ -2719,15 +2773,15 @@ internal class MigrationJob
         if (!_counted)
             _currentOperation = "Connecting to MongoDB";
 
-        var client = new MongoClient(_request.MongoConnectionString);
-        var database = client.GetDatabase(_request.MongoDatabaseName);
+        using var source = await MigrationJobService.OpenMongoAsync(
+            _serviceProvider, _request.MongoConnectionString ?? "", _request.MongoDatabaseName ?? "", ct);
+        var database = source.Database;
 
         using var scope = CreateTenantScope();
         await using var dbContext = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync(ct);
 
         // List available collections
-        var collections = await database.ListCollectionNamesAsync(cancellationToken: ct);
-        var collectionList = await collections.ToListAsync(ct);
+        var collectionList = await source.ListCollectionNamesAsync(ct);
 
         // Filter to requested collections
         var collectionsToMigrate =
@@ -3188,39 +3242,22 @@ internal class MigrationJob
         var totalFailed = 0L;
         var totalSkipped = 0L;
 
-        // 1. Fetch roles to build name->permissions lookup
-        var rolePermissions = await FetchNightscoutRolePermissionsAsync(httpClient, ct);
-
-        // 2. Fetch subjects
-        string content;
-        try
-        {
-            content = await ReadFromSourceAsync(
-                httpClient, "api/v2/authorization/subjects", collectionName, ct);
-        }
-        catch (MigrationSourceException ex) when (ex.Cause is not (MigrationFailureCause.Unreachable or MigrationFailureCause.NotSent))
-        {
-            if (ex.Cause is MigrationFailureCause.ApiSecretRejected)
-            {
-                _logger.LogInformation(
-                    "Skipping subject migration: the API secret lacks admin access ({Reason})", ex.Message);
-                RecordCollectionSkipped(collectionName, MigrationSkipCause.NeedsAdminSecret);
-            }
-            else
-            {
-                _logger.LogWarning("Failed to fetch subjects: {Reason}", ex.Message);
-                RecordCollectionFailure(collectionName, ex.Cause);
-            }
-
+        if (await ReadAuthorizationListAsync<NightscoutSubject>(httpClient, collectionName, "subjects", ct) is not { } subjects)
             return;
-        }
-
-        var subjects = System.Text.Json.JsonSerializer.Deserialize<NightscoutSubject[]>(
-            content,
-            JsonDefaults.CaseInsensitive) ?? [];
 
         UpdateCollectionProgress(collectionName, subjects.Length, 0, 0, false);
         UpdateOverallProgress();
+
+        Dictionary<string, List<string>> rolePermissions = new(StringComparer.Ordinal);
+        if (subjects.Length > 0)
+        {
+            if (await ReadAuthorizationListAsync<NightscoutRole>(httpClient, collectionName, "roles", ct) is not { } roles)
+                return;
+
+            // Nightscout takes the first role of a name, and can hold two.
+            foreach (var role in roles.Where(role => !string.IsNullOrWhiteSpace(role.Name)))
+                rolePermissions.TryAdd(role.Name!, role.PermissionList());
+        }
 
         var existingHashes = (await grants.GetTokenHashesAsync(ct)).ToHashSet(StringComparer.Ordinal);
 
@@ -3267,7 +3304,7 @@ internal class MigrationJob
 
                 if (addsMissingRoles)
                     await AddMissingRolesAsync(roleCatalogue, nocturneRoles, rolePermissions, subject.Roles, ct);
-                var scopes = ScopeTranslator.FromPermissions(GrantedPermissions(subject.Roles, nocturneRoles, rolePermissions));
+                var scopes = ScopeTranslator.FromPermissions(GrantedPermissions(subject.Roles, rolePermissions));
 
                 // A subject whose permissions all fall outside Nocturne's vocabulary would get a
                 // credential that authorizes nothing. Skip it rather than leave a token on the list
@@ -3366,50 +3403,48 @@ internal class MigrationJob
     }
 
     /// <summary>
-    /// The legacy permissions a subject's roles grant it on the source instance. The source's own
-    /// definition wins over the same-named Nocturne role, which may be a wider seeded role that
-    /// merely shares a name (a hand-written Nightscout role called <c>admin</c> need not mean
-    /// <c>*</c>). The local definition is the fallback for a source whose roles endpoint was
-    /// inaccessible. "denied" grants nothing.
+    /// The legacy permissions a subject's roles grant it on the source instance, by the source's own
+    /// definitions alone. A same-named Nocturne role may be wider (a hand-written Nightscout role called
+    /// <c>admin</c> need not mean <c>*</c>), and a name the source does not define grants nothing there.
+    /// "denied" grants nothing.
     /// </summary>
     private static IEnumerable<string> GrantedPermissions(
-        List<string>? roleNames, Dictionary<string, AuthRole> knownRoles, Dictionary<string, List<string>> sourcePermissions) =>
-        (roleNames ?? []).Where(name => name != "denied").SelectMany(name =>
-            sourcePermissions.TryGetValue(name, out var fromSource) ? fromSource
-            : knownRoles.TryGetValue(name, out var local) ? local.Permissions
-            : []);
+        List<string>? roleNames, Dictionary<string, List<string>> sourcePermissions) =>
+        (roleNames ?? []).Where(name => name != "denied")
+            .SelectMany(name => sourcePermissions.GetValueOrDefault(name, []));
 
     /// <summary>
-    /// Fetches Nightscout role definitions and returns a name-to-permissions lookup.
-    /// Falls back gracefully if the endpoint is inaccessible.
+    /// Reads one of the source's two authorization lists. An answer that gives no list is recorded on
+    /// <paramref name="collectionName"/> and returned as <see langword="null"/>: without both lists no token
+    /// can be given the permissions it has on the source, so none is stored. A source that cannot be
+    /// reached is thrown, because it ends the other collections too.
     /// </summary>
-    private async Task<Dictionary<string, List<string>>> FetchNightscoutRolePermissionsAsync(
-        HttpClient httpClient, CancellationToken ct)
+    private async Task<T[]?> ReadAuthorizationListAsync<T>(
+        HttpClient httpClient, string collectionName, string list, CancellationToken ct)
     {
-        var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-
         try
         {
-            var content = await ReadFromSourceAsync(
-                httpClient, "api/v2/authorization/roles", "roles", ct);
-            var roles = System.Text.Json.JsonSerializer.Deserialize<NightscoutRole[]>(
-                content,
-                JsonDefaults.CaseInsensitive) ?? [];
-
-            foreach (var role in roles)
-            {
-                if (!string.IsNullOrWhiteSpace(role.Name))
-                {
-                    result[role.Name] = role.Permissions ?? [];
-                }
-            }
+            var content = await ReadFromSourceAsync(httpClient, $"api/v2/authorization/{list}", list, ct);
+            return System.Text.Json.JsonSerializer.Deserialize<T[]>(content, JsonDefaults.CaseInsensitive) ?? [];
         }
-        catch (Exception ex)
+        catch (MigrationSourceException ex) when (ex.Cause is MigrationFailureCause.ApiSecretRejected)
         {
-            _logger.LogWarning(ex, "Error fetching Nightscout roles. Custom roles may not have correct permissions.");
+            _logger.LogInformation(
+                "Skipping subject migration: the API secret lacks admin access ({Reason})", ex.Message);
+            RecordCollectionSkipped(collectionName, MigrationSkipCause.NeedsAdminSecret);
+        }
+        catch (MigrationSourceException ex) when (!IsConnectionLevel(ex.Cause))
+        {
+            _logger.LogWarning("Failed to fetch {List}: {Reason}", list, ex.Message);
+            RecordCollectionFailure(collectionName, ex.Cause);
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            _logger.LogWarning(ex, "Nightscout's list of {List} is not readable", list);
+            RecordCollectionFailure(collectionName, MigrationFailureCause.Internal);
         }
 
-        return result;
+        return null;
     }
 
     private record NightscoutSubject
@@ -3425,6 +3460,19 @@ internal class MigrationJob
     private record NightscoutRole
     {
         public string? Name { get; init; }
-        public List<string> Permissions { get; init; } = [];
+        public System.Text.Json.JsonElement Permissions { get; init; }
+
+        /// <summary>Nightscout stores what a client sent and honors one permission as text as well as a list.</summary>
+        public List<string> PermissionList() => Permissions.ValueKind switch
+        {
+            System.Text.Json.JsonValueKind.String => [Permissions.GetString()!],
+            System.Text.Json.JsonValueKind.Array =>
+            [
+                .. Permissions.EnumerateArray()
+                    .Where(p => p.ValueKind is System.Text.Json.JsonValueKind.String)
+                    .Select(p => p.GetString()!),
+            ],
+            _ => [],
+        };
     }
 }

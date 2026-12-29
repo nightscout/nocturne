@@ -54,6 +54,9 @@ export function parseFrameAncestors(raw: string | undefined): string[] {
  * The wrapped host sends no referrer either, so a referral link's site never sees the token, and
  * asks not to be indexed or archived. It is not framed, and sends no report-only policy, whose only
  * effect is a violation report: its pages send the app no report of any kind.
+ *
+ * A response that names no cache of its own is for the caller's cache alone, whatever extension its
+ * path ends with.
  */
 export function applySecurityHeaders(
   headers: Headers,
@@ -65,6 +68,7 @@ export function applySecurityHeaders(
   }: { isShareHost: boolean; isWrappedHost?: boolean; pathname: string; frameAncestors?: string[] }
 ): void {
   headers.set("X-Content-Type-Options", "nosniff");
+  if (!headers.has("Cache-Control")) headers.set("Cache-Control", "private, no-cache");
 
   if (isWrappedHost) {
     headers.set("Referrer-Policy", "no-referrer");

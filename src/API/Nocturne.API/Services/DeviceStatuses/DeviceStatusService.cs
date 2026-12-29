@@ -25,7 +25,8 @@ internal sealed class DeviceStatusService(
     IDataEventSink<DeviceStatus> events,
     IDocumentProcessingService processing,
     ILogger<DeviceStatusService> logger,
-    IRejectedUploadRecorder? rejected = null) : IDeviceStatusService
+    IRejectedUploadRecorder? rejected = null,
+    IUpstreamDeletion<DeviceStatus>? upstreamDeletion = null) : IDeviceStatusService
 {
     private const int BulkDeleteLimit = 10_000;
 
@@ -51,6 +52,9 @@ internal sealed class DeviceStatusService(
         long lastModified, int limit, CancellationToken cancellationToken) =>
         store.GetModifiedSinceAsync(lastModified, limit, cancellationToken);
 
+    public Task SettleServedIdsAsync(IReadOnlyList<DeviceStatus> statuses, CancellationToken cancellationToken) =>
+        decomposer.SettleServedIdsAsync(statuses, cancellationToken);
+
     public bool HasLegacyKeyedSnapshot(DeviceStatus status) => decomposer.HasLegacyKeyedSnapshot(status);
 
     /// <remarks>
@@ -63,6 +67,8 @@ internal sealed class DeviceStatusService(
         CancellationToken cancellationToken = default)
     {
         processing.PurifyDocuments(statuses);
+        if (source is null)
+            await decomposer.SettleServedIdsAsync(statuses, cancellationToken);
         (statuses, var refused) = await RefuseUnstorableAsync(statuses, source);
 
         var announce = origin == WriteOrigin.Live;
@@ -126,7 +132,8 @@ internal sealed class DeviceStatusService(
 
     /// <summary>A status with neither a snapshot nor an override that opens a span stores nothing under its id.</summary>
     private string? ReasonFor(DeviceStatus status) =>
-        decomposer.HasLegacyKeyedSnapshot(status) || status.Override is { Active: true } ? UnstorableText.ReasonFor(status) : null;
+        UnstorableText.TimeReasonFor(status)
+        ?? (decomposer.HasLegacyKeyedSnapshot(status) || status.Override is { Active: true } ? UnstorableText.ReasonFor(status) : null);
 
     public Task<IReadOnlyList<(DateTime At, Guid Id)>> ImportSeededDeviceStatusesAsync(
         IReadOnlyList<DeviceStatus> statuses, string? source, CancellationToken cancellationToken = default)
@@ -157,9 +164,9 @@ internal sealed class DeviceStatusService(
         CancellationToken cancellationToken = default) =>
         decomposer.FindFirstMisdatedCareLinkClockAsync(cancellationToken);
 
-    public Task<(Guid? LastId, int Written)> CorrectCareLinkClocksAsync(
-        Guid afterId, int count, CancellationToken cancellationToken = default) =>
-        decomposer.CorrectCareLinkClocksAsync(afterId, count, cancellationToken);
+    public Task<((DateTime At, Guid Id)? Last, int Written)> CorrectCareLinkClocksAsync(
+        (DateTime At, Guid Id)? after, int count, CancellationToken cancellationToken = default) =>
+        decomposer.CorrectCareLinkClocksAsync(after, count, cancellationToken);
 
     public Task<DeviceStatus?> ReplaceDeviceStatusAsync(
         string id, DeviceStatus status, CancellationToken cancellationToken = default) =>
@@ -181,11 +188,11 @@ internal sealed class DeviceStatusService(
     private async Task<DeviceStatus?> ReplaceAsync(
         string id, DeviceStatus status, WriteOrigin origin, CancellationToken cancellationToken)
     {
-        if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId })
+        if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId } stored)
             return null;
 
         await UnstorableText.RefuseEditAsync(status, ReasonFor, r => UnstorableText.Of(r, null), rejected);
-        if (await decomposer.ReplaceAsync(storedId, status, origin, cancellationToken) is not { } result)
+        if (await decomposer.ReplaceAsync(storedId, status, origin, cancellationToken, stored.AnchorId) is not { } result)
             return null;
         await RecordKeptAsync(result, source: null);
 
@@ -200,14 +207,25 @@ internal sealed class DeviceStatusService(
         return updated;
     }
 
+    public Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default) =>
+        DeleteAsync(id, upstreamDeletion, keepsSuspensions: false, cancellationToken);
+
+    public Task<bool> DeleteDeviceStatusHereAsync(string id, CancellationToken cancellationToken = default) =>
+        DeleteAsync(id, upstream: null, keepsSuspensions: true, cancellationToken);
+
     /// <remarks>
     /// The id may be only the wire form of the stored one; the status read under it is also what the
     /// delete announces.
     /// </remarks>
-    public async Task<bool> DeleteDeviceStatusAsync(string id, CancellationToken cancellationToken = default)
+    private async Task<bool> DeleteAsync(
+        string id, IUpstreamDeletion<DeviceStatus>? upstream, bool keepsSuspensions, CancellationToken cancellationToken)
     {
         if (await store.GetByIdAsync(id, cancellationToken) is not { Id: { } storedId } deleted
-            || await decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken) == 0)
+            || await upstream.AroundAsync(
+                storedId,
+                () => decomposer.DeleteStoredAsync(storedId, WriteOrigin.Live, cancellationToken, deleted.AnchorId, keepsSuspensions),
+                count => count > 0,
+                cancellationToken) == 0)
             return false;
 
         await PublishAsync(deleted: [deleted]);
@@ -229,11 +247,13 @@ internal sealed class DeviceStatusService(
             logger.LogWarning(
                 "Bulk delete matched the maximum of {Limit} records — results may be truncated", BulkDeleteLimit);
 
+        // A find of one id is a delete of that status, not a cleanup.
+        var keepsSuspensions = find.GetEqualityValues("_id") is not { Count: 1 };
         var deleted = new List<DeviceStatus>();
         foreach (var status in matching.Where(s => s.IsValid != false))
         {
             if (!string.IsNullOrEmpty(status.Id)
-                && await decomposer.DeleteStoredAsync(status.Id, WriteOrigin.Live, cancellationToken) > 0)
+                && await decomposer.DeleteStoredAsync(status.Id, WriteOrigin.Live, cancellationToken, status.AnchorId, keepsSuspensions) > 0)
                 deleted.Add(status);
         }
 
@@ -264,7 +284,7 @@ internal sealed class DeviceStatusService(
         for (var i = 0; i < statuses.Count; i++)
         {
             var read = await ReadBackAsync(statuses[i].Id)
-                ?? await ReadBackAsync(result.ExtrasIdOf(i))
+                ?? await ReadBackAsync(wrote.Count == statuses.Count ? result.RowIdOf(i) : null)
                 ?? statuses[i];
             served.Add(read);
             if (wrote.Count != statuses.Count || !wrote[i])

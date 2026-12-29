@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { a1cLabel, formatA1c, formatGmi } from "#lib/utils/a1c-formatting.js";
   import { PieChart, Text } from "layerchart";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
@@ -92,6 +93,7 @@
       totalReadings: basicStats?.count ?? 0,
       mean: basicStats?.mean ?? 0,
       median: basicStats?.median ?? 0,
+      medianSide: basicStats?.percentiles?.outsideSensorRange?.p50,
       stdDev: basicStats?.standardDeviation ?? 0,
       gvi: glycemicVariability?.glycemicVariabilityIndex ?? null,
       pgs: glycemicVariability?.patientGlycemicStatus ?? null,
@@ -129,7 +131,11 @@
       <FigureStrip
         figures={[
           { label: "Mean", value: bgText(overallStats.mean), unit: bgLabel() },
-          { label: "Median", value: bgText(overallStats.median), unit: bgLabel() },
+          {
+            label: "Median",
+            value: shownGlucose(overallStats.median, overallStats.medianSide),
+            unit: overallStats.medianSide ? undefined : bgLabel(),
+          },
           { label: "Std dev", value: bgText(overallStats.stdDev), unit: bgLabel() },
           { label: "Readings", value: String(overallStats.totalReadings) },
         ]}

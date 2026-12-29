@@ -29,10 +29,11 @@ public interface ILoopService
 
     /// <summary>
     /// Validates Loop configuration settings
-    /// Checks that all required APNS configuration is present
+    /// Checks that all required APNS configuration is present and that this site may push with it
     /// </summary>
+    /// <param name="cancellationToken">Cancels the check</param>
     /// <returns>True if configuration is valid, false otherwise</returns>
-    bool IsConfigurationValid();
+    Task<bool> IsConfigurationValidAsync(CancellationToken cancellationToken = default);
 
     object GetConfigurationStatus();
 }

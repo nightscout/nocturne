@@ -40,6 +40,10 @@ public sealed record TandemPosition(
             ? new TandemPosition(0, 0, gap, running)
             : reached with { At = TimeBounds.Earlier(reached.At, gap) };
 
+    /// <summary><paramref name="position"/>, or one before every event when there is none, leading the next run back to <paramref name="start"/>.</summary>
+    public static TandemPosition HeldFrom(TandemPosition? position, DateTime start) =>
+        position is null ? HeldAt(null, start, null) : position with { At = start };
+
     /// <summary>Overrides the record's equality, which compares the list-valued <c>Running</c> by reference; a null list equals an empty one.</summary>
     public bool Equals(TandemPosition? other) =>
         other is not null

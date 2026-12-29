@@ -24,14 +24,14 @@ public sealed record LockRetry(TimeSpan Timeout, int Attempts, TimeSpan FirstDel
     internal string SetLocalSql => $"SET LOCAL lock_timeout = '{(long)Timeout.TotalMilliseconds}ms'";
 
     /// <summary>
-    /// Runs <paramref name="work"/> until it does not fail on a lock timeout, at most
+    /// Runs <paramref name="work"/> until it does not fail on a table lock (<see cref="IsLockFailure"/>), at most
     /// <see cref="Attempts"/> times. Any other failure is thrown at once.
     /// </summary>
     /// <param name="work">The work to run, given <paramref name="ct"/>.</param>
     /// <param name="what">The work, as the subject of the log and error messages.</param>
-    /// <param name="logger">Receives a warning for each attempt that timed out and is tried again.</param>
+    /// <param name="logger">Receives a warning for each attempt that failed on a lock and is tried again.</param>
     /// <param name="ct">Stops the work and the wait before the next attempt.</param>
-    /// <exception cref="InvalidOperationException">The last attempt failed on a lock timeout.</exception>
+    /// <exception cref="InvalidOperationException">The last attempt failed on a lock.</exception>
     internal async Task<T> RunAsync<T>(
         Func<CancellationToken, Task<T>> work, string what, ILogger logger, CancellationToken ct)
     {
@@ -42,7 +42,7 @@ public sealed record LockRetry(TimeSpan Timeout, int Attempts, TimeSpan FirstDel
             {
                 return await work(ct);
             }
-            catch (Exception ex) when (IsLockTimeout(ex))
+            catch (Exception ex) when (IsLockFailure(ex))
             {
                 if (attempt >= Attempts)
                 {
@@ -54,7 +54,7 @@ public sealed record LockRetry(TimeSpan Timeout, int Attempts, TimeSpan FirstDel
                 }
 
                 logger.LogWarning(
-                    "{What} could not take a table lock within {Timeout}s (attempt {Attempt} of {Attempts}); trying again in {Delay}s.",
+                    "{What} could not take a table lock: it waited {Timeout}s, or PostgreSQL ended a deadlock (attempt {Attempt} of {Attempts}); trying again in {Delay}s.",
                     what, Timeout.TotalSeconds, attempt, Attempts, delay.TotalSeconds);
                 await Task.Delay(delay, ct);
                 delay *= 2;
@@ -62,12 +62,16 @@ public sealed record LockRetry(TimeSpan Timeout, int Attempts, TimeSpan FirstDel
         }
     }
 
-    /// <summary>True when <paramref name="ex"/>, or an exception it wraps, is PostgreSQL's lock timeout.</summary>
-    internal static bool IsLockTimeout(Exception ex)
+    /// <summary>
+    /// True when <paramref name="ex"/>, or an exception it wraps, is PostgreSQL's lock timeout or a deadlock it
+    /// ended: a migration locks several tables in one transaction, and a version still serving may write them in
+    /// another order. Either rolls the transaction back whole.
+    /// </summary>
+    internal static bool IsLockFailure(Exception ex)
     {
         for (var e = ex; e is not null; e = e.InnerException)
         {
-            if (e is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable })
+            if (e is PostgresException { SqlState: PostgresErrorCodes.LockNotAvailable or PostgresErrorCodes.DeadlockDetected })
                 return true;
         }
 

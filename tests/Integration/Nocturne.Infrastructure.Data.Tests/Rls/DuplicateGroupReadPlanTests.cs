@@ -21,8 +21,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// from has been analysed.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class DuplicateGroupReadPlanTests(RlsCompletenessFixture fx)
+public class DuplicateGroupReadPlanTests() : MigratedDatabase("duplicate_group_plan")
 {
     private const int Rows = 20_000;
     private const string Primaries = "glooko-connector";
@@ -36,14 +35,14 @@ public class DuplicateGroupReadPlanTests(RlsCompletenessFixture fx)
     [Fact]
     public Task The_latest_change_of_the_kinds_reads_the_links_once_per_query() =>
         EachQueryReadsTheLinksOnceAsync(async (repository, _, _) =>
-            (await repository.GetLatestByEventTypesAsync([DeviceEventType.ReservoirChange])).Should().NotBeNull());
+            (await repository.GetLatestByEventTypesAsync([DeviceEventType.ReservoirChange], null, null)).Should().NotBeNull());
 
     [Fact]
     public Task The_latest_change_sends_only_the_ids_of_the_newest_group() =>
         EachQueryReadsTheLinksOnceAsync(async (repository, _, group) =>
         {
             (await repository.GetLatestOfAnyTypeAsync([DeviceEventType.ReservoirChange], null))!.Id.Should().Be(group.Primary);
-            (await repository.GetLatestByEventTypesAsync([DeviceEventType.ReservoirChange]))!.Id.Should().Be(group.Primary);
+            (await repository.GetLatestByEventTypesAsync([DeviceEventType.ReservoirChange], null, null))!.Id.Should().Be(group.Primary);
         }, mostValuesSent: 2);
 
     [Fact]
@@ -74,7 +73,7 @@ public class DuplicateGroupReadPlanTests(RlsCompletenessFixture fx)
         var tenant = Guid.NewGuid();
         await SeedAsync(tenant);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         Group group;
         await using (var newest = conn.CreateCommand())
@@ -120,13 +119,13 @@ public class DuplicateGroupReadPlanTests(RlsCompletenessFixture fx)
     private async Task SeedAsync(Guid tenant)
     {
         await PlanTestSupport.SeedAsync(
-            fx, tenant, "device_events",
+            this, tenant, "device_events",
             "(id, tenant_id, timestamp, legacy_id, data_source, event_type, sys_created_at, sys_updated_at)",
             $"gen_random_uuid(), @tid, date_trunc('minute', now()) - make_interval(mins => g), 'l-' || g, (ARRAY['{Primaries}','{Copies}'])[1 + g % 2], 'ReservoirChange', now(), now()",
             Rows, analysed: false);
-        await PlanTestSupport.ForgetStatisticsAsync(fx, "linked_records");
+        await PlanTestSupport.ForgetStatisticsAsync(this, "linked_records");
 
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await conn.PinTenantAsync(tenant);
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = $"""

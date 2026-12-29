@@ -334,6 +334,16 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         return pointed;
     }
 
+    /// <inheritdoc />
+    public Task SettleServedIdsAsync(IEnumerable<Entry> entries, CancellationToken ct = default) =>
+        SettleServedIdsAsync(
+            entries, e => RepresentableInstant.Clamp(e.Mills).ToUtcDateTime(),
+            [
+                _sensorGlucoseRepository.ResolveHashedLegacyIdsAsync, _meterGlucoseRepository.ResolveHashedLegacyIdsAsync,
+                _calibrationRepository.ResolveHashedLegacyIdsAsync,
+            ],
+            ct);
+
     private IEnumerable<(List<Entry> Entries, KeyedTable Table)> ByTable(IEnumerable<Entry> entries)
     {
         foreach (var byType in entries.GroupBy(e => e.Type.ToLowerInvariant()))
@@ -696,8 +706,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         // xDrip4iOS names the readings it thins out by their exact dates.
         if (findQuery.GetListedDates("type") is { } dates)
         {
-            var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-            DateTime[] instants = [.. dates.Where(mills => mills <= latest).Select(mills => mills.ToUtcDateTime())];
+            DateTime[] instants = [.. dates.Where(RepresentableInstant.Holds).Select(mills => mills.ToUtcDateTime())];
             if (instants.Length == 0)
                 return 0;
 
@@ -768,7 +777,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
             LegacyId = entry.Id,
             Timestamp = entry.Mills.ToUtcDateTime(),
             Mgdl = WrittenMgdl(entry),
-            Direction = MapDirection(entry.Direction),
+            Direction = SensorGlucoseWireFields.ParseDirection(entry.Direction),
             TrendRate = entry.TrendRate,
             Noise = entry.Noise,
             Filtered = entry.Filtered,
@@ -841,15 +850,4 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
 
         return false;
     }
-
-    /// <summary>
-    /// Converts a Nightscout direction string (e.g. <c>"SingleUp"</c>, <c>"NOT COMPUTABLE"</c>) to the
-    /// typed <see cref="GlucoseDirection"/> enum. Returns <see langword="null"/> for unknown or empty
-    /// values, and for legacy values V4 does not model (triple arrows, CGM error).
-    /// </summary>
-    /// <param name="direction">The raw direction string from the legacy entry.</param>
-    /// <returns>The corresponding <see cref="GlucoseDirection"/> value, or <see langword="null"/> if unrecognised.</returns>
-    internal static GlucoseDirection? MapDirection(string? direction) =>
-        DirectionExtensions.TryParse(direction, out var parsed) ? parsed.ToGlucoseDirection() : null;
-
 }

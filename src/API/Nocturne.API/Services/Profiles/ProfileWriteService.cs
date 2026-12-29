@@ -39,6 +39,7 @@ public class ProfileWriteService : IProfileWriteService
     private readonly IDocumentProcessingService _processing;
     private readonly ILogger<ProfileWriteService> _logger;
     private readonly IRejectedUploadRecorder? _rejected;
+    private readonly IUpstreamDeletion<Profile>? _upstreamDeletion;
 
     public ProfileWriteService(
         IProfileDecomposer decomposer,
@@ -48,7 +49,8 @@ public class ProfileWriteService : IProfileWriteService
         IDataEventSink<Profile> events,
         IDocumentProcessingService processing,
         ILogger<ProfileWriteService> logger,
-        IRejectedUploadRecorder? rejected = null
+        IRejectedUploadRecorder? rejected = null,
+        IUpstreamDeletion<Profile>? upstreamDeletion = null
     )
     {
         _decomposer = decomposer;
@@ -59,6 +61,7 @@ public class ProfileWriteService : IProfileWriteService
         _processing = processing;
         _logger = logger;
         _rejected = rejected;
+        _upstreamDeletion = upstreamDeletion;
     }
 
     /// <inheritdoc />
@@ -68,16 +71,40 @@ public class ProfileWriteService : IProfileWriteService
     public Task<BulkWrite<Profile>> CreateProfilesAsync(
         IEnumerable<Profile> profiles,
         CancellationToken cancellationToken = default
-    ) =>
-        WriteAsync(profiles, RemoteControlStamp.Received, resolveServedIds: true, cancellationToken);
+    )
+    {
+        var sent = profiles.ToList();
+        foreach (var profile in sent)
+            RefuseTooLarge(profile);
+        return WriteAsync(sent, RemoteControlStamp.Received, resolveServedIds: true, cancellationToken);
+    }
+
+    /// <exception cref="InputRefusedException"><paramref name="profile"/> is over <see cref="ProfileStoreLimits"/>.</exception>
+    private static void RefuseTooLarge(Profile profile)
+    {
+        if (ProfileStoreLimits.RefusalOf(profile) is { } reason)
+            throw new InputRefusedException(reason);
+    }
 
     /// <inheritdoc />
     public Task<BulkWrite<Profile>> ReplaceProfilesAsync(
         IEnumerable<Profile> profiles,
         RemoteControlStamp stamp,
         CancellationToken cancellationToken = default
-    ) =>
-        WriteAsync(profiles, stamp, resolveServedIds: false, cancellationToken);
+    )
+    {
+        // Refusing here would end the sync for every other document, on each run.
+        var written = new List<Profile>();
+        foreach (var profile in profiles)
+        {
+            if (ProfileStoreLimits.RefusalOf(profile) is { } reason)
+                _logger.LogWarning("Profile {Id} from {Source} was not stored: {Reason}", profile.Id, profile.DataSource, reason);
+            else
+                written.Add(profile);
+        }
+
+        return WriteAsync(written, stamp, resolveServedIds: false, cancellationToken);
+    }
 
     /// <summary>
     /// Replaces the stored document of each profile's id (<see cref="IProfileDecomposer.ReplaceBatchAsync"/>).
@@ -93,7 +120,7 @@ public class ProfileWriteService : IProfileWriteService
     {
         var profileList = profiles.ToList();
         _processing.PurifyDocuments(profileList);
-        (profileList, var refused) = UnstorableText.Split(profileList, UnstorableText.ReasonFor);
+        (profileList, var refused) = UnstorableText.Split(profileList, p => UnstorableText.ReasonFor(p) ?? StampReasonFor(p, stamp));
         await UnstorableText.RecordAsync(refused, UnstorableText.Of, _rejected);
 
         if (resolveServedIds)
@@ -123,6 +150,12 @@ public class ProfileWriteService : IProfileWriteService
         };
     }
 
+    /// <summary>Why the time a copied document's remote-control fields count as written at refuses it, or null.</summary>
+    private static string? StampReasonFor(Profile profile, RemoteControlStamp stamp) =>
+        stamp == RemoteControlStamp.DocumentTime && profile.IsValid != false
+            ? RepresentableInstant.RefusalOf(profile.SrvModified ?? 0)
+            : null;
+
     /// <inheritdoc />
     // NIGHTSCOUT-COMPAT: Nightscout 15.0.9's v1 PUT saves the sent document as it is, whatever its isValid. Here
     // isValid: false settles as a create settles it (SettleInvalidAsync): the stored document is deleted.
@@ -137,6 +170,7 @@ public class ProfileWriteService : IProfileWriteService
     {
         if (!ProfileDecomposer.CarriesWritableStore(profile))
             return new ProfileUpdate(profile, null, NothingToWrite: true);
+        RefuseTooLarge(profile);
 
         profile.Id = id;
         await ResolveIdsAsync([profile], cancellationToken);
@@ -195,7 +229,11 @@ public class ProfileWriteService : IProfileWriteService
     {
         var documentId = (await _projection.ResolveDocumentIdsAsync([id], cancellationToken)).GetValueOrDefault(id, id);
         var stored = await _projection.GetStoredProfileByIdAsync(documentId, cancellationToken);
-        var deleted = await _decomposer.DeleteDocumentAsync(documentId, WriteOrigin.Live, cancellationToken) > 0;
+        var deleted = await _upstreamDeletion.AroundAsync(
+            documentId,
+            () => _decomposer.DeleteDocumentAsync(documentId, WriteOrigin.Live, cancellationToken),
+            count => count > 0,
+            cancellationToken) > 0;
 
         if (deleted)
         {

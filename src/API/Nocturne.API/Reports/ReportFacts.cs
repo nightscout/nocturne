@@ -163,7 +163,7 @@ internal static class ReportFacts
     public static ReportFact Glucose(string label, double mgdl, bool useMmol, ReportText? note = null) =>
         Figure(label, ReportGlucose.Scale(mgdl, useMmol), GlucoseUnit(useMmol), GlucoseFormat(useMmol), note);
 
-    public static ReportFact Count(string label, int count, string? unit = null, ReportText? note = null) =>
+    public static ReportFact Count(string label, long count, string? unit = null, ReportText? note = null) =>
         Figure(label, count, unit, "0", note);
 
     /// <summary>A mg/dL value inside a fact's text, in the display unit.</summary>

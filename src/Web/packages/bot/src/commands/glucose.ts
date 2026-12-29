@@ -12,17 +12,27 @@ export function registerGlucoseCommands(bot: Chat) {
   const handleBg = async (event: SlashCommandEvent) => {
     await requireLink(event, async (link) => {
       try {
-        const api = getApi();
-        const result = await api.sensorGlucose.getTrusted(undefined, undefined, 1);
-        const readings = result.data ?? [];
+        const result = await getApi().sensorGlucose.getLatestAsLinkedMember(link.id, {
+          platform: event.adapter.name,
+          platformUserId: event.user.userId,
+        });
 
-        if (!readings.length) {
+        if (!result.permitted) {
+          await event.channel.postEphemeral(
+            event.user,
+            `You do not have permission to see the glucose of ${link.displayName}.`,
+            { fallbackToDM: true }
+          );
+          return;
+        }
+
+        if (!result.data) {
           await event.channel.post(`No recent glucose readings found for ${link.displayName}.`);
           return;
         }
 
         const { unit } = await linkDisplay(link, event);
-        const card = GlucoseCard({ reading: readings[0], unit });
+        const card = GlucoseCard({ reading: result.data, unit });
         await event.channel.post(card);
       } catch (err) {
         logger.error("Error handling /bg command:", err);

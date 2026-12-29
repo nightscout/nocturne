@@ -59,10 +59,8 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         var parameters = ParseV3QueryParameters();
 
         var find = FindQuery
-            .ParseDeviceStatus(
-                ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-                    ?? ConvertV3FilterToV1Find(parameters.Filter))
-            .WithFieldRenamed("identifier", "_id")
+            .ParseDeviceStatus(FindOf(parameters))
+            .WithIdentifierAsId()
             .OnlyValid();
 
         var deviceStatusList = (
@@ -198,8 +196,6 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         foreach (var deviceStatus in recordsList)
             ProcessDeviceStatusForCreation(deviceStatus);
 
-        using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
-
         // A create with isValid: false is not a duplicate of the status its id names: it deletes it, when the
         // write names it (InvalidUploads in Services/V4).
         if (existing is { Id: { } existingId } && single!.IsValid != false)
@@ -273,7 +269,7 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         _logger.LogInformation("Updating device status {Id}", id);
 
         // Nightscout V3 Strict Validation: app field is required for PUT
-        if (!request.TryGetProperty("app", out _))
+        if (request.ValueKind != JsonValueKind.Object || !request.TryGetProperty("app", out _))
         {
             return CreateV3ErrorResponse(400, "Bad or missing app field");
         }
@@ -304,7 +300,8 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             return ImmutableFieldRefusal("isValid");
 
         if (stored is not null
-            && UnwrittenUpdateAnswer(V3Collection.DeviceStatus, request, ToDocument(stored), id, replace: true) is { } refused)
+            && (UnwrittenUpdateAnswer(V3Collection.DeviceStatus, request, ToDocument(stored), id, replace: true)
+                ?? UndatedReplaceRefusal(request)) is { } refused)
             return refused;
 
         if (deviceStatus.Id is { } sentId && !IsServedAs(sentId, id) && !IsServedAs(sentId, stored?.Id))
@@ -312,12 +309,6 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
             return CreateV3ErrorResponse(400, "ID mismatch");
         }
 
-        if (string.IsNullOrEmpty(deviceStatus.CreatedAt))
-        {
-            deviceStatus.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
-        }
-
-        using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
         if (await _deviceStatuses.ReplaceDeviceStatusAsync(id, deviceStatus, cancellationToken) is not null)
             return V3Replaced();
 
@@ -413,7 +404,6 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
         JsonMergePatch.ApplyClientPatch(stored, patchData);
         _documentProcessingService.SanitizeNamed(stored, JsonMergePatch.NamesOf(patchData));
 
-        using var limit = StateSpanWriteScopeGuard.LimitUploads(HttpContext.GetGrantedScopes());
         return await _deviceStatuses.ReplaceDeviceStatusAsync(id, stored, cancellationToken) is null
             ? await DeviceStatusMissingAsync(id, cancellationToken)
             : V3Patched();
@@ -426,7 +416,10 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     private async Task<DeviceStatus?> FindStoredAsync(DeviceStatus status, CancellationToken ct)
     {
         if (!string.IsNullOrEmpty(status.Id))
+        {
+            await _deviceStatuses.SettleServedIdsAsync([status], ct);
             return await _deviceStatuses.GetDeviceStatusByUploadedIdAsync(status.Id, ct);
+        }
 
         var mills = status.Date is > 0 and var date ? date : ParseCreatedAtMills(status.CreatedAt);
         if (status.IsValid == false || mills is null)
@@ -468,10 +461,31 @@ public class DeviceStatusController : BaseV3Controller<DeviceStatus>
     [ErrorEnvelope]
     public Task<ActionResult> GetDeviceStatusHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    )
-        =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get device status records written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of device status records to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/devicestatus/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.DevicesRead)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetDeviceStatusHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3ClockHistoryResponseAsync(
             "devicestatus",
             lastModified,
