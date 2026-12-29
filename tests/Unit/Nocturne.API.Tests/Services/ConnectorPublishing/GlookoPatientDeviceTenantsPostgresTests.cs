@@ -73,7 +73,7 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
             Mock.Of<IPumpSnapshotRepository>(),
             Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<ITreatmentService>(),
-            Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System,
+            Mock.Of<IDecomposedDeviceStatusKeys>(), AidConfigurationDoubles.Recorder(), TimeProvider.System,
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),

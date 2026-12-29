@@ -314,15 +314,27 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         using var ownerOnSite = AuthTestHelpers.CreateBearerClient(Fixture, ownerToken);
         var teamId = await TeamWithStaffAsync(managerClient, staff);
         await ApproveAsync(managerClient, ownerClient, teamId, RoleSeeds.Caretaker, limitTo24Hours: false, staffRule: null);
-        Guid viewer;
+        Guid viewer, caretaker;
         await using (var conn = await OpenPostgresAsync())
         {
-            viewer = await AuthTestHelpers.GetTenantRoleIdAsync(conn, await AuthTestHelpers.GetTenantIdAsync(conn), RoleSeeds.Viewer);
+            var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
+            viewer = await AuthTestHelpers.GetTenantRoleIdAsync(conn, tenantId, RoleSeeds.Viewer);
+            caretaker = await AuthTestHelpers.GetTenantRoleIdAsync(conn, tenantId, RoleSeeds.Caretaker);
         }
         (await ownerOnSite.PutAsJsonAsync(
                 $"/api/v4/member-invites/team-access/{teamId}", new { roleIds = new[] { viewer }, limitTo24Hours = false, accessEndsAt = _now.AddDays(30) }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await TeamAccessAsync(ownerOnSite, teamId)).GetProperty("accessEndsAt").ValueKind.Should().Be(JsonValueKind.String);
+
+        var seen = new { roleIds = new[] { viewer, caretaker }, limitTo24Hours = false };
+        (await ownerOnSite.PutAsJsonAsync(
+                $"/api/v4/member-invites/team-access/{teamId}", new { seen.roleIds, limitTo24Hours = true, seen }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var merged = await TeamAccessAsync(ownerOnSite, teamId);
+        merged.GetProperty("roles").EnumerateArray().Select(r => r.GetProperty("slug").GetString())
+            .Should().Equal([RoleSeeds.Viewer], "the caretaker role was taken away after the page was read");
+        merged.GetProperty("limitTo24Hours").GetBoolean().Should().BeTrue();
+        merged.GetProperty("accessEndsAt").ValueKind.Should().Be(JsonValueKind.String, "the page that was open showed no end");
 
         (await ownerOnSite.PutAsJsonAsync($"/api/v4/member-invites/team-access/{teamId}", new { roleIds = new[] { viewer }, limitTo24Hours = false }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);

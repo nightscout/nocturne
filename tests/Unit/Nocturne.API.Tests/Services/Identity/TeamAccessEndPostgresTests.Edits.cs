@@ -190,6 +190,72 @@ public partial class TeamAccessEndPostgresTests
     }
 
     [Fact]
+    public async Task An_edit_from_an_old_page_changes_only_what_the_owner_changed()
+    {
+        var site = await SiteAsync("edit-stale");
+        var team = await TeamAsync("Clinic");
+        var treatments = await TreatmentsRoleAsync(site);
+        var end = Now.AddDays(4);
+        var access = await FollowAsync(team, site, Gives(site, [site.ViewerRole], limit: true, end: end));
+        var staff = await JoinStaffAsync(team);
+        var seen = new TeamAccessTerms([site.ViewerRole, site.CaretakerRole], false, null);
+
+        (await EditAsync(site, team, new TeamAccessTerms([site.ViewerRole, site.CaretakerRole, treatments], false, null) { Read = seen }))
+            .Should().Be(Edited);
+
+        (await ReasonAsync(site, staff, access)).Should().BeEquivalentTo(new Held([site.ViewerRole, treatments], null, true, end));
+
+        var later = Now.AddDays(6);
+        (await EditAsync(
+                site, team,
+                new TeamAccessTerms([site.CaretakerRole], false, later)
+                {
+                    Read = new TeamAccessTerms([site.ViewerRole, site.CaretakerRole], true, null),
+                }))
+            .Should().Be(Edited);
+
+        (await ReasonAsync(site, staff, access)).Should().BeEquivalentTo(new Held([treatments], null, false, later));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_edit_from_a_page_that_showed_a_passed_end_takes_away_that_end_and_not_one_set_since(bool setSince)
+    {
+        var (site, team, access, staff) = await StaffWithReasonAsync("edit-stale-ended");
+        var later = Now.AddDays(6);
+        await SetAccessEndAsync(site, access, setSince ? later : Passed);
+
+        (await EditAsync(
+                site, team,
+                new TeamAccessTerms([site.ViewerRole, site.CaretakerRole], false, null)
+                {
+                    Read = new TeamAccessTerms([site.ViewerRole], false, Passed),
+                }))
+            .Should().Be(Edited);
+
+        (await ReasonAsync(site, staff, access)).Should().BeEquivalentTo(
+            new Held([site.ViewerRole, site.CaretakerRole], null, false, setSince ? later : null));
+    }
+
+    [Fact]
+    public async Task An_edit_from_an_old_page_is_judged_on_what_it_leaves()
+    {
+        var (site, team, access, staff) = await StaffWithReasonAsync("edit-stale-judged");
+        var held = await ReasonAsync(site, staff, access);
+
+        (await EditAsync(
+                site, team,
+                new TeamAccessTerms([site.CaretakerRole], false, null)
+                {
+                    Read = new TeamAccessTerms([site.ViewerRole, site.CaretakerRole], false, null),
+                }))
+            .Should().Be(new TeamAccessEdit(OwnerDecision.Decided, TeamAccessRefusal.NoRoles));
+
+        (await ReasonAsync(site, staff, access)).Should().BeEquivalentTo(held);
+    }
+
+    [Fact]
     public async Task An_edit_that_changes_nothing_writes_nothing()
     {
         var site = await SiteAsync("edit-same");

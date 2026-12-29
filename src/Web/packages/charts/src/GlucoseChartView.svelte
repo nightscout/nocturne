@@ -209,7 +209,7 @@
             <PredictionTrack markStyle="dots" dotRadius={forecastDotRadius(plotWidth, focusMs)} />
             <IobCobTrack variant="nightscout" {onMarkerClick} />
             <DeviceEventMarkers {onMarkerClick} />
-            <BgCheckMarkers />
+            <BgCheckMarkers {onMarkerClick} />
             <NoteMarkers {onMarkerClick} />
             <ChartHighlight />
           {:else}
@@ -237,7 +237,7 @@
               <SystemEventMarkers />
               <TrackerMarkers />
               <BasalInjectionMarkers {onMarkerClick} />
-              <BgCheckMarkers />
+              <BgCheckMarkers {onMarkerClick} />
               <FluidMarkers />
               <NoteMarkers {onMarkerClick} />
               <ChartHighlight />
