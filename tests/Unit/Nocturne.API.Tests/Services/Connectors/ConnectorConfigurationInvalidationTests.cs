@@ -205,7 +205,8 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         await _configurations.SetVendorStateAsync(
             CanonicalName, ConnectorVendorStateKeys.SignInNotice, JsonNode.Parse("""{"since":5,"answered":false}""")!, default);
 
-        await _service.SaveRuntimeSecretsAsync(ConnectorName, new Dictionary<string, string> { ["refresh_token"] = "rotated" });
+        await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" });
         (await NoticeAsync()).Should().Be("""{"since":5,"answered":false}""");
 
         await _service.SaveSecretsAsync(ConnectorName, new Dictionary<string, string> { ["password"] = "x" }, modifiedBy: null, saver: null);
