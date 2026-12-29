@@ -115,9 +115,8 @@ internal static class V4RecordTables
 
     /// <summary>
     /// The extras rows of the device statuses <paramref name="selector"/> names a row of, deleted or
-    /// not, in any device status table, that have no live row left in one. An extras row has no source
-    /// of its own: it is a part of its status, deleted and released with the status's last sourced row,
-    /// as the delete of one status deletes it by its <see cref="DeviceStatusExtrasEntity.CorrelationId"/>.
+    /// not, in any device status table, that have no live row left in one. An extras row is a part of its
+    /// status, deleted and released with the status's last sourced row, as the delete of one status deletes it by its <see cref="DeviceStatusExtrasEntity.CorrelationId"/>.
     /// </summary>
     /// <remarks>
     /// Reading the deleted rows lifts the soft-delete filter for the whole query, so each live test is
@@ -129,16 +128,27 @@ internal static class V4RecordTables
         var pump = PumpSnapshots.SelectedPerRow(db, selector).IncludingDeleted();
         var uploader = UploaderSnapshots.SelectedPerRow(db, selector).IncludingDeleted();
         var sensorStates = SensorStateReports.SelectedPerRow(db, selector).IncludingDeleted();
-        return db.DeviceStatusExtras.Where(e => e.TenantId == db.TenantId
-            && (aps.Any(s => s.CorrelationId == e.CorrelationId)
-                || pump.Any(s => s.CorrelationId == e.CorrelationId)
-                || uploader.Any(s => s.CorrelationId == e.CorrelationId)
-                || sensorStates.Any(s => s.CorrelationId == e.CorrelationId))
+        return WithoutALiveSnapshot(db).Where(e =>
+            aps.Any(s => s.CorrelationId == e.CorrelationId)
+            || pump.Any(s => s.CorrelationId == e.CorrelationId)
+            || uploader.Any(s => s.CorrelationId == e.CorrelationId)
+            || sensorStates.Any(s => s.CorrelationId == e.CorrelationId));
+    }
+
+    /// <summary>
+    /// The extras rows that <paramref name="selector"/> names themselves and that no live row of their status holds, for a
+    /// release: no other row names the source of a status that never had a snapshot.
+    /// </summary>
+    internal static IQueryable<DeviceStatusExtrasEntity> StatusExtrasOf(NocturneDbContext db, RecordSelector selector) =>
+        WithoutALiveSnapshot(db).Where(SourceFilter.For<DeviceStatusExtrasEntity>(
+            selector, source => e => e.DataSource == source || e.Device == source));
+
+    private static IQueryable<DeviceStatusExtrasEntity> WithoutALiveSnapshot(NocturneDbContext db) =>
+        db.DeviceStatusExtras.Where(e => e.TenantId == db.TenantId
             && !db.ApsSnapshots.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null)
             && !db.PumpSnapshots.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null)
             && !db.UploaderSnapshots.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null)
             && !db.SensorStateReports.Any(s => s.CorrelationId == e.CorrelationId && s.DeletedAt == null));
-    }
 
     /// <summary>
     /// Tables of a kind the data overview counts that it leaves out, each with the reason.

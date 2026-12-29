@@ -1067,13 +1067,15 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected async Task<int?> PublishRecentByRouteAsync<T>(
         IEnumerable<T> records,
         TConfig config,
-        CancellationToken cancellationToken) where T : class
+        CancellationToken cancellationToken,
+        WriteOrigin? origin = null) where T : class
     {
         var route = PublishRoutes.For<T>();
         var publishRecent = route.PublishRecent
             ?? throw new InvalidOperationException($"{typeof(T).Name} has no recent publish member.");
         return await DispatchAsync<T, int?>(route, records, config, null,
-            (publisher, origin) => publishRecent(publisher, records, ConnectorSource, origin, cancellationToken));
+            (publisher, resolved) => publishRecent(publisher, records, ConnectorSource, resolved, cancellationToken),
+            origin);
     }
 
     /// <summary>

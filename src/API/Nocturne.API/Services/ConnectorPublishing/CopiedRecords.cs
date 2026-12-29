@@ -133,8 +133,10 @@ internal sealed class CopiedRecords(
 
     public async Task<IReadOnlyList<CopiedRow>> GetRowsChangedByPersonAsync(
         CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default) =>
-        await copiedRows.GetChangedByPersonAsync(
-            kind, source, from, to, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
+        kind == CopiedRowKind.DeviceStatus
+            ? []
+            : await copiedRows.GetChangedByPersonAsync(
+                kind, source, from, to, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
 
     public async Task<IReadOnlySet<string>> GetHeldRowsAsync(
         CopiedRowKind kind, string source, IReadOnlyCollection<string> keys, CancellationToken cancellationToken = default) =>

@@ -7,10 +7,12 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.DeviceStatuses;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -146,6 +148,24 @@ public class DeviceStatusWithoutSnapshotIdIntegrationTests(ApiIntegrationTestFix
         (await StoredAsync()).Should().Equal((other["_id"]!.GetValue<string>(), "other"));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task One_deleted_with_a_snapshot_stays_deleted_when_it_is_sent_again_without_one(bool erased)
+    {
+        var id = MongoObjectId.NewObjectId();
+        var withPump = Document(id, "first");
+        withPump["pump"] = new JsonObject { ["reservoir"] = 50 };
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(withPump));
+        using var delete = await AuthenticatedClient.DeleteAsync($"/api/v3/devicestatus/{id}?permanent={(erased ? "true" : "false")}");
+        delete.StatusCode.Should().Be(HttpStatusCode.OK, await delete.Content.ReadAsStringAsync());
+
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(Document(id, "first")));
+        await PullAsync(Document(id, "first"));
+
+        (await StoredAsync()).Should().BeEmpty();
+    }
+
     [Fact]
     public async Task Two_statuses_of_one_time_and_other_contents_stay_two_and_a_batch_stores_each_id_once()
     {
@@ -171,24 +191,157 @@ public class DeviceStatusWithoutSnapshotIdIntegrationTests(ApiIntegrationTestFix
         (await StoredAsync()).Should().Equal([(id, "back")], "its app may send it again");
     }
 
-    private Task PullAsync(JsonObject document) => WithTenantScopeAsync(async services =>
+    private Task PullAsync(JsonObject document, string source = DataSources.NightscoutConnector) =>
+        PullAsync([document.Deserialize<DeviceStatus>()!], source);
+
+    private Task PullAsync(DeviceStatus[] statuses, string source = DataSources.NightscoutConnector) => WithTenantScopeAsync(async services =>
     {
         using var pull = NightscoutPull.Begin();
-        await services.GetRequiredService<IDeviceStatusService>().CreateDeviceStatusesAsync(
-            [document.Deserialize<DeviceStatus>()!], DataSources.NightscoutConnector, WriteOrigin.Backfill);
+        await services.GetRequiredService<IDeviceStatusService>().CreateDeviceStatusesAsync(statuses, source, WriteOrigin.Backfill);
         return 0;
     });
 
-    /// <summary>Under the id of the original, an edit would replace the original and a delete remove it from the site.</summary>
+    /// <summary>Write-back sends an edit as a new document that names the original by its identifier, and can fail to remove that.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_pull_of_the_copy_write_back_made_beside_the_original_leaves_the_edit(bool originalLast)
+    {
+        var id = MongoObjectId.NewObjectId();
+        await PullAsync(Document(id, "first"));
+        await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{id}", Document(null, "edited"));
+        DeviceStatus[] Held()
+        {
+            var original = Document(id, "first").Deserialize<DeviceStatus>()!;
+            var copy = Document(MongoObjectId.NewObjectId(), "edited").Deserialize<DeviceStatus>()!;
+            copy.UpstreamIdentifier = id;
+            return originalLast ? [copy, original] : [original, copy];
+        }
+
+        await PullAsync(Held());
+        (await StoredAsync()).Should().Equal((id, "edited"));
+
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/devicestatus/{id}")).IsSuccessStatusCode.Should().BeTrue();
+        await PullAsync(Held());
+        (await StoredAsync()).Should().BeEmpty();
+    }
+
     [Fact]
-    public async Task A_pulled_status_is_stored_once_and_not_under_the_id_of_the_original()
+    public async Task An_identifier_that_names_no_stored_status_leaves_a_pulled_one_its_id()
+    {
+        var status = Document(MongoObjectId.NewObjectId(), "first").Deserialize<DeviceStatus>()!;
+        status.UpstreamIdentifier = Guid.NewGuid().ToString();
+
+        await PullAsync([status]);
+
+        (await StoredAsync()).Should().Equal((status.Id!, "first"));
+    }
+
+    private async Task<string?> StoredSourceAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return (await db.DeviceStatusExtras.SingleAsync()).DataSource;
+    }
+
+    [Theory]
+    [InlineData(DataSources.NightscoutConnector)]
+    [InlineData(DataSources.NightscoutApiImport)]
+    public async Task A_status_of_a_Nightscout_site_is_stored_and_changed_and_deleted_under_the_id_of_the_original(string source)
     {
         var id = MongoObjectId.NewObjectId();
 
-        await PullAsync(Document(id, "first"));
+        await PullAsync(Document(id, "first"), source);
+        await PullAsync(Document(id, "first"), source);
+        (await StoredAsync()).Should().Equal((id, "first"));
+        (await StoredSourceAsync()).Should().Be(source);
+
+        await PullAsync(Document(id, "changed there"), source);
+        (await StoredAsync()).Should().Equal((id, "changed there"));
+
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/devicestatus/{id}")).IsSuccessStatusCode.Should().BeTrue();
+        await PullAsync(Document(id, "changed there"), source);
+        (await StoredAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_pulled_status_keeps_its_source_through_an_edit_and_gives_it_to_a_snapshot_the_edit_adds()
+    {
+        var id = MongoObjectId.NewObjectId();
         await PullAsync(Document(id, "first"));
 
-        (await StoredAsync()).Should().ContainSingle().Which.Id.Should().NotBe(id);
+        await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{id}", Document(null, "edited"));
+        (await StoredAsync()).Should().Equal((id, "edited"));
+        (await StoredSourceAsync()).Should().Be(DataSources.NightscoutConnector);
+
+        var withPump = Document(null, "pump");
+        withPump["pump"] = new JsonObject { ["reservoir"] = 50 };
+        await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{id}", withPump);
+        (await StoredAsync()).Should().Equal((id, "pump"));
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.PumpSnapshots.SingleAsync()).DataSource.Should().Be(DataSources.NightscoutConnector);
+
+        await AuthenticatedClient.PutAsJsonAsync($"/api/v3/devicestatus/{id}", Document(null, "alone"));
+        (await StoredAsync()).Should().Equal((id, "alone"));
+        (await StoredSourceAsync()).Should().Be(DataSources.NightscoutConnector);
+    }
+
+    /// <summary>One uploaded without a source may be a copy of what the site holds, so the site's is not write-back's to remove.</summary>
+    [Fact]
+    public async Task A_pull_claims_an_uploaded_status_that_names_no_source()
+    {
+        var id = await StoreAsync("ObjectId");
+        (await StoredSourceAsync()).Should().BeNull();
+
+        await PullAsync(Document(id, "first"));
+
+        (await StoredAsync()).Should().Equal((id, "first"));
+        (await StoredSourceAsync()).Should().Be(DataSources.NightscoutConnector);
+    }
+
+    private Task AllowReimportAsync(RecordSelector selector) => WithTenantScopeAsync(async services =>
+    {
+        await services.GetRequiredService<ISourceOwnedDataPurge>().AllowReimportAsync(selector, CancellationToken.None);
+        return 0;
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_deleted_status_comes_back_once_its_source_may_send_it_again(bool erased)
+    {
+        var id = MongoObjectId.NewObjectId();
+        await PullAsync(Document(id, "first"));
+        using var delete = await AuthenticatedClient.DeleteAsync($"/api/v3/devicestatus/{id}?permanent={(erased ? "true" : "false")}");
+        delete.StatusCode.Should().Be(HttpStatusCode.OK, await delete.Content.ReadAsStringAsync());
+
+        await AllowReimportAsync(RecordSelector.ForSource("another-source"));
+        await PullAsync(Document(id, "first"));
+        (await StoredAsync()).Should().BeEmpty();
+
+        await AllowReimportAsync(RecordSelector.ForSource(DataSources.NightscoutConnector));
+        await PullAsync(Document(id, "first"));
+        (await StoredAsync()).Should().Equal((id, "first"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_deleted_status_comes_back_once_the_app_that_wrote_it_may_send_it_again(bool erased)
+    {
+        var id = await StoreAsync("ObjectId");
+        var writer = Guid.CreateVersion7();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await db.DeviceStatusExtras.ExecuteUpdateAsync(u => u.SetProperty(e => e.WriterGrantId, writer));
+        using var delete = await AuthenticatedClient.DeleteAsync($"/api/v3/devicestatus/{id}?permanent={(erased ? "true" : "false")}");
+        delete.StatusCode.Should().Be(HttpStatusCode.OK, await delete.Content.ReadAsStringAsync());
+
+        await AllowReimportAsync(RecordSelector.ForWriters([Guid.CreateVersion7()]));
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(Document(id, "first")));
+        (await StoredAsync()).Should().BeEmpty();
+
+        await AllowReimportAsync(RecordSelector.ForWriters([writer]));
+        await AuthenticatedClient.PostAsJsonAsync("/api/v1/devicestatus", new JsonArray(Document(id, "first")));
+        (await StoredAsync()).Should().Equal((id, "first"));
     }
 
     [Fact]
