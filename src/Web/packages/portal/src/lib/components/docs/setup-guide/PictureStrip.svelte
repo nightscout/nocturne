@@ -35,7 +35,7 @@
 </script>
 
 {#snippet side(nodes: readonly PictureNode[])}
-  <span class="flex items-center gap-1">
+  <span class="flex items-center gap-1 max-[18rem]:flex-wrap">
     {#if nodes.length > FITS}
       <span class="px-0.5 text-xs text-muted-foreground">+{nodes.length - FITS + 1}</span>
     {/if}
@@ -48,9 +48,10 @@
   </span>
 {/snippet}
 
-<!-- The picture for a phone: the same parts from left to right, without their names. -->
+<!-- The picture for a phone: the same parts from left to right, without their names. With very large
+text, the row is wider than the phone. -->
 <div
-  class="flex shrink-0 items-center gap-1"
+  class="flex shrink-0 items-center gap-1 max-[18rem]:shrink max-[18rem]:flex-wrap"
   role="img"
   aria-label={names.length > 0 ? `Your setup now: ${names.join(", ")}` : "Your setup is empty now"}
 >
