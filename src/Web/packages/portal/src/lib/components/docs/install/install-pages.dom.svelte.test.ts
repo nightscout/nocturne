@@ -7,10 +7,13 @@ import { docsSite } from "../site/site.svelte.js";
 import { INSTALL_PLACE_IDS, SHARED_GUIDE_IDS, suggestedGuide } from "./guide-ids.js";
 import { installSections, readingRange, sectionHeading } from "./install-guides.svelte.js";
 
-const pages = import.meta.glob<{ default: Component }>([
-  "../../../../routes/docs/installation/**/+page.svelte",
-  "../../../../content/docs/installation/*.svx",
-]);
+const pages = import.meta.glob<{ default: Component }>(
+  [
+    "../../../../routes/docs/installation/**/+page.svelte",
+    "../../../../content/docs/installation/*.svx",
+  ],
+  { eager: true }
+);
 const addresses = Object.keys(pages).map((file) =>
   file
     .replace(/^.*\/docs\//, "/docs/")
@@ -21,8 +24,8 @@ const addresses = Object.keys(pages).map((file) =>
 let shown: ReturnType<typeof mount> | undefined;
 const plausible = vi.fn();
 
-async function show(address: string): Promise<void> {
-  const { default: Page } = await pages[Object.keys(pages)[addresses.indexOf(address)]]();
+function show(address: string): void {
+  const { default: Page } = pages[Object.keys(pages)[addresses.indexOf(address)]];
   Object.assign(page, { url: new URL(address, "https://docs.example.com") });
   history.replaceState(null, "", address);
   shown = mount(Page, { target: document.body });
@@ -107,7 +110,7 @@ describe("the pages of the installation guides", () => {
   });
 
   it.each(Object.entries(STEPS))("mark the steps of %s for analytics", async (id, steps) => {
-    await show(`/docs/installation/${id}`);
+    show(`/docs/installation/${id}`);
     expect(
       all("[data-install-step]").map((el) => [el.dataset.installStep, el.id, oneLine(el)])
     ).toEqual(steps);
@@ -117,7 +120,7 @@ describe("the pages of the installation guides", () => {
 
   it("mark the other way of Portainer", async () => {
     localStorage.setItem("nocturne-docs:install-choices:portainer", '{"deploy":"editor"}');
-    await show("/docs/installation/portainer");
+    show("/docs/installation/portainer");
     expect(all("[data-install-step]").map((el) => el.dataset.installStep)).toEqual([
       "manual",
       "verify",
@@ -126,7 +129,7 @@ describe("the pages of the installation guides", () => {
   });
 
   it("report a copied command with its step", async () => {
-    await show("/docs/installation/install-script");
+    show("/docs/installation/install-script");
     all("#step-2 ~ div button")[0].click();
     await tick();
     await vi.waitFor(() =>
@@ -140,7 +143,7 @@ describe("the pages of the installation guides", () => {
   it.each(SHARED_GUIDE_IDS)("show each shared section of %s, in order", async (id) => {
     for (const host of ["", "example.com", "name.duckdns.org"]) {
       docsSite.set(host);
-      await show(`/docs/installation/${id}`);
+      show(`/docs/installation/${id}`);
       const sections = installSections(id, {
         host: docsSite.host,
         duckDns: host.endsWith("duckdns.org"),
@@ -154,7 +157,7 @@ describe("the pages of the installation guides", () => {
   });
 
   it.each(SHARED_GUIDE_IDS)("tell the reader of %s to open the new site at once", async (id) => {
-    await show(`/docs/installation/${id}`);
+    show(`/docs/installation/${id}`);
     const { id: last } = installSections(id).findLast(({ part }) => part === "site")!;
     let text = "";
     for (let el = document.getElementById(last)!.nextElementSibling; el; el = el.nextElementSibling)
@@ -167,12 +170,12 @@ describe("the pages of the installation guides", () => {
 
   it("have the domain of the reader in the commands", async () => {
     docsSite.set("example.org");
-    await show("/docs/installation/install-script");
+    show("/docs/installation/install-script");
     expect(code()).toContain(
       "curl -fsSL https://github.com/nightscout/nocturne/releases/latest/download/install.sh -o install.sh\nsudo BASE_DOMAIN=example.org bash install.sh"
     );
     close();
-    await show("/docs/installation/oracle-cloud");
+    show("/docs/installation/oracle-cloud");
     expect(code()).toContain(
       "BASE_DOMAIN=example.org bash <(curl -fsSL https://github.com/nightscout/nocturne/releases/latest/download/oracle-cloud-install.sh)"
     );
@@ -181,7 +184,7 @@ describe("the pages of the installation guides", () => {
 
 describe("where to stop reading", () => {
   it.each(SHARED_GUIDE_IDS)("names headings that %s has, in order", async (id) => {
-    await show(`/docs/installation/${id}`);
+    show(`/docs/installation/${id}`);
     const headings = all("h2").map(oneLine);
     const domain = readingRange(id, "domain");
     const server = readingRange(id, "server");
@@ -201,7 +204,7 @@ describe("the keys that a page makes", () => {
     "go to the file, and never to a link, the storage or analytics: %s",
     async (id) => {
       docsSite.set("example.com");
-      await show(`/docs/installation/${id}`);
+      show(`/docs/installation/${id}`);
       button("Download nocturne-keys").click();
       flushSync();
       document.getElementById("env-saved")!.click();
@@ -234,7 +237,7 @@ describe("the keys that a page makes", () => {
 
 describe("the helper on the installation page", () => {
   it("suggests the guide for each place, and reports it as the list does", async () => {
-    await show("/docs/installation");
+    show("/docs/installation");
     const cards = all("[role=radio]");
     expect(cards).toHaveLength(INSTALL_PLACE_IDS.length);
     for (const [index, place] of INSTALL_PLACE_IDS.entries()) {
