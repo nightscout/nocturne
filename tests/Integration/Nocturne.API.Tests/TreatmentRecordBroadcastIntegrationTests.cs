@@ -17,6 +17,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Health;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -259,6 +260,47 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
 
         Told().Should().Be(("update", carbs));
         Log.Served.Single().Treatment.Fat.Should().Be(4);
+    }
+
+    /// <summary>The line of an entry has its id, so the carbs of an earlier match lose it, and with it their food.</summary>
+    [Fact]
+    public async Task Carbs_that_lose_their_food_to_a_later_match_are_told_of_too()
+    {
+        var entry = new ConnectorFoodEntryEntity
+        {
+            Id = Guid.CreateVersion7(),
+            ConnectorSource = DataSources.MyFitnessPalConnector,
+            ExternalEntryId = "eaten",
+            ExternalFoodId = "food",
+            FoodName = "soup",
+            MealName = "Lunch",
+            ConsumedAt = _at,
+            Carbs = 30,
+            Servings = 1,
+        };
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            db.Add(entry);
+            await db.SaveChangesAsync();
+        }
+
+        async Task AcceptAsync(Guid carbs) => (await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v4/meal-matching/accept", new { foodEntryId = entry.Id, carbIntakeId = carbs, carbs = 30, timeOffsetMinutes = 0 })).IsSuccessStatusCode.Should().BeTrue();
+        var first = await PostAsync("nutrition/carbs", new { timestamp = _at, carbs = 30 });
+        var second = await PostAsync("nutrition/carbs", new { timestamp = _at.AddMinutes(-10), carbs = 30 });
+        await AcceptAsync(first);
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var stored = db.Set<ConnectorFoodEntryEntity>().Single();
+            (stored.Status, stored.MatchedCarbIntakeId, stored.ResolvedAt) = (ConnectorFoodEntryStatus.Pending, null, null);
+            await db.SaveChangesAsync();
+        }
+
+        Log.Clear();
+        await AcceptAsync(second);
+
+        Log.Served.Select(s => (s.Action, s.Treatment.RecordId, s.Treatment.FoodType))
+            .Should().BeEquivalentTo([("update", (Guid?)first, null), ("update", (Guid?)second, "soup")]);
     }
 
     /// <summary>What a write of a food does to the name of the carbs that have it.</summary>

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { flushSync } from "svelte";
+import { flushSync, untrack } from "svelte";
 import { command, form, getRequestEvent, query } from "$app/server";
 import { z } from "zod";
 import { contextQuery, deferredQuery, pendingQuery, remoteQuery } from "./remote-resource";
@@ -320,6 +320,31 @@ describe("remoteQuery", () => {
 
     await expect(resource.refresh()).resolves.toBeUndefined();
     expect(refresh).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a command called in an effect", () => {
+  const LIMIT = 20;
+
+  function callsInEffect(call: (send: () => unknown) => void): number {
+    let calls = 0;
+    const send = command(async () => {});
+    const stop = $effect.root(() => {
+      $effect(() => {
+        if (++calls < LIMIT) call(send);
+      });
+    });
+    flushSync();
+    stop();
+    return calls;
+  }
+
+  it("runs a tracked effect again without end", () => {
+    expect(callsInEffect((send) => send())).toBe(LIMIT);
+  });
+
+  it("runs an effect that calls it untracked once", () => {
+    expect(callsInEffect((send) => untrack(send))).toBe(1);
   });
 });
 

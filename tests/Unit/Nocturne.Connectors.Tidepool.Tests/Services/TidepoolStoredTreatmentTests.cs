@@ -8,6 +8,7 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
 using Nocturne.Core.Contracts.V4;
@@ -287,6 +288,239 @@ public class TidepoolStoredTreatmentTests
         await SyncAsync(boluses, [wizard]);
 
         Carbs.Should().Equal(("tidepool_w1", total));
+    }
+
+    /// <summary>Carbs of a stored record, minutes after noon. A wizard gave its id to the group of its bolus.</summary>
+    private static CarbIntake Row(string id, double minutesLater = 0, double grams = 45, bool namesGroup = false) => new()
+    {
+        LegacyId = $"tidepool_{id}",
+        Timestamp = DateTime.Parse(Noon, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal).AddMinutes(minutesLater),
+        Carbs = grams,
+        CorrelationId = namesGroup ? new ConnectorLegacyIds("tidepool").GroupOf(id) : null,
+    };
+
+    private void Deleted(string id, double minutesLater = 0, double grams = 45, bool namesGroup = false, params CarbIntake[] stayed) =>
+        _store.DeletedCarbs.Add(new(Row(id, minutesLater, grams, namesGroup), stayed));
+
+    private static string At(double minutesLater) =>
+        DateTime.Parse(Noon, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal).AddMinutes(minutesLater).ToString("O", CultureInfo.InvariantCulture);
+
+    /// <summary>The copies of one food are one deleted meal, so another wizard of the same carbs is another meal.</summary>
+    [Fact]
+    public async Task DeletedCopiesOfOneFood_HoldBackOneWizard()
+    {
+        Deleted("f1", 1);
+        Deleted("f2", 1.2);
+
+        await SyncAsync([], [Wizard("\"carbInput\": 45", id: "w1"), Wizard("\"carbInput\": 45", At(4), "w2")]);
+
+        Carbs.Should().Equal(("tidepool_w2", 45));
+    }
+
+    /// <summary>Two wizards minutes apart are two meals, so the second one counts, and once when its food comes.</summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task AWizardMinutesAfterADeletedOne_CountsOnce(int foods)
+    {
+        Deleted("w1", namesGroup: true);
+
+        await SyncAsync([], [Wizard("\"carbInput\": 45", At(2.4), "w2"), .. Enumerable.Repeat(Food(45, At(5.2)), foods)]);
+        await SyncAsync([], [Wizard("\"carbInput\": 45", At(2.4), "w2"), Food(45, At(5.2))]);
+
+        Carbs.Sum(row => row.Carbs).Should().Be(45);
+    }
+
+    /// <summary>Only a wizard repeats a food minutes away. Two foods of the same carbs are two.</summary>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 45)]
+    public async Task ADeletedRecord_HoldsBackAFoodMinutesAwayOnlyWhenItWasAWizard(bool wizard, double total)
+    {
+        Deleted("x1", 2, namesGroup: wizard);
+
+        await SyncAsync([], [Food(45)]);
+
+        Carbs.Sum(row => row.Carbs).Should().Be(total);
+    }
+
+    /// <summary>Two copies of a deleted wizard, of which the first named the group, hold back one food.</summary>
+    [Fact]
+    public async Task DeletedCopiesOfOneWizard_HoldBackOneFood()
+    {
+        Deleted("w0", 0.3);
+        Deleted("w1", 0.4, namesGroup: true);
+
+        await SyncAsync([], [Food(45, At(1)), Food(45, At(4), "f2")]);
+
+        Carbs.Should().Equal(("tidepool_f2", 45));
+    }
+
+    /// <summary>A deleted wizard and the food that is left of its meal, both of which Tidepool gives under another id.</summary>
+    [Fact]
+    public async Task WhatAPersonLeftOfAMeal_StaysWhenBothHalvesGetAnotherId()
+    {
+        await SyncAsync([], [Food(45, At(1))]);
+        Deleted("w1", namesGroup: true);
+
+        await SyncAsync([], [Food(45, At(1), "f2"), Wizard("\"carbInput\": 45", At(0.1), "w2")]);
+
+        Carbs.Should().Equal(("tidepool_f2", 45));
+    }
+
+    [Theory]
+    [InlineData(5, 45, 0)]
+    [InlineData(5.1, 45, 45)]
+    [InlineData(-5, 45, 0)]
+    [InlineData(2, 44, 45)]
+    public async Task ADeletedFood_HoldsBackAWizardOfItsCarbsWithinFiveMinutes(double minutesLater, double grams, double total)
+    {
+        Deleted("f1", minutesLater, grams);
+
+        await SyncAsync([], [Wizard("\"carbInput\": 45")]);
+
+        Carbs.Sum(row => row.Carbs).Should().Be(total);
+    }
+
+    /// <summary>The deleted food is only near the first wizard, and the other food is near both.</summary>
+    [Fact]
+    public async Task ADeletedFood_TakesItsOwnWizard_AndLeavesTheNextOneItsFood()
+    {
+        Deleted("f1", 1);
+
+        await SyncAsync([], [Wizard("\"carbInput\": 45"), Wizard("\"carbInput\": 45", At(8), "w2"), Food(45, At(5), "f2")]);
+
+        Carbs.Sum(row => row.Carbs).Should().Be(45);
+    }
+
+    [Fact]
+    public async Task ADeletedWizard_TakesItsOwnFood_AndLeavesTheNextOneItsWizard()
+    {
+        Deleted("x1", namesGroup: true);
+
+        await SyncAsync([], [Food(45, At(1)), Food(45, At(5.4), "f2"), Wizard("\"carbInput\": 45", At(5.5), "w2")]);
+
+        Carbs.Sum(row => row.Carbs).Should().Be(45);
+    }
+
+    [Fact]
+    public async Task ADeletedFoodThatTidepoolCorrectedToNothing_HoldsBackNoWizard()
+    {
+        Deleted("f1", 1);
+
+        await SyncAsync([], [Wizard("\"carbInput\": 45"), Food(0, At(1))]);
+
+        Carbs.Should().Equal(("tidepool_w1", 45));
+    }
+
+    /// <summary>The person kept the other half of the meal, which Tidepool gives under another id now.</summary>
+    [Theory]
+    [InlineData(true, 1)]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public async Task ADeletedWizard_LeavesTheFoodThatThePersonKept(bool stillGiven, double foodAt)
+    {
+        Deleted("w1", namesGroup: true, stayed: Row("f1", foodAt));
+
+        await SyncAsync([], [Food(45, At(foodAt), "f2"), Wizard("\"carbInput\": 45", id: stillGiven ? "w1" : "w2")]);
+
+        Carbs.Should().Equal(("tidepool_f2", 45));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADeletedFood_LeavesTheWizardThatThePersonKept(bool stillGiven)
+    {
+        Deleted("f1", 1, stayed: Row("w1", namesGroup: true));
+
+        await SyncAsync([], [Food(45, At(1), stillGiven ? "f1" : "f2"), Wizard("\"carbInput\": 45", id: "w2"), Food(20, At(3), "f3")]);
+
+        Carbs.Should().Equal(("tidepool_f3", 20), ("tidepool_w2", 45));
+    }
+
+    /// <summary>Tidepool did not give the half that the person kept for a sync, and gives it again under its own id.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task WhatAPersonKept_CountsWhenItComesBackUnderItsOwnId(bool wizard)
+    {
+        if (wizard)
+            Deleted("f1", 1, stayed: Row("w1", namesGroup: true));
+        else
+            Deleted("w1", namesGroup: true, stayed: Row("f1", 1));
+
+        await SyncAsync([], [Food(45, At(1)), Wizard("\"carbInput\": 45")]);
+
+        Carbs.Should().Equal((wizard ? "tidepool_w1" : "tidepool_f1", 45));
+    }
+
+    /// <summary>What stayed is the food, a food of other carbs, another wizard, or a food of the same carbs that is another meal.</summary>
+    [Theory]
+    [InlineData(1, 45, false, 45)]
+    [InlineData(1, 20, false, 0)]
+    [InlineData(4, 45, true, 0)]
+    [InlineData(3, 45, false, 0)]
+    public async Task ADeletedWizard_LeavesItsFoodOnlyWhenThatIsWhatStayed(double minutesLater, double grams, bool wizard, double total)
+    {
+        Deleted("w1", namesGroup: true, stayed: Row("x9", minutesLater, grams, wizard));
+
+        await SyncAsync([], [Food(45, At(1), "f2")]);
+
+        Carbs.Sum(row => row.Carbs).Should().Be(total);
+    }
+
+    /// <summary>What Tidepool still gives says itself what it is, whatever group it is in.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task WhatStayedAndIsStillGiven_IsWhatTidepoolSays(bool wizard, bool namesGroup)
+    {
+        if (wizard)
+        {
+            Deleted("w1", namesGroup: true, stayed: Row("w2", 3, namesGroup: namesGroup));
+            await SyncAsync([], [Food(45, At(-3), "f1"), Wizard("\"carbInput\": 45", At(3), "w2")]);
+            Carbs.Should().Equal(("tidepool_w2", 45));
+        }
+        else
+        {
+            Deleted("f1", 1, stayed: Row("f2", 5, namesGroup: namesGroup));
+            await SyncAsync([], [Wizard("\"carbInput\": 45", At(-3)), Food(45, At(5), "f2")]);
+            Carbs.Should().Equal(("tidepool_f2", 45));
+        }
+    }
+
+    /// <summary>The person deleted the wizard, kept the food, and deleted that later too.</summary>
+    [Fact]
+    public async Task AFoodThatThePersonKeptAndThenDeleted_StaysDeleted()
+    {
+        Deleted("w1", namesGroup: true, stayed: Row("f1", 1));
+        Deleted("f2", 1);
+
+        await SyncAsync([], [Food(45, At(1.1), "f3")]);
+
+        Carbs.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ADeletedFoodThatTidepoolStillGives_HoldsBackItsWizard()
+    {
+        Deleted("f1", 1);
+
+        await SyncAsync([], [Wizard("\"carbInput\": 45"), Food(45, At(1))]);
+
+        Carbs.Should().BeEmpty();
+    }
+
+    /// <summary>One entry of the calculator beside the deleted meal has another amount, and is another meal.</summary>
+    [Fact]
+    public async Task AnotherMealBesideADeletedOne_Counts()
+    {
+        Deleted("f1", 1);
+
+        await SyncAsync([], [Wizard("\"carbInput\": 45"), Wizard("\"carbInput\": 20", At(1), "w2"), Food(20, At(2), "f2")]);
+
+        Carbs.Should().Equal(("tidepool_w2", 20));
     }
 
     [Fact]

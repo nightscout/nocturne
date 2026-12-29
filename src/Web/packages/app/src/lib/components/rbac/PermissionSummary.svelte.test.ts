@@ -14,13 +14,14 @@ describe("PermissionSummary", () => {
     await expect.element(page.getByText("Read & write", { exact: true })).toBeVisible();
   });
 
-  it("lists managing audit settings without the audit log row it implies", async () => {
-    await render(PermissionSummary, { props: { permissions: ["audit.manage", "audit.read"] } });
+  it("lists the permissions that another permission covers", async () => {
+    await render(PermissionSummary, {
+      props: { permissions: ["tenant.settings", "alerts.readwrite", "audit.manage"] },
+    });
 
-    await expect.element(page.getByText("Manage audit settings", { exact: true })).toBeVisible();
-    await expect
-      .element(page.getByText("View audit logs", { exact: true }))
-      .not.toBeInTheDocument();
+    await expect.element(page.getByText("Site settings", { exact: true })).toBeVisible();
+    for (const covered of ["Data sources", "Silence alarms", "View audit logs"])
+      await expect.element(page.getByText(covered, { exact: true })).toBeVisible();
   });
 
   it("collapses a full-access grant to one row", async () => {

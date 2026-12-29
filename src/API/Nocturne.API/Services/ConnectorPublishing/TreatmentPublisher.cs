@@ -784,13 +784,14 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             null =>
             [
                 _repositories.Boluses, _repositories.CarbIntakes, _repositories.BGChecks, _repositories.DeviceEvents,
-                _repositories.TempBasals, _basalInjectionRepository, _repositories.Notes,
+                _repositories.TempBasals, _basalInjectionRepository, _repositories.Notes, _repositories.BolusCalculations,
             ],
             SyncDataType.Boluses => [_repositories.Boluses],
             SyncDataType.CarbIntake => [_repositories.CarbIntakes],
             SyncDataType.ManualBG or SyncDataType.BGChecks => [_repositories.BGChecks],
             SyncDataType.DeviceEvents => [_repositories.DeviceEvents],
             SyncDataType.Notes => [_repositories.Notes],
+            SyncDataType.BolusCalculations => [_repositories.BolusCalculations],
             SyncDataType.TempBasals => [_repositories.TempBasals],
             SyncDataType.BasalInjections => [_basalInjectionRepository],
             _ => [],
@@ -915,6 +916,11 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         var stored = await _repositories.CarbIntakes.GetByLegacyIdsAsync(legacyIds, cancellationToken);
         return stored.ToDictionary(c => c.LegacyId!, StringComparer.Ordinal);
     }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<DeletedCarbs>> GetDeletedCarbIntakesAsync(
+        string source, DateTime from, DateTime to, TimeSpan sameMeal, CancellationToken cancellationToken = default)
+        => _repositories.CarbIntakes.GetDeletedByPersonAsync(source, from, to, sameMeal, cancellationToken);
 
     /// <inheritdoc />
     public Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(
