@@ -19,9 +19,11 @@ public class DevTenantSeedResourceTests
         var api = builder.AddContainer("api", "api-image").WithHttpEndpoint(name: "http");
         var seed = builder.AddDevTenantSeed("dev-seed", api, sampleDataDays: 30);
 
-        // Nothing listens on the port, so the seed fails to connect.
+        // Bound and never listening: nobody else can take the port, and the seed fails to connect.
+        using var silent = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        silent.Bind(new IPEndPoint(IPAddress.Loopback, 0));
         var endpoint = api.Resource.Annotations.OfType<EndpointAnnotation>().Single();
-        endpoint.AllocatedEndpoint = new AllocatedEndpoint(endpoint, "localhost", UnusedPort());
+        endpoint.AllocatedEndpoint = new AllocatedEndpoint(endpoint, "localhost", ((IPEndPoint)silent.LocalEndPoint!).Port);
 
         await using var app = builder.Build();
         var notifications = app.Services.GetRequiredService<ResourceNotificationService>();
@@ -113,12 +115,5 @@ public class DevTenantSeedResourceTests
             timeout.Token);
         await FluentActions.Awaiting(() => initialize).Should().ThrowAsync<Exception>();
         return ended.Snapshot;
-    }
-
-    private static int UnusedPort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 }

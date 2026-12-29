@@ -10,8 +10,8 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 
 public class LoopbackPortTests
 {
-    /// <summary>IPv6 loopback, or a second IPv4 loopback address on a machine with no IPv6.</summary>
-    private static readonly IPAddress SecondAddress = Socket.OSSupportsIPv6 ? IPAddress.IPv6Loopback : IPAddress.Parse("127.0.0.2");
+    /// <summary>IPv6 loopback, or a second IPv4 loopback address on a machine that has none.</summary>
+    private static readonly IPAddress SecondAddress = HasIPv6Loopback() ? IPAddress.IPv6Loopback : IPAddress.Parse("127.0.0.2");
 
     private static readonly IPAddress[] Both = [IPAddress.Loopback, SecondAddress];
 
@@ -23,11 +23,12 @@ public class LoopbackPortTests
     {
         using var taken = LoopbackPort.Reserve(
             [.. Both.Where((_, i) => i == 0 ? onFirst : onSecond)], () => 0);
-        var candidates = new Queue<int>([taken.Number, 0]);
-        using var port = LoopbackPort.Reserve(Both, candidates.Dequeue);
+        var asked = 0;
+        using var port = LoopbackPort.Reserve(Both, () => asked++ == 0 ? taken.Number : 0);
 
         await using var app = await ServeAsync(port);
 
+        asked.Should().BeGreaterThan(1);
         port.Number.Should().NotBe(taken.Number);
         foreach (var address in Both)
             (await GetAsync(address, port.Number)).Should().Be("ours");
@@ -61,6 +62,20 @@ public class LoopbackPortTests
 
         FluentActions.Invoking(() => LoopbackPort.Reserve([IPAddress.Loopback], () => taken.Number))
             .Should().Throw<SocketException>().Which.SocketErrorCode.Should().Be(SocketError.AddressAlreadyInUse);
+    }
+
+    private static bool HasIPv6Loopback()
+    {
+        try
+        {
+            using var socket = new Socket(AddressFamily.InterNetworkV6, SocketType.Stream, ProtocolType.Tcp);
+            socket.Bind(new IPEndPoint(IPAddress.IPv6Loopback, 0));
+            return true;
+        }
+        catch (SocketException)
+        {
+            return false;
+        }
     }
 
     private static async Task<WebApplication> ServeAsync(LoopbackPort port)

@@ -94,6 +94,9 @@ public class MigrationMongoSourceTests
 
         var useClosed = async () => await closed.Database.ListCollectionNamesAsync();
         await useClosed.Should().ThrowAsync<ObjectDisposedException>();
+        // What the closed client sent before is no proof that the other one asks.
+        while (listener.Pending())
+            (await listener.AcceptTcpClientAsync()).Dispose();
         var received = ReceivesAsync(listener);
         (await AskAsync(kept, until: () => received.IsCompleted)).Should().BeOfType<TimeoutException>("nothing there speaks MongoDB");
         received.IsCompletedSuccessfully.Should().BeTrue("the client still asks");
@@ -120,8 +123,13 @@ public class MigrationMongoSourceTests
             });
 
         var received = ReceivesAsync(listener);
-        await AskAsync(source, until: () => allowed ? received.IsCompleted : !judged.IsEmpty);
+        var failure = await AskAsync(source, until: () => received.IsCompleted);
 
+        if (allowed)
+            failure.Should().BeOfType<TimeoutException>();
+        else
+            failure.Should().BeOfType<MigrationSourceException>()
+                .Which.Cause.Should().Be(MigrationFailureCause.PrivateAddressNotAllowed);
         judged.Should().NotBeEmpty().And.OnlyContain(address => IPAddress.IsLoopback(address));
         received.IsCompletedSuccessfully.Should().Be(allowed);
     }

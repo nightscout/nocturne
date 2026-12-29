@@ -366,13 +366,17 @@ public class ServiceDefaultsLoggingTests
         var received = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         await using var collector = await StartCollectorAsync(received);
 
-        CaptureConsole(
-            Environments.Production,
-            logger => logger.LogError(Thrown($"GET {path} failed", "plain"), "Failed"),
-            otlpEndpoint: collector.Urls.Single(),
-            settings: new() { ["OTEL_EXPORTER_OTLP_PROTOCOL"] = "http/protobuf" },
-            redactSecrets: true
-        );
+        // The exporter gives up on a request that a busy machine answers too late.
+        for (var attempt = 0; attempt < 5 && !received.Task.IsCompleted; attempt++)
+        {
+            CaptureConsole(
+                Environments.Production,
+                logger => logger.LogError(Thrown($"GET {path} failed", "plain"), "Failed"),
+                otlpEndpoint: collector.Urls.Single(),
+                settings: new() { ["OTEL_EXPORTER_OTLP_PROTOCOL"] = "http/protobuf" },
+                redactSecrets: true
+            );
+        }
 
         var body = await received.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var shown = path.Replace("hunter2", "{redacted}");
