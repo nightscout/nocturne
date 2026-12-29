@@ -143,7 +143,7 @@ public class OidcProviderRepositoryTests : IDisposable
         await AgeAsync(id);
 
         var kept = await Providers().UpdateAsync(id, new OidcProviderEdit(
-            "KC", "oauth2", "{\"token\":\"t\"}", "https://issuer.example", "client2", null, ["read"], "{}", ["admin"], false, 3), CancellationToken.None);
+            "KC", "oauth2", "{\"token\":\"t\"}", "https://issuer.example", "client2", null, ["read"], "{}", false, 3), CancellationToken.None);
         kept!.UpdatedAt.Should().BeAfter(Past);
         kept.Should().BeEquivalentTo(new
         {
@@ -157,11 +157,11 @@ public class OidcProviderRepositoryTests : IDisposable
         });
 
         var replaced = await Providers().UpdateAsync(id, new OidcProviderEdit(
-            "KC", "oauth2", null, "https://issuer.example", "client2", [9], ["read"], "{}", ["admin"], true, 3), CancellationToken.None);
+            "KC", "oauth2", null, "https://issuer.example", "client2", [9], ["read"], "{}", true, 3), CancellationToken.None);
         replaced!.ClientSecretEncrypted.Should().Equal(9);
 
         await Providers().UpdateAsync(id, new OidcProviderEdit(
-            "KC", "oauth2", null, "https://issuer.example", "client2", null, ["read"], "{}", ["admin"], true, 3,
+            "KC", "oauth2", null, "https://issuer.example", "client2", null, ["read"], "{}", true, 3,
             RemovesClientSecret: true), CancellationToken.None);
         (await Providers().GetAsync(id, CancellationToken.None))!.ClientSecretEncrypted.Should().BeNull();
         (await Providers().UpdateAsync(Guid.CreateVersion7(), new OidcProviderEdit("x", "oidc", null, "i", "c", null, [], "{}", true, 0), CancellationToken.None))
