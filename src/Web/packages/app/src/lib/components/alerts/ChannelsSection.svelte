@@ -20,7 +20,6 @@
     keepChannel,
   } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { isAlertScreenKind } from "#lib/utils/device-kind-labels.js";
   import * as Select from "#lib/components/ui/select/index.js";
   import { page } from "$app/state";
   import { canChangeAlertRules } from "#lib/authorization/alert-rules.js";
@@ -165,13 +164,6 @@
   const hasNonRelayChannel = $derived(channels.some((c) => !isRelayed(c.channelType)));
   const allOnRelay = $derived(channels.length > 0 && !hasNonRelayChannel);
 
-  const onlyOnScreens = $derived(
-    channels.length > 0 &&
-      channels.every(
-        (c) => c.channelType === ChannelType.DeviceAction && isAlertScreenKind(c.destination)
-      )
-  );
-
   /**
    * The server refuses a rule that needs a channel off the relay first when every channel at the
    * lowest level uses the relay.
@@ -199,6 +191,15 @@
 
   const catalogQuery = getCapabilityCatalog();
   const catalog = $derived<DeviceCapabilityCatalog | null>(catalogQuery.current ?? null);
+
+  const onlyOnScreens = $derived(
+    channels.length > 0 &&
+      channels.every(
+        (c) =>
+          c.channelType === ChannelType.DeviceAction &&
+          catalog?.alertScreenKinds?.includes(c.destination ?? "")
+      )
+  );
 
   /** Until the API has answered, no platform is called not linked. */
   function isLinked(opt: ChannelMetaEntry): boolean {

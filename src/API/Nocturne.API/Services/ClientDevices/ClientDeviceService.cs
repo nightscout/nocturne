@@ -27,6 +27,7 @@ public class ClientDeviceService : IClientDeviceService
 {
     private readonly INocturneDbContextFactory _contexts;
     private readonly IOAuthGrantRepository _grants;
+    private readonly IOAuthGrantService _grantService;
     private readonly ITenantMembershipRepository _members;
     private readonly IRelayChannelGate _relay;
     private readonly IAlertDeliveryService _deliveries;
@@ -36,6 +37,7 @@ public class ClientDeviceService : IClientDeviceService
     /// <summary>Initializes a new instance of the <see cref="ClientDeviceService"/> class.</summary>
     /// <param name="contexts">Opens the context each operation reads and writes device registrations on.</param>
     /// <param name="grants">The grants devices registered under, for the app name a device is shown with.</param>
+    /// <param name="grantService">Ends the grant of an alert screen that its owner removes.</param>
     /// <param name="members">The members a rule's channels go to, for the level its alert is sent at.</param>
     /// <param name="relay">Whether a rule's relayed channels deliver, for the level its alert is sent at.</param>
     /// <param name="deliveries">Records that a device took an alert.</param>
@@ -44,6 +46,7 @@ public class ClientDeviceService : IClientDeviceService
     public ClientDeviceService(
         INocturneDbContextFactory contexts,
         IOAuthGrantRepository grants,
+        IOAuthGrantService grantService,
         ITenantMembershipRepository members,
         IRelayChannelGate relay,
         IAlertDeliveryService deliveries,
@@ -52,6 +55,7 @@ public class ClientDeviceService : IClientDeviceService
     {
         _contexts = contexts ?? throw new ArgumentNullException(nameof(contexts));
         _grants = grants ?? throw new ArgumentNullException(nameof(grants));
+        _grantService = grantService ?? throw new ArgumentNullException(nameof(grantService));
         _members = members ?? throw new ArgumentNullException(nameof(members));
         _relay = relay ?? throw new ArgumentNullException(nameof(relay));
         _deliveries = deliveries ?? throw new ArgumentNullException(nameof(deliveries));
@@ -229,6 +233,12 @@ public class ClientDeviceService : IClientDeviceService
         if (device is null || device.SubjectId != subjectId)
         {
             return false;
+        }
+
+        if (DeviceKinds.IsAlertScreen(device.Kind) && device.GrantId is { } grantId)
+        {
+            await _grantService.RevokeGrantAsync(grantId, cancellationToken);
+            return true;
         }
 
         db.ClientDevices.Remove(device);

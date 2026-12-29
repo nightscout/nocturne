@@ -1273,6 +1273,7 @@ describe("ChannelsSection", () => {
       { kinds: ["companion"], warns: false },
       { kinds: [], warns: false },
     ])("warns for $kinds: $warns", async ({ kinds, warns }) => {
+      catalogCurrent = { ...catalog, alertScreenKinds: ["tv"] };
       const channels = $state<ChannelDef[]>(kinds.map(device));
       await render(ChannelsSection, { channels });
 

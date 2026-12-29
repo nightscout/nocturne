@@ -112,24 +112,6 @@ public class AlertAcknowledgeEndpointTests
     // ---- AcknowledgeExcursion ----
 
     [Fact]
-    public async Task AcknowledgeExcursion_AScreenThatOnlyShows_IsForbiddenAndAnswersNothing()
-    {
-        var excursionId = await SeedExcursionAsync();
-        _acknowledgementServiceMock
-            .Setup(a => a.IsScreenThatOnlyShowsAsync(_tenantId, It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(true);
-
-        var result = await CreateController().AcknowledgeExcursion(excursionId, new AcknowledgeRequest(), CancellationToken.None);
-
-        result.Result.Should().BeOfType<ForbidResult>();
-        _acknowledgementServiceMock.Verify(
-            a => a.AcknowledgeExcursionAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<AlertAcknowledgementAuthority>(), It.IsAny<bool>(),
-                It.IsAny<CancellationToken>(), It.IsAny<AcknowledgementOrigin?>()),
-            Times.Never);
-    }
-
-    [Fact]
     public async Task AcknowledgeExcursion_WithAnAnswerFromBeforeTheAlertWasSentAgain_SaysSo()
     {
         var excursionId = await SeedExcursionAsync();

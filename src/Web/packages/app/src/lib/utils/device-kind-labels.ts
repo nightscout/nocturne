@@ -14,10 +14,3 @@ export function deviceKindLabel(kind: string | undefined): string {
   if (!kind) return "Device";
   return KIND_LABELS.get(kind) ?? kind.charAt(0).toUpperCase() + kind.slice(1);
 }
-
-/** Kinds that show alerts to whoever is near and never count as having told anyone, as on the server. */
-const ALERT_SCREEN_KINDS = new Set(["tv"]);
-
-export function isAlertScreenKind(kind: string | undefined): boolean {
-  return kind !== undefined && ALERT_SCREEN_KINDS.has(kind);
-}

@@ -110,5 +110,8 @@ public class DeviceCapabilityCatalog
     /// <summary>Targetable device kinds (e.g. <c>companion</c>, <c>prelude</c>).</summary>
     public List<string> Kinds { get; set; } = [];
 
+    /// <summary>The kinds that show alerts but never count as reaching a person (e.g. <c>tv</c>).</summary>
+    public List<string> AlertScreenKinds { get; set; } = [];
+
     public List<DeviceCapabilityInfo> Capabilities { get; set; } = [];
 }

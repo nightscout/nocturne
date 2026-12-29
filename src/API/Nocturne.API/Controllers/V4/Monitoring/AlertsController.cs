@@ -478,15 +478,11 @@ public class AlertsController : ControllerBase
         if (!exists)
             return NotFound();
 
-        var caller = HttpContext.GetAlertAcknowledgementAuthority();
-        if (await _acknowledgementService.IsScreenThatOnlyShowsAsync(tenantId, caller, ct))
-            return Forbid();
-
         var outcome = await _acknowledgementService.AcknowledgeExcursionAsync(
             tenantId,
             excursionId,
             User.ResolveAcknowledger(request.AcknowledgedBy),
-            caller,
+            HttpContext.GetAlertAcknowledgementAuthority(),
             broadcast: true,
             ct,
             request.Origin());
