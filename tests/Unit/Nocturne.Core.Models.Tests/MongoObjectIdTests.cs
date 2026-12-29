@@ -220,6 +220,21 @@ public class MongoObjectIdTests
         }
     }
 
+    [Theory]
+    [InlineData("5f0c1e2d3a4b5c6d7e8f9a0b")]
+    [InlineData("5F0C1E2D3A4B5C6D7E8F9A0B")]
+    [InlineData("an-id-of-another-shape")]
+    public void NewRowId_IsAFreshUuidServedAndFoundAsTheUploadedId(string id)
+    {
+        var row = MongoObjectId.NewRowId(id);
+
+        MongoObjectId.FromGuid(row).Should().BeEquivalentTo(MongoObjectId.Coerce(id));
+        MongoObjectId.NewRowId(id).Should().NotBe(row);
+        MongoObjectId.TryGetUploadedIdRange(id, out var low, out var high).Should().BeTrue();
+        row.CompareTo(low).Should().BeGreaterThanOrEqualTo(0);
+        row.CompareTo(high).Should().BeLessThanOrEqualTo(0);
+    }
+
     [Fact]
     public void NewObjectId_IsAFreshObjectIdTheWirePassesThrough()
     {

@@ -180,6 +180,9 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<List<HeldClientIds>> HeldClientIdsAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
 
+    /// <summary>The rows stored under <paramref name="legacyIdForms"/>, deleted ones included.</summary>
+    internal abstract IQueryable<TreatmentRowLife> Lives(NocturneDbContext db, string[] legacyIdForms);
+
     /// <summary>The ids of <paramref name="legacyIds"/> a soft-deleted row is stored under, whoever deleted it.</summary>
     internal abstract Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
@@ -227,6 +230,9 @@ public abstract class DecomposedTreatmentTable(Type model)
     /// </summary>
     internal abstract Task<List<KeptSend>> KeptSendsAsync(
         NocturneDbContext db, Guid[] rowIds, bool deleted, bool? byPerson, CancellationToken ct);
+
+    /// <summary>The live rows of this table under <paramref name="legacyIds"/> that hold a send upstream accepted.</summary>
+    internal abstract Task<List<KeptSend>> KeptSendsUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct);
 
     /// <summary>This source's live rows and user tombstones under <paramref name="legacyIds"/>.</summary>
     internal abstract Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(
@@ -446,6 +452,16 @@ internal sealed class DecomposedTreatmentTable<T>(
         rowsOf(db).Add(row);
     }
 
+    internal override IQueryable<TreatmentRowLife> Lives(NocturneDbContext db, string[] legacyIdForms) =>
+        rowsOf(db).IncludingDeleted()
+            .Where(e => e.LegacyId != null && legacyIdForms.Contains(e.LegacyId))
+            .Select(e => new TreatmentRowLife
+            {
+                LegacyId = e.LegacyId!,
+                DeletedAt = e.DeletedAt,
+                ByUser = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty),
+            });
+
     internal override async Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
     {
@@ -526,6 +542,10 @@ internal sealed class DecomposedTreatmentTable<T>(
                 && (byPerson == null || EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) == byPerson))
             .KeptSendsAsync(e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), ct);
 
+    internal override Task<List<KeptSend>> KeptSendsUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
+        => rowsOf(db).Where(e => e.LegacyId != null && legacyIds.Contains(e.LegacyId) && e.DeletedAt == null)
+            .KeptSendsAsync(e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), ct);
+
     internal override async Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(
         NocturneDbContext db, string source, string[] legacyIds, CancellationToken ct)
     {
@@ -593,4 +613,14 @@ internal sealed class DecomposedTreatmentTable<T>(
 
     private IQueryable<T> BlockingRows(NocturneDbContext db) =>
         rowsOf(db).IncludingDeleted().WhereBlocksRecreation();
+}
+
+/// <summary>A row a treatment was stored as, when it was deleted, null for a live one, and whether a person did.</summary>
+internal sealed class TreatmentRowLife
+{
+    public required string LegacyId { get; init; }
+
+    public DateTime? DeletedAt { get; init; }
+
+    public bool ByUser { get; init; }
 }

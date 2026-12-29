@@ -205,6 +205,26 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await OneUpstreamAsync(MeterStatus)).Should().Be(40);
     }
 
+    /// <summary>The extras such an edit leaves name no source, and take the id of the original.</summary>
+    [Fact]
+    public async Task ADeleteOfAPulledStatusAnEditLeftWithoutASnapshot_LeavesWhatTookThePlaceOfTheOriginal()
+    {
+        var original = MeterStatus.Document(_at, 40);
+        original["uploader"] = new JsonObject { ["battery"] = 60 };
+        await WriteUpstreamAsync(MeterStatus, original);
+        await SyncAsync();
+        var id = await StoredIdAsync(MeterStatus, 40);
+        var edited = MeterStatus.Document(_at, 45);
+        edited["app"] = OtherApp;
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, $"/api/v3/devicestatus/{id}", edited);
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(45);
+
+        await DeleteAsync($"/api/v1/devicestatus/{await StoredIdAsync(MeterStatus, 45)}");
+
+        (await StoredAsync(MeterStatus)).Should().BeEmpty();
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(45);
+    }
+
     [Theory]
     [InlineData("device status")]
     [InlineData("food")]
