@@ -155,8 +155,11 @@
     </Select.Root>
 
     {#if deleted.error}
-      <ReadFailed compact message="Could not load the deleted records." />
-      <Button variant="outline" class="w-full" onclick={() => deleted.refresh()}>Try again</Button>
+      <ReadFailed
+        compact
+        message="Could not load the deleted records."
+        onRetry={() => deleted.refresh()}
+      />
     {/if}
     {#if !shown}
       {#if !deleted.error}

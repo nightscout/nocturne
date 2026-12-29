@@ -14,10 +14,11 @@
   interface Props {
     invites: MemberInviteInfo[];
     onRevoke: (inviteId: string) => void;
-    isRevoking: boolean;
+    /** The ids of the invites whose revocation is under way. */
+    revoking: ReadonlySet<string>;
   }
 
-  let { invites = [], onRevoke, isRevoking = false }: Props = $props();
+  let { invites = [], onRevoke, revoking }: Props = $props();
 </script>
 
 <Card.Root>
@@ -102,10 +103,10 @@
             size="icon-sm"
             class="shrink-0"
             aria-label="Revoke {inviteName}"
-            disabled={isRevoking && !!invite.id}
+            disabled={revoking.has(invite.id!)}
             onclick={() => onRevoke(invite.id!)}
           >
-            {#if isRevoking && invite.id}
+            {#if revoking.has(invite.id!)}
               <Loader2 class="h-3.5 w-3.5 animate-spin" />
             {:else}
               <Trash2 class="h-3.5 w-3.5" />

@@ -398,7 +398,11 @@
 
     <!-- Guest Links List -->
     {#if guestLinksQuery?.current === undefined && guestLinksQuery?.error}
-      <ReadFailed compact message="Could not load the guest links. Reload the page to try again." />
+      <ReadFailed
+        compact
+        message="Could not load the guest links."
+        onRetry={() => guestLinksQuery?.refresh()}
+      />
     {:else if guestLinksQuery && guestLinksQuery.current === undefined}
       <ReadPending />
     {:else if allLinks.length === 0 && !showCreateForm && !signInRequired}
