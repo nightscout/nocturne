@@ -1150,13 +1150,17 @@ describe("the plan of a setup guide link", () => {
     expect(page.getByTestId("alerts-planned").elements()).toHaveLength(0);
     await plain.unmount();
 
-    writePlan({ ids: ["discord", "email", "sms", "dexcom"], accepted: true });
+    writePlan({ ids: ["discord", "email", "sms", "dexcom"], acceptedBy: "dev.subject-1" });
+    pageState.data = {
+      tenantSlug: "dev",
+      user: { subjectId: "subject-1" },
+    } as unknown as typeof pageState.data;
     guidePlan.restore();
     await render(AlertSetup, { status: status(), voice: self });
 
     await expect
       .element(page.getByTestId("alerts-planned"))
-      .toMatchTextContent(/In your plan: Discord and Email\. To add a place/);
+      .toMatchTextContent(/In your plan: Discord and Email\. The plan adds no place\./);
     expect(form()).toEqual(before);
     expect(api.save).not.toHaveBeenCalled();
     expect(api.keep).not.toHaveBeenCalled();

@@ -47,7 +47,6 @@
   import StepSidebar from "./StepSidebar.svelte";
   import SetupChrome from "./SetupChrome.svelte";
   import PlanQuestion from "#lib/setup-plan/PlanQuestion.svelte";
-  import { forgetAcceptedPlan } from "#lib/setup-plan/plan-storage.js";
   import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
   import { plannedProducts } from "#lib/setup-plan/plan-meaning.svelte.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
@@ -106,7 +105,6 @@
   function handleAccountAttempt() {
     refusal = null;
     clearSetupProgress();
-    forgetAcceptedPlan();
   }
 
   function handleAccountCreated() {
@@ -120,7 +118,12 @@
   }
 
   // ── State ───────────────────────────────────────────────────────────
-  let path = $state<"fresh" | "migration">("fresh");
+  /** Null until the person selects a path or goes on from the step that asks for it. */
+  let pickedPath = $state<"fresh" | "migration" | null>(null);
+  const path = $derived(
+    pickedPath ??
+      (plannedProducts(guidePlan.accepted, "migration").length > 0 ? "migration" : "fresh")
+  );
   let stepIndex = $state(0);
   let furthestStep = $state(0);
   let selectedConnectorId = $state<string | null>(null);
@@ -195,6 +198,8 @@
     ],
   } as const satisfies Record<string, readonly StepDef[]>);
 
+  /** The step that asks for the path. It and those before it are the same on each path. */
+  const PATH_STEP = 1;
   const steps = $derived(STEPS[path]);
   const currentStep = $derived(steps[stepIndex]);
 
@@ -272,6 +277,7 @@
   // ── Navigation ──────────────────────────────────────────────────────
   // A fresh ImportProgress settles again on its own, so leaving the step forgets it.
   function goToStep(index: number) {
+    if (index > PATH_STEP) pickedPath = path;
     stepIndex = index;
     furthestStep = Math.max(furthestStep, index);
     importSettled = false;
@@ -279,9 +285,8 @@
 
   /** The steps after this one belong to the path, so another path has not reached any of them. */
   function choosePath(chosen: "fresh" | "migration") {
-    if (chosen === path) return;
-    path = chosen;
-    furthestStep = stepIndex;
+    if (chosen !== path) furthestStep = stepIndex;
+    pickedPath = chosen;
   }
 
   // ── Plan of the setup guide ─────────────────────────────────────────
@@ -289,13 +294,6 @@
   const ownsSite = $derived(
     !setupRequired && (accountCreated || satisfiesScope(page.data?.effectivePermissions ?? [], "*"))
   );
-
-  /** A person who went past the path step made that choice, so the plan does not change it. */
-  function applyPlan() {
-    const pathIndex = steps.findIndex((s) => s.id === "path");
-    if (furthestStep > pathIndex) return;
-    if (plannedProducts(guidePlan.accepted, "migration").length > 0) choosePath("migration");
-  }
 
   // ── Progress over a reload ──────────────────────────────────────────
   let progressRestored = $state(false);
@@ -310,7 +308,8 @@
   async function restoreProgress() {
     const stored = readSetupProgress(STEPS);
     if (!stored) return;
-    path = stored.path;
+    // Before the path step is done, only a path that the plan does not give is a person's choice.
+    if (stored.furthest > PATH_STEP || stored.path !== path) pickedPath = stored.path;
     furthestStep = stored.furthest;
     sourceResult = stored.source;
     importResult = stored.importResult;
@@ -582,7 +581,7 @@
   {:else}
     {#if ownsSite && currentStep?.id !== "finish"}
       <div class="mx-auto mb-6 w-full max-w-280 empty:hidden">
-        <PlanQuestion stage="core" owner={ownsSite} onAccept={applyPlan} />
+        <PlanQuestion stage="core" owner={ownsSite} />
       </div>
     {/if}
     <div class="@container/wizard">

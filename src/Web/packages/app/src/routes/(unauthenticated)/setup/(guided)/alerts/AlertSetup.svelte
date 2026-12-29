@@ -420,10 +420,9 @@
       {#if plannedPlaces.length > 0}
         <!-- Said, not selected: a selected channel changes where alerts go when the form is saved. -->
         <p class="text-sm" data-testid="alerts-planned">
-          {#if elsewhere}
-            In your plan: {formatList(plannedPlaces)}.
-          {:else}
-            In your plan: {formatList(plannedPlaces)}. To add a place, select "Send somewhere else".
+          In your plan: {formatList(plannedPlaces)}. The plan adds no place.
+          {#if !elsewhere}
+            Select "Send somewhere else" to see where this server can send alerts.
           {/if}
         </p>
       {/if}

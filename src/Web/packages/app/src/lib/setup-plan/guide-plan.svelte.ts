@@ -1,25 +1,44 @@
+import { page } from "$app/state";
 import type { PlanProductId } from "#lib/constants/setup-plan.js";
+import { memberOwner } from "#lib/stores/member-storage.js";
 import { readPlan, takePlanFromAddress, writePlan, type HeldPlan } from "./plan-storage.js";
 
 const NONE: ReadonlySet<PlanProductId> = new Set();
+
+function currentMember(): string | null {
+  const { tenant, subject } = memberOwner(page.data ?? {});
+  return tenant && subject ? `${tenant}.${subject}` : null;
+}
 
 class GuidePlan {
   #held = $state.raw<HeldPlan | null>(null);
 
   /** A plan that waits for the owner's answer. */
-  readonly asked = $derived(this.#held && !this.#held.accepted ? this.#held.ids : null);
-  /** The products of a plan that the owner said yes to. */
-  readonly accepted: ReadonlySet<PlanProductId> = $derived(
-    this.#held?.accepted ? new Set(this.#held.ids) : NONE
+  readonly asked = $derived(
+    this.#held && !this.#held.acceptedBy && !this.#isMine() ? this.#held.ids : null
   );
+  /**
+   * The products of a plan that this member said yes to. A tab can outlive a session, so another
+   * member's yes counts for nothing.
+   */
+  readonly accepted: ReadonlySet<PlanProductId> = $derived(
+    this.#held && this.#isMine() ? new Set(this.#held.ids) : NONE
+  );
+
+  #isMine(): boolean {
+    return this.#held?.acceptedBy === currentMember();
+  }
 
   /** Call it from `onMount`: the server does not know the plan, so the first render has none. */
   restore() {
-    this.#held = readPlan();
+    const plan = readPlan();
+    const member = currentMember();
+    if (member && plan?.acceptedBy && plan.acceptedBy !== member) this.discard();
+    else this.#held = plan;
   }
 
   accept() {
-    this.#hold(this.#held && { ...this.#held, accepted: true });
+    this.#hold(this.#held && { ids: this.#held.ids, acceptedBy: currentMember() });
   }
 
   discard() {

@@ -85,7 +85,7 @@ import { goto } from "$app/navigation";
 import { MigrationJobState } from "#lib/api/index.js";
 import { page as appPage } from "$app/state";
 import { registerCodesOnScreen } from "#lib/components/auth/unsaved-sign-in.js";
-import { readPlan, writePlan } from "#lib/setup-plan/plan-storage.js";
+import { writePlan } from "#lib/setup-plan/plan-storage.js";
 import SetupPage from "./SetupWizard.svelte";
 import SetupRoute from "./+page@.svelte";
 
@@ -965,7 +965,7 @@ describe("the plan of a setup guide link", () => {
   const ask = () => page.getByRole("button", { name: "Use this plan" });
 
   beforeEach(() => {
-    writePlan({ ids: ["nightscout", "dexcom"], accepted: false });
+    writePlan({ ids: ["nightscout", "dexcom"] });
     appPage.data = { effectivePermissions: ["*"] };
   });
   afterEach(() => writePlan(null));
@@ -989,7 +989,7 @@ describe("the plan of a setup guide link", () => {
   });
 
   it("leaves the path of a plan without Nightscout", async () => {
-    writePlan({ ids: ["dexcom"], accepted: false });
+    writePlan({ ids: ["dexcom"] });
     await render(SetupPage);
     await ask().click();
     await skipButton().click();
@@ -1016,18 +1016,60 @@ describe("the plan of a setup guide link", () => {
     expect(ask().elements()).toHaveLength(0);
   });
 
-  it("waits for the account of the first owner, and drops the yes of the person before", async () => {
+  it("waits for the account of the first owner", async () => {
     appPage.data = { setupRequired: true, tenantExists: true };
-    writePlan({ ids: ["dexcom"], accepted: true });
     await render(SetupPage);
-    expect(page.getByTestId("plan-in-use").elements()).toHaveLength(0);
-    await page.getByRole("button", { name: "Stub: attempt" }).click();
-    expect(readPlan()).toBeNull();
-
-    writePlan({ ids: ["dexcom"], accepted: false });
     expect(ask().elements()).toHaveLength(0);
     await page.getByRole("button", { name: "Stub: account made" }).click();
 
-    await expect.element(ask()).toBeVisible();
+    await ask().click();
+    await skipButton().click();
+
+    await expect.element(migrationCard()).toBeChecked();
+  });
+
+  it("gives the path back when it is removed before the path step is done", async () => {
+    await render(SetupPage);
+    await ask().click();
+    await skipButton().click();
+    await expect.element(migrationCard()).toBeChecked();
+
+    await page.getByRole("button", { name: "Remove the plan" }).click();
+
+    await expect.element(freshCard()).toBeChecked();
+    await skipToDataSource();
+    await expect.element(sendingCopy()).toBeVisible();
+  });
+
+  it("keeps the path that the person went on with when it is removed", async () => {
+    await render(SetupPage);
+    await ask().click();
+    await skipButton().click();
+    await continueButton().click();
+    await expect.element(page.getByText("Step 3 of 6")).toBeVisible();
+
+    await page.getByRole("button", { name: "Remove the plan" }).click();
+
+    await expect.element(page.getByText("Nightscout migration")).toBeVisible();
+  });
+
+  it("does not win from the path that the person selected, also after a reload", async () => {
+    appPage.data = {
+      effectivePermissions: ["*"],
+      tenantSlug: "dev",
+      user: { subjectId: "subject-1" },
+    };
+    const first = await render(SetupPage);
+    await skipButton().click();
+    await migrationCard().click();
+    await freshCard().click();
+    await ask().click();
+    await expect.element(page.getByTestId("plan-in-use")).toBeVisible();
+    await expect.element(freshCard()).toBeChecked();
+    await first.unmount();
+
+    await render(SetupPage);
+    await expect.element(page.getByTestId("plan-in-use")).toBeVisible();
+    await expect.element(freshCard()).toBeChecked();
   });
 });

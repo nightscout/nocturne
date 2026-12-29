@@ -4,8 +4,11 @@ const PLAN_KEY = "nocturne.setup.plan";
 
 export interface HeldPlan {
   ids: PlanProductId[];
-  /** The owner of the site said yes. */
-  accepted: boolean;
+  /**
+   * The owner who said yes, or null when that account is so new that the page does not know it yet.
+   * Absent until somebody answers. Null is read back as absent, so such an owner is asked again.
+   */
+  acceptedBy?: string | null;
 }
 
 /** The plan of a tab whose browser stores nothing. It does not outlive the page. */
@@ -16,9 +19,10 @@ export function readPlan(): HeldPlan | null {
     const stored: unknown = JSON.parse(sessionStorage.getItem(PLAN_KEY) ?? "null");
     if (!stored || typeof stored !== "object" || !("ids" in stored)) return unstored;
     const ids = Array.isArray(stored.ids) ? knownPlanIds(stored.ids) : [];
-    return ids.length > 0
-      ? { ids, accepted: "accepted" in stored && stored.accepted === true }
-      : null;
+    if (ids.length === 0) return null;
+    return "acceptedBy" in stored && typeof stored.acceptedBy === "string"
+      ? { ids, acceptedBy: stored.acceptedBy }
+      : { ids };
   } catch {
     return unstored;
   }
@@ -48,11 +52,6 @@ export function takePlanFromAddress(): boolean {
   if (!ids) return false;
   const { pathname, search } = window.location;
   window.history.replaceState(window.history.state, "", `${pathname}${search}`);
-  if (ids.length > 0) writePlan({ ids, accepted: false });
+  if (ids.length > 0) writePlan({ ids });
   return true;
-}
-
-/** The yes was for the person who signed out. A plan that nobody answered waits for the next one. */
-export function forgetAcceptedPlan(): void {
-  if (readPlan()?.accepted) writePlan(null);
 }

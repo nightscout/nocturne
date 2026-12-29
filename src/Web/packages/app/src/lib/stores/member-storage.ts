@@ -8,7 +8,6 @@
  * it.
  */
 import { browser } from "$app/env";
-import { forgetAcceptedPlan } from "#lib/setup-plan/plan-storage.js";
 
 export const MEMBER_STORAGE_PREFIX = "nocturne.member.";
 
@@ -77,6 +76,5 @@ export function clearIfSignedOut(): void {
     .some((c) => c.trim().startsWith(`${SIGNED_OUT_COOKIE}=`));
   if (!marked) return;
   clearMemberStorage();
-  forgetAcceptedPlan();
   document.cookie = `${SIGNED_OUT_COOKIE}=; path=/; max-age=0; samesite=lax`;
 }

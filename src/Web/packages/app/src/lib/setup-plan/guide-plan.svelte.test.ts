@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearIfSignedOut, SIGNED_OUT_COOKIE } from "#lib/stores/member-storage.js";
+import { page } from "$app/state";
 import { guidePlan, watchPlanLinks } from "./guide-plan.svelte.js";
 import { readPlan, takePlanFromAddress, writePlan } from "./plan-storage.js";
 
@@ -9,13 +9,20 @@ const startAddress = location.pathname + location.search;
 /** Puts a link in the address without the event that a person's own navigation has. */
 const open = (address: string) => history.replaceState({ kept: true }, "", address);
 
+const ME = "dev.subject-1";
+const signIn = (subjectId?: string) => {
+  page.data = subjectId ? { tenantSlug: "dev", user: { subjectId } } : {};
+};
+
 beforeEach(() => {
+  signIn("subject-1");
   writePlan(null);
   guidePlan.restore();
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  signIn();
   writePlan(null);
   open(startAddress);
 });
@@ -31,7 +38,7 @@ describe("a plan in the address", () => {
     expect(location.href).not.toContain("#");
     expect(history.length).toBe(entries);
     expect(history.state).toEqual({ kept: true });
-    expect(readPlan()).toEqual({ ids: ["dexcom", "discord"], accepted: false });
+    expect(readPlan()).toEqual({ ids: ["dexcom", "discord"] });
     expect(localStorage.getItem(KEY)).toBeNull();
     expect(document.cookie).not.toContain("dexcom");
   });
@@ -56,22 +63,22 @@ describe("a plan in the address", () => {
   });
 
   it("with no known id is removed, and does not replace the plan of this tab", () => {
-    writePlan({ ids: ["loop"], accepted: true });
+    writePlan({ ids: ["loop"], acceptedBy: ME });
     open("/setup#plan=nothing-we-know");
 
     takePlanFromAddress();
 
     expect(location.hash).toBe("");
-    expect(readPlan()).toEqual({ ids: ["loop"], accepted: true });
+    expect(readPlan()).toEqual({ ids: ["loop"], acceptedBy: ME });
   });
 
   it("asks again when a new link replaces a plan in use", () => {
-    writePlan({ ids: ["loop"], accepted: true });
+    writePlan({ ids: ["loop"], acceptedBy: ME });
     open("/setup#plan=trio");
 
     takePlanFromAddress();
 
-    expect(readPlan()).toEqual({ ids: ["trio"], accepted: false });
+    expect(readPlan()).toEqual({ ids: ["trio"] });
   });
 
   it("opened later in the same tab is gone before the router reads the address", async () => {
@@ -93,8 +100,8 @@ describe("a plan in the tab", () => {
   it.each([
     ["not JSON", "{"],
     ["not a plan", "[1]"],
-    ["ids that are no list", '{"ids":"dexcom","accepted":true}'],
-    ["no known id", '{"ids":["<b>x</b>",3,null],"accepted":true}'],
+    ["ids that are no list", '{"ids":"dexcom","acceptedBy":"dev.subject-1"}'],
+    ["no known id", '{"ids":["<b>x</b>",3,null],"acceptedBy":"dev.subject-1"}'],
   ])("is no plan when the storage holds %s", (_what, stored) => {
     sessionStorage.setItem(KEY, stored);
     expect(readPlan()).toBeNull();
@@ -117,18 +124,40 @@ describe("a plan in the tab", () => {
     expect(readPlan()).toBeNull();
   });
 
-  it("outlives a sign-out only while nobody said yes to it", () => {
-    writePlan({ ids: ["dexcom"], accepted: false });
-    document.cookie = `${SIGNED_OUT_COOKIE}=1; path=/`;
-    clearIfSignedOut();
-    expect(readPlan()?.ids).toEqual(["dexcom"]);
+  it("is not used for another owner who signs in on the same tab, and goes", () => {
+    writePlan({ ids: ["dexcom"], acceptedBy: ME });
+    signIn("subject-2");
 
-    writePlan({ ids: ["dexcom"], accepted: true });
-    clearIfSignedOut();
-    expect(readPlan()?.ids).toEqual(["dexcom"]);
+    guidePlan.restore();
 
-    document.cookie = `${SIGNED_OUT_COOKIE}=1; path=/`;
-    clearIfSignedOut();
+    expect(guidePlan.accepted.size).toBe(0);
+    expect(guidePlan.asked).toBeNull();
     expect(readPlan()).toBeNull();
+  });
+
+  it("waits, unused and unasked, while its owner is signed out", () => {
+    writePlan({ ids: ["dexcom"], acceptedBy: ME });
+    signIn();
+    guidePlan.restore();
+    expect(guidePlan.accepted.size).toBe(0);
+    expect(guidePlan.asked).toBeNull();
+
+    signIn("subject-1");
+    guidePlan.restore();
+    expect([...guidePlan.accepted]).toEqual(["dexcom"]);
+  });
+
+  it("is used for a new account that the page does not know yet, which is asked again later", () => {
+    signIn();
+    writePlan({ ids: ["dexcom"] });
+    guidePlan.restore();
+    guidePlan.accept();
+    expect([...guidePlan.accepted]).toEqual(["dexcom"]);
+    expect(guidePlan.asked).toBeNull();
+
+    signIn("subject-1");
+    guidePlan.restore();
+    expect(guidePlan.accepted.size).toBe(0);
+    expect(guidePlan.asked).toEqual(["dexcom"]);
   });
 });

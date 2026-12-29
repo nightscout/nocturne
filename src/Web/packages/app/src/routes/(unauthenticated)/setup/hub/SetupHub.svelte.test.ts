@@ -379,7 +379,7 @@ describe("SetupHub", () => {
 describe("the plan of a setup guide link", () => {
   beforeEach(() => {
     hub.status = hubWith(3);
-    writePlan({ ids: ["dexcom"], accepted: false });
+    writePlan({ ids: ["dexcom"] });
   });
   afterEach(() => {
     writePlan(null);

@@ -12,15 +12,14 @@
     stage: PlanStage;
     /** The viewer owns the site. Nobody else is asked, or sees that there is a plan. */
     owner: boolean;
-    onAccept?: () => void;
   }
 
-  const { stage, owner, onAccept }: Props = $props();
+  const { stage, owner }: Props = $props();
 
   onMount(() => guidePlan.restore());
 
   const asked = $derived(owner ? guidePlan.asked : null);
-  const inUse = $derived(owner && guidePlan.accepted.size > 0);
+  const inUse = $derived(owner && [...guidePlan.accepted].some((id) => marksInSetup(id, stage)));
   const marked = $derived((asked ?? []).filter((id) => marksInSetup(id, stage)));
   const later = $derived((asked ?? []).filter((id) => !marksInSetup(id, stage)));
 
@@ -36,7 +35,6 @@
 
   function use() {
     guidePlan.accept();
-    onAccept?.();
     void settle("used");
   }
 
@@ -63,10 +61,18 @@
         <ListChecks class="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
         <div class="flex flex-col gap-1">
           <h2 id="plan-question-title" class="text-lg font-semibold">
-            Use the plan from your link?
+            {#if marked.length > 0}
+              Use the plan from your link?
+            {:else}
+              This setup has no step for your plan
+            {/if}
           </h2>
           <p class="text-sm text-muted-foreground">
-            You opened a link with a plan from the setup guide. Use it only if the plan is yours.
+            {#if marked.length > 0}
+              You opened a link with a plan from the setup guide. Use it only if the plan is yours.
+            {:else}
+              You opened a link with a plan from the setup guide. Go back to the guide for these.
+            {/if}
           </p>
         </div>
       </div>
@@ -79,19 +85,29 @@
         {/if}
         {#if later.length > 0}
           <div>
-            <dt class="text-muted-foreground">This setup has no step for these</dt>
+            <dt class="text-muted-foreground">
+              {#if marked.length > 0}
+                This setup has no step for these
+              {:else}
+                In the plan
+              {/if}
+            </dt>
             {@render products(later)}
           </div>
         {/if}
       </dl>
-      <p class="text-sm text-muted-foreground">
-        The plan connects nothing and shares nothing. It does not change your units, therapy
-        settings or alerts.
-      </p>
-      <div class="flex flex-wrap gap-2">
-        <Button onclick={use}>Use this plan</Button>
-        <Button variant="outline" onclick={decline}>Do not use it</Button>
-      </div>
+      {#if marked.length > 0}
+        <p class="text-sm text-muted-foreground">
+          The plan connects nothing and shares nothing. It does not change your units, therapy
+          settings or alerts.
+        </p>
+        <div class="flex flex-wrap gap-2">
+          <Button onclick={use}>Use this plan</Button>
+          <Button variant="outline" onclick={decline}>Do not use it</Button>
+        </div>
+      {:else}
+        <Button variant="outline" class="self-start" onclick={decline}>Close</Button>
+      {/if}
     </section>
   </Card.Root>
 {:else if inUse}
