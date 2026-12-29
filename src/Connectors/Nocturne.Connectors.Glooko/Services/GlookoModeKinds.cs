@@ -270,7 +270,10 @@ public static class GlookoModeKinds
             || (ReadBy(state.Mode).TryGetValue(kind, out var kept) && kept.Keeps(id, syncIdentifier));
     }
 
-    /// <summary>The event time of <paramref name="record"/>, or null for one no change of the mode touches.</summary>
+    /// <summary>
+    ///     The event time of <paramref name="record"/>, or null for a kind that is no treatment and that no change of the
+    ///     mode touches.
+    /// </summary>
     internal static DateTime? TimeOf(object record) => Of(record).At;
 
     private static (DateTime? At, string? Id, string? SyncIdentifier) Of(object record) => record switch
@@ -283,6 +286,7 @@ public static class GlookoModeKinds
         BGCheck check => (check.Timestamp, check.LegacyId, check.SyncIdentifier),
         SensorGlucose reading => (reading.Timestamp, reading.LegacyId, reading.SyncIdentifier),
         DeviceEvent change => (change.Timestamp, change.LegacyId, change.SyncIdentifier),
+        Note note => (note.Timestamp, note.LegacyId, note.SyncIdentifier),
         SystemEvent alarm => (alarm.Mills.ToUtcDateTime(), alarm.OriginalId, null),
         ConnectorFoodEntryImport food => (food.ConsumedAt.UtcDateTime, null, null),
         _ => ((DateTime?)null, null, (string?)null),

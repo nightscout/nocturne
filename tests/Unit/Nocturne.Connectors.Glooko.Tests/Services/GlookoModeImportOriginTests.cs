@@ -38,12 +38,13 @@ public class GlookoModeImportOriginTests
             .Should().NotBeEmpty().And.OnlyContain(origin => origin == older);
     }
 
-    /// <summary>The change took no note, so notes are stored for the first time.</summary>
+    /// <summary>The change took no note, so notes are stored for the first time, after the doses.</summary>
     [Fact]
-    public async Task A_kind_that_only_the_new_mode_reads_is_no_news()
+    public async Task An_old_note_that_only_the_new_mode_reads_is_no_news()
     {
         var account = new GlookoAccount
         {
+            LatestStored = GlookoAccount.Now,
             History = { GlookoAccount.From("Etc/UTC", DateTime.MinValue) },
             Answers =
             {

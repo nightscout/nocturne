@@ -74,7 +74,8 @@ public class GlookoConnectorService
 
     /// <remarks>
     ///     What a change of the mode has read again was stored before, so it is no news. The last day goes out live, also when
-    ///     the change left no record: the change took it back at Nightscout. A kind the change did not touch is read on.
+    ///     the change left no record: the change took it back at Nightscout. Notes share the
+    ///     run's origin with the doses, which are stored before them.
     /// </remarks>
     protected override WriteOrigin? OriginOf(GlookoConnectorConfiguration config, object record) =>
         config.ReadState is not { Importing: true } || GlookoModeKinds.TimeOf(record) is not { } at ? null
