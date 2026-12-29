@@ -2,7 +2,7 @@
   import { resolve } from "$app/paths";
   import Github from "@nocturne/app/components/icons/GithubIcon.svelte";
   import LanguageSelector from "./LanguageSelector.svelte";
-  import { track } from "#lib/analytics.js";
+  import { PLAUSIBLE_ENABLED, track } from "#lib/analytics.js";
 </script>
 
 <footer class="border-t border-border/40 bg-muted/30 print:hidden">
@@ -142,6 +142,14 @@
     >
       <p class="text-sm text-muted-foreground">&copy; {new Date().getFullYear()} Nocturne.</p>
       <div class="flex items-center gap-4">
+        {#if PLAUSIBLE_ENABLED}
+          <a
+            href={resolve("/privacy")}
+            class="text-sm text-muted-foreground transition-colors hover:text-foreground"
+          >
+            What this site counts
+          </a>
+        {/if}
         <LanguageSelector compact />
         <p class="text-sm text-muted-foreground">Built by the diabetes community</p>
       </div>

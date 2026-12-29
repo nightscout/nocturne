@@ -41,6 +41,11 @@
       : ofKind(parts.marked, "source").filter((id) => findSourceFacts(id)?.role === "app")
   );
 
+  /** Nothing is left here, and the guide still has a part. A person can keep that as a reminder. */
+  const onlyInGuide = $derived(
+    parts.marked.length === 0 && parts.move.length + parts.guide.length > 0
+  );
+
   let status = $state<HTMLElement>();
   let title = $state<HTMLElement>();
   let shown = false;
@@ -84,13 +89,15 @@
           >
             {#if parts.marked.length > 0}
               Use the plan from your link?
+            {:else if onlyInGuide}
+              Continue your plan in the setup guide
             {:else}
               This setup has nothing left to do from your plan
             {/if}
           </h2>
           <p class="text-sm text-muted-foreground">
             You opened a link with a plan from the setup guide.
-            {#if parts.marked.length > 0}
+            {#if parts.marked.length > 0 || onlyInGuide}
               Use it only if the plan is yours.
             {/if}
           </p>
@@ -157,6 +164,11 @@
         </p>
         <div class="flex flex-wrap gap-2">
           <Button onclick={use}>Use this plan</Button>
+          <Button variant="outline" onclick={decline}>Do not use it</Button>
+        </div>
+      {:else if onlyInGuide}
+        <div class="flex flex-wrap gap-2">
+          <Button onclick={use}>Keep this as a reminder</Button>
           <Button variant="outline" onclick={decline}>Do not use it</Button>
         </div>
       {:else}

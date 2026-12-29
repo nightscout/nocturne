@@ -16,7 +16,8 @@ describe("PlanInSteps", () => {
     ],
     [["dexcom", "loop"], 0, "In your plan: Loop, in step 4."],
     [["nightscout", "loop"], 0, "In your plan: Nightscout, in step 2."],
-    [["clock"], 0, "This setup has nothing more to do from your plan."],
+    [["clock"], 0, "Do these from the guide: A clock."],
+    [[], 0, "This setup has nothing more to do from your plan."],
   ])("says for %j on step index %i where the next mark is", async (ids, current, line) => {
     const { container } = await render(PlanInSteps, {
       parts: planParts(ids, { stage: "core", connected: new Set() }),
@@ -37,6 +38,17 @@ describe("PlanInSteps", () => {
 
     expect(collapsed(container.textContent)).toBe(
       "Move Loop with the guide. The people who look at Nightscout move first."
+    );
+  });
+
+  it("says it with the rest of the guide, and never that nothing is left", async () => {
+    const { container } = await render(PlanInSteps, {
+      parts: planParts(["loop", "clock"], { stage: "core", connected: new Set(["nightscout"]) }),
+      steps: { current: 3, path: 1, connect: 2, source: null, configuring: null },
+    });
+
+    expect(collapsed(container.textContent)).toBe(
+      "Move Loop with the guide. The people who look at Nightscout move first. Do these from the guide: A clock."
     );
   });
 

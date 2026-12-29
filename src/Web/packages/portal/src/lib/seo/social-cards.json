@@ -32,6 +32,10 @@
     "heading": "Get involved",
     "alt": "Get involved, beside the commands that start Nocturne from its source"
   },
+  "/privacy": {
+    "heading": "What this site counts",
+    "alt": "What this site counts, beside a screenshot of Nocturne"
+  },
   "/docs/setup-guide": {
     "heading": "Your setup guide",
     "alt": "Your setup guide, beside a screenshot of Nocturne"

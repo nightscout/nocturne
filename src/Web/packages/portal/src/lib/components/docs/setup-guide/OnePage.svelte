@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Check from "@lucide/svelte/icons/check";
   import Printer from "@lucide/svelte/icons/printer";
   import { Button } from "@nocturne/ui/ui/button";
   import { Label } from "@nocturne/ui/ui/label";
@@ -82,7 +83,8 @@
                 role="img"
                 aria-label={done ? "Done" : "Not done"}
               >
-                {#if done}<span class="size-2 rounded-xs bg-foreground"></span>{/if}
+                <!-- A browser leaves out backgrounds when it prints, so the mark is a line. -->
+                {#if done}<Check class="size-3.5" strokeWidth={4} aria-hidden="true" />{/if}
               </span>
               <span class="min-w-0">
                 <span class="block print:text-sm">{text.title}</span>

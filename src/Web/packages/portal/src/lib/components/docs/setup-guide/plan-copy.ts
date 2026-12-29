@@ -13,6 +13,7 @@ export interface PlanCopy {
 }
 
 const COPY = "copy";
+const END = "end";
 const SEPARATOR = ".";
 /** 2 to the power of 30 has this many digits to the base of 36. */
 const MARK_LENGTH = 6;
@@ -29,6 +30,12 @@ export function stepMark(id: string): string {
   }
   hash = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
   return ((hash ^ (hash >>> 13)) >>> 2).toString(36).padStart(MARK_LENGTH, "0");
+}
+
+/** A mark for all that is in a link, so that a link with a missing end does not pass for a plan. */
+export function endOf(parameters: URLSearchParams): string {
+  const entries = [...parameters].filter(([name]) => name !== END);
+  return stepMark(JSON.stringify(entries));
 }
 
 /** Only what the guide offers, so no text that somebody put into the storage or a link gets out. */
@@ -72,15 +79,22 @@ export function copyFragment({ answers, open, done, aside, mapped }: PlanCopy): 
     "later",
     chapters.filter((id) => aside.includes(id))
   );
+  parameters.set(END, endOf(parameters));
   return `#${parameters}`;
 }
 
-export const isCopy = (hash: string) => hash.startsWith(`#${COPY}=`);
+/** Also for a link that ends inside its first word. */
+export const isCopy = (hash: string) =>
+  hash.startsWith(`#${COPY}=`) || (hash !== "" && `#${COPY}=`.startsWith(hash));
 
-/** The plan in a link, or null. Anybody can write the link, so only known ids come out. */
+/**
+ * The plan in a link, or null when the link is not complete: a shorter plan can hide steps. Anybody
+ * can write the link, so only known ids come out.
+ */
 export function readCopy(hash: string): PlanCopy | null {
   if (!isCopy(hash)) return null;
   const parameters = new URLSearchParams(hash.slice(1));
+  if (parameters.get(END) !== endOf(parameters)) return null;
   const list = (name: string) => parameters.get(name)?.split(SEPARATOR) ?? [];
   const { answers, open } = known(
     Object.fromEntries(QUESTION_IDS.map((id) => [id, list(id)])),

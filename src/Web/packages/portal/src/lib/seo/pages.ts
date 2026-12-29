@@ -85,6 +85,13 @@ const TOP_LEVEL: Pick<SitePage, "path" | "heading" | "description" | "kind">[] =
     kind: "page",
   },
   {
+    path: "/privacy",
+    heading: "What this site counts",
+    description:
+      "See what the website of Nocturne counts about your visit, what it never counts, and turn the count off for your browser. It has no cookies or names of people.",
+    kind: "page",
+  },
+  {
     path: "/docs/setup-guide",
     heading: "Your setup guide",
     description:

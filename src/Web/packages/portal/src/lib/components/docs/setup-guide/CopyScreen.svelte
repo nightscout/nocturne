@@ -47,9 +47,13 @@
     {/if}
   </div>
   <div class="mt-8 flex flex-wrap gap-3">
-    <Button size="cta" onclick={use}>Use the plan from the link</Button>
-    <Button size="cta" variant="outline" onclick={keep}>
-      {guide.begun ? "Keep my old plan" : "Do not use it"}
-    </Button>
+    <!-- The main button never deletes a plan. -->
+    {#if guide.begun}
+      <Button size="cta" onclick={keep}>Keep my old plan</Button>
+      <Button size="cta" variant="outline" onclick={use}>Use the plan from the link</Button>
+    {:else}
+      <Button size="cta" onclick={use}>Use the plan from the link</Button>
+      <Button size="cta" variant="outline" onclick={keep}>Do not use it</Button>
+    {/if}
   </div>
 </div>

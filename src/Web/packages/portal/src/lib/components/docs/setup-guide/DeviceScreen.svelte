@@ -42,6 +42,10 @@
         The link is a copy of your plan as it is now. The two devices do not stay the same after
         that. When you want to change to another device again, make a new link.
       </p>
+      <p>
+        The other device then asks if you want to use the plan. If it does not ask, the link is not
+        complete.
+      </p>
     </div>
     {#await image then src}
       <img {src} alt="A code with the link to your plan" class="mt-6 size-64 rounded-lg" />

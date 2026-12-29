@@ -12,7 +12,8 @@ import { planOf, readAnswers, selectedOptions, type Reading } from "./answers.js
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
 import { planProducts } from "./plan-link.js";
-import { GuidePace, TIMES_KEY } from "./pace.js";
+import { TIMES_KEY } from "./ids.js";
+import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
 import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
 import { product } from "./products.js";
@@ -364,6 +365,7 @@ export class SetupGuide {
         this.load(saved);
         // A visit is a use, so the days start again.
         this.save();
+        if (this.pace.isEmpty) this.countOn();
       } else if (raw !== null) {
         localStorage.removeItem(STORAGE_KEY);
         this.pace.clear();

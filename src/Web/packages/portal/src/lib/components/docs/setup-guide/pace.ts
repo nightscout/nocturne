@@ -1,10 +1,10 @@
 import { z } from "zod";
 import { TIME_RANGES, counts, track, type GuideRoute, type TimeRange } from "#lib/analytics.js";
 import { TICK_MS } from "../engaged.js";
+import { TIMES_KEY } from "./ids.js";
 import type { Chapter, Plan, PlanStep, Selections } from "./plan.js";
 import { isDone, isFinished } from "./progress.js";
 
-export const TIMES_KEY = "nocturne-docs:setup-guide-times";
 const MINUTE = 60_000;
 /** The end of each range but the last one. */
 const ENDS = [5, 15, 60, 4 * 60, 24 * 60, 7 * 24 * 60].map((minutes) => minutes * MINUTE);
@@ -59,6 +59,11 @@ export class GuidePace {
       chapters: Object.fromEntries(known.map((chapter) => [chapter.id, ended(chapter)])),
     };
     this.save();
+  }
+
+  /** Nothing is counted yet, or the person turned the count off and on again on another page. */
+  get isEmpty(): boolean {
+    return !this.saved.plan && Object.keys(this.saved.chapters).length === 0;
   }
 
   planned(selections: Selections): void {
@@ -123,8 +128,7 @@ export class GuidePace {
 
   /** Saves the seconds of `tick`. */
   save(): void {
-    const { plan, chapters } = this.saved;
-    if (!counts() || (!plan && Object.keys(chapters).length === 0)) return;
+    if (!counts() || this.isEmpty) return;
     try {
       localStorage.setItem(TIMES_KEY, JSON.stringify(this.saved));
     } catch {
