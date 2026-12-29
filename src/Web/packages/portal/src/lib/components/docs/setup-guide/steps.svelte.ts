@@ -845,22 +845,32 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
   }),
 
-  "create-app-token": ({ product: known }) => ({
-    title: `Create a token for ${known.name}`,
-    body: [
-      ...(known.id === "loopfollow"
-        ? [
-            "LoopFollow uses this token one time, to make a token of its own. This needs All permissions, so use the token only for LoopFollow and keep it secret.",
-          ]
-        : []),
-      "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
-      "Use one token for each app and phone. Then you can stop one and keep the others.",
-    ],
-    device: "here",
-    action: setupAction(known),
-    sees: "The address of your site and the token, each with a button to copy it.",
-    fixes: [LOST_TOKEN()],
-  }),
+  "create-app-token": ({ product: known }) =>
+    known.id === "loopfollow"
+      ? {
+          title: "Create a token for LoopFollow",
+          body: [
+            "Select Add a connection, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
+            "Enter LoopFollow as the label, and set All permissions to Full access.",
+            "LoopFollow uses this token one time, to make a token of its own. A token with All permissions can do everything, so use it only for LoopFollow and keep it secret.",
+            "Nocturne shows a token one time, so keep the page open.",
+          ],
+          device: "here",
+          action: { label: "Open Connectors & apps", ...CONNECTORS },
+          sees: "A token with a button to copy it.",
+          fixes: [LOST_TOKEN()],
+        }
+      : {
+          title: `Create a token for ${known.name}`,
+          body: [
+            "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
+            "Use one token for each app and phone. Then you can stop one and keep the others.",
+          ],
+          device: "here",
+          action: setupAction(known),
+          sees: "The address of your site and the token, each with a button to copy it.",
+          fixes: [LOST_TOKEN()],
+        },
   "create-read-token": ({ product: { name } }) => ({
     title: `Create a token for ${name} that can only read`,
     body: [
@@ -942,7 +952,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
   }),
 
   "keep-device-alarms": ({ reader }) => ({
-    title: "Keep the alarms of your devices on",
+    title: "Keep the device alarms on",
     body: [
       `Nocturne does not replace the alarms of ${alarmSources(reader)}. An alert from Nocturne can be late or missing.`,
       "Do not turn off an alarm because you use Nocturne.",
