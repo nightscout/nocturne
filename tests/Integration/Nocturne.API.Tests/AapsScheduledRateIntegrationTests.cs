@@ -73,8 +73,9 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
         await PostTempAsync(_start, rate: 2, minutes: 120, type: "FAKE_EXTENDED");
         await RunJobAsync();
         (await ScheduledRatesAsync(Main)).Should().OnlyContain(rate => rate == null);
-        using var member = AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.CreateGrantAsync(
-            Fixture, [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead]));
+        await using var conn = await OpenPostgresAsync();
+        using var member = await AuthTestHelpers.CreateTokenClientAsync(
+            Fixture, conn, "Reports member", Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead);
         using var share = await CreateShareClientAsync();
 
         foreach (var (client, split) in new[] { (AuthenticatedClient, (2.0, 2.0)), (member, (2.0, 2.0)), (share, (4.0, 0.0)) })

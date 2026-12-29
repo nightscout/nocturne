@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Controllers.V4.Analytics;
+using Nocturne.API.Extensions;
 using Nocturne.API.Reports;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Analytics;
@@ -286,7 +288,7 @@ public partial class StatisticsControllerTests
         var (controller, reader, statistics, time) = ReadersOfTheExtendedDay();
         var day = ExtendedDay;
 
-        var split = name switch
+        (double Basal, double Bolus) split = name switch
         {
             "insulin delivery" => Split(Served(await controller.GetInsulinDeliveryStatistics(day.Start, day.End))),
             "multi-period" => Split(Served(await controller.GetMultiPeriodStatistics()).LastDay!.InsulinDelivery!),
