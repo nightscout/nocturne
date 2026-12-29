@@ -7,6 +7,7 @@ using Nocturne.API.Helpers;
 using OpenApi.Remote.Attributes;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Models;
+using GrantCeilingViolationException = Nocturne.Core.Models.Authorization.GrantCeilingViolationException;
 using IAuthorizationService = Nocturne.Core.Contracts.Identity.IAuthorizationService;
 using PlatformAdminCredentials = Nocturne.Core.Models.Authorization.PlatformAdminCredentials;
 
@@ -224,6 +225,7 @@ public class AuthorizationController : ControllerBase
     /// <returns>Updated subject</returns>
     [HttpPut("subjects")]
     [RequireSuperuser]
+    [DenyDemoSubject]
     [NightscoutEndpoint("/api/v2/authorization/subjects")]
     [RemoteForm(Invalidates = ["GetAllSubjects"])]
     [ProducesResponseType(typeof(Subject), 200)]
@@ -251,8 +253,19 @@ public class AuthorizationController : ControllerBase
             return Problem(detail: "Subject ID is required for update", statusCode: 400, title: "Bad Request");
         }
 
-        var updatedSubject = await _authorizationService.UpdateSubjectAsync(
-            subject, await HttpContext.SubjectTokenCeilingAsync(HttpContext.RequestAborted));
+        // The checks above have refused who may be shown no token for any other reason.
+        if (await HttpContext.SubjectTokenCeilingAsync(HttpContext.RequestAborted) is not { } tokens)
+            return this.CallerAccessChangedProblem();
+
+        Subject? updatedSubject;
+        try
+        {
+            updatedSubject = await _authorizationService.UpdateSubjectAsync(subject, tokens);
+        }
+        catch (GrantCeilingViolationException ex)
+        {
+            return Problem(detail: ex.Violation.Description, statusCode: StatusCodes.Status403Forbidden, title: "Forbidden");
+        }
 
         if (updatedSubject == null)
         {

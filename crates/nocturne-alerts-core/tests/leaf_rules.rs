@@ -1249,20 +1249,24 @@ family!(
     ]
 );
 
-/// No anchor is infinitely long ago: `>` and `>=` hold, and `<`, `<=` and `==` do not.
-fn time_since_model(c: &Case, anchor: &str) -> Verdict {
+/// No anchor is infinitely long ago: `>` and `>=` hold, and `<`, `<=` and `==` do not. One the host
+/// could not read is unknown; the flag beside an anchor changes nothing.
+fn time_since_model(c: &Case, anchor: &str, unread: &str) -> Verdict {
     let Some(at) = ago(&c.ctx, anchor) else {
+        if flag(&c.ctx, unread) {
+            return unknown("unread");
+        }
         return verdict(matches!(operator(c), ">" | ">="), "never");
     };
     measured(c, at)
 }
 
 fn time_since_carb_model(c: &Case) -> Verdict {
-    time_since_model(c, "last_carb_at")
+    time_since_model(c, "last_carb_at", "last_carb_unknown")
 }
 
 fn time_since_bolus_model(c: &Case) -> Verdict {
-    time_since_model(c, "last_bolus_at")
+    time_since_model(c, "last_bolus_at", "last_bolus_unknown")
 }
 
 /// No fluid record is unknown, not infinitely long ago: fluid is only what a person logs.
@@ -1301,7 +1305,8 @@ family!(
         "true:bound",
         "false:bound",
         "true:never",
-        "false:never"
+        "false:never",
+        "unknown:unread"
     ]
 );
 
@@ -1319,7 +1324,8 @@ family!(
         "true:bound",
         "false:bound",
         "true:never",
-        "false:never"
+        "false:never",
+        "unknown:unread"
     ]
 );
 
@@ -1939,6 +1945,7 @@ family!(
     tracker_model,
     [
         "false:none",
+        "unknown:unread",
         "true:event",
         "false:event",
         "true:duration",
@@ -2155,7 +2162,9 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
         target_high,
         target_range_holds_until,
         last_carb_at,
+        last_carb_unknown,
         last_bolus_at,
+        last_bolus_unknown,
         last_fluid_at,
         tenant_time_zone_id,
         active_pump_modes,
@@ -2228,7 +2237,9 @@ fn presence(ctx: &SensorContext) -> Vec<(&'static str, bool)> {
             target_range_holds_until.is_some(),
         ),
         ("last_carb_at", last_carb_at.is_some()),
+        ("last_carb_unknown", *last_carb_unknown),
         ("last_bolus_at", last_bolus_at.is_some()),
+        ("last_bolus_unknown", *last_bolus_unknown),
         ("last_fluid_at", last_fluid_at.is_some()),
         ("tenant_time_zone_id", tenant_time_zone_id.is_some()),
         ("active_pump_modes", !active_pump_modes.is_empty()),

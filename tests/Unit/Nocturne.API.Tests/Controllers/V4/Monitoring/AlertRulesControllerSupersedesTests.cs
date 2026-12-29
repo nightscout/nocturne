@@ -82,7 +82,7 @@ public class AlertRulesControllerSupersedesTests
             Rearms.Unannounced(),
             new AlertRuleRetirement(
                 Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System).AsOwner();
     }
 
     private static async Task<List<AlertRuleResponse>> List(AlertRulesController controller)

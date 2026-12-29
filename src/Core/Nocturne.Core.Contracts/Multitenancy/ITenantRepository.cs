@@ -53,7 +53,7 @@ public interface ITenantRepository
 
     /// <summary>
     /// The demo host (<see cref="Nocturne.Core.Models.Demo.DemoTenantKind.Host"/>), with its demo configuration; null when
-    /// none is provisioned. A demo tenant with no configuration counts as the host. Never one of the
+    /// none is provisioned or its deletion has begun. A demo tenant with no configuration counts as the host. Never one of the
     /// clinic's people.
     /// </summary>
     Task<TenantRecord?> FindDemoTenantAsync(CancellationToken ct);

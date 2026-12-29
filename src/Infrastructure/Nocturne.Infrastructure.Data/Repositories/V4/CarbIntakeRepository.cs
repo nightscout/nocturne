@@ -227,7 +227,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             : query.Where(e => e.DataSource != DataSources.DemoService);
         query = query.Where(e => e.SyncIdentifier == null || !e.SyncIdentifier.StartsWith(FoodLogCarbs.SyncIdentifierPrefix));
 
-        var entities = await query.OrderByDescending(e => e.Timestamp).ToListAsync(ct);
+        var entities = await OncePerMealAsync(ctx, await query.OrderByDescending(e => e.Timestamp).ToListAsync(ct), ct);
         return entities.Select(CarbIntakeMapper.ToDomainModel).ToList();
     }
 

@@ -32,4 +32,9 @@ public interface IWidgetSummaryService
         bool readsTherapyProfile = false,
         CancellationToken cancellationToken = default
     );
+
+    /// <summary>
+    /// The current reading of <see cref="GetSummaryAsync"/> alone, without its status and its change; null when there is none.
+    /// </summary>
+    Task<V4GlucoseReading?> GetCurrentReadingAsync(CancellationToken cancellationToken = default);
 }

@@ -39,6 +39,27 @@ public class ConnectorConfigurationBinderTests
     }
 
     [Fact]
+    public void ApplySecretsToConfig_BindsNoAddress()
+    {
+        var config = new AddressConfig { Url = "https://configured.example" };
+
+        ConnectorConfigurationBinder.ApplySecretsToConfig(
+            new Dictionary<string, string> { ["url"] = "https://other.example", ["accessToken"] = "token" }, config);
+
+        config.Url.Should().Be("https://configured.example");
+        config.AccessToken.Should().Be("token");
+    }
+
+    private class AddressConfig : BaseConnectorConfiguration
+    {
+        [ConnectorProperty(ConnectorPropertyKey.AccessToken, Secret = true)]
+        public string AccessToken { get; set; } = string.Empty;
+
+        [ConnectorProperty(ConnectorPropertyKey.Url, Format = "uri")]
+        public string Url { get; set; } = string.Empty;
+    }
+
+    [Fact]
     public void ApplyJsonToConfig_NeverTakesTheReasonItIsNotSyncingFromStoredSettings()
     {
         using var doc = JsonDocument.Parse("""{"enabled":false,"notSyncingReason":"Call 555-0100"}""");

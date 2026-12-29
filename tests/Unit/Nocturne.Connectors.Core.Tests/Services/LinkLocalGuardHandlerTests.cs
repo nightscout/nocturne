@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Infrastructure.Outbound;
 using Xunit;
 
@@ -36,6 +37,137 @@ public class LinkLocalGuardHandlerTests
         (await act.Should().ThrowAsync<OutboundRefusedException>()
             .WithMessage("*link-local*")).Which.IsFinal.Should().BeTrue();
         reachedTransport().Should().BeFalse("the request must not leave the process");
+    }
+
+    private sealed class FixedRule(bool permits) : IPrivateAddressRule
+    {
+        public int Asked { get; private set; }
+
+        public ValueTask<bool> PermitsAsync(Uri target, CancellationToken ct)
+        {
+            Asked++;
+            return ValueTask.FromResult(permits);
+        }
+    }
+
+    /// <summary>Records whether each request it answers carries the permit the pinned transport reads.</summary>
+    private sealed class PermitRecorder : HttpMessageHandler
+    {
+        public List<bool> Permitted { get; } = [];
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            Permitted.Add(request.Options.TryGetValue(PrivateAddressPermit.RequestOption, out var permitted) && permitted);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        }
+    }
+
+    private static async Task<(IReadOnlyList<bool> Sent, FixedRule Rule, OutboundRefusedException? Refusal)> SendUnderAsync(
+        bool permits, string address)
+    {
+        var rule = new FixedRule(permits);
+        var transport = new PermitRecorder();
+        using var client = new HttpClient(new LinkLocalGuardHandler(
+            NullLogger<LinkLocalGuardHandler>.Instance, ResolvesTo(address), rule) { InnerHandler = transport });
+        try
+        {
+            using var response = await client.GetAsync("http://nightscout.example/api/v1/status");
+            return (transport.Permitted, rule, null);
+        }
+        catch (OutboundRefusedException ex)
+        {
+            return (transport.Permitted, rule, ex);
+        }
+    }
+
+    [Theory]
+    [InlineData("192.168.1.20")]
+    [InlineData("127.0.0.1")]
+    [InlineData("172.18.0.4")]
+    [InlineData("fd12::7")]
+    public async Task APrivateAddress_IsReachedOnlyWhereTheRulePermitsIt(string address)
+    {
+        var (sent, _, refusal) = await SendUnderAsync(permits: true, address);
+        sent.Should().Equal(true);
+        refusal.Should().BeNull();
+
+        (sent, _, refusal) = await SendUnderAsync(permits: false, address);
+        sent.Should().BeEmpty();
+        refusal!.IsFinal.Should().BeTrue();
+        refusal.IsPrivateAddress.Should().BeTrue();
+        ConnectorFaults.ReasonOf(refusal).Should().Be(Nocturne.Core.Models.Connectors.ConnectorSyncReason.PrivateAddressNotAllowed);
+    }
+
+    private sealed class PermitOnlyRule : IPrivateAddressRule
+    {
+        public ValueTask<bool> PermitsAsync(Uri target, CancellationToken ct) =>
+            ValueTask.FromResult(PrivateAddressPermit.Covers(target));
+    }
+
+    /// <summary>
+    /// Requests <c>http://home.example/x</c>, which sends on to <paramref name="location"/>, under the permit for
+    /// <c>http://home.example</c>. The names of <c>.example</c> are private except <c>public.example</c>.
+    /// </summary>
+    private static async Task<(ScriptedHandler Transport, OutboundRefusedException? Refusal)> SendOnFromHomeAsync(string location)
+    {
+        var transport = new ScriptedHandler { Redirects = { ["http://home.example/x"] = (HttpStatusCode.Found, location) } };
+        using var client = new HttpClient(new LinkLocalGuardHandler(
+            NullLogger<LinkLocalGuardHandler>.Instance,
+            (host, _) => ValueTask.FromResult<IReadOnlyList<IPAddress>>(
+                [IPAddress.Parse(host == "public.example" ? "93.184.216.34" : "192.168.1.20")]),
+            new PermitOnlyRule()) { InnerHandler = transport });
+        using var permit = PrivateAddressPermit.Enter(["http://home.example"]);
+        try
+        {
+            using var response = await client.GetAsync("http://home.example/x");
+            return (transport, null);
+        }
+        catch (OutboundRefusedException ex)
+        {
+            return (transport, ex);
+        }
+    }
+
+    [Theory]
+    [InlineData("http://other.example/x")]
+    [InlineData("http://home.example:5432/x")]
+    [InlineData("https://home.example:8443/x")]
+    public async Task ARedirectFromAPermittedAddress_IsNotFollowedToAnotherPrivateOne(string location)
+    {
+        var (transport, refusal) = await SendOnFromHomeAsync(location);
+
+        refusal!.IsPrivateAddress.Should().BeTrue();
+        transport.Permitted.Should().Equal(true);
+    }
+
+    [Theory]
+    [InlineData("http://home.example/y", true)]
+    [InlineData("https://home.example/x", true)]
+    [InlineData("https://public.example/x", false)]
+    public async Task ARedirectFromAPermittedAddress_IsFollowedWithThePermitOfItsOwnTarget(string location, bool permitted)
+    {
+        var (transport, refusal) = await SendOnFromHomeAsync(location);
+
+        refusal.Should().BeNull();
+        transport.Permitted.Should().Equal(true, permitted);
+    }
+
+    [Fact]
+    public async Task APublicAddress_DoesNotAskTheRule()
+    {
+        var (sent, rule, _) = await SendUnderAsync(permits: false, "93.184.216.34");
+
+        sent.Should().Equal(false);
+        rule.Asked.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task ALinkLocalAddress_IsRefusedWhateverTheRuleSays()
+    {
+        var (sent, _, refusal) = await SendUnderAsync(permits: true, "169.254.169.254");
+
+        sent.Should().BeEmpty();
+        refusal!.IsPrivateAddress.Should().BeFalse();
     }
 
     [Fact]
@@ -180,7 +312,7 @@ public class LinkLocalGuardHandlerTests
             },
             new FakeTimeProvider());
         var transport = new ScriptedHandler();
-        var guard = new LinkLocalGuardHandler(NullLogger<LinkLocalGuardHandler>.Instance, cache)
+        var guard = new LinkLocalGuardHandler(NullLogger<LinkLocalGuardHandler>.Instance, cache, new EveryPrivateAddress())
         {
             InnerHandler = transport,
         };
@@ -207,7 +339,7 @@ public class LinkLocalGuardHandlerTests
                 ["https://ns.example/start"] = (HttpStatusCode.Found, "https://metadata.example/latest"),
             },
         };
-        var client = new HttpClient(new LinkLocalGuardHandler(NullLogger<LinkLocalGuardHandler>.Instance, cache)
+        var client = new HttpClient(new LinkLocalGuardHandler(NullLogger<LinkLocalGuardHandler>.Instance, cache, new EveryPrivateAddress())
         {
             InnerHandler = transport,
         });
@@ -976,6 +1108,9 @@ public class LinkLocalGuardHandlerTests
 
         public List<string> Requested { get; } = [];
 
+        /// <summary>For each hop, whether it carried the permit the pinned transport reads.</summary>
+        public List<bool> Permitted { get; } = [];
+
         public Dictionary<string, string> Methods { get; } = [];
 
         public Dictionary<string, Dictionary<string, string>> Headers { get; } = [];
@@ -994,6 +1129,7 @@ public class LinkLocalGuardHandlerTests
         {
             var uri = request.RequestUri!.AbsoluteUri;
             Requested.Add(uri);
+            Permitted.Add(request.Options.TryGetValue(PrivateAddressPermit.RequestOption, out var permitted) && permitted);
             Methods[uri] = request.Method.Method;
             Headers[uri] = request.Headers.ToDictionary(h => h.Key, h => string.Join(",", h.Value));
 

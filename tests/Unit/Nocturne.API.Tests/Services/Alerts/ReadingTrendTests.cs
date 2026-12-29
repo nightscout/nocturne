@@ -42,6 +42,20 @@ public class ReadingTrendTests
         trend.Bucket.Should().Be(TrendBucket.Flat);
     }
 
+    [Theory]
+    [InlineData(1e30)]
+    [InlineData(-1e30)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NaN)]
+    [InlineData(1_001)]
+    public void A_stored_rate_no_glucose_changes_by_is_derived_instead(double stored)
+    {
+        var trend = Of(Reading(At, 100, trendRate: stored), [Reading(At.AddMinutes(-5), 116)]);
+
+        trend.Rate.Should().Be(-3.2m);
+        trend.Bucket.Should().Be(TrendBucket.FallingFast);
+    }
+
     [Fact]
     public void Without_a_stored_rate_it_is_derived_from_a_five_minute_pair()
     {

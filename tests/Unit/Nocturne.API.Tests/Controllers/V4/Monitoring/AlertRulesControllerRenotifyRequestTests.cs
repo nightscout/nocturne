@@ -67,6 +67,19 @@ public class AlertRulesControllerRenotifyRequestTests
         response.StatusCode.Should().Be(expected, await response.Content.ReadAsStringAsync());
     }
 
+    [NativeFact]
+    public async Task A_repeat_with_a_null_step_is_refused()
+    {
+        var database = Guid.NewGuid().ToString();
+        using var host = BuildHost(database);
+
+        var response = await CreateAsync(host, """{"intervalMinutes":10,"steps":[null]}""");
+
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest, await response.Content.ReadAsStringAsync());
+        await using var db = Context(database);
+        (await db.AlertRules.AsNoTracking().AnyAsync()).Should().BeFalse();
+    }
+
     private static Task<HttpResponseMessage> CreateAsync(IHost host, string renotify, string channels = "[]") =>
         host.GetTestClient().PostAsync(Route, new StringContent(
             $$"""{"name":"Low","conditionType":"threshold","conditionParams":{"schema_version":2,"operator":"<","value":70},"renotify":{{renotify}},"channels":{{channels}}}""",
@@ -96,14 +109,13 @@ public class AlertRulesControllerRenotifyRequestTests
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(),
                 Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System).AsOwner();
 
         return ControllerPipelineHost.For(
             controller,
             services =>
             {
-                services.AddFluentValidationAutoValidation();
-                services.AddValidatorsFromAssemblyContaining<CreateAlertRuleRequestValidator>();
+                services.AddRequestValidation();
             },
             options => options.AddNocturneBindingConventions());
     }

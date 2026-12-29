@@ -18,6 +18,7 @@ using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Cache.Abstractions;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -169,6 +170,22 @@ public class UnitsAndTimezoneServiceTests
         result.Should().Be(new UnitsAndTimezoneDto("mmol", "Europe/Dublin", nightscout));
     }
 
+    [Theory]
+    [InlineData(NightscoutUrl)]
+    [InlineData]
+    public async Task GetAsync_ReadsTheNightscoutUnderThePermitForItsApprovedOrigins(params string[] approved)
+    {
+        SaveNightscout(approved);
+        IReadOnlyCollection<string>? held = null;
+        _migrations.Setup(m => m.ReadDisplaySettingsAsync(NightscoutUrl, "secret", It.IsAny<CancellationToken>()))
+            .Callback(() => held = PrivateAddressPermit.Origins)
+            .ReturnsAsync(new NightscoutDisplaySettings("mmol", "mmol", null));
+
+        await Service().GetAsync(MemberId, "en-US", readNightscout: true);
+
+        held.Should().Equal(approved);
+    }
+
     // A profile written in other units than the ones pre-selected is reported as it stands, so the
     // step can say so; nothing reconciles the two.
     [Fact]
@@ -205,13 +222,14 @@ public class UnitsAndTimezoneServiceTests
         _migrations.VerifyNoOtherCalls();
     }
 
-    private void SaveNightscout()
+    private void SaveNightscout(params string[] approvedOrigins)
     {
         _connectors.Setup(c => c.GetConfigurationAsync(UnitsAndTimezoneService.NightscoutConnector, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectorConfigurationResponse
             {
                 ConnectorName = UnitsAndTimezoneService.NightscoutConnector,
                 Configuration = JsonDocument.Parse($$"""{"url":"{{NightscoutUrl}}"}"""),
+                ApprovedOrigins = approvedOrigins,
             });
         _connectors.Setup(c => c.GetSecretsAsync(UnitsAndTimezoneService.NightscoutConnector, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, string> { ["apiSecret"] = "secret" });

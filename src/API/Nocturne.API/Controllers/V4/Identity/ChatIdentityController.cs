@@ -71,6 +71,7 @@ public class ChatIdentityController : ControllerBase
     /// <summary>
     /// List the chat identity links for the current tenant, including other members' links.
     /// The chat account ID is withheld on other members' links, and the default-link label is filled in only for the caller's own.
+    /// The ID is withheld on the caller's own links too for an app or a token without identity.read.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -93,6 +94,7 @@ public class ChatIdentityController : ControllerBase
     {
         var tenantId = _tenantAccessor.TenantId;
         var subjectId = SubjectId;
+        var readsOwnAccounts = OwnIdentityReads.Allowed(HttpContext);
         var links = await _service.GetByTenantAsync(tenantId, ct);
 
         var responses = new List<ChatIdentityLinkResponse>(links.Count);
@@ -104,6 +106,8 @@ public class ChatIdentityController : ControllerBase
             {
                 var holder = await _service.GetDefaultAsync(link.Platform, link.PlatformUserId, ct);
                 response.DefaultLabel = holder?.Label;
+                if (!readsOwnAccounts)
+                    response.PlatformUserId = null;
             }
 
             responses.Add(response);
@@ -252,7 +256,8 @@ public class ChatIdentityLinkResponse
     public string Platform { get; set; } = string.Empty;
 
     /// <summary>
-    /// The chat account this link routes, or <c>null</c> on a link belonging to another subject.
+    /// The chat account this link routes, or <c>null</c> on a link belonging to another subject and for a caller
+    /// without <c>identity.read</c>.
     /// </summary>
     /// <seealso cref="ChatIdentityController.GetLinks"/>
     public string? PlatformUserId { get; set; }
