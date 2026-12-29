@@ -1055,13 +1055,13 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
         var rows = await Served(context.ProfileActivations.IncludingDeleted().AsNoTracking())
             .Where(a => deleted.Contains(a.Id) && a.DeletedAt != null)
             .ToListAsync(ct);
-        return [.. rows.Select(row => new RowBeforeDelete(Fetched(row) with { Deleted = false }, Left: null, Hidden: []))];
+        return [.. rows.Select(row => new RowBeforeDelete(Fetched(context, row) with { Deleted = false }, Left: null, Hidden: []))];
     }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> LiveByIdAsync(
         NocturneDbContext context, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
-        [.. (await Rows(context).Where(a => ids.Contains(a.Id)).ToListAsync(ct)).Select(Fetched)];
+        [.. (await Rows(context).Where(a => ids.Contains(a.Id)).ToListAsync(ct)).Select(row => Fetched(context, row))];
 
     /// <inheritdoc />
     public string RecordType => nameof(ProfileActivation);
@@ -1101,8 +1101,8 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
         return rows.InWindow(from, to);
     }
 
-    private FetchedRecord Fetched(ProfileActivationEntity entity) =>
-        new(this, ProfileActivationMapper.ToDomainModel(entity), entity.Id, entity.SysCreatedAt, entity.SysUpdatedAt,
+    private FetchedRecord Fetched(NocturneDbContext context, ProfileActivationEntity entity) =>
+        new(this, ProfileActivationMapper.ToDomainModel(entity, context.HistoryClamped), entity.Id, entity.SysCreatedAt, entity.SysUpdatedAt,
             entity.DeletedAt is not null);
 
     private const int LatestSwitchPageSize = 50;
@@ -1125,7 +1125,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
                 .Take(LatestSwitchPageSize)
                 .ToListAsync(ct);
 
-            foreach (var row in rows.Select(Fetched))
+            foreach (var row in rows.Select(row => Fetched(context, row)))
             {
                 var treatment = LegacyTreatmentTables.ProjectProfileActivation((ProfileActivation)row.Record);
                 if (treatment.EventType == TreatmentTypes.ProfileSwitch && treatment.Duration == 0)
@@ -1151,7 +1151,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
             .Take(range.Limit)
             .ToListAsync(ct);
 
-        return rows.Select(Fetched).ToList();
+        return rows.Select(row => Fetched(context, row)).ToList();
     }
 
     /// <inheritdoc />
@@ -1164,7 +1164,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     {
         var rows = await At(context, instants).ToListAsync(ct);
 
-        return LegacyTreatmentTables.FirstAtEach(rows, a => a.Timestamp, limit).Select(Fetched).ToList();
+        return LegacyTreatmentTables.FirstAtEach(rows, a => a.Timestamp, limit).Select(row => Fetched(context, row)).ToList();
     }
 
     /// <inheritdoc />
@@ -1175,7 +1175,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     /// <remarks>An activation is never linked as a duplicate.</remarks>
     public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
         NocturneDbContext context, DateTime instant, CancellationToken ct) =>
-        [.. (await At(context, [instant]).ToListAsync(ct)).Select(Fetched)];
+        [.. (await At(context, [instant]).ToListAsync(ct)).Select(row => Fetched(context, row))];
 
     private static IQueryable<ProfileActivationEntity> At(
         NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
@@ -1202,7 +1202,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
             Served(context.ProfileActivations.IncludingDeleted().AsNoTracking()).ToldToLoops(),
             a => a.SysUpdatedAt, a => a.Id, cursorMills, limit, logger, RecordType, ct);
 
-        return rows.Select(Fetched).ToList();
+        return rows.Select(row => Fetched(context, row)).ToList();
     }
 
     /// <inheritdoc />
@@ -1212,7 +1212,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     {
         var rows = await Served(context.ProfileActivations.IncludingDeleted().AsNoTracking())
             .Where(a => recordIds.Contains(a.Id)).ToListAsync(ct);
-        return rows.Select(Fetched).ToList();
+        return rows.Select(row => Fetched(context, row)).ToList();
     }
 
     /// <inheritdoc />
@@ -1256,7 +1256,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     {
         var keys = LegacyIdCase.LookupForms(treatmentKeys);
         var rows = await Rows(context).Where(a => keys.Contains(a.LegacyId!)).ToListAsync(ct);
-        return rows.Select(Fetched).ToList();
+        return rows.Select(row => Fetched(context, row)).ToList();
     }
 
     /// <inheritdoc />
@@ -1757,7 +1757,7 @@ internal static class LegacyTreatmentTables
         treatment.LegacyId = activation.LegacyId;
         treatment.RecordId = activation.Id;
         treatment.Mills = activation.Mills;
-        treatment.DataSource = activation.DataSource;
+        treatment.DataSource = activation.ServedDataSource;
         RestoreServedFields(treatment, metadata);
         if (UploadedAppFields.IsAaps(activation.App, activation.EnteredBy))
             AapsInsulin.Serve(treatment, activation.Snapshot?.Insulin);

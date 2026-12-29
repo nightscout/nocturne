@@ -27,13 +27,15 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 /// <para>
 /// The unique indexes span the whole tenant, so a history-clamped writer's keys are read again with the clamp
 /// lifted where it is shown no live row. A row found only then is answered as the writer sent the record, under the
-/// row's id, and as updated even when it already held the same.
+/// row's id, and as updated even when it already held the same. A record that would move such a row into the window is
+/// refused (<see cref="HistoryClampRefusalException"/>).
 /// </para>
 /// </remarks>
 /// <param name="DeletedByUser">The positions of the records not written because the user deleted them, in batch order.</param>
+/// <param name="RefusedMoves">The positions of the records not written because they would move a hidden row into the window, in batch order.</param>
 /// <param name="Writes">The records written, in batch order. The rows are changed in the context and not saved.</param>
 internal sealed record HealthSeriesUpsertPlan<TEntity>(
-    IReadOnlyList<int> DeletedByUser, IReadOnlyList<HealthSeriesUpsertPlan<TEntity>.Write> Writes)
+    IReadOnlyList<int> DeletedByUser, IReadOnlyList<int> RefusedMoves, IReadOnlyList<HealthSeriesUpsertPlan<TEntity>.Write> Writes)
     where TEntity : class
 {
     /// <param name="Position">The record's position in the batch.</param>
@@ -41,6 +43,13 @@ internal sealed record HealthSeriesUpsertPlan<TEntity>(
     /// <param name="Outcome">What the save does to the row.</param>
     /// <param name="Answer">What the writer is told once the save is done.</param>
     public sealed record Write(int Position, TEntity Row, UpsertOutcome Outcome, TEntity Answer);
+
+    /// <exception cref="HistoryClampRefusalException">Nothing is written, and a record of the batch was refused for a move.</exception>
+    public void ThrowIfOnlyRefused()
+    {
+        if (Writes.Count == 0 && RefusedMoves.Count > 0)
+            throw new HistoryClampRefusalException();
+    }
 
     public IEnumerable<TEntity> Inserted => Writes.Where(w => w.Outcome == UpsertOutcome.Created).Select(w => w.Row);
 }
@@ -50,13 +59,19 @@ internal static class HealthSeriesUpsertPlan
 {
     public static async Task<HealthSeriesUpsertPlan<TEntity>> CreateAsync<TModel, TEntity>(
         NocturneDbContext db, IEnumerable<TModel> records, Func<TModel, TEntity> toEntity, Action<TEntity, TModel> applyUpdate,
-        CancellationToken ct)
+        Func<TEntity, long> recencyMillsOf, CancellationToken ct)
         where TModel : class, IProcessableDocument
         where TEntity : class, ITenantScoped, ISoftDeletable, IOriginalIdentified, ISyncDedupable
     {
         var sent = records.Select(model => new Sent<TModel, TEntity>(model, toEntity(model))).ToList();
         var stored = await StoredKeys<TEntity>.ReadAsync(db, sent, ct);
         var matches = sent.Select(stored.Match).ToList();
+        var refusedMoves = Enumerable.Range(0, sent.Count)
+            .Where(i => matches[i].Row is { } row && stored.IsHidden(row)
+                && HistoryClampRefusalException.Refuses(db, recencyMillsOf(sent[i].Entity)))
+            .ToList();
+        foreach (var position in refusedMoves)
+            matches[position] = (true, null);
         var last = LastOfEachKey(sent, matches);
 
         var deletedByUser = new List<int>();
@@ -66,7 +81,10 @@ internal static class HealthSeriesUpsertPlan
             var (model, entity) = sent[position];
             var (refused, row) = matches[position];
             if (refused)
-                deletedByUser.Add(position);
+            {
+                if (!refusedMoves.Contains(position))
+                    deletedByUser.Add(position);
+            }
             else if (!last.Contains(position))
                 continue;
             else if (row is null)
@@ -88,7 +106,7 @@ internal static class HealthSeriesUpsertPlan
             }
         }
 
-        return new(deletedByUser, writes);
+        return new(deletedByUser, refusedMoves, writes);
     }
 
     /// <summary>

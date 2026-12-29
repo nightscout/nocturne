@@ -422,7 +422,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
 
         await using (var ctx = NewContext())
         {
-            var writer = new ProfileActivationWriter(
+            var writer = ProfileActivationTestDeps.Writer(
                 ProfileActivationTestDeps.Repository(ctx), reresolver.Object);
             var service = new DataSourceService(
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
@@ -1173,7 +1173,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
 
         await using (var ctx = NewContext())
         {
-            var writer = new ProfileActivationWriter(ProfileActivationTestDeps.Repository(ctx), reresolver.Object);
+            var writer = ProfileActivationTestDeps.Writer(ProfileActivationTestDeps.Repository(ctx), reresolver.Object);
             var service = new DataSourceService(
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),

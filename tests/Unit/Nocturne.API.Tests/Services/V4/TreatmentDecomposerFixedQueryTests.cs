@@ -253,7 +253,7 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
             bolusCalculation: Table<IBolusCalculationRepository, V4Models.BolusCalculation>().Object,
             stateSpans: spans.Object,
             profileActivations: activations.Object,
-            profileActivationWriter: new ProfileActivationWriter(activations.Object, Double<ITempBasalRateReresolver>().Object),
+            profileActivationWriter: ProfileActivationTestDeps.Writer(activations.Object, Double<ITempBasalRateReresolver>().Object),
             foods: foods.Object,
             devices: devices.Object,
             stamper: Double<IPatientDeviceStamper>().Object,

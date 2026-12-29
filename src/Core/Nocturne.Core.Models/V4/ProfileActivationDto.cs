@@ -42,7 +42,7 @@ public sealed class ProfileActivationDto
         Phase = activation.Phase,
         Origin = activation.Origin,
         App = activation.App,
-        DataSource = activation.DataSource,
+        DataSource = activation.ServedDataSource,
         Notes = activation.AdditionalProperties?.GetValueOrDefault(ProfileActivation.NotesKey)?.ToString(),
         EnteredBy = activation.EnteredBy,
         IsTemporary = activation.IsTemporary,

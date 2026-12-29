@@ -195,7 +195,7 @@ public class SleepSessionRepository : ISleepSessionRepository
         var upserted = await ctx.ExecuteInTransactionAsync(async token =>
         {
             var entity = SleepSessionMapper.ToEntity(session, ctx.TenantId);
-            var sent = (entity.CreatedAt, session.Source, session.OriginalId);
+            var sent = (entity.CreatedAt, session.Source, session.OriginalId, session.DataSource);
             var hidden = false;
 
             // Dedup by Source + OriginalId first: a re-sync of the same source record replaces
@@ -239,6 +239,9 @@ public class SleepSessionRepository : ISleepSessionRepository
                     "sleep session", $"original id '{entity.OriginalId}' from '{entity.Source}', which the user deleted");
             }
 
+            if (hidden)
+                HistoryClampRefusalException.ThrowIfRefused(ctx, entity.EndTime);
+
             if (existing is not null)
             {
                 entity.CreatedAt = existing.CreatedAt;
@@ -262,7 +265,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             await ctx.SaveChangesAsync(token);
             var answer = SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
             if (hidden)
-                (answer.CreatedAt, answer.Source, answer.OriginalId) = sent;
+                (answer.CreatedAt, answer.Source, answer.OriginalId, answer.DataSource) = sent;
             return answer;
         }, ct: cancellationToken);
         await lease.WroteAsync(_changes, typeof(SleepSession));
