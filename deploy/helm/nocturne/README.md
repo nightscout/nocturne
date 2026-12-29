@@ -8,7 +8,7 @@ Helm chart for deploying [Nocturne](https://github.com/nightscout/nocturne) on K
 
 The [Kubernetes guide](https://getnocturne.dev/docs/installation/kubernetes) goes through a first install step by step. This file has the same steps and everything else.
 
-The chart is published to GitHub Container Registry as an OCI artifact. Each Nocturne release publishes a chart with the same version, and that chart starts that release: chart `0.5.0` starts Nocturne `0.5.0`. Versions such as `0.1.0-alpha.14` are development builds of the chart, which start the `latest` images.
+The chart is published to GitHub Container Registry as an OCI artifact. Each Nocturne release publishes a chart with the same version, and that chart starts that release. Chart `0.5.0` and older start the `latest` images instead, as development builds of the chart do. Versions such as `0.1.0-alpha.14` are development builds.
 
 To install via Argo CD, point an Application at the published chart:
 
@@ -163,7 +163,7 @@ helm upgrade --install nocturne oci://ghcr.io/nightscout/charts/nocturne \
 
 Without `--version`, Helm takes the newest release. Each release upgrades only from the release before it. If you are more than one release behind, run the command with `--version` for each release in order, and wait until the API is ready between them.
 
-**From chart `0.4.1` or older:** those charts started the `latest` images, so a restart could bring a new version. Now only `helm upgrade` does.
+**From chart `0.5.0` or older:** those charts started the `latest` images, so a restart could bring a new version. Now only `helm upgrade` does.
 
 ## Ingress
 
@@ -238,7 +238,13 @@ In the chart versions `0.5.0` and older, and `0.1.0-alpha.13` and older, `postgr
 
 **Do not uninstall the old release before the export**: that deletes the superuser password. See [After an uninstall](#after-an-uninstall-of-the-old-release) if you did.
 
-Nocturne is not available during these steps. They are for a release and a Deployment name of `nocturne`, in the current namespace, with the database `nocturne`. Start from chart `0.5.0`: if yours is older, [update](#update) to it first. If the database pod does not start after that, do the image commands of step 1. In the commands, `<version>` is the release after `0.5.0`.
+Nocturne is not available during these steps. They are for a release and a Deployment name of `nocturne`, in the current namespace, with the database `nocturne`.
+
+**Find out first which release Nocturne runs.** The chart version does not tell you: chart `0.5.0` and older start the `latest` images. Open `/api/v1/status.json` on the address of your site and read `nocturneVersion`.
+
+- **Newer than `0.5.0`:** `<version>` in the commands is that release. An older one would run on a database that is too new for it.
+- **`0.5.0`:** `<version>` is the release after it.
+- **Older than `0.5.0`:** update to `0.5.0` first, with `helm upgrade nocturne oci://ghcr.io/nightscout/charts/nocturne --version 0.5.0 -f my-values.yaml --set api.image.tag=0.5.0 --set web.image.tag=0.5.0`. If the database pod does not start after that, do the image commands of step 1. Then `<version>` is the release after `0.5.0`.
 
 1. Stop Nocturne, so that no new data arrives:
 
@@ -320,7 +326,7 @@ Until step 3 removes this pod, everything in the cluster that reaches it can rea
 The data does not move when `postgresql.enabled` changes, so such an upgrade stops until you set `postgresql.uninstallAcknowledge=true`. Set it back to `false` after the change. If such an upgrade fails, go back with `helm rollback`, not with another `helm upgrade`: only the rollback removes what the failed one made. Do not change `fullnameOverride` in the same upgrade, because the chart then does not find the API that runs now.
 
 - **To an external database:** stop Nocturne and export the data as in steps 1 and 2, from the pod `nocturne-postgres-0` with `PGPASSWORD="$POSTGRES_PASSWORD"`. On the new server, create the database, run [`bootstrap-roles.sql`](https://github.com/nightscout/nocturne/blob/main/docs/postgres/bootstrap-roles.sql) and import the file with `pg_restore`. Then upgrade.
-- **To the bundled database:** stop Nocturne and export the data with `pg_dump -Fc`. Then do steps 3 to 5, with `postgresql.uninstallAcknowledge=true` in step 3 and also in step 5. A volume that an earlier bundled database left is used again, and the import replaces what is on it.
+- **To the bundled database:** stop Nocturne and export the data with `pg_dump -Fc`. Then do steps 3 to 5 with `<version>` from [the same list](#moving-from-the-bitnami-database), and with `postgresql.uninstallAcknowledge=true` in step 3 and also in step 5. A volume that an earlier bundled database left is used again, and the import replaces what is on it.
 
 ## Configuration
 
