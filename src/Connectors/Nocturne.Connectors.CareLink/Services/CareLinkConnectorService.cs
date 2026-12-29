@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -73,9 +74,25 @@ public class CareLinkConnectorService
         TrackSuccessfulRequest();
 
         var userInfo = await FetchUserInfoAsync(config, cancellationToken);
-        var role = userInfo?.Role ?? string.Empty;
-        var isCarePartner = role.Equals(CareLinkConstants.CarePartnerRoles.CarePartner, StringComparison.OrdinalIgnoreCase)
-            || role.Equals(CareLinkConstants.CarePartnerRoles.CarePartnerOus, StringComparison.OrdinalIgnoreCase);
+        var isCarePartner = HasRole(userInfo, CareLinkConstants.CarePartnerRole);
+        if (userInfo is null || !isCarePartner && !HasRole(userInfo, CareLinkConstants.PatientRole))
+        {
+            _logger.LogError(
+                "[{ConnectorSource}] CareLink did not say that the account is a patient or a care partner (role: {Role})",
+                ConnectorSource, userInfo?.Role ?? "none");
+            RecordFetchFailure(result, "CareLink did not say that the account is a patient or a care partner", RequestFailure);
+            return result;
+        }
+
+        if (!isCarePartner && !IsPatientThemself(config, userInfo))
+        {
+            _logger.LogError(
+                "[{ConnectorSource}] The CareLink account belongs to a patient who is not the configured one",
+                ConnectorSource);
+            RecordFetchFailure(
+                result, "The CareLink account is not that of the configured patient", ConnectorSyncReason.PatientNotFound);
+            return result;
+        }
 
         var data = await TryFetchDataAsync(config, userInfo, isCarePartner, result, cancellationToken);
         if (data == null)
@@ -199,9 +216,9 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
-    ///     Fetches the authenticated CareLink user for role determination. Returns null on any
-    ///     failure but a refused request (<see cref="ConnectorFaults.IsFinalRefusal"/>). The caller
-    ///     then treats the session as a (non-care-partner) patient.
+    ///     Fetches the authenticated CareLink user, whose role decides whose data the endpoints that
+    ///     name no patient answer with. Returns null on any failure but a refused request
+    ///     (<see cref="ConnectorFaults.IsFinalRefusal"/>), with the cause noted; the run then stops.
     /// </summary>
     private async Task<CareLinkUserInfo?> FetchUserInfoAsync(
         CareLinkConnectorConfiguration config, CancellationToken cancellationToken)
@@ -213,16 +230,39 @@ public class CareLinkConnectorService
                 $"https://{host}{CareLinkConstants.Endpoints.UsersMe}",
                 cancellationToken);
 
-            if (response.IsSuccessStatusCode)
-                return await DeserializeResponseAsync<CareLinkUserInfo>(response, cancellationToken);
+            if (!response.IsSuccessStatusCode)
+            {
+                NoteRequestFailure(ConnectorFaults.ReasonOf(response.StatusCode));
+                return null;
+            }
+
+            var user = await DeserializeResponseAsync<CareLinkUserInfo>(response, cancellationToken);
+            if (!HasRole(user, CareLinkConstants.PatientRole) && !HasRole(user, CareLinkConstants.CarePartnerRole))
+                NoteRequestFailure(ConnectorSyncReason.AnswerUnreadable);
+            return user;
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
         {
             _logger.LogWarning(ex, "[{ConnectorSource}] Failed to fetch user info", ConnectorSource);
+            NoteRequestFailure(ConnectorFaults.ReasonOf(ex));
         }
 
         return null;
     }
+
+    /// <summary>Whether the account has <paramref name="role"/> or a regional form of it, such as <c>PATIENT_OUS</c>.</summary>
+    private static bool HasRole(CareLinkUserInfo? user, string role) =>
+        user?.Role?.Trim().StartsWith(role, StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>
+    ///     Whether the configured patient, if any, is the patient who signed in. A patient's account reads
+    ///     only its own data, whoever is configured. Only what CareLink answered counts: the username setting
+    ///     may be newer than the stored sign-in.
+    /// </summary>
+    private static bool IsPatientThemself(CareLinkConnectorConfiguration config, CareLinkUserInfo user) =>
+        string.IsNullOrWhiteSpace(config.PatientId)
+        || new[] { user.Id, user.AccountId?.ToString(CultureInfo.InvariantCulture), user.Username }
+            .Any(own => LinkedPerson.IsSame(own, config.PatientId));
 
     /// <summary>
     ///     Fetches CareLink data for the resolved role, recording a failure on <paramref name="result"/>
@@ -577,8 +617,9 @@ public class CareLinkConnectorService
 
     /// <summary>
     ///     Fetches data as a care partner.
-    ///     Resolves the patient ID (errors if multiple patients exist and none is configured),
-    ///     then tries the BLE monitor endpoint before falling back to the versioned POST endpoint.
+    ///     Resolves the patient ID (<see cref="ResolvePatientIdAsync"/>), then tries the periodic endpoint
+    ///     before the versioned one. Every request for data names that patient: the monitor and connect
+    ///     endpoints do not, so what they answer with cannot be told to be the patient's.
     /// </summary>
     private async Task<CareLinkData?> FetchAsCarePartnerAsync(
         CareLinkConnectorConfiguration config,
@@ -586,27 +627,33 @@ public class CareLinkConnectorService
     {
         var host = GetServerHost(config);
 
-        // Resolve patient ID
-        var patientId = config.PatientId;
-        if (string.IsNullOrEmpty(patientId))
+        var isSet = !string.IsNullOrWhiteSpace(config.PatientId);
+        var patientId = isSet ? config.PatientId!.Trim() : await ResolvePatientIdAsync(host, ct);
+        if (patientId == null)
+            return null;
+
+        if (await KeepPersonAsync(new ListedPerson(patientId, patientId), named: isSet, ct) is { } other)
         {
-            patientId = await ResolvePatientIdAsync(host, ct);
-            if (patientId == null)
-                return null;
+            NoteRequestFailure(other);
+            return null;
         }
 
-        // If the monitor endpoint returns inline readings, use them directly.
-        var monitorData = await TryGetMonitorDataAsync(host, ct);
-        if (HasReadings(monitorData))
-            return monitorData;
+        var data = await FetchViaPeriodicEndpointAsync(host, config, role: "carepartner", patientId, ct)
+            ?? await PostToVersionedEndpointAsync(host, config, patientId, ct);
 
-        // Modern Medtronic pumps serve sensor data only via the country-settings periodic endpoint.
-        var periodic = await FetchViaPeriodicEndpointAsync(host, config, role: "carepartner", patientId, ct);
-        if (periodic != null)
-            return periodic;
+        // Asked only when the set patient gave no readings, so a failure of this lookup alone stops no
+        // sync. A payload in the newer format has readings that HasReadings does not see.
+        if (isSet && !HasReadings(data) && data?.PatientData is null
+            && await FetchLinkedPatientsAsync(host, ct) is { } linked
+            && !linked.Any(p => LinkedPerson.IsSame(p.Username, patientId)))
+        {
+            _logger.LogError(
+                "[{ConnectorSource}] The configured CareLink patient is not linked to the account", ConnectorSource);
+            NoteRequestFailure(ConnectorSyncReason.PatientNotFound);
+            return null;
+        }
 
-        // Versioned POST fallback for care partners.
-        return await PostToVersionedEndpointAsync(host, config, patientId, ct);
+        return data;
     }
 
     /// <summary>
@@ -803,11 +850,30 @@ public class CareLinkConnectorService
     }
 
     /// <summary>
-    ///     Resolves the patient ID for a care-partner account.
-    ///     Auto-selects if exactly one patient is linked; fails with a clear error if multiple exist
-    ///     and no PatientId is configured (medical data safety).
+    ///     The one patient linked to a care-partner account that has none configured
+    ///     (<see cref="LinkedPerson"/>), or null with the reason noted.
     /// </summary>
     private async Task<string?> ResolvePatientIdAsync(string host, CancellationToken ct)
+    {
+        if (await FetchLinkedPatientsAsync(host, ct) is not { } patients)
+            return null;
+
+        var (patient, problem) = LinkedPerson.Choose(patients, named: null, p => p.Username);
+        if (!string.IsNullOrWhiteSpace(patient?.Username))
+            return patient.Username;
+
+        _logger.LogError(
+            "[{ConnectorSource}] No one patient to read among the {Count} linked to the CareLink account",
+            ConnectorSource, patients.Count);
+        NoteRequestFailure(problem);
+        return null;
+    }
+
+    /// <summary>
+    ///     The patients linked to a care-partner account, or null when CareLink did not list them, with the
+    ///     cause noted.
+    /// </summary>
+    private async Task<IReadOnlyList<CareLinkPatientLink>?> FetchLinkedPatientsAsync(string host, CancellationToken ct)
     {
         try
         {
@@ -822,28 +888,12 @@ public class CareLinkConnectorService
                 return null;
             }
 
-            var patients = NonNull(
-                await DeserializeResponseAsync<List<CareLinkPatientLink>>(response, ct), "linked patient");
-            if (patients.Count == 0)
-            {
-                _logger.LogWarning("[{ConnectorSource}] No linked patients found", ConnectorSource);
-                return null;
-            }
-
-            if (patients.Count == 1)
-                return patients[0].Username;
-
-            // Multiple patients: refuse to pick — user must configure PatientId
-            _logger.LogError(
-                "[{ConnectorSource}] Multiple linked patients found but no PatientId is configured. " +
-                "Set PatientId to one of: {Patients}",
-                ConnectorSource,
-                string.Join(", ", patients.Select(p => p.Username)));
-            return null;
+            var patients = await DeserializeResponseAsync<List<CareLinkPatientLink>>(response, ct);
+            return patients is null ? null : NonNull(patients, "linked patient");
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
-            _logger.LogWarning(ex, "[{ConnectorSource}] Error resolving patient ID", ConnectorSource);
+            _logger.LogWarning(ex, "[{ConnectorSource}] Failed to fetch linked patients", ConnectorSource);
             NoteEndpointFailure(ConnectorFaults.ReasonOf(ex));
             return null;
         }

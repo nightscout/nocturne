@@ -415,6 +415,22 @@ public class AlertReplayServicePagingTests
             .Should().ThrowAsync<ReplayWindowTooLargeException>();
     }
 
+    [NativeTheory]
+    [InlineData("0001-01-01", "Pacific/Auckland")]
+    [InlineData("1969-12-31", null)]
+    [InlineData("9999-12-31", "America/Los_Angeles")]
+    public async Task ADayNoReadingCanHave_IsRefused(string day, string? timezone)
+    {
+        var sut = CreateSut(pageSize: 1000);
+        var date = DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture);
+        var midnight = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+
+        await sut.Invoking(s => s.ReplayAsync(date, timezone, null, null, [], CancellationToken.None))
+            .Should().ThrowAsync<ReplayWindowOutOfRangeException>();
+        await sut.Invoking(s => s.ReplayAsync(null, null, midnight, midnight.AddHours(1), [], CancellationToken.None))
+            .Should().ThrowAsync<ReplayWindowOutOfRangeException>();
+    }
+
     private static AlertRuleSnapshot Rule(Guid id, AlertConditionType type, string json) =>
         new(id, Guid.NewGuid(), type.ToString(), type, json, AlertRuleSeverity.Warning, "{}", 0,
             AutoResolveEnabled: false, AutoResolveParams: null);

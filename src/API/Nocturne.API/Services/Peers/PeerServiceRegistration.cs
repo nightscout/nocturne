@@ -10,6 +10,9 @@ public static class PeerHttpClient
     public const string Name = "Peer";
 
     public static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>The longest answer read from a peer. An identity document is under a kilobyte.</summary>
+    public const int MaxResponseBytes = 1024 * 1024;
 }
 
 public static class PeerServiceRegistration
@@ -33,7 +36,11 @@ public static class PeerServiceRegistration
         // A peer's address is whatever a site owner typed or another server sent, so the socket is
         // pinned to an address that passed the policy. Redirects are off: a peer is its address,
         // and one that answers from elsewhere is not the server that was pinned.
-        services.AddHttpClient(PeerHttpClient.Name, client => client.Timeout = PeerHttpClient.Timeout)
+        services.AddHttpClient(PeerHttpClient.Name, client =>
+            {
+                client.Timeout = PeerHttpClient.Timeout;
+                client.MaxResponseContentBufferSize = PeerHttpClient.MaxResponseBytes;
+            })
             .ConfigurePrimaryHttpMessageHandler(provider => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,

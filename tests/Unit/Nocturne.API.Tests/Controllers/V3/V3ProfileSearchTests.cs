@@ -5,11 +5,13 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Controllers.V3;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V3;
@@ -114,6 +116,34 @@ public class V3ProfileSearchTests
         served.TryGetProperty("date", out _).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(Scope.TherapyRead, "")]
+    [InlineData(Scope.TherapyReadWrite, "a")]
+    public async Task ASearchComparesOnlyWhatItsAnswerShows(string scope, string expected)
+    {
+        Profile[] uploaded = [Stub("a", 0, null, "Beta", 1, 1, 5), Stub("b", 1, null, "Beta", 1, 1, 5)];
+        uploaded[0].LoopSettings = new LoopProfileSettings { DeviceToken = "phone" };
+        Serves(uploaded);
+
+        string.Concat((await SearchAsync("loopSettings.deviceToken$eq=phone", scope)).Select(id => (char)('a' + id[^1] - '1')))
+            .Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task ASearchEndsWithItsCaller()
+    {
+        using var caller = new CancellationTokenSource();
+        await caller.CancelAsync();
+
+        await FluentActions.Awaiting(() => Controller("defaultProfile$eq=Beta").GetProfiles(caller.Token))
+            .Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private void Serves(IReadOnlyList<Profile> profiles) =>
+        _profiles
+            .Setup(s => s.GetProfilesAsync(It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(profiles);
+
     private void OnlyThePageWasAssembled(int documents)
     {
         _profiles.Verify(
@@ -123,19 +153,24 @@ public class V3ProfileSearchTests
             Times.Once);
     }
 
-    private async Task<string[]> SearchAsync(string query) =>
-        [.. (await ResultAsync(query)).Select(profile => profile.GetProperty("identifier").GetString()!)];
+    private async Task<string[]> SearchAsync(string query, string scope = Scope.TherapyReadWrite) =>
+        [.. (await ResultAsync(query, scope)).Select(profile => profile.GetProperty("identifier").GetString()!)];
 
-    private async Task<JsonElement[]> ResultAsync(string query)
+    private ProfileController Controller(string query, string scope = Scope.TherapyReadWrite)
     {
-        var controller = new ProfileController(
+        var context = new DefaultHttpContext { Request = { QueryString = new QueryString("?" + query) } };
+        context.SetGrantedScopes(Scope.Normalize([scope]));
+        return new ProfileController(
             _profiles.Object, Mock.Of<IProfileWriteService>(), Mock.Of<IDocumentProcessingService>(),
             NullLogger<ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>())
         {
-            ControllerContext = new() { HttpContext = new DefaultHttpContext { Request = { QueryString = new QueryString("?" + query) } } },
+            ControllerContext = new() { HttpContext = context },
         };
+    }
 
-        var result = await controller.GetProfiles();
+    private async Task<JsonElement[]> ResultAsync(string query, string scope = Scope.TherapyReadWrite)
+    {
+        var result = await Controller(query, scope).GetProfiles();
 
         var body = JsonSerializer.SerializeToElement(result.Should().BeOfType<OkObjectResult>().Which.Value, JsonSerializerOptions.Web);
         return [.. body.GetProperty("result").EnumerateArray()];

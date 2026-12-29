@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -24,7 +25,10 @@ public class ServicesControllerSyncWindowTests
             Mock.Of<IConnectionService>(),
             Mock.Of<IConnectorHealthService>(),
             _syncService.Object,
-            Mock.Of<ILogger<ServicesController>>());
+            Mock.Of<ILogger<ServicesController>>())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
 
     private static void ShouldBeBadRequestNamingFrom(ActionResult<SyncResult> result)
     {

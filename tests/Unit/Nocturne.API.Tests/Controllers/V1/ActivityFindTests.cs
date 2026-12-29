@@ -28,16 +28,19 @@ public class ActivityFindTests
     private readonly Mock<IActivityService> _service = new();
     private string? _observedFind;
     private int? _observedCount;
+    private IReadOnlySet<string>? _observedCategories;
 
     public ActivityFindTests()
     {
         _service
             .Setup(s => s.GetActivitiesAsync(
+                It.IsAny<IReadOnlySet<string>>(),
                 It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .Callback((string? find, int? count, int? _, DateTime? _, DateTime? _, CancellationToken _) =>
+            .Callback((IReadOnlySet<string> categories, string? find, int? count, int? _, DateTime? _, DateTime? _, CancellationToken _) =>
             {
                 _observedFind = find;
                 _observedCount = count;
+                _observedCategories = categories;
             })
             .ReturnsAsync(Array.Empty<Activity>());
     }
@@ -97,6 +100,14 @@ public class ActivityFindTests
         await Get("?count=7", count: 7);
 
         _observedCount.Should().Be(7);
+    }
+
+    [Fact]
+    public async Task ThePage_IsAskedForOnlyTheCategoriesTheCallerHolds()
+    {
+        await Get("");
+
+        _observedCategories.Should().BeEquivalentTo([Scope.TreatmentsRead]);
     }
 
     private async Task Get(string queryString, int? count = null)

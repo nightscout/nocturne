@@ -6,12 +6,12 @@ namespace Nocturne.Connectors.CareLink.Tests.Services;
 
 /// <summary>
 /// Serves the CareLink discovery config, the Auth0 SSO config it points to, and the Auth0 token
-/// endpoint, recording every request so tests can assert on method, URL, headers and body.
+/// endpoint, with a patient's own account behind it, recording every request so tests can assert on method, URL, headers and body.
 /// </summary>
 internal sealed class CareLinkFakeHandler : HttpMessageHandler
 {
     internal const string SsoConfigUrl = "https://carelink.example/configs/v1/carepartner_auth0_sso_config.json";
-    internal const string LoginHost = "carelink-login.example";
+    internal const string LoginHost = "carelink-login.minimed.eu";
     internal const string ClientId = "discovered-client-id";
     internal const string Audience = "carepartner.patient.ous";
     internal const string TokenUrl = $"https://{LoginHost}/oauth/token";
@@ -67,6 +67,9 @@ internal sealed class CareLinkFakeHandler : HttpMessageHandler
             request.Headers.UserAgent.Count > 0 ? request.Headers.UserAgent.ToString() : null,
             body));
 
+        if (url.EndsWith(CareLinkConstants.Endpoints.UsersMe, StringComparison.Ordinal))
+            return Json("""{ "id": "own-id", "role": "PATIENT" }""");
+
         if (url.Contains("/discover/", StringComparison.Ordinal))
             return Json($$"""
                 {"CP":[{"region":"EU","Auth0SSOConfiguration":"{{SsoConfigUrl}}"}]}
@@ -100,7 +103,7 @@ internal sealed class CareLinkFakeHandler : HttpMessageHandler
                 Headers = { Location = new Uri(AuthCodeRedirect) },
             };
 
-        if (url == TokenUrl)
+        if (url.EndsWith("/oauth/token", StringComparison.Ordinal))
             return Json(TokenResponseJson);
 
         if (AuthorizeBody is not null && url.Contains("/authorize", StringComparison.Ordinal))

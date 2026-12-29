@@ -12,16 +12,17 @@ namespace Nocturne.API.Services.Health;
 /// <see cref="IHeartRateService"/> over <see cref="IHeartRateRepository"/>, broadcasting each
 /// committed write.
 /// </summary>
-public class HeartRateService(
+internal class HeartRateService(
     IHeartRateRepository repository,
     IDocumentProcessingService documentProcessingService,
     ISignalRBroadcastService signalRBroadcastService,
     IHealthSourceRule sources,
-    IUpstreamDeletion<Activity>? upstreamDeletion = null
+    IUpstreamDeletion<Activity>? upstreamDeletion = null,
+    ServedDocuments? served = null
 ) : IHeartRateService
 {
     private readonly HealthSeriesWriter<HeartRate> _series =
-        new(repository, documentProcessingService, signalRBroadcastService, "heartrate", upstreamDeletion);
+        new(repository, documentProcessingService, signalRBroadcastService, "heartrate", upstreamDeletion, served);
 
     public async Task<IEnumerable<HeartRate>> GetHeartRatesAsync(
         int count = 10,
@@ -39,6 +40,13 @@ public class HeartRateService(
         DateTime? to,
         CancellationToken cancellationToken = default
     ) => await repository.GetNewestFirstAsync(count, skip, from, to, HiddenSourceSpans.None, cancellationToken);
+
+    public async Task<int> CountHeartRatesAsync(
+        DateTime? from, DateTime? to, bool everySource, CancellationToken cancellationToken = default) =>
+        await repository.CountInWindowAsync(
+            from, to,
+            everySource ? HiddenSourceSpans.None : await sources.HiddenAsync(HealthMetric.HeartRate, from, to, cancellationToken),
+            cancellationToken);
 
     public async Task<IEnumerable<HeartRate>> GetStoredHeartRatesByDateRangeAsync(
         DateTime from,
