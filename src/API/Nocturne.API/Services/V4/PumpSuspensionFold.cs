@@ -578,6 +578,8 @@ internal sealed class PumpSuspensionFold
         if (PumpModeSpanClock.EndAt(span, resume, prior.Clock) is not { } end
             || StateSpanSuccessionRule.EndsNothing(nameof(StateSpanCategory.PumpMode), opensAt, end))
             return null;
+        if (_resumedRuns.FirstOrDefault(r => r.Holds(prior.Key)) is { } run)
+            end = TimeBounds.Earlier(end, PumpModeSpanClock.EndAt(span, run.Resume, prior.Clock));
         span.EndTimestamp = TimeBounds.Earlier(end, _ends.FirstStoredAfter(span));
         if (corrected)
         {
