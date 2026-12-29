@@ -72,6 +72,14 @@ public interface ITreatmentFoodRepository
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The live carb intakes from <paramref name="since"/> on that have a food line, whether or not the caller's history clamp
+    /// shows them. They say only whom to tell of a write, and are never answered.
+    /// </summary>
+    Task<IReadOnlyCollection<Guid>> GetCarbIntakesWithFoodAsync(
+        DateTime since,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Clear food references for a specific food (set FoodId to null), keeping the attribution entries as "Other".
     /// </summary>
     Task<int> ClearFoodReferencesByFoodIdAsync(

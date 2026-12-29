@@ -153,7 +153,7 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
         // A report lists the entries as written, with the switch's percentage beside them: those of the version in
         // force for most of the window, here the later one.
         var at = To - Hour;
-        var local = ScheduleEntryTime.SecondsOfDay(at + timeshiftHours * Hour, TimeZoneHelper.GetTimeZoneInfoFromId("Asia/Tokyo"));
+        var local = ScheduleEntryTime.SecondsOfDay(at - timeshiftHours * Hour, TimeZoneHelper.GetTimeZoneInfoFromId("Asia/Tokyo"));
         (reported.Basal.Last(e => e.TimeAsSeconds <= local).Value * reported.Percentage!.Value / 100)
             .Should().BeApproximately((await basal.GetBasalRateAsync(at))!.Value, 1e-9);
         reported.Targets.Last(e => e.TimeAsSeconds <= local).Low.Should().Be((await targets.FindBGTargetRangeAsync(at))!.Value.Low);
