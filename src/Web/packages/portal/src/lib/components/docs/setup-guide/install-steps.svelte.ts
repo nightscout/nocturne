@@ -1,7 +1,6 @@
 import type { InstallStepKind, SharedGuideId } from "../install/guide-ids.js";
-import { readingRange } from "../install/install-guides.svelte.js";
 import type { PlanStep } from "./plan.js";
-import type { Fix, StepAction, StepText } from "./types.js";
+import type { Fix, StepText } from "./types.js";
 
 type Words = Omit<StepText, "install" | "action">;
 
@@ -44,19 +43,16 @@ function domainWords(guide: SharedGuideId): Words {
   return guide === "portainer"
     ? {
         ...words,
+        body: [
+          ...words.body,
+          "At your domain provider, make an A record with the address of your server. For more than one site, also make one with *. before the name.",
+        ],
         fixes: words.fixes.slice(1),
         sees: "Your own domain name. A DuckDNS name also has the address of your server.",
       }
     : {
         ...words,
-        body: [
-          ...words.body,
-          ...(guide === "home-assistant"
-            ? [
-                "First, make sure that you have Home Assistant OS or Home Assistant Supervised. Home Assistant Container and Home Assistant Core cannot install apps, so this way does not work there.",
-              ]
-            : []),
-        ],
+        body: [...words.body],
         sees: "Your own domain name. With DuckDNS, you also have the token.",
       };
 }
@@ -80,7 +76,7 @@ function checkWords(guide: SharedGuideId): Words {
         title: "Check your Portainer server",
         body: ["Make sure that your server has all of this before you start."],
         device: "computer",
-        sees: "The web page of Portainer. Your domain points to the server, and the two ports are open.",
+        sees: "The web page of Portainer, with the two ports of the server open.",
         fixes: [ports, PROVIDER()],
       };
     case "home-assistant":
@@ -131,7 +127,7 @@ function lastWords(guide: SharedGuideId, ownDomain: boolean): Words {
           ...(ownDomain ? ["The installer waits for these records, and then it continues."] : []),
           SAVE_KEY(),
           CLAIM(),
-          "On a later day, read “Afterwards” in the installation guide. It says how to keep the key for your server.",
+          "On a later day, do what “Afterwards” in this step says. It says how to keep the key for your server.",
         ],
         device: "computer",
         sees: "The word “Done” from the installer.",
@@ -269,7 +265,7 @@ const WORDS: Readonly<
     title: "Save the keys",
     body: [
       "Download the file, save a copy in a safe location, and then select the box below it.",
-      "The installation guide makes other keys. Use only the keys of this page.",
+      "Use only the keys of this page.",
     ],
     device: "computer",
     sees: "The file on your computer, and a check mark in the box “I saved a copy of this file”.",
@@ -384,26 +380,12 @@ export function installStepText(
   kind: InstallStepKind,
   { guide, section, ownDomain }: NonNullable<PlanStep["install"]>
 ): StepText {
-  const range = readingRange(guide, section);
-  const action: StepAction | undefined = range && {
-    label: "Open the installation guide",
-    href: range.href,
-  };
-  // Only these two pages have the help for DuckDNS.
-  const hasDuckDns = guide === "install-script" || guide === "oracle-cloud";
-  const same =
-    kind === "get-domain" && !hasDuckDns
-      ? "the installation guide says what the domain needs."
-      : "the same text is in the installation guide.";
   return {
     ...WORDS[kind](guide, ownDomain),
-    action,
     install: {
       guide,
       section,
       domain: kind === "get-domain" ? "asks" : NEEDS_DOMAIN.includes(kind) ? "needs" : undefined,
-      reading:
-        range && `Optional: ${same} Start at “${range.from}”, and stop before “${range.until}”.`,
     },
   };
 }

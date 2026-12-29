@@ -1,0 +1,63 @@
+```nginx
+# Required for SignalR / WebSocket upgrades.
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+server {
+    listen 80;
+    server_name nocturne.example.com *.nocturne.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    # nginx 1.25.1 and newer. On older builds -- Ubuntu 22.04, Debian 12 and
+    # Ubuntu 24.04 all ship one -- this directive does not exist and nginx
+    # refuses to start; use `listen 443 ssl http2;` above instead and drop it.
+    http2 on;
+    server_name nocturne.example.com *.nocturne.example.com;
+
+    # Wildcard certificates, issued via DNS-01.
+    ssl_certificate     /etc/letsencrypt/live/nocturne.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/nocturne.example.com/privkey.pem;
+
+    # Large response headers overflow nginx's 4k default and surface as 502.
+    proxy_buffer_size           16k;
+    proxy_buffers            8  16k;
+    proxy_busy_buffers_size     32k;
+    large_client_header_buffers 4 16k;
+
+    client_max_body_size 50m;
+
+    location / {
+        # Plain HTTP. The gateway does not terminate TLS.
+        proxy_pass http://127.0.0.1:8080;
+
+        # nginx defaults to HTTP/1.0, which breaks keepalive and upgrades.
+        proxy_http_version 1.1;
+
+        proxy_set_header Host              $host;
+        proxy_set_header X-Forwarded-Host  $host;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+        proxy_set_header X-Real-IP         $remote_addr;
+
+        proxy_set_header Upgrade    $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
+
+        # Real-time updates stream; buffering stalls them.
+        proxy_buffering    off;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+    }
+}
+```
+
+nginx's `*.example.com` matches at any depth, so the `server_name` above already
+covers share hosts, as does the DNS wildcard. The certificate is the one that
+does not stretch. It still needs `*.share.example.com` as a second SAN.
+
+If nginx listens on a non-standard port, use `$http_host` in place of `$host` for
+both host headers so the port survives.

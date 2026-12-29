@@ -1,4 +1,6 @@
 <script lang="ts">
+  import More from "../More.svelte";
+  import Afterwards from "./Afterwards.svelte";
   import CodeBlock from "../../CodeBlock.svelte";
   import { requireInstallGuide } from "../guide.svelte.js";
 
@@ -29,4 +31,7 @@
     you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's
     proxy cannot carry the certificates Nocturne issues for its own subdomains.
   </p>
+{/if}
+{#if guide.inSetupGuide}
+  <More title="Afterwards"><Afterwards /></More>
 {/if}
