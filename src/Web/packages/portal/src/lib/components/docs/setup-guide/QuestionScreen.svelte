@@ -136,7 +136,9 @@
   }
 
   /** The group itself moves only the focus while nothing is selected, and a radio group selects. */
-  function selectFocused({ key }: KeyboardEvent) {
+  function selectFocused({ key, altKey, ctrlKey, metaKey }: KeyboardEvent) {
+    // With one of these, an arrow is a shortcut of the browser, such as Back.
+    if (altKey || ctrlKey || metaKey) return;
     const focused = document.activeElement?.closest<HTMLElement>("[role=radio]")?.dataset.value;
     if (chosen.length === 0 && /^Arrow/.test(key) && focused) void chooseOne(focused);
   }
