@@ -10,8 +10,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 {
     /// <summary>
     ///     The document AAPS 4.0 keeps its configuration in, with the fields the history is read from. AAPS keeps the
-    ///     secrets of its paired clients in other settings documents, so the collection is never listed. Nightscout tells
-    ///     that a document is deleted only to a read that asks for <c>isValid</c>.
+    ///     secrets of its paired clients in other settings documents, so the collection is never listed. A read that names
+    ///     its fields learns that the document is deleted only when it asks for <c>isValid</c>.
     /// </summary>
     private const string AapsSettingsPath = "/api/v3/settings/aaps?fields=app,signed,srvModified,isValid";
 
@@ -61,9 +61,9 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             };
             if (wait is { } time)
                 _lookups.Remember(LookupSource, notServed, now + time);
-            _logger.LogInformation(ex,
-                "[{ConnectorSource}] The AAPS settings of the site could not be read; the sync goes on without them",
-                ConnectorSource);
+            _logger.LogInformation(
+                "[{ConnectorSource}] The AAPS settings of the site could not be read; the sync goes on without them: {Reason}",
+                ConnectorSource, ex.Message);
         }
     }
 
