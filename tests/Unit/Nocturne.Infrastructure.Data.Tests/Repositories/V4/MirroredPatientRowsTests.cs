@@ -100,7 +100,7 @@ public sealed class MirroredPatientRowsTests : IDisposable
             o => o.Excluding(d => d.Id).Excluding(d => d.DeviceId).Excluding(d => d.CreatedAt).Excluding(d => d.ModifiedAt));
         device.Id.Should().NotBe(B);
         device.DeviceId.Should().BeNull("the id names a row of the other instance");
-        devices.Written.Should().ContainSingle().Which.Should().Match<MirroredDevice>(d => d.SourceId == B && d.Previous == null);
+        devices.Written.Should().ContainSingle().Which.Id.Should().Be(device.Id);
     }
 
     [Fact]
@@ -234,10 +234,9 @@ public sealed class MirroredPatientRowsTests : IDisposable
         await _devices.UpdateAsync(copy.Id, copy, WriteOrigin.Backfill);
 
         (await _devices.MirrorAsync([Pump(A, end: new DateOnly(2025, 3, 31))], [A]))
-            .Written.Should().ContainSingle().Which.Should().Match<MirroredDevice>(
-                d => d.Previous!.EndDate == null && d.Current.DeviceId == seen);
+            .Written.Should().ContainSingle().Which.DeviceId.Should().Be(seen);
         (await _devices.MirrorAsync([Pump(A, serial: "SN-99999")], [A]))
-            .Written.Should().ContainSingle().Which.Current.DeviceId.Should().BeNull();
+            .Written.Should().ContainSingle().Which.DeviceId.Should().BeNull();
     }
 
     [Fact]

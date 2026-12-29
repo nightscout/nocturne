@@ -28,8 +28,10 @@ public interface IProfileActivationResolver
     /// The stretches of [<paramref name="fromMills"/>, <paramref name="toMills"/>) an activation applies
     /// over, oldest first, without overlap. A stretch no activation covers is left out. An activation's
     /// stretch is cut where a profile document changes its <see cref="ResolvedProfileActivation.Source"/>.
+    /// A range with more activations than one read holds is read in parts, so a caller that keeps none of what it
+    /// is given can read a history of any length.
     /// </summary>
-    Task<IReadOnlyList<ResolvedProfileSegment>> GetRangeAsync(
+    IAsyncEnumerable<ResolvedProfileSegment> GetRangeAsync(
         long fromMills, long toMills, CancellationToken ct = default);
 }
 
@@ -58,8 +60,8 @@ public enum ProfileScheduleSource
 /// and <see cref="ProfileScheduleSource.BaseSnapshot"/>.
 /// </param>
 /// <param name="Scaling">
-/// The percentage and timeshift to apply to the schedules: none for a customized snapshot, which has
-/// them already.
+/// The percentage and timeshift to apply to the schedules, as the scope's reading convention applies them:
+/// none for a customized snapshot, which has them already.
 /// </param>
 public sealed record ResolvedProfileActivation(
     ProfileActivation Activation,

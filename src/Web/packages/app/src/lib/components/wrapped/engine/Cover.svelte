@@ -111,4 +111,68 @@
     font-size: 14px;
     color: color-mix(in oklab, var(--story-ink) 82%, transparent);
   }
+  /* Eleven rows and the title on a short phone. */
+  @media (max-height: 700px) {
+    .cover {
+      padding-top: 14px;
+    }
+    .your {
+      font-size: 48px;
+    }
+    .year {
+      height: 76px;
+    }
+    .sub {
+      margin-top: 10px;
+      font-size: 19px;
+    }
+    .tonight {
+      margin-top: 14px;
+    }
+    .tonight li {
+      padding: 1px 0;
+      font-size: 14px;
+    }
+    .start {
+      margin-block: auto;
+      padding-block: 6px;
+    }
+  }
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
+    .cover {
+      display: grid;
+      grid-template: auto auto 1fr / 1fr 1fr;
+      column-gap: 40px;
+      align-content: center;
+      padding-top: 4px;
+    }
+    .your {
+      font-size: 44px;
+    }
+    .year {
+      height: 72px;
+    }
+    .sub {
+      margin-top: 10px;
+      font-size: 18px;
+    }
+    .tonight {
+      grid-area: 1 / 2 / 4 / 3;
+      align-self: center;
+      margin: 0 0 10px;
+      border-top: 0;
+    }
+    .tonight li {
+      padding: 1px 0;
+      font-size: 13px;
+    }
+    .hour {
+      font-size: 12px;
+    }
+    .start {
+      margin: 10px 0 0;
+      padding: 0;
+      text-align: left;
+    }
+  }
 </style>

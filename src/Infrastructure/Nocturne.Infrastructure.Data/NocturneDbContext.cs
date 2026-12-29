@@ -730,7 +730,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// on their newest timestamp and none of the others, which share the index for a source's count.
     /// </summary>
     internal static readonly Type[] SourceTimestampIndexedEntities =
-    [.. V4RecordTables.All.Select(t => t.Entity)
+    [.. V4RecordTables.Attributed.Select(t => t.Entity)
         .Where(t => typeof(ISourcedEntity).IsAssignableFrom(t) && typeof(IObservationTimestamped).IsAssignableFrom(t))];
 
     /// <summary>

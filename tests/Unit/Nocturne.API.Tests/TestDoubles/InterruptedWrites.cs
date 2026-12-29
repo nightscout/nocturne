@@ -23,6 +23,9 @@ internal enum WriteStep
 
     /// <summary>Clients have what its treatment event sends, and the write does not know it yet.</summary>
     OnceClientsHaveIt,
+
+    /// <summary>It found another write, and has read what reads serve now and not sent it.</summary>
+    AfterTheCorrectionRead,
 }
 
 /// <summary>
@@ -33,8 +36,13 @@ internal sealed record Between(WriteStep Step, Func<Task> Act, Type? Model = nul
 {
     private bool _done;
 
+    /// <summary>What another request does after this one, at a step of its own.</summary>
+    public Between? Next { get; init; }
+
     public async Task ReachedAsync(WriteStep step)
     {
+        if (_done && Next is not null)
+            await Next.ReachedAsync(step);
         if (step != Step || _done)
             return;
         _done = true;

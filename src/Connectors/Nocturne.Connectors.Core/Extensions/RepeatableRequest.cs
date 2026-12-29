@@ -1,4 +1,6 @@
+using System.Net;
 using Microsoft.Extensions.Http.Resilience;
+using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Infrastructure.Outbound;
 using Polly;
@@ -62,10 +64,15 @@ public static class RepeatableRequest
         return ValueTask.FromResult(
             IsRepeatable(request)
                 && HasSendsLeft(request!, args.AttemptNumber)
+                && !EndsOnLimit(args.Outcome)
                 && !ConnectorFaults.IsFinalRefusal(args.Outcome.Exception)
                 && HttpClientResiliencePredicates.IsTransient(args.Outcome)
         );
     }
+
+    /// <inheritdoc cref="ConnectorCall.IsLimited"/>
+    private static bool EndsOnLimit(Outcome<HttpResponseMessage> outcome) =>
+        outcome.Result?.StatusCode is HttpStatusCode.TooManyRequests && ConnectorCall.Current is { EndsOnLimit: true };
 
     /// <summary>
     ///     Records on each request that it went through the retry handler. Sits just ahead of the

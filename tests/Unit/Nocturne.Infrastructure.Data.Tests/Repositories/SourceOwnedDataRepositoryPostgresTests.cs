@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -863,6 +864,139 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         var extras = await db.DeviceStatusExtras.IgnoreQueryFilters().ToDictionaryAsync(e => e.CorrelationId);
         HeldAgainstReimport(extras[written]).Should().BeFalse();
         HeldAgainstReimport(extras[shared]).Should().BeTrue();
+    }
+
+    private async Task<Guid> SeedAloneAsync(
+        Guid tenant, string? source = null, string? device = null, Guid? writer = null, bool withLiveSnapshot = false, bool ownSnapshot = false)
+    {
+        var correlationId = Guid.CreateVersion7();
+        await using var db = Context(tenant);
+        db.DeviceStatusExtras.Add(new DeviceStatusExtrasEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            CorrelationId = correlationId,
+            Timestamp = DateTime.UtcNow,
+            DataSource = source,
+            Device = device,
+            WriterGrantId = writer,
+            ExtrasJson = """{"meter":{"batteryLevel":40}}""",
+        });
+        if (withLiveSnapshot)
+        {
+            db.PumpSnapshots.Add(new PumpSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                CorrelationId = correlationId,
+                DataSource = ownSnapshot ? source : OtherSource,
+                WriterGrantId = ownSnapshot ? writer : null,
+                Timestamp = DateTime.UtcNow,
+            });
+        }
+
+        await db.SaveChangesAsync();
+        return correlationId;
+    }
+
+    /// <summary>
+    /// The rows that <paramref name="byWriter"/> or <see cref="Source"/> names of statuses without a snapshot, and rows
+    /// it must leave: another's, one that names nobody, and the extras beside another source's live snapshot.
+    /// </summary>
+    private async Task<(Guid[] Named, Guid[] Kept)> SeedAloneAndOthersAsync(Guid tenant, Guid? byWriter)
+    {
+        var other = Guid.NewGuid();
+        Guid[] named = byWriter is { } writer
+            ? [await SeedAloneAsync(tenant, writer: writer)]
+            : [await SeedAloneAsync(tenant, Source), await SeedAloneAsync(tenant, device: Source), await SeedAloneAsync(tenant, OtherSource, Source)];
+        return (named,
+        [
+            await SeedAloneAsync(tenant, OtherSource, OtherSource, other),
+            await SeedAloneAsync(tenant),
+            await SeedAloneAsync(tenant, Source, Source, byWriter, withLiveSnapshot: true),
+        ]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task APurgeDeletesAndCountsTheStatusesWithoutASnapshot_AndTheReleaseFreesThem(bool byWriter)
+    {
+        var tenant = await InsertTenantAsync();
+        Guid? writer = byWriter ? Guid.NewGuid() : null;
+        var (named, kept) = await SeedAloneAndOthersAsync(tenant, writer);
+        var withSnapshot = await SeedAloneAsync(tenant, Source, writer: writer, withLiveSnapshot: true, ownSnapshot: true);
+        var selector = byWriter ? RecordSelector.ForWriters([writer!.Value]) : RecordSelector.ForSource(Source);
+        var preview = await Repository(tenant).CountsBySourceAsync(Source, CancellationToken.None);
+
+        var result = await Repository(tenant).SoftDeleteAsync(selector, CancellationToken.None);
+
+        result.DeletedCounts[SourceDataTypes.DeviceStatus].Should().Be(named.Length + 1, "the extras beside a snapshot are no status of their own");
+        if (!byWriter)
+            preview[SourceDataTypes.DeviceStatus].Should().Be(named.Length + 1);
+        (await ServedStatusesAsync(tenant)).Should().BeEquivalentTo(kept);
+        (await HeldExtrasAsync(tenant)).Should().BeEquivalentTo([.. named, withSnapshot], "a person's delete holds them against a re-upload");
+
+        await Repository(tenant).AllowReimportAsync(selector, CancellationToken.None);
+
+        (await HeldExtrasAsync(tenant)).Should().BeEmpty();
+        (await ServedStatusesAsync(tenant)).Should().BeEquivalentTo(kept);
+    }
+
+    [Fact]
+    public async Task ASourceWithOnlyStatusesWithoutASnapshotIsFoundAndDescribed()
+    {
+        var tenant = await InsertTenantAsync();
+        var writer = Guid.NewGuid();
+        await SeedAloneAsync(tenant, Source, writer: writer);
+        await SeedAloneAsync(tenant, Source, writer: writer);
+        await SeedAloneAsync(tenant, device: "rig://alone");
+        await SeedAloneAsync(tenant, "beside", withLiveSnapshot: true);
+        var repository = Repository(tenant);
+        var (window, day) = (DateTime.UtcNow.AddDays(-30), DateTime.UtcNow.AddDays(-1));
+
+        (await repository.HoldsRowsAsync(Source, default)).Should().BeTrue();
+        (await repository.HoldsRowsAsync("rig://alone", default)).Should().BeTrue();
+        (await repository.HoldsRowsByDataSourceAsync(Source, default)).Should().BeTrue();
+        (await repository.HoldsRowsAsync("beside", default)).Should().BeFalse("its only row is a part of another source's status");
+        (await repository.SourcesWithStatsAsync([Source, "rig://alone", "beside"], default)).Should().BeEquivalentTo([Source, "rig://alone"]);
+        var stats = (await repository.StatsBySourceAsync(Source, day, default)).Single(s => s.DataType == SourceDataTypes.DeviceStatus);
+        (stats.Count, stats.CountLast24Hours).Should().Be((2, 2));
+        stats.Latest.Should().NotBeNull();
+        (await repository.BucketsAsync(window, day, default)).Where(b => b.DataType == SourceDataTypes.DeviceStatus)
+            .Select(b => (b.Key, b.Count)).Should().BeEquivalentTo([(Source, 2L), ("rig://alone", 1L)]);
+        (await repository.WriterBucketsAsync(window, day, shownOnly: false, default)).Where(b => b.WriterGrantId == writer)
+            .Select(b => (b.DataType, b.Count)).Should().Equal((SourceDataTypes.DeviceStatus, 2L));
+    }
+
+    [Fact]
+    public async Task TheDeleteOfAStatusWithoutASnapshotMovesTheNewestStampOfTheDeviceStatuses()
+    {
+        var tenant = await InsertTenantAsync();
+        async Task<DateTime?> NewestAsync()
+        {
+            await using var db = Context(tenant);
+            var stamps = new List<DateTime?>();
+            foreach (var read in V4RecordTables.LastModified["devicestatus"])
+                stamps.Add(await read(db, default));
+            return stamps.Max();
+        }
+
+        (await NewestAsync()).Should().BeNull();
+        await SeedAloneAsync(tenant, Source);
+        var stored = await NewestAsync();
+        stored.Should().NotBeNull();
+
+        await Repository(tenant).SoftDeleteAsync(RecordSelector.ForSource(Source), default);
+
+        (await NewestAsync()).Should().BeAfter(stored!.Value);
+    }
+
+    private async Task<List<Guid>> HeldExtrasAsync(Guid tenant)
+    {
+        await using var db = Context(tenant);
+        return await db.DeviceStatusExtras.IgnoreQueryFilters().Where(e => EF.Property<bool>(e, "DeletedByUser"))
+            .Select(e => e.CorrelationId).ToListAsync();
     }
 
     private static TestAuditActor User() => new() { SubjectName = "tester" };
