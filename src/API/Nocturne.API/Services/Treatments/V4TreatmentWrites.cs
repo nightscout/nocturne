@@ -937,8 +937,11 @@ internal sealed class V4TreatmentWrites(
             if (whole[i] is not null || bolus.Model != typeof(Bolus) || changes.HeldElsewhere.ContainsKey(bolus.Id))
                 continue;
 
-            // Another bolus of the group that reads serve has the carbs then.
+            // Another bolus of the group that reads serve has the carbs then. Carbs added to the meal have a document of their
+            // own, also when they are more than those that came with it.
             List<int> beside = [.. Enumerable.Range(0, rows.Count).Where(at => IsLeftOf(bolus, rows[at]) && whole[at]?.Insulin is null)];
+            if (beside.Exists(at => IsCarbsOfItsId(rows[at])))
+                beside.RemoveAll(at => rows[at].Model == typeof(CarbIntake) && !IsCarbsOfItsId(rows[at]));
             if (LegacyTreatmentTables.AssembleWritten([.. beside.Select(at => rows[at].Record).OfType<IV4Record>()])
                     .Find(treatment => Carries(treatment, bolus)) is not { } document)
                 continue;
@@ -948,8 +951,10 @@ internal sealed class V4TreatmentWrites(
             {
                 var hasLostAHalf = changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(bolus, gone));
                 var hasChanged = hasLostAHalf || (meal.Count > 1 && meal.Any(at => changes.Written.ContainsKey(rows[at].Id)));
-                // A copy the Nightscout connector pulled holds the dose too, but nothing of the meal.
-                if (!hasChanged || !(await sentRecords.GetSentRowsAsync([bolus.Id], ct)).Contains(bolus.Id)
+                // A copy the Nightscout connector pulled holds the dose too, but nothing of the meal: that is in a document
+                // of its own, if it was sent.
+                if (!hasChanged || await sentRecords.IsWrittenOntoAsync(bolus.Key, ct)
+                    || !(await sentRecords.GetSentRowsAsync([bolus.Id], ct)).Contains(bolus.Id)
                     || await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is null)
                     continue;
             }
@@ -958,6 +963,8 @@ internal sealed class V4TreatmentWrites(
                 (document.FoodType, document.Fat, document.Protein) = (carbs.FoodType, carbs.Fat, carbs.Protein);
             foreach (var at in meal)
                 whole[at] = document;
+
+            bool IsCarbsOfItsId(Row row) => row.Model == typeof(CarbIntake) && row.Key == bolus.Key;
         }
 
         return whole;

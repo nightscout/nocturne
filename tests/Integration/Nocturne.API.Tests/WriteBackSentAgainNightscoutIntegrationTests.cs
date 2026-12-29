@@ -140,16 +140,35 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     }
 
     /// <summary>Nightscout holds more carbs of a meal in a document of their own.</summary>
-    [Fact]
-    public async Task CarbsAddedToAMealWrittenOntoADocumentThatStayed_AreHeldBesideIt()
+    [Theory]
+    [InlineData(5)]
+    [InlineData(50)]
+    public async Task CarbsAddedToAMealWrittenOntoADocumentThatStayed_AreHeldBesideIt(double grams)
     {
         await LeaveADocumentForThePumpAsync();
         await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
         var group = Guid.Parse((string)(await OneV4Async(Carbs))["correlationId"]!);
 
-        await CreateV4Async(Carbs, And(CarbsOf(5, group), d => d["timestamp"] = Iso(_at.AddSeconds(20))));
+        await CreateV4Async(Carbs, And(CarbsOf(grams, group), d => d["timestamp"] = Iso(_at.AddSeconds(20))));
 
-        await AssertTotalAsync(2, 35);
+        await AssertTotalAsync(2, 30 + grams);
+    }
+
+    /// <summary>The meal has a document of its own beside the pulled one, and stays in it.</summary>
+    [Fact]
+    public async Task AnEditOfTheCarbsOfAMealBesideAPulledCopy_LeavesThatCopyAlone()
+    {
+        await WriteUpstreamAsync(Treatments, Uploaded(2));
+        await SyncAsync();
+        await ReportFromPumpAsync(2);
+        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+        (await HeldAsync()).Sum(d => d.Carbs).Should().Be(30);
+
+        await EditCarbsAsync(await OneV4Async(Carbs), 40);
+
+        var held = await HeldAsync();
+        held.Sum(d => d.Carbs).Should().Be(40);
+        held.Should().Contain((2, 0));
     }
 
     /// <summary>

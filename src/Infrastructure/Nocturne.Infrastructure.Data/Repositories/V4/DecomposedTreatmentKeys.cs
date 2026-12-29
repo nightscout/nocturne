@@ -1032,9 +1032,14 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     {
         await using var db = await contexts.CreateAsync(ct);
         string[] forms = [.. LegacyIdCase.LookupForms([key])];
+        var rowIds = WriteBackSendAcceptedQuery.RowIds([key]);
         return await db.WriteWithHistoryClampLiftedAsync(
             async token =>
             {
+                if (rowIds.Length > 0 && (await KeptSendsAsync(db, rowIds, deleted: false, byPerson: null, token))
+                        .Any(send => send.LegacyId is null && WriteBackFingerprint.OwnSendAccepted(send.Kept)))
+                    return true;
+
                 foreach (var table in DecomposedTreatmentTables.All)
                 {
                     if ((await table.KeptSendsUnderAsync(db, forms, token)).Any(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)))
