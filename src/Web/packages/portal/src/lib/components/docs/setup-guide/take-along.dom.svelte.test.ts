@@ -86,6 +86,19 @@ describe("the link for another device", () => {
     expect(link.href).not.toContain("plan=dexcom");
   });
 
+  it("shows the link when the browser does not copy it", async () => {
+    codes();
+    vi.stubGlobal("navigator", { clipboard: { writeText: () => Promise.reject(new Error()) } });
+    show(DeviceScreen, {});
+    expect(document.querySelector("input")).toBeNull();
+    await press("Copy the link");
+    await vi.waitFor(() =>
+      expect(readCopy(new URL(document.querySelector("input")!.value).hash)?.answers).toEqual(
+        guide.answers
+      )
+    );
+  });
+
   it("says that it is a copy of now, and what is in it", () => {
     show(DeviceScreen, {});
     expect(text()).toContain("The link is a copy of your plan as it is now.");
@@ -207,19 +220,46 @@ describe("the plan for the setup of Nocturne", () => {
     show(PlanMap, {});
     expect(text()).not.toContain(wait);
 
-    const openSite = (start: string) => {
-      guide.answer("start", [start]);
-      const { id } = steps().find(({ kind }) => kind === "open-site")!;
+    // Here the plan has no step to check that yet, because the others cannot move.
+    const waits: [Answers, string][] = [
+      [{ places: ["computer"], displays: ["windows-tray"] }, "followers"],
+      [{ who: ["helper"] }, "new-owner"],
+    ];
+    for (const [others, reason] of waits) {
+      guide.clear();
+      plan({ ...PLAN, start: ["both"], ...others });
+      expect(steps().map(({ kind }) => kind)).not.toContain("check-nobody-uses-nightscout");
+      expect(guide.plan.chapters.flatMap(({ waitsFor }) => waitsFor)).toContain(reason);
+      show(PlanMap, {});
+      expect(text(), reason).toContain(wait);
+    }
+
+    guide.clear();
+    const inSetup = (start: string, of: string) => {
+      plan({ ...PLAN, start: [start] });
+      const { id } = steps().find(({ kind }) => kind === of)!;
       show(StepScreen, { place: guide.find(id)!, stuck: false });
       return text();
     };
-    expect(openSite("nightscout")).toContain("Connect only Nightscout in the setup");
-    expect(openSite("new")).not.toContain("Connect only Nightscout");
+    const only = "Connect only Nightscout in the setup";
+    expect(inSetup("nightscout", "open-site")).toContain(only);
+    expect(inSetup("nightscout", "connect-nightscout-in-setup")).toContain(only);
+    expect(inSetup("new", "open-site")).not.toContain(only);
   });
 
   it("is left out when the setup has no step for anything in it", () => {
     plan({ glucose: ["meter"], insulin: ["pen"], places: ["bed"], displays: ["clock"] });
     expect(guide.products).toEqual([]);
     expect(guide.stepReader.carries).toBe(false);
+
+    // A new site connects Nightscout in its setup. On a site that is there, the guide moves it.
+    const views: Answers = { places: ["bed"], displays: ["clock"], hosting: ["hosted"] };
+    plan({ ...views, start: ["nightscout"], glucose: [], insulin: [] });
+    expect(guide.products).toContain("nightscout");
+    guide.answer("start", ["both"]);
+    expect(guide.plan.chapters.flatMap((c) => c.steps.map((s) => s.product))).toContain(
+      "nightscout"
+    );
+    expect(guide.products).toEqual([]);
   });
 });

@@ -7,11 +7,14 @@ import type { Plan } from "./plan.js";
 
 /**
  * The products of the plan for the setup of Nocturne, each once. It leaves out what another one
- * covers, and is empty when the setup has no step for any of them.
+ * covers, and is empty when the setup has no step for any of them. A site that is there does not
+ * ask for Nightscout: the guide has the steps of the move.
  */
-export function planProducts({ chapters }: Plan): PlanProductId[] {
+export function planProducts({ chapters }: Plan, siteReady: boolean): PlanProductId[] {
   const ids = chapters.flatMap(({ steps }) => steps.flatMap(({ product: id }) => id ?? []));
-  return ids.every((id) => PLAN_IDS_WITHOUT_STEP.has(id)) ? [] : [...new Set(ids)];
+  const hasStep = (id: PlanProductId) =>
+    !PLAN_IDS_WITHOUT_STEP.has(id) && !(siteReady && id === "nightscout");
+  return ids.some(hasStep) ? [...new Set(ids)] : [];
 }
 
 /**

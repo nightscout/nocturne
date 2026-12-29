@@ -109,7 +109,7 @@
           {/each}
         </ol>
         {#if chapter.id === "first-reading"}
-          <p class="mt-2 text-sm font-medium">
+          <p class="mt-2 text-sm font-medium print:text-xs">
             {chapterResult(chapter, reader)} You can stop here, or do the rest on another day.
           </p>
         {/if}

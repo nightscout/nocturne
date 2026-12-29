@@ -36,10 +36,11 @@
   });
 
   const place = $derived(screen.kind === "step" ? guide.find(screen.id) : undefined);
-  // The address then names the step that is on the screen, also after the person finishes it.
+  // A newer guide can have cut a step into smaller ones. What is left of it is the next step: a
+  // later one of the same thing can need a step that is not done.
   $effect(() => {
     if (screen.kind !== "step" || place) return;
-    const near = guide.nearest(screen.id);
+    const near = guide.next && guide.nextStep(guide.next);
     if (near) open({ kind: "step", id: near.id, stuck: false }, { replace: true });
   });
   const chapter = $derived(

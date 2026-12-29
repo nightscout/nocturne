@@ -111,8 +111,12 @@ export class SetupGuide {
     TOPICS.filter((topic) => this.questions.some((id) => this.question(id).topic === topic))
   );
   readonly plan = $derived(planOf(this.reading, this.done));
+  /** The site is there, and the person went through its first-run setup. */
+  readonly siteReady = $derived(
+    this.plan.chapters.every((chapter) => chapter.id !== "site" || this.finished(chapter))
+  );
   /** What the setup of Nocturne can use of the plan. */
-  readonly products = $derived(planProducts(this.plan));
+  readonly products = $derived(planProducts(this.plan, this.siteReady));
   readonly picture = $derived(pictureOf(this.reading, this.answers, this.plan));
   readonly connections = $derived(connections(this.plan, this.done));
   /** The part to do next. A part for later is never the next one. */
@@ -258,18 +262,6 @@ export class SetupGuide {
       if (index !== -1) return { chapter, step: chapter.steps[index], index };
     }
     return undefined;
-  }
-
-  /**
-   * The step to open for one that the plan does not have. A newer guide can have cut it into
-   * smaller steps, so this is what is left of the same thing, or else the next step.
-   */
-  nearest(stepId: string): PlanStep | undefined {
-    const ownerOf = (id: string) => id.split("/")[0];
-    const steps = this.plan.chapters.flatMap((chapter) => chapter.steps);
-    const own = steps.filter(({ id }) => ownerOf(id) === ownerOf(stepId));
-    const near = own.find((step) => !this.isDone(step)) ?? own.at(-1);
-    return near ?? (this.next && this.nextStep(this.next));
   }
 
   finish(step: PlanStep): void {
