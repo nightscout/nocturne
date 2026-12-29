@@ -1,5 +1,5 @@
 class Page {
-  url = $state.raw(new URL("https://docs.example.com/docs/setup-guide"));
+  url = $state.raw(new URL("https://docs.example.com/"));
 }
 
 export const page = new Page();
