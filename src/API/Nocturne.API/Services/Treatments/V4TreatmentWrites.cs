@@ -851,7 +851,7 @@ internal sealed class V4TreatmentWrites(
             .Where(r => !changes.AreTakenBack || changes.OnlySent || rows.All(live => live.Key != r.Key))
             .ToDictionary(r => r.Id);
         var absorbedByNone = new List<(Row Row, SentDocument Document)>();
-        foreach (var (id, document, heldLive) in await sentRecords.GetDeletedDocumentsAsync(gone.Keys, ct: ct))
+        foreach (var (id, document, heldLive, _) in await sentRecords.GetDeletedDocumentsAsync(gone.Keys, ct: ct))
         {
             var row = gone[id];
             if (IsWrittenUnder(document.Id))
