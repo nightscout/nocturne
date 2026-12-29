@@ -112,7 +112,7 @@ public partial class TenantRoleService(
         string name,
         string? description,
         List<string> permissions,
-        IReadOnlyList<string> readPermissions,
+        TenantRoleRead read,
         IReadOnlyCollection<string> granterScopes,
         CallerStanding? editor,
         CancellationToken ct = default)
@@ -124,7 +124,7 @@ public partial class TenantRoleService(
         if (existing.Slug == RoleSeeds.Owner)
             throw new InputRefusedException("Cannot modify the owner role.");
 
-        var slug = existing.IsSystem ? existing.Slug : GenerateSlug(name);
+        var slug = existing.IsSystem || name == read.Name ? existing.Slug : GenerateSlug(name);
         if (slug != existing.Slug && await RefuseSlugAsync(tenantId, slug, roleId, ct) is { } refusal)
             return refusal;
 
@@ -132,7 +132,7 @@ public partial class TenantRoleService(
         {
             var updated = await TeamReasonWrites.EditRoleAsync(
                 contexts, grantRevocation, tenantId, roleId,
-                new TenantRoleEdit(name, slug, description, permissions) { ReadPermissions = readPermissions },
+                new TenantRoleEdit(name, slug, description, permissions) { Read = read },
                 editor, time.GetUtcNow().UtcDateTime, ct);
             return updated switch
             {

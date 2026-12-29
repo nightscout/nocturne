@@ -79,7 +79,7 @@ public sealed class RoleControllerNameCollisionTests
         var roleId = Guid.CreateVersion7();
         _roles
             .Setup(s => s.UpdateRoleAsync(
-                _tenantId, roleId, "Day Shift", null, It.IsAny<List<string>>(), It.IsAny<IReadOnlyList<string>>(),
+                _tenantId, roleId, "Day Shift", null, It.IsAny<List<string>>(), It.IsAny<TenantRoleRead>(),
                 It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
 
@@ -100,7 +100,7 @@ public sealed class RoleControllerNameCollisionTests
         _roles
             .Setup(s => s.UpdateRoleAsync(
                 _tenantId, roleId, "Nights", null, It.IsAny<List<string>>(),
-                It.Is<IReadOnlyList<string>>(read => read.SequenceEqual(new[] { "glucose.read" })),
+                It.Is<TenantRoleRead>(read => read.Permissions.SequenceEqual(new[] { "glucose.read" })),
                 It.IsAny<IReadOnlyCollection<string>>(), It.Is<CallerStanding?>(c => c != null && c.SubjectId == editor), It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
         var controller = BuildController();
@@ -179,7 +179,7 @@ public sealed class RoleControllerNameCollisionTests
 
         _roles.Verify(
             s => s.UpdateRoleAsync(
-                _tenantId, roleId, "Nights", null, It.IsAny<List<string>>(), It.IsAny<IReadOnlyList<string>>(),
+                _tenantId, roleId, "Nights", null, It.IsAny<List<string>>(), It.IsAny<TenantRoleRead>(),
                 It.IsAny<IReadOnlyCollection<string>>(), null, It.IsAny<CancellationToken>()),
             Times.Once);
     }
@@ -208,7 +208,7 @@ public sealed class RoleControllerNameCollisionTests
         _roles
             .Setup(s => s.UpdateRoleAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<List<string>>(),
-                It.IsAny<IReadOnlyList<string>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<TenantRoleRead>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((SaveRoleResult?)null);
 
         var result = await BuildController()

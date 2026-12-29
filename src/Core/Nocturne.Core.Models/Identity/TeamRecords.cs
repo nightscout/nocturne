@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Authorization;
+
 namespace Nocturne.Core.Models.Identity;
 
 /// <summary>What a member of a team is there as.</summary>
@@ -483,7 +485,23 @@ public sealed record TeamAccessApproval(Guid? AccessId, TeamAccessRefusal? Refus
 
 /// <summary>Everything a team's access to a site gives, as an owner sets it in place of what it gave.</summary>
 /// <param name="AccessEndsAt">When the access ends, in UTC; null for no end.</param>
-public sealed record TeamAccessTerms(IReadOnlyList<Guid> RoleIds, bool LimitTo24Hours, DateTime? AccessEndsAt);
+public sealed record TeamAccessTerms(IReadOnlyList<Guid> RoleIds, bool LimitTo24Hours, DateTime? AccessEndsAt)
+{
+    /// <summary>The terms the owner saw and changed into these. Null to set these whole.</summary>
+    public TeamAccessTerms? Read { get; init; }
+
+    /// <summary>
+    /// What the owner's change leaves when <paramref name="current"/> is stored: a limit or an end they did not change
+    /// stays as it is stored, and so does each role they neither added nor removed (<see cref="PermissionEdit.Onto"/>).
+    /// </summary>
+    public TeamAccessTerms Onto(TeamAccessTerms current) =>
+        Read is not { } read
+            ? this
+            : new TeamAccessTerms(
+                PermissionEdit.Onto(current.RoleIds, read.RoleIds, RoleIds),
+                LimitTo24Hours == read.LimitTo24Hours ? current.LimitTo24Hours : LimitTo24Hours,
+                AccessEndsAt == read.AccessEndsAt ? current.AccessEndsAt : AccessEndsAt);
+}
 
 /// <summary>
 /// What an owner's edit of a team's access to their site found: <paramref name="Refusal"/> says why the new

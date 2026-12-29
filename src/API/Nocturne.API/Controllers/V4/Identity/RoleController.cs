@@ -7,6 +7,7 @@ using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.API.Services.Auth;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -116,8 +117,9 @@ public class RoleController : ControllerBase
     }
 
     /// <summary>
-    /// Update a role. A permission the caller cannot grant can be neither added nor removed; one the role
-    /// already holds may stay. A role a team's access gives cannot be given a permission that runs the site
+    /// Update a role. With <c>seen</c>, only what differs from it is changed: a name or a description that is the same
+    /// stays as it is stored, and so does each permission neither added nor removed. A permission the caller cannot
+    /// grant can be neither added nor removed; one the role already holds may stay. A role a team's access gives cannot be given a permission that runs the site
     /// (409, <c>role_held_by_team</c>), and only an owner may add a permission to it or remove one
     /// (409, <c>role_held_by_team_owner_only</c>), but a caller held to no membership may remove one. A caller limited to the last 24 hours cannot change a role
     /// that a member or a live invite with full history has, nor give a role a permission whose holders are not limited
@@ -151,16 +153,22 @@ public class RoleController : ControllerBase
         if (await _roleService.GetRoleByIdAsync(_tenantAccessor.TenantId, id, grantedScopes, ct) is not { } role)
             return NotFound();
 
+        var read = request.Seen is { } seen
+            ? new TenantRoleRead(seen.Name, seen.Description, seen.Permissions)
+            : new TenantRoleRead(role.Name, role.Description, role.Permissions);
+        var added = request.Permissions.Except(read.Permissions).ToList();
+
+        // Judged also when the role already holds what is added, since it may not by the time of the write.
         if (ceiling.HistoryClamped
-            && MemberScopeResolver.IsExemptFromHistoryClamp(request.Permissions)
-            && !MemberScopeResolver.IsExemptFromHistoryClamp(role.Permissions))
+            && MemberScopeResolver.IsExemptFromHistoryClamp(role.Permissions.Union(added))
+            && !MemberScopeResolver.IsExemptFromHistoryClamp(role.Permissions.Except(added)))
             return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: StatusCodes.Status403Forbidden);
 
-        var violation = Scope.ValidateGrant(request.Permissions.Except(role.Permissions), grantedScopes);
+        var violation = Scope.ValidateGrant(added, grantedScopes);
         if (violation != null)
             return GrantProblem(violation);
 
-        if (Scope.HeldAbove(role.Permissions.Except(request.Permissions), grantedScopes).Count > 0)
+        if (Scope.HeldAbove(read.Permissions.Except(request.Permissions), grantedScopes).Count > 0)
             return Problem(
                 detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: StatusCodes.Status403Forbidden);
 
@@ -168,7 +176,7 @@ public class RoleController : ControllerBase
         try
         {
             result = await _roleService.UpdateRoleAsync(
-                _tenantAccessor.TenantId, id, request.Name, request.Description, request.Permissions, role.Permissions,
+                _tenantAccessor.TenantId, id, request.Name, request.Description, request.Permissions, read,
                 grantedScopes, HttpContext.MemberCaller(), ct);
         }
         catch (CallerAccessLoweredException lowered)
@@ -260,4 +268,12 @@ public class RoleController : ControllerBase
 }
 
 public record CreateRoleRequest(string Name, string? Description, List<string> Permissions);
-public record UpdateRoleRequest(string Name, string? Description, List<string> Permissions);
+
+/// <summary>
+/// A role after an edit. <see cref="Seen"/> is the role as the editor saw it, so that the edit changes only what
+/// differs from it. Omit it to set the role whole.
+/// </summary>
+public record UpdateRoleRequest(string Name, string? Description, List<string> Permissions, SeenRole? Seen = null);
+
+/// <summary>What an editor saw of a role.</summary>
+public record SeenRole(string Name, string? Description, List<string> Permissions);

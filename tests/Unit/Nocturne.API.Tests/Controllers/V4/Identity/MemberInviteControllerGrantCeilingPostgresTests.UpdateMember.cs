@@ -341,6 +341,104 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
         (await TargetPermissionsAsync() ?? []).Should().HaveCount(rolesFirst ? 1 : 0);
     }
 
+    [Fact]
+    public async Task UpdateMember_fromAnOldPage_leavesWhatWasTakenAwayElsewhereAway()
+    {
+        var result = await UpdateTargetAsync(BuildController(AdministratorScopes), new UpdateMemberRequest
+        {
+            RoleIds = [_ownerRoleId, _caretakerRoleId],
+            SeenRoleIds = [_ownerRoleId],
+            DirectPermissions = [Scope.GlucoseRead, Scope.AuditManage, Scope.TreatmentsRead],
+            SeenDirectPermissions = [Scope.GlucoseRead, Scope.AuditManage],
+        });
+
+        result.Should().BeOfType<NoContentResult>("the caller could give neither the owner role nor audit.manage, and does not");
+        (await TargetRoleIdsAsync()).Should().Equal(_caretakerRoleId);
+        (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.GlucoseRead, Scope.TreatmentsRead]);
+    }
+
+    [Fact]
+    public async Task UpdateMember_fromAnOldPage_leavesWhatWasGivenElsewhereGiven()
+    {
+        await GiveCaretakerRoleAsync(_targetMemberId);
+
+        var result = await UpdateTargetAsync(BuildController(AdministratorScopes), new UpdateMemberRequest
+        {
+            RoleIds = [],
+            SeenRoleIds = [],
+            DirectPermissions = [],
+            SeenDirectPermissions = [Scope.TreatmentsRead],
+        });
+
+        result.Should().BeOfType<NoContentResult>();
+        (await TargetRoleIdsAsync()).Should().Equal(_caretakerRoleId);
+        (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.GlucoseRead]);
+    }
+
+    /// <summary>What the caller says they saw gives them nothing.</summary>
+    [Fact]
+    public async Task UpdateMember_sayingAPermissionWasSeen_neitherGivesItNorTakesOneTheCallerCouldNotGrant()
+    {
+        await GiveOwnerRoleAsync(_targetMemberId);
+        var controller = BuildController(AdministratorScopes);
+
+        (await UpdateTargetAsync(controller, new UpdateMemberRequest
+        {
+            DirectPermissions = [Scope.FullAccess], SeenDirectPermissions = [Scope.FullAccess],
+        })).Should().BeOfType<NoContentResult>();
+        (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.GlucoseRead]);
+
+        ShouldRefuse(
+            await UpdateTargetAsync(controller, new UpdateMemberRequest
+            {
+                DirectPermissions = [Scope.FullAccess], SeenDirectPermissions = [Scope.GlucoseRead],
+            }),
+            StatusCodes.Status403Forbidden, "Cannot grant '*' because the caller does not hold it.");
+        ShouldRefuse(
+            await UpdateTargetAsync(controller, new UpdateMemberRequest { RoleIds = [], SeenRoleIds = [_ownerRoleId] }),
+            StatusCodes.Status403Forbidden, "Cannot remove a role you cannot grant.");
+        (await TargetRoleIdsAsync()).Should().Equal(_ownerRoleId);
+    }
+
+    [Fact]
+    public async Task UpdateMember_fromAnOldPage_isRefusedWhenTheResultLeavesNoAccess()
+    {
+        ShouldRefuse(
+            await UpdateTargetAsync(BuildController(AdministratorScopes), new UpdateMemberRequest
+            {
+                DirectPermissions = [Scope.TreatmentsRead], SeenDirectPermissions = [Scope.GlucoseRead, Scope.TreatmentsRead],
+            }),
+            StatusCodes.Status400BadRequest, NoPermissionLeftReason);
+
+        (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.GlucoseRead]);
+    }
+
+    /// <summary>The change waits for the member's lock while another save takes away what its page still shows.</summary>
+    [Fact]
+    public async Task UpdateMember_isMadeOnWhatTheMemberHoldsUnderTheLock()
+    {
+        await GiveCaretakerRoleAsync(_targetMemberId);
+        await using var holder = TestContexts.Context(database.AppConnectionString, _tenantId);
+        await using var held = await holder.Database.BeginTransactionAsync();
+        await holder.LockMembershipAsync(_tenantId, _targetSubjectId, CancellationToken.None);
+        var takes = UpdateTargetAsync(OnItsOwnContexts(), new UpdateMemberRequest
+        {
+            DirectPermissions = [], SeenDirectPermissions = [Scope.GlucoseRead],
+        });
+        await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 1, takes);
+        var gives = UpdateTargetAsync(OnItsOwnContexts(), new UpdateMemberRequest
+        {
+            DirectPermissions = [Scope.GlucoseRead, Scope.TreatmentsRead], SeenDirectPermissions = [Scope.GlucoseRead],
+        });
+        await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 2, takes, gives);
+        await held.RollbackAsync();
+
+        await Task.WhenAll(takes, gives).WaitAsync(Eventually.DefaultPatience);
+
+        (await gives).Should().BeOfType<NoContentResult>();
+        (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.TreatmentsRead]);
+    }
+
     private MemberInviteController OnItsOwnContexts()
     {
         var contexts = new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, _tenantId));

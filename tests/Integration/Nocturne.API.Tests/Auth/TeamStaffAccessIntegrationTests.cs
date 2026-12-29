@@ -324,6 +324,14 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
         (await TeamAccessAsync(ownerOnSite, teamId)).GetProperty("accessEndsAt").ValueKind.Should().Be(JsonValueKind.String);
 
+        var none = new { roleIds = new[] { viewer }, limitTo24Hours = false };
+        (await ownerOnSite.PutAsJsonAsync(
+                $"/api/v4/member-invites/team-access/{teamId}", new { none.roleIds, limitTo24Hours = true, seen = none }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var merged = await TeamAccessAsync(ownerOnSite, teamId);
+        merged.GetProperty("limitTo24Hours").GetBoolean().Should().BeTrue();
+        merged.GetProperty("accessEndsAt").ValueKind.Should().Be(JsonValueKind.String, "the page that was open showed no end");
+
         (await ownerOnSite.PutAsJsonAsync($"/api/v4/member-invites/team-access/{teamId}", new { roleIds = new[] { viewer }, limitTo24Hours = false }))
             .StatusCode.Should().Be(HttpStatusCode.NoContent);
 

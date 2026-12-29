@@ -407,7 +407,7 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
             s,
             holder => holder.LockTenantOwnersAsync(s.Tenant, Ct),
             async () => (await Roles(s).UpdateRoleAsync(
-                s.Tenant, helpers, "Helpers", null, [Scope.GlucoseRead], KeptByManager, [Scope.FullAccess], editor: null, Ct))!
+                s.Tenant, helpers, "Helpers", null, [Scope.GlucoseRead], new TenantRoleRead("Helpers", null, KeptByManager), [Scope.FullAccess], editor: null, Ct))!
                 .Role.Should().NotBeNull(),
             () => RunAsync(Act.Remove, s, request));
 

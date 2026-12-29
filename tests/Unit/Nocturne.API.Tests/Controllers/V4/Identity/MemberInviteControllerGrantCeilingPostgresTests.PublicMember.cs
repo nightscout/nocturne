@@ -115,6 +115,36 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
     }
 
     [Fact]
+    public async Task ThePublicMember_isGivenNothingOutsideWhatALinkSharesWhateverTheCallerSaw()
+    {
+        await SeedPublicMemberAsync(limited: true, Scope.GlucoseRead);
+        var before = await TargetStateAsync();
+
+        var result = await UpdateTargetAsync(BuildController(Scope.FullAccess), new UpdateMemberRequest
+        {
+            DirectPermissions = [Scope.GlucoseRead, Scope.MembersManage], SeenDirectPermissions = [Scope.GlucoseRead],
+        });
+
+        ShouldRefuse(result, StatusCodes.Status400BadRequest, $"Public access cannot be granted: {Scope.MembersManage}.");
+        (await TargetStateAsync()).Should().Be(before);
+    }
+
+    [Fact]
+    public async Task ThePublicMember_changedFromAnOldPage_keepsACategoryTurnedOffElsewhereOff()
+    {
+        await SeedPublicMemberAsync(limited: true, Scope.GlucoseRead);
+
+        var result = await UpdateTargetAsync(BuildController(Scope.FullAccess), new UpdateMemberRequest
+        {
+            DirectPermissions = [Scope.GlucoseRead, Scope.TreatmentsRead, Scope.FoodRead],
+            SeenDirectPermissions = [Scope.GlucoseRead, Scope.TreatmentsRead],
+        });
+
+        result.Should().BeOfType<NoContentResult>();
+        (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.GlucoseRead, Scope.FoodRead]);
+    }
+
+    [Fact]
     public async Task ThePublicMember_keepsARoleTheCallerCouldNotGrant()
     {
         await SeedPublicMemberAsync(limited: true, Scope.GlucoseRead);

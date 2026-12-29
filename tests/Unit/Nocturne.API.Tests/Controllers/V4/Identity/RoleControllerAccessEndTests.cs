@@ -373,6 +373,76 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         (await RoleStateAsync(roleId)).Should().Be("Auditors|" + Scope.AuditManage);
     }
 
+    private async Task StoreAsync(Guid roleId, params string[] permissions)
+    {
+        (await _dbContext.TenantRoles.SingleAsync(r => r.Id == roleId)).Permissions = [.. permissions];
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
+    }
+
+    [Fact]
+    public async Task AnEditFromAnOldPage_changesOnlyWhatTheEditorChanged()
+    {
+        await StoreAsync(_heldByNobody, Scope.RolesManage);
+        var seen = new SeenRole("nobody", null, [Scope.RolesManage, Scope.TreatmentsRead]);
+
+        var result = await BuildController(null).UpdateRole(
+            _heldByNobody,
+            new UpdateRoleRequest("nobody", null, [Scope.RolesManage, Scope.TreatmentsRead, Scope.GlucoseRead], seen),
+            CancellationToken.None);
+
+        result.Should().BeOfType<OkObjectResult>("the caller cannot give treatments, and this edit does not");
+        (await RoleStateAsync(_heldByNobody)).Should().Be($"nobody|{Scope.RolesManage},{Scope.GlucoseRead}");
+    }
+
+    [Fact]
+    public async Task AnEditWithoutWhatWasSeen_setsTheRoleWhole()
+    {
+        await StoreAsync(_heldByNobody, Scope.RolesManage);
+
+        await BuildController(null).UpdateRole(
+            _heldByNobody, new UpdateRoleRequest("nobody", null, [Scope.GlucoseRead]), CancellationToken.None);
+
+        (await RoleStateAsync(_heldByNobody)).Should().Be("nobody|" + Scope.GlucoseRead);
+    }
+
+    /// <summary>What the editor says they saw gives them nothing: a change is judged also when it changes nothing now.</summary>
+    [Theory]
+    [InlineData(true, "Cannot grant 'audit.manage' because the caller does not hold it.")]
+    [InlineData(false, HttpContextExtensions.UngrantablePermissionRemovalDetail)]
+    public async Task AnEditOfAPermissionTheCallerCouldNotGrant_isRefusedWhateverTheySawAndWhateverIsStored(bool adds, string detail)
+    {
+        string[] with = [Scope.GlucoseRead, Scope.AuditManage], without = [Scope.GlucoseRead];
+        await StoreAsync(_heldByNobody, adds ? with : without);
+        var before = await RoleStateAsync(_heldByNobody);
+        var (seen, wanted) = adds ? (without, with) : (with, without);
+
+        ShouldRefuse(
+            await BuildController(null).UpdateRole(
+                _heldByNobody, new UpdateRoleRequest("nobody", null, [.. wanted], new SeenRole("nobody", null, [.. seen])),
+                CancellationToken.None),
+            detail);
+
+        (await RoleStateAsync(_heldByNobody)).Should().Be(before, "a refusal writes nothing");
+    }
+
+    /// <summary>The role may lose the permission before the write, which would then add it.</summary>
+    [Fact]
+    public async Task APermissionThatLiftsTheLimit_isRefusedToALimitedCallerAlsoWhenTheRoleHoldsItAlready()
+    {
+        await StoreAsync(_heldByNobody, Scope.GlucoseRead, Scope.TenantSettings);
+        var controller = BuildMixedController(new GrantCeiling(
+            new HashSet<string> { Scope.RolesManage, Scope.GlucoseRead, Scope.TenantSettings }, null, HistoryClamped: true));
+
+        ShouldRefuse(
+            await controller.UpdateRole(
+                _heldByNobody,
+                new UpdateRoleRequest(
+                    "nobody", null, [Scope.GlucoseRead, Scope.TenantSettings], new SeenRole("nobody", null, [Scope.GlucoseRead])),
+                CancellationToken.None),
+            HttpContextExtensions.HistoryCeilingDetail);
+    }
+
     [Fact]
     public async Task GetRoles_saysWhichRolesAreAboveTheCallerAndWhatTheyMayNotChange()
     {

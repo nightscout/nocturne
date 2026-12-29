@@ -244,11 +244,15 @@ public sealed record NewTenantRole(
 public sealed record TenantRoleEdit(string Name, string Slug, string? Description, IReadOnlyList<string> Permissions)
 {
     /// <summary>
-    /// The role's permissions when the edit was judged, so the write applies only the change from them
-    /// (<see cref="PermissionEdit.Onto"/>). Null to write <see cref="Permissions"/> as they are.
+    /// The role the edit was made from, so the write applies only the change from it: a name or a description equal
+    /// to the one read stays as it is stored, and so does each permission the edit neither adds nor removes
+    /// (<see cref="PermissionEdit.Onto"/>). Null to write the edit as it is.
     /// </summary>
-    public IReadOnlyList<string>? ReadPermissions { get; init; }
+    public TenantRoleRead? Read { get; init; }
 }
+
+/// <summary>What an editor of a role saw of it.</summary>
+public sealed record TenantRoleRead(string Name, string? Description, IReadOnlyList<string> Permissions);
 
 /// <summary>What an edit of a member's direct permissions found.</summary>
 public enum DirectPermissionEditOutcome

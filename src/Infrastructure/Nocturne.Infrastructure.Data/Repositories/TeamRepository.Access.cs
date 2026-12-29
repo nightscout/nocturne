@@ -228,7 +228,8 @@ public partial class TeamRepository
     /// Sets what the team's access to <paramref name="tenantId"/> gives to <paramref name="terms"/>, as
     /// <paramref name="editor"/>, on <paramref name="unit"/>, pinned to the tenant, and saves it. Returns with
     /// it the team reasons that bring the team's staff there into line with it
-    /// (<see cref="TeamReasonChanges.SyncAsync"/>). Terms that change nothing write nothing.
+    /// (<see cref="TeamReasonChanges.SyncAsync"/>). Terms that change nothing write nothing. Terms made from ones the
+    /// owner saw are judged and written as <see cref="TeamAccessTerms.Onto"/> leaves them.
     /// </summary>
     /// <remarks>
     /// Bounded as an approval is (<see cref="LockAccessApprovalAsync"/>), by the editor's direct reason and
@@ -252,14 +253,17 @@ public partial class TeamRepository
         if (await AccessOfSiteAsync(db, tenantId, teamId, ct) is not { } access)
             return (new TeamAccessEdit(OwnerDecision.NotFound, null), null);
 
-        var (roles, limited, refusal) = await OwnerRolesAsync(db, tenantId, terms.RoleIds, direct, editor, ct);
-        if ((refusal ?? TeamAccessRules.Refusal(limited, direct.AccessEndsAt, terms.LimitTo24Hours, terms.AccessEndsAt, now)) is { } refused)
-            return (new TeamAccessEdit(OwnerDecision.Decided, refused), null);
-
         var held = await db.TeamTenantAccessRoles
             .Where(r => r.TeamTenantAccessId == access.Id)
             .Select(r => new { Row = r, r.TenantRole!.Slug })
             .ToListAsync(ct);
+        terms = terms.Onto(new TeamAccessTerms(
+            held.Select(h => h.Row.TenantRoleId).ToList(), access.LimitTo24Hours, Utc(access.AccessEndsAt)));
+
+        var (roles, limited, refusal) = await OwnerRolesAsync(db, tenantId, terms.RoleIds, direct, editor, ct);
+        if ((refusal ?? TeamAccessRules.Refusal(limited, direct.AccessEndsAt, terms.LimitTo24Hours, terms.AccessEndsAt, now)) is { } refused)
+            return (new TeamAccessEdit(OwnerDecision.Decided, refused), null);
+
         var before = (Roles: held.Select(h => h.Slug).ToList(), access.LimitTo24Hours, AccessEndsAt: Utc(access.AccessEndsAt));
         if (held.Select(h => h.Row.TenantRoleId).ToHashSet().SetEquals(roles.Select(r => r.Id))
             && before.LimitTo24Hours == terms.LimitTo24Hours
