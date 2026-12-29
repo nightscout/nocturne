@@ -415,8 +415,8 @@
   }
 
   /**
-   * Goes on watching the import of this setup. A reload is no request to start one, so with
-   * none to watch the person is on the step before, whose Continue starts it.
+   * Goes on watching the import of this setup. A reload is no request to start one, so with none to
+   * watch the person is on the step before, whose Continue starts it.
    */
   async function restoreImport(importIndex: number) {
     stepIndex = importIndex - 1;
@@ -456,17 +456,19 @@
   /** Records setup as complete, once, and says whether the server has it. */
   function recordSetup(): Promise<boolean> {
     if (recorded) return Promise.resolve(true);
-    recording ??= markSetupComplete()
-      .then(
-        (result) => result?.completed === true,
-        () => false
-      )
-      .then((completed) => {
-        recorded = completed;
-        recording = undefined;
-        return completed;
-      });
+    recording ??= sendCompletion();
     return recording;
+  }
+
+  async function sendCompletion() {
+    try {
+      recorded = (await markSetupComplete())?.completed === true;
+    } catch {
+      recorded = false;
+    } finally {
+      recording = undefined;
+    }
+    return recorded;
   }
 
   $effect(() => {

@@ -400,15 +400,17 @@ describe("setup import step", () => {
   // back on this step with nothing to show for the click.
   it("stays on the finish to retry when completing setup is not recorded", async () => {
     vi.mocked(goto).mockClear();
-    markSetupComplete.mockReset().mockResolvedValueOnce({ success: true, completed: false });
+    markSetupComplete.mockReset().mockResolvedValue({ success: true, completed: false });
     await reachImport();
     await page.getByRole("button", { name: "Stub: settle" }).click();
     await continueButton().click();
     await expect.element(page.getByText("Step 6 of 6")).toBeVisible();
+    await expect.element(page.getByTestId("finish-failed")).toBeVisible();
+    expect(markSetupComplete).toHaveBeenCalledOnce();
 
     await continueButton().click();
 
-    await expect.poll(() => markSetupComplete.mock.calls.length).toBe(1);
+    await expect.poll(() => markSetupComplete.mock.calls.length).toBe(2);
     expect(goto).not.toHaveBeenCalled();
     await expect.element(page.getByText("Step 6 of 6")).toBeVisible();
 

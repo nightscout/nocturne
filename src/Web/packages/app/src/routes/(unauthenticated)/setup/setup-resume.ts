@@ -17,8 +17,8 @@ const LIVE_STATES: (MigrationJobState | undefined)[] = [
  * The import that setup goes on with, out of the site's `history`: one still running, or one that
  * finished.
  *
- * Whoever started it, in whichever browser, it is the import of this setup: a site keeps its runs for
- * ever, but it also never opens setup again once setup is recorded as complete.
+ * Whoever started it, in whichever browser, it is the import of this setup: a site keeps its runs
+ * for ever, but it also never opens setup again once setup is recorded as complete.
  */
 export function findSetupImport(history: readonly MigrationJobInfo[] | undefined) {
   return (

@@ -8,9 +8,9 @@ export async function resumeMigration(): Promise<string | undefined> {
 }
 
 /**
- * The import this setup goes on with, started from the saved connector when there is none. The server
- * runs one import at a time, so when another browser starts it in the same moment, this one follows
- * that import.
+ * The import this setup goes on with, started from the saved connector when there is none. The
+ * server runs one import at a time, so when another browser starts it in the same moment, this one
+ * follows that import.
  */
 export async function startOrResumeMigration(connectorName: string): Promise<string | undefined> {
   const existing = await resumeMigration();

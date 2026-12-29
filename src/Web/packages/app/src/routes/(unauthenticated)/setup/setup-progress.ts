@@ -18,8 +18,8 @@ const setupProgressSchema = z.object({
 
 /**
  * Where a pass through the signed-in half of setup has got to. It lives in session storage, so a
- * reload goes on from it, and a new tab opens where the site's own data says (`setup-resume.ts`). It
- * holds step names, not positions, since the steps of a path can change between builds.
+ * reload goes on from it, and a new tab opens where the site's own data says (`setup-resume.ts`).
+ * It holds step names, not positions, since the steps of a path can change between builds.
  */
 export type SetupProgress = z.infer<typeof setupProgressSchema>;
 

@@ -1,5 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { isRedirect, type Cookies } from "@sveltejs/kit";
+import { MigrationJobState } from "#lib/api/index.js";
 import { load } from "./+page.server";
 
 type LoadEvent = Parameters<typeof load>[0];
@@ -59,5 +60,40 @@ describe("the setup page for a signed-out visitor", () => {
 
     expect(data).toMatchObject({ setupRequired: true });
     expect(data).not.toHaveProperty("closed");
+  });
+});
+
+describe("the setup page for the signed-in owner", () => {
+  async function open(onboardingCompleted: boolean) {
+    const getHistory = vi.fn(async () => [{ id: "job-1", state: MigrationJobState.Running }]);
+    const event = {
+      url: new URL("https://acme.nocturne.test/setup"),
+      locals: {
+        isAuthenticated: true,
+        effectivePermissions: ["*"],
+        apiClient: {
+          passkey: { getAuthStatus: async () => ({ onboardingCompleted }) },
+          migration: { getHistory },
+          services: { getServicesOverview: async () => ({}) },
+          tenantSettings: { getUnitsAndTimezone: async () => ({}) },
+        },
+      },
+      cookies: { get: () => undefined } as unknown as Cookies,
+      parent: async () => ({ tenantless: false }),
+    } as unknown as LoadEvent;
+    return { data: await load(event), getHistory };
+  }
+
+  it("says where an open setup goes on, from what the site has", async () => {
+    const { data } = await open(false);
+
+    expect(data).toMatchObject({ hub: false, resume: { step: "import", jobId: "job-1" } });
+  });
+
+  it("asks nothing about the steps once setup is complete", async () => {
+    const { data, getHistory } = await open(true);
+
+    expect(data).toMatchObject({ hub: true, resume: null });
+    expect(getHistory).not.toHaveBeenCalled();
   });
 });

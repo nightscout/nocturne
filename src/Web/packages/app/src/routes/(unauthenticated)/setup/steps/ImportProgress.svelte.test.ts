@@ -36,9 +36,6 @@ const voice = patientVoice({ relationship: PatientRelationship.Self });
 
 describe("ImportProgress", () => {
   beforeEach(() => {
-    // The module under test keeps this session's job id in session storage, which a real
-    // browser carries between tests in this file.
-    sessionStorage.clear();
     statusSpy.mockClear();
     history = [];
     statusUnreachable = false;
@@ -125,13 +122,10 @@ describe("ImportProgress", () => {
     await expect.element(page.getByTestId("import-progress")).toHaveClass("bg-primary/20");
   });
 
-  // Migration runs outlive the data they imported, so a tenant that wiped its instance to start
-  // over still has completed runs on file. Watching one of those would report an import that
-  // this session never made — the wizard knows of no job, and says so.
-  it("ignores a completed run this session did not start", async () => {
+  it("shows a finished run that another browser started", async () => {
     history = [
       {
-        id: "old-job",
+        id: "other-browser",
         mode: MigrationMode.Api,
         createdAt: "2025-11-02T00:00:00Z",
         state: MigrationJobState.Completed,
@@ -143,13 +137,20 @@ describe("ImportProgress", () => {
       progressPercentage: 100,
       collectionProgress: {},
     };
-    const onProgressChange = vi.fn();
 
-    await render(ImportProgress, { voice, onProgressChange, onComplete: () => {} });
+    await render(ImportProgress, { voice, onComplete: () => {} });
+
+    await expect.element(page.getByText("100%")).toBeVisible();
+    expect(statusSpy).toHaveBeenCalledWith("other-browser");
+  });
+
+  it("says that there is no import when the last one failed", async () => {
+    history = [{ id: "failed-job", state: MigrationJobState.Failed }];
+
+    await render(ImportProgress, { voice, onComplete: () => {} });
 
     await expect.element(page.getByText(/No import from Nightscout is running/)).toBeVisible();
     expect(statusSpy).not.toHaveBeenCalled();
-    expect(onProgressChange).not.toHaveBeenCalled();
   });
 
   // Someone who deleted a stretch of readings and re-imports it gets none of them back. The lane
