@@ -1,5 +1,7 @@
+using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Foods;
 
@@ -20,6 +22,26 @@ public sealed class ServedFoodNames(ITreatmentFoodRepository lines, ITreatmentSe
     public Task<T> AnnouncingFoodsAsync<T>(Func<Task<T>> write, CancellationToken ct) =>
         treatments.AnnouncingFoodsAsync(
             () => lines.GetCarbIntakesWithFoodAsync(time.GetUtcNow().UtcDateTime - Window, ct), write, ct);
+
+    /// <summary>
+    /// Runs <paramref name="write"/>, with which a connector deletes the carbs <paramref name="replaced"/> and gives their
+    /// food lines to the stored <paramref name="successors"/>. Clients were told of those without the lines.
+    /// </summary>
+    /// <remarks>
+    /// Only what a sync is told of (<see cref="CurrentTreatments"/>) is told of here, and sent upstream: a clean-up of a
+    /// source can go through years of carbs.
+    /// </remarks>
+    public async Task<T> AnnouncingHandOverAsync<T>(
+        IReadOnlyCollection<CarbIntake> replaced, IReadOnlyCollection<CarbIntake> successors, Func<Task<T>> write, CancellationToken ct)
+    {
+        var now = time.GetUtcNow().UtcDateTime;
+        bool IsCurrent(CarbIntake carbs) => CurrentTreatments.Holds(carbs, now);
+        if (!successors.Any(IsCurrent) || (await lines.GetByCarbIntakeIdsAsync(replaced.Select(carbs => carbs.Id), ct)).Count == 0)
+            return await write();
+
+        Guid[] told = [.. replaced.Concat(successors).Where(IsCurrent).Select(carbs => carbs.Id)];
+        return await treatments.AnnouncingFoodsAsync(() => Task.FromResult<IReadOnlyCollection<Guid>>(told), write, ct);
+    }
 
     /// <summary>
     /// Runs <paramref name="write"/>, which writes the food line <paramref name="lineId"/> of the carbs
