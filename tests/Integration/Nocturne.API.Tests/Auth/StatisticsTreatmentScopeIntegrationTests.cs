@@ -170,16 +170,7 @@ public class StatisticsTreatmentScopeIntegrationTests(ApiIntegrationTestFixture 
     private async Task<HttpClient> CreateTokenClientAsync(params string[] scopes)
     {
         await using var conn = await OpenPostgresAsync();
-        var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
-        var (subjectId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenantId, "Statistics scope member");
-        var accessToken = await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subjectId);
-
-        using var member = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, accessToken);
-        var response = await member.PostAsJsonAsync("/api/auth/direct-grants", new { label = "statistics-scope", scopes });
-        var body = await response.Content.ReadAsStringAsync();
-        response.IsSuccessStatusCode.Should().BeTrue(body);
-        var token = JsonSerializer.Deserialize<JsonElement>(body).GetProperty("token").GetString()!;
-        return AuthTestHelpers.CreateBearerClient(Fixture, token);
+        return await AuthTestHelpers.CreateTokenClientAsync(Fixture, conn, "Statistics scope member", scopes);
     }
 
     private static bool Absent(JsonElement element, string property) =>

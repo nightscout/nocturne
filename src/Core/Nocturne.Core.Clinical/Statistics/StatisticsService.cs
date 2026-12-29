@@ -3202,7 +3202,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         DateTime endDate,
         long untilMills,
         TimeZoneInfo? userTimeZone = null,
-        IEnumerable<BasalInjection>? basalInjections = null
+        IEnumerable<BasalInjection>? basalInjections = null,
+        bool extendedBolusIsBasal = false
     )
     {
         var tempBasalList = DeliveredWithin(tempBasals, suspensions, startDate, untilMills);
@@ -3221,6 +3222,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         // Each bucket holds (rate, durationMs) pairs for weighted percentile calculation.
         var hourlyRates = new List<(double Rate, long WeightMs)>[24];
         for (int h = 0; h < 24; h++) hourlyRates[h] = new();
+
+        if (!extendedBolusIsBasal)
+            tempBasalList = [.. tempBasalList.Select(BasalPartOf)];
 
         foreach (var segment in ConcurrentRates(tempBasalList, injectionPieces))
         {
@@ -3309,6 +3313,17 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             StartDate = startDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             EndDate = endDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         };
+    }
+
+    /// <summary><paramref name="piece"/> at the rate of its basal alone (<see cref="DeliveredPieceSplit"/>).</summary>
+    private static TempBasal BasalPartOf(TempBasal piece)
+    {
+        var split = DeliveredPieceSplit.Of(piece);
+        if (split.Bolus <= 0)
+            return piece;
+        var basal = piece.WithSpan(piece.StartMills, piece.EndMills!.Value);
+        basal.Rate = split.Basal / ((piece.EndMills!.Value - piece.StartMills) / (double)LocalSlotBinning.HourMs);
+        return basal;
     }
 
     /// <summary>

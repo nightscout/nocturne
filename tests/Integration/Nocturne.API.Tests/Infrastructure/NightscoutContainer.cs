@@ -41,6 +41,9 @@ public class NightscoutContainer(string image = TestImages.Nightscout, string un
     /// </summary>
     public string? JwtToken { get; private set; }
 
+    /// <summary>The access token <see cref="JwtToken"/> was made from.</summary>
+    public string? AccessToken { get; private set; }
+
     /// <summary>
     /// Pre-computed SHA1 hash of the API secret for authenticated requests
     /// </summary>
@@ -215,6 +218,7 @@ public class NightscoutContainer(string image = TestImages.Nightscout, string un
 
             if (string.IsNullOrEmpty(accessToken))
                 return;
+            AccessToken = accessToken;
 
             // Step 3: Request a JWT using the access token
             var jwtResponse = await _httpClient.GetAsync(

@@ -51,26 +51,43 @@ internal static class WriteBackSendAcceptedQuery
         where T : class, IWriteBackFingerprinted, ISoftDeletable =>
         (await db.WriteWithHistoryClampLiftedAsync(
             token => rows.IncludingDeleted().Where(e => e.DeletedAt != null && rowIds.Contains(e.Id)).KeptSendsAsync(read, token), ct))
-        .Where(send => !send.HeldBefore || WriteBackFingerprint.OwnSendAccepted(send.Kept))
+        .Where(send => !send.HeldBefore || (send.DeletedByPerson && WriteBackFingerprint.OwnSendAccepted(send.Kept)))
         .Select(send => send.Document);
 
-    /// <summary><see cref="IWriteBackSentKeys.IsHeldBeforeAsync"/> over the sources of the rows each table reads.</summary>
-    public static Task<bool> AnyOfASiteAsync(this NocturneDbContext db, IReadOnlyList<IQueryable<string?>> sources, CancellationToken ct) =>
-        db.WriteWithHistoryClampLiftedAsync(async token =>
+    /// <summary>
+    /// <see cref="IWriteBackSentKeys.GetDocumentsOfOvertakenAsync"/> over <paramref name="named"/>, the rows of each table
+    /// that <paramref name="key"/> names, live or deleted.
+    /// </summary>
+    /// <remarks>
+    /// The send was stamped on each deleted row of the key, and an earlier delete may have been a person's where the last
+    /// was the source's.
+    /// </remarks>
+    public static async Task<IReadOnlyList<SentDocument>> DocumentsOfOvertakenAsync(
+        this IWriteBackSentKeys keys, NocturneDbContext db, string key, IReadOnlyList<IQueryable<NamedRow>> named, CancellationToken ct)
+    {
+        var rows = await db.WriteWithHistoryClampLiftedAsync(async token =>
         {
-            foreach (var table in sources)
-            {
-                if ((await table.Distinct().ToListAsync(token)).Any(DataSources.IsOfANightscoutSite))
-                    return true;
-            }
-
-            return false;
+            List<NamedRow> all = [];
+            foreach (var table in named)
+                all.AddRange(await table.ToListAsync(token));
+            return all;
         }, ct);
+        if (!rows.Any(row => DataSources.IsOfANightscoutSite(row.Source)))
+            return [new SentDocument(key, IsNocturnes: true)];
+        if (rows.Any(row => row.DeletedAt is null))
+            return [];
+
+        var last = rows.Max(row => row.DeletedAt);
+        return await keys.GetSentDocumentsOfDeletedAsync([.. rows.Where(row => row.DeletedAt == last).Select(row => row.Id)], ct);
+    }
 
     /// <summary>The ids among <paramref name="ids"/> that are a row's uuid.</summary>
     public static Guid[] RowIds(IEnumerable<string> ids) =>
         [.. ids.Select(id => Guid.TryParse(id, out var row) ? row : (Guid?)null).OfType<Guid>()];
 }
+
+/// <summary>A row a key names, with its data source.</summary>
+internal sealed record NamedRow(Guid Id, string? Source, DateTime? DeletedAt);
 
 /// <summary>A row that holds a send upstream accepted.</summary>
 /// <param name="Id">The row.</param>
@@ -79,6 +96,12 @@ internal static class WriteBackSendAcceptedQuery
 /// <param name="Kept">What it stores of the sends.</param>
 internal sealed record KeptSend(Guid Id, string? LegacyId, string? Source, string Kept)
 {
+    /// <summary>
+    /// Whether a person or a credential deleted the row, rather than the system. Read only for
+    /// <see cref="IWriteBackSentKeys.GetSentDocumentsOfDeletedAsync"/>.
+    /// </summary>
+    public bool DeletedByPerson { get; init; }
+
     public string Key => LegacyId ?? Id.ToString();
 
     /// <summary>Whether <see cref="Key"/> names a document: an empty legacy id is that of carbs sent in their bolus's.</summary>

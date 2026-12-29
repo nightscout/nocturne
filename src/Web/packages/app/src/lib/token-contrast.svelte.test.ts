@@ -36,7 +36,7 @@ function contrast(a: number[], b: number[]): number {
   return (light + 0.05) / (dark + 0.05);
 }
 
-/** Puts the page in a theme, and returns the element the text is on. */
+/** Puts the page in a theme, and returns the element the colour is on. */
 function surfaceOf({ classes, island }: { classes: string; island: boolean }): Element {
   root.className = classes;
   const host = document.createElement("div");
@@ -95,5 +95,26 @@ describe("a glucose range's colour as text", () => {
   it("is Nightscout's own red in its theme", () => {
     root.className = THEME_ROOT_CLASS.nightscout!;
     expect(painted("--glucose-very-low-text", document.body)).toEqual([255, 0, 0]);
+  });
+});
+
+describe("an HbA1c zone's colour as a line", () => {
+  const ZONES = ["healthy", "target", "high", "very-high"] as const;
+
+  it.each(themes)("reaches 3:1 on the page and a card, and differs by zone: $name", (theme) => {
+    const host = surfaceOf(theme);
+    const lines = ZONES.map((zone) => painted(`--ehba1c-zone-${zone}`, host));
+
+    lines.forEach((line, i) => {
+      for (const surface of ["background", "card"]) {
+        expect(
+          contrast(line, painted(`--${surface}`, host)),
+          `${ZONES[i]} on ${surface}`
+        ).toBeGreaterThanOrEqual(3);
+      }
+      for (const next of lines.slice(i + 1)) {
+        expect(Math.hypot(...line.map((channel, c) => channel - next[c]))).toBeGreaterThan(50);
+      }
+    });
   });
 });
