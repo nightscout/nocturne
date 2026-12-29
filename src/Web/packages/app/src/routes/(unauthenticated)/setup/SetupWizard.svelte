@@ -46,6 +46,11 @@
 
   import StepSidebar from "./StepSidebar.svelte";
   import SetupChrome from "./SetupChrome.svelte";
+  import PlanQuestion from "#lib/setup-plan/PlanQuestion.svelte";
+  import { forgetAcceptedPlan } from "#lib/setup-plan/plan-storage.js";
+  import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+  import { plannedProducts } from "#lib/setup-plan/plan-meaning.svelte.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import TenantIdentity from "./steps/TenantIdentity.svelte";
   import AccountCreation from "./steps/AccountCreation.svelte";
   import WhoFor from "./steps/WhoFor.svelte";
@@ -101,6 +106,7 @@
   function handleAccountAttempt() {
     refusal = null;
     clearSetupProgress();
+    forgetAcceptedPlan();
   }
 
   function handleAccountCreated() {
@@ -276,6 +282,20 @@
     if (chosen === path) return;
     path = chosen;
     furthestStep = stepIndex;
+  }
+
+  // ── Plan of the setup guide ─────────────────────────────────────────
+  // The first account of a site owns it, and its permissions come only with the next page load.
+  const ownsSite = $derived(
+    !setupRequired &&
+      (accountCreated || satisfiesScope(page.data?.effectivePermissions ?? [], "*"))
+  );
+
+  /** A person who went past the path step made that choice, so the plan does not change it. */
+  function applyPlan() {
+    const pathIndex = steps.findIndex((s) => s.id === "path");
+    if (furthestStep > pathIndex) return;
+    if (plannedProducts(guidePlan.accepted, "migration").length > 0) choosePath("migration");
   }
 
   // ── Progress over a reload ──────────────────────────────────────────
@@ -561,6 +581,11 @@
       </div>
     </div>
   {:else}
+    {#if ownsSite && currentStep?.id !== "finish"}
+      <div class="mx-auto mb-6 w-full max-w-280">
+        <PlanQuestion stage="core" owner={ownsSite} onAccept={applyPlan} />
+      </div>
+    {/if}
     <div class="@container/wizard">
       <div
         class="w-full max-w-280 mx-auto grid grid-cols-1 gap-6 @4xl/wizard:grid-cols-[240px_minmax(0,1fr)] @4xl/wizard:gap-10 @6xl/wizard:grid-cols-[320px_minmax(0,1fr)] @6xl/wizard:gap-14 items-start"
@@ -670,6 +695,7 @@
                   {connectors}
                   {uploaderApps}
                   dataSources={activeDataSources}
+                  planned={guidePlan.accepted}
                   isLoading={servicesLoading}
                   loadError={null}
                   onSelectConnector={handleSelectConnector}

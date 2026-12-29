@@ -1,3 +1,8 @@
+<script lang="ts" module>
+  /** Each of these is set up on its own page, not through the credential form this view leads to. */
+  export const SET_UP_ELSEWHERE: ReadonlySet<string> = new Set(["googlehealth", "oura"]);
+</script>
+
 <script lang="ts">
   import { UploaderPlatform, UploaderCategory } from "@nocturne/api-client";
   import type { UploaderApp, DataSourceInfo, AvailableConnector } from "@nocturne/api-client";
@@ -30,6 +35,8 @@
      * refuses it.
      */
     signInRequiredForApps?: boolean;
+    /** The ids of the connectors and apps in the person's plan. They come first and have a mark. */
+    planned?: ReadonlySet<string>;
   }
 
   const {
@@ -42,12 +49,20 @@
     onSelectUploader,
     onSkip,
     signInRequiredForApps = false,
+    planned = new Set(),
   }: Props = $props();
 
-  // Each of these is set up on its own page, not through the credential form this view leads to.
-  const SET_UP_ELSEWHERE = new Set(["googlehealth", "oura"]);
+  const isPlanned = (id: string | undefined) => planned.has(id ?? "");
+
+  function plannedFirst<T extends { id?: string }>(items: T[]): T[] {
+    return [
+      ...items.filter((item) => isPlanned(item.id)),
+      ...items.filter((item) => !isPlanned(item.id)),
+    ];
+  }
+
   const offeredConnectors = $derived(
-    connectors.filter((connector) => !SET_UP_ELSEWHERE.has(connector.id ?? ""))
+    plannedFirst(connectors.filter((connector) => !SET_UP_ELSEWHERE.has(connector.id ?? "")))
   );
 
   type PlatformFilter = "all" | UploaderPlatform;
@@ -82,7 +97,7 @@
     }
     return categoryOrder
       .filter((cat) => groups[cat]?.length)
-      .map((cat) => ({ category: cat, label: categoryLabels[cat] ?? cat, apps: groups[cat] }));
+      .map((cat) => ({ category: cat, label: categoryLabels[cat] ?? cat, apps: plannedFirst(groups[cat]!) }));
   });
 
   function isDetected(appId: string | undefined): boolean {
@@ -149,6 +164,9 @@
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="font-medium">{connector.name}</span>
+                  {#if isPlanned(connector.id)}
+                    <Badge>In your plan</Badge>
+                  {/if}
                   {#if configured}
                     <Badge variant="success">Connected</Badge>
                   {/if}
@@ -230,6 +248,9 @@
                       <div class="flex-1 min-w-0">
                         <div class="flex items-center gap-2 flex-wrap">
                           <span class="font-medium">{app.name}</span>
+                          {#if isPlanned(app.id)}
+                            <Badge>In your plan</Badge>
+                          {/if}
                           <Badge variant="outline">
                             {getPlatformLabel(app.platform)}
                           </Badge>

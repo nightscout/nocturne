@@ -54,6 +54,9 @@
   import { alertsProblemText } from "#lib/setup-hub/alerts-problem.svelte.js";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { formatList } from "#lib/utils/formatting.js";
+  import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+  import { plannedProducts, planProductName } from "#lib/setup-plan/plan-meaning.svelte.js";
 
   let { status: initial, voice }: { status: AlertSetupStatus; voice: PatientVoice } = $props();
 
@@ -82,6 +85,8 @@
 
   let destroyed = false;
   onDestroy(() => (destroyed = true));
+
+  const plannedPlaces = $derived(plannedProducts(guidePlan.accepted, "alert").map(planProductName));
 
   const caregiver = $derived(status.routing === AlertRouting.ToYouAsCaregiver);
   const unitLabel = $derived(getUnitLabel(status.glucoseUnits === "mmol" ? "mmol" : "mg/dl"));
@@ -410,6 +415,16 @@
         <p class="text-sm text-muted-foreground" data-testid="alerts-caregiver-channel">
           Alerts need to reach you while Nocturne is closed, so send them to an app such as
           Telegram, WhatsApp or email.
+        </p>
+      {/if}
+      {#if plannedPlaces.length > 0}
+        <!-- Said, not selected: a selected channel changes where alerts go when the form is saved. -->
+        <p class="text-sm" data-testid="alerts-planned">
+          {#if elsewhere}
+            In your plan: {formatList(plannedPlaces)}. Add them here.
+          {:else}
+            In your plan: {formatList(plannedPlaces)}. To add them, select "Send somewhere else".
+          {/if}
         </p>
       {/if}
       {#if withOwnChannels.length > 0}

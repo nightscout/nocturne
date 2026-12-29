@@ -11,6 +11,9 @@
   import { getPatientRelationship } from "#lib/api/generated/tenantSettings.generated.remote.js";
   import { PatientRelationship } from "#lib/api/index.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
+  import { page } from "$app/state";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import PlanQuestion from "#lib/setup-plan/PlanQuestion.svelte";
   import SetupChrome from "../SetupChrome.svelte";
   import HubItemRow from "./HubItemRow.svelte";
   import HubBasics from "./HubBasics.svelte";
@@ -82,6 +85,10 @@
   {/snippet}
 
   <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
+    <PlanQuestion
+      stage="hub"
+      owner={satisfiesScope(page.data.effectivePermissions ?? [], "*")}
+    />
     {#if complete && !washing}
       <Card.Root variant="success" size="sm" data-testid="hub-all-set">
         <div class="flex items-center gap-4">

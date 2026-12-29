@@ -18,6 +18,7 @@
   import DataSourceSelectionView from "#lib/components/connectors/DataSourceSelectionView.svelte";
   import UploaderSetupView from "#lib/components/connectors/UploaderSetupView.svelte";
   import { fresh } from "#lib/api/fresh-query.js";
+  import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
 
   const handedOff = $derived(isHandedOffSession());
 
@@ -100,6 +101,7 @@
       {connectors}
       {uploaderApps}
       {dataSources}
+      planned={guidePlan.accepted}
       isLoading={false}
       loadError={null}
       onSelectConnector={(id) => {

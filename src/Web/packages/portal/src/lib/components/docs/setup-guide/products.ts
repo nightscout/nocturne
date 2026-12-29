@@ -5,6 +5,7 @@ import {
   type ConnectorId,
   type UploaderId,
 } from "@nocturne/api-client/data-sources";
+import type { PlanAlertId, PlanProductId, PlanViewId } from "@nocturne/app/constants/setup-plan";
 import { ownName } from "./text.svelte.js";
 import type { AlgorithmId, OwnAutomation, PumpId, SensorId } from "./matrix.js";
 
@@ -516,7 +517,7 @@ const VIEWS = [
     support: "supported",
     lastChecked: CHECKED,
   },
-] as const satisfies readonly NamedFacts[];
+] as const satisfies readonly (NamedFacts & { readonly id: PlanViewId })[];
 
 const CHAT = ["link-chat-account", "add-channel"] as const;
 
@@ -639,18 +640,15 @@ const ALERTS = [
     support: "not-yet",
     lastChecked: CHECKED,
   },
-] as const satisfies readonly NamedFacts[];
+] as const satisfies readonly (NamedFacts & { readonly id: PlanAlertId })[];
 
 type NamedByGuide<T> = T extends { readonly name: string } ? never : T;
 
 /** The products whose name is a label of the guide. */
 export type OwnProductId = NamedByGuide<(typeof VIEWS)[number] | (typeof ALERTS)[number]>["id"];
 
-export type ProductId =
-  | ConnectorId
-  | UploaderId
-  | (typeof VIEWS)[number]["id"]
-  | (typeof ALERTS)[number]["id"];
+/** A plan link holds these ids, so the app that reads it owns the list. */
+export type ProductId = PlanProductId;
 
 /** A connector that is this slow to go stale fetches in batches (`ConnectorRegistrationAttribute`). */
 const BATCH_THRESHOLD_MINUTES = 180;
