@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
@@ -122,6 +123,38 @@ public class StateSpanDedupSupersessionTests : IDisposable
         (await _repository.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
             .Should().ContainSingle();
         await TheOneOpenSpanAsync(StateSpanCategory.PumpMode, PumpModeState.Automatic.ToString());
+    }
+
+    /// <summary>A copy edited into another category is a record of its own: neither delete takes the other.</summary>
+    [Theory]
+    [InlineData("target-a", "target-b", false)]
+    [InlineData("target-b", "target-a", false)]
+    [InlineData("target-a", "target-b", true)]
+    [InlineData("target-b", "target-a", true)]
+    public async Task ACopyMovedToAnotherCategory_OutlivesADeleteOfItsOldGroup(string moved, string deleted, bool bulk)
+    {
+        await UpsertInOrderAsync([
+            Preset(StateSpanCategory.TemporaryTarget, "target-a", 0, "Exercise"),
+            Preset(StateSpanCategory.TemporaryTarget, "target-b", 5, "Exercise")]);
+        (await _repository.GetStateSpansAsync(category: StateSpanCategory.TemporaryTarget)).Should().ContainSingle();
+        await _repository.UpdateStateSpanAsync(
+            moved, Preset(StateSpanCategory.Override, moved, 0, "Exercise"), WriteOrigin.Live);
+
+        if (bulk)
+        {
+            (await _context.AuditedSoftDeleteAsync(
+                    _context.StateSpans.Where(s => s.LegacyId == deleted), auditContext: null, "reclassified", DuplicateDelete.EveryCopy))
+                .Should().Be(1);
+        }
+        else
+        {
+            (await _repository.DeleteStateSpanAsync(deleted, WriteOrigin.Live)).Should().ContainSingle()
+                .Which.Category.Should().Be(StateSpanCategory.TemporaryTarget);
+        }
+
+        (await _repository.GetStateSpansAsync(category: StateSpanCategory.Override)).Should().ContainSingle()
+            .Which.OriginalId.Should().Be(moved);
+        (await _repository.GetStateSpansAsync(category: StateSpanCategory.TemporaryTarget)).Should().BeEmpty();
     }
 
     [Theory]

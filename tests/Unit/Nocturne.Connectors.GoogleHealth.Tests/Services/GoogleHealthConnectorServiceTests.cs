@@ -2055,10 +2055,10 @@ public class GoogleHealthConnectorServiceTests
                     secrets = new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase))
                 .ReturnsAsync(new Nocturne.Core.Contracts.Connectors.ConnectorSecretsSaveResult());
             configurations.Setup(value => value.SaveRuntimeSecretsAsync(
-                    "GoogleHealth", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
-                .Callback<string, Dictionary<string, string>, CancellationToken>((_, values, _) =>
+                    "GoogleHealth", It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
+                .Callback<string, IReadOnlyDictionary<string, string>, Dictionary<string, string>, CancellationToken>((_, _, values, _) =>
                     secrets = new Dictionary<string, string>(values, StringComparer.OrdinalIgnoreCase))
-                .Returns(Task.CompletedTask);
+                .ReturnsAsync(true);
             configurations.Setup(value => value.GetConfigurationAsync(
                     "GoogleHealth", It.IsAny<CancellationToken>()))
                 .ReturnsAsync(() => new ConnectorConfigurationResponse
@@ -2067,8 +2067,8 @@ public class GoogleHealthConnectorServiceTests
                     Configuration = JsonDocument.Parse(StoredConfiguration.Contains("importFrom") ? StoredConfiguration : "{\"importFrom\":\"2000-01-01T00:00:00Z\"}")
                 });
             configurations.Setup(value => value.SaveConfigurationAsync(
-                    "GoogleHealth", It.IsAny<JsonDocument>(), null, It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
-                .Callback<string, JsonDocument, string?, IReadOnlyCollection<UnreadableAddress>?, CancellationToken>((_, document, _, _, _) =>
+                    "GoogleHealth", It.IsAny<JsonDocument>(), null, It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>()))
+                .Callback<string, JsonDocument, string?, IReadOnlyCollection<UnreadableAddress>?, IReadOnlyCollection<string>?, CancellationToken>((_, document, _, _, _, _) =>
                 {
                     ConfigurationSaves++;
                     ImportFromWasConsumed = document.RootElement.GetProperty("importFrom").ValueKind == JsonValueKind.Null;
@@ -2106,6 +2106,7 @@ public class GoogleHealthConnectorServiceTests
                 loaded.RefreshToken = secrets.GetValueOrDefault("refreshToken");
                 loaded.GrantedScopes = secrets.GetValueOrDefault("grantedScopes");
                 loaded.Enabled = !string.IsNullOrWhiteSpace(loaded.RefreshToken);
+                loaded.HoldStoredSecrets(secrets);
                 return loaded;
             });
             var oauth = new GoogleHealthAuthTokenProvider(

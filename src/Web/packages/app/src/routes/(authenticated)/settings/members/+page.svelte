@@ -99,7 +99,7 @@
   // Data
   const allMembers = $derived(membersQuery?.current ?? []);
   const invites = $derived(invitesQuery?.current ?? []);
-  const activeInvites = $derived(invites.filter((i) => i.isValid));
+  const activeInvites = $derived(invites.filter((i) => i.isValid || i.makerMayNotGive));
   const allRoles = $derived(rolesQuery?.current ?? []);
   const teamsWithAccess = $derived(teamAccessQuery?.current ?? []);
   const pendingRequests = $derived(pendingRequestsQuery?.current ?? []);

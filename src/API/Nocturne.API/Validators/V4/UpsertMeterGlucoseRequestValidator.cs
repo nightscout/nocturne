@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 
 namespace Nocturne.API.Validators.V4;
@@ -24,6 +25,7 @@ public class UpsertMeterGlucoseRequestValidator : AbstractValidator<UpsertMeterG
     public UpsertMeterGlucoseRequestValidator()
     {
         RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();

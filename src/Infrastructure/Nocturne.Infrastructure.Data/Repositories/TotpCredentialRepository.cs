@@ -27,7 +27,7 @@ public class TotpCredentialRepository : ITotpCredentialRepository
         await using var db = await _contexts.CreateAsync(ct);
         var entity = new TotpCredentialEntity
         {
-            Id = Guid.CreateVersion7(),
+            Id = credential.Id,
             SubjectId = credential.SubjectId,
             SecretKey = credential.SecretKey,
             Label = credential.Label,
@@ -35,9 +35,20 @@ public class TotpCredentialRepository : ITotpCredentialRepository
             LastUsedStep = credential.LastUsedStep,
             LastUsedAt = credential.LastUsedAt,
         };
+        if (await db.TotpCredentials.AnyAsync(c => c.Id == entity.Id, ct))
+            return entity.Id;
+
         db.TotpCredentials.Add(entity);
         CredentialAudit.StageAuthenticatorAdded(db, entity.SubjectId, entity.Id);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.IsPrimaryKeyViolationOf<TotpCredentialEntity>())
+        {
+            // The same setup, completed twice at once.
+        }
+
         return entity.Id;
     }
 

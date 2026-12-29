@@ -1382,6 +1382,34 @@ public class StatisticsServiceTests
     }
 
     [Fact]
+    public void CalculateGlucoseDistribution_CountsBothEndsOfEachBin_AndLeavesOutABinWithNoReadings()
+    {
+        var entries = new double[] { 180, 70, 100, 70, 181 }.Select(mgdl => new SensorGlucose { Mgdl = mgdl });
+        DistributionBin[] bins =
+        [
+            new() { Range = "low", Min = 40, Max = 69.9 },
+            new() { Range = "in", Min = 70, Max = 180 },
+            new() { Range = "one", Min = 70, Max = 70 },
+            new() { Range = "backwards", Min = 180, Max = 70 },
+            new() { Range = "high", Min = 180, Max = 400 },
+        ];
+
+        _statisticsService.CalculateGlucoseDistribution(entries, bins)
+            .Select(b => (b.Range, b.Count)).Should().Equal(("in", 4), ("one", 2), ("high", 2));
+    }
+
+    [Fact]
+    public void CalculateGlucoseDistribution_WithManyBins_IsQuick()
+    {
+        var entries = Enumerable.Repeat(new SensorGlucose { Mgdl = 100 }, 100_000).ToList();
+        var bins = Enumerable.Repeat(new DistributionBin { Range = "in", Min = 70, Max = 180 }, 100_000).ToList();
+
+        var count = () => { _statisticsService.CalculateGlucoseDistribution(entries, bins).Count(); };
+
+        count.ExecutionTime().Should().BeLessThan(TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
     public void CalculateAveragedStats_WithValidEntries_ShouldReturn24HourStats()
     {
         // Arrange

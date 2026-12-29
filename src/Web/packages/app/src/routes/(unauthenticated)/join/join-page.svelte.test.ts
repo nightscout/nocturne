@@ -117,6 +117,28 @@ describe("invite join page", () => {
     await expect.element(browserPage.getByText("You are in")).not.toBeInTheDocument();
   });
 
+  it("says why a person removed since cannot use the invite, with no accept control", async () => {
+    live.info = {
+      grantsAccess: true,
+      tenantName: "Sam's glucose",
+      viewer: {
+        subjectId: "11111111-1111-1111-1111-111111111111",
+        isMember: false,
+        wasRemovedSince: true,
+      },
+    };
+    await render(JoinPage);
+
+    await expect
+      .element(
+        browserPage.getByText(
+          "You were removed from this site after this invite was made. To join, you need a new invite."
+        )
+      )
+      .toBeVisible();
+    expect(browserPage.getByRole("button").elements()).toHaveLength(0);
+  });
+
   it("shows the API's reason for an invite that it refuses, and offers no second try", async () => {
     live.error = { status: 400, body: { message: "This invite has expired." } };
     await render(JoinPage);
@@ -124,6 +146,22 @@ describe("invite join page", () => {
     await expect.element(browserPage.getByText("Invite unavailable")).toBeVisible();
     await expect.element(browserPage.getByText("This invite has expired.")).toBeVisible();
     expect(browserPage.getByRole("button", { name: "Try again" }).elements()).toHaveLength(0);
+  });
+
+  it("says in its own words that the maker can no longer give the access", async () => {
+    live.error = {
+      status: 400,
+      body: { message: "English", code: "member_invite_maker_may_not_give" },
+    };
+    await render(JoinPage);
+
+    await expect
+      .element(
+        browserPage.getByText(
+          "The person who made this invite can no longer give this access. To join, you need a new invite."
+        )
+      )
+      .toBeVisible();
   });
 
   it.each([

@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
@@ -38,8 +39,11 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
 
     /// <summary>
     /// Subscribe the calling connection to its instance's alert dispatches, the tenant's resolved
-    /// and acknowledged alert events and, when it may read glucose, the glucose relay. Replays to
-    /// it the latest failed delivery of each alert that nobody has answered.
+    /// and acknowledged alert events and, when it may read glucose, the glucose relay. A connection of a
+    /// member who may write alerts, whatever its token was granted, also stands for the instance: a dispatch
+    /// counts as delivered while one is connected, and the latest failed delivery of each alert that nobody
+    /// has answered is replayed to it. Both settle the owner's deliveries, so the connection of a member who
+    /// only reads alerts receives them live and settles nothing.
     /// </summary>
     /// <param name="instanceId">
     /// The Home Assistant instance, which is the OAuth client the connection's token was issued to
@@ -71,6 +75,10 @@ public class HomeAssistantHub(HomeAssistantConnections connections) : TenantAwar
             await Groups.AddToGroupAsync(Context.ConnectionId, TenantGroup("ha-glucose"), ct);
         await Groups.AddToGroupAsync(Context.ConnectionId, TenantGroup($"ha:{instanceId}"), ct);
         await Groups.AddToGroupAsync(Context.ConnectionId, TenantGroup("ha-alerts"), ct);
+
+        if (!authorization.Satisfies(Scope.AlertsReadWrite)
+            && !CredentialHolder.Holds(Context.GetHttpContext()!, Scope.AlertsReadWrite))
+            return;
 
         connections.Add(tenantId, instanceId, Context.ConnectionId);
         Context.Items[InstanceItemKey] = instanceId;

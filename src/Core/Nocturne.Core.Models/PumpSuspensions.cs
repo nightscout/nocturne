@@ -32,11 +32,15 @@ public sealed class PumpSuspensions
     /// <summary>The spans as the pump reported them, before <see cref="ResumedBy"/>.</summary>
     private readonly Suspension[] _recorded;
 
+    /// <summary>What <see cref="NextRecordedChange"/> looks up, in order.</summary>
+    private readonly long[] _changes;
+
     private PumpSuspensions(Suspension[] spans, Suspension[] recorded)
     {
         _spans = spans;
         _recorded = recorded;
         RecordedChanges = [.. ChangesOf(recorded)];
+        _changes = [.. ChangesOf(recorded.Where(s => s.End != s.Start)).Order()];
     }
 
     /// <summary>
@@ -68,8 +72,7 @@ public sealed class PumpSuspensions
     /// The first of <see cref="RecordedChanges"/> after <paramref name="mills"/>, or <see cref="long.MaxValue"/>.
     /// A suspension that ends at its own start was found to be none, so it changes nothing.
     /// </summary>
-    public long NextRecordedChange(long mills) =>
-        ChangesOf(_recorded.Where(s => s.End != s.Start)).Where(at => at > mills).DefaultIfEmpty(long.MaxValue).Min();
+    public long NextRecordedChange(long mills) => FirstAfter(_changes, mills);
 
     /// <summary>
     /// For each suspension still open, and each that expired (<see cref="StateSpanMetadataExtensions.EndedByExpiry"/>),
@@ -234,13 +237,17 @@ public sealed class PumpSuspensions
 
     private static long FirstAfter(long[] ascending, long after)
     {
-        foreach (var mills in ascending)
+        int low = 0, high = ascending.Length;
+        while (low < high)
         {
-            if (mills > after)
-                return mills;
+            var mid = (low + high) >>> 1;
+            if (ascending[mid] <= after)
+                low = mid + 1;
+            else
+                high = mid;
         }
 
-        return long.MaxValue;
+        return low < ascending.Length ? ascending[low] : long.MaxValue;
     }
 
     private static bool IsSuspension(StateSpan span) =>

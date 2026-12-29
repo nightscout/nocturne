@@ -260,6 +260,23 @@ public class MyFitnessPalConnectorService
             Clock.GetUtcNow());
 
     /// <summary>
+    /// Leaves out a stored refresh token and user id of another username, so the password of the
+    /// configured one is used (<see cref="AccountBoundRefreshToken.UnlessAnothers"/>).
+    /// </summary>
+    protected override Task PrepareSignInAsync(
+        MyFitnessPalConnectorConfiguration config, CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrEmpty(config.RefreshToken)
+            && AccountBoundRefreshToken.UnlessAnothers(config.Username, config.RefreshToken, config.RefreshTokenUsername) is null)
+        {
+            config.RefreshToken = null;
+            config.UserId = null;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    /// <summary>
     /// Takes the session and the MyFitnessPal user id the GraphQL API requires.
     /// </summary>
     protected override async Task<bool> CompleteSignInAsync(
@@ -925,8 +942,7 @@ public class MyFitnessPalConnectorService
     private static readonly string DeviceId = Guid.NewGuid().ToString();
 
     /// <summary>
-    /// Writes back the values MyFitnessPal rotates or derives. Secrets are stored as a single
-    /// document, so the existing entries are read first and merged rather than replaced.
+    /// Writes back the values MyFitnessPal rotates or derives.
     /// </summary>
     private async Task PersistSecretsIfChangedAsync(
         MyFitnessPalConnectorConfiguration config,
@@ -935,13 +951,13 @@ public class MyFitnessPalConnectorService
         // The derived user id is kept in the secrets document: MergeSecretsAsync merges, whereas
         // writing configuration back from a background sync would replace the document the user
         // edits.
-        var updates = new Dictionary<string, string?>
+        var updates = new Dictionary<string, string?>(
+            AccountBoundRefreshToken.Updates("refreshToken", config.RefreshToken, config.Username))
         {
-            ["refreshToken"] = config.RefreshToken,
             ["userId"] = config.UserId,
         };
 
-        if (await _configService.TryPersistSecretsAsync("MyFitnessPal", updates, _logger, cancellationToken))
+        if (await _configService.TryPersistSecretsAsync(config, updates, _logger, cancellationToken))
             _logger.LogInformation("[{ConnectorSource}] Persisted updated connector state", ConnectorSource);
     }
 

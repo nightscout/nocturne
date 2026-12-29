@@ -65,6 +65,7 @@ using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
 using Nocturne.Core.Constants;
@@ -635,6 +636,8 @@ public static class ServiceRegistrationExtensions
         services.AddSingleton<TeamCreationLimiter>();
         services.AddSingleton<WrappedLinkCreateLimiter>();
         services.AddSingleton<TeamRenameLimiter>();
+        services.AddSingleton<AlertTestFireLimiter>();
+        services.AddSingleton<AlertReplayLimiter>();
 
         return services;
     }
@@ -805,6 +808,9 @@ public static class ServiceRegistrationExtensions
             .ValidateOnStart();
 
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
+        services.AddScoped<IOnlySite, OnlySite>();
+        services.AddSingleton<IPrivateAddressRule, PrivateAddressRule>();
+        services.AddSingleton(new PrivateOrigins(OutboundDestination.SystemResolver));
         services.AddScoped<ITenantOwnerResolver, TenantOwnerResolver>();
         services.AddScoped<ITenantMemberService, TenantMemberService>();
         services.AddScoped<ITenantRoleService, TenantRoleService>();
@@ -848,6 +854,8 @@ public static class ServiceRegistrationExtensions
             client =>
             {
                 client.Timeout = TimeSpan.FromSeconds(30);
+                // Discovery documents, key sets, tokens and user profiles are kilobytes long.
+                client.MaxResponseContentBufferSize = 4 * 1024 * 1024;
             }
         ).ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
         {
@@ -1224,9 +1232,13 @@ public static class ServiceRegistrationExtensions
                 .AddFilter<Nocturne.API.Hubs.TenantHubFilter>(options);
             Microsoft.AspNetCore.SignalR.HubOptionsExtensions
                 .AddFilter<Nocturne.API.Hubs.HubAuthorizationFilter>(options);
-        });
+            Microsoft.AspNetCore.SignalR.HubOptionsExtensions
+                .AddFilter<Nocturne.API.Hubs.HubWaitingConnections>(options);
+        }).AddJsonProtocol(options =>
+            options.PayloadSerializerOptions.Converters.Add(new Nocturne.Core.Models.Serializers.FiniteDoubleConverter()));
         services.AddSingleton<Nocturne.API.Hubs.TenantHubFilter>();
         services.AddSingleton<Nocturne.API.Hubs.HubAuthorizationFilter>();
+        services.AddSingleton<Nocturne.API.Hubs.HubWaitingConnections>();
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<Nocturne.API.Hubs.HubConnectionRevalidator>();
         services.AddHostedService(sp => sp.GetRequiredService<Nocturne.API.Hubs.HubConnectionRevalidator>());
@@ -1321,6 +1333,7 @@ public static class ServiceRegistrationExtensions
         // inside the deployment network.
         // This holds for both NotLinkLocal and PubliclyRoutable policies
         services.AddAlertDeliveryClient(WebhookRequestSender.HttpClientName)
+            .ShowInTelemetry(ConnectorAddress.OriginOf)
             .ConfigurePrimaryHttpMessageHandler(sp => new SocketsHttpHandler
             {
                 AllowAutoRedirect = false,
@@ -1578,7 +1591,8 @@ public static class ServiceRegistrationExtensions
         // guard, which drops the tenant's api-secret when a hop crosses origin. .NET's own redirect
         // handling strips Authorization but not api-secret.
         services.AddHttpClient(Nocturne.API.Services.Migration.MigrationJobService.HttpClientName)
-            .ConfigureConnectorClient(baseUrl: null, userAgent: "Nocturne-Migration/1.0")
+            .ConfigureConnectorClient(
+                baseUrl: null, userAgent: "Nocturne-Migration/1.0", maxResponseBytes: 256 * 1024 * 1024)
             .KeepNightscoutPathOutOfTelemetry();
 
         return services;

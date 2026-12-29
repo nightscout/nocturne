@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 
 namespace Nocturne.API.Validators.V4;
@@ -27,6 +28,7 @@ public class CreateCarbIntakeRequestValidator : AbstractValidator<CreateCarbInta
     {
         RuleFor(x => x.RecordId).ChosenRecordId(x => x.SyncIdentifier);
         RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();
@@ -39,5 +41,10 @@ public class CreateCarbIntakeRequestValidator : AbstractValidator<CreateCarbInta
             .Must(id => id != Guid.Empty)
             .When(x => x.CorrelationId.HasValue)
             .WithMessage("CorrelationId must be a non-empty GUID when supplied.");
+        RuleFor(x => x.Carbs).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.FatGrams).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.ProteinGrams).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.CarbTime).WithinLimit(ValueLimits.Minutes);
+        RuleFor(x => x.AbsorptionTime).WithinLimit(ValueLimits.AbsorptionMinutes);
     }
 }

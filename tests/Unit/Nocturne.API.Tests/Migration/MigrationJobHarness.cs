@@ -89,8 +89,9 @@ internal static class MigrationJobHarness
     /// that opens nothing, for the tests that never reach the database.
     /// </summary>
     public static MigrationJobService CreateService(
-        IServiceProvider provider, IConfiguration? configuration = null, TimeProvider? time = null) => new(
-        NullLogger<MigrationJobService>.Instance,
+        IServiceProvider provider, IConfiguration? configuration = null, TimeProvider? time = null,
+        ILogger<MigrationJobService>? logger = null) => new(
+        logger ?? NullLogger<MigrationJobService>.Instance,
         provider,
         configuration ?? new ConfigurationBuilder().Build(),
         provider.GetService<INocturneDbContextFactory>() ?? Mock.Of<INocturneDbContextFactory>(),

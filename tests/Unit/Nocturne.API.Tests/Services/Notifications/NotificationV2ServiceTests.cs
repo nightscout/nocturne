@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Tests.TestDoubles;
@@ -86,7 +87,7 @@ public class NotificationV2ServiceTests
                 }
             ),
             apns,
-            TimeProvider.System
+            new SettableTenantAccessor(), FixedOnlySite.Yes, TimeProvider.System
         );
         _mockProfileProjection
             .Setup(p => p.GetCurrentProfileAsync(It.IsAny<CancellationToken>()))
@@ -143,7 +144,7 @@ public class NotificationV2ServiceTests
         return new NotificationV1Service(
                 Mock.Of<ILogger<NotificationV1Service>>(), Mock.Of<Nocturne.Core.Contracts.Identity.IAuthorizationService>(),
                 broadcast.Object, SettableTenantAccessor.Resolved(Tenant), _snoozes,
-                new LegacyNotificationStore(_time), _time)
+                new LegacyNotificationStore(_time), Mock.Of<IDocumentProcessingService>(), _time)
             .AckNotificationAsync(new NotificationAckRequest
             {
                 Level = level,
@@ -765,7 +766,7 @@ public class NotificationV2ServiceTests
     public async Task GetNotificationStatusAsync_WithValidLoopService_ReturnsCompleteStatus()
     {
         // Arrange
-        _mockLoopService.Setup(x => x.IsConfigurationValid()).Returns(true);
+        _mockLoopService.Setup(x => x.IsConfigurationValidAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         // Act
         var result = await _service.GetNotificationStatusAsync();
@@ -781,7 +782,7 @@ public class NotificationV2ServiceTests
     public async Task GetNotificationStatusAsync_WithInvalidLoopService_ReturnsLimitedStatus()
     {
         // Arrange
-        _mockLoopService.Setup(x => x.IsConfigurationValid()).Returns(false);
+        _mockLoopService.Setup(x => x.IsConfigurationValidAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
         // Act
         var result = await _service.GetNotificationStatusAsync();

@@ -712,4 +712,27 @@ public sealed class ProfileHistoryServiceTests : IDisposable
             (From, From + 12 * Hour - HalfMinute, 90, 110), (From + 12 * Hour - HalfMinute, To - HalfMinute, 90, 140),
             (To - HalfMinute, To, 90, 110));
     }
+
+    [Fact]
+    public async Task TwoLongVersions_AreComparedInOneWalkOverTheirRows()
+    {
+        const int Entries = 16_000;
+        BasalSchedule Version(long from, double value) => new()
+        {
+            ProfileName = "Default",
+            Timestamp = DateTimeOffset.FromUnixTimeMilliseconds(from).UtcDateTime,
+            Entries = [.. Enumerable.Range(0, Entries).Select(i => new ScheduleEntry { TimeAsSeconds = i * 5, Value = value + i % 2 })],
+        };
+        BasalVersions("Default", Version(From + 12 * Hour, 2), Version(From - Hour, 1));
+        Spans(new ProfileSpan("Default", From, To, null));
+        var service = Service();
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+
+        var history = await service.GetHistoryAsync(From, To);
+
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(3));
+        var rows = history.Changes.Should().ContainSingle().Subject.Attributes.Should().ContainSingle().Subject.Rows;
+        rows.Should().HaveCount(Entries);
+        rows[^1].Should().BeEquivalentTo(new { TimeAsSeconds = (Entries - 1) * 5, Before = 2.0, After = 3.0, Changed = true });
+    }
 }

@@ -58,8 +58,10 @@ public static class BasalCalculator
             yield break;
 
         var tz = ResolveTimeZone(assignment.TimeZoneId);
+        // A stable sort: ScheduledRateAt picks between entries that start together by the order they are listed in.
         var entries = assignment.Entries
             .Select(e => (Seconds: ScheduleEntryTime.SecondsOf(e.TimeAsSeconds, e.Time), e.Value))
+            .OrderBy(e => e.Seconds)
             .ToList();
 
         var segStart = fromMills;
@@ -80,7 +82,7 @@ public static class BasalCalculator
     /// gives way to its earliest there when none starts then; and each clock change. A start the clock repeats in
     /// autumn counts both times, and one it skips in spring falls at the clock change.
     /// </summary>
-    private static SortedSet<long> Boundaries(
+    private static IEnumerable<long> Boundaries(
         long fromMills,
         long toMills,
         List<(int Seconds, double Value)> entries,
@@ -99,7 +101,7 @@ public static class BasalCalculator
             .Distinct().ToList();
         var (from, to) = (fromMills + ahead, toMills + ahead);
 
-        var boundaries = new SortedSet<long>();
+        var boundaries = new List<long>();
         for (var cursor = from; cursor < to;)
         {
             var offset = TimeZoneHelper.OffsetMills(tz, cursor);
@@ -119,15 +121,33 @@ public static class BasalCalculator
             }
             cursor = offsetEnds;
         }
-        return boundaries;
+        boundaries.Sort();
+        for (var i = 0; i < boundaries.Count; i++)
+        {
+            if (i == 0 || boundaries[i] != boundaries[i - 1])
+                yield return boundaries[i];
+        }
     }
 
+    /// <summary>
+    /// What <see cref="ScheduleEntryTime.TryEntryAt"/> reads at <paramref name="atMills"/>, found in
+    /// <paramref name="entries"/> sorted by start: a year of a schedule is read once per boundary.
+    /// </summary>
     private static double ScheduledRateAt(
         long atMills, List<(int Seconds, double Value)> entries, TimeZoneInfo tz, long timeshiftMs)
     {
-        ScheduleEntryTime.TryEntryAt(
-            entries, ScheduleShift.SecondOfDayAt(atMills, tz, timeshiftMs), e => e.Seconds, out var entry);
-        return entry.Value;
+        var seconds = ScheduleShift.SecondOfDayAt(atMills, tz, timeshiftMs);
+        int low = 0, high = entries.Count;
+        while (low < high)
+        {
+            var mid = low + (high - low) / 2;
+            if (entries[mid].Seconds <= seconds)
+                low = mid + 1;
+            else
+                high = mid;
+        }
+
+        return entries[Math.Max(low - 1, 0)].Value;
     }
 
     private static TimeZoneInfo ResolveTimeZone(string? timezoneId)

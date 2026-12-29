@@ -4,7 +4,9 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Monitoring;
@@ -24,6 +26,7 @@ public class AlertReplayControllerOnUnknownTests
         {
             ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
         };
+        controller.HttpContext.SetGrantedScopes(Scope.Normalize([Scope.AlertsRead, Scope.GlucoseRead]));
         return (controller, service);
     }
 

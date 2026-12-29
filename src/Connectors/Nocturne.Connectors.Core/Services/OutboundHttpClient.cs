@@ -23,6 +23,9 @@ namespace Nocturne.Connectors.Core.Services;
 /// </remarks>
 public static class OutboundHttpClient
 {
+    /// <summary>The longest answer read: a page of a sign-in is at most a few megabytes.</summary>
+    internal const long MaxResponseBytes = 16 * 1024 * 1024;
+
     /// <summary>
     /// A client with a private cookie jar, refusing link-local destinations at the socket. Pass
     /// <paramref name="transport"/> to substitute a fake; production leaves it null.
@@ -40,7 +43,7 @@ public static class OutboundHttpClient
             ConnectCallback = new PinnedConnector(OutboundAddressPolicy.NotLinkLocal).ConnectAsync,
         };
 
-        return new HttpClient(handler)
+        return new HttpClient(new ResponseSizeHandler(MaxResponseBytes) { InnerHandler = handler })
         {
             Timeout = timeout ?? TimeSpan.FromMinutes(2),
         };

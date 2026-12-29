@@ -360,12 +360,15 @@ the address they actually saw last, and anything a caller prepended is never rea
 
 Behind a CDN, keep that chain and raise the hop count instead of collapsing it, or
 the address recorded is your CDN's rather than the client's. Set
-`ForwardedHeaders__ForwardLimit` on `nocturne-api` to the number of hops you trust,
-and optionally `ForwardedHeaders__KnownProxies` or `ForwardedHeaders__KnownNetworks`
-to pin which addresses may speak for a client.
+`ForwardedHeaders__ForwardLimit` to the number of hops you trust, on `nocturne-api` and
+on `nocturne-web`. Without it, the limits that Nocturne keeps for each address count all
+visitors as one. On the same two services you can also set
+`ForwardedHeaders__KnownProxies` or `ForwardedHeaders__KnownNetworks` to pin which
+addresses may speak for a client. Give both services the same values.
 
 Those two are not independent. If you raise `ForwardLimit` *and* declare a
-known-proxy list, every intermediate hop must appear in the list: the walk stops
+known-proxy list, every intermediate hop must appear in the list, and so must the
+Nocturne gateway, which is the peer that both services see: the walk stops
 at the first address that is not on it, and the entries beyond it are silently
 left unread. Declare all of them, or none.
 
@@ -410,4 +413,5 @@ For a 502, nginx's `/var/log/nginx/error.log` is decisive:
 ## Next steps
 
 Once the site loads over HTTPS on your domain, continue with
-[first-run setup](/docs/getting-started).
+[first-run setup](/docs/getting-started). Do this as soon as the site loads. The first
+person who opens the address of a new server can create the owner account.

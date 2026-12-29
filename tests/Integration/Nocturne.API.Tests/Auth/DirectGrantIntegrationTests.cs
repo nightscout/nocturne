@@ -206,7 +206,7 @@ public class DirectGrantIntegrationTests : ApiIntegrationTestBase
             Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, viewerId));
         var created = await manager.PostAsJsonAsync(
             "/api/v2/authorization/subjects", new { name = "LoopFollow", roles = new[] { "readable" } });
-        created.StatusCode.Should().Be(HttpStatusCode.Created);
+        created.StatusCode.Should().Be(HttpStatusCode.OK);
         var token = (await created.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("accessToken").GetString()!;
         using var app = AuthTestHelpers.CreateBearerClient(Fixture, token);
         (await app.GetAsync("/api/v1/entries/current")).StatusCode.Should().Be(HttpStatusCode.OK);

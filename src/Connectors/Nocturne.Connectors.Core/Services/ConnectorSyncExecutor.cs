@@ -7,6 +7,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Connectors;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Core.Services;
 
@@ -43,6 +44,7 @@ public class ConnectorSyncExecutor<TService, TConfig> : IConnectorSyncExecutor
 
         var tenantId = scopeProvider.GetService<ITenantAccessor>()?.TenantId ?? Guid.Empty;
         using var call = ConnectorCall.Enter(tenantId, config);
+        using var reach = PrivateAddressPermit.Enter(config.ApprovedOrigins);
         var service = scopeProvider.GetRequiredService<TService>();
 
         var holds = scopeProvider.GetRequiredService<ConnectorSignInHold>();

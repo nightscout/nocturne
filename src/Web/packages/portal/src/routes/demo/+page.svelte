@@ -23,10 +23,6 @@
   ]);
 </script>
 
-<svelte:head>
-  <title>Demo - Nocturne</title>
-</svelte:head>
-
 <div class="container mx-auto px-4 py-20">
   {#if DEMO_ENABLED && DEMO_WEB_URL}
     <div class="max-w-3xl mx-auto text-center">
