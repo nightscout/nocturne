@@ -56,10 +56,13 @@ internal static class SitePlacementSettlement
 
         public HashSet<Guid> Runs { get; } = [];
 
+        /// <summary>The registered devices given another model, whose sensors may have another rated life.</summary>
+        public HashSet<Guid> Models { get; } = [];
+
         /// <summary>From when on the ends of each kind have to be worked out again.</summary>
         public Dictionary<SitePlacementKind, DateTime> From { get; } = [];
 
-        public bool Any => Sources.Count > 0 || Given.Count > 0 || Runs.Count > 0 || From.Count > 0;
+        public bool Any => Sources.Count > 0 || Given.Count > 0 || Runs.Count > 0 || Models.Count > 0 || From.Count > 0;
 
         public void Source(Type type, Guid id) =>
             (Sources.TryGetValue(type, out var ids) ? ids : Sources[type] = []).Add(id);
@@ -105,6 +108,10 @@ internal static class SitePlacementSettlement
                 case TrackerInstanceEntity run when entry.State is EntityState.Added
                     || entry.State is EntityState.Modified && entry.Property(nameof(TrackerInstanceEntity.CompletedAt)).IsModified:
                     changes.Runs.Add(run.Id);
+                    break;
+                case PatientDeviceEntity device when entry.State is EntityState.Modified
+                    && entry.Property(nameof(PatientDeviceEntity.CatalogId)).IsModified:
+                    changes.Models.Add(device.Id);
                     break;
                 case SitePlacementEntity placement when entry.State is EntityState.Added or EntityState.Modified:
                     if (Enum.TryParse<SitePlacementKind>(placement.Kind, out var kind))
@@ -241,6 +248,7 @@ internal static class SitePlacementSettlement
             foreach (var (type, ids) in changes.Sources)
                 written += await FollowSourcesAsync(db, type, [.. ids], changes, token);
             await ReadRunsAsync(db, changes, token);
+            await ReadModelsAsync(db, changes, token);
             foreach (var (kind, from) in changes.From)
                 written += await SettleEndsAsync(db, kind, from, token);
 
@@ -616,6 +624,23 @@ internal static class SitePlacementSettlement
         written += await db.SaveChangesAsync(ct);
         await TouchAsync(db, touched, ct);
         return written;
+    }
+
+    /// <summary>
+    /// Works out the ends again from the oldest open sensor of each device given another model. An earlier one
+    /// that has an end keeps it: the device may have had the other model then.
+    /// </summary>
+    private static async Task ReadModelsAsync(NocturneDbContext db, Changes changes, CancellationToken ct)
+    {
+        if (changes.Models.Count == 0)
+            return;
+
+        var open = await db.SitePlacements
+            .Where(p => p.Kind == nameof(SitePlacementKind.Sensor) && p.RemovedAt == null
+                && p.PatientDeviceId != null && changes.Models.Contains(p.PatientDeviceId.Value))
+            .MinAsync(p => (DateTime?)p.Timestamp, ct);
+        if (open is { } from)
+            changes.SettleFrom(SitePlacementKind.Sensor, from);
     }
 
     /// <summary>The rated life of the sensors of each device with its grace period, where the catalog gives one.</summary>

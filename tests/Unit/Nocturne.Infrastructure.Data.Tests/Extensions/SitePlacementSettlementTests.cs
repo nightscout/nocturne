@@ -84,7 +84,7 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
         return row.Id;
     }
 
-    private async Task<Guid> DeviceAsync(string catalogId)
+    private async Task<Guid> DeviceAsync(string? catalogId)
     {
         await using var db = Context();
         var row = new PatientDeviceEntity { Id = Guid.CreateVersion7(), DeviceCategory = nameof(DeviceCategory.CGM), CatalogId = catalogId };
@@ -515,6 +515,26 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
         (await OfAsync(id)).RemovedAt.Should().BeNull("ten days and twelve hours is the life with the grace period");
         await EventAsync(Day0.AddHours(254), DeviceEventType.SensorStart, device: cgm);
         (await OfAsync(id)).RemovedAt.Should().Be(Day0.AddHours(254));
+    }
+
+    /// <summary>A sensor of an unknown model has no known life, so no start ends it until the person picks the model.</summary>
+    [Fact]
+    public async Task A_model_picked_later_ends_the_open_sensor_at_the_start_that_was_past_its_life()
+    {
+        await StartAsync();
+        var cgm = await DeviceAsync(null);
+        var other = await DeviceAsync(null);
+        var id = await EventAsync(Day0, DeviceEventType.SensorStart, Thigh, cgm);
+        await EventAsync(Day0.AddDays(11), DeviceEventType.SensorStart, device: cgm);
+        await EventAsync(Day0.AddDays(22), DeviceEventType.SensorStart, device: cgm);
+        (await OfAsync(id)).RemovedAt.Should().BeNull();
+
+        await EditAsync<PatientDeviceEntity>(other, d => d.CatalogId = "dexcom-g7");
+        await EditAsync<PatientDeviceEntity>(cgm, d => d.Notes = "left arm");
+        (await OfAsync(id)).RemovedAt.Should().BeNull();
+        await EditAsync<PatientDeviceEntity>(cgm, d => d.CatalogId = "dexcom-g7");
+
+        (await OfAsync(id)).RemovedAt.Should().Be(Day0.AddDays(11));
     }
 
     [Theory]

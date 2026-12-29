@@ -811,33 +811,35 @@ public class V4TreatmentWritesTests
         _updates.Select(t => t.RecordId).Should().Equal(held ? [change.Id] : new Guid?[] { });
     }
 
-    /// <summary>
-    /// A connector's own carbs and events leave the send before it waits, each only of what it is: the food of other carbs
-    /// and the site of another event are still sent.
-    /// </summary>
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task TheSiteOfAConnectorsOwnEvent_LeavesTheSend_AndWhatElseIsInItStays(bool besideOthers)
+    /// <summary>A connector's own carbs leave the send before it waits, and the event of a site stays in it.</summary>
+    [Fact]
+    public async Task TheSiteOfAnEvent_BesideTheFoodOfAConnectorsOwnCarbs_IsSent()
     {
-        var own = SiteChange("pump-connector");
+        var change = SiteChange();
+        var own = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 20, LegacyId = "pump-1", DataSource = "pump-connector" };
         _connectors.Add(own.Id);
-        var other = SiteChange();
-        var carbs = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 25 };
         var changes = new V4TreatmentChanges(
             Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
         { OnlySent = true };
-        changes.EventsWithSites[own.Id] = 0;
-        if (besideOthers)
-        {
-            changes.EventsWithSites[other.Id] = 0;
-            changes.CarbsWithFoods[carbs.Id] = 0;
-        }
+        changes.CarbsWithFoods[own.Id] = 0;
+        changes.EventsWithSites[change.Id] = 0;
 
-        await SendAsync(changes, own, other, carbs);
+        await SendAsync(changes, change, own);
 
-        _upstream.Verify(u => u.IsReadyAsync(It.IsAny<CancellationToken>()), besideOthers ? Times.Once() : Times.Never());
-        _updates.Select(t => t.RecordId).Should().BeEquivalentTo(besideOthers ? [other.Id, carbs.Id] : new Guid?[] { });
+        _updates.Should().ContainSingle().Which.RecordId.Should().Be(change.Id);
+    }
+
+    /// <summary>Another write deletes the event before the send reads it, and that write takes its document away.</summary>
+    [Fact]
+    public async Task TheSiteOfAnEventDeletedSince_SendsNothing()
+    {
+        var changes = Collecting();
+        changes.SiteWritten(Guid.CreateVersion7());
+
+        await SendAsync(changes);
+
+        _updates.Should().BeEmpty();
+        _creates.Should().BeEmpty();
     }
 
     /// <summary>The document sent carries what the app sent again, so the app's own would count that twice.</summary>

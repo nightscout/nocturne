@@ -83,16 +83,11 @@ internal sealed class V4TreatmentWrites(
             return;
 
         // Upstream accepted none of these, so a connector that links many foods does not wait for the gate, which a slow
-        // upstream holds. A first send of one that is still on its way can leave the old food or site there.
-        if (changes.OnlySent && !(changes.CarbsWithFoods.IsEmpty && changes.EventsWithSites.IsEmpty))
+        // upstream holds. A first send of one that is still on its way can leave the old food there.
+        if (changes.OnlySent && !changes.CarbsWithFoods.IsEmpty)
         {
-            foreach (var own in await sentRecords.GetConnectorsOwnRowsAsync(
-                [.. changes.CarbsWithFoods.Keys, .. changes.EventsWithSites.Keys], CancellationToken.None))
-            {
+            foreach (var own in await sentRecords.GetConnectorsOwnRowsAsync([.. changes.CarbsWithFoods.Keys], CancellationToken.None))
                 changes.CarbsWithFoods.TryRemove(own, out _);
-                changes.EventsWithSites.TryRemove(own, out _);
-            }
-
             if (changes.IsEmpty)
                 return;
         }
