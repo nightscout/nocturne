@@ -450,7 +450,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             });
     }
 
-    public Task RecordAidConfigurationAsync(Settings document, CancellationToken cancellationToken = default)
+    public Task<bool> RecordAidConfigurationAsync(Settings document, string source, CancellationToken cancellationToken = default)
         => _configurations.RecordAsync(document, cancellationToken);
 
     public Task<bool> RedateDeviceEventsAsync(

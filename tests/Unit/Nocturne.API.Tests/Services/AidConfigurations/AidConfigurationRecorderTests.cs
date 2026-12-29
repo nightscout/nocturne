@@ -41,7 +41,7 @@ public class AidConfigurationRecorderTests
     [Fact]
     public async Task A_document_a_connector_read_is_recorded_and_another_one_is_not()
     {
-        await Recorder.RecordAsync(Document("1"), default);
+        (await Recorder.RecordAsync(Document("1"), default)).Should().BeTrue();
         var other = Document("2");
         other.Key = "aaps_clientcontrol_key_phone";
         await Recorder.RecordAsync(other, default);
@@ -63,6 +63,7 @@ public class AidConfigurationRecorderTests
         _history.Setup(h => h.RecordAsync(It.IsAny<IReadOnlyCollection<AidConfigurationObservation>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new DbUpdateException());
 
+        (await Recorder.RecordAsync(Document("1"), default)).Should().BeFalse();
         await Recorder.Invoking(r => r.OnChangedAsync(RecordsChanged.Of(WriteOrigin.Live, created: [Document("1")]), default))
             .Should().NotThrowAsync();
     }

@@ -45,8 +45,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             if (document.SrvModified is not null && LookedUpRecently(read, now))
                 return;
 
-            await publisher.Device.RecordAidConfigurationAsync(document, cancellationToken);
-            _lookups.Remember(LookupSource, read, now + LookUpAgainAfter);
+            if (await publisher.Device.RecordAidConfigurationAsync(document, ConnectorSource, cancellationToken))
+                _lookups.Remember(LookupSource, read, now + LookUpAgainAfter);
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
@@ -81,7 +81,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             answer = await ReadJsonAsync(
                 address.For(AapsSettingsPath), new() { ["Authorization"] = $"Bearer {signedToken}" }, cancellationToken);
         }
-        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
+        catch (HttpRequestException ex) when (!ConnectorFaults.IsFinalRefusal(ex) && ex.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Gone)
         {
             return null;
         }

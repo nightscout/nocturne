@@ -205,6 +205,18 @@ public class NightscoutAapsSettingsTests
     }
 
     [Fact]
+    public async Task A_document_the_history_did_not_take_is_given_again_by_the_next_sync()
+    {
+        _store.FailAidConfigurations = true;
+        (await SyncAsync(AccessToken)).Success.Should().BeTrue();
+        _store.FailAidConfigurations = false;
+        await SyncAsync(AccessToken);
+        await SyncAsync(AccessToken);
+
+        _store.AidConfigurations.Should().HaveCount(2);
+    }
+
+    [Fact]
     public async Task A_sync_without_device_statuses_does_not_ask()
     {
         await SyncAsync(AccessToken, types: SyncDataType.Glucose);

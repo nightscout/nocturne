@@ -433,10 +433,13 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     /// <summary>The settings documents given for the configuration history, in order.</summary>
     public List<Settings> AidConfigurations { get; } = [];
 
-    public Task RecordAidConfigurationAsync(Settings document, CancellationToken cancellationToken = default)
+    /// <summary>Whether the configuration history refuses what it is given.</summary>
+    public bool FailAidConfigurations { get; set; }
+
+    public Task<bool> RecordAidConfigurationAsync(Settings document, string source, CancellationToken cancellationToken = default)
     {
         AidConfigurations.Add(document);
-        return Task.CompletedTask;
+        return Task.FromResult(!FailAidConfigurations);
     }
 
     public Task<bool> RedateDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default) => Redate(records);

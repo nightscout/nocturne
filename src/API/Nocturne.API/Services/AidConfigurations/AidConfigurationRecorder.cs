@@ -30,7 +30,8 @@ internal sealed class AidConfigurationRecorder(
                 .Select(Read),
             ct);
 
-    public Task RecordAsync(Settings document, CancellationToken ct) => RecordAsync([Read(document)], ct);
+    /// <returns>Whether the history took the report, or there was none in <paramref name="document"/>.</returns>
+    public Task<bool> RecordAsync(Settings document, CancellationToken ct) => RecordAsync([Read(document)], ct);
 
     private AidConfigurationObservation? Read(Settings document) =>
         AapsConfigurationReader.OfDocument(document, time.GetUtcNow().UtcDateTime);
@@ -38,19 +39,21 @@ internal sealed class AidConfigurationRecorder(
     public Task RecordAsync(IEnumerable<DeviceStatusExtras> statuses, CancellationToken ct) =>
         RecordAsync(statuses.Select(AapsConfigurationReader.OfStatus), ct);
 
-    private async Task RecordAsync(IEnumerable<AidConfigurationObservation?> reports, CancellationToken ct)
+    private async Task<bool> RecordAsync(IEnumerable<AidConfigurationObservation?> reports, CancellationToken ct)
     {
         List<AidConfigurationObservation> held = [.. reports.OfType<AidConfigurationObservation>()];
         if (held.Count == 0)
-            return;
+            return true;
 
         try
         {
             await history.RecordAsync(held, ct);
+            return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             logger.LogWarning(ex, "Could not add {Count} AID configuration report(s) to the history", held.Count);
+            return false;
         }
     }
 }
