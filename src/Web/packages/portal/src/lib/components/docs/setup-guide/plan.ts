@@ -62,6 +62,9 @@ export type ChapterId =
  * - `covered`: another chapter already brings this data.
  * - `needs-answer`: `asks` names the questions.
  * - `not-yet`: Nocturne has no way, or it is too early (`waitsFor`).
+ *
+ * A chapter can have steps with any status: without a known sensor, "get-ready" still installs an
+ * own server.
  */
 export type ChapterStatus = "to-do" | "covered" | "needs-answer" | "not-yet";
 
