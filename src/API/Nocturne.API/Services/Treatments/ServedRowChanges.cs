@@ -163,7 +163,7 @@ internal sealed class ServedRowChanges(
             before.Concat(now).SelectMany(read => read.Treatments), before.Concat(now).SelectMany(read => read.Around).Select(row => row.Id));
         var after = ById(now.SelectMany(n => n.Treatments));
         List<Treatment> created = [.. after.Values.Where(t => !held.ContainsKey(t.Id!))];
-        List<Treatment> updated = [.. after.Values.Where(t => held.TryGetValue(t.Id!, out var was) && Json(was) != Json(t))];
+        List<Treatment> updated = [.. after.Values.Where(t => held.TryGetValue(t.Id!, out var was) && !IsSame(was, t))];
         List<Treatment> removed = [.. held.Values.Where(t => !after.ContainsKey(t.Id!))];
         foreach (var treatment in removed)
             treatment.IsValid = false;
@@ -270,6 +270,13 @@ internal sealed class ServedRowChanges(
 
     private static Dictionary<string, Treatment> ById(IEnumerable<Treatment> served) =>
         served.Where(t => t.Id is not null).DistinctBy(t => t.Id).ToDictionary(t => t.Id!, StringComparer.Ordinal);
+
+    /// <remarks>
+    /// Equal content can come from other records, whose own documents clients then hold no more. The write that takes
+    /// those away says where they are now (<see cref="ServedTreatmentEvents"/>), so it sends the treatment.
+    /// </remarks>
+    private static bool IsSame(Treatment held, Treatment served) =>
+        held.CarbsRecordId == served.CarbsRecordId && held.DosePartIds.SequenceEqual(served.DosePartIds) && Json(held) == Json(served);
 
     private static string Json(Treatment treatment) => JsonSerializer.Serialize(treatment, AnyNumber);
 

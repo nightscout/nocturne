@@ -110,6 +110,12 @@ internal sealed record ServedByRows(
 {
     /// <summary>The carb intakes served in a meal, as the treatment each is when it is served apart.</summary>
     public IReadOnlyDictionary<Guid, Treatment> CarbsApart { get; init; } = new Dictionary<Guid, Treatment>();
+
+    /// <summary>
+    /// The deleted carb intakes and parts of doses among the rows, and those of the meals the rows are in however long ago
+    /// they were deleted, as the treatment each was when it was served apart.
+    /// </summary>
+    public IReadOnlyList<Treatment> GoneApart { get; init; } = [];
 }
 
 /// <summary>What a write changed of the treatments stored records are served as (<see cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>).</summary>

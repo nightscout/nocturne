@@ -1,6 +1,13 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.WriteBack;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Connectors.Nightscout.Services.WriteBack;
+using Nocturne.Core.Contracts.Entries;
+using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Health;
 using Xunit;
 
 namespace Nocturne.API.Tests.Integration;
@@ -57,6 +64,116 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
 
         (await StoredAsync(kind)).Should().BeEmpty();
         (await UpstreamAsync(kind)).Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// Nightscout accepts the first send of the record while the delete is not committed, or before a send can find that it
+    /// is. The delete has asked before it which record it takes.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(KeyedOverlapped))]
+    public async Task ADeleteDuringWhichTheFirstSendIsAccepted_LeavesNothingInNightscout(string name, bool committed)
+    {
+        var kind = Kinds[name];
+        _upstream.Refuses = _ => true;
+        await CreateAsync(kind);
+        _upstream.Refuses = null;
+        Fixture.Services.GetRequiredService<NightscoutCircuitBreaker>().RecordSuccess(Fixture.TenantId);
+        var id = (string)(await StoredAsync(kind)).Single()["_id"]!;
+
+        await using var deleting = OpenScope();
+        await using var sending = OpenScope();
+        await (kind.Collection == "entries"
+            ? RunAsync((await sending.ServiceProvider.GetRequiredService<IEntryService>().GetEntryByIdAsync(id))!)
+            : RunAsync((await sending.ServiceProvider.GetRequiredService<IActivityService>().GetStoredActivitiesAsync(id)).Single()));
+
+        (await UpstreamAsync(kind)).Should().BeEmpty();
+
+        async Task RunAsync<T>(T record) where T : class
+        {
+            Task SendAsync() => sending.ServiceProvider.GetRequiredService<OverlappedWriteBack<T>>().OnCreatedAsync([record]);
+            await deleting.ServiceProvider.GetRequiredService<IUpstreamDeletion<T>>().DeletingAsync([id], async () =>
+            {
+                if (!committed)
+                    await SendAsync();
+                var deleted = await DeleteRowsAsync();
+                if (committed)
+                    await SendAsync();
+                (await UpstreamAsync(kind)).Should().ContainSingle();
+                return deleted;
+            }, deleted => deleted > 0);
+        }
+
+        async Task<int> DeleteRowsAsync()
+        {
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            var at = DateTime.UtcNow;
+            return await db.SensorGlucose.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
+                + await db.MeterGlucose.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
+                + await db.Calibrations.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
+                + await db.StateSpans.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
+                + await db.HeartRates.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
+                + await db.StepCounts.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
+                + await db.SleepSessions.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at));
+        }
+    }
+
+    public static TheoryData<string, bool> KeyedOverlapped
+    {
+        get
+        {
+            var data = new TheoryData<string, bool>();
+            foreach (var name in (string[])(IsOldest ? ["sgv", "mbg"] : ["sgv", "mbg", "cal", "activity", "heart rate", "steps", "sleep"]))
+            {
+                data.Add(name, false);
+                data.Add(name, true);
+            }
+
+            return data;
+        }
+    }
+
+    /// <summary>The V4 delete names the record by its row, and the send under way by its legacy id.</summary>
+    [Theory]
+    [MemberData(nameof(NativeDeletes))]
+    public async Task AFirstSendThatAV4DeleteOvertakes_LeavesNothingInNightscout(string name, string route)
+    {
+        if (IsOldest)
+            return;
+
+        var kind = Kinds[name];
+        var document = kind.Document(_at, 40);
+        document["_id"] = "65a1b2c3d4e5f60718293a4b";
+        WhileFirstWriting(() => DeleteNativelyAsync(route));
+
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, $"/api/v1/{kind.Collection}", new JsonArray(document));
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().BeEmpty();
+    }
+
+    /// <summary>Both are stored, each in its own table, under one uuid.</summary>
+    [Fact]
+    public async Task ADeleteOfAHeartRateAndAStepCountUnderOneId_LeavesNothingInNightscout()
+    {
+        if (IsOldest)
+            return;
+
+        foreach (var name in (string[])["heart rate", "steps"])
+        {
+            var document = Kinds[name].Document(_at, 40);
+            document["_id"] = "65a1b2c3d4e5f60718293a4b";
+            await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/activity", new JsonArray(document));
+        }
+
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.HeartRates.SingleAsync()).Id.Should().Be((await db.StepCounts.SingleAsync()).Id);
+
+        await DeleteAsync("/api/v1/activity/65a1b2c3d4e5f60718293a4b");
+
+        (await StoredAsync(Kinds["heart rate"])).Should().BeEmpty();
+        (await StoredAsync(Kinds["steps"])).Should().BeEmpty();
+        (await UpstreamAsync(Kinds["heart rate"])).Should().BeEmpty();
     }
 
     /// <summary>Another writer can hold a document under an ObjectId, so the send has to prove that this one is Nocturne's.</summary>

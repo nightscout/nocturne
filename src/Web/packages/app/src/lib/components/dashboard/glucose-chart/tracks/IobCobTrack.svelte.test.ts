@@ -127,7 +127,7 @@ describe("IobCobTrack carb markers", () => {
     await vi.waitFor(() => expect(carbGlyphs(container)).toHaveLength(2));
   });
 
-  it("opens the parent meal when the offset marker is clicked", async () => {
+  it("opens the parent meal, at its own time, when the offset marker is clicked", async () => {
     const onMarkerClick = vi.fn();
     const { container } = await render(Harness, { carbMarkers: [meal, offset], onMarkerClick });
 
@@ -136,7 +136,7 @@ describe("IobCobTrack carb markers", () => {
       new MouseEvent("click", { bubbles: true })
     );
 
-    expect(onMarkerClick).toHaveBeenCalledWith("carbs1");
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("carbs1", offset.time);
   });
 
   it("renders every carb marker that has no treatmentId", async () => {
@@ -274,7 +274,7 @@ describe("IobCobTrack Nightscout bubbles", () => {
       new MouseEvent("click", { bubbles: true })
     );
 
-    expect(onMarkerClick).toHaveBeenCalledWith("bolus1");
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("bolus1", minutes(120));
   });
 
   it("draws no IOB/COB track", async () => {

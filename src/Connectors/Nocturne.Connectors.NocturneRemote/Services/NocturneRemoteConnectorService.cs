@@ -599,10 +599,16 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
         // A crawl that resumed below its bound replayed spans there, so the activations reach as far.
         var activationsFrom = spans.Oldest < from ? spans.Oldest : from;
-        if (await FetchAppliedProfileActivationsAsync(activationsFrom, to, config, ct) is { } activations)
-            await PublishRecordTypeAsync(result, activeTypes,
+        // A mirror that holds no span has no point to resume from, though its switches were copied before.
+        var isFirst = activationsFrom is null && to is null && await ResumeStampAsync(ActivationsCopiedKey, ct) is null;
+        if (activationsFrom is null && to is null && !isFirst)
+            activationsFrom = Clock.GetUtcNow().UtcDateTime - MonthWindow;
+        if (await FetchAppliedProfileActivationsAsync(activationsFrom, to, config, ct) is { } activations
+            && await PublishRecordTypeAsync(result, activeTypes,
                 activations.Select(ToProfileActivation).ToList(), config, ct,
-                "profile activations");
+                "profile activations")
+            && isFirst)
+            await SetResumeStampAsync(ActivationsCopiedKey, Clock.GetUtcNow().UtcDateTime, ct);
 
         if (from is not null && to is null && !_glucoseRefused)
             await foreach (var missed in FetchMissedExclusionEndsAsync(config, ct))
@@ -671,16 +677,15 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
     }
 
     /// <summary>
-    ///     The activations in force on the remote during the window, or null from a remote that predates
-    ///     them, whose profile switches arrive as the Profile spans <see cref="SyncStateSpansAsync"/>
-    ///     already replayed.
+    ///     The activations in force on the remote during the window, as far back as it reads for one request when
+    ///     <paramref name="from"/> is null, or null from a remote that predates them, whose profile switches arrive as the Profile spans
+    ///     <see cref="SyncStateSpansAsync"/> already replayed.
     /// </summary>
     private async Task<List<ProfileActivationDto>?> FetchAppliedProfileActivationsAsync(
         DateTime? from, DateTime? to, NocturneRemoteConnectorConfiguration config, CancellationToken ct)
     {
-        var url = $"{NocturneRemoteConstants.ProfileActivations}?applied=true";
-        if (from.HasValue)
-            url += $"&from={from.Value.ToUniversalTime():o}";
+        // Left out, the remote reads it as a month before the end.
+        var url = $"{NocturneRemoteConstants.ProfileActivations}?applied=true&from={(from ?? DateTime.UnixEpoch).ToUniversalTime():o}";
         if (to.HasValue)
             url += $"&to={to.Value.ToUniversalTime():o}";
 
@@ -704,21 +709,27 @@ public partial class NocturneRemoteConnectorService : BaseConnectorService<Noctu
 
     /// <summary>
     ///     A remote activation as this instance stores it: keyed by the remote's id, with the end the
-    ///     remote settled it with, and a temporary one's length.
+    ///     remote settled it with, a temporary one's length, and what its uploader said of it.
     /// </summary>
-    private static ProfileActivation ToProfileActivation(ProfileActivationDto remote) => new()
+    private static ProfileActivation ToProfileActivation(ProfileActivationDto remote)
     {
-        StartTimestamp = remote.StartMills.ToUtcDateTime(),
-        EndTimestamp = remote.EndMills is { } end ? end.ToUtcDateTime() : null,
-        RequestedDurationMs = remote.IsTemporary && remote.EndMills is { } temporaryEnd
-            ? temporaryEnd - remote.StartMills
-            : null,
-        BaseProfileName = remote.BaseProfileName,
-        Percentage = remote.Percentage,
-        TimeshiftMs = (long)Math.Round(remote.TimeshiftHours * 3_600_000),
-        App = remote.App,
-        SyncIdentifier = remote.Id.ToString(),
-    };
+        var said = KeptField.Add(null, ProfileActivation.NotesKey, remote.Notes);
+        return new ProfileActivation
+        {
+            StartTimestamp = remote.StartMills.ToUtcDateTime(),
+            EndTimestamp = remote.EndMills is { } end ? end.ToUtcDateTime() : null,
+            RequestedDurationMs = remote.IsTemporary && remote.EndMills is { } temporaryEnd
+                ? temporaryEnd - remote.StartMills
+                : null,
+            BaseProfileName = remote.BaseProfileName,
+            Percentage = remote.Percentage,
+            TimeshiftMs = (long)Math.Round(remote.TimeshiftHours * 3_600_000),
+            App = remote.App,
+            EnteredBy = remote.EnteredBy,
+            SyncIdentifier = remote.Id.ToString(),
+            AdditionalProperties = remote.IsAnnouncement ? UploadedRest.KeepAnnouncement(said) : said,
+        };
+    }
 
     private async Task SyncProfilesAsync(
         NocturneRemoteConnectorConfiguration config, SyncResult result,
