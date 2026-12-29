@@ -504,7 +504,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             {
               asks: "Name your instance",
               answer:
-                "Slug: a short name in small letters, such as “home”. You cannot change it later. Instance name: any name. You can change it at any time.",
+                "Slug: a short name in small letters, such as “home”. Instance name: any name. You can change the name at any time.",
+              permanent: "You cannot change the slug later.",
             },
             {
               asks: "Create your account",
@@ -1340,7 +1341,7 @@ export function chapterNeeds({ needs, steps }: Pick<Chapter, "needs" | "steps">)
 }
 
 /** The cost, the time and the delays of an own server, on the part that installs it. */
-export function chapterFacts({ steps }: Pick<Chapter, "steps">): string | undefined {
+export function chapterFacts({ steps }: Pick<Chapter, "steps">): readonly string[] | undefined {
   const guide = steps.find(({ install }) => install)?.install?.guide;
   return guide && installPlaces().find(({ id }) => suggestedGuide(id) === guide)?.facts;
 }

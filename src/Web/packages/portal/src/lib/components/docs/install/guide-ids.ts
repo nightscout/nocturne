@@ -91,7 +91,9 @@ export function installSteps(guide: SharedGuideId, ownDomain = false): readonly 
         domain,
         check,
         { kind: "run-installer", section: "step-1-run-the-installer" },
-        { kind: "install-server", section: "step-2-connect-nocturne-to-the-internet" },
+        // The container has no address to forward the ports to before the first run.
+        { kind: "open-ports", section: "ports" },
+        { kind: "install-server", section: "run-again" },
       ];
     case "portainer":
       return [

@@ -469,17 +469,23 @@ export function question(id: QuestionId, asker: Asker): Question {
             id: "hosted",
             title: "A provider runs it",
             description: "You sign up, and the provider stores the data.",
-            facts:
-              "Cost: the provider sets the price. Time: you install nothing. The provider does the updates and the backups.",
+            facts: [
+              "Cost: the provider sets the price.",
+              "Time: you install nothing.",
+              "Later: the provider nocturne.run does the updates and the backups. For another one, read its page.",
+            ],
             icon: Cloud,
             search: "managed hosted cloud",
           },
           {
             id: "self-hosted",
             title: "I run it on my own server",
-            description: "You install it and keep it up to date.",
-            facts:
-              "Cost: from nothing to a monthly price for a rented server. Time: the installation is one more part of the setup. Updates and backups are then your own job.",
+            description: "You install it, and the data stays on your server.",
+            facts: [
+              "Cost: from nothing to a monthly price for a rented server.",
+              "Time: the installation is one more part of the setup.",
+              "Later: on most servers, Nocturne updates itself. In Home Assistant, you install each update. The backups and the rest of the server are your job.",
+            ],
             icon: Server,
             search: "self-host docker raspberry pi vps linux",
           },

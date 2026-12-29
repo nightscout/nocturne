@@ -93,10 +93,11 @@
                 {/if}
                 {#if text.asked}
                   <span class="mt-1 block text-sm">
-                    {#each text.asked as { asks, answer } (asks)}
+                    {#each text.asked as { asks, answer, permanent } (asks)}
                       <span class="block">
                         <span class="text-muted-foreground">{asks}</span>
                         {answer}
+                        {#if permanent}<strong>{permanent}</strong>{/if}
                       </span>
                     {/each}
                   </span>

@@ -206,7 +206,9 @@
           </p>
           <PartNeeds chapter={next} />
           {#if chapterFacts(next)}
-            <p class="mt-4 text-sm" data-facts>{chapterFacts(next)}</p>
+            <div class="mt-4 space-y-1 text-sm" data-facts>
+              {#each chapterFacts(next) as fact (fact)}<p>{fact}</p>{/each}
+            </div>
           {/if}
           {#each chapterLimits(next) as limit (limit)}
             <p class="mt-4 text-sm">{limit}</p>

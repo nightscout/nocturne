@@ -1,5 +1,6 @@
 <script lang="ts">
   import Callout from "@nocturne/cms/components/Callout.svelte";
+  import More from "../More.svelte";
   import RouteChoice from "../RouteChoice.svelte";
   import StepRef from "../StepRef.svelte";
   import { requireInstallGuide } from "../guide.svelte.js";
@@ -23,22 +24,26 @@
   const folding = $derived(guide.choice("idle", "payg") === "folding");
 </script>
 
-<p class="text-muted-foreground mb-4">
-  Oracle switches off servers on Always Free accounts that it judges idle for seven days in a row.
-  Its measure is whether the processor, network and memory each stayed below 20 percent of capacity
-  for nearly all of that week. A Nocturne server for one person does very little work by that
-  yardstick. Left alone, it is likely to be stopped after its first quiet week. There are two ways
-  to prevent that. Select one. This page then shows only that option, and the command in
-  <StepRef to="step-2" number={2} /> matches it.
-</p>
-<Callout type="tip" title="Which option to choose">
-  Pay As You Go suits most people. It is a single change in the Oracle console and adds nothing to
-  the server. Paying accounts are served first when Ampere capacity is scarce. The trade-off is that
-  the card already on file <em>can</em> be charged if anything outside the free allowance is ever
-  created. Choose Folding@home instead if you want an Always Free account that cannot be billed at
-  all. This puts a second piece of software with network access on the server that holds your health
-  data.
-</Callout>
+{#snippet why()}
+  <p class="text-muted-foreground mb-4">
+    Oracle switches off servers on Always Free accounts that it judges idle for seven days in a row.
+    Its measure is whether the processor, network and memory each stayed below 20 percent of
+    capacity for nearly all of that week. A Nocturne server for one person does very little work by
+    that yardstick. Left alone, it is likely to be stopped after its first quiet week. There are two
+    ways to prevent that. Select one. This page then shows only that option, and the command in
+    <StepRef to="step-2" number={2} /> matches it.
+  </p>
+  <Callout type="tip" title="Which option to choose">
+    Pay As You Go suits most people. It is a single change in the Oracle console and adds nothing to
+    the server. Paying accounts are served first when Ampere capacity is scarce. The trade-off is
+    that the card already on file <em>can</em> be charged if anything outside the free allowance is
+    ever created. Choose Folding@home instead if you want an Always Free account that cannot be
+    billed at all. This puts a second piece of software with network access on the server that holds
+    your health data.
+  </Callout>
+{/snippet}
+
+{#if !guide.inSetupGuide}{@render why()}{/if}
 <RouteChoice id="idle" label="How to keep the server" options={IDLE_ROUTES} fallback="payg" />
 {#if !folding}
   <p class="text-muted-foreground mb-4">
@@ -83,4 +88,7 @@
     as well. Always Free accounts cannot be charged, but the installer still creates the spending
     alert in case the account is upgraded later.
   </p>
+{/if}
+{#if guide.inSetupGuide}
+  <More title="Why this is necessary, and which one to select">{@render why()}</More>
 {/if}

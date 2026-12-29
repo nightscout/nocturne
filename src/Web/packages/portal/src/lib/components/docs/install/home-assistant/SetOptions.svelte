@@ -2,7 +2,8 @@
   import Domain from "../Domain.svelte";
   import { getInstallGuide } from "../guide.svelte.js";
   import More from "../More.svelte";
-  import DnsRecords from "./dns-records.svx";
+  import DnsDuckDns from "./dns-duckdns.svx";
+  import DnsOwn from "./dns-own.svx";
   import HttpsOptions from "./https-options.svx";
   import OtherHttps from "./other-https.svx";
 
@@ -18,12 +19,13 @@
     </li>
     <li>Select <strong>Save</strong>.</li>
   </ol>
-  <More>
+  <More title="Other ways to serve HTTPS">
     <HttpsOptions />
     <OtherHttps />
   </More>
 {:else}
   <HttpsOptions />
-  <DnsRecords />
+  <DnsDuckDns />
+  <DnsOwn />
   <OtherHttps />
 {/if}

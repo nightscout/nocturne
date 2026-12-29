@@ -41,8 +41,8 @@ export interface Option extends Look {
   readonly id: string;
   readonly title: string;
   readonly description?: string;
-  /** The cost, the time and what can delay it. */
-  readonly facts?: string;
+  /** The cost, the time, what can delay it, and the work after it. */
+  readonly facts?: readonly string[];
   /** Other words a person can search for. */
   readonly search?: string;
   /** Selected alone: it clears the other answers of a question with several. */
@@ -142,7 +142,12 @@ export interface StepText {
   readonly device: Device;
   readonly picture?: Picture;
   /** For a setup in another app: what it asks, in order, with the answer to give there. */
-  readonly asked?: readonly { readonly asks: string; readonly answer: string }[];
+  readonly asked?: readonly {
+    readonly asks: string;
+    readonly answer: string;
+    /** What a person cannot undo. The screen shows it in bold. */
+    readonly permanent?: string;
+  }[];
   readonly action?: StepAction;
   /** In place of one action. */
   readonly ways?: readonly Way[];

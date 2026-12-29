@@ -1,0 +1,7 @@
+For any other domain, create two **A** records at your domain provider. Both point at
+the public IP address of your home network:
+
+```text
+nocturne.example.com      A   <your public IP address>
+*.nocturne.example.com    A   <your public IP address>
+```

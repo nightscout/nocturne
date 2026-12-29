@@ -53,7 +53,15 @@ server can create the owner account.
 
 ## Update and repair
 
-To update Nocturne to the newest release, run the command from Step 1 again on the
+Watchtower is included and checks for a new version of Nocturne daily. It does not
+update Caddy, PostgreSQL or the compose file. To update Caddy and PostgreSQL, open the
+console of the container and run:
+
+```bash
+cd /opt/nocturne && docker compose pull && docker compose up -d
+```
+
+To get the compose file of the newest release, run the command from Step 1 again on the
 same node. It also repairs an installation that does not start.
 
 In the container, Nocturne is in `/opt/nocturne`, and the install script is the
