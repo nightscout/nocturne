@@ -9,15 +9,18 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Connectors.Glooko;
+using Nocturne.API.Services;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
@@ -45,10 +48,11 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
 
     /// <summary>The kinds of record that every day of the account holds, by the table they are stored in.</summary>
     private static readonly string[] Kinds =
-        ["pump bolus", "pen bolus", "pen basal", "bolus carbs", "meal", "scheduled", "suspend", "suspended", "check", "glucose", "reservoir", "food"];
+        ["pump bolus", "pen bolus", "pen basal", "bolus carbs", "meal", "scheduled", "suspend", "suspended", "check", "glucose", "reservoir", "food", "food of meal"];
 
     private readonly List<DateTime> _days = [Recent, Old];
     private bool _refused;
+    private IReadOnlyList<IConnectorDataPurge>? _purges;
 
     public override async Task DisposeAsync()
     {
@@ -211,7 +215,13 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
             new CredentialVerificationTokenProvider<GlookoAuthTokenProvider>(new SignedInGlookoTokenProvider(refuses: _refused)),
             services.GetRequiredService<IConnectorRegistration<GlookoConnectorConfiguration>>(),
             services.GetRequiredKeyedService<IConnectorConfigurationService>(ConnectorServiceKeys.Configuration));
-        var overriding = new OverridingServices.Builder().With<IEnumerable<IConnectorCredentialVerifier>>([verifier]).On(services);
+        var purging = new OverridingServices.Builder()
+            .With(_purges ?? services.GetServices<IConnectorDataPurge>()).On(services);
+        var overriding = new OverridingServices.Builder()
+            .With<IEnumerable<IConnectorCredentialVerifier>>([verifier])
+            .With((IDataSourceService)ActivatorUtilities.CreateInstance(
+                purging, services.GetRequiredService<IDataSourceService>().GetType()))
+            .On(services);
         return run((IGlookoModeChange)ActivatorUtilities.CreateInstance(
             overriding, services.GetRequiredService<IGlookoModeChange>().GetType()));
     });
@@ -253,6 +263,9 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         Add("glucose", await db.SensorGlucose.Where(row => row.DeletedAt == null).Select(row => row.Timestamp).ToListAsync());
         Add("reservoir", await db.DeviceEvents.Where(row => row.DeletedAt == null).Select(row => row.Timestamp).ToListAsync());
         Add("food", (await db.ConnectorFoodEntries.Select(row => row.ConsumedAt).ToListAsync()).Select(at => at.UtcDateTime));
+        Add("food of meal", await db.TreatmentFoods
+            .Join(db.CarbIntakes.Where(row => row.DeletedAt == null), food => food.CarbIntakeId, row => row.Id, (_, row) => row.Timestamp)
+            .ToListAsync());
         return stored;
     }
 
@@ -266,6 +279,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
     [InlineData(GlookoReadMode.Ssv2, GlookoReadMode.V3)]
     [InlineData(GlookoReadMode.Ssv2, GlookoReadMode.V2)]
     [InlineData(GlookoReadMode.V3, GlookoReadMode.V2)]
+    [InlineData(GlookoReadMode.V2, GlookoReadMode.V3)]
     public async Task Each_record_is_stored_once_after_a_change_the_next_syncs_and_a_walk_through_older_history(
         GlookoReadMode before, GlookoReadMode after)
     {
@@ -281,5 +295,248 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
 
         (await StoredAsync()).Where(row => !row.StartsWith("automatic", StringComparison.Ordinal)).Should().BeEquivalentTo(
             [.. All("recent"), .. wholeHistory ? All("old") : []]);
+    }
+
+    private async Task<int> LiveAsync(string row) => (await StoredAsync()).Count(stored => stored == row);
+
+    /// <summary>Has the account read in <paramref name="mode"/> as a release without this change did, over the records of another one.</summary>
+    private Task ForceAsync(GlookoReadMode mode) => InScopeAsync(services =>
+        services.GetRequiredService<IConnectorConfigurationRepository>().SetVendorStateAsync(
+            Connector, ConnectorVendorStateKeys.ReadMode, new GlookoReadState(mode).ToJson(), CancellationToken.None));
+
+    /// <summary>The settings can change without the page, as those of the server configuration do.</summary>
+    [Fact]
+    public async Task A_mode_nobody_confirmed_does_not_start_and_new_records_come_in_the_old_one()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        _days.Add(Recent.AddDays(1));
+
+        await SyncAsync();
+
+        (await StoredAsync()).Should().OnlyHaveUniqueItems()
+            .And.Contain($"pump bolus {Recent.AddDays(1).AddHours(8):o}").And.NotContain("pump bolus old");
+        (await DescribeAsync()).Should().BeEquivalentTo(new
+        {
+            Asked = GlookoReadMode.Ssv2, InUse = GlookoReadMode.V3, NeedsConfirmation = true, DeletesFrom = (DateTime?)null, StoredTwice = false,
+        });
+    }
+
+    /// <summary>An upgrade finds a connector that was off, so no sync has stored its mode when the setting changes.</summary>
+    [Fact]
+    public async Task The_mode_before_a_change_of_the_setting_is_kept_when_no_sync_stored_it()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationRepository>()
+            .RemoveVendorStateAsync(Connector, ConnectorVendorStateKeys.ReadMode, CancellationToken.None));
+
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+
+        (await DescribeAsync()).Should().BeEquivalentTo(new { InUse = GlookoReadMode.V3, NeedsConfirmation = true });
+        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.NotContain("pump bolus old");
+    }
+
+    [Fact]
+    public async Task A_connector_without_records_starts_in_the_mode_of_the_settings()
+    {
+        _days.Clear();
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        (await DescribeAsync()).NeedsConfirmation.Should().BeFalse();
+        await SyncAsync();
+
+        (await DescribeAsync()).Should().BeEquivalentTo(new { InUse = GlookoReadMode.Ssv2, NeedsConfirmation = false });
+    }
+
+    [Theory]
+    [InlineData("refused", GlookoModeChangeOutcome.SignInFailed)]
+    [InlineData("off", GlookoModeChangeOutcome.ConnectorOff)]
+    [InlineData("running", GlookoModeChangeOutcome.SyncRunning)]
+    public async Task A_change_that_cannot_be_read_again_deletes_nothing(string obstacle, GlookoModeChangeOutcome outcome)
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        var before = await StoredAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2, settings => settings["enabled"] = obstacle != "off");
+        _refused = obstacle == "refused";
+        using var running = obstacle == "running"
+            ? Fixture.Services.GetRequiredService<TenantRunGuard>().TryAcquire(Fixture.TenantId, Connector) : null;
+
+        (await ConfirmAsync()).Should().Be(outcome);
+
+        (await StoredAsync()).Should().BeEquivalentTo(before);
+        (await DescribeAsync()).Should().BeEquivalentTo(new { InUse = GlookoReadMode.V3, NeedsConfirmation = true });
+    }
+
+    private sealed class FailingPurge : IConnectorDataPurge
+    {
+        public string ConnectorName => "Glooko";
+
+        public Task<IReadOnlyList<ConnectorRecordStats>> DescribeAsync(DateTime? since, DateTime last24Hours, CancellationToken ct) =>
+            Task.FromResult<IReadOnlyList<ConnectorRecordStats>>([]);
+
+        public Task<IReadOnlyDictionary<string, long>> PurgeAsync(
+            bool allowReimport, IAuditContext auditContext, DateTime? from, CancellationToken ct) =>
+            throw new ConnectorStoreUnavailableException("down", new TimeoutException());
+    }
+
+    [Fact]
+    public async Task A_delete_that_fails_part_way_leaves_the_old_mode_in_use_and_can_be_confirmed_again()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+
+        _purges = [new FailingPurge()];
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.DeleteFailed);
+        _purges = null;
+
+        (await LiveAsync("pump bolus recent")).Should().Be(0);
+        (await DescribeAsync()).Should().BeEquivalentTo(new { InUse = GlookoReadMode.V3, NeedsConfirmation = true });
+        await SyncAsync(from: Recent.AddDays(-1));
+        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain("pump bolus recent").And.NotContain("pump bolus old");
+
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain(["pump bolus recent", "pump bolus old"]);
+    }
+
+    [Fact]
+    public async Task What_a_person_changed_and_deleted_is_counted_before_and_is_as_Glooko_has_it_after()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        using var person = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        async Task<JsonNode> RecordAsync(string kind, string amount, double value) =>
+            JsonNode.Parse(await person.GetStringAsync($"/api/v4/{kind}"))!["data"]!.AsArray()
+                .Single(row => row![amount]!.GetValue<double>() == value)!;
+        var bolus = await RecordAsync("insulin/boluses", "insulin", 4);
+        (await person.PutAsJsonAsync(
+            $"/api/v4/insulin/boluses/{bolus["id"]}",
+            new JsonObject { ["timestamp"] = bolus["timestamp"]!.DeepClone(), ["insulin"] = 1 })).EnsureSuccessStatusCode();
+        var meal = await RecordAsync("nutrition/carbs", "carbs", 60);
+        (await person.DeleteAsync($"/api/v4/nutrition/carbs/{meal["id"]}")).EnsureSuccessStatusCode();
+        await SyncAsync();
+        (await LiveAsync("pump bolus recent") + await LiveAsync("meal recent")).Should().Be(0);
+
+        (await DescribeAsync(GlookoReadMode.Ssv2)).Should().BeEquivalentTo(
+            new { NeedsConfirmation = true, EditedRecords = 1, DeletedRecords = 1, InUse = GlookoReadMode.V3 });
+        await ChangeToAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+
+        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain(["pump bolus recent", "meal recent", "food of meal recent"]);
+    }
+
+    /// <summary>V3 reads no sensor glucose without its backfill, so what is stored stays, and turning it on later adds no copy.</summary>
+    [Fact]
+    public async Task Sensor_glucose_stays_when_the_new_mode_does_not_read_it()
+    {
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+        await ConfigureAsync(GlookoReadMode.V3, settings => settings["v3IncludeCgmBackfill"] = false);
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+        (await StoredAsync()).Where(row => row.StartsWith("glucose", StringComparison.Ordinal)).Should().BeEquivalentTo(["glucose recent", "glucose old"]);
+
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync(from: Old.AddDays(-1));
+
+        (await StoredAsync()).Where(row => row.StartsWith("glucose", StringComparison.Ordinal)).Should().BeEquivalentTo(["glucose recent", "glucose old"]);
+    }
+
+    [Theory]
+    [InlineData(GlookoReadMode.Ssv2, true)]
+    [InlineData(GlookoReadMode.V3, false)]
+    public async Task Days_that_two_modes_stored_are_found_and_repaired_where_the_mode_reads_again(GlookoReadMode inUse, bool repairsAll)
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync(from: Old.AddDays(-1));
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await ForceAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+        (await LiveAsync("check recent")).Should().Be(2);
+        await ConfigureAsync(inUse);
+        await ForceAsync(inUse);
+
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { InUse = inUse, NeedsConfirmation = false, StoredTwice = true, RepairsStoredTwice = repairsAll });
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+
+        (await StoredAsync()).Where(row => row.EndsWith("recent", StringComparison.Ordinal)).Should().OnlyHaveUniqueItems();
+        (await DescribeAsync()).StoredTwice.Should().Be(!repairsAll);
+    }
+
+    /// <summary>A delete of everything leaves no record of the other mode, so the next sync may read from the start again.</summary>
+    [Fact]
+    public async Task A_delete_of_all_the_synced_data_ends_the_limit_a_change_left()
+    {
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+        await ChangeToAsync(GlookoReadMode.V3);
+        (await DescribeAsync()).ReadsFrom.Should().BeCloseTo(DateTime.UtcNow.AddMonths(-6), TimeSpan.FromDays(3));
+
+        (await InScopeAsync(services => services.GetRequiredService<IDataSourceService>()
+            .DeleteConnectorDataAsync(Connector, allowReimport: true))).Success.Should().BeTrue();
+        await SyncAsync(from: Old.AddDays(-1));
+
+        (await DescribeAsync()).ReadsFrom.Should().BeNull();
+        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain("pump bolus old");
+    }
+
+    /// <summary>A pull of a document left there would store the changed dose beside the one that is read again.</summary>
+    [Fact]
+    public async Task A_changed_dose_that_Nightscout_holds_is_taken_back_there()
+    {
+        await using var nightscout = new WireRecordingServer("[]");
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await InScopeAsync(async services =>
+        {
+            var configurations = services.GetRequiredService<IConnectorConfigurationService>();
+            await configurations.SaveConfigurationAsync("nightscout", JsonSerializer.SerializeToDocument(
+                new { enabled = true, url = nightscout.Url, writeBackEnabled = true }));
+            await configurations.SaveSecretsAsync("nightscout", new() { ["apiSecret"] = TestApiSecret }, null, null);
+            return true;
+        });
+        string key;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var bolus = await db.Boluses.SingleAsync(row => row.Insulin == 4);
+            bolus.EditedFields = [nameof(Bolus.Insulin)];
+            await db.SaveChangesAsync();
+            key = bolus.LegacyId!;
+        }
+
+        await InScopeAsync(async services =>
+        {
+            await services.GetRequiredService<IWriteBackSentRecords>().RecordSentAsync(
+                [new WriteBackSentRecord(key, null, [WriteBackFingerprint.Of(new Treatment { Id = key, Insulin = 1 })])]);
+            return true;
+        });
+
+        await ChangeToAsync(GlookoReadMode.Ssv2);
+
+        nightscout.Received.Should().Contain(request => request.StartsWith("DELETE", StringComparison.Ordinal));
+        await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationService>().DeleteConfigurationAsync("nightscout"));
+    }
+
+    [Fact]
+    public async Task Only_a_person_who_may_change_the_settings_can_confirm()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        using var reader = await CreateScopedApiClientAsync(Nocturne.Core.Models.Authorization.Scope.ConnectorsRead);
+        using var owner = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+
+        var described = await owner.GetFromJsonAsync<JsonNode>("/api/v4/connectors/glooko/mode?useSsv2Sync=true");
+        described!["asked"]!.GetValue<string>().Should().Be("ssv2");
+        described["inUse"]!.GetValue<string>().Should().Be("v3");
+        (await reader.PostAsync("/api/v4/connectors/glooko/mode/confirm", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }
