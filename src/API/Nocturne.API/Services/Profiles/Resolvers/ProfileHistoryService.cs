@@ -353,17 +353,23 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
     private static ProfileAttributeChange? Diff(
         ProfileAttribute attribute, List<ProfileHistoryEntry> before, List<ProfileHistoryEntry> after)
     {
-        static ProfileHistoryEntry? At(List<ProfileHistoryEntry> entries, int seconds) =>
-            entries.LastOrDefault(e => e.TimeAsSeconds <= seconds);
+        // Both lists are in order of time (AsInForce), so one walk over them reads every row.
+        static ProfileHistoryEntry? At(List<ProfileHistoryEntry> entries, int seconds, ref int next)
+        {
+            while (next < entries.Count && entries[next].TimeAsSeconds <= seconds)
+                next++;
+            return next == 0 ? null : entries[next - 1];
+        }
 
+        int nextBefore = 0, nextAfter = 0;
         var rows = before.Concat(after)
             .Select(e => e.TimeAsSeconds)
             .Distinct()
             .Order()
             .Select(seconds =>
             {
-                var was = At(before, seconds);
-                var now = At(after, seconds);
+                var was = At(before, seconds, ref nextBefore);
+                var now = At(after, seconds, ref nextAfter);
                 return new ProfileChangeRow
                 {
                     TimeAsSeconds = seconds,

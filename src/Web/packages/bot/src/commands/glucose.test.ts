@@ -4,6 +4,7 @@ import type { Chat, SlashCommandEvent } from "chat";
 import { registerGlucoseCommands } from "./glucose.js";
 import { runWithContext, type BotRequestContext } from "../lib/request-context.js";
 import { cardFields } from "../cards/card.test-utils.js";
+import { timeAgo } from "../lib/format.js";
 
 vi.mock("../lib/logger.js", () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
@@ -19,10 +20,10 @@ const HOME = {
   isDefault: true,
 };
 
-/** What `command` posts for a linked member whose site answers the summary with `getSummary`. */
+/** What `command` posts for a linked member whom the site answers with `getLatest`. */
 async function posted(
   command: string,
-  getSummary: () => Promise<unknown>,
+  getLatest: () => Promise<unknown>,
   getLinkDisplay: () => Promise<unknown> = async () => ({})
 ) {
   const handlers = new Map<string, (event: SlashCommandEvent) => Promise<void>>();
@@ -34,7 +35,10 @@ async function posted(
   const post = vi.fn();
   const context = {
     unscopedApi: { directory: { resolve: vi.fn().mockResolvedValue([HOME]) } },
-    scopedApiFactory: () => ({ summary: { getSummary }, directory: { getLinkDisplay } }),
+    scopedApiFactory: () => ({
+      sensorGlucose: { getLatestAsLinkedMember: getLatest },
+      directory: { getLinkDisplay },
+    }),
     resolvedTenantSlug: null,
     resolvedLink: null,
   } as unknown as BotRequestContext;
@@ -50,15 +54,16 @@ async function posted(
   return post.mock.calls[0]![0];
 }
 
+const read = (data: V4GlucoseReading | null) => ({ permitted: true, data });
+
 describe.each(["/bg", "/glucose"])("%s", (command) => {
-  it("posts the current reading of the summary, not a newer one in its history", async () => {
+  it("posts the reading that the site gives the linked member", async () => {
     const mills = Date.now() - 4 * 60_000;
     const current: V4GlucoseReading = { sgv: 112, mills, direction: Direction.FortyFiveUp };
-    const newer: V4GlucoseReading = { sgv: 160, mills: mills + 180_000, direction: Direction.Flat };
 
-    const card = await posted(command, async () => ({ current, history: [newer] }));
+    const card = await posted(command, async () => read(current));
 
-    expect(cardFields(card)).toEqual(["BG: 112 mg/dL /", "Updated: 4m ago"]);
+    expect(cardFields(card)).toEqual(["BG: 112 mg/dL /", `Updated: ${timeAgo(mills)}`]);
   });
 
   it.each([
@@ -68,7 +73,7 @@ describe.each(["/bg", "/glucose"])("%s", (command) => {
   ])("shows the trend %s as %s", async (direction, text) => {
     const current: V4GlucoseReading = { sgv: 112, mills: Date.now(), direction };
 
-    expect(cardFields(await posted(command, async () => ({ current })))).toContain(text);
+    expect(cardFields(await posted(command, async () => read(current)))).toContain(text);
   });
 
   describe("units", () => {
@@ -77,12 +82,12 @@ describe.each(["/bg", "/glucose"])("%s", (command) => {
       mills: Date.now(),
       direction: Direction.SingleDown,
     };
-    const getSummary = async () => ({ current });
+    const getLatest = async () => read(current);
 
     it("answers in the units of the member who asks", async () => {
       const getLinkDisplay = vi.fn().mockResolvedValue({ glucoseUnits: "Mmol" });
 
-      expect(cardFields(await posted(command, getSummary, getLinkDisplay))).toContain(
+      expect(cardFields(await posted(command, getLatest, getLinkDisplay))).toContain(
         "BG: 3.0 mmol/L v"
       );
       expect(getLinkDisplay).toHaveBeenCalledExactlyOnceWith(
@@ -96,7 +101,7 @@ describe.each(["/bg", "/glucose"])("%s", (command) => {
     it("answers in mg/dL when their units cannot be read", async () => {
       const failing = () => Promise.reject(new Error("API restarting"));
 
-      expect(cardFields(await posted(command, getSummary, failing))).toContain("BG: 54 mg/dL v");
+      expect(cardFields(await posted(command, getLatest, failing))).toContain("BG: 54 mg/dL v");
     });
   });
 
@@ -108,11 +113,11 @@ describe.each(["/bg", "/glucose"])("%s", (command) => {
       outsideSensorRange: SensorRangeSide.Above,
     };
 
-    expect(cardFields(await posted(command, async () => ({ current })))).toContain("BG: HIGH");
+    expect(cardFields(await posted(command, async () => read(current)))).toContain("BG: HIGH");
   });
 
-  it("says that there is no reading when the summary has none", async () => {
-    expect(await posted(command, async () => ({ history: [] }))).toBe(
+  it("says that there is no reading when the site has none", async () => {
+    expect(await posted(command, async () => read(null))).toBe(
       "No recent glucose readings found for Home."
     );
   });

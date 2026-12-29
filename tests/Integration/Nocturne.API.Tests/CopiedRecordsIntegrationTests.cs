@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Core.Constants;
@@ -273,6 +274,29 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
 
         await AsPersonAsync(tenant, services => services.GetRequiredService<IDeviceStatusService>().DeleteDeviceStatusAsync(late.Id!));
         await PublishAsync(async device => (await device.PublishRecentDeviceStatusAsync([late], Source, origin)).Should().Be(0, "a person deleted it"));
+    }
+
+    /// <summary>A write of the food whose events or send upstream are under way then ends with the delete.</summary>
+    [Fact]
+    public async Task ADeletedFood_IsNotedForAWriteThatOverlapsTheDelete()
+    {
+        var tenant = await NewTenantAsync();
+        const string id = "65f0000000000000000000d2";
+        await InScopeAsync(tenant, services => services.GetRequiredService<IConnectorPublisher>().Metadata.PublishFoodAsync(
+            [new Food { Id = id, Type = "food", Name = "Oats", Carbs = 10, DataSource = Source }], Source, WriteOrigin.Live));
+        await using var overlapping = TenantJobScope.Open(Fixture.Services, tenant, "test:copied");
+        var writes = overlapping.ServiceProvider.GetRequiredService<ServedDocuments>();
+
+        await InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<IConnectorPublisher>().Copied.DeleteRowsAsync(CopiedRowKind.Food, Source, [id])).Should().Be(1));
+
+        var told = new List<(string, object?)>();
+        await writes.CorrectAsync(typeof(Food), [id], (food, now) =>
+        {
+            told.Add((food, now));
+            return Task.CompletedTask;
+        });
+        told.Should().Equal((id, null));
     }
 
     /// <summary>Copies four rows, of which a person edits the second and deletes the third, then deletes them all as the connector does.</summary>

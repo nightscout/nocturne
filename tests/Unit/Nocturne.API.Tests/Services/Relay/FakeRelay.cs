@@ -482,6 +482,9 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
         };
     }
 
+    /// <summary>The address the relay answers a Discord authorization with, without its query.</summary>
+    public string DiscordAuthorizeAddress { get; set; } = "https://discord.com/oauth2/authorize";
+
     /// <summary><c>DiscordOAuthEndpoints.Authorize</c>: the entitlement, the purpose and a return address on the instance's origins.</summary>
     private HttpResponseMessage AuthorizeDiscord(string body, string? token, string thumbprint)
     {
@@ -498,7 +501,7 @@ internal sealed class FakeRelay : IHttpClientFactory, IAsyncDisposable
         if (!Uri.TryCreate(returnTo, UriKind.Absolute, out var uri) || uri.Scheme != "https")
             return Error(HttpStatusCode.BadRequest, RelayProtocol.Errors.InvalidReturnTo);
 
-        return Json(HttpStatusCode.OK, $$"""{"url":"https://discord.com/oauth2/authorize?purpose={{purpose}}&state={{Uri.EscapeDataString(state)}}"}""");
+        return Json(HttpStatusCode.OK, $$"""{"url":"{{DiscordAuthorizeAddress}}?purpose={{purpose}}&state={{Uri.EscapeDataString(state)}}"}""");
     }
 
     /// <summary><c>InstanceEndpoints.StartDeviceAuthorization</c> and <c>DeviceFlow.StartAsync</c>.</summary>

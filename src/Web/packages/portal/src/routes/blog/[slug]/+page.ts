@@ -1,7 +1,8 @@
 import type { PageLoad } from "./$types";
 import manifest from "virtual:blog-manifest";
 
-export const prerender = true;
+// `true` fails the build while the blog has no posts.
+export const prerender = "auto";
 
 export function entries() {
   return manifest.posts.map((post: { slug: string }) => ({ slug: post.slug }));

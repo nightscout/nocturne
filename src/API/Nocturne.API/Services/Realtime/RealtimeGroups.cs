@@ -14,8 +14,7 @@ namespace Nocturne.API.Services.Realtime;
 public static class RealtimeGroups
 {
     /// <summary>
-    /// Tenant-wide live data: the <c>dataUpdate</c>, <c>trackerUpdate</c>,
-    /// <c>trackerDefinitionUpdate</c> and <c>device_action</c> broadcasts a connection receives after
+    /// Tenant-wide live data: the <c>dataUpdate</c> and <c>device_action</c> broadcasts a connection receives after
     /// <c>DataHub.Authorize</c>. Restricted to a credential that belongs to the tenant — see
     /// <c>HubAuthorization.CanJoinTenantRelay</c>.
     /// </summary>
@@ -26,6 +25,12 @@ public static class RealtimeGroups
     /// The other alarm subscribers need only <c>glucose.read</c>, which does not cover a note's text.
     /// </summary>
     public const string TreatmentAnnouncements = "treatment-announcements";
+
+    /// <summary>
+    /// The <c>trackerUpdate</c> and <c>trackerDefinitionUpdate</c> broadcasts, joined with
+    /// <see cref="Authorized"/> by a credential that <see cref="Hubs.HubAuthorization.MayReceiveTrackers"/>.
+    /// </summary>
+    public const string Trackers = "trackers";
 
     /// <summary>Tenant administrators, for admin-only notices.</summary>
     public const string Admin = "admin";
@@ -39,9 +44,9 @@ public static class RealtimeGroups
     /// </summary>
     /// <remarks>
     /// The relayed in-app notification events carry the recipient's subject id as a second hub
-    /// argument, and the bridge's fan-out
+    /// argument and the notification's kind as a third, and the bridge's fan-out
     /// (<c>src/Web/packages/bridge/src/lib/socketio-server.ts</c>,
-    /// <c>broadcastInAppNotification</c>) emits each one only to that subject's room, so a browser
+    /// <c>broadcastInAppNotification</c>) emits each one only to that subject's room for the kind, so a browser
     /// client sees its own notifications rather than every member's. The id is normalised by
     /// <see cref="NormalizeSubjectId(string)"/> on the wire so the bridge's room matches the subject
     /// group <see cref="ForSubject(string)"/> names.
@@ -49,9 +54,14 @@ public static class RealtimeGroups
     public const string Relay = "relay";
 
     /// <summary>
-    /// The group carrying one subject's own payloads: its in-app notifications, the device
-    /// notification mirrors addressed to it, and the <c>device_action</c> nudge sent when it mutes
-    /// an excursion.
+    /// The group carrying one subject's in-app notifications of one kind
+    /// (<see cref="Nocturne.Core.Models.Authorization.NotificationReadScopes"/>) and the device mirrors of them.
+    /// </summary>
+    public static string ForNotifications(string subjectId, string kind) => $"{ForSubject(subjectId)}-{kind}";
+
+    /// <summary>
+    /// The group carrying what one subject's every connection receives: the <c>device_action</c> nudge
+    /// sent when it mutes an excursion.
     /// </summary>
     /// <param name="subjectId">The subject identifier, as carried on the payload.</param>
     /// <remarks>

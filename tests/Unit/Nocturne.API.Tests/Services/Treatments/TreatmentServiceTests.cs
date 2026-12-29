@@ -199,6 +199,35 @@ public class TreatmentServiceTests
             It.Is<IReadOnlyList<Treatment>>(announced => announced.Single().Id == "held"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>An exercise is told of as it was sent, and so holds the dose already.</summary>
+    [Fact]
+    public async Task CreateTreatmentsAsync_WhenAnExerciseSentWithADoseDoesNotReadBack_TellsOfTheDoseOnce()
+    {
+        var sent = new Treatment { Id = "exercise", EventType = "Exercise", Insulin = 2 };
+        var dose = new Treatment { Id = "dose", EventType = "Correction Bolus", Insulin = 2 };
+        _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>(), It.IsAny<TreatmentWriteMode>()))
+            .Callback<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, ICollection<StoredTreatment>?, TreatmentWriteMode>((_, _, _, landed, _) =>
+            {
+                landed!.Add(new StoredTreatment.Unnamed(sent) { HasBeside = true });
+                landed.Add(new StoredTreatment.Named(dose, 0)
+                {
+                    IsBeside = true,
+                    NamedBy = new StoredTreatmentRow(typeof(V4Models.Bolus), Guid.CreateVersion7()),
+                });
+            })
+            .ReturnsAsync(new BulkWrite<Treatment>([sent], 0));
+        ReadsBack(null, dose);
+        var told = new List<Treatment>();
+        _mockEvents.Setup(x => x.OnServedChangedAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<Treatment>, IReadOnlyList<Treatment>, IReadOnlyList<Treatment>, CancellationToken>(
+                (created, updated, _, _) => told.AddRange([.. created, .. updated]));
+
+        await _treatmentService.CreateTreatmentsAsync([new Treatment()]);
+
+        told.Should().ContainSingle().Which.Should().BeSameAs(sent);
+    }
+
     [Theory]
     [InlineData(typeof(NullReferenceException))]
     [InlineData(typeof(OperationCanceledException))]
@@ -620,6 +649,66 @@ public class TreatmentServiceTests
         id.Should().Be(shown.RecordId.ToString());
     }
 
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("Night", "effective")]
+    public async Task FindSameEventIdAsync_TakesAnEffectiveSwitchOnlyForAnother(string? originalProfileName, string? expected)
+    {
+        const long at = 1_790_000_000_000;
+        _mockStore.Setup(x => x.GetByRangeAsync(at, at, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<Treatment> { new() { Id = "effective", EventType = "Note", Mills = at, OriginalProfileName = "Night" } });
+
+        (await _treatmentService.FindSameEventIdAsync(
+                new Treatment { EventType = "Note", Mills = at, OriginalProfileName = originalProfileName }, upload: false))
+            .Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("""{"originalProfileName":"Night"}""", "Night")]
+    [InlineData("""{"originalProfileName":"Night","ORIGINALPROFILENAME":""}""", "Night")]
+    [InlineData("""{"originalProfileName":5}""", "5")]
+    [InlineData("""{"notes":"y","other":"new"}""", null)]
+    public void Patched_IsWhatThePatchWrites_AndLeavesTheStoredTreatment(string patch, string? originalProfileName)
+    {
+        var stored = new Treatment
+        {
+            Id = "note", EventType = "Note", Mills = 1_790_000_000_000, Notes = "x",
+            AdditionalProperties = new() { ["other"] = "old" },
+        };
+        var before = JsonSerializer.Serialize(stored);
+        var written = JsonSerializer.Deserialize<Treatment>(before)!;
+        var data = JsonSerializer.Deserialize<JsonElement>(patch);
+
+        var patched = _treatmentService.Patched(stored, data);
+
+        TreatmentService.ApplyJsonPatch(
+            written, data, new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
+        patched!.OriginalProfileName.Should().Be(originalProfileName);
+        patched.OriginalProfileName.Should().Be(written.OriginalProfileName);
+        JsonSerializer.Serialize(stored).Should().Be(before);
+        _treatmentService.Patched(stored, JsonSerializer.Deserialize<JsonElement>("[]")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReachesAProfileSwitchAsync_LooksForEveryIdTheWriteMayBeStoredUnder()
+    {
+        IReadOnlyCollection<string> asked = [];
+        _mockStore
+            .Setup(x => x.NamesAProfileSwitchAsync(It.IsAny<IReadOnlyCollection<string>>(), true, It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyCollection<string> ids, bool _, CancellationToken _) => asked = ids)
+            .ReturnsAsync(true);
+        var unnamed = new Treatment { EventType = "Note", Mills = 1_790_000_000_000, Notes = "x" };
+        var storedAs = new Treatment { EventType = "Note", Mills = 1_790_000_000_000, Notes = "x" };
+        Nocturne.API.Services.V4.TreatmentDecomposer.NormalizeIdentity(storedAs);
+
+        (await _treatmentService.ReachesAProfileSwitchAsync(
+            [new Treatment { Id = "id" }, new Treatment { SyncIdentifier = "sync" }, unnamed], ["named"], create: true))
+            .Should().BeTrue();
+
+        asked.Should().BeEquivalentTo(["named", "id", "sync", storedAs.Id]);
+        (await _treatmentService.ReachesAProfileSwitchAsync([], [], create: true)).Should().BeFalse();
+    }
+
     [Fact]
     public async Task PatchTreatmentAsync_WhenNotFound_ReturnsNull()
     {
@@ -1018,7 +1107,7 @@ public class TreatmentServiceTests
             .ReturnsAsync(new BulkWrite<Treatment>(created, 0));
 
     /// <summary>Reads serve <paramref name="served"/> for the stored treatments, in order.</summary>
-    private void ReadsBack(params Treatment[] served) =>
+    private void ReadsBack(params Treatment?[] served) =>
         _mockStore.Setup(x => x.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TreatmentReadBack(served, new HashSet<Guid>()));
 }

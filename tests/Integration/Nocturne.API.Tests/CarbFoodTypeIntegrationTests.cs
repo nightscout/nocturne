@@ -7,6 +7,7 @@ using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -311,6 +312,34 @@ public class CarbFoodTypeIntegrationTests : ApiIntegrationTestBase
             else
                 ShouldHold(await BreakdownAsync(time), 0, 20, ("Pasta", 45), ("Bread", 5));
         }
+    }
+
+    /// <summary>The edit of one treatment by an amount nobody eats leaves the others of its upload alone.</summary>
+    [Fact]
+    public async Task AnEditPastEveryAmount_LeavesTheRestOfItsUploadStored()
+    {
+        var time = Anchor(2039);
+        var (carbId, tempId) = (Guid.NewGuid().ToString("N")[..24], Guid.NewGuid().ToString("N")[..24]);
+        object Carbs(double grams) => new
+        {
+            _id = carbId, eventType = "Carb Correction", carbs = grams, foodType = "Pasta", created_at = At(time), enteredBy = "test",
+        };
+        var client = CreateAuthenticatedClient();
+        (await client.PostAsJsonAsync("/api/v1/treatments", new[] { Carbs(45) })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var response = await client.PostAsJsonAsync("/api/v1/treatments", new[]
+        {
+            Carbs(1e300),
+            new { _id = tempId, eventType = "Temp Basal", absolute = 1.2, duration = 30, created_at = At(time), enteredBy = "test" },
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        await using var command = conn.CreateCommand();
+        command.CommandText = "SELECT count(*) FROM temp_basals WHERE legacy_id = @id AND deleted_at IS NULL";
+        command.Parameters.AddWithValue("id", tempId);
+        (await command.ExecuteScalarAsync()).Should().Be(1L);
     }
 
     [Fact]

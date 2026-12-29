@@ -55,7 +55,7 @@ public class AlertDeliveryServiceRelayFallbackTests
             SettableTenantAccessor.Resolved(Tenant),
             providers: services,
             relay: _relay,
-            fallback: new RelayFallbackChannels(new TenantAlertSettingsRepository(contexts, TimeProvider.System), _owners.Object));
+            fallback: new RelayFallbackChannels(new TenantAlertSettingsRepository(contexts, TimeProvider.System), _owners.Object, TimeProvider.System));
     }
 
     private static AlertRuleChannelSnapshot Discord() =>
@@ -323,8 +323,12 @@ public class AlertDeliveryServiceRelayFallbackTests
         var service = Service();
         await service.DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
 
-        await service.MarkDeliveredAsync((await DeliveriesAsync())[0].Id, "m1", null, CancellationToken.None);
+        var delivery = (await DeliveriesAsync())[0].Id;
 
+        await service.MarkDeliveredAsync(delivery, "m1", null, CancellationToken.None);
+        _relay.Sends.Should().BeEmpty("any credential of the tenant can report that");
+
+        await service.MarkRelayDeliveredAsync(delivery, "m1", null, CancellationToken.None);
         _relay.Sends.Should().Equal(true);
     }
 
@@ -357,7 +361,7 @@ public class AlertDeliveryServiceRelayFallbackTests
         var service = Service();
         await service.DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
         var sent = (await DeliveriesAsync())[0];
-        await service.MarkDeliveredAsync(sent.Id, null, null, CancellationToken.None);
+        await service.MarkRelayDeliveredAsync(sent.Id, null, null, CancellationToken.None);
 
         await service.FallBackAsync(sent.Id, RelayDeliveryWatch.NoStatus, onlyWhilePending: true, CancellationToken.None);
 
@@ -493,6 +497,18 @@ public class AlertDeliveryServiceRelayFallbackTests
         row.Status.Should().Be("delivered");
         row.DispatchedAt.Should().NotBeNull();
         VerifyOwnerTold(Times.Once());
+    }
+
+    [Fact]
+    public async Task A_fallback_never_sent_expires_once_its_channel_is_no_fallback_channel()
+    {
+        var (instance, _) = await SeedAsync();
+        var unsent = await AddUnsentFallbackAsync(instance, Guid.CreateVersion7());
+
+        await Service().DispatchFallbackAsync(unsent.Id, CancellationToken.None);
+
+        var row = (await DeliveriesAsync()).Single(d => d.Id == unsent.Id);
+        (row.Status, row.DispatchedAt).Should().Be(("expired", null));
     }
 
     [Theory]
@@ -799,6 +815,8 @@ public class AlertDeliveryServiceRelayFallbackTests
         var send = await AddDeliveryAsync(instance);
         var first = await AddUnsentFallbackAsync(instance, Owner);
         var second = await AddUnsentFallbackAsync(instance, otherOwner);
+        _owners.Setup(o => o.GetOwnerSubjectIdsAsync(Tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([Owner.ToString(), otherOwner.ToString()]);
         var service = Service();
 
         await service.DispatchFallbackAsync(send.Id, CancellationToken.None);
@@ -821,7 +839,7 @@ public class AlertDeliveryServiceRelayFallbackTests
         var service = Service();
         await service.DispatchAsync(instance, [Discord()], Payload(instance, excursion), CancellationToken.None);
         var sent = (await DeliveriesAsync()).Single();
-        await service.MarkDeliveredAsync(sent.Id, "m1", null, CancellationToken.None);
+        await service.MarkRelayDeliveredAsync(sent.Id, "m1", null, CancellationToken.None);
 
         await service.MarkSentMessageFailedAsync(sent.Id, "m1", "The number does not use this platform", ChatSendFailure.Refused, CancellationToken.None);
 

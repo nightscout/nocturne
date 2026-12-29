@@ -219,6 +219,20 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     }
 
     /// <inheritdoc />
+    public async Task<IEnumerable<Bolus>> GetMealDosesAsync(IEnumerable<Guid> correlationIds, CancellationToken ct = default)
+    {
+        var ids = correlationIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var doses = await ctx.Boluses.AsNoTracking()
+            .Where(e => e.CorrelationId != null && ids.Contains(e.CorrelationId.Value))
+            .ToListAsync(ct);
+        return (await OncePerMealAsync(ctx, doses, ct)).Select(ToDomain);
+    }
+
+    /// <inheritdoc />
     public async Task<IEnumerable<StoredGroupBolus>> GetGroupBolusesAsync(
         IEnumerable<Guid> correlationIds, CancellationToken ct = default)
     {

@@ -528,6 +528,34 @@ public class DecomposedTreatmentKeysTests : IDisposable
         ]);
     }
 
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData("""{"eventType":"Bolus Wizard"}""", false, true)]
+    [InlineData(null, true, true)]
+    public async Task AClampedWritersGroupRows_TellAnUploadedCalculationFromAPumps(string? properties, bool linked, bool uploaded)
+    {
+        var calculation = new BolusCalculationEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Timestamp = Stamp,
+            DataSource = Connector,
+            LegacyId = "t-1",
+            AdditionalPropertiesJson = properties,
+        };
+        var bolus = Bolus("t-1", Connector);
+        bolus.BolusCalculationId = linked ? calculation.Id : null;
+        await StoreAsync(_tenant, bolus, calculation);
+        var clamped = new CategoryReadContext();
+        clamped.ClampMemberHistory();
+        var keys = new DecomposedTreatmentKeys(
+            new TestNocturneDbContextFactory(_db.CreateContext(_tenant).ReadingFrom(reader: clamped)), TimeProvider.System);
+
+        var rows = await keys.GetStoredGroupRowsAsync(["t-1"]);
+
+        rows.Should().ContainSingle(r => r.Model == typeof(Nocturne.Core.Models.V4.BolusCalculation))
+            .Which.IsUploadedCalculation.Should().Be(uploaded);
+    }
+
     private static StateSpanEntity Exercise(string legacyId, string? fingerprint) => new()
     {
         Id = Guid.CreateVersion7(),
