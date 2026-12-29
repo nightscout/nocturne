@@ -257,7 +257,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         // Every member classifies against the tenant's rules, as the People page does.
         try
         {
-            var thresholds = _categoryReadContext.IsShare
+            var bounds = _categoryReadContext.IsShare
                 ? _statusClassifier.Defaults
                 : await _statusClassifier.ResolveThresholdsAsync(
                     await _alertRepository.GetEnabledRulesAsync(cancellationToken),
@@ -268,8 +268,9 @@ public class WidgetSummaryService : IWidgetSummaryService
                 current.Sgv,
                 current.Mills.ToUtcDateTime(),
                 lastReadingAt: null,
-                thresholds,
+                bounds,
                 currentTime.ToUtcDateTime());
+            var thresholds = bounds.Thresholds;
             response.Thresholds = new V4GlucoseThresholds
             {
                 UrgentLow = thresholds.UrgentLow,

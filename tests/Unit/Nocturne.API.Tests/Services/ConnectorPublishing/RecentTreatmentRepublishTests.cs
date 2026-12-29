@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Tests.Services.Treatments;
 using Nocturne.API.Tests.Services.V4;
 using Nocturne.API.Services.V4;
@@ -639,7 +640,7 @@ public class RecentTreatmentRepublishTests : IDisposable
                 deviceEvents: deviceEvents),
             Mock.Of<IBasalInjectionRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
-            Mock.Of<IBasalRateResolver>(),
+            Mock.Of<IBasalRateResolver>(), new ScheduleConvention(),
             Mock.Of<IPatientDeviceStamper>(),
             TestAuditHorizon.NeverPurged(),
             audit,

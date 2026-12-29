@@ -70,6 +70,9 @@ public partial class NocturneRemoteConnectorService
 
     private const string HeldHistoryKey = "DeletesHeldHistory";
 
+    /// <summary>When the profile switches of the whole history were copied.</summary>
+    private const string ActivationsCopiedKey = "ProfileActivationsCopied";
+
     /// <summary>When the comparison of the history last failed.</summary>
     private const string HistoryFailedKey = "HistoryFailed";
 
@@ -94,6 +97,7 @@ public partial class NocturneRemoteConnectorService
     protected override IReadOnlyDictionary<string, IReadOnlyCollection<SyncDataType>> ResumeStamps { get; } =
         ((string[])[HistoryFailedKey, HeldHistoryKey])
             .Select(key => (Key: key, Types: (IReadOnlyCollection<SyncDataType>)Compared))
+            .Append((Key: ActivationsCopiedKey, Types: (IReadOnlyCollection<SyncDataType>)[SyncDataType.StateSpans]))
             .Concat(Entered.Stamps.Select(key => (Key: key, Types: (IReadOnlyCollection<SyncDataType>)Entered.Types)))
             .Concat(Series.Stamps.Select(key => (Key: key, Types: (IReadOnlyCollection<SyncDataType>)Series.Types)))
             .Concat(Compared.Select(type => (Key: HistoryComparedKey(type), Types: (IReadOnlyCollection<SyncDataType>)new[] { type })))

@@ -620,7 +620,7 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
 
         (await MarksOfTheNightAsync()).Should().Equal("Metadata/notes", "Timestamp");
         var (before, after) = (FieldsOf(night), FieldsOf(await NightAsync(night.Id!)));
-        foreach (var field in before.Keys.Except(["Metadata/notes", "Timestamp", "DetectionMethod"]))
+        foreach (var field in before.Keys.Except(["Metadata/notes", "Timestamp"]))
             after[field].Should().Be(before[field], field);
     }
 
@@ -652,6 +652,90 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
         await Nights(Person()).UpdateSessionAsync(Guid.Parse(night.Id!), ActivityStateSpanMapper.ToSleepSession(activity));
 
         (await NightAsync(night.Id!)).TotalSleepMs.Should().Be(5 * 3_600_000);
+    }
+
+    public static readonly TheoryData<string, bool> ActivityWriters = new()
+    {
+        { "person", false }, { "person", true }, { "app", false }, { "app", true }, { "connector", true },
+    };
+
+    /// <summary>An app edits the night, or sends a copy of it that names its id, as write-back's copy in Nightscout does.</summary>
+    [Theory]
+    [MemberData(nameof(ActivityWriters))]
+    public async Task A_night_sent_as_an_activity_keeps_what_an_activity_cannot_say_whoever_sends_it(string writer, bool copy)
+    {
+        IAuditContext actor = writer switch { "person" => Person(), "app" => App(), _ => Connector };
+        var sent = Night(1);
+        sent.SourceDevice = "ring";
+        sent.Metadata!["googleSleepType"] = "STAGES";
+        var night = await NightAsync((await Nights(Connector).UpsertSessionAsync(sent)).Id!);
+        var activity = ActivityStateSpanMapper.SleepSessionToActivity(night);
+        activity.Notes = "slept badly";
+        var edit = ActivityStateSpanMapper.ToSleepSession(activity);
+
+        if (copy)
+        {
+            edit.Id = night.Id;
+            await Nights(actor).UpsertSessionAsync(edit);
+        }
+        else
+        {
+            await Nights(actor).UpdateSessionAsync(Guid.Parse(night.Id!), edit);
+        }
+
+        var stored = await NightAsync(night.Id!);
+        var expected = FieldsOf(night);
+        expected["Metadata/notes"] = "slept badly";
+        FieldsOf(stored).Should().BeEquivalentTo(expected);
+        (stored.Source, stored.SourceApp, stored.SourceDevice, stored.OriginalId, stored.DataSource)
+            .Should().Be((night.Source, night.SourceApp, "ring", night.OriginalId, night.DataSource));
+        $"{stored.Metadata!["googleSleepType"]}".Should().Be("STAGES");
+    }
+
+    [Fact]
+    public async Task A_night_its_source_withdrew_and_an_app_sends_as_an_activity_holds_only_what_the_app_sent()
+    {
+        var night = await StoredNightAsync();
+        (await Nights(Connector).RetireAsync(night.Source, night.SourceApp!, [Guid.Parse(night.Id!)], Noon)).Should().Be(1);
+        var copy = ActivityStateSpanMapper.ToSleepSession(ActivityStateSpanMapper.SleepSessionToActivity(night));
+        copy.Id = night.Id;
+
+        await Nights(App()).UpsertSessionAsync(copy);
+
+        var stored = await NightAsync(night.Id!);
+        (stored.SleepScore, stored.DeepSleepMs, stored.Timezone, stored.SourceApp).Should().Be((null, null, null, null));
+        (stored.Stages!.Count, stored.BiometricSamples!.Count).Should().Be((0, 0));
+    }
+
+    [Fact]
+    public async Task An_app_that_edits_a_night_as_an_activity_changes_what_an_activity_says()
+    {
+        var night = await StoredNightAsync();
+
+        await Nights(App()).UpdateSessionAsync(Guid.Parse(night.Id!), ActivityStateSpanMapper.ToSleepSession(
+            new Activity { Type = "nap", Mills = night.StartMills + 60_000, Duration = 90 }));
+
+        var stored = await NightAsync(night.Id!);
+        (stored.StartTime, stored.EndTime, stored.DurationMs, stored.Type).Should().Be(
+            (night.StartTime.AddMinutes(1), night.StartTime.AddMinutes(91), 90 * 60_000, SleepSessionType.Nap));
+        (stored.Metadata!.ContainsKey("notes"), stored.Metadata.ContainsKey("name")).Should().Be((false, false));
+        FieldsOf(stored)["Stages"].Should().Be(FieldsOf(night)["Stages"]);
+    }
+
+    /// <summary>What an activity cannot say is not a change of it, so it stays the person's.</summary>
+    [Fact]
+    public async Task An_app_that_edits_a_night_as_an_activity_leaves_a_persons_score_theirs()
+    {
+        var night = await StoredNightAsync();
+        Edit(night, "score");
+        await Nights(Person()).UpdateSessionAsync(Guid.Parse(night.Id!), night);
+        var activity = ActivityStateSpanMapper.SleepSessionToActivity(night);
+        activity.Notes = "slept badly";
+
+        await Nights(App()).UpdateSessionAsync(Guid.Parse(night.Id!), ActivityStateSpanMapper.ToSleepSession(activity));
+
+        (await MarksOfTheNightAsync()).Should().Equal("SleepScore");
+        (await NightAsync(night.Id!)).SleepScore.Should().Be(night.SleepScore);
     }
 
     /// <summary>A Nightscout activity knows the times, the kind and the notes of a night, and no more.</summary>
