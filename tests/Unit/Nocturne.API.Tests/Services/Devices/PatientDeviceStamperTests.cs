@@ -42,18 +42,18 @@ public class PatientDeviceStamperTests
         DateOnly? start = null,
         DateOnly? end = null,
         int? rank = null) => new()
-    {
-        Id = id ?? Guid.NewGuid(),
-        DeviceCategory = DeviceCategory.CGM,
-        Manufacturer = manufacturer,
-        Model = manufacturer + " CGM",
-        SerialNumber = serial,
-        CatalogId = catalogId,
-        StartDate = start,
-        EndDate = end,
-        Rank = rank,
-        IsCurrent = end is null,
-    };
+        {
+            Id = id ?? Guid.NewGuid(),
+            DeviceCategory = DeviceCategory.CGM,
+            Manufacturer = manufacturer,
+            Model = manufacturer + " CGM",
+            SerialNumber = serial,
+            CatalogId = catalogId,
+            StartDate = start,
+            EndDate = end,
+            Rank = rank,
+            IsCurrent = end is null,
+        };
 
     private static SensorGlucose Reading(string? dataSource = null, string? device = null, DateTime? timestamp = null, int? utcOffset = null) => new()
     {
@@ -282,6 +282,7 @@ public class PatientDeviceStamperTests
 
         await act.Should().NotThrowAsync();
         record.PatientDeviceId.Should().BeNull();
+        (await _stamper.TryStampAsync([record], [DeviceCategory.CGM], DataSources.DexcomConnector)).Should().BeFalse();
     }
 
     [Fact]

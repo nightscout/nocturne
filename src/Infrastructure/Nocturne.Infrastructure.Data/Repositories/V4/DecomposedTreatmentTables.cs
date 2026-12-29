@@ -180,6 +180,9 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<List<HeldClientIds>> HeldClientIdsAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
 
+    /// <summary>The rows stored under <paramref name="legacyIdForms"/>, deleted ones included.</summary>
+    internal abstract IQueryable<TreatmentRowLife> Lives(NocturneDbContext db, string[] legacyIdForms);
+
     /// <summary>The ids of <paramref name="legacyIds"/> a soft-deleted row is stored under, whoever deleted it.</summary>
     internal abstract Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
@@ -449,6 +452,16 @@ internal sealed class DecomposedTreatmentTable<T>(
         rowsOf(db).Add(row);
     }
 
+    internal override IQueryable<TreatmentRowLife> Lives(NocturneDbContext db, string[] legacyIdForms) =>
+        rowsOf(db).IncludingDeleted()
+            .Where(e => e.LegacyId != null && legacyIdForms.Contains(e.LegacyId))
+            .Select(e => new TreatmentRowLife
+            {
+                LegacyId = e.LegacyId!,
+                DeletedAt = e.DeletedAt,
+                ByUser = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty),
+            });
+
     internal override async Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
     {
@@ -600,4 +613,14 @@ internal sealed class DecomposedTreatmentTable<T>(
 
     private IQueryable<T> BlockingRows(NocturneDbContext db) =>
         rowsOf(db).IncludingDeleted().WhereBlocksRecreation();
+}
+
+/// <summary>A row a treatment was stored as, when it was deleted, null for a live one, and whether a person did.</summary>
+internal sealed class TreatmentRowLife
+{
+    public required string LegacyId { get; init; }
+
+    public DateTime? DeletedAt { get; init; }
+
+    public bool ByUser { get; init; }
 }

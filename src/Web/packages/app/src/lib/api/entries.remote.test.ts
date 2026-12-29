@@ -13,14 +13,14 @@ vi.mock("$app/server", () => ({
   query: (_schema: unknown, fn: unknown) => fn,
 }));
 
-const { getEntryByTreatmentId } = await import("./entries.remote");
+const { getEntryById } = await import("./entries.remote");
 
-const find = (treatmentId = "t1") =>
-  (getEntryByTreatmentId as unknown as (args: { treatmentId: string }) => Promise<unknown>)({
-    treatmentId,
+const find = (id = "t1") =>
+  (getEntryById as unknown as (args: { id: string }) => Promise<unknown>)({
+    id,
   });
 
-describe("getEntryByTreatmentId", () => {
+describe("getEntryById", () => {
   beforeEach(() => {
     isShareHost = false;
     for (const { getById, getAll } of Object.values(apiClient)) {

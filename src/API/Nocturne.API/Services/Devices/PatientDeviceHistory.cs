@@ -21,7 +21,11 @@ public interface IPatientDeviceHistory
     /// Gives the records <paramref name="device"/> now explains to it, when it is new (<paramref name="previous"/> is
     /// null) or an edit changed which those are.
     /// </summary>
-    Task ExplainAsync(PatientDevice? previous, PatientDevice device, CancellationToken ct);
+    /// <returns>
+    /// Whether all of it was done. False when records could not be matched or the sensor sessions not be inferred, both
+    /// of which are logged. A failure to read or write the records throws.
+    /// </returns>
+    Task<bool> ExplainAsync(PatientDevice? previous, PatientDevice device, CancellationToken ct);
 
     /// <summary>
     /// Takes back the sensor sessions inferred for <paramref name="device"/>
@@ -48,14 +52,15 @@ internal sealed class PatientDeviceHistory(
                 seenAt.ToUnixTimeMilliseconds(),
                 ct);
 
-    public async Task ExplainAsync(PatientDevice? previous, PatientDevice device, CancellationToken ct)
+    public async Task<bool> ExplainAsync(PatientDevice? previous, PatientDevice device, CancellationToken ct)
     {
         if (previous is not null && !ChangesWhatItExplains(previous, device))
-            return;
+            return true;
 
-        await reattribution.ReattributeForDeviceAsync(device, ct);
-        if (previous?.DeviceCategory == DeviceCategory.CGM || device.DeviceCategory == DeviceCategory.CGM)
-            await RunInferenceAsync(device, (inference, token) => inference.InferHistoryAsync(device, token), ct);
+        var given = await reattribution.ReattributeForDeviceAsync(device, ct) is not null;
+        var inferred = (previous?.DeviceCategory != DeviceCategory.CGM && device.DeviceCategory != DeviceCategory.CGM)
+            || await RunInferenceAsync(device, (inference, token) => inference.InferHistoryAsync(device, token), ct);
+        return given && inferred;
     }
 
     public Task ForgetAsync(PatientDevice device, CancellationToken ct) =>
@@ -67,7 +72,7 @@ internal sealed class PatientDeviceHistory(
     /// Whether an edit changes which records the device explains, so its attribution and sensor
     /// session history are worth redoing. A rename, a note or a reorder is not.
     /// </summary>
-    private static bool ChangesWhatItExplains(PatientDevice previous, PatientDevice updated) =>
+    internal static bool ChangesWhatItExplains(PatientDevice previous, PatientDevice updated) =>
         previous.DeviceCategory != updated.DeviceCategory
         || previous.CatalogId != updated.CatalogId
         || previous.StartDate != updated.StartDate
@@ -76,19 +81,21 @@ internal sealed class PatientDeviceHistory(
         || previous.SerialNumber != updated.SerialNumber;
 
     /// <summary>The device is saved whether or not this works, so a failure is logged and does not reach the caller.</summary>
-    private async Task RunInferenceAsync(
+    private async Task<bool> RunInferenceAsync(
         PatientDevice device, Func<ISensorSessionInferenceService, CancellationToken, Task> work, CancellationToken ct)
     {
         if (tenants.Context is not { } tenant)
-            return;
+            return true;
 
         try
         {
             await sessionInference.RunAsync(tenant, work, ct);
+            return true;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             logger.LogError(ex, "Sensor session inference failed for device {DeviceId}", device.Id);
+            return false;
         }
     }
 }

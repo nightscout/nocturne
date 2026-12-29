@@ -618,6 +618,18 @@ describe("createPointInspection beside a loop's basal and a meal", () => {
     expect(context?.nearbyBolus?.extendedPartInBasal).toBe(true);
   });
 
+  it("gathers the records of the bolus and the carbs there", () => {
+    const { context } = inspect_with({
+      findNearbyBolus: () => ({ time: at, insulin: 3, treatmentId: "meal", recordId: "b1" }),
+      findNearbyCarbs: () => ({ time: at, carbs: 40, treatmentId: "meal", recordId: "c1" }),
+    });
+
+    expect(context).toMatchObject({
+      nearbyBolus: { recordId: "b1" },
+      nearbyCarbs: { recordId: "c1" },
+    });
+  });
+
   it("previews a meal with its insulin and its carbs", () => {
     const inspection = inspect_with({
       findNearbyBolus: () => ({ time: at, insulin: 3 }),

@@ -2697,7 +2697,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         result.CorrelationId = (batch.FirstOrDefault(b => !b.Classification.ProducesNothing) ?? batch[0]).CorrelationId;
 
         var replaceable = await ReplaceableTempBasalsAsync(batch, stored, echoes, ct);
-        var (lastVersions, superseded) = Writing(batch, stored, echoes, replaceable, result);
+        var deletedByUser = await _keys.GetDeletedAfterReplacedAsync(
+            [.. treatments.Where(t => t.IsValid != false).Select(t => t.Id).OfType<string>().Except(storedCorrelations.Keys)], ct);
+        var (lastVersions, superseded) = Writing(batch, stored, echoes, replaceable, deletedByUser, result);
         var invalid = await SortInvalidAsync(lastVersions, batch, stored, result, ct);
         var writing = invalid.Writing;
         using var announcements = UploadedAnnouncements.Open(
@@ -3576,8 +3578,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// The treatments of the batch that write: per legacy id the last version that writes anything,
     /// and every treatment with no legacy id. One that Nocturne does not store writes nothing and keeps
-    /// nothing from being written, and so does one settled onto the content id of a record the user
-    /// deleted (<see cref="SettleIdentitiesAsync"/>), which is skipped as a user delete. An upstream edit
+    /// nothing from being written, and so does one of <paramref name="deletedByUser"/>
+    /// (<see cref="IDecomposedTreatmentKeys.GetDeletedAfterReplacedAsync"/>), or one settled onto the content id of a record the user
+    /// deleted (<see cref="SettleIdentitiesAsync"/>): both are skipped as a user delete. An upstream edit
     /// of a record write-back sent that Nocturne does not store is kept: its record loses every row
     /// (<see cref="DropAbsentAsync"/>), unless the write <see cref="DecomposerBase.RemovesNothing"/>. So is a stored
     /// treatment with nothing but an unread dose, which loses its other parts, and a stored one read from Nightscout
@@ -3596,7 +3599,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <returns>Those treatments, and the indices of the earlier versions each stands for, by its own index.</returns>
     private (List<BatchTreatment> LastVersions, IReadOnlyDictionary<int, IReadOnlyList<int>> Superseded) Writing(
         IReadOnlyList<BatchTreatment> batch, StoredRows stored, IReadOnlySet<Treatment> echoes,
-        IReadOnlySet<string> replaceable, TreatmentDecomposition result)
+        IReadOnlySet<string> replaceable, IReadOnlySet<string> deletedByUser, TreatmentDecomposition result)
     {
         var kinds = stored.Kinds();
         var heldByTempBasal = kinds
@@ -3639,9 +3642,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 continue;
             }
 
-            if (_deletedByUser.TryGetValue(treatment.Treatment, out var deleted) && deleted.Id == id)
+            var settled = _deletedByUser.TryGetValue(treatment.Treatment, out var deleted) && deleted.Id == id;
+            if (settled || (treatment.Treatment.IsValid != false && deletedByUser.Contains(id)))
             {
-                result.SkippedDeleted += deleted.Tombstones;
+                result.SkippedDeleted += settled ? deleted!.Tombstones : 1;
                 result.WritesNothing(treatment.Index);
                 continue;
             }
