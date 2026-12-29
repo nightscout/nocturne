@@ -362,14 +362,19 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const insulinDraft = insulinChapter();
   const followersDraft = followersChapter();
   const moreData = extras.length > 0 ? chapterOf("more-data", extras) : null;
+  // A glucose rule reads the sensor only, so there is none to make for a meter, or for a sensor that
+  // Nocturne cannot read.
+  const noGlucoseAlerts: LimitId[] =
+    onlyMeter || (!fromNightscout && glucoseDraft?.status === "not-yet")
+      ? ["no-glucose-alerts"]
+      : [];
   const alertsChapter: Draft = {
     ...chapterOf("alerts", alerts),
     status: "to-do",
-    // A glucose rule reads the sensor only, so there is none to make for a meter.
-    limits: onlyMeter ? ["no-glucose-alerts"] : [],
+    limits: noGlucoseAlerts,
     steps: [
       step("keep-device-alarms"),
-      ...(onlyMeter
+      ...(noGlucoseAlerts.length > 0
         ? []
         : [
             step("make-alert-rule"),
@@ -523,9 +528,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     const senders = [glucoseBy, insulin.by, carbs.by].filter((p) => p !== null);
     return {
       id,
+      limits: noGlucoseAlerts,
       steps: [
         nightscoutStep("check-every-app", ...senders, ...devices, ...followers),
-        nightscoutStep("check-alerts", ...alerts),
+        ...(noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts", ...alerts)]),
         nightscoutStep("compare-days"),
         nightscoutStep("turn-off-nightscout-connector"),
         nightscoutStep("export-nightscout"),

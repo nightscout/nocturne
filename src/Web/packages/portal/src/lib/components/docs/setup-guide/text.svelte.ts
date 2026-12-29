@@ -38,8 +38,7 @@ export function stepText(kind: StepKind, product = "Nocturne"): string {
     "enter-site-in-app": `In ${product}, open the Nightscout settings. Enter the address of your Nocturne site and the token.`,
     "scan-code": `In Site settings > Connectors & apps, add ${product} and scan the QR code with the app.`,
     "check-active": `Make sure that ${product} shows Active in Site settings > Connectors & apps.`,
-    "skip-source-in-setup":
-      "Continue the first-run setup without a data source. Nocturne cannot read a meter by itself.",
+    "skip-source-in-setup": "Continue the first-run setup without a data source.",
     "enter-meter-value": "In the Treatment log, add a BG check with the last value of your meter.",
     "check-glucose": "Make sure that your glucose shows in Nocturne.",
     "set-up-on-server": `Set up ${product} on your server. You do this one time for all the people on the server.`,
@@ -109,7 +108,7 @@ export function limitText(limit: LimitId): string {
     "store-listing-pending":
       "Until the widget is in the Microsoft Store, you must build it yourself.",
     "no-glucose-alerts":
-      "Nocturne cannot alert you about a low or a high glucose, because its glucose alerts use only the readings of a sensor.",
+      "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor.",
     "not-checked": "Nobody checked yet that this works with Nocturne.",
     "service-ends": "This service ends, and you cannot get its history after the end.",
   };

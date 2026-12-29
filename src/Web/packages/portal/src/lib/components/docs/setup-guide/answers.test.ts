@@ -119,6 +119,10 @@ describe("the plan of the answers", () => {
         expect(alerts.limits).toEqual(["no-glucose-alerts"]);
         expect(alerts.steps.map(({ kind }) => kind)).toEqual(["keep-device-alarms"]);
         expect(plan.chapters.flatMap(({ asks }) => asks)).not.toContain("sensor");
+        const kinds = plan.chapters.flatMap(({ steps }) => steps.map(({ kind }) => kind));
+        expect(kinds.filter((kind) => /alert-rule|test-rule|check-alerts/.test(kind))).toEqual([]);
+        const off = plan.chapters.find(({ id }) => id === "turn-off-nightscout");
+        if (off && off.steps.length > 0) expect(off.limits).toEqual(["no-glucose-alerts"]);
       }
     });
 
@@ -126,6 +130,17 @@ describe("the plan of the answers", () => {
       const meter = question("glucose", reading({}).asker).options.find(({ id }) => id === "meter");
       expect(meter?.description).toBeTruthy();
     });
+  });
+
+  it("promises no glucose alert for a sensor that Nocturne cannot read", () => {
+    const alerts = (start: string) =>
+      planOf(reading({ start: [start], glucose: ["dexcom-one-plus"] }), []).chapters.find(
+        ({ id }) => id === "alerts"
+      )!;
+    expect(alerts("new").limits).toEqual(["no-glucose-alerts"]);
+    expect(alerts("new").steps.map(({ kind }) => kind)).toEqual(["keep-device-alarms"]);
+    // Nightscout brings its readings.
+    expect(alerts("nightscout").limits).toEqual([]);
   });
 
   it("asks for the app of a sensor that no account has, on the phone of the person", () => {
@@ -144,6 +159,8 @@ describe("the plan of the answers", () => {
     expect(read({}).asker.sensorApps).toEqual(["xdrip", "xdrip4ios"]);
     expect(read({ phone: ["android"] }).asker.sensorApps).toEqual(["xdrip"]);
     expect(read({ app: ["xdrip"] }).selections.products).toEqual(["xdrip"]);
+    // Without an app for this phone, the question still has its answers.
+    expect(read({ phone: ["none"] }).asker.sensorApps).toEqual(["xdrip", "xdrip4ios"]);
     // The question stays, so that a person can change its answer.
     expect(read({ app: ["xdrip"] }).questions).toContain("app");
     expect(reading({ app: ["xdrip"] }).selections.products).toEqual([]);

@@ -67,9 +67,10 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
   const phone = { iphone: "iOS", android: "Android" }[
     offered(["iphone", "android"], answers.phone)[0] ?? ""
   ];
-  const sensorApps = appsFor(withoutApp, matrix).filter(
-    (id) => !phone || product(id).platforms.includes(phone)
-  );
+  const allApps = appsFor(withoutApp, matrix);
+  const onPhone = allApps.filter((id) => !phone || product(id).platforms.includes(phone));
+  // The plan still asks, so a person can always answer.
+  const sensorApps = onPhone.length > 0 ? onPhone : allApps;
 
   const applies: Partial<Record<QuestionId, boolean>> = {
     phone: !onlyMeter,
