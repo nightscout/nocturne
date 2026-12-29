@@ -1,0 +1,5 @@
+# Every crawler is welcome, those of AI products included.
+User-agent: *
+Allow: /
+
+Sitemap: https://getnocturne.dev/sitemap.xml
