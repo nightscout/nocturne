@@ -25,7 +25,7 @@ describe("PlanQuestion", () => {
       .element(question().getByRole("heading", { name: "Use the plan from your link?" }))
       .toBeVisible();
     expect(collapsed(question().element().textContent)).toContain(
-      "Nocturne marks these in the setup Dexcom Share, Nightscout, and Discord"
+      "Nocturne marks these in the setup Dexcom, Nightscout, and Discord"
     );
     expect(collapsed(question().element().textContent)).toContain(
       "This setup has no step for these A clock"
