@@ -17,7 +17,6 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
-using Nocturne.Tests.Shared.Connectors;
 
 namespace Nocturne.API.Tests.Services.DeviceStatuses;
 
@@ -106,7 +105,7 @@ public class DeviceStatusStoragePurificationTests
         var publisher = new DevicePublisher(
             service, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(),
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(),
-            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System, new InMemoryConnectorStateStore(), new PublishSkipTally(),
+            Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System, new PublishSkipTally(),
             new SettableTenantAccessor(), Processing, NullLogger<DevicePublisher>.Instance);
 
         (await publisher.PublishDeviceStatusAsync(

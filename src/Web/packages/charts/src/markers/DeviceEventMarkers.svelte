@@ -4,9 +4,10 @@
   import { getGlucoseChartContext } from "../context.svelte.js";
   import DeviceEventMarker from "./DeviceEventMarker.svelte";
   import { markerKey } from "../keys.js";
+  import type { MarkerClick } from "../marker-click.js";
 
   interface Props {
-    onMarkerClick?: (recordId: string) => void;
+    onMarkerClick?: MarkerClick;
   }
 
   let { onMarkerClick }: Props = $props();
@@ -25,6 +26,7 @@
       {@const xPos = chartCtx.xScale(marker.time)}
       {@const yPos = chartCtx.yScale(medianY)}
       <DeviceEventMarker
+        time={marker.time}
         {xPos}
         {yPos}
         eventType={marker.eventType}

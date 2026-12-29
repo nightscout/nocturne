@@ -261,6 +261,49 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         (Number(held, "duration"), Number(held, "absolute"), DoseOf(held)).Should().Be((0, 0.5, (2, 24)));
     }
 
+    /// <summary>
+    /// A temp basal that has no rate is sent on with none, as Nightscout would take a rate of 0 for no basal at all, and a
+    /// dose sent with it comes back as a dose alone.
+    /// </summary>
+    [Theory]
+    [InlineData(-50.0, "sent once", false)]
+    [InlineData(null, "sent once", false)]
+    [InlineData(-50.0, "sent once")]
+    [InlineData(-50.0, "notes over v3")]
+    [InlineData(-50.0, "carbs deleted")]
+    [InlineData(-50.0, "carbs deleted, then notes over v3")]
+    [InlineData(null, "sent once")]
+    [InlineData(null, "carbs deleted")]
+    public async Task ATempBasalWithoutARate_HasNoneUpstream(double? percent, string change, bool withDose = true)
+    {
+        var sent = SentWithDose(TempBasal, 2, 24);
+        foreach (var field in new[] { "absolute", "rate", "temp" })
+            sent.Remove(field);
+        if (percent is not null)
+            sent["percent"] = percent;
+        if (!withDose)
+            (sent["insulin"], sent["carbs"]) = (null, null);
+        await SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(sent));
+
+        await ChangeUploadWithDoseAsync(TempBasal, change);
+
+        var held = await TreatmentUpstreamAsync();
+        AssertNoRate(held);
+        (Number(held, "duration"), Number(held, "insulin")).Should().Be((30, withDose ? 2 : null));
+        await AssertPullsBackAsEchoAsync();
+
+        held["notes"] = "changed there";
+        await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/treatments", held);
+        await SyncAsync();
+
+        AssertNoRate(await OneV4Async(TempBasals));
+        if (withDose)
+            Number(await OneV4Async(Boluses), "insulin").Should().Be(2);
+
+        void AssertNoRate(JsonObject document) => (Number(document, "percent"), Number(document, "absolute"), Number(document, "rate"))
+            .Should().Be((percent, null, null));
+    }
+
     private async Task ChangeUploadWithDoseAsync(string eventType, string change)
     {
         async Task<string> RowAsync(string route) => (string)(await OneV4Async(route))["id"]!;

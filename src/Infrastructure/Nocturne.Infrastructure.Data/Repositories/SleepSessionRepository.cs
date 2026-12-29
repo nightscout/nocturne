@@ -262,7 +262,8 @@ public class SleepSessionRepository : ISleepSessionRepository
                     (answer.CreatedAt, answer.Source, answer.OriginalId, answer.DataSource) = sent;
                 }
 
-                await KeepEditsAsync(ctx, existing, entity, session.SentAsActivity, hidden, token);
+                // Of a deleted night only what a person changed comes back, not what its source measured.
+                await KeepEditsAsync(ctx, existing, entity, session.SentAsActivity && existing.DeletedAt is null, hidden, token);
                 if (hidden)
                     HistoryClampRefusalException.ThrowIfRefused(ctx, entity.EndTime);
                 ctx.SleepSessions.Remove(existing);
@@ -277,12 +278,12 @@ public class SleepSessionRepository : ISleepSessionRepository
         return upserted;
     }
 
-    /// <summary>Settles the fields a person changed on <paramref name="stored"/> in <paramref name="replacement"/>, which takes its place.</summary>
+    /// <summary>Gives <paramref name="replacement"/> what it keeps of <paramref name="stored"/>, whose place it takes (<see cref="PersonEdits"/>).</summary>
     private static async Task KeepEditsAsync(
         NocturneDbContext ctx, SleepSessionEntity stored, SleepSessionEntity replacement, bool sentAsActivity, bool hidden,
         CancellationToken ct)
     {
-        if (!PersonEdits.ReadsWhole(stored, ctx.AuditContext))
+        if (!PersonEdits.ReadsWhole(stored, sentAsActivity, ctx.AuditContext))
             return;
 
         var whole = hidden ? await ctx.WriteWithHistoryClampLiftedAsync(ReadAsync, ct) : await ReadAsync(ct);

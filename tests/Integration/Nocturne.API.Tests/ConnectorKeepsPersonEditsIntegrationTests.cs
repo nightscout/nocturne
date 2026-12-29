@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Xunit;
 using Xunit.Abstractions;
@@ -355,6 +356,47 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
             await SyncAsync(Corrected, 50);
 
         (await HealthRowAsync(kind, id)).Should().Be((stored.Id, signedIn ? Edited : Corrected, 50));
+    }
+
+    [Theory]
+    [InlineData("/api/v1/activity")]
+    [InlineData("/api/v4/activity/{0}")]
+    public async Task An_app_that_edits_a_night_as_an_activity_leaves_its_stages_and_score(string route)
+    {
+        var id = $"night-{Guid.NewGuid():N}";
+        await PublishAsync(p => p.Metadata.PublishSleepSessionsAsync(
+            [
+                new SleepSession
+                {
+                    StartTime = Stored, EndTime = Stored.AddHours(8), DurationMs = 28_800_000, TotalSleepMs = 25_000_000, SleepScore = 81,
+                    Source = SleepSource.Oura, OriginalId = id,
+                    Stages = [new() { StartTime = Stored, EndTime = Stored.AddHours(1), Stage = SleepStageType.Deep }],
+                },
+            ],
+            Source));
+        async Task<SleepSessionEntity> NightAsync()
+        {
+            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+            return await db.SleepSessions.AsNoTracking().Include(s => s.Stages).SingleAsync(s => s.OriginalId == id);
+        }
+        var night = await NightAsync();
+        using var app = CreateAuthenticatedClient();
+
+        var response = await app.PutAsJsonAsync(string.Format(route, night.Id), new JsonObject
+        {
+            ["_id"] = night.Id.ToString(),
+            ["type"] = "sleep",
+            ["mills"] = new DateTimeOffset(Stored).ToUnixTimeMilliseconds(),
+            ["created_at"] = "2026-11-03T12:00:00.000Z",
+            ["duration"] = 480,
+            ["notes"] = "slept badly",
+        });
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        var after = await NightAsync();
+        after.MetadataJson.Should().Contain("slept badly");
+        (after.Id, after.SleepScore, after.TotalSleepMs).Should().Be((night.Id, night.SleepScore, night.TotalSleepMs));
+        after.Stages.Should().ContainSingle().Which.Stage.Should().Be(nameof(SleepStageType.Deep));
     }
 
     private static Treatment Meal(string id, DateTime at, double insulin, double carbs) => new()

@@ -22,10 +22,11 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// </summary>
 /// <remarks>
 /// Who writes decides, by the audit actor. A person (<see cref="AuditContextExtensions.IsPerson"/>) marks the fields
-/// they change in <see cref="IPersonEditedEntity.EditedFields"/>. A connector, or other work of the system, leaves
-/// the marked fields as they are. An uploader's or an API client's write is neither: it is stored whole, and a
-/// marked field it changes is no longer the person's. A marked field that a later edit leaves out keeps its value,
-/// since no sync would fill it again.
+/// they change in <see cref="IPersonEditedEntity.EditedFields"/>. A connector, or other work of the system, leaves the
+/// marked fields as they are. An uploader's or an API client's write is neither: it is stored whole, and a marked field
+/// it changes is no longer the person's. Of a night sent as a Nightscout activity, whoever sends it, only what an
+/// activity can say is written (<see cref="TakeWhatAnActivityCannotSay"/>). A marked field that a later edit leaves out
+/// keeps its value, since no sync would fill it again.
 /// <para>
 /// A field that no form lets a person change (a key, provenance, a link to another record or to a device, the UTC
 /// offset, which a client can fill in by itself) is never marked, so it follows the source. Values that only mean
@@ -508,18 +509,18 @@ public static class PersonEdits
     /// </summary>
     /// <param name="stored">Read with its stages and samples when <see cref="ReadsWhole"/> says so.</param>
     /// <param name="replacement">The night as the writer sent it.</param>
-    /// <param name="sentAsActivity"><see cref="SleepSession.SentAsActivity"/>.</param>
+    /// <param name="sentAsActivity"><see cref="SleepSession.SentAsActivity"/>, onto a night that is not deleted.</param>
     /// <param name="writer">Who writes.</param>
     internal static void Onto(SleepSessionEntity stored, SleepSessionEntity replacement, bool sentAsActivity, IAuditContext? writer)
     {
-        if (!ReadsWhole(stored, writer))
+        if (!ReadsWhole(stored, sentAsActivity, writer))
             return;
 
+        if (sentAsActivity)
+            TakeWhatAnActivityCannotSay(stored, replacement);
         var fields = SleepFieldsOf(stored.EditedFields, stored.MetadataJson, replacement.MetadataJson);
         var row = new SleepSessionEntity { EditedFields = stored.EditedFields };
         CopyAll(stored, row);
-        if (sentAsActivity && writer.IsPerson())
-            TakeWhatAnActivityCannotSay(stored, replacement);
         Write(row, fields, IsOfConnector(stored), writer, () => CopyAll(replacement, row));
         CopyAll(row, replacement);
         replacement.EditedFields = row.EditedFields;
@@ -538,7 +539,7 @@ public static class PersonEdits
             && night.Source is nameof(SleepSource.Google) or nameof(SleepSource.Oura));
 
     /// <summary>
-    /// Gives <paramref name="edit"/>, a night a person edited as a Nightscout activity
+    /// Gives <paramref name="edit"/>, a night sent as a Nightscout activity
     /// (<see cref="ActivityStateSpanMapper.ToSleepSession"/>), what an activity cannot say from <paramref name="stored"/>: it knows
     /// the times, whether the night is a nap, and the notes, and gives the time from start to end for the length and for
     /// the time asleep.
@@ -562,11 +563,21 @@ public static class PersonEdits
         ];
         foreach (var field in SleepSessionFields.Where(field => taken.Contains(field.Name)))
             field.Copy(stored, edit);
+        (edit.DetectionMethod, edit.SourceDevice, edit.SourceApp) = (stored.DetectionMethod, stored.SourceDevice, stored.SourceApp);
+
+        var metadata = MetadataOf(edit.MetadataJson);
+        foreach (var (key, value) in MetadataOf(stored.MetadataJson))
+            if (!ActivityStateSpanMapper.SleepMetadataKeys.Contains(key))
+                metadata.TryAdd(key, value?.DeepClone());
+        edit.MetadataJson = metadata.Count == 0 ? null : metadata.ToJsonString();
     }
 
-    /// <summary>Whether a write of <paramref name="writer"/> onto <paramref name="stored"/> sets or meets a person's edit.</summary>
-    internal static bool ReadsWhole(SleepSessionEntity stored, IAuditContext? writer) =>
-        stored.EditedFields is not null || writer.IsPerson();
+    /// <summary>
+    /// Whether a write of <paramref name="writer"/> onto <paramref name="stored"/> sets or meets a person's edit, or leaves
+    /// out what the night holds because it was sent as an activity.
+    /// </summary>
+    internal static bool ReadsWhole(SleepSessionEntity stored, bool sentAsActivity, IAuditContext? writer) =>
+        sentAsActivity || stored.EditedFields is not null || writer.IsPerson();
 
     /// <summary><see cref="Write(object, IAuditContext, Action)"/> for a write of <paramref name="sent"/> onto a time span.</summary>
     internal static void Write(StateSpanEntity row, StateSpan sent, IAuditContext? writer, Action write)

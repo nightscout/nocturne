@@ -3,7 +3,7 @@
   // turns on `deferDrawing` alone.
   import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
   import { createLegendState } from "@nocturne/charts";
-  import { transformChartData } from "@nocturne/charts/core";
+  import { transformChartData, type DeviceEventMarkerDto } from "@nocturne/charts/core";
   import type { BasalDeliveryOrigin, MealPeriod } from "#lib/api/index.js";
   import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import type { PredictionData } from "#lib/api/predictions.remote.js";
@@ -18,7 +18,15 @@
     /** Narrower than a phone, so the header's controls take their own line. */
     narrow?: boolean;
     glucoseUnits?: GlucoseUnits;
-    carbMarkers?: { time: number; carbs: number; mealPeriod?: MealPeriod }[];
+    carbMarkers?: {
+      time: number;
+      carbs: number;
+      mealPeriod?: MealPeriod;
+      treatmentId?: string;
+      recordId?: string;
+      isOffset?: boolean;
+    }[];
+    deviceEventMarkers?: DeviceEventMarkerDto[];
     bgCheckMarkers?: { time: number; glucose: number }[];
     bolusMarkers?: {
       time: number;
@@ -68,6 +76,7 @@
     narrow = false,
     glucoseUnits,
     carbMarkers = [],
+    deviceEventMarkers = [],
     bgCheckMarkers = [],
     bolusMarkers = [],
     basalInjectionMarkers = [],
@@ -107,6 +116,7 @@
       invalidGlucoseData,
       bolusMarkers,
       carbMarkers,
+      deviceEventMarkers,
       bgCheckMarkers,
       basalInjectionMarkers,
       basalSeries,
