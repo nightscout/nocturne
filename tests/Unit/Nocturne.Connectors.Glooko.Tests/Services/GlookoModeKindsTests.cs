@@ -1,6 +1,8 @@
 using FluentAssertions;
 using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Xunit;
 
 namespace Nocturne.Connectors.Glooko.Tests.Services;
@@ -49,5 +51,18 @@ public class GlookoModeKindsTests
                 prefix == stored ? new HashSet<DateTime> { Day.AddDays(day) } : new HashSet<DateTime>()));
 
         judged.Should().Be(expected);
+    }
+
+    /// <summary>A meal without a guid is stored under a hash as carbs of the app are, and only its time and carbs tell it apart.</summary>
+    [Fact]
+    public void Only_carbs_that_V2_cannot_read_again_stay()
+    {
+        var at = Day.AddHours(12);
+        var meal = GlookoV4TreatmentMapper.MealCarbIntakeLegacyId(null, at.AddHours(-5), 60);
+
+        GlookoV4TreatmentMapper.StaysInV2(new KeyedCarbs(meal, at, 60, null)).Should().BeFalse("its hash holds the pump's local time");
+        GlookoV4TreatmentMapper.StaysInV2(new KeyedCarbs(meal, at, 61, null)).Should().BeTrue();
+        GlookoV4TreatmentMapper.StaysInV2(new KeyedCarbs("glooko_v3meal_m1", at, 60, null)).Should().BeFalse();
+        GlookoV4TreatmentMapper.StaysInV2(new KeyedCarbs("glooko_0123", at, 60, "glooko_key")).Should().BeFalse("it came with a pump bolus");
     }
 }

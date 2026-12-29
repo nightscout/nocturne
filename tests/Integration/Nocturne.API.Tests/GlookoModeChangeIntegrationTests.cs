@@ -328,6 +328,36 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
             .Should().BeEquivalentTo([.. All("recent"), .. wholeHistory ? All("old") : []]);
     }
 
+    /// <summary>V2 does not read what a person logged in the app, and V3 stores it under an id that does not say so.</summary>
+    [Fact]
+    public async Task Carbs_logged_in_the_app_stay_on_a_change_to_V2_and_the_others_are_stored_once()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        var logged = Guid.CreateVersion7();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            db.CarbIntakes.Add(new Nocturne.Infrastructure.Data.Entities.V4.CarbIntakeEntity
+            {
+                Id = logged,
+                TenantId = Fixture.TenantId,
+                Timestamp = Recent.AddHours(18),
+                Carbs = 25,
+                DataSource = DataSources.GlookoConnector,
+                LegacyId = "glooko_0123456789abcdef",
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await ChangeToAsync(GlookoReadMode.V2);
+
+        (await StoredAsync()).Should().NotContain(["bolus carbs recent", "meal recent"]);
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            (await db.CarbIntakes.Where(row => row.DeletedAt == null).Select(row => row.Id).ToListAsync()).Should().Equal(logged);
+        await SyncAsync();
+        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain(["bolus carbs recent", "meal recent"]);
+    }
+
     /// <summary>The oldest day that a change reads again has the records of the new mode, and the one before those of the old.</summary>
     [Fact]
     public async Task The_days_around_the_start_of_what_is_read_again_are_stored_once_over_two_changes()
