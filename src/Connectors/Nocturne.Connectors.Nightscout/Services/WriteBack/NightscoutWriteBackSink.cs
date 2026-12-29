@@ -339,18 +339,21 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         [.. sentIds.Select(id => new SentDocument(id, IsNocturnes: true))];
 
     /// <inheritdoc cref="IUpstreamDeletion{T}.RemoveAcceptedAsync"/>
-    public async Task RemoveAcceptedAsync(T sent, CancellationToken ct = default)
+    public async Task RemoveAcceptedAsync(T sent, bool deletedUpstream, CancellationToken ct = default)
     {
         if (!_accepted.TryGetValue(sent, out _))
             return;
 
         IReadOnlyCollection<SentDocument> documents = [];
-        await LoggingUnsentDeleteAsync(async () => documents = await OwnDocumentsOfAsync(sent, ct), ct);
-        await RemoveAsync(documents, ct);
+        await LoggingUnsentDeleteAsync(async () => documents = await DocumentsOfAsync(sent, ct), ct);
+        await RemoveAsync([.. documents.Where(document => deletedUpstream || document.IsNocturnes)], ct);
     }
 
-    /// <summary>The documents upstream may hold of <paramref name="sent"/> that only write-back can have stored; none unless a sink names them.</summary>
-    protected virtual Task<IReadOnlyCollection<SentDocument>> OwnDocumentsOfAsync(T sent, CancellationToken ct) =>
+    /// <summary>
+    /// The documents upstream may hold of <paramref name="sent"/>, which was deleted, that write-back stored or wrote
+    /// onto; none unless a sink names them.
+    /// </summary>
+    protected virtual Task<IReadOnlyCollection<SentDocument>> DocumentsOfAsync(T sent, CancellationToken ct) =>
         Task.FromResult<IReadOnlyCollection<SentDocument>>([]);
 
     private Task RemoveAsync(IReadOnlyCollection<SentDocument> documents, CancellationToken ct) =>

@@ -524,9 +524,9 @@ internal class TreatmentReadService : ITreatmentStore
         _projection.GetReshapedAsync(write, besideStored, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyCollection<SentDocument>> GetDeletedDocumentsAsync(
+    public async Task<IReadOnlyCollection<DeletedDocument>> GetDeletedDocumentsAsync(
         IReadOnlyCollection<Guid> rows, bool asOneDocument, CancellationToken ct = default) =>
-        [.. (await _sentRecords.GetDeletedDocumentsAsync(rows, asOneDocument, ct)).Where(d => !d.HeldLive).Select(d => d.Document).Distinct()];
+        [.. (await _sentRecords.GetDeletedDocumentsAsync(rows, asOneDocument, ct)).Where(d => !d.HeldLive)];
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(
