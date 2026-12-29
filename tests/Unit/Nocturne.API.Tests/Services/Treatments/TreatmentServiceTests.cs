@@ -1059,7 +1059,7 @@ public class TreatmentServiceTests
         var bolus = new Bolus { Id = Guid.CreateVersion7(), Insulin = 2 };
         var stored = new Treatment { Id = "1", RecordId = bolus.Id, Insulin = 2 };
         _mockStore.Setup(x => x.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<Nocturne.Core.Contracts.Treatments.SentDocument>>());
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<SentDocument>>());
         var hiddenCopies = new HiddenTreatmentCopies();
         Stores(hiddenCopies, new StoredTreatment.Named(stored, 0) { LegacyId = "app-1", InsertedRows = [bolus.Id] });
         var scopes = new Mock<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();

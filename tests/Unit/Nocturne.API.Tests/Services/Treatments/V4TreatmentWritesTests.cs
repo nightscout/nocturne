@@ -905,6 +905,7 @@ public class V4TreatmentWritesTests
     public async Task AConnectorsChangeOfADoseOnItsWay_IsSentByThatSend()
     {
         _unsent.Add(_bolus.Id);
+        Removes(_ => false);
         _answer = async sent =>
         {
             if (sent.Insulin != 4)
@@ -919,7 +920,7 @@ public class V4TreatmentWritesTests
 
         await SendAsync(Edited(4), _bolus);
 
-        _updates.Select(t => t.Insulin).Should().EndWith(6).And.HaveCount(2);
+        _updates.Select(t => t.Insulin).Should().Equal(4, 6);
     }
 
     /// <summary>The service scope of the send cannot be opened, so the action never sends its row, and the next send does.</summary>
