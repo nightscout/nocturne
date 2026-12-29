@@ -168,6 +168,29 @@ public class SiteTests
     }
 
     [Theory]
+    [InlineData("before it asked for anything")]
+    [InlineData("after its access ran out")]
+    [InlineData("while the site does not answer")]
+    public async Task A_TV_that_is_disconnected_leaves_the_sites_list_and_stores_nothing(string when)
+    {
+        Intents();
+        var client = Client();
+        if (when == "after its access ran out")
+        {
+            await client.ActiveAsync(CancellationToken.None);
+            _now = _now.AddHours(2);
+        }
+        else if (when == "while the site does not answer")
+            _site.Answers["/api/oauth/token"] = _ => (HttpStatusCode.BadGateway, null);
+
+        await client.ForgetAsync();
+
+        _links.Saved.Should().BeEmpty();
+        _site.Requests.Any(r => r.Path == $"/api/v4/client-devices/{Device}").Should().Be(when != "while the site does not answer");
+        _site.BodiesOf("/api/oauth/revoke").Should().ContainSingle();
+    }
+
+    [Theory]
     [InlineData("a page of a proxy")]
     [InlineData(null)]
     public async Task A_refusal_that_is_not_the_sites_own_keeps_the_link(string? page)

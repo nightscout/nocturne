@@ -381,6 +381,9 @@ public class SetupTests : IDisposable
                 return new HttpResponseMessage(HttpStatusCode.OK);
             }
 
+            if (request.RequestUri.AbsolutePath != "/api/oauth/token")
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+
             Asked.SetResult();
             await Answer.Task;
             return new HttpResponseMessage(HttpStatusCode.OK)

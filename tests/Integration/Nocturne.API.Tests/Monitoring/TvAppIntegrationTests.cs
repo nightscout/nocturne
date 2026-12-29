@@ -99,19 +99,24 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         (await client.ActiveAsync(CancellationToken.None)).Should().ContainSingle().Which.Answered.Should().BeFalse();
     }
 
-    [Fact]
-    public async Task A_disconnected_TV_has_no_way_back_in_and_leaves_the_device_list()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_disconnected_TV_has_no_way_back_in_and_leaves_the_device_list(bool justStarted)
     {
         var client = await ConnectAsync(mayAcknowledge: false);
         await client.ActiveAsync(CancellationToken.None);
         var link = _links.Saved!;
+        if (justStarted)
+            client = new SiteClient(_http, link, _links, () => DateTimeOffset.UtcNow);
 
         await client.ForgetAsync();
 
         _links.Saved.Should().BeNull();
         await using var db = Fixture.CreateDbContext(_tenantId);
         (await db.ClientDevices.AsNoTracking().AnyAsync(d => d.InstallId == link.InstallId)).Should().BeFalse();
-        var again = new SiteClient(_http, link, new Links(), () => DateTimeOffset.UtcNow);
+        // The credential the TV had last: the site takes an older one as stolen.
+        var again = new SiteClient(_http, client.Link, new Links(), () => DateTimeOffset.UtcNow);
         await again.Invoking(c => c.ActiveAsync(CancellationToken.None)).Should().ThrowAsync<SiteLinkEndedException>();
     }
 

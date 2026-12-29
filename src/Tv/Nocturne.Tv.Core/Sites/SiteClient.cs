@@ -34,12 +34,15 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
     /// <param name="ct">Stops the renewal.</param>
     /// <param name="refused">A token the site refused before its time, which is not given out again.</param>
     /// <exception cref="SiteLinkEndedException">The site no longer accepts this TV.</exception>
-    public async Task<string> AccessTokenAsync(CancellationToken ct, string? refused = null)
+    public Task<string> AccessTokenAsync(CancellationToken ct, string? refused = null) =>
+        AccessTokenAsync(refused, afterForgotten: false, ct);
+
+    private async Task<string> AccessTokenAsync(string? refused, bool afterForgotten, CancellationToken ct)
     {
         await _renewing.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_forgotten)
+            if (_forgotten && !afterForgotten)
                 throw new SiteLinkEndedException();
             if (_access is { } access && access.Token != refused && clock() < access.ExpiresAt - RenewBefore)
                 return access.Token;
@@ -63,7 +66,8 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             if (renewed != _link)
             {
                 _link = renewed;
-                store.Save(_link);
+                if (!_forgotten)
+                    store.Save(_link);
             }
 
             return token.AccessToken;
@@ -92,8 +96,8 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
     }
 
     /// <summary>
-    /// Forgets the link, and asks the site to end it. It waits for a renewal that is under way, which would
-    /// otherwise store the link again.
+    /// Forgets the link, and asks the site to take the TV off its list of devices, and with it all of its access.
+    /// It waits for a renewal that is under way, which would otherwise store the link again.
     /// </summary>
     public async Task ForgetAsync()
     {
@@ -108,19 +112,16 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             _renewing.Release();
         }
 
-        if (_access is { } access && _device is { } device)
+        try
         {
-            // Takes the TV off the site's list of devices, and with it all of its access.
-            using var request = new HttpRequestMessage(HttpMethod.Delete, new Uri(_link.Address, $"/api/v4/client-devices/{device.Id}"));
-            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access.Token);
-            try
-            {
-                using var answer = await http.SendAsync(request).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (SitePairing.IsNetworkFailure(ex, CancellationToken.None))
-            {
-                // The TV keeps no credential. The site still lists it, where its owner can remove it.
-            }
+            // Registering a TV that the site already lists gives the id it has there.
+            var device = _device?.Id ?? await RegisterAsync(afterForgotten: true, CancellationToken.None).ConfigureAwait(false);
+            using var answer = await SendAsync(
+                HttpMethod.Delete, $"/api/v4/client-devices/{device}", null, CancellationToken.None, afterForgotten: true).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is SiteLinkEndedException or JsonException || SitePairing.IsNetworkFailure(ex, CancellationToken.None))
+        {
+            // The TV keeps no credential. Where the site still lists it, its owner can remove it.
         }
 
         await SitePairing.EndAsync(http, _link).ConfigureAwait(false);
@@ -174,13 +175,18 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
         if (_device is { } known && clock() < known.RegisterAgainAt)
             return known.Id;
 
-        using var answer = await SendAsync(
-            HttpMethod.Post, "/api/v4/client-devices",
-            new { installId = _link.InstallId, kind = "tv", capabilities = new[] { "notify" } }, ct).ConfigureAwait(false);
-        await EnsureMayShowAsync(answer).ConfigureAwait(false);
-        var id = (await SiteJson.ReadAsync<DeviceRegistered>(answer).ConfigureAwait(false)).Id;
+        var id = await RegisterAsync(afterForgotten: false, ct).ConfigureAwait(false);
         _device = (id, clock() + RegisterEvery);
         return id;
+    }
+
+    private async Task<Guid> RegisterAsync(bool afterForgotten, CancellationToken ct)
+    {
+        using var answer = await SendAsync(
+            HttpMethod.Post, "/api/v4/client-devices",
+            new { installId = _link.InstallId, kind = "tv", capabilities = new[] { "notify" } }, ct, afterForgotten).ConfigureAwait(false);
+        await EnsureMayShowAsync(answer).ConfigureAwait(false);
+        return (await SiteJson.ReadAsync<DeviceRegistered>(answer).ConfigureAwait(false)).Id;
     }
 
     /// <summary>
@@ -194,12 +200,13 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
         answer.EnsureSuccessStatusCode();
     }
 
-    private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct)
+    private async Task<HttpResponseMessage> SendAsync(
+        HttpMethod method, string path, object? body, CancellationToken ct, bool afterForgotten = false)
     {
         string? refused = null;
         while (true)
         {
-            var token = await AccessTokenAsync(ct, refused).ConfigureAwait(false);
+            var token = await AccessTokenAsync(refused, afterForgotten, ct).ConfigureAwait(false);
             using var request = new HttpRequestMessage(method, new Uri(_link.Address, path));
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
             if (body is not null)
