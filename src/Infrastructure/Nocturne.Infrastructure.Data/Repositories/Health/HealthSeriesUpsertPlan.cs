@@ -25,6 +25,10 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 /// row a record writes counts as a key of that record.
 /// </para>
 /// <para>
+/// What a record writes onto a row follows <see cref="PersonEdits"/>, so a writer saves the plan inside
+/// <see cref="PersonEdits.AgainAsync{TRow, TResult}"/>.
+/// </para>
+/// <para>
 /// The unique indexes span the whole tenant, so a history-clamped writer's keys are read again with the clamp
 /// lifted where it is shown no live row. A row found only then is answered as the writer sent the record, under the
 /// row's id, and as updated even when it already held the same.
@@ -73,7 +77,7 @@ internal static class HealthSeriesUpsertPlan
                 writes.Add(new(position, entity, UpsertOutcome.Created, entity));
             else
             {
-                row.UpsertKeepingSyncKey(() => applyUpdate(row, model));
+                PersonEdits.Write(row, db.AuditContext, () => row.UpsertKeepingSyncKey(() => applyUpdate(row, model)));
                 row.DeletedAt = null;
                 var entry = db.Entry(row);
                 db.CutToStored(entry);

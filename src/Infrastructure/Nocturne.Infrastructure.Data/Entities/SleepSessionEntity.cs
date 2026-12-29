@@ -9,8 +9,14 @@ namespace Nocturne.Infrastructure.Data.Entities;
 /// Maps to Nocturne.Core.Models.SleepSession.
 /// </summary>
 [Table("sleep_sessions")]
-public class SleepSessionEntity : ITenantScoped, IAuditable, ISoftDeletable, IOriginalIdentified, IUpstreamFingerprinted, IWriteBackFingerprinted
+public class SleepSessionEntity : ITenantScoped, IAuditable, ISoftDeletable, IOriginalIdentified, IUpstreamFingerprinted, IWriteBackFingerprinted, IPersonEditedEntity
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [ConcurrencyCheck]
+    [Column("edited_fields")]
+    public string[]? EditedFields { get; set; }
+
     /// <summary>
     /// The unique identifier of the tenant this record belongs to.
     /// </summary>

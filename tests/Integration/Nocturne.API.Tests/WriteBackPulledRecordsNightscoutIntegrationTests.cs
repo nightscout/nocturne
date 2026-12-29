@@ -447,14 +447,18 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         await UploadAsync(kind, 40);
         if (pulled)
             await SyncAsync();
-        Guid row;
-        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
-            row = (await Rows(db).ToAsyncEnumerable().SelectMany(rows => rows.Select(r => r.Id).AsAsyncEnumerable()).ToListAsync()).Single();
 
-        await DeleteAsync($"/api/v4/{route}/{row}");
+        await DeleteNativelyAsync(route);
 
         (await StoredAsync(kind)).Should().BeEmpty();
         (await UpstreamAsync(kind)).Should().BeEmpty();
+    }
+
+    private async Task DeleteNativelyAsync(string route)
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var row = (await Rows(db).ToAsyncEnumerable().SelectMany(rows => rows.Select(r => r.Id).AsAsyncEnumerable()).ToListAsync()).Single();
+        await DeleteAsync($"/api/v4/{route}/{row}");
     }
 
     /// <summary>A heart rate or step count uploaded with no id goes upstream under its row's, by which a pull knows it.</summary>

@@ -206,11 +206,13 @@ builder.Services.AddControllers(options =>
 {
     options.Filters.Add<JsonBodySizeFilter>();
     options.Filters.Add<NightscoutJsonFilter>();
+    options.Filters.Add<ScheduleConventionFilter>();
     options.Filters.Add<TenantCacheVaryFilter>();
     options.Filters.Add<RecreationBlockedFilter>();
     options.Filters.Add<RefusalFilter>();
     options.Filters.Add<RemoteAccountAccessFilter>();
     options.Filters.Add<RelayOnlyOwnerFilter>();
+    options.Filters.Add<PausedOwnerFilter>();
     options.Filters.AddService<ReadAccessAuditFilter>();
     options.AddNocturneBindingConventions();
 })

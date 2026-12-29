@@ -1,7 +1,11 @@
 <script lang="ts" module>
   export interface MemberChanges {
     roleIds?: string[];
+    /** The roles the editor opened with, so that the save changes only what the person changed. */
+    seenRoleIds?: string[];
     permissions?: string[];
+    /** As `seenRoleIds`, for `permissions`. */
+    seenPermissions?: string[];
     limitTo24Hours?: boolean;
     /** The new end instant, or null to remove the end. */
     accessEndsAt?: string | null;
@@ -238,7 +242,9 @@
   function handleSave() {
     onSave({
       roleIds: areRolesDirty ? editingRoleIds : undefined,
+      seenRoleIds: areRolesDirty ? originalRoleIds : undefined,
       permissions: arePermissionsDirty ? editingPermissions : undefined,
+      seenPermissions: arePermissionsDirty ? originalPermissions : undefined,
       limitTo24Hours: isLimitDirty ? editingLimitTo24Hours : undefined,
       accessEndsAt: isEndDirty
         ? editingEndDay === ""

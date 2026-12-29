@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
@@ -41,8 +42,10 @@
   const idPrefix = $derived(`team-access-edit-${team.teamId}`);
 
   const offered = $derived(roles.filter((r) => r.canGiveToTeam === true));
+  /** What the person changes from. A later read of the team does not change what they see here. */
+  const opened = untrack(() => team);
   const heldNotOffered = $derived(
-    (team.roles ?? []).filter((held) => !offered.some((r) => r.id === held.id))
+    (opened.roles ?? []).filter((held) => !offered.some((r) => r.id === held.id))
   );
 
   let pickedRoleIds = $state<string[] | null>(null);
@@ -51,12 +54,12 @@
 
   const roleIds = $derived(
     pickedRoleIds ??
-      (team.roles ?? []).map((r) => r.id ?? "").filter((id) => offered.some((r) => r.id === id))
+      (opened.roles ?? []).map((r) => r.id ?? "").filter((id) => offered.some((r) => r.id === id))
   );
-  const limited = $derived(limitForced || (pickedLimit ?? team.limitTo24Hours === true));
-  const endDay = $derived(
-    pickedEndDay ?? (team.accessEndsAt && !team.hasEnded ? accessEndDay(team.accessEndsAt) : "")
-  );
+  const limited = $derived(limitForced || (pickedLimit ?? opened.limitTo24Hours === true));
+  const openedEndDay =
+    opened.accessEndsAt && !opened.hasEnded ? accessEndDay(opened.accessEndsAt) : "";
+  const endDay = $derived(pickedEndDay ?? openedEndDay);
 
   const endOffered = $derived(
     isAccessEndChoiceValid(endDay, { now: now.current, ceiling: callerAccessEndsAt }, true)
@@ -68,7 +71,17 @@
     onSave({
       roleIds,
       limitTo24Hours: limited,
-      accessEndsAt: endDay === "" ? null : accessEndInstant(endDay),
+      accessEndsAt:
+        endDay === ""
+          ? null
+          : endDay === openedEndDay
+            ? (opened.accessEndsAt ?? null)
+            : accessEndInstant(endDay),
+      seen: {
+        roleIds: (opened.roles ?? []).flatMap((r) => r.id ?? []),
+        limitTo24Hours: opened.limitTo24Hours === true,
+        accessEndsAt: opened.accessEndsAt,
+      },
     });
   }
 </script>
@@ -109,9 +122,9 @@
       limitForcedReason="You can see only the last 24 hours, so the access that you give must keep this limit."
     />
 
-    {#if team.hasEnded && team.accessEndsAt}
+    {#if opened.hasEnded && opened.accessEndsAt}
       <p class="text-sm text-muted-foreground">
-        This access ended on {formatMediumDate(accessEndDate(team.accessEndsAt))}. A new end date,
+        This access ended on {formatMediumDate(accessEndDate(opened.accessEndsAt))}. A new end date,
         or no end date, starts the access again for the approved staff.
       </p>
     {/if}
