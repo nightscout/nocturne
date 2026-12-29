@@ -54,7 +54,10 @@ describe("DeviceEventMarkers", () => {
       .querySelector("g.cursor-pointer")!
       .dispatchEvent(new MouseEvent("click", { bubbles: true }));
 
-    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("event1");
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith(
+      "event1",
+      new Date("2026-01-01T00:30:00Z")
+    );
   });
 
   it("draws each marker with the icon of what it renews", async () => {
