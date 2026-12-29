@@ -49,6 +49,7 @@ public static class NotificationReadScopes
             [InAppNotificationType.ExternalApp] = Messages,
             [InAppNotificationType.MembershipRequested] = Messages,
             [InAppNotificationType.ConnectorInsulinUnread] = Messages,
+            [InAppNotificationType.ApiKeyStoredInRecords] = Messages,
             [InAppNotificationType.SystemFallbackFailed] = Messages,
             [InAppNotificationType.GlucoseCompressionLowReview] = Glucose,
             [InAppNotificationType.MealMatchingSuggestedMatch] = Meals,
