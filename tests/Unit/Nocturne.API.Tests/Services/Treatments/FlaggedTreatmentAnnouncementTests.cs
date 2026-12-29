@@ -51,7 +51,7 @@ public sealed class FlaggedTreatmentAnnouncementTests : IDisposable
         var contexts = _db.CreateContext(TenantId).AsFactory();
         var linker = DeduplicationModules.Linker(contexts);
         var audit = new AuditContext();
-        _announcer = new AnnouncementRecordChangeSubscriber(broadcast.Object, time);
+        _announcer = new AnnouncementRecordChangeSubscriber(broadcast.Object, TestTenantCache.Create(), time);
         var changes = new Mock<IRecordChangePublisher>();
         changes.Setup(c => c.PublishAsync(It.IsAny<RecordsChanged>(), It.IsAny<CancellationToken>()))
             .Returns(async (RecordsChanged batch, CancellationToken ct) =>
@@ -339,6 +339,81 @@ public sealed class FlaggedTreatmentAnnouncementTests : IDisposable
 
         var sent = _sent.Should().ContainSingle().Subject;
         (sent.Title, sent.Message).Should().Be((eventType, eventType == "Site Change" ? "." : "Pod expired"));
+    }
+
+    /// <summary>
+    /// Text that somebody adds in the followed site moves the flag to a Note of its own, which the follower stores as a new record.
+    /// </summary>
+    [Theory]
+    [InlineData("Correction Bolus", """ "insulin": 1.2 """)]
+    [InlineData("Carb Correction", """ "carbs": 12 """)]
+    [InlineData("Meal Bolus", """ "insulin": 1.2, "carbs": 12 """)]
+    [InlineData("BG Check", """ "glucose": 320, "glucoseType": "Finger", "units": "mg/dl" """)]
+    [InlineData("Temp Basal", """ "absolute": 0.8, "duration": 30 """)]
+    public async Task Text_added_to_a_copy_that_was_sent_does_not_send_it_again(string eventType, string fields)
+    {
+        await SendAsync(Upload(eventType, fields));
+        await CopyCreatedAsync();
+        _sent.Should().ContainSingle();
+
+        await SendAsync(Upload(eventType, fields, "Pod expired"));
+        _created.Should().ContainSingle().Which.Should().BeOfType<Note>();
+        await CopyCreatedAsync();
+        _sent.Should().ContainSingle();
+
+        await SendAsync(Upload(eventType, fields, "Pod expired", id: "65f000000000000000000002"));
+        await CopyCreatedAsync();
+        _sent.Should().HaveCount(2, "another treatment is sent");
+    }
+
+    /// <summary>A person can add flagged notes of their own to the group of a dose.</summary>
+    [Theory]
+    [InlineData(DataSources.NocturneRemoteConnector)]
+    [InlineData(null)]
+    public async Task Flagged_notes_of_one_group_are_each_sent(string? source)
+    {
+        var group = Guid.CreateVersion7();
+        Note Of(string text, string eventType, double minutesAgo) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            CorrelationId = group,
+            DataSource = source,
+            IsAnnouncement = true,
+            Text = text,
+            EventType = eventType,
+            Timestamp = Now.UtcDateTime.AddMinutes(-minutesAgo),
+        };
+        foreach (var note in new[] { Of("", "Correction Bolus", 3), Of("Give 10 g", "Announcement", 3), Of("Give 20 g", "Announcement", 3), Of("Call me", "Correction Bolus", 1) })
+            await _announcer.OnChangedAsync(new RecordsChanged([new RecordTypeChange(typeof(Note), WriteOrigin.Live, [note], [], [])]), default);
+
+        _sent.Select(n => n.Message).Should().Equal(".", "Give 10 g", "Give 20 g", "Call me");
+    }
+
+    /// <summary>Reports the records stored since the last call as a follower stores them, and nothing of the uploads themselves.</summary>
+    private async Task CopyCreatedAsync()
+    {
+        var records = _created.ToList();
+        foreach (var record in records.OfType<IV4Record>())
+            record.DataSource = DataSources.NocturneRemoteConnector;
+        _created.Clear();
+        _sent.RemoveRange(_copiesSent, _sent.Count - _copiesSent);
+        await _announcer.OnChangedAsync(
+            new RecordsChanged([.. records.Select(r => new RecordTypeChange(r.GetType(), WriteOrigin.Live, [r], [], []))]), default);
+        _copiesSent = _sent.Count;
+    }
+
+    private int _copiesSent;
+
+    /// <summary>A switch reaches a follower as its DTO, not as its record.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_switch_is_served_with_its_flag_and_its_text(bool flag)
+    {
+        await SendAsync(Upload("Profile Switch", """ "profile": "Day", "duration": 0 """, "Sick day", flag: flag));
+
+        var served = ProfileActivationDto.From(_created.OfType<ProfileActivation>().Single());
+        (served.IsAnnouncement, served.Notes, served.EnteredBy).Should().Be((flag, "Sick day", "Caregiver"));
     }
 
     [Fact]
