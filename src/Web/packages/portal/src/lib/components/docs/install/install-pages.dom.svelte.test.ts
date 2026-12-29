@@ -141,12 +141,16 @@ describe("the pages of the installation guides", () => {
   });
 
   it.each(SHARED_GUIDE_IDS)("show each shared section of %s, in order", async (id) => {
-    for (const host of ["", "example.com", "name.duckdns.org"]) {
+    for (const [host, duckDns] of [
+      ["", false],
+      ["example.com", false],
+      ["name.duckdns.org", true],
+    ] as const) {
       docsSite.set(host);
       show(`/docs/installation/${id}`);
       const sections = installSections(id, {
         host: docsSite.host,
-        duckDns: host.endsWith("duckdns.org"),
+        duckDns,
         inSetupGuide: false,
       }).filter(({ onlyInSetupGuide }) => !onlyInSetupGuide);
       const headings = all("h2").map((el) => [el.id, oneLine(el)]);
