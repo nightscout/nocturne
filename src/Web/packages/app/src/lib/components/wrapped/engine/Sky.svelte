@@ -10,8 +10,9 @@
   import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { prefersReducedMotion } from "svelte/motion";
-  import { CHAPTERS, chapterOnSky, wordsOnDawn } from "./chapters.js";
+  import { CHAPTERS } from "./chapters.js";
   import type { ChapterId } from "./chapter-ids.js";
+  import { shadeFor } from "./shade.js";
   import { HORIZONS, type HorizonPalette } from "./paintings.js";
   import { imageSettled } from "#lib/utils/image-settled.js";
   import { incidentalWatercolour } from "#lib/watercolour-deferral.svelte.js";
@@ -19,10 +20,13 @@
   let {
     chapter,
     ahead = [],
+    wordsEnd = 0.75,
   }: {
     chapter: ChapterId;
     /** The story's horizon palettes in chapter order, loaded before their chapters. */
     ahead?: readonly HorizonPalette[];
+    /** Where the words of the page end, as a share of the screen's height. */
+    wordsEnd?: number;
   } = $props();
 
   const palette = $derived(CHAPTERS[chapter].palette);
@@ -78,7 +82,11 @@
       {@attach imageSettled({ loaded: () => loaded.add(p) })}
     />
   {/each}
-  <div class={["shade", { dawn: wordsOnDawn(chapter), short: chapterOnSky(chapter) }]}></div>
+  <div
+    class="shade"
+    style:--shade={shadeFor(chapter, wordsEnd)}
+    style:--words-end="{wordsEnd * 100}%"
+  ></div>
 </div>
 
 <style>
@@ -143,36 +151,31 @@
   .horizon.shown {
     opacity: 0.75;
   }
-  /*
-   * Keeps the night behind the words. They end within 640 px of the top on every upright screen, so
-   * the light under them stays. On a short screen they reach the painted horizon, at night too.
-   */
+  /* Registered, so that they move with the page rather than jump. */
+  @property --words-end {
+    syntax: "<percentage>";
+    inherits: false;
+    initial-value: 75%;
+  }
+  @property --shade {
+    syntax: "<number>";
+    inherits: false;
+    initial-value: 0;
+  }
+  /* Keeps the night behind the words, and leaves the light under them. */
   .shade {
-    --shade: 0.52;
     position: absolute;
     inset: 0;
     background: linear-gradient(
       to bottom,
-      rgb(7 12 32 / 0.1),
-      rgb(7 12 32 / var(--shade)) min(80%, 520px),
-      rgb(7 12 32 / var(--shade)) 640px,
-      transparent 800px
+      rgb(7 12 32 / calc(var(--shade) * 0.2)),
+      rgb(7 12 32 / var(--shade)) calc(var(--words-end) * 0.8),
+      rgb(7 12 32 / var(--shade)) var(--words-end),
+      transparent calc(var(--words-end) + 14%)
     );
-    opacity: 0;
-    transition: opacity 1.8s ease;
-  }
-  .shade.dawn {
-    opacity: 1;
-  }
-  @media (min-height: 750px) {
-    .shade {
-      --shade: 0.2;
-    }
-  }
-  @media not (min-height: 750px) {
-    .shade.short {
-      opacity: 1;
-    }
+    transition:
+      --shade 900ms ease,
+      --words-end 900ms ease;
   }
   @media (prefers-reduced-motion: reduce) {
     .shade {

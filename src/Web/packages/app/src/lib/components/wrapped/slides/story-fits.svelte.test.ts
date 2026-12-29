@@ -280,8 +280,18 @@ const MORE_AT_DAWN = [
       hero: { name: "Friend 1", times: 30, medianSeconds: 45 },
     },
   },
+  {
+    chapter: "Crew",
+    lineup: {
+      devices: [
+        "FreeStyle Libre 3 Plus",
+        ...Array.from({ length: 7 }, (_, i) => `Companion device ${i + 1}`),
+      ].map((name) => ({ name })),
+      since: "2024-02-04",
+    },
+  },
 ].map((slide) => ({
-  kind: slide.growth ? K.Growth : K.Crew,
+  kind: slide.growth ? K.Growth : slide.lineup ? K.Lineup : K.Crew,
   seconds: 600,
   ...slide,
 })) as WrappedSlide[];
@@ -289,17 +299,33 @@ const MORE_AT_DAWN = [
 const DAWN = ["Growth", "Back", "Crew"];
 const NIGHT = CHAPTERS.map(([chapter]) => chapter).filter((id) => ![...DAWN, "Coda"].includes(id));
 
+/** Makes each sentence of the page longer by `share`, as some translations are. */
+function lengthen(slide: Element, share: number) {
+  for (const el of slide.querySelectorAll(".text-wrapped-lead, .text-wrapped-body")) {
+    for (const node of el.childNodes) {
+      const text = node.textContent!.trim();
+      if (node.nodeType === Node.TEXT_NODE && text.length > 14)
+        node.textContent = ` ${text} ${text.slice(0, Math.round(text.length * share))} `;
+    }
+  }
+  dispatchEvent(new Event("resize"));
+}
+
 /** The words of `chapters` that the browser paints with less than the 4.5:1 of WCAG AA. */
-async function hardToRead(chapters: string[], width: number, height: number) {
+async function hardToRead(chapters: string[], width: number, height: number, longer = 0) {
   await page.viewport(width, height);
   const slides = [...story.slides!, ...MORE_AT_DAWN]
     .filter((slide) => chapters.includes(slide.chapter!))
+    // Eight devices under a name of three lines do not fit a screen this low.
+    .filter((slide) => height > 650 || (slide.lineup?.devices?.length ?? 0) < 8)
     .sort((a, b) => chapters.indexOf(a.chapter!) - chapters.indexOf(b.chapter!));
   await render(PublicStory, {
-    story: { ...story, slides, dots: [] },
+    // The cover names the chapters of the whole story.
+    story: { ...story, slides: chapters === NIGHT ? story.slides! : slides, dots: [] },
     referralLink: null,
     title: "",
   });
+  await document.fonts.ready;
   const low: Record<string, number> = {};
   const pages = slides.length + chapters.filter((id) => id !== "Cover").length;
   const seen = new Set<Element>();
@@ -307,6 +333,7 @@ async function hardToRead(chapters: string[], width: number, height: number) {
     await expect.poll(() => document.querySelector(".horizon.shown")).not.toBeNull();
     const slide = [...document.querySelectorAll("[data-story-slide]")].at(-1)!;
     seen.add(slide);
+    if (longer > 0) lengthen(slide, longer);
     const words = wordsOn(slide).filter((el) => !el.closest(".sr-only, .face"));
     for (const [text, ratio] of Object.entries(await lowestContrast(words)))
       if (ratio < 4.5) low[text] = Math.round(ratio * 10) / 10;
@@ -335,6 +362,7 @@ describe("every word reads against the sky", () => {
   ] as const;
   const TALL = [
     [412, 760],
+    [360, 800],
     [390, 844],
     [412, 915],
     [1280, 800],
@@ -345,8 +373,16 @@ describe("every word reads against the sky", () => {
     expect(await hardToRead(DAWN, w, h)).toEqual({});
   });
 
-  // One screen of each kind: sideways, short, just tall enough for the light, and a desktop.
-  it.each([SHORT[1], SHORT[3], SHORT[5], TALL[0], TALL[3]])(
+  it.each([
+    [390, 664],
+    [360, 760],
+    [390, 844],
+  ])("at dawn with longer sentences on %i by %i", { timeout: 60_000 }, async (w, h) => {
+    expect(await hardToRead(DAWN, w, h, 0.35)).toEqual({});
+  });
+
+  // One screen of each kind: sideways, short, tall, and a desktop.
+  it.each([SHORT[1], SHORT[3], SHORT[5], TALL[0], TALL[2], TALL[4]])(
     "at night on %i by %i",
     { timeout: 60_000 },
     async (w, h) => {

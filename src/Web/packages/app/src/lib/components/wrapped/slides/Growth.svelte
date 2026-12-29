@@ -12,11 +12,7 @@
   import { plot } from "../engine/dot-field.svelte.js";
   import type { SlideEntry } from "../engine/story.js";
   import { BACK, backX, recoveries } from "../formations/formations.js";
-  import {
-    growthDotsPerPoint,
-    growthFocus,
-    growthWaffle,
-  } from "../formations/growth-formations.js";
+  import { growthFocus, growthWaffle } from "../formations/growth-formations.js";
   import SlideBody from "./SlideBody.svelte";
   import { growthFigureName, minutesText } from "./names.svelte.js";
   import { glucoseText, numberText, storyView } from "./story-format.js";
@@ -48,7 +44,6 @@
   {@const from = growth.from ?? 0}
   {@const to = growth.to ?? 0}
   {@const focus = growthFocus(growth.figure)}
-  {@const per = growthDotsPerPoint(growth.figure)}
   {@const build = growthWaffle(growth, later)}
   <SlideBody>
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
@@ -58,16 +53,6 @@
       <em>{figureText(growth.figure, to)}</em>.
     </p>
     <div class="plot waffle" use:plot={{ slide: entry, build }}></div>
-    <!-- A sighted reader sees what the dots are; the canvas tells a screen reader nothing. -->
-    <p class="sr-only">
-      {#if focus}
-        Each dot is 1% of your time.
-      {:else if per === 10}
-        Each dot is 0.1%.
-      {:else}
-        Each dot is 1%.
-      {/if}
-    </p>
     {#if focus}
       <div class="state">
         {#key later}
@@ -136,6 +121,7 @@
         {/each}
       </div>
     </div>
+    <!-- The canvas tells a screen reader nothing. -->
     <p class="sr-only">Each dot is one low, placed by the minutes it took.</p>
     <div class="back-fig wrapped-rise" style:--d="2000ms">
       <span

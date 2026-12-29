@@ -58,7 +58,13 @@ export async function lowestContrast(els: HTMLElement[]): Promise<Record<string,
       });
     const alpha = inks[i]![3] * opacities[i]!;
     let lowest = Infinity;
+    if (rects.length === 0) throw new Error(`Not painted: ${el.textContent}`);
     for (const r of rects) {
+      // A line is a little taller than its letters.
+      if (r.bottom > innerHeight + 3 || r.right > innerWidth + 1)
+        throw new Error(
+          `Off the screen: ${el.textContent} (${Math.round(r.right)}, ${Math.round(r.bottom)})`
+        );
       const pixels = g.getImageData(
         Math.round(r.x * scale),
         Math.round(r.y * scale),

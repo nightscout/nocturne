@@ -25,6 +25,7 @@
   import type { FieldDot, Registry } from "./dot-field.svelte.js";
   import { advance, frameSeconds } from "./frame-clock.js";
   import type { Mouse } from "./push.js";
+  import { followWords } from "./shade.js";
   import { slideSection } from "./slide-sections.js";
   import { KEY_BACK, KEY_CLOSE, KEY_NEXT, KEY_PAUSE } from "./keys.js";
   import {
@@ -93,6 +94,8 @@
   const palettes = $derived([...new Set(entries.map((e) => CHAPTERS[e.chapter].palette))]);
 
   let progress = $state(0);
+  /** Where the words of the page on screen end, as a share of the screen's height. */
+  let wordsEnd = $state<number>();
   let held = $state(false);
   let hidden = $state(false);
   /** Focus is on something inside the slide, so a keyboard or screen reader user is reading it. */
@@ -234,7 +237,7 @@
   onpointerup={mouseMoved}
   onpointerleave={() => (mouse = undefined)}
 >
-  <Sky chapter={entry?.chapter ?? COVER_CHAPTER} ahead={palettes} />
+  <Sky chapter={entry?.chapter ?? COVER_CHAPTER} ahead={palettes} {wordsEnd} />
   <DotField
     slide={entry}
     {dots}
@@ -326,6 +329,7 @@
             data-sky={sky}
             style:--chapter-accent={accent}
             {@attach slideSection(entry)}
+            {@attach followWords((end) => (wordsEnd = end))}
             aria-label={label(entry)}
             tabindex="-1"
             {@attach takeFocus}

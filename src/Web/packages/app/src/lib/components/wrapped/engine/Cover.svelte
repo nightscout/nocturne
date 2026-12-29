@@ -102,7 +102,7 @@
   }
   .hour {
     font-size: 13px;
-    color: color-mix(in oklab, var(--story-ink) 62%, transparent);
+    color: color-mix(in oklab, var(--story-ink) 70%, transparent);
     font-variant-numeric: tabular-nums;
   }
   .start {
