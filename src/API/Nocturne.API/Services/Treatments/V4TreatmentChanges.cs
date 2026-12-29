@@ -83,6 +83,9 @@ internal sealed class V4TreatmentChanges(
     /// <summary>The rows whose dose the document of another record holds, so that their own goes without it.</summary>
     public ConcurrentDictionary<Guid, byte> HeldElsewhere { get; } = new();
 
+    /// <summary>The boluses whose meal goes onto a document that had stayed for them, and not onto that of their key.</summary>
+    public ConcurrentDictionary<Guid, byte> OnStayedDocument { get; } = new();
+
     /// <summary>
     /// The rows that still report a dose of a meal that was taken back, and whose document may hold the rest of the meal.
     /// </summary>

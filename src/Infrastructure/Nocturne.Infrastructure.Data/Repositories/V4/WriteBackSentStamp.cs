@@ -110,6 +110,9 @@ internal sealed record KeptSend(Guid Id, string? LegacyId, string? Source, strin
     /// <summary>Whether upstream held the record's document before Nocturne had the record.</summary>
     public bool HeldBefore => DataSources.IsOfANightscoutSite(Source);
 
+    /// <summary>Whether the document last went without the other half of its id, which is then no part of it.</summary>
+    public bool IsOfThisHalfAlone => WriteBackFingerprint.Sends(Kept).FirstOrDefault()?.Contains(WriteBackFingerprint.UnsentHalf) == true;
+
     public SentDocument Document => new(Key, IsNocturnes: !HeldBefore);
 }
 

@@ -897,9 +897,9 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 documents.Add((AskedRowOf(send), new SentDocument(send.Key, IsNocturnes: true)));
         }
 
-        documents.AddRange((await KeptSendsAsync(db, ids, deleted: true, byPerson: false, ct))
-            .Where(send => !DataSources.IsNightscoutConnector(send.Source) && IsToGo(send))
-            .Select(send => (send.Id, new SentDocument(send.Key, IsNocturnes: true))));
+        var bySystem = (await KeptSendsAsync(db, ids, deleted: true, byPerson: false, ct))
+            .Where(send => !DataSources.IsNightscoutConnector(send.Source) && IsToGo(send)).ToList();
+        documents.AddRange(bySystem.Select(send => (send.Id, new SentDocument(send.Key, IsNocturnes: true))));
         documents.AddRange((await StayedBesideAsync(db, ids, gone, ct)).Select(send => (AskedRowOf(send), send.Document)));
         if (left.Any(l => reported.Contains(l.CanonicalId)))
         {
@@ -917,6 +917,8 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             return [];
 
         var held = await HeldLiveAsync(db, [.. documents.Select(d => d.Document.Id).Distinct()], ct);
+        // A live row under the id is not in a document that the deleted half was sent in alone.
+        held.ExceptWith(byPerson.Concat(bySystem).Where(send => send.IsOfThisHalfAlone).Select(send => send.Key));
         return [.. documents.Distinct().Select(d => new DeletedDocument(d.Row, d.Document, held.Contains(d.Document.Id)))];
 
         bool IsToGo(KeptSend send) => send.NamesADocument && !groups[send.Id].Any(reported.Contains);

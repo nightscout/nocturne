@@ -141,17 +141,23 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
     /// <summary>Nightscout holds more carbs of a meal in a document of their own.</summary>
     [Theory]
-    [InlineData(5)]
-    [InlineData(50)]
-    public async Task CarbsAddedToAMealWrittenOntoADocumentThatStayed_AreHeldBesideIt(double grams)
+    [InlineData(5, false)]
+    [InlineData(50, false)]
+    [InlineData(5, true)]
+    public async Task CarbsAddedToAMealWrittenOntoADocumentThatStayed_AreHeldBesideIt(double grams, bool edited)
     {
         await LeaveADocumentForThePumpAsync();
         await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
-        var group = Guid.Parse((string)(await OneV4Async(Carbs))["correlationId"]!);
+        var meal = await OneV4Async(Carbs);
+        var group = Guid.Parse((string)meal["correlationId"]!);
+        if (edited)
+            await EditCarbsAsync(meal, 40);
 
-        await CreateV4Async(Carbs, And(CarbsOf(grams, group), d => d["timestamp"] = Iso(_at.AddSeconds(20))));
+        var added = await CreateV4Async(Carbs, And(CarbsOf(grams, group), d => d["timestamp"] = Iso(_at.AddSeconds(20))));
+        await AssertTotalAsync(2, (edited ? 40 : 30) + grams);
 
-        await AssertTotalAsync(2, 30 + grams);
+        await DeleteAsync($"/api/v4/{Carbs}/{added}");
+        await AssertTotalAsync(2, edited ? 40 : 30);
     }
 
     /// <summary>The meal has a document of its own beside the pulled one, and stays in it.</summary>
@@ -222,6 +228,29 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         }
 
         await TakeBackAsync("v1 POST", MealOfALoop(id, isValid: false));
+        await AssertTotalAsync(2, 0);
+    }
+
+    /// <summary>The app's own dose took the document back, so the carbs of the meal have one of their own.</summary>
+    [Theory]
+    [InlineData("v1", true)]
+    [InlineData("v4", true)]
+    [InlineData("v1", false)]
+    [InlineData("v4", false)]
+    public async Task TheCarbsThatADoseSentAgainLeftOut_LeaveNightscoutWhenTheyAreDeleted(string over, bool doseStays)
+    {
+        await LeaveADocumentForThePumpAsync();
+        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+        await UploadAsync("v1 POST", Uploaded(2));
+        if (!doseStays)
+            await TakeBackAsync("v1 POST", Uploaded(2, isValid: false));
+        await EditCarbsAsync(await OneV4Async(Carbs), 40);
+        await AssertTotalAsync(2, 40);
+
+        await DeleteAsync(over == "v4"
+            ? $"/api/v4/{Carbs}/{(string)(await OneV4Async(Carbs))["id"]!}"
+            : $"/api/v1/treatments/{(string)(await StoredAsync(Treatments)).Single(d => DoseOf(d).Carbs > 0)["_id"]!}");
+
         await AssertTotalAsync(2, 0);
     }
 
