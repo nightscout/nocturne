@@ -15,9 +15,6 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// </summary>
     private const string AapsSettingsPath = "/api/v3/settings/aaps?fields=app,signed,srvModified,isValid";
 
-    /// <summary>Whether this source can hold settings documents of an app.</summary>
-    protected virtual bool ServesSettings => true;
-
     /// <summary>
     ///     Adds the configuration AAPS 4.0 wrote to the site to the history. AAPS 3.4 sends it in its device statuses.
     /// </summary>
@@ -28,7 +25,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// </remarks>
     private async Task RecordAapsSettingsAsync(TConfig config, CancellationToken cancellationToken)
     {
-        if (!ServesSettings || _address is not { } address || Publisher is not { IsAvailable: true } publisher
+        if (_address is not { } address || Publisher is not { IsAvailable: true } publisher
             || NightscoutAccessToken.Of(address, config.ApiSecret) is not { } accessToken)
             return;
 

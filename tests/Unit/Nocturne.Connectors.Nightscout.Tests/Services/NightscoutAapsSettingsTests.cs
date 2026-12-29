@@ -7,8 +7,6 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Gluroo.Configurations;
-using Nocturne.Connectors.Gluroo.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -211,23 +209,6 @@ public class NightscoutAapsSettingsTests
     {
         await SyncAsync(AccessToken, types: SyncDataType.Glucose);
 
-        Asked().Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task Gluroo_is_not_asked()
-    {
-        var registration = new Mock<IConnectorRegistration<GlurooConnectorConfiguration>>();
-        registration.Setup(r => r.Defaults).Returns(new GlurooConnectorConfiguration());
-        var gluroo = new GlurooConnectorService(
-            new HttpClient(_site), Mock.Of<IConnectorServerResolver<GlurooConnectorConfiguration>>(), NullLogger<GlurooConnectorService>.Instance,
-            Mock.Of<IRetryDelayStrategy>(), registration.Object, _lookups, SettableTenantAccessor.Resolved(), _clock, _store);
-
-        await gluroo.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.DeviceStatus] },
-            new GlurooConnectorConfiguration { Url = Site, ApiSecret = AccessToken }, CancellationToken.None);
-
-        _site.Uris.Should().NotBeEmpty();
         Asked().Should().BeEmpty();
     }
 
