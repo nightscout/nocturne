@@ -1,6 +1,7 @@
 /** Outbound links shared across portal pages. */
 export const LINKS = {
   discord: "https://discord.gg/sKEhtHeb2z",
+  foundation: "https://www.nightscoutfoundation.org",
   donate: "https://www.nightscoutfoundation.org/donate",
   githubLabel: "https://github.com/nightscout/nocturne/labels/get-involved",
   github: "https://github.com/nightscout/nocturne",

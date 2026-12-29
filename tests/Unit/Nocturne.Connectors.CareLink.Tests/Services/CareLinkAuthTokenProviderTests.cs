@@ -48,6 +48,53 @@ public class CareLinkAuthTokenProviderTests
         session.Metadata["RefreshToken"].Should().Be("rotated-refresh-token");
     }
 
+    [Theory]
+    [InlineData("https://elsewhere.example/oauth/token")]
+    [InlineData("https://minimed.eu.elsewhere.example/oauth/token")]
+    [InlineData("https://notminimed.eu/oauth/token")]
+    [InlineData("http://carelink-login.minimed.eu/oauth/token")]
+    [InlineData("https://carelink-login.minimed.eu@elsewhere.example/oauth/token")]
+    [InlineData("not an address")]
+    public async Task AcquireToken_ASavedTokenAddressOutsideCareLink_GivesWayToTheDiscoveredOne(string savedTokenUrl)
+    {
+        var handler = new CareLinkFakeHandler();
+        var provider = CreateProvider(handler);
+
+        var token = await provider.GetValidTokenAsync(WithSavedTokenAddress(savedTokenUrl), CancellationToken.None);
+
+        token.Should().Be("new-access-token");
+        handler.Requests.Where(r => r.Method == HttpMethod.Post).Should().ContainSingle()
+            .Which.Url.Should().Be(CareLinkFakeHandler.TokenUrl);
+    }
+
+    [Theory]
+    [InlineData(CareLinkFakeHandler.TokenUrl)]
+    [InlineData("https://carelink-login.minimed.com/oauth/token")]
+    public async Task AcquireToken_ASavedCareLinkAddress_IsUsedWithoutDiscovery(string savedTokenUrl)
+    {
+        var handler = new CareLinkFakeHandler();
+        var provider = CreateProvider(handler);
+
+        await provider.GetValidTokenAsync(WithSavedTokenAddress(savedTokenUrl), CancellationToken.None);
+
+        handler.Requests.Should().ContainSingle().Which.Url.Should().Be(savedTokenUrl);
+    }
+
+    private static CareLinkConnectorConfiguration WithSavedTokenAddress(string tokenUrl)
+    {
+        var config = new CareLinkConnectorConfiguration
+        {
+            Username = "user@example.com", Server = "EU", RefreshToken = "saved-refresh-token",
+        };
+        config.HoldStoredSecrets(new Dictionary<string, string>
+        {
+            ["refreshToken"] = "saved-refresh-token",
+            ["client_id"] = CareLinkFakeHandler.ClientId,
+            ["token_url"] = tokenUrl,
+        });
+        return config;
+    }
+
     /// <summary>
     /// A sign-in used to store its token under a key of its own, beside a pasted one that it had spent.
     /// </summary>

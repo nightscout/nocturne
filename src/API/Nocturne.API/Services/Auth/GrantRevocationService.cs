@@ -9,7 +9,8 @@ namespace Nocturne.API.Services.Auth;
 
 /// <summary>
 /// Applies every consequence of revoking a grant in one place: the <c>RevokedAt</c> stamp, the
-/// refresh tokens issued under it, its registered client devices, and its cached guest session.
+/// refresh tokens issued under it, the authorization codes its app has not used, its registered client
+/// devices, and its cached guest session.
 /// </summary>
 /// <remarks>
 /// A writer on the caller's <see cref="DbUnitOfWork"/>, never a context it resolves itself, so a
@@ -45,7 +46,8 @@ public sealed class GrantRevocationService
 
     /// <summary>
     /// Stages on <paramref name="unit"/> the revocation of every one of <paramref name="grants"/>
-    /// with their refresh tokens and device registrations, and the eviction of their cached guest sessions.
+    /// with their refresh tokens, unused authorization codes and device registrations, and the eviction of their
+    /// cached guest sessions. Called inside the work the owner of the unit commits.
     /// </summary>
     /// <param name="unit">The caller's unit of work, on the grants' tenant.</param>
     /// <param name="grants">The grants to revoke.</param>
@@ -68,8 +70,9 @@ public sealed class GrantRevocationService
             removedDevices += await unit.Context.RemoveGrantDevicesAsync(grantId, ct);
         }
 
-        var revokedTokens = await new OAuthTokenRepository(unit)
-            .RevokeRefreshTokensOfGrantsAsync(grantIds, now, ct);
+        var tokens = new OAuthTokenRepository(unit);
+        var revokedTokens = await tokens.RevokeRefreshTokensOfGrantsAsync(grantIds, now, ct);
+        await tokens.ExpireUnusedCodesOfGrantsAsync(grantIds, now, ct);
 
         return new GrantRevocationOutcome(revokedTokens, removedDevices);
     }

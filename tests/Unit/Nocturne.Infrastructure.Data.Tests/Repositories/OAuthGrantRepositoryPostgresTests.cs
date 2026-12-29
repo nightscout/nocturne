@@ -136,6 +136,29 @@ public class OAuthGrantRepositoryPostgresTests(OAuthGrantRepositoryPostgresTests
         (await db.OAuthRefreshTokens.Where(t => t.Id == token).Select(t => t.RevokedAt).SingleAsync()).Should().Be(Now);
     }
 
+    [Fact]
+    public async Task AGuestCodeRedeemedManyTimesAtOnceIsActivatedOnce()
+    {
+        var seeded = await SeedTenantAsync("guest");
+        for (var round = 0; round < 5; round++)
+        {
+            var code = $"guest-{round}-{seeded.Tenant:N}";
+            var grant = await new OAuthGrantRepository(new SuppliedContextFactory(() => Context(seeded.Tenant))).CreateAsync(
+                new NewOAuthGrant(null, seeded.Subject, OAuthGrantTypes.Guest, [Scope.GlucoseRead], "Mum", code, null, Now.AddHours(48), true),
+                CancellationToken.None);
+
+            var activated = await Task.WhenAll(Enumerable.Range(0, 8).Select(n => Task.Run(() =>
+                new OAuthGrantRepository(new SuppliedContextFactory(() => Context(seeded.Tenant)))
+                    .ActivateGuestAsync(code, Now, new GrantPresentation($"198.51.100.{n}", "ua"), CancellationToken.None))));
+
+            var winner = activated.Should().ContainSingle(g => g != null).Which!;
+            await using var db = Context(seeded.Tenant);
+            var stored = await db.OAuthGrants.SingleAsync(g => g.Id == grant);
+            stored.ActivatedAt.Should().Be(Now);
+            stored.ActivatedIp.Should().Be(winner.ActivatedIp);
+        }
+    }
+
     /// <summary>A subject that is a member of <paramref name="tenant"/> until <paramref name="accessEndsAt"/>, or no member when it is null.</summary>
     private async Task<Guid> MakerAsync(Guid tenant, DateTime? accessEndsAt, bool member = true)
     {

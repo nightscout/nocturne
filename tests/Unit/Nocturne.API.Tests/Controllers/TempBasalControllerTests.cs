@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Mocks;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers;
@@ -243,6 +244,85 @@ public class TempBasalControllerTests
         await _controller.CreateBulk([Request(isCancel: true)], CancellationToken.None);
 
         stored.Should().OnlyContain(t => t.EndTimestamp == T0.UtcDateTime);
+    }
+
+    /// <summary>
+    /// Many cancels answer and end what as many requests of one cancel do, and those with no span written between
+    /// them share a read for each day they lie in.
+    /// </summary>
+    [Theory]
+    [InlineData(7)]
+    [InlineData(8)]
+    [InlineData(9)]
+    public async Task CreateBulk_ManyCancels_EndWhatEachAloneWouldEnd(int seed)
+    {
+        var random = new Random(seed);
+        var spans = MockStateSpans.Empty();
+        PumpDeliveryStores.HoldPumpModeLikeTheRepository(spans, [.. Enumerable.Range(0, 20).Select(i =>
+        {
+            var start = T0.UtcDateTime.AddMinutes(random.Next(-4_000, 4_000));
+            return new StateSpan
+            {
+                Id = Guid.NewGuid().ToString(),
+                Category = StateSpanCategory.PumpMode,
+                State = nameof(PumpModeState.Suspended),
+                StartTimestamp = start,
+                EndTimestamp = i % 3 == 0 ? null : start.AddMinutes(random.Next(1, 600)),
+            };
+        })]);
+        var controller = new TempBasalController(
+            _repo.Object, _stamper.Object, CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(_repo.Object, stateSpans: spans.Object)))
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+        var starts = Enumerable.Range(0, 200).Select(_ => (
+            Id: Guid.NewGuid(), Device: random.Next(3), Start: random.Next(-4_000, 4_000),
+            Length: random.Next(4) == 0 ? (int?)null : random.Next(0, 2_000), Unknown: random.Next(5) == 0)).ToList();
+        TempBasal[] Stored() => [.. starts.Select(t => new TempBasal
+        {
+            Id = t.Id,
+            Device = $"source {t.Device}",
+            StartTimestamp = T0.UtcDateTime.AddMinutes(t.Start),
+            EndTimestamp = t.Length is { } length ? T0.UtcDateTime.AddMinutes(t.Start + length) : null,
+            Rate = t.Unknown ? null : 1.0,
+        })];
+        var cancels = Enumerable.Range(0, 300).Select(_ => Request(isCancel: true, timestamp: T0.AddMinutes(random.Next(-4_500, 4_500))))
+            .OrderBy(r => r.Timestamp).ToList();
+
+        var together = Stored();
+        PumpDeliveryStores.HoldTempBasals(_repo, together);
+        var answered = Written(await controller.CreateBulk(cancels, CancellationToken.None));
+        _repo.Invocations.Count(i => i.Method.Name is "GetAsync" or "GetDeliveriesAsync").Should().BeLessThan(30);
+
+        var apart = Stored();
+        PumpDeliveryStores.HoldTempBasals(_repo, apart);
+        var expected = new List<(Guid, DateTime?)>();
+        foreach (var cancel in cancels)
+            expected.AddRange(Written(await controller.CreateBulk([cancel], CancellationToken.None)));
+
+        answered.Should().NotBeEmpty().And.BeEquivalentTo(expected);
+        together.Select(t => t.EndTimestamp).Should().Equal(apart.Select(t => t.EndTimestamp));
+
+        static List<(Guid, DateTime?)> Written(ActionResult<TempBasal[]> result) =>
+            [.. ((TempBasal[])((ObjectResult)result.Result!).Value!).Select(t => (t.Id, t.EndTimestamp))];
+    }
+
+    [Fact]
+    public async Task CreateBulk_ACancelAfterAWrittenSpan_ReadsAgain()
+    {
+        var stored = new List<TempBasal>();
+        _repo.Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(() => stored.ToList());
+        _repo.Setup(r => r.CreateAsync(It.IsAny<TempBasal>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((TempBasal m, WriteOrigin _, CancellationToken _) => { stored.Add(m); return m; });
+
+        await _controller.CreateBulk(
+            [Request(isCancel: true), Request(timestamp: T0.AddMinutes(5)), Request(isCancel: true, timestamp: T0.AddMinutes(10))],
+            CancellationToken.None);
+
+        stored.Should().ContainSingle().Which.EndTimestamp.Should().Be(T0.UtcDateTime.AddMinutes(10));
     }
 
     [Fact]

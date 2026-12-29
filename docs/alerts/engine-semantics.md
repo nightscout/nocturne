@@ -384,8 +384,8 @@ as false or true.
 | `sensitivity_ratio` | `operator`, `value` | `SensitivityRatio`, `HasEverApsSensitivity` | `Compare` | guard false ⇒ **unknown**; ratio null ⇒ **unknown** |
 | `do_not_disturb` | `is_active`, `for_minutes?` | `ActiveDoNotDisturb`, `ActiveDoNotDisturbUnknown`, now | same shape as `pump_suspended` (anchor `StartedAt`); `for_minutes` no-op on the inactive side | no guard; snapshot null = DND off, unless `ActiveDoNotDisturbUnknown` ⇒ **unknown** (`do_not_disturb`, `absent`) |
 | `glucose_bucket` | `buckets: [..]` | `GlucoseBucket`, `SensorState` | set membership | the sensor not ok, bucket null, a name the engine has no member for (§4), or the reading stale ⇒ **unknown** |
-| `time_since_last_carb` | `operator` (enum), `minutes` | `LastCarbAt`, now | `Compare(now − anchor, op, minutes)`; **null anchor ⇒ elapsed = +∞** (so `>`/`>=` fire on cold start; intentional, opposite of loop_stale) | `==` against +∞ ⇒ false; never unknown |
-| `time_since_last_bolus` | same | `LastBolusAt` | same | same |
+| `time_since_last_carb` | `operator` (enum), `minutes` | `LastCarbAt`, `LastCarbUnknown`, now | `Compare(now − anchor, op, minutes)`; **null anchor ⇒ elapsed = +∞** (so `>`/`>=` fire on cold start; intentional, opposite of loop_stale) | `==` against +∞ ⇒ false; no anchor and `LastCarbUnknown` ⇒ **unknown** (`carbs`, absent; §4, unread facts), otherwise never unknown |
+| `time_since_last_bolus` | same | `LastBolusAt`, `LastBolusUnknown` | same | same, with `LastBolusUnknown` (`insulin`, absent) |
 | `time_since_last_fluid` | same | `LastFluidAt` (the newest fluid intake with a volume) | `Compare(now − anchor, op, minutes)`; **null anchor ⇒ unknown** (`fluid`, absent), unlike carbs and boluses: a loop records every carb and bolus it acts on, so none recorded means none, but fluid is only what a person logs, so none recorded says nothing about drinking | `==` against the anchor as for carbs; unknown without one |
 | `day_of_week` | `days: [..]` (`AlertWeekday` names) | `TenantTimeZoneId`, now | local `now.DayOfWeek ∈ days` | tenant tz null/unknown ⇒ UTC; never unknown |
 | `pump_state` | `mode`, `is_active`, `for_minutes?` | `ActivePumpModes`, `ActivePumpModesUnknown` | `is_active:false`: true whenever no active span is of `mode` (**including no active span**). `is_active:true`: a span of `mode` must be active; `for_minutes` anchors at its `StartedAt` (`>=`) | no guard; no active span is an answer; with no span of `mode` and `ActivePumpModesUnknown` ⇒ **unknown** (`state_spans`, `absent`); with no span of `mode` and the modes read, an active span whose mode is a name the engine has no member for (§4) is unknown wherever the answer depends on it (table below) |
@@ -1172,7 +1172,8 @@ in §3 plus:
   state spans) have **no** flag.
 - **Unread facts.** For a fact whose absence is an answer, a host that could not read it, because the
   read failed or because it may not, says so: `ActiveOverrideUnknown`, `ActivePumpSuspensionUnknown`,
-  `ActiveDoNotDisturbUnknown`, `ActivePumpModesUnknown` and `SleepSessionUnknown` (wire
+  `ActiveDoNotDisturbUnknown`, `ActivePumpModesUnknown`, `SleepSessionUnknown`, `ActiveAlertsUnknown`,
+  `ActiveTrackersUnknown`, `LastCarbUnknown` and `LastBolusUnknown` (wire
   `active_override_unknown` and so on, booleans, absent is false), and `ActiveStateSpansUnknown` (wire
   `active_state_spans_unknown`, an array of `{category, state}`), which lists the keys of
   `ActiveStateSpans` it could not read. An entry there with no state covers its whole category; one with
@@ -1184,7 +1185,13 @@ in §3 plus:
   unknown for `is_active` true and false alike, with `for_minutes` or without. A span or an entry that is present is
   read whatever its mark says, and a host that sends no mark gets the results it always got. The mark is
   read by the condition leaf only: Do Not Disturb as a gate on delivery (§7) is the host's.
-  **Host.** The backend marks what its own read of the store failed on. A pass that read such a mark
+  **Host.** The backend reads each fact on its own, so a read that fails leaves its own fact unread and
+  every other rule decided. It marks what its read of the store failed on; a fact whose absence is
+  already unknown needs no mark on the wire and is sent absent. A failed read of the target range, of IOB,
+  of COB, of the forecast or of the running temp basal is unknown for that pass and does not count as an
+  unread fact below. A stored number no body or pump can
+  have (`ValueLimits`) is absent, and a live read of a device record passes over one dated more than 24
+  hours ahead (`FutureDatedReadings`). A pass that failed to read a fact
   decides its rules and is not recorded as complete, so when it claimed a reading the sweep evaluates that
   reading again (§5.2). A pass another write started leaves the rule to the sweep when it is wall-clock
   (§5.1), and otherwise, as `sleep_session_active` is, to the next reading or write it reads. A replay (§8)
@@ -1372,8 +1379,8 @@ reads a rule's kinds the same way.
 | `glucose` | `LatestValue`, `LatestTimestamp`, `LatestReceivedAt`, `LastReadingAt`, `TrendRate`, `TrendBucket`, `GlucoseBucket` | `threshold`, `rate_of_change`, `signal_loss`, `staleness`, `trend`, `glucose_bucket`, `glucose_change`, `glucose_count`, `glucose_extreme` |
 | `sensor_state` | `SensorState` | `threshold`, `rate_of_change`, `trend`, `glucose_bucket`, `sensor_state`, `glucose_change`, `glucose_count`, `glucose_extreme` |
 | `predictions` | `Predictions`, `PredictionCurves` | `predicted` |
-| `insulin` | `IobUnits`, `LastBolusAt`, `ActiveTempBasal`, `ActiveTempBasalUnknown` | `iob`, `temp_basal`, `time_since_last_bolus` |
-| `carbs` | `CobGrams`, `LastCarbAt` | `cob`, `time_since_last_carb` |
+| `insulin` | `IobUnits`, `LastBolusAt`, `LastBolusUnknown`, `ActiveTempBasal`, `ActiveTempBasalUnknown` | `iob`, `temp_basal`, `time_since_last_bolus` |
+| `carbs` | `CobGrams`, `LastCarbAt`, `LastCarbUnknown` | `cob`, `time_since_last_carb` |
 | `pump` | `ReservoirUnits`, `ReservoirIsLowerBound`, `ReservoirIsUpperBound`, `ReservoirFloor`, `PumpBatteryPercent`, `HasEverPumpSnapshot` | `reservoir`, `pump_battery`, `pump_suspended` |
 | `aps` | `LastApsCycleAt`, `LastApsEnactedAt`, `HasEverApsCycled`, `SensitivityRatio`, `HasEverApsSensitivity` | `loop_stale`, `loop_enaction_stale`, `sensitivity_ratio` |
 | `uploader` | `UploaderBatteryPercent`, `HasEverUploaderSnapshot` | `uploader_battery` |
@@ -1477,7 +1484,7 @@ The sweep makes good a reading whose evaluation never completed:
 - A pass on a reading it claimed records, per tenant and in one statement of its own, that reading
   (its timestamp, value and trend rate, the claim's key) once it has decided every enabled rule
   (`alert_evaluated_readings`). A pass in which a rule threw, or that could not read a fact
-  whose absence is an answer (§4, unread facts), records nothing and releases its claim;
+  (§4, unread facts), records nothing and releases its claim;
   a pass that skipped a rule a later pass decided records nothing and keeps its claim; a pass
   that did not claim the reading records nothing. A record that fails to write is logged and the
   evaluation stands.
@@ -3048,6 +3055,6 @@ these, each by at most its 30 s sweep where the point does not say otherwise:
 | 5 | *(retired: hysteresis expires against a persisted `HysteresisStartedAt`, in the tracker and the sweep)* | §6.1 | resolved |
 | 6 | *(retired: elapsed time is compared exactly against whole minutes, §1.3; schema 1 mixed `double` arithmetic and casts to decimal, §1.5)* | §1.3 | resolved |
 | 7 | *(retired: `loop_enaction_stale` is unknown only by its null enacted timestamp; the `HasEverApsCycled` guard it had changed no result, since the enacted timestamp has no look-back)* | §3 | resolved |
-| 8 | `time_since_last_*` treats a missing anchor as +∞ (fires on cold start, never unknown), deliberately opposite to `loop_stale`, which is unknown without its anchor | §3 | normative |
+| 8 | `time_since_last_*` treats a missing anchor as +∞ (fires on cold start, unknown only when the host could not read it), deliberately opposite to `loop_stale`, which is unknown without its anchor | §3 | normative |
 | 9 | *(retired: a `type` that is not exactly a wire string, such as a member name or ordinal, names no kind and cannot be evaluated)* | §1.2 | resolved |
 | 10 | *(retired: a missing input made its leaf false, so `not` over it was true and an open excursion closed when its fact went away; a missing input is now unknown, §2.4, and an unknown root holds, §6.4)* | §3 | resolved |

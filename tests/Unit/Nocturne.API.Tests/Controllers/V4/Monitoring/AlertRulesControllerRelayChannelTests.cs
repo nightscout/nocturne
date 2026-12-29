@@ -60,11 +60,11 @@ public class AlertRulesControllerRelayChannelTests
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System).AsOwner();
 
         var http = new DefaultHttpContext();
         http.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = Guid.NewGuid(), TenantId = Tenant };
-        http.Items[AuthContextKeys.GrantedScopes] = new HashSet<string> { Scope.AlertsReadWrite };
+        http.Items[AuthContextKeys.GrantedScopes] = new HashSet<string> { Scope.AlertsReadWrite, Scope.GlucoseRead };
         controller.ControllerContext = new ControllerContext { HttpContext = http };
         return controller;
     }

@@ -20,10 +20,14 @@ internal static class OuraCsv
     /// <summary>A record longer than this is not an export row; it bounds memory on a hostile file.</summary>
     internal const int MaxRecordChars = 8 * 1024 * 1024;
 
+    /// <summary>A header with more columns is not an export file. The widest file of an export has about 40.</summary>
+    internal const int MaxColumns = 500;
+
     public static IEnumerable<OuraCsvRow> Read(TextReader reader)
     {
         var header = ReadRecord(reader);
         if (header is null) yield break;
+        if (header.Count > MaxColumns) throw new OuraExportException(OuraExportException.TooMuchData);
 
         var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         for (var i = 0; i < header.Count; i++)
@@ -37,16 +41,13 @@ internal static class OuraCsv
                 fields = ReadRecord(new StringReader(fields[0])) ?? fields;
             }
 
-            if (fields.Count < header.Count)
-            {
-                var padding = Enumerable.Repeat(string.Empty, header.Count - fields.Count);
-                fields = string.Equals(header[0].Trim(), "id", StringComparison.OrdinalIgnoreCase) &&
-                         !Guid.TryParse(fields[0], out _)
-                    ? [.. padding, .. fields]
-                    : [.. fields, .. padding];
-            }
+            var missingFirst = fields.Count < header.Count
+                && string.Equals(header[0].Trim(), "id", StringComparison.OrdinalIgnoreCase)
+                && !Guid.TryParse(fields[0], out _)
+                    ? header.Count - fields.Count
+                    : 0;
 
-            yield return new OuraCsvRow(columns, fields);
+            yield return new OuraCsvRow(columns, fields, missingFirst);
         }
     }
 
@@ -106,14 +107,19 @@ internal static class OuraCsv
     }
 }
 
-internal sealed class OuraCsvRow(IReadOnlyDictionary<string, int> columns, IReadOnlyList<string> fields)
+/// <param name="columns">The index of each column in the header.</param>
+/// <param name="fields">The record's values, which can be fewer than the columns.</param>
+/// <param name="missingFirst">How many of the header's first columns the record leaves out.</param>
+internal sealed class OuraCsvRow(IReadOnlyDictionary<string, int> columns, IReadOnlyList<string> fields, int missingFirst)
 {
     /// <summary>The trimmed value of <paramref name="column"/>, or null when it is absent or empty.</summary>
     public string? this[string column]
     {
         get
         {
-            if (!columns.TryGetValue(column, out var index) || index >= fields.Count) return null;
+            if (!columns.TryGetValue(column, out var index)) return null;
+            index -= missingFirst;
+            if (index < 0 || index >= fields.Count) return null;
             var value = fields[index].Trim();
             return value.Length == 0 || value is "null" or "None" ? null : value;
         }

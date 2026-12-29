@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Nocturne.API.Services.Health;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.Treatments;
@@ -28,6 +29,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     private readonly IStateSpanRepository _stateSpanRepository;
     private readonly ISleepService _sleepService;
     private readonly IDecomposedActivityKeys _keys;
+    private readonly IDocumentProcessingService _documents;
     private readonly TimeProvider _time;
     private readonly ConditionalWeakTable<Activity, PlannedIdentity> _upstreamEdits = new();
 
@@ -35,6 +37,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     /// <param name="stateSpanRepository">Repository for bulk-creating regular activities as StateSpans.</param>
     /// <param name="sleepService">Upserts each sleep activity as a sleep session.</param>
     /// <param name="keys">The ids activities are stored under, and what write-back sent of them.</param>
+    /// <param name="documents">Gives the type an activity is stored under.</param>
     /// <param name="timeProvider">Dates an activity that carries no time of its own by its receipt.</param>
     /// <param name="logger">Logger instance for this decomposer.</param>
     public ActivityDecomposer(
@@ -42,6 +45,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         IStateSpanRepository stateSpanRepository,
         ISleepService sleepService,
         IDecomposedActivityKeys keys,
+        IDocumentProcessingService documents,
         TimeProvider timeProvider,
         ILogger<ActivityDecomposer> logger)
         : base(logger)
@@ -50,6 +54,7 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
         _stateSpanRepository = stateSpanRepository;
         _sleepService = sleepService;
         _keys = keys;
+        _documents = documents;
         _time = timeProvider;
     }
 
@@ -167,7 +172,13 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
     }
 
     /// <inheritdoc />
-    public string RequiredWriteScope(Activity activity) => Classify(activity) switch
+    public string RequiredWriteScope(Activity activity) => WriteScopeOf(Classify(new Activity
+    {
+        Type = activity.Type is { } type ? _documents.SanitizeHtml(type) : null,
+        AdditionalProperties = activity.AdditionalProperties,
+    }));
+
+    private static string WriteScopeOf(ActivityDestination destination) => destination switch
     {
         ActivityDestination.HeartRate => Scope.HeartRateReadWrite,
         ActivityDestination.StepCount => Scope.StepCountReadWrite,
@@ -177,14 +188,20 @@ public class ActivityDecomposer : DecomposerBase, IActivityDecomposer
 
     /// <summary>
     /// Returns the OAuth read scope required to see this activity. Derived from
-    /// <see cref="RequiredWriteScope"/> so the read gate and the storage destination cannot drift
+    /// <see cref="WriteScopeOf"/> so the read gate and the storage destination cannot drift
     /// apart. A destination with no read counterpart falls back to <see cref="Scope.FullAccess"/>,
     /// which only an admin grant holds.
     /// </summary>
     /// <param name="activity">The activity to classify.</param>
     public string RequiredReadScope(Activity activity)
     {
-        return Scope.ImpliedReadScope(RequiredWriteScope(activity)) ?? Scope.FullAccess;
+        return ReadScopeOf(activity);
+    }
+
+    /// <inheritdoc cref="RequiredReadScope"/>
+    internal static string ReadScopeOf(Activity activity)
+    {
+        return Scope.ImpliedReadScope(WriteScopeOf(ActivityRouting.Classify(activity))) ?? Scope.FullAccess;
     }
 
     /// <inheritdoc/>

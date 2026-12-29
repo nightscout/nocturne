@@ -325,6 +325,7 @@ public class MigrationSourceIdentityTests
             service,
             Mock.Of<IConnectorConfigurationService>(),
             new SettableTenantAccessor(tenant),
+            NoPrivateOrigins.Instance,
             TimeProvider.System,
             NullLogger<MigrationController>.Instance)
         {

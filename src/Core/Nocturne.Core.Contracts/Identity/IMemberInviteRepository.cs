@@ -39,6 +39,12 @@ public interface IMemberInviteRepository
     Task<MemberInviteClaim> TryClaimUseAsync(Guid inviteId, DateTime now, CancellationToken ct);
 
     /// <summary>
+    /// Whether somebody removed <paramref name="subjectId"/> from <paramref name="tenantId"/> after
+    /// <paramref name="since"/>, as the last end of their membership since then. One who left by themselves may return.
+    /// </summary>
+    Task<bool> WasRemovedSinceAsync(Guid tenantId, Guid subjectId, DateTime since, CancellationToken ct);
+
+    /// <summary>
     /// Revokes at <paramref name="now"/> every invite of <paramref name="tenantId"/> that
     /// <paramref name="makerSubjectId"/> made and that can still be accepted, staging a
     /// <c>member_invite_revoked</c> audit row for each on the caller's unit of work, and returns their

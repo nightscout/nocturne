@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
 
@@ -15,9 +16,11 @@ public class UpdateBasalInjectionRequestValidator : AbstractValidator<UpdateBasa
     public UpdateBasalInjectionRequestValidator()
     {
         RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();
         RuleFor(x => x.Notes).MaximumLength(ColumnLengths.BasalInjection.Notes);
+        RuleFor(x => x.Units).WithinLimit(ValueLimits.InsulinUnits);
     }
 }

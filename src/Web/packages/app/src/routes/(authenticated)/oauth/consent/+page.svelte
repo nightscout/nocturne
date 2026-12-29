@@ -28,7 +28,6 @@
   const scope = $derived(page.url.searchParams.get("scope") ?? "");
   const oauthState = $derived(page.url.searchParams.get("state") ?? "");
   const codeChallenge = $derived(page.url.searchParams.get("code_challenge") ?? "");
-  const existingScopes = $derived(page.url.searchParams.get("existing_scopes") ?? "");
 
   const missingParams = $derived(!clientId || !redirectUri || !scope || !codeChallenge);
 
@@ -40,17 +39,18 @@
       clientId,
       displayName: null,
       isKnown: false,
+      isClaimed: false,
       homepage: null,
       logoUri: null,
       deletionAccess: undefined,
+      approvedScopes: [],
     }
   );
 
   const scopes = $derived(scope.split(" ").filter(Boolean));
   const appName = $derived(clientInfo.displayName ?? clientId);
 
-  /** Previously-approved scopes parsed from the query parameter. */
-  const existingScopeSet = $derived(new Set(existingScopes.split(" ").filter(Boolean)));
+  const existingScopeSet = $derived(new Set(clientInfo.approvedScopes ?? []));
   const hasExistingScopes = $derived(existingScopeSet.size > 0);
 
   /** Scopes that are newly requested (not previously approved). */
@@ -129,7 +129,19 @@
       </Card.Header>
 
       <Card.Content class="space-y-4">
-        {#if !clientInfo.isKnown}
+        {#if clientInfo.isClaimed}
+          <div
+            role="note"
+            class="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-3"
+          >
+            <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
+            <p class="text-sm text-warning">
+              Any app can say that it is <span class="font-semibold">{appName}</span>. Nocturne
+              cannot check this. Only approve if you built or installed {appName} yourself, and you
+              started this sign-in from it.
+            </p>
+          </div>
+        {:else if !clientInfo.isKnown}
           <div class="flex items-start gap-3 rounded-md border border-warning/30 bg-warning/10 p-3">
             <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 text-warning" />
             <p class="text-sm text-warning">
@@ -137,7 +149,8 @@
               this application.
             </p>
           </div>
-        {:else if clientInfo.homepage}
+        {/if}
+        {#if (clientInfo.isKnown || clientInfo.isClaimed) && clientInfo.homepage}
           <div class="flex items-center justify-center gap-2 text-sm text-muted-foreground">
             <a
               href={clientInfo.homepage}

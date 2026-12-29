@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { env } from "./env.ts";
 import { ApiClient } from "./http.ts";
+import { instanceKeyHeaders } from "./instance-key.ts";
 
 export interface SeedOptions {
   /** Populate realistic sample history (glucose, treatments, alerts...). */
@@ -51,6 +52,23 @@ export async function addMember(tenant: Tenant, role: string): Promise<Member> {
     { username, role },
   );
   return { subjectId, username, loginLink: `${tenant.loginLink}&username=${encodeURIComponent(username)}` };
+}
+
+/**
+ * Sends a request to `tenant` as a platform administrator. The e2e server has several sites, so only
+ * a platform administrator can choose an address on its private network, such as the mocks.
+ */
+export async function okAsPlatformAdmin<T = unknown>(tenant: Tenant, method: string, path: string, body: unknown): Promise<T> {
+  const response = await tenant.anonymous.request<T>(method, path, body, instanceKeyHeaders);
+  if (response.status < 200 || response.status >= 300) {
+    throw new Error(`${method} ${path} -> HTTP ${response.status}: ${response.text.slice(0, 500)}`);
+  }
+  return response.body;
+}
+
+/** `path` of a connector save that approves the private address of the mocks. */
+export function approvingTheMocks(path: string): string {
+  return `${path}?approvedOrigins=${encodeURIComponent(env.mocksUrlFromApi)}`;
 }
 
 /** A slug no other spec, worker or earlier run can hold: specs run in parallel. */

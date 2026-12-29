@@ -76,6 +76,9 @@ public class TenantController : ControllerBase
     public async Task<IActionResult> Create(
         [FromBody] CreateTenantRequest request, CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         var authContext = HttpContext.GetAuthContext();
         var tenant = authContext?.SubjectId is { } creatorId
             ? await _tenantService.CreateAsync(request.Slug, request.DisplayName, creatorId, ct)
@@ -87,14 +90,24 @@ public class TenantController : ControllerBase
     [RemoteCommand(Invalidates = ["GetAll", "GetById"])]
     [ProducesResponseType(typeof(TenantDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Update(
         Guid id, [FromBody] UpdateTenantRequest request, CancellationToken ct)
     {
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        var tenant = await _tenantService.UpdateAsync(id, request.DisplayName, request.IsActive, request.AllowAccessRequests, ct);
-        return Ok(tenant);
+        try
+        {
+            return Ok(await _tenantService.UpdateAsync(id, request.DisplayName, request.IsActive, request.AllowAccessRequests, ct));
+        }
+        catch (TenantDeletionStartedException)
+        {
+            return this.ProblemWithCode(
+                TenantDeletionStartedException.Code,
+                "The deletion of this site has started, so it cannot be made active again.",
+                StatusCodes.Status409Conflict);
+        }
     }
 
     /// <inheritdoc cref="ITenantService.AddMemberAsync"/>
@@ -156,6 +169,7 @@ public class TenantController : ControllerBase
             : this.BadRequestProblem(result.ErrorDescription, title: result.ErrorDescription);
     }
 
+    /// <inheritdoc cref="ITenantService.DeleteAsync"/>
     [HttpDelete("{id:guid}")]
     [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
@@ -257,6 +271,9 @@ public class TenantController : ControllerBase
         [FromServices] IOidcProviderService providers,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
@@ -300,6 +317,9 @@ public class TenantController : ControllerBase
         [FromServices] ISubjectService subjectService,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
@@ -319,6 +339,9 @@ public class TenantController : ControllerBase
         [FromServices] ISubjectService subjectService,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
@@ -415,6 +438,9 @@ public class TenantController : ControllerBase
         [FromServices] ITenantMemberService tenantMembers,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 

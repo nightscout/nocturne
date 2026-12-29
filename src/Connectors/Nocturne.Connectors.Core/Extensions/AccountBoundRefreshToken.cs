@@ -16,12 +16,13 @@ public static class AccountBoundRefreshToken
 
     /// <summary>
     ///     The stored <paramref name="token"/> when it was issued for <paramref name="username"/>, else
-    ///     null. A token stored with no username is never used. Usernames compare without regard to case.
+    ///     null. A token stored with no username is never used. Usernames compare without regard to
+    ///     case and to spaces around them.
     /// </summary>
     public static string? For(string? username, string? token, string? tokenUsername) =>
         !string.IsNullOrEmpty(token)
         && !string.IsNullOrEmpty(tokenUsername)
-        && string.Equals(username, tokenUsername, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(username?.Trim(), tokenUsername.Trim(), StringComparison.OrdinalIgnoreCase)
             ? token
             : null;
 
