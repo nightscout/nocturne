@@ -62,6 +62,9 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
             case NotificationLabel.ConnectorSignInNeeded:
                 return $"{Text(metadata, NotificationParameters.ConnectorName) ?? "A connector"} needs your action to sign in";
 
+            case NotificationLabel.ConnectorSignInExpiring:
+                return $"The sign-in of {Text(metadata, NotificationParameters.ConnectorName) ?? "a connector"} ends soon";
+
             default:
                 return label switch
                 {
@@ -177,6 +180,8 @@ public sealed class DeviceNotificationText(TenantClockResolver tenantClock, Time
                 "A rate in the active basal program could not be read, so Nocturne has no basal rate for it.",
             NotificationLabel.ConnectorSignInNeededSubtitle =>
                 "Nocturne gets no data from the connector until you act.",
+            NotificationLabel.ConnectorSignInExpiringSubtitle =>
+                "Sign in again before it ends, or the data of the connector stops.",
             NotificationLabel.RotateApiKeySubtitle =>
                 "Your API key has full access, so a separate key for each device is safer.",
             _ => null,
