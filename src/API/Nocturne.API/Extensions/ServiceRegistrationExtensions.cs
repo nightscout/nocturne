@@ -100,6 +100,7 @@ using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 using OidcOptions = Nocturne.Core.Models.Configuration.OidcOptions;
 using OpenTelemetry.Metrics;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Foods;
 using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Services.Platform.Releases;
 
@@ -914,6 +915,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<TreatmentTelling>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<HiddenTreatmentCopies>());
         services.AddScoped<ServedRowChanges>();
+        services.AddScoped<ServedFoodNames>();
         services.AddScoped<V4TreatmentWrites>();
         services.AddScoped<V4TreatmentChanges>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<V4TreatmentChanges>());
