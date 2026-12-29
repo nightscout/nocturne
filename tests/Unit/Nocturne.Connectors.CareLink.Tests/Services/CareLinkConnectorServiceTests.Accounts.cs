@@ -375,6 +375,7 @@ public partial class CareLinkConnectorServiceTests
     [InlineData(HttpStatusCode.Forbidden, "")]
     [InlineData(HttpStatusCode.OK, "<html>")]
     [InlineData(HttpStatusCode.OK, "null")]
+    [InlineData(HttpStatusCode.OK, """[{ "firstName": "A" }]""")]
     public async Task SyncDataAsync_WhenTheLinkedPatientsCannotBeRead_StoresTheReadingsOfTheSetPatient(
         HttpStatusCode status, string body)
     {
@@ -433,6 +434,21 @@ public partial class CareLinkConnectorServiceTests
         await SyncGlucoseAsync(service, patientId: "patient-2");
 
         service.CallsTo("/gc/patients/").Should().Be(0);
+    }
+
+    /// <summary>The account was read with the same token, so its refusal at an address of a care partner costs no sign-in.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenTheListAndTheGuardianAddressRefuseTheToken_KeepsIt()
+    {
+        var service = Account("CARE_PARTNER")
+            .On("/patient/m2m/links/patients", _ => FakeHttpHandler.Status(HttpStatusCode.Unauthorized))
+            .On("/display/data", _ => FakeHttpHandler.Json("{}"))
+            .On("/gc/patients/", _ => FakeHttpHandler.Status(HttpStatusCode.Unauthorized));
+
+        var (fixture, _) = await SyncGlucoseAsync(service, patientId: "patient-2");
+
+        service.CallsTo("/gc/patients/").Should().Be(1);
+        (await fixture.TokenProvider.GetCachedSessionAsync()).Should().NotBeNull();
     }
 
     /// <summary>An answer without readings says nothing of the pump's data, which could not be read.</summary>

@@ -775,13 +775,14 @@ public class CareLinkConnectorService
     ///     Fetches via the legacy connect endpoint (patient role).
     /// </summary>
     private Task<CareLinkData?> FetchViaConnectEndpointAsync(string host, CancellationToken ct) =>
-        GetLast24HoursAsync($"https://{host}{CareLinkConstants.Endpoints.ConnectData}", ct);
+        GetLast24HoursAsync($"https://{host}{CareLinkConstants.Endpoints.ConnectData}", AuthenticatedGetAsync, ct);
 
-    private async Task<CareLinkData?> GetLast24HoursAsync(string address, CancellationToken ct)
+    private async Task<CareLinkData?> GetLast24HoursAsync(
+        string address, Func<string, CancellationToken, Task<HttpResponseMessage>> get, CancellationToken ct)
     {
         try
         {
-            var response = await AuthenticatedGetAsync(
+            var response = await get(
                 $"{address}?cpSerialNumber=NONE&msgType=last24hours&requestTime={Clock.GetUtcNow().ToUnixTimeMilliseconds()}", ct);
             if (!response.IsSuccessStatusCode)
             {
@@ -803,7 +804,8 @@ public class CareLinkConnectorService
     ///     Fetches the readings of a patient with a Guardian sensor and no pump, for a care partner.
     /// </summary>
     private Task<CareLinkData?> FetchViaGuardianEndpointAsync(string host, string patientId, CancellationToken ct) =>
-        GetLast24HoursAsync($"https://{host}{CareLinkConstants.Endpoints.GuardianData}{Uri.EscapeDataString(patientId)}", ct);
+        GetLast24HoursAsync(
+            $"https://{host}{CareLinkConstants.Endpoints.GuardianData}{Uri.EscapeDataString(patientId)}", GetKeepingTokenAsync, ct);
 
     /// <summary>
     ///     POSTs to a versioned care-partner endpoint.
@@ -874,8 +876,8 @@ public class CareLinkConnectorService
             return isSet ? set!.Trim() : patient.Username;
 
         _logger.LogError(
-            "[{ConnectorSource}] {Problem}: no one patient to read among the {Count} linked to the CareLink account",
-            ConnectorSource, problem, patients.Count);
+            "[{ConnectorSource}] No one patient to read among the {Count} linked to the CareLink account: {Problem}",
+            ConnectorSource, patients.Count, problem?.ToString() ?? "none is linked");
         NoteRequestFailure(problem);
         return null;
     }
@@ -886,7 +888,7 @@ public class CareLinkConnectorService
     {
         try
         {
-            var response = await AuthenticatedGetAsync(
+            var response = await GetKeepingTokenAsync(
                 $"https://{host}{CareLinkConstants.Endpoints.LinkedPatients}", ct);
 
             if (!response.IsSuccessStatusCode)
@@ -897,7 +899,14 @@ public class CareLinkConnectorService
             }
 
             var patients = await DeserializeResponseAsync<List<CareLinkPatientLink>>(response, ct);
-            return (patients is null ? null : NonNull(patients, "linked patient"), null);
+            if (patients is null)
+                return (null, null);
+
+            var listed = NonNull(patients, "linked patient");
+            // Entries that name nobody cannot tell that the set patient is not among them.
+            return listed.Count > 0 && listed.All(p => string.IsNullOrWhiteSpace(p.Username))
+                ? (null, ConnectorSyncReason.AnswerUnreadable)
+                : (listed, null);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, ct) && !ConnectorFaults.IsFinalRefusal(ex))
         {
@@ -931,6 +940,13 @@ public class CareLinkConnectorService
     /// </summary>
     private Dictionary<string, string> AuthHeaders() =>
         new() { ["Authorization"] = $"Bearer {_session!.Token}" };
+
+    /// <summary>
+    ///     Asks for what a care partner's sync can go on without. The account was read with the same token just
+    ///     before, so a refusal here is of the address, and a new sign-in on every sync would not change it.
+    /// </summary>
+    private Task<HttpResponseMessage> GetKeepingTokenAsync(string url, CancellationToken ct) =>
+        GetWithHeadersAsync(url, AuthHeaders(), ct);
 
     private async Task<HttpResponseMessage> AuthenticatedGetAsync(string url, CancellationToken ct)
     {
