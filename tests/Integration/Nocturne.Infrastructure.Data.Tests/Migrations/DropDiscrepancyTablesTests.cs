@@ -20,7 +20,7 @@ public class DropDiscrepancyTablesFixture : IAsyncLifetime
 
     private static readonly string[] Tables = ["discrepancy_analyses", "discrepancy_details"];
 
-    /// <summary>Everything the catalog says of the two tables: owner, grants, row level security, columns, keys, indexes and policies.</summary>
+    /// <summary>What the catalog says of the two tables: owner, grants, row level security, columns, keys, indexes and policies.</summary>
     private const string Definition = """
         WITH t AS (SELECT * FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind = 'r' AND relname LIKE 'discrepancy\_%')
         SELECT 'table ' || relname || ' ' || relowner::regrole || ' ' || relrowsecurity || ' ' || relforcerowsecurity || ' '

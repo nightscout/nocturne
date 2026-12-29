@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore.Migrations;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     /// <inheritdoc />
-    [NotOverlapSafe("Drops discrepancy_analyses and discrepancy_details with the comparisons that the removed compatibility proxy stored. v0.4.1 and older versions have both tables in their model, and cannot start again after this migration.")]
+    [NotOverlapSafe("Drops discrepancy_analyses and discrepancy_details with the comparisons that the removed compatibility proxy stored. v0.4.1 and older versions have both tables in their model: their compatibility pages and the cleanup of these comparisons fail, and they cannot start again after this migration.")]
     public partial class DropDiscrepancyTables : Migration
     {
         /// <inheritdoc />
