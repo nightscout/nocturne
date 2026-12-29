@@ -72,6 +72,12 @@ internal interface ITreatmentStore
     Task<Treatment?> GetByIdAsync(string id, CancellationToken ct = default);
 
     /// <summary>
+    /// Whether one of <paramref name="ids"/> names a stored profile switch the caller may read. For
+    /// <paramref name="create"/> see <see cref="ITreatmentService.ReachesAProfileSwitchAsync"/>.
+    /// </summary>
+    Task<bool> NamesAProfileSwitchAsync(IReadOnlyCollection<string> ids, bool create, CancellationToken ct = default);
+
+    /// <summary>
     /// Runs <paramref name="write"/> on the treatment stored under <paramref name="id"/>, re-keyed to the
     /// <c>LegacyId</c> the decomposer upserts it on, so decomposing it again updates the stored record
     /// in place. A record stored without a legacy id is first given the id the wire shows for it, and
@@ -126,7 +132,8 @@ internal interface ITreatmentStore
     /// <param name="stored">
     /// Receives each treatment that wrote a record, as it is stored, so a caller still knows what
     /// landed when the batch ends in an exception it does not expect. A treatment that wrote nothing,
-    /// such as one the user had deleted, is not received.
+    /// such as one the user had deleted, is not received. One that reads serve as two is received as two
+    /// (<see cref="StoredTreatment.HasBeside"/>).
     /// </param>
     /// <param name="mode">
     /// <see cref="TreatmentWriteMode.Edit"/> for the halves of a meal an edit by id writes, which claim no
@@ -236,6 +243,15 @@ internal abstract record StoredTreatment(Treatment Created)
 
     /// <summary>The legacy id of the record that names the treatment.</summary>
     public string? LegacyId { get; init; }
+
+    /// <summary>
+    /// Whether the upload is served as two treatments, a dose and the exercise, the fingerstick or the other event it was
+    /// sent as, of which the next stored treatment is the second (<see cref="IsBeside"/>).
+    /// </summary>
+    public bool HasBeside { get; init; }
+
+    /// <summary>Whether this is the second treatment of the upload before it (<see cref="HasBeside"/>).</summary>
+    public bool IsBeside { get; init; }
 
     /// <summary>The records the create left stored for the treatment, but for its state span.</summary>
     public IReadOnlyList<IV4Record> Records { get; init; } = [];

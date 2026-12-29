@@ -108,7 +108,10 @@ public class WebhookRequestSender(
                 content.Headers.Add("X-Nocturne-Signature-Version", "v1");
             }
 
-            using var response = await httpClient.PostAsync(url, content, attempt.Token);
+            // The status is the whole answer: the body is not read.
+            using var request = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
+            using var response = await httpClient.SendAsync(
+                request, HttpCompletionOption.ResponseHeadersRead, attempt.Token);
             if (response.IsSuccessStatusCode) return true;
             logger.LogWarning(
                 "Webhook delivery failed for {Origin}, address {Position} of {Count}, status {StatusCode}",

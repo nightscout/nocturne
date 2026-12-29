@@ -72,7 +72,8 @@ public class AvatarController(IAvatarStore avatarStore, ILogger<AvatarController
         var avatar = await avatarStore.GetAsync(subjectId.Value, ct);
         if (avatar is null) return NotFound();
 
-        Response.Headers.CacheControl = "public, max-age=86400";
+        // The answer depends on the caller and on id, and the shared cache keys on neither.
+        Response.Headers.CacheControl = "private, max-age=86400";
         return File(avatar.Data, avatar.ContentType);
     }
 

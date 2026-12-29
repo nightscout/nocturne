@@ -9,6 +9,7 @@ using Nocturne.API.Tests.Services.Chat;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
@@ -72,7 +73,10 @@ public class ChatAcknowledgeEndpointTests : IDisposable
             tenantFactory.Object,
             new TenantRepository(tenantFactory.Object),
             _tenantAccessor,
-            _ackService.Object);
+            _ackService.Object,
+            Mock.Of<ITenantMemberService>(),
+            Mock.Of<Nocturne.Core.Contracts.Analytics.IWidgetSummaryService>(),
+            TimeProvider.System);
     }
 
     private Guid NewTenant()

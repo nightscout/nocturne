@@ -50,7 +50,7 @@ public class AlertRulesControllerForecastUseTests
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<ILogger<AlertRulesController>>(),
-            TimeProvider.System);
+            TimeProvider.System).AsOwner();
     }
 
     private static AlertForecastUse Classify(object? condition) =>

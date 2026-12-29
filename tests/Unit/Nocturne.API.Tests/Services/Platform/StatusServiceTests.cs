@@ -1382,7 +1382,7 @@ public class StatusServiceTests : IDisposable
     [Fact]
     public async Task GetSystemStatusAsync_WhenThePublicAccessReadFailsInTheStore_ReportsNoAnonymousAccess()
     {
-        var service = CreateStatusService(_configuration, publicAccess: PublicAccessFailingWith(new TestDbException()));
+        var service = CreateStatusService(_configuration, publicAccess: PublicAccessFailingWith(new TestDbException()), categoryReadContext: OnShareHost());
 
         var status = await service.GetSystemStatusAsync();
 
@@ -1393,7 +1393,7 @@ public class StatusServiceTests : IDisposable
     [Fact]
     public async Task GetSystemStatusAsync_WhenThePublicAccessReadHitsABug_DoesNotHideIt()
     {
-        var service = CreateStatusService(_configuration, publicAccess: PublicAccessFailingWith(new InvalidOperationException("bug")));
+        var service = CreateStatusService(_configuration, publicAccess: PublicAccessFailingWith(new InvalidOperationException("bug")), categoryReadContext: OnShareHost());
 
         var act = () => service.GetSystemStatusAsync();
 
@@ -1427,19 +1427,32 @@ public class StatusServiceTests : IDisposable
     [InlineData("readable")]
     [InlineData("health.read")]
     [InlineData("*")]
-    public async Task GetSystemStatusAsync_WhenTheShareLinkShowsACategory_ReportsAnonymousAccess(string permission)
+    public async Task GetSystemStatusAsync_WhenTheShareLinkShowsACategory_ReportsAnonymousAccessOnTheShareHost(string permission)
     {
-        var service = CreateStatusService(
-            _configuration, publicAccess: PublicAccessOf(() => PublicMember([], [permission])));
+        var publicAccess = PublicAccessOf(() => PublicMember([], [permission]));
 
-        (await service.GetSystemStatusAsync()).AnonymousReadAccess.Should().BeTrue();
+        (await CreateStatusService(_configuration, publicAccess: publicAccess, categoryReadContext: OnShareHost())
+            .GetSystemStatusAsync()).AnonymousReadAccess.Should().BeTrue();
+        (await CreateStatusService(_configuration, publicAccess: publicAccess)
+            .GetSystemStatusAsync()).AnonymousReadAccess.Should().BeFalse("the site's own host says nothing of a share link");
+    }
+
+    private static ICategoryReadContext OnShareHost() => Mock.Of<ICategoryReadContext>(c => c.IsShare == true);
+
+    [Fact]
+    public async Task GetSystemStatusAsync_KeepsTheAnswerOfTheShareHostApart()
+    {
+        await CreateStatusService(_configuration, categoryReadContext: OnShareHost()).GetSystemStatusAsync();
+
+        _mockCacheService.Verify(c => c.GetAsync<StatusResponse>(
+            StatusService.SystemStatusCacheKey(SettableTenantAccessor.DefaultTenantId.ToString()) + ":share", It.IsAny<CancellationToken>()));
     }
 
     [Fact]
     public async Task GetSystemStatusAsync_WhenThePublicMembershipHoldsNoSharedCategory_ReportsNoAnonymousAccess()
     {
         var service = CreateStatusService(
-            _configuration, publicAccess: PublicAccessOf(() => PublicMember([], ["members.manage"])));
+            _configuration, publicAccess: PublicAccessOf(() => PublicMember([], ["members.manage"])), categoryReadContext: OnShareHost());
 
         (await service.GetSystemStatusAsync()).AnonymousReadAccess.Should().BeFalse();
     }
@@ -1448,7 +1461,7 @@ public class StatusServiceTests : IDisposable
     public async Task GetSystemStatusAsync_WhenAlertsComeOnlyThroughARole_ReportsNoAnonymousAccess()
     {
         var service = CreateStatusService(
-            _configuration, publicAccess: PublicAccessOf(() => PublicMember(["alerts.read"], [])));
+            _configuration, publicAccess: PublicAccessOf(() => PublicMember(["alerts.read"], [])), categoryReadContext: OnShareHost());
 
         (await service.GetSystemStatusAsync()).AnonymousReadAccess.Should().BeFalse(
             "a share link shows alerts only when the owner shared them directly");
@@ -1457,8 +1470,8 @@ public class StatusServiceTests : IDisposable
     [Fact]
     public async Task GetSystemStatusAsync_WhenTheShareLinkIsOff_ReportsNoAnonymousAccess()
     {
-        var emptied = CreateStatusService(_configuration, publicAccess: PublicAccessOf(() => PublicMember([], [])));
-        var absent = CreateStatusService(_configuration, publicAccess: PublicAccessOf(() => null));
+        var emptied = CreateStatusService(_configuration, publicAccess: PublicAccessOf(() => PublicMember([], [])), categoryReadContext: OnShareHost());
+        var absent = CreateStatusService(_configuration, publicAccess: PublicAccessOf(() => null), categoryReadContext: OnShareHost());
 
         (await emptied.GetSystemStatusAsync()).AnonymousReadAccess.Should().BeFalse();
         (await absent.GetSystemStatusAsync()).AnonymousReadAccess.Should().BeFalse();
@@ -1469,7 +1482,7 @@ public class StatusServiceTests : IDisposable
     {
         string[] shared = [];
         var publicAccess = PublicAccessOf(() => PublicMember([], shared));
-        var service = CreateStatusService(_configuration, publicAccess: publicAccess);
+        var service = CreateStatusService(_configuration, publicAccess: publicAccess, categoryReadContext: OnShareHost());
         async Task<bool> AfterSharing(params string[] categories)
         {
             shared = categories;

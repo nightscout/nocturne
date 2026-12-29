@@ -344,7 +344,7 @@ public class UnrepresentableTimeIntegrationTests(ApiIntegrationTestFixture fixtu
         answers.Add(await SendAsync(HttpMethod.Post, "/api/v4/erroneous-readings/marks",
             new JsonObject { ["startMills"] = -Bad, ["endMills"] = Good }, HttpStatusCode.BadRequest));
 
-        answers.Should().AllSatisfy(a => a!.ToJsonString().Should().Contain(RepresentableInstant.Message));
+        answers.Should().AllSatisfy(a => a!.ToJsonString().Should().Contain(Nocturne.API.Validators.V4.TimestampRule.CalendarMessage));
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.Validators.V4;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Repositories;
@@ -199,8 +200,9 @@ public class ErroneousReadingsController(
         await dataExclusions.DeleteOpenAsync(id, WriteOrigin.Live, cancellationToken) ? NoContent() : NotFound();
 
     private string? Refusal(DataExclusionMarkRequest request) =>
-        request.EndMills <= request.StartMills ? EndNotAfterStart
-        : RepresentableInstant.RefusalOf(request.StartMills) ?? FutureRefusal(request.EndMills);
+        !TimestampRule.IsInCalendar(request.StartMills) || !TimestampRule.IsInCalendar(request.EndMills)
+            ? $"The start and the end of the period {TimestampRule.CalendarMessage}."
+            : request.EndMills <= request.StartMills ? EndNotAfterStart : FutureRefusal(request.EndMills);
 
     /// <summary>
     /// Why a stored period may not take this end. The clamp hides a period that ends before its window, and the

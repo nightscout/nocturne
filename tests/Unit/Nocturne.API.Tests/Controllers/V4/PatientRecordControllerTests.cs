@@ -95,6 +95,39 @@ public class PatientRecordControllerTests
         Id = Guid.NewGuid(), DeviceCategory = DeviceCategory.CGM, Manufacturer = "Dexcom", Model = "G7", CatalogId = "dexcom-g7",
     };
 
+    [Theory]
+    [InlineData("America", null)]
+    [InlineData("Not/A_Zone", "Europe/London")]
+    [InlineData(" ", "")]
+    public async Task UpdatePatientRecord_RefusesATimezoneThatNamesNoZone(string timezone, string? stored)
+    {
+        _recordRepo.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = stored });
+
+        var result = await _controller.UpdatePatientRecord(new PatientRecord { Timezone = timezone }, CancellationToken.None);
+
+        result.Result.Should().BeAssignableTo<ObjectResult>().Which.Value.Should().BeOfType<ValidationProblemDetails>()
+            .Which.Errors[nameof(PatientRecord.Timezone)].Should().Equal("Timezone must name a time zone.");
+        _recordRepo.Verify(
+            r => r.UpdateAsync(It.IsAny<PatientRecord>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("UTC")]
+    [InlineData("Australia/Sydney")]
+    [InlineData("AUS Eastern Standard Time")]
+    [InlineData("Old/Zone")]
+    public async Task UpdatePatientRecord_StoresNoTimezoneAZoneOrTheStoredOne(string? timezone)
+    {
+        _recordRepo.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = "Old/Zone" });
+        var sent = new PatientRecord { Timezone = timezone, PreferredName = "Sam" };
+
+        (await _controller.UpdatePatientRecord(sent, CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+
+        _recordRepo.Verify(r => r.UpdateAsync(sent, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task GetCarbAbsorptionRate_ReadsTheTenantsOwnRate()
     {

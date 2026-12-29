@@ -38,7 +38,7 @@ namespace Nocturne.API.Controllers.V4.Identity;
 public class MemberRecoveryController : ControllerBase
 {
     private const string OperatorOnlyDetail =
-        "This account is an instance administrator or also belongs to another space, so only the operator can issue its recovery code.";
+        "This account is an instance administrator or also belongs to another space or to a team, so only the operator can issue its recovery code.";
 
     private readonly INocturneDbContextFactory _contexts;
     private readonly ITenantMembershipRepository _members;

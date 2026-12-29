@@ -101,10 +101,22 @@ public class PatientRecordController : ControllerBase
     [RequireScope(Scope.TherapyReadWrite)]
     [RemoteForm(Invalidates = ["GetPatientRecord", "TenantSettings_GetPatientRelationship"])]
     [ProducesResponseType(typeof(PatientRecord), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<PatientRecord>> UpdatePatientRecord(
         [FromBody] PatientRecord model,
         CancellationToken cancellationToken = default)
     {
+        // The form sends every field back, so a stored timezone that names no zone does not block the other fields.
+        if (!string.IsNullOrEmpty(model.Timezone)
+            && !TimeZoneHelper.TryGetTimeZoneInfoFromId(model.Timezone, out _)
+            && (await _recordRepo.GetAsync(cancellationToken))?.Timezone != model.Timezone)
+        {
+            return this.BadRequestValidationProblem(new Dictionary<string, string[]>
+            {
+                [nameof(PatientRecord.Timezone)] = ["Timezone must name a time zone."],
+            });
+        }
+
         var updated = await _recordRepo.UpdateAsync(model, WriteOrigin.Live, cancellationToken);
         return Ok(updated);
     }

@@ -71,16 +71,40 @@ public class ProfileWriteService : IProfileWriteService
     public Task<BulkWrite<Profile>> CreateProfilesAsync(
         IEnumerable<Profile> profiles,
         CancellationToken cancellationToken = default
-    ) =>
-        WriteAsync(profiles, RemoteControlStamp.Received, resolveServedIds: true, cancellationToken);
+    )
+    {
+        var sent = profiles.ToList();
+        foreach (var profile in sent)
+            RefuseTooLarge(profile);
+        return WriteAsync(sent, RemoteControlStamp.Received, resolveServedIds: true, cancellationToken);
+    }
+
+    /// <exception cref="InputRefusedException"><paramref name="profile"/> is over <see cref="ProfileStoreLimits"/>.</exception>
+    private static void RefuseTooLarge(Profile profile)
+    {
+        if (ProfileStoreLimits.RefusalOf(profile) is { } reason)
+            throw new InputRefusedException(reason);
+    }
 
     /// <inheritdoc />
     public Task<BulkWrite<Profile>> ReplaceProfilesAsync(
         IEnumerable<Profile> profiles,
         RemoteControlStamp stamp,
         CancellationToken cancellationToken = default
-    ) =>
-        WriteAsync(profiles, stamp, resolveServedIds: false, cancellationToken);
+    )
+    {
+        // Refusing here would end the sync for every other document, on each run.
+        var written = new List<Profile>();
+        foreach (var profile in profiles)
+        {
+            if (ProfileStoreLimits.RefusalOf(profile) is { } reason)
+                _logger.LogWarning("Profile {Id} from {Source} was not stored: {Reason}", profile.Id, profile.DataSource, reason);
+            else
+                written.Add(profile);
+        }
+
+        return WriteAsync(written, stamp, resolveServedIds: false, cancellationToken);
+    }
 
     /// <summary>
     /// Replaces the stored document of each profile's id (<see cref="IProfileDecomposer.ReplaceBatchAsync"/>).
@@ -146,6 +170,7 @@ public class ProfileWriteService : IProfileWriteService
     {
         if (!ProfileDecomposer.CarriesWritableStore(profile))
             return new ProfileUpdate(profile, null, NothingToWrite: true);
+        RefuseTooLarge(profile);
 
         profile.Id = id;
         await ResolveIdsAsync([profile], cancellationToken);

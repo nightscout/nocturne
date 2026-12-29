@@ -26,7 +26,7 @@ async function renderAt(n: number, offDomain = 0) {
     counter,
     n,
     offDomain,
-    onMarkerClick: (treatmentId: string) => clicked.push(treatmentId),
+    onMarkerClick: (recordId: string) => clicked.push(recordId),
   });
 
   // Bolus, carb and device-event markers are the clickable ones.

@@ -2,6 +2,7 @@ using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.Sleep;
@@ -15,6 +16,7 @@ namespace Nocturne.API.Controllers.V4.Sleep;
 /// <summary>
 /// Sleep reports for a single night or as a trend across nights. Each report joins glucose readings
 /// with the sleep session window, so callers need both <c>glucose.read</c> and <c>sleep.read</c>.
+/// Heart rate, HRV, blood oxygen and breathing rate are empty for a caller without the heart rate scope.
 /// </summary>
 /// <seealso cref="ISleepReportService"/>
 [ApiController]
@@ -48,7 +50,7 @@ public class SleepReportController : ControllerBase
     {
         var report = await _service.GetSingleNightReportAsync(sessionId, cancellationToken);
         if (report is null) return NotFound();
-        return Ok(report);
+        return Ok(Shown(report));
     }
 
     /// <summary>
@@ -75,7 +77,7 @@ public class SleepReportController : ControllerBase
 
         var report = await _service.GetSingleNightReportByDateAsync(displayDate, cancellationToken);
         if (report is null) return NotFound();
-        return Ok(report);
+        return Ok(Shown(report));
     }
 
     /// <summary>
@@ -108,6 +110,19 @@ public class SleepReportController : ControllerBase
         var clock = await _tenantClock.ResolveAsync(cancellationToken);
         var report = await _service.GetTrendsReportAsync(fromUtc, toUtc, source, clock.Zone, cancellationToken);
         report.TimeZoneUnavailableReason = clock.Reason;
+        if (!SleepBodyFigures.MayRead(HttpContext))
+        {
+            report.Summary.MeanHrvMs = null;
+            foreach (var night in report.Nights)
+                night.HrvMeanMs = null;
+        }
+
         return Ok(report);
+    }
+
+    private SleepSingleNightReport Shown(SleepSingleNightReport report)
+    {
+        report.Session = SleepBodyFigures.Shown(HttpContext, report.Session);
+        return report;
     }
 }

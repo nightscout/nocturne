@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
+using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Configuration;
 
@@ -37,6 +39,19 @@ public static class BindingConventions
     /// the one that serves requests, and <c>NSwagStartup</c>, whose generated spec reads its
     /// <c>required</c> flags off the same binding metadata.
     /// </summary>
-    public static void AddNocturneBindingConventions(this MvcOptions options) =>
+    public static void AddNocturneBindingConventions(this MvcOptions options)
+    {
         options.ModelMetadataDetailsProviders.Add(new QueryValueTypeBindingMetadataProvider());
+        foreach (var record in RecordsWithoutRules)
+            options.ModelMetadataDetailsProviders.Add(new SuppressChildValidationMetadataProvider(record));
+    }
+
+    /// <summary>
+    /// Records a body lists by the hundred thousand and that declare no validation attribute, so MVC
+    /// need not visit their properties. A type belongs here only while a null in it is read without fault or
+    /// refused by its FluentValidation rules.
+    /// </summary>
+    internal static readonly Type[] RecordsWithoutRules =
+        [typeof(Entry), typeof(Treatment), typeof(SensorGlucose), typeof(Bolus), typeof(DayData),
+            typeof(DistributionBin)];
 }
