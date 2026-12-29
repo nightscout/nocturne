@@ -51,7 +51,13 @@
     <strong>Nothing appears on screen as you paste it</strong>. The token is hidden. The installer
     tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not
     accept it, you can paste another. If you press Enter with nothing pasted, the installer tells
-    you the address to set yourself in <StepRef to="step-3" number={3} /> instead.
+    you the address to set yourself
+    {#if guide.inSetupGuide}
+      at duckdns.org: put it into the <strong>current ip</strong> box next to your name, and select
+      <strong>update ip</strong>.
+    {:else}
+      in <StepRef to="step-3" number={3} /> instead.
+    {/if}
   </p>
 {/if}
 {#if !guide.duckDns}

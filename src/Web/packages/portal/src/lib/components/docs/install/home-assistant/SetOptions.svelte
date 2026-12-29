@@ -16,12 +16,8 @@
       On the <strong>Configuration</strong> tab of the app, set <strong>Domain</strong> to
       <Domain />. For HTTPS, select <code>lets_encrypt</code>.
     </li>
-    <li>
-      On your router, forward ports <strong>80</strong> and <strong>443</strong> to Home Assistant.
-    </li>
     <li>Select <strong>Save</strong>.</li>
   </ol>
-  <DnsRecords />
   <More>
     <HttpsOptions />
     <OtherHttps />

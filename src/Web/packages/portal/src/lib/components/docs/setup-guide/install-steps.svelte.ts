@@ -129,7 +129,7 @@ function lastWords(guide: SharedGuideId, section: string): Words {
         ],
         device: "computer",
         sees: "The word “Done” from the installer.",
-        fixes: [...(ownDomain ? [] : [NO_CAPACITY(), TOKEN()]), DNS(), RUN_AGAIN(), PROVIDER()],
+        fixes: [NO_CAPACITY(), ...(ownDomain ? [] : [TOKEN()]), DNS(), RUN_AGAIN(), PROVIDER()],
       };
     case "proxmox":
       return {
@@ -303,13 +303,30 @@ const WORDS: Readonly<Record<InstallStepKind, (guide: SharedGuideId, section: st
   }),
   "set-options": () => ({
     title: "Set the options",
-    body: ["Nocturne must be reachable from the internet, so your router sends two ports to it."],
+    body: ["The app needs your domain, and a way to serve HTTPS."],
     device: "computer",
     sees: "Your domain in the options of the app, after you select Save.",
     fixes: [
       {
+        problem: "I do not find the options",
+        fix: "Open the app Nocturne in Home Assistant. The options are on its Configuration tab.",
+      },
+      PROVIDER(),
+    ],
+  }),
+  "open-ports": () => ({
+    title: "Open the ports of your router",
+    body: ["Nocturne must be reachable from the internet, so your router sends two ports to it."],
+    device: "computer",
+    sees: "Ports 80 and 443 in the settings of your router, with the address of Home Assistant.",
+    fixes: [
+      {
+        problem: "I do not find this setting",
+        fix: "Look for the name port forwarding, or in the manual of the router.",
+      },
+      {
         problem: "I cannot open the ports of my router",
-        fix: "With a proxy that you already use, you do not need them. See “More about this” in the step.",
+        fix: "With a proxy that you already use, you do not need them. See “More about this” in the step “Set the options”.",
       },
       PROVIDER(),
     ],
@@ -328,10 +345,12 @@ const WORDS: Readonly<Record<InstallStepKind, (guide: SharedGuideId, section: st
         }
       : {
           title: "Run the installer",
-          body: ["The installer waits for you after it shows the address."],
+          body: [
+            "The installer shows the address of the server early, and then continues. Go to the next step while it runs.",
+          ],
           device: "computer",
           sees: "Two DNS records from the installer, with the address of your new server.",
-          fixes: [NO_CAPACITY(), RUN_AGAIN(), PROVIDER()],
+          fixes: [RUN_AGAIN(), PROVIDER()],
         },
   "install-server": lastWords,
 };
@@ -341,6 +360,7 @@ const NEEDS_DOMAIN: readonly InstallStepKind[] = [
   "point-domain",
   "make-keys",
   "set-options",
+  "open-ports",
   "run-installer",
   "install-server",
 ];
@@ -354,6 +374,12 @@ export function installStepText(
     label: "Open the installation guide",
     href: range.href,
   };
+  // Only these two pages have the help for DuckDNS.
+  const hasDuckDns = guide === "install-script" || guide === "oracle-cloud";
+  const same =
+    kind === "get-domain" && !hasDuckDns
+      ? "the installation guide says what the domain needs."
+      : "the same text is in the installation guide.";
   return {
     ...WORDS[kind](guide, section),
     action,
@@ -362,8 +388,7 @@ export function installStepText(
       section,
       domain: kind === "get-domain" ? "asks" : NEEDS_DOMAIN.includes(kind) ? "needs" : undefined,
       reading:
-        range &&
-        `Optional: the same text is in the installation guide. Start at “${range.from}”, and stop before “${range.until}”.`,
+        range && `Optional: ${same} Start at “${range.from}”, and stop before “${range.until}”.`,
     },
   };
 }

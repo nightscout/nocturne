@@ -94,6 +94,12 @@ describe.each(INSTALL_PLACE_IDS)("an own site on %s", (place) => {
         const own = document.querySelector("article")!.textContent!.replace(/\s+/g, " ");
         expect(own, kind).not.toMatch(/\bStep \d/);
         expect(own, kind).not.toContain("undefined");
+        // A step that the text names is in the plan.
+        const names = [...own.matchAll(/ in “([^”]+)”/g)].map(([, name]) => name);
+        const titles = installKinds().map(
+          (step) => stepText(step, "get-ready", guide.stepReader).title
+        );
+        for (const name of names) expect(titles, kind).toContain(name);
       }
     }
   });
@@ -106,9 +112,7 @@ describe.each(INSTALL_PLACE_IDS)("an own site on %s", (place) => {
       const link = control("Open the installation guide");
       expect(link?.getAttribute("href") ?? undefined, kind).toBe(range?.href);
       if (range) {
-        expect(text()).toContain(
-          `Optional: the same text is in the installation guide. Start at “${range.from}”, and stop before “${range.until}”.`
-        );
+        expect(text()).toContain(`Start at “${range.from}”, and stop before “${range.until}”.`);
       }
     }
   });
@@ -210,6 +214,26 @@ describe("a saved plan", () => {
     expect(new Set(guide.done).size).toBe(guide.done.length);
     guide.sync(saved(["self-hosted/get-domain"]));
     expect(installKinds().filter((step) => guide.isDone(step))).toHaveLength(1);
+  });
+
+  it("without an answer about the server keeps the installation that it has", () => {
+    const old = JSON.parse(
+      saved(["self-hosted/get-domain", "install-script/install-server"]).newValue
+    );
+    delete old.answers.server;
+    old.open = ["server"];
+    guide.sync({ key: "nocturne-docs:setup-guide", newValue: JSON.stringify(old) });
+    expect(guide.answers.server).toEqual(["linux"]);
+    expect(guide.open).not.toContain("server");
+    expect(installKinds().every((step) => guide.isDone(step))).toBe(true);
+    expect(guide.find("install-script/install-server")).toBeDefined();
+  });
+
+  it.each(["linux", "oracle-cloud"])("stays finished on %s when a domain comes later", (place) => {
+    guide.answer("server", [place]);
+    for (const step of installKinds()) guide.finish(step);
+    docsSite.set("example.com");
+    expect(installKinds().every((step) => guide.isDone(step))).toBe(true);
   });
 
   it("opens the same step for an address from before", () => {
@@ -412,6 +436,16 @@ describe("alerts in a chat app", () => {
       expect(setUp(id).ways?.length, id).toBe(relayed.includes(id) ? 2 : undefined);
       expect(setUp(id).action === undefined, id).toBe(relayed.includes(id));
     }
+  });
+
+  it("ask for a second channel that wakes a person, and In-app does not", () => {
+    const step: PlanStep = {
+      id: "discord/add-channel-without-relay",
+      kind: "add-channel-without-relay",
+      product: "discord",
+    };
+    const { sees } = stepText(step, "alerts", { asker: { self: true, name: "" } });
+    expect(sees).toMatch(/^Email, or a chat app that is not Discord/);
   });
 
   it("have a channel without the relay before the one that can use it", () => {

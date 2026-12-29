@@ -21,7 +21,7 @@
     guide.plan.chapters.flatMap(({ steps }) => steps).find(({ kind }) => kind === "get-domain")
   );
 
-  // Only one screen has the field. A domain that a person types elsewhere can add or remove steps.
+  // The steps before the site have the field on one screen. A domain that a person types elsewhere can add or remove steps.
   function askDomain() {
     if (domainStep) open({ kind: "step", id: domainStep.id, stuck: false });
   }

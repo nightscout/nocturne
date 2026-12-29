@@ -346,7 +346,7 @@
 
     <!-- With very large text the buttons need several rows, and would cover the answers. -->
     <div
-      class="sticky bottom-0 -mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 max-[18rem]:static sm:mx-0 sm:px-0 {isLong
+      class="sticky bottom-0 -mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 @max-[18rem]:static sm:mx-0 sm:px-0 {isLong
         ? ''
         : 'sm:static sm:border-0 sm:bg-transparent'}"
     >

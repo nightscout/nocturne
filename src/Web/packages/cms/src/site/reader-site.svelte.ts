@@ -33,6 +33,8 @@ export class ReaderSite {
   readonly valid: boolean;
   /** The domain once it is usable in an address or a command. */
   readonly host: string | null;
+  /** The reader gave a name from the text of the docs, see `examples`. */
+  readonly isExample: boolean;
   /** The host, or the placeholder the docs show until the reader gives one. */
   readonly shown: string;
   /** {@link shown} with each dot as `[.]`, for a regular expression in a proxy's config. */
@@ -46,7 +48,8 @@ export class ReaderSite {
     this.#reveal = options.reveal;
     // Declared here, not as field initialisers, which would run before the options are set.
     this.domain = $derived(normaliseSite(this.input, this.baseDomain));
-    this.valid = $derived(this.#isOwn(this.domain));
+    this.isExample = $derived(this.#fromDocs(this.domain));
+    this.valid = $derived(isDomain(this.domain) && !this.isExample);
     this.host = $derived(this.valid ? this.domain : null);
     this.shown = $derived(this.host ?? this.placeholder);
     this.shownPattern = $derived(this.shown.replaceAll(".", "[.]"));
@@ -61,7 +64,7 @@ export class ReaderSite {
     this.input = value;
     const domain = normaliseSite(value, this.baseDomain);
     if (domain === "") this.#write(null);
-    else if (this.#isOwn(domain)) this.#write(domain);
+    else if (isDomain(domain) && !this.#fromDocs(domain)) this.#write(domain);
   }
 
   clear(): void {
@@ -89,11 +92,8 @@ export class ReaderSite {
     this.field?.focus({ preventScroll: true });
   }
 
-  #isOwn(domain: string): boolean {
-    const isExample = this.#examples.some(
-      (example) => domain === example || domain.endsWith(`.${example}`)
-    );
-    return isDomain(domain) && !isExample;
+  #fromDocs(domain: string): boolean {
+    return this.#examples.some((example) => domain === example || domain.endsWith(`.${example}`));
   }
 
   #read(): string | null {

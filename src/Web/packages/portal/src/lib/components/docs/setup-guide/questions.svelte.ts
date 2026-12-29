@@ -479,7 +479,7 @@ export function question(id: QuestionId, asker: Asker): Question {
             title: "I run it on my own server",
             description: "You install it and keep it up to date.",
             facts:
-              "Cost: from nothing to a monthly price for a rented server. Time: the longest part of the setup. Updates and backups are then your own job.",
+              "Cost: from nothing to a monthly price for a rented server. Time: the installation is one more part of the setup. Updates and backups are then your own job.",
             icon: Server,
             search: "self-host docker raspberry pi vps linux",
           },
@@ -499,7 +499,7 @@ export function question(id: QuestionId, asker: Asker): Question {
         help: [
           "If you do not know, you probably have no server. A provider can run Nocturne for you, or you can make a free server at Oracle Cloud.",
           "If you rented a server or use a Raspberry Pi, select A Linux server.",
-          "Without an answer, the plan makes a free server at Oracle Cloud.",
+          "If you skip this question, the plan makes a free server at Oracle Cloud.",
         ],
       };
   }

@@ -118,6 +118,7 @@ const GUIDE_ONLY: Partial<Record<SharedGuideId, Readonly<Record<string, string |
   "install-script": { connect: null },
   "oracle-cloud": { account: "before-you-start" },
   portainer: { "template-url": "deploy", form: "deploy" },
+  "home-assistant": { ports: "step-2-set-the-options" },
 };
 
 export function sectionHeading({ step, title }: InstallSection): string {

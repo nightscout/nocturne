@@ -528,7 +528,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         problem: "The site does not open",
         fix:
           reader.hosting === "self-hosted"
-            ? "Make sure that the address is correct, and that the domain points to your server. A new site can need some minutes."
+            ? "Make sure that the address is correct, that the domain points to your server, and that ports 80 and 443 are open. A new site can need some minutes."
             : "Make sure that the address is correct. A new site can need some minutes.",
       },
       ...(reader.hosting === "self-hosted"
@@ -1007,7 +1007,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
     device: "here",
     action: { label: "Open Alerts", path: "/alerts" },
-    sees: `A channel that is not ${name} in the rule for the urgent low.`,
+    sees: `Email, or a chat app that is not ${name}, in the rule for the urgent low.`,
     fixes: [
       {
         problem: "I cannot select Email",

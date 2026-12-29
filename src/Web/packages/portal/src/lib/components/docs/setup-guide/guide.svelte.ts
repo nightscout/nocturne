@@ -1,5 +1,10 @@
 import { z } from "zod";
-import { INSTALL_PLACE_IDS, SHARED_GUIDE_IDS, installSteps } from "../install/guide-ids.js";
+import {
+  INSTALL_PLACE_IDS,
+  SHARED_GUIDE_IDS,
+  installSteps,
+  placeOf,
+} from "../install/guide-ids.js";
 import { isDuckDns } from "../install/guide.svelte.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
@@ -270,7 +275,8 @@ export class SetupGuide {
   }
 
   finish(step: PlanStep): void {
-    if (!this.isDone(step)) this.done.push(step.id);
+    // A domain that comes later can add a step to an installation that is finished.
+    for (const id of withEarlierSteps(step.id)) if (!this.done.includes(id)) this.done.push(id);
     this.save();
   }
 
@@ -330,12 +336,23 @@ export class SetupGuide {
       QUESTION_IDS.flatMap((id) => (saved.answers[id] ? [[id, [...saved.answers[id]]]] : []))
     );
     this.open = QUESTION_IDS.filter((id) => saved.open.includes(id));
+    this.keepInstallation(saved.done);
     this.name = saved.name;
     this.done = saved.done
       .flatMap(withEarlierSteps)
       .filter((id, index, all) => all.indexOf(id) === index);
     this.aside = [...saved.aside];
     this.mapped = saved.mapped;
+  }
+
+  /** An older guide installed on Linux without an answer about the server. Another one starts again. */
+  private keepInstallation(done: readonly string[]): void {
+    if (this.answers.server) return;
+    const guide = SHARED_GUIDE_IDS.find((other) => done.includes(`${other}/install-server`));
+    const place = guide && placeOf(guide);
+    if (!place) return;
+    this.answers.server = [place];
+    this.open = this.open.filter((id) => id !== "server");
   }
 
   private save(): void {

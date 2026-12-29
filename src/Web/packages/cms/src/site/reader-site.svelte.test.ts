@@ -29,6 +29,17 @@ afterEach(() => {
 });
 
 describe("ReaderSite", () => {
+  it("does not take an example of the docs for a domain, and does not keep it", () => {
+    const s = site({ examples: ["yourname.example.org"] });
+    for (const value of ["yourname.example.org", "https://app.yourname.example.org/"]) {
+      s.set(value);
+      expect(s.host, value).toBeNull();
+      expect(localStorage.getItem(KEY), value).toBeNull();
+    }
+    s.set("myyourname.example.org");
+    expect(s.host).toBe("myyourname.example.org");
+  });
+
   it("has no host until the reader gives a valid domain", () => {
     const s = site();
     expect(s.host).toBeNull();

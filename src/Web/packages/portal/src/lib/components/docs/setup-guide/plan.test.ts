@@ -203,6 +203,7 @@ describe("a person without a site", () => {
       "check-server",
       "add-repository",
       "set-options",
+      "open-ports",
       "install-server",
     ]);
     for (const server of ["linux", "oracle-cloud", "proxmox", "portainer"] as const) {

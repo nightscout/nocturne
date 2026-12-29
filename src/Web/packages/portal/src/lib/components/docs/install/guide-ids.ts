@@ -26,6 +26,9 @@ export const INSTALL_PLACE_IDS = [
   "home-assistant",
 ] as const satisfies readonly InstallPlaceId[];
 
+export const placeOf = (guide: SharedGuideId): InstallPlaceId | undefined =>
+  INSTALL_PLACE_IDS.find((place) => PLACE_GUIDES[place] === guide);
+
 /** Without an answer, there is probably no server, so the guide is the one that makes it. */
 export const suggestedGuide = (place: InstallPlaceId = "oracle-cloud"): SharedGuideId =>
   PLACE_GUIDES[place];
@@ -43,6 +46,7 @@ export type InstallStepKind =
   | "add-template"
   | "add-repository"
   | "set-options"
+  | "open-ports"
   | "run-installer"
   | "install-server";
 
@@ -103,6 +107,7 @@ export function installSteps(guide: SharedGuideId, ownDomain = false): readonly 
         check,
         { kind: "add-repository", section: "step-1-add-the-repository" },
         { kind: "set-options", section: "step-2-set-the-options" },
+        { kind: "open-ports", section: "ports" },
         { kind: "install-server", section: "step-3-start-the-app" },
       ];
   }

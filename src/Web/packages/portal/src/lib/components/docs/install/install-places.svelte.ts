@@ -23,7 +23,7 @@ export function installPlaces(): InstallPlace[] {
       title: "A Linux server",
       description: "A VPS, a home server or a Raspberry Pi",
       facts:
-        "Cost: a rented server has a monthly price, and your own server has none. Time: no measured time yet. Delay: the installer waits for your domain for up to 10 minutes.",
+        "Cost: a rented server has a monthly price, and your own server has none. Time: the first start needs a few minutes for the downloads. Delay: the installer waits for your domain for up to 10 minutes.",
       icon: Server,
       search: "ubuntu debian",
     },
@@ -32,7 +32,7 @@ export function installPlaces(): InstallPlace[] {
       title: "No server yet",
       description: "Make a free one at Oracle Cloud.",
       facts:
-        "Cost: free, but Oracle verifies a payment card. Time: no measured time yet. Delay: Oracle can have no free server that day. The installer then tries for 30 minutes.",
+        "Cost: free, but Oracle verifies a payment card. Time: the new server starts first, and then it needs a few minutes for the downloads. Delay: Oracle can have no free server that day. The installer then tries for 30 minutes.",
       logo: "oracle",
     },
     {
