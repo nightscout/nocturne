@@ -37,7 +37,7 @@ export interface InspectionContext {
   nearbyBolus?: {
     insulin?: number;
     bolusType?: string;
-    treatmentId?: string;
+    recordId?: string;
     dataSource?: string;
     extendedPartInBasal?: boolean;
   };
@@ -45,7 +45,7 @@ export interface InspectionContext {
     carbs?: number;
     label?: string;
     mealPeriod?: MealPeriod;
-    treatmentId?: string;
+    recordId?: string;
     dataSource?: string;
   };
   nearbyBgCheck?: {
@@ -209,7 +209,7 @@ export function createPointInspection(
         ? {
             insulin: nearbyBol.insulin,
             bolusType: nearbyBol.bolusType,
-            treatmentId: nearbyBol.treatmentId,
+            recordId: nearbyBol.recordId,
             dataSource: nearbyBol.dataSource,
             extendedPartInBasal: nearbyBol.extendedPartInBasal,
           }
@@ -219,7 +219,7 @@ export function createPointInspection(
             carbs: nearbyCarb.carbs,
             label: nearbyCarb.label,
             mealPeriod: nearbyCarb.mealPeriod,
-            treatmentId: nearbyCarb.treatmentId,
+            recordId: nearbyCarb.recordId,
             dataSource: nearbyCarb.dataSource,
           }
         : undefined,
