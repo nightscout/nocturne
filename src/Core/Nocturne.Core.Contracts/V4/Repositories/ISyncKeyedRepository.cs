@@ -29,7 +29,8 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
 
     /// <summary>
     /// <see cref="IV4Repository{T}.CreateAsync"/>, also reporting whether the write inserted a row or
-    /// updated in place the live row holding the same (DataSource, SyncIdentifier).
+    /// updated in place the live row holding the same (DataSource, SyncIdentifier), or left it as stored
+    /// (<see cref="SyncUpsert{TRecord}.LeftAsStored"/>).
     /// </summary>
     /// <exception cref="RecreationBlockedException">The key is held by a row the user deleted.</exception>
     Task<SyncUpsert<T>> UpsertAsync(T model, WriteOrigin origin, CancellationToken ct = default);

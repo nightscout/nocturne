@@ -299,8 +299,12 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         var source = $"uploader-{NewLegacyId()}";
         object Switch(string key, int atHours, int? minutes, string? notes = null) => new
         {
-            timestamp = Iso(now.AddHours(atHours)), dataSource = source, syncIdentifier = key, baseProfileName = key,
-            durationMinutes = minutes, notes,
+            timestamp = Iso(now.AddHours(atHours)),
+            dataSource = source,
+            syncIdentifier = key,
+            baseProfileName = key,
+            durationMinutes = minutes,
+            notes,
         };
         const string uploads = "/api/v4/profile/activations/uploads";
         foreach (var made in new[]
@@ -335,8 +339,14 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         response.StatusCode.Should().Be(expected, answer);
         (await StoredAsync()).Should().Equal(before);
         answer.Should().NotContain("the stored note");
-        if (expected == HttpStatusCode.OK)
-            JsonNode.Parse(answer)!["startMills"]!.GetValue<long>().Should().Be(new DateTimeOffset(now.AddHours(resentAtHours)).ToUnixTimeMilliseconds());
+        if (expected != HttpStatusCode.OK)
+            return;
+
+        long Mills(double hours) => new DateTimeOffset(now.AddHours(hours)).ToUnixTimeMilliseconds();
+        var answered = JsonNode.Parse(answer)!;
+        answered["startMills"]!.GetValue<long>().Should().Be(Mills(resentAtHours));
+        answered["endMills"]!.GetValue<long>().Should().Be(
+            Mills(resentMinutes is { } minutes ? resentAtHours + minutes / 60.0 : -30), "the next switch the credential reads starts there");
     }
 
     [Fact]

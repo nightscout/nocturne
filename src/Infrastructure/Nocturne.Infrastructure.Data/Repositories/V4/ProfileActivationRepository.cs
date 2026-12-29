@@ -34,9 +34,7 @@ public class ProfileActivationRepository
 
     protected override DateTime? RecencyOf(ProfileActivationEntity row) => row.EndTimestamp;
 
-    /// <remarks>
-    /// A changed activation leaves neighbours to settle again, and a writer limited by the history clamp cannot read them.
-    /// </remarks>
+    /// <remarks>A changed activation is settled among its neighbours, and the writer cannot see which ones the stored one ended.</remarks>
     protected override bool LeavesHiddenAsStored => true;
 
     protected override void ApplyUpdate(ProfileActivationEntity target, ProfileActivation source) =>
