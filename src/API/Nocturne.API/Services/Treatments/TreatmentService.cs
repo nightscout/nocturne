@@ -1380,6 +1380,7 @@ internal class TreatmentService : ITreatmentService
     {
         HashSet<Guid> watched = [];
         HashSet<Guid> held = [];
+        var began = since;
         Watch(written);
         var current = written;
         var settled = sent;
@@ -1413,7 +1414,7 @@ internal class TreatmentService : ITreatmentService
                     sent = true;
                 }
             }
-            else if (sent && await RemoveUpstreamAsync(written, held, asOneDocument: true) is { } back)
+            else if (sent && await RemoveUpstreamAsync(written, held, overtakenSince: began) is { } back)
             {
                 current = back;
                 Watch(back);
@@ -1499,19 +1500,24 @@ internal class TreatmentService : ITreatmentService
     /// </summary>
     /// <param name="deleted">The treatment as it was before the delete.</param>
     /// <param name="rows">Its rows.</param>
-    /// <param name="asOneDocument">As <see cref="ITreatmentStore.GetDeletedDocumentsAsync"/> has it.</param>
+    /// <param name="overtakenSince">
+    /// For a send that other writes deleted the treatment of, when it began: the rows went upstream as one document, and
+    /// what those deletes leave there stays (<see cref="OverlappingWrites.OriginalsThatStay"/>).
+    /// </param>
     /// <returns>
     /// The treatment, when it was stored again under one of the keys meanwhile: the removal may have taken the new document.
     /// </returns>
     /// <remarks>The delete has committed, so a failed read leaves the documents.</remarks>
-    private async Task<Treatment?> RemoveUpstreamAsync(Treatment deleted, IReadOnlyCollection<Guid> rows, bool asOneDocument)
+    private async Task<Treatment?> RemoveUpstreamAsync(Treatment deleted, IReadOnlyCollection<Guid> rows, long? overtakenSince = null)
     {
         if (_upstreamDeletion is null || rows.Count == 0)
             return null;
 
         try
         {
-            var documents = await _store.GetDeletedDocumentsAsync(rows, asOneDocument, CancellationToken.None);
+            var gone = await _store.GetDeletedDocumentsAsync(rows, asOneDocument: overtakenSince is not null, CancellationToken.None);
+            var stay = overtakenSince is { } since ? _overlapping?.OriginalsThatStay(gone, since) ?? [] : [];
+            List<SentDocument> documents = [.. gone.Select(d => d.Document).Except(stay)];
             if (documents.Count == 0)
                 return null;
 
@@ -1671,8 +1677,8 @@ internal class TreatmentService : ITreatmentService
     /// <inheritdoc />
     /// <remarks>
     /// The only delete of a person that removes the upstream copy (<see cref="ITreatmentUpstreamDeletion"/>): a bulk
-    /// delete would send one request per record. A send of the treatment that overlaps any other delete removes the copy it
-    /// left (<see cref="SendUpdatedUpstreamAsync"/>).
+    /// delete would send one request per record. A send of the treatment that overlaps any other delete removes the copy
+    /// Nocturne stored, and leaves the original of another writer (<see cref="SendUpdatedUpstreamAsync"/>).
     /// </remarks>
     public async Task<bool> DeleteTreatmentAsync(string id, CancellationToken cancellationToken = default)
     {
@@ -1688,7 +1694,8 @@ internal class TreatmentService : ITreatmentService
 
         await _events.OnDeletedAsync(deletion.Served, CancellationToken.None);
         Guid[] rows = [.. (copies?.Deleted.SelectMany(ids => ids) ?? []).Union(RowsOf(deletion.Served))];
-        if (await RemoveUpstreamAsync(deletion.Served, rows, asOneDocument: false) is { } back)
+        _overlapping?.NoteUpstreamDelete(rows);
+        if (await RemoveUpstreamAsync(deletion.Served, rows) is { } back)
             await SendUpdatedUpstreamAsync(back, null, [], NoGroups, began);
 
         // Upstream holds a meal as one document, which has the deleted carbs until it is sent again.

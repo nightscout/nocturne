@@ -90,6 +90,17 @@ internal sealed class ServedDocuments(
     /// <summary>Tells overlapping writes that this one changed the documents <paramref name="ids"/> name.</summary>
     public void Note(IEnumerable<string> ids) => writes.Note([.. ids.Select(KeyOf).Distinct()]);
 
+    /// <summary><see cref="Note"/> for a delete that goes upstream too (<see cref="OverlappingWrites.NoteUpstreamDelete"/>).</summary>
+    public void NoteUpstreamDelete(IReadOnlyCollection<string> ids)
+    {
+        // First, so that a send that finds the other finds it too.
+        writes.NoteUpstreamDelete([.. ids.Select(KeyOf).Distinct()]);
+        Note(ids);
+    }
+
+    /// <inheritdoc cref="OverlappingWrites.IsDeletedUpstream"/>
+    public bool IsDeletedUpstream(string id, long? since) => writes.IsDeletedUpstream(KeyOf(id), since);
+
     /// <summary>
     /// Runs <paramref name="send"/>, the live events of a committed write, then sends each document another write
     /// changed too as reads serve it now, or its delete.

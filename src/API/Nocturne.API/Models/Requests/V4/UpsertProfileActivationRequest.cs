@@ -9,7 +9,7 @@ namespace Nocturne.API.Models.Requests.V4;
 /// </summary>
 /// <remarks>
 /// Sending the same <see cref="DataSource"/> and <see cref="SyncIdentifier"/> again updates the
-/// switch in place.
+/// switch in place, unless it ended before the hours the credential is limited to.
 /// </remarks>
 /// <seealso cref="Validators.V4.UpsertProfileActivationRequestValidator"/>
 /// <seealso cref="Services.ProfileActivations.UploadedProfileSwitches"/>

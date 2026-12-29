@@ -12,7 +12,6 @@ using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Handlers;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
@@ -31,8 +30,6 @@ public class MyLifeConnectorService(
     IRetryDelayStrategy retryDelayStrategy,
     MyLifeAuthTokenProvider tokenProvider,
     MyLifeEventProcessor eventProcessor,
-    IMyLifeSessionCache sessionCache,
-    ITenantAccessor tenantAccessor,
     MyLifeSyncService syncService,
     TimeProvider timeProvider,
     IConnectorPublisher? publisher = null
@@ -42,29 +39,8 @@ public class MyLifeConnectorService(
 
     public override string ServiceName => "MyLife";
 
-    /// <summary>
-    /// Fetches pump settings readouts from MyLife. Returns an empty list when no valid session
-    /// is established.
-    /// </summary>
-    private async Task<IReadOnlyList<MyLifePumpSettingsReadout>> FetchPumpSettingsReadoutsAsync(
-        CancellationToken cancellationToken)
-    {
-        var session = sessionCache.Get(tenantAccessor.TenantId);
-        if (session == null
-            || string.IsNullOrWhiteSpace(session.ServiceUrl)
-            || string.IsNullOrWhiteSpace(session.AuthToken)
-            || string.IsNullOrWhiteSpace(session.PatientId))
-        {
-            return [];
-        }
-
-        return await syncService.FetchPumpSettingsAsync(
-            session.ServiceUrl,
-            session.AuthToken,
-            session.PatientId,
-            cancellationToken
-        );
-    }
+    private async Task<MyLifeSession?> CurrentSessionAsync() =>
+        MyLifeSession.From(await TokenProvider.GetCachedSessionAsync());
 
     /// <summary>
     ///     The run starts at the earlier of the points of the families it reads, a range too
@@ -134,13 +110,7 @@ public class MyLifeConnectorService(
 
         try
         {
-            // The sign-in that preceded this sync performed the SOAP login and populated the
-            // session cache as a side effect; without it every sync fails with "session not established".
-            var session = sessionCache.Get(tenantAccessor.TenantId);
-            if (session == null
-                || string.IsNullOrWhiteSpace(session.ServiceUrl)
-                || string.IsNullOrWhiteSpace(session.AuthToken)
-                || string.IsNullOrWhiteSpace(session.PatientId))
+            if (await CurrentSessionAsync() is not { } session)
             {
                 RecordFetchFailure(
                     result,
@@ -269,7 +239,12 @@ public class MyLifeConnectorService(
             // (one SOAP call, two derived data shapes).
             if (activeTypes.Contains(SyncDataType.Profiles))
             {
-                var readouts = await FetchPumpSettingsReadoutsAsync(cancellationToken);
+                // Asked again: a save since the months were read can have chosen another person, whose basal
+                // programs the next run reads.
+                var readouts = await CurrentSessionAsync() is { } current && current.PatientId == session.PatientId
+                    ? await syncService.FetchPumpSettingsAsync(
+                        current.ServiceUrl, current.AuthToken, current.PatientId, cancellationToken)
+                    : [];
 
                 var unreadableNames = MyLifePumpSettingsMapper.UnreadableProgramNames(readouts);
                 var storedVersions = unreadableNames.Count > 0 && Publisher is { IsAvailable: true } publisher

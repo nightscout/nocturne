@@ -122,6 +122,10 @@ export const PICTURES = {
     logos: ["home-assistant.png"],
     of: "the logos of Home Assistant and Nocturne",
   },
+  "/docs/installation/kubernetes": {
+    logos: ["kubernetes.svg"],
+    of: "the logos of Kubernetes and Nocturne",
+  },
   "/docs/installation/byo-postgres": {
     logos: ["postgresql.svg"],
     of: "the logos of PostgreSQL and Nocturne",
