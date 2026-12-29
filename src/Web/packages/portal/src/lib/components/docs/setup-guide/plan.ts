@@ -1,4 +1,9 @@
-import { suggestedGuide, type InstallPlaceId } from "../install/guide-ids.js";
+import {
+  installSteps,
+  suggestedGuide,
+  type SharedGuideId,
+  type InstallPlaceId,
+} from "../install/guide-ids.js";
 import type { ChapterId } from "./ids.js";
 import {
   matrix as pinnedMatrix,
@@ -36,6 +41,8 @@ export interface Selections {
   hosting?: "hosted" | "self-hosted";
   /** Where a self-hosted site will run. */
   server?: InstallPlaceId;
+  /** The domain of the site is not from DuckDNS. Missing while the person has none. */
+  ownDomain?: boolean;
   /** The person sets it up for someone else, who then owns the site and chooses its alerts. */
   handOver?: boolean;
   /** Missing means not answered, and "none" that only a meter measures glucose. */
@@ -74,6 +81,8 @@ export interface PlanStep {
   readonly followerApp?: string;
   /** What to prepare, for a `prepare` step. */
   readonly need?: NeedId;
+  /** The section of an installation guide that has the text of the step. */
+  readonly install?: { readonly guide: SharedGuideId; readonly section: string };
 }
 
 export interface Chapter {
@@ -398,16 +407,22 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
 
   function getReadyChapter(): Draft | null {
     const id = "get-ready";
+    const server = suggestedGuide(selections.server);
     const ownServer =
       hosting === "self-hosted"
-        ? [
-            step("get-domain", [hosting]),
-            step("install-server", [suggestedGuide(selections.server)]),
-          ]
+        ? installSteps(server, selections.ownDomain).map(({ kind, section }) =>
+            // The domain stays when the person selects another server.
+            step(kind, [kind === "get-domain" ? hosting : server], {
+              install: { guide: server, section },
+            })
+          )
         : [];
     const serverNeeds: readonly NeedId[] =
       ownServer.length > 0
-        ? [selections.server === "oracle-cloud" ? "new-server" : "own-server", "domain-name"]
+        ? [
+            suggestedGuide(selections.server) === "oracle-cloud" ? "new-server" : "own-server",
+            "domain-name",
+          ]
         : [];
     if (firstSource === null) {
       const rest: Draft = { id, needs: serverNeeds, steps: ownServer };

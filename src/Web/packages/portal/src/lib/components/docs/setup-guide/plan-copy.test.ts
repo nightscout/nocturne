@@ -2,7 +2,7 @@ import QRCode from "qrcode";
 import { describe, expect, it } from "vitest";
 import { planOf, readAnswers } from "./answers.js";
 import { matrix } from "./matrix.js";
-import { systemOptions } from "./plan.js";
+import { planFor, systemOptions } from "./plan.js";
 import { copyFragment, readCopy, stepMark, type PlanCopy } from "./plan-copy.js";
 import { DISPLAYS, PLACE_IDS } from "./questions.svelte.js";
 import type { Answers } from "./types.js";
@@ -64,6 +64,15 @@ describe("a copy of a plan", () => {
     expect(done).toEqual(setup);
     expect(stepsOf(after, [...done])).toEqual(stepsOf(after, setup));
     expect(stepsOf(after, [...done])).not.toEqual(stepsOf(after));
+  });
+
+  it("keeps the steps of a domain of one's own, which the other device does not know yet", () => {
+    const { selections } = readAnswers(LARGE);
+    const idsOf = (ownDomain: boolean) =>
+      planFor({ ...selections, ownDomain }).chapters.flatMap((c) => c.steps.map(({ id }) => id));
+    const done = idsOf(true);
+    expect(done.length).toBeGreaterThan(idsOf(false).length);
+    expect(new Set(sent(copyOf(LARGE, { done }))?.done)).toEqual(new Set(done));
   });
 
   it("is short enough for a code that a phone can read", () => {

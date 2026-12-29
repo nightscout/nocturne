@@ -1,6 +1,6 @@
 import type { Component } from "svelte";
 import DuckDnsSteps from "../DuckDnsSteps.svelte";
-import ConnectToInternet from "./connect-to-internet.svx";
+import ConnectToInternet from "./ConnectToInternet.svelte";
 import Needs from "./needs.svx";
 import RunInstaller from "./run-installer.svx";
 

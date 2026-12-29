@@ -1,8 +1,14 @@
 import { z } from "zod";
-import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
+import {
+  INSTALL_PLACE_IDS,
+  SHARED_GUIDE_IDS,
+  installSteps,
+  placeOf,
+} from "../install/guide-ids.js";
+import { isDuckDns } from "../install/guide.svelte.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
-import { planOf, readAnswers, selectedOptions } from "./answers.js";
+import { planOf, readAnswers, selectedOptions, type Reading } from "./answers.js";
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
 import { planProducts } from "./plan-link.js";
@@ -56,6 +62,14 @@ function readSaved(raw: string | null): SavedGuide | undefined {
   }
 }
 
+/** A finished installation from a plan with fewer steps has all of its steps finished. */
+function withEarlierSteps(id: string): string[] {
+  const guide = SHARED_GUIDE_IDS.find((other) => id === `${other}/install-server`);
+  if (!guide) return [id];
+  const steps = [...installSteps(guide), ...installSteps(guide, true)];
+  return steps.filter(({ kind }) => kind !== "get-domain").map(({ kind }) => `${guide}/${kind}`);
+}
+
 const EMPTY = { answers: {}, open: [], name: "", done: [], aside: [], mapped: false };
 
 const TOPICS: readonly TopicId[] = [
@@ -103,7 +117,7 @@ export class SetupGuide {
   /** The last answer added a place, and the person did not say yet what they use there. */
   private hasNewPlace = false;
 
-  readonly reading = $derived(readAnswers(this.answers, this.name));
+  readonly reading = $derived(this.read(this.answers));
   /** The data of the person goes to Nightscout now, so its parts move it. */
   readonly moves = $derived(this.reading.selections.start === "nightscout");
   readonly questions = $derived(this.reading.questions);
@@ -160,6 +174,14 @@ export class SetupGuide {
     carries: this.products.length > 0,
   });
   readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);
+
+  /** The answers, with the domain that the person entered. */
+  private read(answers: Answers): Reading {
+    const reading = readAnswers(answers, this.name);
+    const { host } = docsSite;
+    const ownDomain = host === null ? undefined : !isDuckDns(host);
+    return { ...reading, selections: { ...reading.selections, ownDomain } };
+  }
 
   question(id: QuestionId): Question {
     return question(id, this.reading.asker);
@@ -230,7 +252,7 @@ export class SetupGuide {
 
   /** The finished parts that a new answer takes out of the plan or opens again. */
   undoneBy(id: QuestionId, options: string[]): Chapter[] {
-    const next = planOf(readAnswers({ ...this.answers, [id]: options }), this.done);
+    const next = planOf(this.read({ ...this.answers, [id]: options }), this.done);
     const kept = next.chapters.filter((chapter) => this.finished(chapter)).map((c) => c.id);
     return this.plan.chapters.filter(
       (chapter) => this.finished(chapter) && !kept.includes(chapter.id)
@@ -267,7 +289,8 @@ export class SetupGuide {
   finish(step: PlanStep): void {
     const chapter = this.find(step.id)?.chapter;
     const before = chapter && this.finished(chapter);
-    if (!this.isDone(step)) this.done.push(step.id);
+    // A domain that comes later can add a step to an installation that is finished.
+    for (const id of withEarlierSteps(step.id)) if (!this.done.includes(id)) this.done.push(id);
     this.save();
     if (!chapter || before || !this.finished(chapter)) return;
     const { selections } = this.reading;
@@ -378,10 +401,23 @@ export class SetupGuide {
       QUESTION_IDS.flatMap((id) => (saved.answers[id] ? [[id, [...saved.answers[id]]]] : []))
     );
     this.open = QUESTION_IDS.filter((id) => saved.open.includes(id));
+    this.keepInstallation(saved.done);
     this.name = saved.name;
-    this.done = [...saved.done];
+    this.done = saved.done
+      .flatMap(withEarlierSteps)
+      .filter((id, index, all) => all.indexOf(id) === index);
     this.aside = [...saved.aside];
     this.mapped = saved.mapped;
+  }
+
+  /** An older guide installed on Linux without an answer about the server. Another one starts again. */
+  private keepInstallation(done: readonly string[]): void {
+    if (this.answers.server) return;
+    const guide = SHARED_GUIDE_IDS.find((other) => done.includes(`${other}/install-server`));
+    const place = guide && placeOf(guide);
+    if (!place) return;
+    this.answers.server = [place];
+    this.open = this.open.filter((id) => id !== "server");
   }
 
   private save(): void {

@@ -41,6 +41,8 @@ export interface Option extends Look {
   readonly id: string;
   readonly title: string;
   readonly description?: string;
+  /** The cost, the time and what can delay it. */
+  readonly facts?: string;
   /** Other words a person can search for. */
   readonly search?: string;
   /** Selected alone: it clears the other answers of a question with several. */
@@ -79,10 +81,10 @@ export interface SetupPictureModel {
 
 /**
  * Whose hands a step needs: this phone or computer, the phone of the person who has the diabetes, a
- * phone or screen that shows glucose, the screen beside the bed, the server, or each device that
- * has alarms, which can be a receiver or a pump and not a phone.
+ * phone or screen that shows glucose, the screen beside the bed, a computer, the server, or each
+ * device that has alarms, which can be a receiver or a pump and not a phone.
  */
-export type Device = "here" | "wearer" | "viewer" | "bedside" | "server" | "alarms";
+export type Device = "here" | "wearer" | "viewer" | "bedside" | "computer" | "server" | "alarms";
 
 /**
  * The screenshots that a step can show. Each shows one card or dialog, and none has a glucose
@@ -144,8 +146,15 @@ export interface StepText {
   readonly action?: StepAction;
   /** In place of one action. */
   readonly ways?: readonly Way[];
-  /** The part of an installation guide that the screen shows. */
-  readonly install?: { readonly guide: SharedGuideId; readonly part: "domain" | "server" };
+  /** The section of an installation guide that the screen shows. */
+  readonly install?: {
+    readonly guide: SharedGuideId;
+    readonly section: string;
+    /** The screen has the field for the domain, or needs the domain that a person entered. */
+    readonly domain?: "asks" | "needs";
+    /** Where the page of the guide has the same text, and where to stop reading. */
+    readonly reading?: string;
+  };
   /** Follows "When it works, you see". */
   readonly sees: string;
   /** What stays true when it goes wrong, for a step that changes a setup that works. */
