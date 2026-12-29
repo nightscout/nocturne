@@ -583,6 +583,17 @@ describe("the id of a step", () => {
     expect(new Set(owners.values()).size).toBeGreaterThan(30);
   });
 
+  it("never belongs to write-back, which stays off", () => {
+    const kinds = new Set(
+      everyPlan.flatMap((selections) =>
+        planFor(selections).chapters.flatMap(({ steps }) => steps.map(({ kind }) => `${kind}`))
+      )
+    );
+    expect(kinds.size).toBeGreaterThan(25);
+    // The "Safe to disconnect" card of the app asks for write-back.
+    expect([...kinds].filter((kind) => /write-?back|safe-to-disconnect/.test(kind))).toEqual([]);
+  });
+
   it("is there one time in a plan", () => {
     for (const selections of everyPlan) {
       const all = ids(selections);
