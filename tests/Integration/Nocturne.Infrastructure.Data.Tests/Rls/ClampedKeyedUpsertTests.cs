@@ -396,8 +396,10 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         (row.Source, row.OriginalId).Should().Be((nameof(SleepSource.Oura), "sleep-of-a-watch"));
     }
 
-    [Fact]
-    public async Task SleepSession_StoredBeforeTheWindow_KeepsAPersonsEditAndDoesNotAnswerIt()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SleepSession_StoredBeforeTheWindow_KeepsWhatIsNotTheWritersAndDoesNotAnswerIt(bool sentAsActivity)
     {
         var start = DateTime.UtcNow.AddDays(-7);
         await using (var unclamped = _provider.CreateAsyncScope())
@@ -407,7 +409,7 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
                 Session(start, "sleep-edited", createdAt: null));
             await using var db = await Factory(unclamped).CreateAsync();
             var stored = await db.SleepSessions.SingleAsync(s => s.OriginalId == "sleep-edited");
-            (stored.SleepScore, stored.EditedFields) = (12, ["SleepScore", "Stages"]);
+            (stored.SleepScore, stored.EditedFields) = (12, sentAsActivity ? null : ["SleepScore", "Stages"]);
             db.SleepStages.Add(new SleepStageEntity
             {
                 Id = Guid.CreateVersion7(), TenantId = _tenant, SleepSessionId = stored.Id, StartTime = start, EndTime = start.AddHours(1), Stage = "Deep",
@@ -416,8 +418,9 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         }
 
         await using var scope = ClampedScope();
-        var answered = await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(
-            Session(start, "sleep-edited", createdAt: null));
+        var sent = Session(start, "sleep-edited", createdAt: null);
+        sent.SentAsActivity = sentAsActivity;
+        var answered = await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(sent);
 
         (answered.SleepScore, answered.Stages).Should().BeEquivalentTo(((short?)null, new List<SleepStageInterval>()));
         await using var read = await OwnerAsync();

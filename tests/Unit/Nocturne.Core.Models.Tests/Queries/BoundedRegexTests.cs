@@ -19,17 +19,15 @@ public class BoundedRegexTests
     [Fact]
     public void TheBudgetIsSharedAcrossRows()
     {
-        var regex = BoundedRegex.Create(".*a[ab]{200}c", RegexOptions.None, new RegexBudget(TimeSpan.FromMilliseconds(50)));
-        var random = new Random(1);
-        var row = new string(Enumerable.Range(0, 2_000).Select(_ => random.Next(2) == 0 ? 'a' : 'b').ToArray());
+        // The first pattern of a process is slow to compile, which alone could cost the budget.
+        BoundedRegex.Create("^a").IsMatch("abc").Should().BeTrue();
+        var regex = BoundedRegex.Create("^a", RegexOptions.None, new RegexBudget(TimeSpan.FromMilliseconds(100)));
 
-        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
-        for (var i = 0; i < 2_000; i++)
-            regex.IsMatch(row);
+        for (var row = 0; row < 50_000_000 && !regex.Abandoned; row++)
+            regex.IsMatch("abc");
 
-        stopwatch.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(2));
-        regex.Abandoned.Should().BeTrue();
-        regex.IsMatch(row + "c").Should().BeFalse();
+        regex.Abandoned.Should().BeTrue("no row costs the budget alone, and all of them do");
+        regex.IsMatch("abc").Should().BeFalse();
     }
 
     [Fact]

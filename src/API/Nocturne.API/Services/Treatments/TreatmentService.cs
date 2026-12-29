@@ -1468,7 +1468,7 @@ internal class TreatmentService : ITreatmentService
                 : null;
             now ??= await store.GetByIdAsync(id, CancellationToken.None);
             var isAnothers = now is not null && written.RecordId is { } row && now.RecordId != row && now.CarbsRecordId != row
-                && now.CalculationRecordId != row
+                && !now.DosePartIds.Contains(row)
                 && (written.LegacyId is null || now.LegacyId != written.LegacyId);
             return isAnothers
                 ? (await store.GetUploadAsync(written.RecordId!.Value.ToString(), CancellationToken.None))?.Treatment
