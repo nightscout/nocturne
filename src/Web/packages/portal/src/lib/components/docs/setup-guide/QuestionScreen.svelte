@@ -168,6 +168,9 @@
       {#if option.description}
         <span class="mt-0.5 block text-sm text-muted-foreground">{option.description}</span>
       {/if}
+      {#if option.facts}
+        <span class="mt-1 block text-sm text-muted-foreground">{option.facts}</span>
+      {/if}
     </span>
   </span>
 {/snippet}
@@ -198,7 +201,17 @@
         {#each current.help as line (line)}
           <p class="mt-2 text-sm text-muted-foreground">{line}</p>
         {/each}
-        {#if !editing}
+        {#if id === "server"}
+          <!-- A person who does not know the server probably has none. -->
+          <div class="mt-4 flex flex-wrap gap-2">
+            <Button variant="outline" onclick={() => open({ kind: "question", id: "hosting" })}>
+              Let a provider run it
+            </Button>
+            <Button variant="outline" onclick={() => chooseOne("oracle-cloud")}>
+              Make a free server
+            </Button>
+          </div>
+        {:else if !editing}
           <Button class="mt-4" variant="outline" onclick={leaveOpen}>
             Continue without an answer
           </Button>

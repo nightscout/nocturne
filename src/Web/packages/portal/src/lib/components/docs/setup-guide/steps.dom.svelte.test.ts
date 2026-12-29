@@ -2,6 +2,7 @@ import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
 import { screenAt } from "./app-screens.js";
 import { planOf, readAnswers } from "./answers.js";
 import { matrix } from "./matrix.js";
@@ -44,22 +45,25 @@ function everyStep(): { step: PlanStep; chapter: ChapterId }[] {
     { insulin: ["pen"] },
   ];
   const plans = ["new", "nightscout", "nocturne", "both"].flatMap((start) =>
-    ["hosted", "self-hosted"].flatMap((hosting) =>
-      ["self", "helper"].flatMap((who) =>
-        devices.map((device) =>
-          planOf(
-            readAnswers({
-              ...base,
-              glucose: ["dexcom-g7"],
-              start: [start],
-              hosting: [hosting],
-              who: [who],
-              ...device,
-            }),
-            []
+    // Each server has steps of its own.
+    [["hosted"], ...INSTALL_PLACE_IDS.map((server) => ["self-hosted", server])].flatMap(
+      ([hosting, server]) =>
+        ["self", "helper"].flatMap((who) =>
+          devices.map((device) =>
+            planOf(
+              readAnswers({
+                ...base,
+                glucose: ["dexcom-g7"],
+                start: [start],
+                hosting: [hosting],
+                server: [server],
+                who: [who],
+                ...device,
+              }),
+              []
+            )
           )
         )
-      )
     )
   );
   // What no question of the guide selects yet.
@@ -441,7 +445,7 @@ describe("a person who sets it up for somebody else", () => {
   };
   /** What belongs to the reader also then. A text about anything else says whose it is. */
   const THEIRS =
-    /^(site|nocturne|own|new|server|plan|answers?|provider|password manager|account|clock|face|phone or computer|discord|slack|telegram|whatsapp)\b/i;
+    /^(site|nocturne|own|new|server|domain|computer|proxmox|portainer|home assistant|router|region|card|plan|answers?|provider|password manager|account|clock|face|phone or computer|discord|slack|telegram|whatsapp)\b/i;
   /** Each "your" that is not about the reader. The words of Nocturne itself stand in quotes. */
   const wrong = (text: string) =>
     [...text.replace(/“[^”]*”/g, "").matchAll(/\byours?\b\s*([^.,]*)/gi)]

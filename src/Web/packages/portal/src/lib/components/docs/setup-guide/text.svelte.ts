@@ -34,7 +34,7 @@ export function needText(need: NeedId, product: string): string {
     "own-server":
       "A server where you can install software. For a server at home, also access to your router",
     "new-server":
-      "Time to create a free server at Oracle Cloud, and a payment card. Oracle uses the card to verify your identity",
+      "A payment card for the free server at Oracle Cloud. Oracle uses the card to verify your identity",
     "domain-name": "A domain name, or a free one from DuckDNS",
     "provider-account":
       "The data for a new account with the provider, such as an email address. If the provider charges, also a way to pay",

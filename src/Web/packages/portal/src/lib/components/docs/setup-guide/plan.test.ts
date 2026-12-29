@@ -20,6 +20,8 @@ const NEW: Selections = { start: "new", hosting: "hosted" };
 const SITE: Selections = { ...NEW, hasSite: true };
 const NIGHTSCOUT: Selections = { start: "nightscout", hosting: "hosted" };
 
+const LINUX = ["get-domain", "check-server", "connect-to-server", "install-server"];
+
 describe("a person who sets it up for someone else", () => {
   const plan = planFor({ ...NEW, sensor: "dexcom-g7", handOver: true });
 
@@ -129,14 +131,18 @@ describe("a person without a site", () => {
       status: "not-yet",
       waitsFor: ["glucose"],
     });
-    const own = chapter(planFor({ ...NEW, hosting: "self-hosted", sensor }), "get-ready");
+    const own = chapter(
+      planFor({ ...NEW, hosting: "self-hosted", server: "linux", sensor }),
+      "get-ready"
+    );
     expect(own.status).toBe("to-do");
-    expect(own.steps.map(({ kind }) => kind)).toEqual(["get-domain", "install-server"]);
+    expect(own.steps.map(({ kind }) => kind)).toEqual(LINUX);
   });
 
   it("names the server and the domain in what an own site needs, whatever the first source is", () => {
     const needs = (more: Partial<Selections>) =>
-      chapter(planFor({ ...NEW, hosting: "self-hosted", ...more }), "get-ready").needs;
+      chapter(planFor({ ...NEW, hosting: "self-hosted", server: "linux", ...more }), "get-ready")
+        .needs;
     const server = ["own-server", "domain-name"];
     expect(needs({ sensor: "libre2" })).toEqual(["librelinkup-follower", ...server]);
     expect(needs({ start: "nightscout" })).toEqual(["nightscout-secret", ...server]);
@@ -150,15 +156,62 @@ describe("a person without a site", () => {
   });
 
   it("prepares the sensor first, and then the domain and the server of an own site", () => {
-    const own = { hosting: "self-hosted", sensor: "dexcom-g7" } as const;
-    const server = ["get-domain", "install-server"];
+    const own = { hosting: "self-hosted", server: "linux", sensor: "dexcom-g7" } as const;
+    const server = LINUX;
     expect(stepsOf(planFor({ ...NEW, ...own }), "get-ready")).toEqual(["prepare", ...server]);
     expect(stepsOf(planFor({ ...NIGHTSCOUT, ...own }), "get-ready")).toEqual([
       "prepare",
       ...server,
     ]);
-    expect(stepsOf(planFor({ ...NEW, hosting: "self-hosted" }), "get-ready")).toEqual(server);
+    expect(
+      stepsOf(planFor({ ...NEW, hosting: "self-hosted", server: "linux" }), "get-ready")
+    ).toEqual(server);
     expect(stepsOf(planFor({ ...SITE, ...own }), "glucose")).not.toContain("install-server");
+  });
+
+  it("has one step for each action of an own server, and one more for the records of a domain", () => {
+    const of = (server: Selections["server"], ownDomain?: boolean) =>
+      chapter(planFor({ ...NEW, hosting: "self-hosted", server, ownDomain }), "get-ready").steps;
+    const kinds = (...about: Parameters<typeof of>) => of(...about).map(({ kind }) => kind);
+    expect(kinds("linux", true)).toEqual([
+      "get-domain",
+      "check-server",
+      "point-domain",
+      "connect-to-server",
+      "install-server",
+    ]);
+    const account = ["get-domain", "create-oracle-account", "keep-free", "open-cloud-shell"];
+    expect(kinds("oracle-cloud")).toEqual([...account, "install-server"]);
+    expect(kinds("oracle-cloud", true)).toEqual([...account, "run-installer", "install-server"]);
+    // Without an answer, there is probably no server.
+    expect(kinds(undefined)).toEqual(kinds("oracle-cloud"));
+    expect(kinds("proxmox")).toEqual([
+      "get-domain",
+      "check-server",
+      "run-installer",
+      "install-server",
+    ]);
+    expect(kinds("portainer")).toEqual([
+      "get-domain",
+      "check-server",
+      "make-keys",
+      "add-template",
+      "install-server",
+    ]);
+    expect(kinds("home-assistant")).toEqual([
+      "get-domain",
+      "check-server",
+      "add-repository",
+      "set-options",
+      "install-server",
+    ]);
+    for (const server of ["linux", "oracle-cloud", "proxmox", "portainer"] as const) {
+      const guide = server === "linux" ? "install-script" : server;
+      const ids = of(server, true).map(({ id }) => id);
+      expect(ids[0]).toBe("self-hosted/get-domain");
+      expect(ids.at(-1)).toBe(`${guide}/install-server`);
+      expect(ids.slice(1).every((id) => id.startsWith(`${guide}/`))).toBe(true);
+    }
   });
 
   it("creates the site and connects one source in the first-run setup", () => {

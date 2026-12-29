@@ -8,6 +8,8 @@ export interface ReaderSiteOptions {
   storageKey: string;
   /** Every site is a subdomain of this, so the reader may give only the site's name. */
   baseDomain?: string;
+  /** Names from the text of the docs. A reader who copied one has not given a domain. */
+  examples?: readonly string[];
   /** Brings the field into view, e.g. by opening the menu that holds it. */
   reveal?: () => void;
 }
@@ -19,6 +21,7 @@ export interface ReaderSiteOptions {
 export class ReaderSite {
   readonly placeholder: string;
   readonly baseDomain: string | undefined;
+  readonly #examples: readonly string[];
   readonly #storageKey: string;
   readonly #reveal: (() => void) | undefined;
 
@@ -38,11 +41,12 @@ export class ReaderSite {
   constructor(options: ReaderSiteOptions) {
     this.placeholder = options.placeholder;
     this.baseDomain = options.baseDomain;
+    this.#examples = options.examples ?? [];
     this.#storageKey = options.storageKey;
     this.#reveal = options.reveal;
     // Declared here, not as field initialisers, which would run before the options are set.
     this.domain = $derived(normaliseSite(this.input, this.baseDomain));
-    this.valid = $derived(isDomain(this.domain));
+    this.valid = $derived(this.#isOwn(this.domain));
     this.host = $derived(this.valid ? this.domain : null);
     this.shown = $derived(this.host ?? this.placeholder);
     this.shownPattern = $derived(this.shown.replaceAll(".", "[.]"));
@@ -57,7 +61,7 @@ export class ReaderSite {
     this.input = value;
     const domain = normaliseSite(value, this.baseDomain);
     if (domain === "") this.#write(null);
-    else if (isDomain(domain)) this.#write(domain);
+    else if (this.#isOwn(domain)) this.#write(domain);
   }
 
   clear(): void {
@@ -83,6 +87,13 @@ export class ReaderSite {
     this.#reveal?.();
     await tick();
     this.field?.focus({ preventScroll: true });
+  }
+
+  #isOwn(domain: string): boolean {
+    const isExample = this.#examples.some(
+      (example) => domain === example || domain.endsWith(`.${example}`)
+    );
+    return isDomain(domain) && !isExample;
   }
 
   #read(): string | null {

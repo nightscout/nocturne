@@ -1,3 +1,4 @@
+import type { InstallStepKind } from "../install/guide-ids.js";
 import type { ResolvedPathname } from "$app/types";
 import {
   CONNECTOR_SOURCES,
@@ -70,8 +71,7 @@ export type LimitId =
 export type StepKind =
   | "prepare"
   | "sign-up-provider"
-  | "get-domain"
-  | "install-server"
+  | InstallStepKind
   | "open-site"
   | "finish-first-run"
   | "connect-in-setup"

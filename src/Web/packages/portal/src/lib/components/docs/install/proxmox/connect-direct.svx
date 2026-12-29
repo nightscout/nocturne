@@ -1,10 +1,10 @@
 <script>
-  import Callout from '@nocturne/cms/components/Callout.svelte';
+  import StepRef from '../StepRef.svelte';
 </script>
 
 At the end, the installer shows the IP address of the container. Give the container
 a fixed address. To do this, make a DHCP reservation for it on your router. You can
-also enter a static address in the container settings in Step 1. If the address
+also enter a static address in the container settings in <StepRef to="step-1-run-the-installer" number={1} plain />. If the address
 changes, the steps below stop working.
 
 ### If Nocturne serves HTTPS
@@ -24,20 +24,3 @@ changes, the steps below stop working.
 
 The installer waits for the DNS records. If they are not ready, the container
 continues to wait by itself, and Nocturne starts when the records resolve.
-
-### If your reverse proxy serves HTTPS
-
-Point your proxy at `http://<container IP address>:8080` for the domain, every
-subdomain of the domain, and every subdomain of `share` under the domain. Your proxy
-must keep the `Host` header and set the `X-Forwarded-Proto` and `X-Forwarded-Host`
-headers. [Bring your own reverse proxy](/docs/installation/reverse-proxy) has
-configurations for nginx, Traefik and Caddy.
-
-<Callout type="warning" title="Do not forward port 8080 from the internet">
-
-  Port 8080 does not use HTTPS, and requests to it do not go through your proxy.
-  Let only your proxy connect to it. In the container, port 8080 listens on every
-  address of the container. To limit it to one address, set `PROXY_BIND`. See
-  [Run it without questions](/docs/installation/proxmox#run-it-without-questions).
-
-</Callout>

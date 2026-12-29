@@ -37,7 +37,11 @@
   const text = $derived(stepText(step, chapter.id, guide.stepReader));
   const device = $derived(placeText(step, chapter.id, guide.stepReader));
   const DeviceIcon = $derived(
-    text.device === "here" ? Laptop : text.device === "server" ? Server : Smartphone
+    text.device === "here" || text.device === "computer"
+      ? Laptop
+      : text.device === "server"
+        ? Server
+        : Smartphone
   );
   /** The steps in a row on this device, said one time, when the person must fetch it. */
   const run = $derived.by(() => {
@@ -58,7 +62,11 @@
   const asksAddress = untrack(() => docsSite.host === null);
   let opened = $state(false);
   /** After the main button, "I see this" is the main thing to do. */
-  const looks = $derived((!action && !text.ways) || opened || text.install !== undefined);
+  const looks = $derived(
+    text.install
+      ? text.install.domain === undefined || docsSite.host !== null
+      : (!action && !text.ways) || opened
+  );
   /** "Continue" after another part jumps over the plan, which says the same. */
   const isStart = $derived(
     chapter.optional &&
@@ -113,7 +121,7 @@
   {#if "href" in target}
     <Button
       size="cta"
-      variant={looks ? "outline" : "default"}
+      variant={looks || text.install ? "outline" : "default"}
       href={target.href}
       target="_blank"
       rel="external noopener noreferrer"
@@ -228,6 +236,9 @@
         </ul>
       {:else if action}
         <div class="mt-6">{@render opener(action, true)}</div>
+        {#if text.install?.reading}
+          <p class="mt-2 text-sm text-muted-foreground">{text.install.reading}</p>
+        {/if}
       {/if}
 
       <section class="mt-8 border-t border-border pt-6" aria-labelledby="step-sees">

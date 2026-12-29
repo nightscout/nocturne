@@ -4,7 +4,7 @@ import { page } from "$app/state";
 import { allowedProps } from "#lib/analytics.js";
 import { DOCS_NAV_SECTIONS } from "#lib/data/docs-nav.js";
 import { docsSite } from "../site/site.svelte.js";
-import { INSTALL_PLACE_IDS, SHARED_GUIDE_IDS, suggestedGuide } from "./guide-ids.js";
+import { INSTALL_PLACE_IDS, SHARED_GUIDE_IDS, installSteps, suggestedGuide } from "./guide-ids.js";
 import { installSections, readingRange, sectionHeading } from "./install-guides.svelte.js";
 
 const pages = import.meta.glob<{ default: Component }>(
@@ -151,8 +151,7 @@ describe("the pages of the installation guides", () => {
       const sections = installSections(id, {
         host: docsSite.host,
         duckDns,
-        inSetupGuide: false,
-      }).filter(({ onlyInSetupGuide }) => !onlyInSetupGuide);
+      });
       const headings = all("h2").map((el) => [el.id, oneLine(el)]);
       expect(headings.slice(0, sections.length), host).toEqual(
         sections.map((section) => [section.id, sectionHeading(section)])
@@ -163,7 +162,7 @@ describe("the pages of the installation guides", () => {
 
   it.each(SHARED_GUIDE_IDS)("tell the reader of %s to open the new site at once", async (id) => {
     show(`/docs/installation/${id}`);
-    const { id: last } = installSections(id).findLast(({ part }) => part === "site")!;
+    const { id: last } = installSections(id).at(-1)!;
     let text = "";
     for (let el = document.getElementById(last)!.nextElementSibling; el; el = el.nextElementSibling)
       if (el.tagName === "H2") break;
@@ -252,19 +251,24 @@ it("says which types of Home Assistant can install the app", () => {
 });
 
 describe("where to stop reading", () => {
-  it.each(SHARED_GUIDE_IDS)("names headings that %s has, in order", async (id) => {
+  it.each(SHARED_GUIDE_IDS)("names two headings that %s has, for each step on the page", (id) => {
     show(`/docs/installation/${id}`);
     const headings = all("h2").map(oneLine);
-    const domain = readingRange(id, "domain");
-    const server = readingRange(id, "server");
-    const places = [domain.from, domain.until, server.until].map((name) => headings.indexOf(name));
-    expect(places).not.toContain(-1);
-    expect(places).toEqual([...places].sort((a, b) => a - b));
-    expect(domain.until).toBe(server.from);
-    expect(domain.href).toBe(`/docs/installation/${id}`);
-    const [address, anchor] = server.href.split("#");
-    expect(address).toBe(domain.href);
-    expect(oneLine(document.getElementById(anchor)!)).toBe(server.from);
+    const steps = [...installSteps(id), ...installSteps(id, true)];
+    expect(readingRange(id, "duckdns")?.href).toBe(`/docs/installation/${id}#before-you-start`);
+    for (const { kind, section } of steps) {
+      const range = readingRange(id, section);
+      if (kind === "connect-to-server") {
+        expect(range).toBeUndefined();
+        continue;
+      }
+      const [from, until] = [headings.indexOf(range!.from), headings.indexOf(range!.until)];
+      expect(from, kind).not.toBe(-1);
+      expect(until, kind).toBeGreaterThan(from);
+      const [address, anchor] = range!.href.split("#");
+      expect(address).toBe(`/docs/installation/${id}`);
+      expect(oneLine(document.getElementById(anchor)!)).toBe(range!.from);
+    }
   });
 });
 
@@ -302,6 +306,17 @@ describe("the keys that a page makes", () => {
       ).toBe(true);
     }
   );
+});
+
+describe("the example of the DuckDNS help", () => {
+  it("is not a domain of the reader", () => {
+    for (const example of ["yourname.duckdns.org", "https://Nocturne.yourname.duckdns.org/"]) {
+      docsSite.set(example);
+      expect(docsSite.host, example).toBeNull();
+    }
+    docsSite.set("nocturne.myname.duckdns.org");
+    expect(docsSite.host).toBe("nocturne.myname.duckdns.org");
+  });
 });
 
 describe("the helper on the installation page", () => {

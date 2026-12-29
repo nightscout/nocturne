@@ -29,6 +29,8 @@ function hex(bytes: number): string {
   return Array.from(buffer, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+export const isDuckDns = (host: string) => host.toLowerCase().endsWith(".duckdns.org");
+
 /** A variable is filled in place, also where the template comments it out as optional. */
 export function fillEnvTemplate(template: string, values: Record<string, string>): string {
   return template
@@ -109,7 +111,7 @@ export class InstallGuide {
 
   /** An installer sets the DNS records of a name under duckdns.org itself. */
   get duckDns(): boolean {
-    return this.host?.toLowerCase().endsWith(".duckdns.org") ?? false;
+    return this.host !== null && isDuckDns(this.host);
   }
 
   readonly values: Record<string, string> | null = $derived(

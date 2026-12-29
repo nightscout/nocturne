@@ -1,8 +1,9 @@
 import { z } from "zod";
-import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
+import { INSTALL_PLACE_IDS, SHARED_GUIDE_IDS, installSteps } from "../install/guide-ids.js";
+import { isDuckDns } from "../install/guide.svelte.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
-import { planOf, readAnswers, selectedOptions } from "./answers.js";
+import { planOf, readAnswers, selectedOptions, type Reading } from "./answers.js";
 import { forgetInstallations } from "./installations.svelte.js";
 import { pictureOf } from "./picture.svelte.js";
 import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
@@ -53,6 +54,14 @@ function readSaved(raw: string | null): SavedGuide | undefined {
   }
 }
 
+/** A finished installation from a plan with fewer steps has all of its steps finished. */
+function withEarlierSteps(id: string): string[] {
+  const guide = SHARED_GUIDE_IDS.find((other) => id === `${other}/install-server`);
+  if (!guide) return [id];
+  const steps = [...installSteps(guide), ...installSteps(guide, true)];
+  return steps.filter(({ kind }) => kind !== "get-domain").map(({ kind }) => `${guide}/${kind}`);
+}
+
 const EMPTY = { answers: {}, open: [], name: "", done: [], aside: [], mapped: false };
 
 const TOPICS: readonly TopicId[] = [
@@ -98,7 +107,7 @@ export class SetupGuide {
   /** The last answer added a place, and the person did not say yet what they use there. */
   private hasNewPlace = false;
 
-  readonly reading = $derived(readAnswers(this.answers, this.name));
+  readonly reading = $derived(this.read(this.answers));
   /** The data of the person goes to Nightscout now, so its parts move it. */
   readonly moves = $derived(this.reading.selections.start === "nightscout");
   readonly questions = $derived(this.reading.questions);
@@ -148,6 +157,14 @@ export class SetupGuide {
     moves: this.moves,
   });
   readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);
+
+  /** The answers, with the domain that the person entered. */
+  private read(answers: Answers): Reading {
+    const reading = readAnswers(answers, this.name);
+    const { host } = docsSite;
+    const ownDomain = host === null ? undefined : !isDuckDns(host);
+    return { ...reading, selections: { ...reading.selections, ownDomain } };
+  }
 
   question(id: QuestionId): Question {
     return question(id, this.reading.asker);
@@ -218,7 +235,7 @@ export class SetupGuide {
 
   /** The finished parts that a new answer takes out of the plan or opens again. */
   undoneBy(id: QuestionId, options: string[]): Chapter[] {
-    const next = planOf(readAnswers({ ...this.answers, [id]: options }), this.done);
+    const next = planOf(this.read({ ...this.answers, [id]: options }), this.done);
     const kept = next.chapters.filter((chapter) => this.finished(chapter)).map((c) => c.id);
     return this.plan.chapters.filter(
       (chapter) => this.finished(chapter) && !kept.includes(chapter.id)
@@ -314,7 +331,9 @@ export class SetupGuide {
     );
     this.open = QUESTION_IDS.filter((id) => saved.open.includes(id));
     this.name = saved.name;
-    this.done = [...saved.done];
+    this.done = saved.done
+      .flatMap(withEarlierSteps)
+      .filter((id, index, all) => all.indexOf(id) === index);
     this.aside = [...saved.aside];
     this.mapped = saved.mapped;
   }
