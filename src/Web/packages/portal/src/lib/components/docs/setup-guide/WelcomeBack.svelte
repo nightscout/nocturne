@@ -1,20 +1,19 @@
 <script lang="ts">
   import { Button } from "@nocturne/ui/ui/button";
   import DocsHero from "#lib/components/docs/DocsHero.svelte";
-  import { guide } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
-  import { open } from "./open.js";
   import SetupPicture from "./SetupPicture.svelte";
+  import { deviceLabel } from "./plan.svelte.js";
+  import { guide } from "./guide.svelte.js";
+  import { open } from "./screens.js";
 
   const question = $derived(guide.mapped ? null : guide.firstUnanswered());
+  const step = $derived(guide.next && guide.nextStep(guide.next));
 
   function proceed() {
-    if (question) {
-      open({ kind: "question", id: question });
-      return;
-    }
-    guide.reachMap();
-    open({ kind: "map" });
+    if (question) open({ kind: "question", id: question });
+    else if (step && guide.mapped) open({ kind: "step", id: step.id, stuck: false });
+    else open({ kind: "map" });
   }
 </script>
 
@@ -27,13 +26,33 @@
     <p class="mt-4 max-w-prose text-lead text-muted-foreground">
       {#if question}
         Your answers are still here. You can continue with the next question.
-      {:else}
+      {:else if !guide.mapped}
         Your answers are still here, and your plan is ready.
+      {:else if !step && !guide.complete}
+        Your plan is still here, with the parts that you left for later.
+      {:else if !step}
+        Your setup is complete. The plan is still here if you want to look at it.
+      {:else if guide.glucoseShows}
+        Glucose already shows in Nocturne. You can do the rest at any time.
+      {:else}
+        Your place is still here. The next step is ready when you are.
       {/if}
     </p>
-    <div class="mt-8">
-      <Button size="cta" onclick={proceed}>{question ? "Continue" : "Open my plan"}</Button>
+    {#if step && guide.mapped}
+      <div class="mt-8 max-w-prose border-l border-border pl-4">
+        <p class="text-sm text-muted-foreground">Your next step</p>
+        <p class="mt-1 text-lg font-medium">{step.title}</p>
+        <p class="mt-1 text-sm text-muted-foreground">{deviceLabel(step.device, guide)}</p>
+      </div>
+    {/if}
+    <div class="mt-8 flex flex-wrap gap-3">
+      <Button size="cta" onclick={proceed}>{step || question ? "Continue" : "Open my plan"}</Button>
+      {#if guide.mapped && step}
+        <Button size="cta" variant="ghost" onclick={() => open({ kind: "map" })}>
+          See the whole plan
+        </Button>
+      {/if}
     </div>
   </div>
-  <div class="hidden lg:block"><SetupPicture /></div>
+  <div class="hidden lg:block"><SetupPicture status /></div>
 </div>

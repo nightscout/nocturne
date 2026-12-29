@@ -1,5 +1,5 @@
 import { matrix as pinnedMatrix, type Matrix } from "./matrix.js";
-import { planFor, systemOptions, type Chapter, type Plan, type Selections } from "./plan.js";
+import { planFor, systemOptions, type Plan, type Selections } from "./plan.js";
 import { product, type ProductId, type StepKind } from "./products.js";
 import {
   DISPLAYS,
@@ -127,7 +127,3 @@ export function planOf({ selections }: Reading, done: readonly string[]): Plan {
     ? plan
     : planFor({ ...selections, hasSite: true });
 }
-
-/** A part with nothing to do, such as one that waits, is not finished. */
-export const isFinished = ({ status, steps }: Chapter, done: readonly string[]) =>
-  status === "to-do" && steps.every(({ id }) => done.includes(id));

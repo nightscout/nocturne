@@ -1,22 +1,42 @@
 import { QUESTION_IDS, type QuestionId } from "./types.js";
 
-export type Screen = { kind: "front" } | { kind: "map" } | { kind: "question"; id: QuestionId };
+export type Screen =
+  | { kind: "front" }
+  | { kind: "map" }
+  | { kind: "print" }
+  | { kind: "complete" }
+  | { kind: "question"; id: QuestionId }
+  | { kind: "step"; id: string; stuck: boolean }
+  | { kind: "done"; id: string };
 
-/** The screen is in the hash, so Back works. The hash names a screen and never has an answer in it. */
+/**
+ * The screen is in the hash, so Back works. The hash names a screen by an id of the plan. A name, an
+ * address of a site and anything else that a person types never gets into it.
+ */
 export function screenOf(hash: string): Screen {
-  const name = hash.replace(/^#/, "");
-  const question = QUESTION_IDS.find((id) => id === name);
+  const [, name, id] = /^#?([^/]*)(?:\/(.+))?$/.exec(hash) ?? [];
+  if (id !== undefined) {
+    if (name === "step" || name === "stuck") return { kind: "step", id, stuck: name === "stuck" };
+    return name === "done" ? { kind: "done", id } : { kind: "front" };
+  }
+  const question = QUESTION_IDS.find((other) => other === name);
   if (question) return { kind: "question", id: question };
-  return name === "map" ? { kind: "map" } : { kind: "front" };
+  return name === "map" || name === "print" || name === "complete"
+    ? { kind: name }
+    : { kind: "front" };
 }
 
 export function hashOf(screen: Screen): string {
   switch (screen.kind) {
     case "front":
       return "";
-    case "map":
-      return "#map";
     case "question":
       return `#${screen.id}`;
+    case "step":
+      return `#${screen.stuck ? "stuck" : "step"}/${screen.id}`;
+    case "done":
+      return `#done/${screen.id}`;
+    default:
+      return `#${screen.kind}`;
   }
 }

@@ -1,6 +1,7 @@
 import type manifest from "@nocturne/screenshots/manifest.json";
 import type { Component } from "svelte";
 import type { AppPath } from "./app-screens.js";
+import type { Connection } from "./progress.js";
 
 type ScreenshotId = keyof typeof manifest;
 
@@ -64,6 +65,8 @@ export interface PictureNode extends Look {
   readonly detail?: string;
   /** A place that a later question fills. */
   readonly empty?: boolean;
+  /** Its line is solid when each of these is connected. */
+  readonly needs?: readonly Connection[];
 }
 
 export interface SetupPictureModel {

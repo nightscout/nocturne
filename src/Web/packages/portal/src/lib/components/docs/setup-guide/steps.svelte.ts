@@ -21,7 +21,7 @@ import type { Device, DocsPath, Fix, StepText } from "./types.js";
 export interface StepReader {
   readonly asker: Pick<Asker, "self" | "name">;
   readonly who?: "self" | "caregiver" | "helper";
-  readonly phone?: "iphone" | "android";
+  readonly phone?: "iphone" | "android" | "none";
   readonly server?: string;
 }
 
@@ -112,12 +112,18 @@ function prepare(need: NeedId | undefined, { product, reader }: About): StepText
       nothing,
     ],
   });
+  // The connectors of these three read what the app on a phone sends.
+  const onPhone =
+    reader.phone === "none"
+      ? ["A receiver or a reader is not sufficient. The app must run on a phone."]
+      : [];
   switch (need) {
     case "dexcom-share":
       return {
         title: "Turn on Share in the Dexcom app",
         body: [
           "Nocturne reads the glucose that the Dexcom app shares.",
+          ...onPhone,
           "Keep the user name and the password of that Dexcom account ready. Do not enter them in this guide.",
         ],
         device: "wearer",
@@ -136,6 +142,7 @@ function prepare(need: NeedId | undefined, { product, reader }: About): StepText
         title: "Have a LibreLinkUp account that follows the sensor",
         body: [
           "LibreLinkUp is the app for followers. Nocturne reads the glucose with the account of a follower.",
+          ...onPhone,
           "Keep the email address and the password of that account ready. Do not enter them in this guide.",
         ],
         device: "wearer",
@@ -153,6 +160,7 @@ function prepare(need: NeedId | undefined, { product, reader }: About): StepText
         title: "Have an Eversense NOW account that follows the sensor",
         body: [
           "Nocturne reads the glucose with the account of a follower.",
+          ...onPhone,
           "Keep the sign-in of that account ready. Do not enter it in this guide.",
         ],
         device: "wearer",

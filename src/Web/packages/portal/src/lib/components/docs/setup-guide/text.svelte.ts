@@ -1,4 +1,4 @@
-import type { ChapterId } from "./plan.js";
+import type { Chapter, ChapterId } from "./plan.js";
 import type { LimitId, NeedId, OwnProductId, Support } from "./products.js";
 
 /*
@@ -62,15 +62,16 @@ export function supportText(support: Support): string {
   return texts[support];
 }
 
-export function chapterTitle(chapter: ChapterId): string {
+/** `moves` is for a person whose data goes to Nightscout now. */
+export function chapterTitle(chapter: ChapterId, moves = false): string {
   const texts: Record<ChapterId, string> = {
     "get-ready": "Get ready",
     site: "Create your Nocturne site",
     "first-reading": "See the first reading",
     import: "Copy your history",
     "side-by-side": "Run Nightscout and Nocturne side by side",
-    glucose: "Get your glucose into Nocturne",
-    insulin: "Add your insulin and carbs",
+    glucose: moves ? "Move your glucose to Nocturne" : "Get your glucose into Nocturne",
+    insulin: moves ? "Move your insulin and carbs to Nocturne" : "Add your insulin and carbs",
     server: "Prepare your server",
     "more-data": "Add more data",
     followers: "Share with other people and screens",
@@ -78,6 +79,41 @@ export function chapterTitle(chapter: ChapterId): string {
     "turn-off-nightscout": "Turn Nightscout off",
   };
   return texts[chapter];
+}
+
+/** What is true when a chapter is finished. */
+export function chapterResult({ id, steps }: Pick<Chapter, "id" | "steps">): string {
+  const tested = steps.some(({ kind }) => kind === "test-rule");
+  const texts: Record<ChapterId, string> = {
+    "get-ready": "You have what the next part needs.",
+    site: "Your site is ready.",
+    "first-reading": steps.some(({ kind }) => kind === "enter-meter-value")
+      ? "Your first value shows in Nocturne."
+      : "Glucose shows in Nocturne.",
+    import: "Nocturne has a copy of your history.",
+    "side-by-side": "Nocturne reads from Nightscout, and Nightscout stays on.",
+    glucose: "Your glucose comes to Nocturne directly.",
+    insulin: "Your insulin and carbs come to Nocturne.",
+    server: "Your server is ready for the next part.",
+    "more-data": "Your other data comes to Nocturne.",
+    followers: "Your people and screens get glucose from Nocturne.",
+    alerts: tested ? "A test alert arrived." : "The alarms of your devices are on.",
+    "turn-off-nightscout": "You use only Nocturne.",
+  };
+  return texts[id];
+}
+
+/** Why a chapter has nothing to do now. */
+export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFor">): string {
+  if (status === "needs-answer") return "It needs an answer first.";
+  const texts: Record<Chapter["waitsFor"][number], string> = {
+    glucose: "It waits, because Nocturne has no way to get this glucose yet.",
+    "late-glucose": "It waits, because the glucose would then arrive late.",
+    insulin: "It waits, because Nocturne has no way to get this insulin yet.",
+    followers: "It waits, because a person or a screen can use only Nightscout for now.",
+    alerts: "It waits, because an alert can come only from Nightscout for now.",
+  };
+  return waitsFor[0] ? texts[waitsFor[0]] : "Nocturne has no way to get this data yet.";
 }
 
 /** The names of the products that have no brand. */
