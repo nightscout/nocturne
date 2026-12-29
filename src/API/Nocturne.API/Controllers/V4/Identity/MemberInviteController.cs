@@ -1033,8 +1033,7 @@ public class MemberInviteController : ControllerBase
     {
         if (member.IsPublicSubject())
         {
-            var outsideShareVocabulary = edit.Onto(held).Union(edit.Wanted.Except(edit.Read))
-                .Where(p => !Scope.PublicShareScopes.Contains(p)).ToList();
+            var outsideShareVocabulary = edit.Wanted.Where(p => !Scope.PublicShareScopes.Contains(p)).ToList();
             if (outsideShareVocabulary.Count > 0)
                 return this.BadRequestProblem($"Public access cannot be granted: {string.Join(", ", outsideShareVocabulary)}.");
 

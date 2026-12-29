@@ -348,6 +348,21 @@ public class TenantRoleServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task UpdateRoleAsync_FromAnOldPage_IsNotRefusedForANameTheEditorLeftThatAnotherRoleNowHas()
+    {
+        var role = (await _service.CreateRoleAsync(_tenantId, "Night Shift", null, ["glucose.read"], [Scope.FullAccess])).Role!;
+        await _service.UpdateRoleAsync(
+            _tenantId, role.Id, "Late Shift", null, ["glucose.read"], ReadOf(role), [Scope.FullAccess], null);
+        await _service.CreateRoleAsync(_tenantId, "Night Shift", null, ["glucose.read"], [Scope.FullAccess]);
+
+        var result = await _service.UpdateRoleAsync(
+            _tenantId, role.Id, "Night Shift", null, ["devices.read"], ReadOf(role), [Scope.FullAccess], null);
+
+        result!.Role!.Name.Should().Be("Late Shift");
+        result.Role.Permissions.Should().Equal("devices.read");
+    }
+
+    [Fact]
     public async Task UpdateRoleAsync_RenamingWithTheSamePermissions_AuditsNothing()
     {
         var role = (await _service.CreateRoleAsync(_tenantId, "Night Shift", null, ["glucose.read", "reports.read"], [Scope.FullAccess])).Role!;
@@ -434,7 +449,7 @@ public class TenantRoleServiceTests : IDisposable
         var back = await _service.UpdateRoleAsync(
             _tenantId, viewer.Id, "Viewer", null, ["glucose.read"], ReadOf(away!.Role!), [Scope.FullAccess], null);
 
-        away.Role.Slug.Should().Be(RoleSeeds.Viewer);
+        away.Role!.Slug.Should().Be(RoleSeeds.Viewer);
         back!.Role!.Name.Should().Be("Viewer");
         back.Role.Slug.Should().Be(RoleSeeds.Viewer);
     }
