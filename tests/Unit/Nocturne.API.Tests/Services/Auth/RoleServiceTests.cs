@@ -35,7 +35,7 @@ public class RoleServiceTests
 
         var created = await service.InitializeDefaultRolesAsync();
 
-        created.Should().Be(7);
+        created.Should().Be(8);
         roles.Verify(r => r.CreateAsync(It.Is<NewRole>(n => n.Name == "devicestatus-upload" && n.Permissions.SequenceEqual(new[] { "api:devicestatus:create" })), It.IsAny<CancellationToken>()), Times.Once);
         roles.Verify(r => r.CreateAsync(It.Is<NewRole>(n => n.Name == "activity" && n.Permissions.SequenceEqual(new[] { "api:activity:create" })), It.IsAny<CancellationToken>()), Times.Once);
         roles.Verify(r => r.CreateAsync(It.Is<NewRole>(n => n.Name == "admin" && n.IsSystemRole), It.IsAny<CancellationToken>()), Times.Once);

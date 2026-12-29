@@ -81,7 +81,7 @@ It takes the key as its access token. Set these rows:
 
 <KnownClientScopeTable softwareId="info.nightscout.androidaps" />
 
-Leave all other rows at **No access**, with one exception for client control.
+Leave all other rows at **No access**, with two exceptions for client control.
 
 If this phone controls other AAPS phones, also set **Nightscout settings** to **Full access** on its key.
 The paired phones write their commands as settings, and this phone gets each command when it is written.
@@ -91,6 +91,21 @@ This permission also shows the pairing keys of the paired phones. Give it only t
 AAPS also calls `/api/v3/status` and `/api/v3/lastModified`.
 Any valid key can call both.
 The last-modified answer lists only the collections that the key can read.
+
+### Add a client phone with a QR code
+
+In AAPS, **Authorized clients** can show a QR code that sets up a client phone.
+To make this code, AAPS makes a token for the client phone. This needs a key with **All permissions**.
+With a different key, AAPS does not let you select the QR code options. It tells you that the token is not an admin token.
+
+1. Make a key with **All permissions**.
+2. Enter it as the access token in AAPS, on the phone that controls the others.
+3. In AAPS, open **Authorized clients** and add the client phone with a QR code.
+
+A key with **All permissions** can read and delete all data, and can make more tokens. Use it only on the phone that controls the others.
+
+The token that AAPS makes for the client phone can read your data and the pairing keys, send commands, and change profiles.
+It cannot make tokens. It has its own entry in the **Connections** card. To stop the client phone, revoke that entry.
 
 ## iAPS and xDrip+
 
@@ -125,6 +140,7 @@ If LoopFollow cannot read your data after its setup, revoke its old token and do
 
 Do not set **All permissions** on a key for an app that uploads.
 No upload needs it. It also lets the key delete all records of a data type at once.
+AAPS needs it only to [add a client phone with a QR code](#add-a-client-phone-with-a-qr-code).
 
 ## Revoke a key or a token
 
