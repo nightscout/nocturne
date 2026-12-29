@@ -2674,6 +2674,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
 
         var stored = await LoadStoredAsync(treatments.Select(t => t.Id), ct);
+        MarkDosesBeside(treatments, stored);
         var classifications = treatments.Select(ClassifyTreatment).ToList();
         stored = stored with { OfAnother = HeldForAnotherRecord(treatments, classifications) };
         var storedCorrelations = stored.CorrelationIds();
@@ -3662,7 +3663,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 last.Remove(id);
             }
 
-            if ((c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && heldByTempBasal.Contains(id))
+            if (WritesDoseAlone(c) && heldByTempBasal.Contains(id))
             {
                 Logger.LogWarning(
                     "Refused to write a {EventType} under temp basal {LegacyId}",
@@ -3687,6 +3688,31 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         result.SkippedUnreadDoses += skipped.Unread;
         return ([.. writing.Concat(last.Values).OrderBy(t => t.Index)], superseded);
     }
+
+    /// <summary>
+    /// Marks each treatment under whose id a dose is stored beside a temp basal, a fingerstick or another event
+    /// (<see cref="Treatment.HasDoseBeside"/>). Once one half of the dose was deleted, the document holds the other alone,
+    /// and an edit of it, here or at Nightscout, must not take that half for one the event type has no place for.
+    /// </summary>
+    private static void MarkDosesBeside(IReadOnlyList<Treatment> treatments, StoredRows stored)
+    {
+        var kinds = stored.Kinds();
+        var extended = stored.Group.Where(r => r.IsExtendedBolus).Select(r => r.LegacyId).ToHashSet(StringComparer.Ordinal);
+        foreach (var treatment in treatments)
+        {
+            if (treatment.Id is { } id && kinds.TryGetValue(id, out var held) && held.Overlaps(DoseModels) && !extended.Contains(id)
+                && (held.Overlaps(EventModels) || stored.SpanKeys.ContainsKey(id)))
+                treatment.HasDoseBeside = true;
+        }
+    }
+
+    private static readonly Type[] EventModels =
+        [typeof(V4Models.TempBasal), typeof(V4Models.BGCheck), typeof(V4Models.DeviceEvent), typeof(V4Models.ProfileActivation)];
+
+    /// <summary>Whether a treatment writes a bolus or carbs and is not itself the temp basal they were sent with.</summary>
+    private static bool WritesDoseAlone(TreatmentClassification classification) =>
+        (classification.Writes<V4Models.Bolus>() || classification.Writes<V4Models.CarbIntake>())
+        && !(classification.Writes<V4Models.TempBasal>() && classification.Extended is null);
 
     /// <summary>The treatments a write leaves out because Nocturne stores nothing of them, reported once per batch.</summary>
     private sealed class SkippedTreatments
@@ -6701,7 +6727,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private bool RefusedUnderTempBasal(Treatment treatment, IEnumerable<StoredFingerprint> rows)
     {
         var c = ClassifyTreatment(treatment);
-        return !ExtendedBolusPart.IsComboBolus(treatment.EventType) && (c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && !LeavesTempBasalUnread(treatment)
+        return !ExtendedBolusPart.IsComboBolus(treatment.EventType) && WritesDoseAlone(c) && !LeavesTempBasalUnread(treatment)
             && rows.Any(r => r.Model == typeof(V4Models.TempBasal) && r.Fingerprint != StoredFingerprint.KeptForUnread);
     }
 

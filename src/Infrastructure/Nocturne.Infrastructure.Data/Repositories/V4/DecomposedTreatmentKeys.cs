@@ -951,6 +951,26 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             ct);
     }
 
+    /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who is told nothing of the copy.</remarks>
+    public async Task<bool> IsWrittenOntoAsync(string key, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        string[] forms = [.. LegacyIdCase.LookupForms([key])];
+        return await db.WriteWithHistoryClampLiftedAsync(
+            async token =>
+            {
+                foreach (var table in DecomposedTreatmentTables.All)
+                {
+                    if ((await table.KeptSendsUnderAsync(db, forms, token)).Any(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)))
+                        return true;
+                }
+
+                return false;
+            },
+            ct);
+    }
+
     /// <summary>Stages a user tombstone like each of <paramref name="tombstones"/> under each of <paramref name="keys"/>.</summary>
     internal static void AddTombstoneCopies<T>(
         NocturneDbContext context, IEnumerable<T> tombstones, string[] keys, Action<T, string> setKey)
