@@ -1244,6 +1244,8 @@ internal sealed class AlertDeliveryService(
                     Providers.DeviceActionOutcome.Unconfirmed => SendOutcome.Unsettled,
                     Providers.DeviceActionOutcome.NotConnected =>
                         SendOutcome.Failed(Providers.DeviceActionProvider.NotConnected),
+                    Providers.DeviceActionOutcome.RateLimited =>
+                        SendOutcome.Failed(Providers.DeviceActionProvider.RateLimited),
                     Providers.DeviceActionOutcome.NotSetUp =>
                         SendOutcome.Failed(Providers.DeviceActionProvider.NotSetUp),
                     _ => SendOutcome.Failed($"Unknown device_action target kind '{delivery.Destination}'"),

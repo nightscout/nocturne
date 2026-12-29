@@ -553,6 +553,7 @@ public class ClientDeviceServiceTests
         using var ctx = CreateContext();
         var (svc, deviceId, subject) = await CompanionWithExcursionAsync(ctx);
         var missed = await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected);
+        var keptBack = await SeedDeliveryAsync(ctx, DeviceActionProvider.RateLimited);
         var notSettled = await SeedDeliveryAsync(ctx, null, status: "pending");
         await SeedDeliveryAsync(ctx, null, status: "delivered");
         await SeedDeliveryAsync(ctx, DeviceActionProvider.NotConnected, DeviceKinds.Prelude);
@@ -560,8 +561,8 @@ public class ClientDeviceServiceTests
 
         await svc.GetActiveIntentsAsync(deviceId, subject);
 
-        _deliveries.Invocations.Select(i => (i.Method.Name, i.Arguments[0])).Should().BeEquivalentTo(
-            [(nameof(IAlertDeliveryService.MarkDeliveredAsync), (object)missed), (nameof(IAlertDeliveryService.MarkDeliveredAsync), notSettled)]);
+        _deliveries.Invocations.Should().OnlyContain(i => i.Method.Name == nameof(IAlertDeliveryService.MarkDeliveredAsync));
+        _deliveries.Invocations.Select(i => i.Arguments[0]).Should().BeEquivalentTo([missed, keptBack, notSettled]);
     }
 
     [Theory]

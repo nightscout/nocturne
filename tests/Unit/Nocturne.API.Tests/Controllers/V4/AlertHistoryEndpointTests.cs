@@ -7,10 +7,12 @@ using Moq;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
@@ -446,6 +448,37 @@ public class AlertHistoryEndpointTests
             (AlertTimelineEntryKind.Shown, T0.AddMinutes(1), AlertActorKind.Screen, "Living room", (bool?)true),
             (AlertTimelineEntryKind.Seen, T0.AddMinutes(2), AlertActorKind.Screen, "Living room", null),
             (AlertTimelineEntryKind.Shown, T0.AddMinutes(3), AlertActorKind.Screen, "Bedroom", false));
+    }
+
+    [Fact]
+    public async Task GetAlertHistory_Timeline_SaysOnceWhichKindOfDeviceTheAlarmDidNotReachAndWhy()
+    {
+        var excursionId = await SeedEndedExcursionAsync(DateTime.UtcNow.AddMinutes(-1));
+        await using (var db = new NocturneDbContext(_options) { TenantId = _tenantId })
+        {
+            var instance = (await db.AlertInstances.SingleAsync(i => i.AlertExcursionId == excursionId)).Id;
+            void Sent(int minute, string kind, string status, string? error = null, ChannelType type = ChannelType.DeviceAction) =>
+                db.AlertDeliveries.Add(new AlertDeliveryEntity
+                {
+                    Id = Guid.NewGuid(), TenantId = _tenantId, AlertInstanceId = instance, ChannelType = type,
+                    Destination = kind, Status = status, LastError = error, CreatedAt = T0.AddMinutes(minute),
+                });
+            Sent(0, DeviceKinds.Companion, "delivered");
+            Sent(5, DeviceKinds.Companion, "failed", DeviceActionProvider.NotConnected);
+            Sent(9, DeviceKinds.Companion, "failed", DeviceActionProvider.NotConnected);
+            Sent(1, DeviceKinds.Prelude, "failed", DeviceActionProvider.NotSetUp);
+            Sent(2, DeviceKinds.Tv, "failed", DeviceActionProvider.RateLimited);
+            Sent(3, "someone", "failed", DeviceActionProvider.NotConnected, ChannelType.Webhook);
+            await db.SaveChangesAsync();
+        }
+
+        var item = Body(await CreateController().GetAlertHistory(ct: CancellationToken.None)).Items.Single();
+
+        item.Timeline.Should().OnlyContain(e => e.Kind == AlertTimelineEntryKind.Undelivered && e.ActorKind == AlertActorKind.System);
+        item.Timeline.Select(e => (e.At, e.UndeliveredTo, e.UndeliveredReason)).Should().Equal(
+            (T0.AddMinutes(1), DeviceKinds.Prelude, (AlertUndeliveredReason?)AlertUndeliveredReason.NotSetUp),
+            (T0.AddMinutes(2), DeviceKinds.Tv, AlertUndeliveredReason.RateLimited),
+            (T0.AddMinutes(5), DeviceKinds.Companion, AlertUndeliveredReason.NotConnected));
     }
 
     [Fact]

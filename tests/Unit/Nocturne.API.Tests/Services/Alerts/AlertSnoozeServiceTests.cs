@@ -208,8 +208,10 @@ public class AlertSnoozeServiceTests
             .Should().Be((AlertActorKind.Member, (Guid?)member, (Guid?)grant));
     }
 
-    [Fact]
-    public async Task A_snooze_on_a_TV_is_the_TVs_and_not_its_owners()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_snooze_on_a_TV_is_the_TVs_and_not_its_owners(bool relayedByTheBridge)
     {
         var seeded = await SeedAsync();
         var (owner, grant) = (Guid.NewGuid(), Guid.NewGuid());
@@ -223,10 +225,14 @@ public class AlertSnoozeServiceTests
             await devices.SaveChangesAsync();
         }
         var source = TestDbContextFactory.CreateInMemoryContext(_store).ActingAs(
-            new TestAuditActor { SubjectId = owner, AuthType = "OAuthAccessToken", TokenId = grant });
+            relayedByTheBridge
+                ? new TestAuditActor { AuthType = "InstanceKey" }
+                : new TestAuditActor { SubjectId = owner, AuthType = "OAuthAccessToken", TokenId = grant });
         source.TenantId = Tenant;
 
-        await CreateService(contexts: new TestNocturneDbContextFactory(source)).SnoozeAsync(seeded.InstanceId, 15, CancellationToken.None);
+        await CreateService(contexts: new TestNocturneDbContextFactory(source)).SnoozeTogetherAsync(
+            [seeded.InstanceId], 15, relayedByTheBridge ? new AlertActor(AlertActorKind.Member, owner, GrantId: grant) : null,
+            at: null, CancellationToken.None);
 
         await using var db = await _factory.CreateDbContextAsync();
         var recorded = await db.AlertExcursionEvents.IgnoreQueryFilters().AsNoTracking().SingleAsync();
