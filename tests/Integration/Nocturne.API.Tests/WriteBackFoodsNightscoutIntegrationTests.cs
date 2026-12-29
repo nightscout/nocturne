@@ -21,7 +21,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 {
     private const string FoodLog = DataSources.MyFitnessPalConnector;
 
-    private static ConnectorFoodEntryImport Eaten(DateTimeOffset at, string food) => new()
+    private static ConnectorFoodEntryImport Eaten(DateTimeOffset at, string food, decimal? fat) => new()
     {
         ConnectorSource = FoodLog,
         ExternalEntryId = "eaten",
@@ -30,15 +30,15 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         Carbs = 25,
         Servings = 1,
         MealName = "Lunch",
-        Food = new ConnectorFoodImport { ExternalId = "food", Name = food, Carbs = 25, Portion = 1, Unit = "g" },
+        Food = new ConnectorFoodImport { ExternalId = "food", Name = food, Fat = fat, Carbs = 25, Portion = 1, Unit = "g" },
     };
 
     /// <summary>Imports the entry of the food log, and answers it with its food.</summary>
-    private async Task<ConnectorFoodEntry> ImportEatenAsync(string food)
+    private async Task<ConnectorFoodEntry> ImportEatenAsync(string food, decimal? fat = null)
     {
         await using var scope = OpenScope();
         return (await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Metadata
-            .PublishConnectorFoodEntriesAsync([Eaten(_at, food)], FoodLog, WriteOrigin.Live))!.Single();
+            .PublishConnectorFoodEntriesAsync([Eaten(_at, food, fat)], FoodLog, WriteOrigin.Live))!.Single();
     }
 
     private async Task<string> CarbsWithFoodAsync(Guid food, int minutes)
@@ -104,6 +104,61 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         (await FoodsUpstreamAsync()).Should().Equal(name, name, "rice");
         Sent.Count(w => w.PathAndQuery.Contains("treatments")).Should().Be(sent + 2, "a treatment of another food is not sent");
         (await TreatmentsUpstreamAsync()).Select(d => Number(d, "carbs")).Should().BeEquivalentTo(new double?[] { 25, 25, 5 });
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    [Fact]
+    public async Task AFoodGivenAnotherFat_ChangesTheDocumentOfItsCarbs()
+    {
+        await CarbsWithFoodAsync((await ImportEatenAsync("soup")).FoodId!.Value, 0);
+
+        await ImportEatenAsync("soup", fat: 4);
+
+        Number(await TreatmentUpstreamAsync(), "fat").Should().Be(4);
+    }
+
+    [Fact]
+    public async Task AFoodWriteThatFailsAfterItsCommit_IsSent()
+    {
+        var food = (await ImportEatenAsync("soup")).FoodId!.Value;
+        await CarbsWithFoodAsync(food, 0);
+
+        await using (var scope = OpenScope())
+        {
+            var write = () => scope.ServiceProvider.GetRequiredService<ServedFoodNames>().AnnouncingFoodsAsync<bool>(async () =>
+            {
+                await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+                db.Foods.Single(f => f.Id == food).Name = "stew";
+                await db.SaveChangesAsync();
+                throw new TimeoutException();
+            }, default);
+            await write.Should().ThrowAsync<TimeoutException>();
+        }
+
+        (await FoodsUpstreamAsync()).Should().Equal("stew");
+    }
+
+    /// <summary>Nightscout keeps the old name in its treatments, so the pull that brings the new one corrects them once.</summary>
+    [Fact]
+    public async Task AFoodRenamedInNightscout_ChangesTheDocumentOfItsCarbsOnce()
+    {
+        var kind = Kinds["food"];
+        await WriteUpstreamAsync(kind, kind.Document(_at, 25));
+        await SyncAsync();
+        Guid food;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            food = db.Foods.Single().Id;
+        await CarbsWithFoodAsync(food, 0);
+        (await FoodsUpstreamAsync()).Should().Equal("Porridge");
+        var sent = Sent.Count();
+
+        var document = (await UpstreamAsync(kind)).Single();
+        document["name"] = "stew";
+        await SendAsync(Nightscout.Client, HttpMethod.Put, "/api/v1/food", document.DeepClone());
+        await SyncAsync();
+
+        (await FoodsUpstreamAsync()).Should().Equal("stew");
+        Sent.Should().HaveCount(sent + 1);
         await AssertPullsBackAsEchoAsync();
     }
 

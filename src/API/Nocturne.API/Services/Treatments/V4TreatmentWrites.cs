@@ -82,6 +82,15 @@ internal sealed class V4TreatmentWrites(
         if (upstream is null)
             return;
 
+        // No one sends these, so a connector that links many foods does not wait for the gate, which a slow upstream holds.
+        if (changes.OnlySent && !changes.CarbsWithFoods.IsEmpty)
+        {
+            foreach (var own in await sentRecords.GetConnectorsOwnRowsAsync([.. changes.CarbsWithFoods.Keys], CancellationToken.None))
+                changes.CarbsWithFoods.TryRemove(own, out _);
+            if (changes.IsEmpty)
+                return;
+        }
+
         var gate = Gates.GetOrAdd(tenant.TenantId, _ => new SemaphoreSlim(1, 1));
         if (changes is { Touched: null, OnlySent: false })
             Waiting[changes] = tenant.TenantId;

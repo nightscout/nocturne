@@ -4,15 +4,15 @@ using Nocturne.Core.Contracts.Treatments;
 namespace Nocturne.API.Services.Foods;
 
 /// <summary>
-/// Tells v1 and v3 clients, and an upstream that holds them, of the treatments whose food name a write changes and
+/// Tells v1 and v3 clients, and an upstream that accepted them, of the treatments whose food name a write changes and
 /// nothing else of them. A treatment is served with the names of the foods its carbs' lines name, so a write of a food
 /// changes it without writing the carbs.
 /// </summary>
 public sealed class ServedFoodNames(ITreatmentFoodRepository lines, ITreatmentService treatments, TimeProvider time)
 {
     /// <summary>
-    /// How far back a write of a food is told of. A food can be named by years of carb entries, and a client that follows
-    /// the site live shows the recent ones.
+    /// How far back a write of a food is told of and sent upstream. A food can be named by years of carb entries, and a
+    /// client that follows the site live shows the recent ones. Upstream keeps the old name on the others.
     /// </summary>
     internal static readonly TimeSpan Window = TimeSpan.FromHours(48);
 

@@ -460,8 +460,9 @@ public sealed class GoogleHealthNutritionWriter(
     }
 
     /// <summary>
-    /// Runs <paramref name="write"/>, which writes the food line of the entry <paramref name="entryId"/> on <paramref name="intakeId"/> after the carbs clients
-    /// were told of, and tells them of its food. As of the carbs, they are told nothing of a backfill.
+    /// Runs <paramref name="write"/>, which writes the food line of the entry <paramref name="entryId"/> on
+    /// <paramref name="intakeId"/> after the carbs clients were told of, and tells them of its food. As of the carbs, they
+    /// are told nothing of a backfill.
     /// </summary>
     private Task WriteLineAsync(Guid intakeId, Guid entryId, WriteOrigin origin, Func<Task> write, CancellationToken ct) =>
         foodNames is null || origin != WriteOrigin.Live ? write() : foodNames.AnnouncingLineAsync(intakeId, entryId, write, ct);

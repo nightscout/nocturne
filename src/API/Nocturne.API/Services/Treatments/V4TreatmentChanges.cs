@@ -13,7 +13,8 @@ namespace Nocturne.API.Services.Treatments;
 /// <summary>
 /// The rows of treatments one V4 action wrote, as the repositories report them, for <see cref="V4TreatmentWrites"/>, and
 /// the meals a v1 or v3 write left joined from records that do not go upstream as one (<see cref="SendMealsAsync"/>), and
-/// the records a connector changed in place (<see cref="SendChangedByConnectorAsync"/>).
+/// the records a connector changed in place (<see cref="SendChangedByConnectorAsync"/>), and the carbs whose food changed
+/// outside an action (<see cref="SendFoodsAsync"/>).
 /// It is apart from it because every repository depends on its subscribers, so one cannot depend on a repository.
 /// </summary>
 /// <remarks>
@@ -79,7 +80,7 @@ internal sealed class V4TreatmentChanges(
     /// <summary>Whether what the scope writes is kept, which it is only during a V4 action.</summary>
     private bool _collecting;
 
-    private bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty && CarbsWithFoods.IsEmpty;
+    public bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty && CarbsWithFoods.IsEmpty;
 
     public void Begin() => _collecting = true;
 
@@ -140,8 +141,10 @@ internal sealed class V4TreatmentChanges(
 
     /// <summary>
     /// Sends the treatments of <paramref name="carbIntakes"/>, whose food changed and not their carbs, but for those this
-    /// action sends itself (<see cref="FoodsWritten"/>). Only what upstream holds already is sent (<see cref="OnlySent"/>).
+    /// action sends itself (<see cref="FoodsWritten"/>). Only a document upstream accepted from here is written
+    /// (<see cref="OnlySent"/>).
     /// </summary>
+    /// <remarks>A food that a pull of Nightscout renamed is sent too: Nightscout keeps the name in its treatments.</remarks>
     public Task SendFoodsAsync(IEnumerable<Guid> carbIntakes)
     {
         var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true };

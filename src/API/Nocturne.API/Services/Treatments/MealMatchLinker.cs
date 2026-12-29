@@ -12,9 +12,9 @@ internal class MealMatchLinker(
     IConnectorFoodEntryRepository foodEntryRepository,
     ICarbIntakeRepository carbIntakeRepository,
     ITreatmentFoodRepository lines,
+    ITreatmentService treatments,
     ILogger<MealMatchLinker> logger,
-    V4TreatmentChanges? changes = null,
-    ServedRowChanges? rows = null
+    V4TreatmentChanges? changes = null
 ) : IMealMatchLinker
 {
     public async Task<AcceptMatchOutcome> LinkAsync(
@@ -58,20 +58,16 @@ internal class MealMatchLinker(
         };
 
         // The line has the id of the entry, so the carbs of an earlier match lose it.
-        var had = await lines.GetCarbIntakeOfLineAsync(foodEntryId, ct);
-        Guid[] told = had is { } former && former != carbIntakeId ? [carbIntakeId, former] : [carbIntakeId];
-        Task<AcceptMatchOutcome> AcceptAsync() => foodEntryRepository.AcceptMatchAsync(foodEntryId, treatmentFood, ct);
-        var outcome = rows is null
-            ? await AcceptAsync()
-            : await rows.AnnounceAsync(
-                () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([.. told.Select(id => new StoredTreatmentRow(typeof(CarbIntake), id))]),
-                AcceptAsync, ct);
-
-        if (outcome == AcceptMatchOutcome.Linked && changes is not null)
-        {
-            changes.FoodsWritten(carbIntakeId);
-            await changes.SendFoodsAsync(told);
-        }
+        var outcome = await treatments.AnnouncingFoodsAsync(
+            async () => await lines.GetCarbIntakeOfLineAsync(foodEntryId, ct) is { } had ? [carbIntakeId, had] : [carbIntakeId],
+            async () =>
+            {
+                var accepted = await foodEntryRepository.AcceptMatchAsync(foodEntryId, treatmentFood, ct);
+                if (accepted == AcceptMatchOutcome.Linked)
+                    changes?.FoodsWritten(carbIntakeId);
+                return accepted;
+            },
+            ct);
 
         logger.LogInformation(
             "Accepted meal match for food entry {FoodEntryId} and carb intake {CarbIntakeId}: {Outcome}",
