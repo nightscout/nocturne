@@ -3551,6 +3551,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private static (string? DataSource, string? SyncIdentifier) KeyHeldBy(V4Models.IV4Record model) =>
         (model.DataSource, (model as V4Models.ISyncIdentified)?.SyncIdentifier);
 
+    /// <summary>As <see cref="KeyHeldBy"/>, with none for an activation whose source is withheld from the caller.</summary>
+    private static (string? DataSource, string? SyncIdentifier) ShownKeyOf(V4Models.IV4Record model) =>
+        model is V4Models.ProfileActivation { SourceWithheld: true } ? default : KeyHeldBy(model);
+
     private static void SetKey(V4Models.IV4Record model, (string? DataSource, string? SyncIdentifier) key)
     {
         model.DataSource = key.DataSource;
@@ -3832,7 +3836,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         public (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPartFromShownRows(
             string? legacyId, string? uploadedSource, bool edit) =>
             SyncKeyOfAddedPartAmong(
-                Records.SelectMany(table => table.Value.Select(r => (table.Key, r.LegacyId, r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier))),
+                Records.SelectMany(table => table.Value.Select(r => (table.Key, r.LegacyId, ShownKeyOf(r).DataSource, ShownKeyOf(r).SyncIdentifier))),
                 legacyId, uploadedSource, edit);
 
         private (string? DataSource, string? SyncIdentifier)? SyncKeyOfAddedPartAmong(
@@ -3870,14 +3874,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         /// holds <paramref name="key"/>, so the key is read from a row it hides.
         /// </summary>
         public bool HidesKey(string legacyId, (string? DataSource, string? SyncIdentifier) key) =>
-            Clamped && !Records.Values.SelectMany(rows => rows).Any(r => r.LegacyId == legacyId && KeyHeldBy(r) == key);
+            Clamped && !Records.Values.SelectMany(rows => rows).Any(r => r.LegacyId == legacyId && ShownKeyOf(r) == key);
 
         /// <summary>
         /// As <see cref="HidesKey"/>, for the source alone, as a span stores it, whether a row or a span holds it.
         /// </summary>
         public bool HidesSource(string legacyId, string? source) =>
             Clamped
-            && !Records.Values.SelectMany(rows => rows).Any(r => r.LegacyId == legacyId && r.DataSource == source)
+            && !Records.Values.SelectMany(rows => rows).Any(r => r.LegacyId == legacyId && ShownKeyOf(r).DataSource == source)
             && !SpanRows.GetValueOrDefault(legacyId, []).Any(r => r.Source == StateSpan.StoredSource(source));
 
         /// <summary>
@@ -5424,8 +5428,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
 
             var shown = StoredUnder(stored.Of<V4Models.ProfileActivation>(), model.LegacyId);
-            // A stored activation the history clamp hides stays as stored: its neighbours need a settle a clamped
-            // write cannot read.
+            // A stored activation the history clamp hides stays as stored: the writer cannot see which others it ends.
             if (shown is null && model.LegacyId is { } key && kinds.GetValueOrDefault(key)?.Contains(typeof(V4Models.ProfileActivation)) == true)
             {
                 result.UnchangedRecords.Add(model);

@@ -358,6 +358,64 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         active!["activation"]!["baseProfileName"]!.GetValue<string>().Should().Be(how == "moved" ? "Day" : "Night");
     }
 
+    /// <summary>A note written under the id of a switch whose source is withheld takes no source, since the note is served with it.</summary>
+    [Fact]
+    public async Task A_reopened_profile_switch_resent_as_a_note_gives_the_note_no_hidden_source()
+    {
+        var at = DateTime.UtcNow.AddHours(-26);
+        var (earlier, id, source) = (NewLegacyId(), NewLegacyId(), $"stored-{NewLegacyId()}");
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            Sourced(new { _id = earlier, eventType = "Profile Switch", profile = "Night", percentage = 100, created_at = Iso(at.AddHours(-6)) }, source),
+            Sourced(new { _id = id, eventType = "Profile Switch", profile = "Day", percentage = 100, created_at = Iso(at) }, source),
+        });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        (await clamped.DeleteAsync($"/api/v1/treatments/{id}")).EnsureSuccessStatusCode();
+
+        await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            new { _id = earlier, eventType = "Note", notes = "a note", created_at = Iso(DateTime.UtcNow.AddHours(-1)) },
+        });
+
+        (await ColumnAsync<string>("SELECT COALESCE(data_source, 'none') FROM notes WHERE legacy_id = @key AND deleted_at IS NULL", earlier))
+            .Should().Equal("none");
+        (await clamped.GetStringAsync("/api/v4/notes?limit=1000")).Should().NotContain(source);
+    }
+
+    /// <summary>The rate of a percent temp basal follows the hidden switch that is in force again at its time.</summary>
+    [Fact]
+    public async Task A_profile_switch_a_clamped_credential_moves_leaves_the_rates_before_it_to_the_hidden_one()
+    {
+        var at = DateTime.UtcNow.AddHours(-26);
+        var (night, day) = ($"night-{NewLegacyId()}", $"day-{NewLegacyId()}");
+        var (id, temp) = (NewLegacyId(), NewLegacyId());
+        object Store(double basal) => new
+        {
+            dia = 4, units = "mg/dl", timezone = "UTC", basal = new[] { new { time = "00:00", value = basal } },
+            carbratio = new[] { new { time = "00:00", value = 10 } }, sens = new[] { new { time = "00:00", value = 50 } },
+            target_low = new[] { new { time = "00:00", value = 80 } }, target_high = new[] { new { time = "00:00", value = 120 } },
+        };
+        await PostAsync(AuthenticatedClient, "/api/v1/profile", new
+        {
+            defaultProfile = day, startDate = Iso(at.AddDays(-5)),
+            store = new Dictionary<string, object> { [night] = Store(0.4), [day] = Store(0.8) },
+        });
+        object Switch(string key, string profile, DateTime start) =>
+            Sourced(new { _id = key, eventType = "Profile Switch", profile, percentage = 100, created_at = Iso(start) }, "loop");
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[]
+        {
+            Switch(NewLegacyId(), night, at.AddHours(-6)), Switch(id, day, at),
+            new { _id = temp, eventType = "Temp Basal", duration = 30, percent = -50, created_at = Iso(at.AddHours(10)) },
+        });
+        const string rates = "SELECT scheduled_rate FROM temp_basals WHERE legacy_id = @key AND deleted_at IS NULL";
+        (await ColumnAsync<double>(rates, temp)).Should().Equal([0.8], "the control: the later switch is in force");
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Switch(id, day, at.AddHours(25)) });
+
+        (await ColumnAsync<double>(rates, temp)).Should().Equal(0.4);
+    }
+
     private static async Task<List<(string Profile, string? Source)>> ActivationSourcesAsync(HttpClient client) =>
         [.. (await client.GetFromJsonAsync<JsonNode>("/api/v4/profile/activations"))!.AsArray()
             .Select(a => (a!["baseProfileName"]!.GetValue<string>(), a["dataSource"]?.GetValue<string>()))];

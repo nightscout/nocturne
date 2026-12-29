@@ -141,15 +141,17 @@ public sealed class ProfileActivationWriter
         }
 
         await family.SaveAsync(_repository, ct);
-        var replaced = accepted.Select(w => w.Stored).OfType<ProfileActivation>();
-        await _tempBasalRates.AfterActivationsChangedAsync(
-            [.. written.OfType<ProfileActivation>().Select(Span), .. replaced.Select(Span)], ct);
+        List<(DateTime Start, DateTime? End)> governed =
+            [.. written.OfType<ProfileActivation>().Select(Span), .. accepted.Select(w => w.Stored).OfType<ProfileActivation>().Select(Span)];
 
-        // The neighbourhood was read under the clamp, so an activation it hides still ends where the moved one was.
+        // The neighbourhood was read under the clamp, so an activation it hides still ends where the moved one was. Its end
+        // decides the rates too. The write has committed, so neither is cancelled.
         if (_reader.IsHistoryClamped
             && accepted.Where(w => w.Stored is { } stored && LeavesNeighbours(stored, w.Activation)).Select(w => w.Stored!).ToList()
                 is { Count: > 0 } left)
-            await SettleAsNoOneAsync(settling => settling.ResettleNeighboursOfAsync(left, ct));
+            await SettleAsNoOneAsync(settling => settling.ResettleAsync(left, governed, CancellationToken.None));
+        else
+            await _tempBasalRates.AfterActivationsChangedAsync(governed, ct);
         return written;
     }
 
@@ -199,9 +201,16 @@ public sealed class ProfileActivationWriter
         {
             IReadOnlyList<ProfileActivation> removed =
                 removedIds.Count > 0 ? await settling._repository.GetIncludingDeletedAsync(removedIds, ct) : [];
-            await settling.ResettleNeighboursOfAsync(removed, ct);
-            await settling._tempBasalRates.AfterActivationsChangedAsync(removed.Select(Span).ToList(), ct);
+            await settling.ResettleAsync(removed, [.. removed.Select(Span)], ct);
         });
+
+    /// <summary>Settles the neighbours of <paramref name="removed"/> again, then re-resolves the rates in <paramref name="governed"/>.</summary>
+    private async Task ResettleAsync(
+        IReadOnlyList<ProfileActivation> removed, IReadOnlyCollection<(DateTime Start, DateTime? End)> governed, CancellationToken ct)
+    {
+        await ResettleNeighboursOfAsync(removed, ct);
+        await _tempBasalRates.AfterActivationsChangedAsync(governed, ct);
+    }
 
     /// <summary>The audit actor of the settle after a history-clamped writer's change of an activation.</summary>
     private const string SettledActor = "profile-activations:settled";

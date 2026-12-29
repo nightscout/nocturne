@@ -72,6 +72,7 @@ internal static class HealthSeriesUpsertPlan
             .ToList();
         foreach (var position in refusedMoves)
             matches[position] = (true, null);
+        var refusedAMove = refusedMoves.ToHashSet();
         var last = LastOfEachKey(sent, matches);
 
         var deletedByUser = new List<int>();
@@ -82,7 +83,7 @@ internal static class HealthSeriesUpsertPlan
             var (refused, row) = matches[position];
             if (refused)
             {
-                if (!refusedMoves.Contains(position))
+                if (!refusedAMove.Contains(position))
                     deletedByUser.Add(position);
             }
             else if (!last.Contains(position))
