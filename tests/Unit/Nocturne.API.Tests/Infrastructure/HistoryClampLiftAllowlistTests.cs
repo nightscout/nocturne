@@ -23,6 +23,8 @@ public class HistoryClampLiftAllowlistTests
     private static readonly string[] Allowed =
     [
         "src/Infrastructure/Nocturne.Infrastructure.Data/NocturneDbContext.cs: NocturneDbContext.SaveChangesAsync",
+        // The recent carbs that have a food say only which treatments clients are told of after a write of a food. Only ids leave it.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TreatmentFoodRepository.cs: TreatmentFoodRepository.GetCarbIntakesWithFoodAsync",
         // A user's delete reaches every copy of the record's duplicate group, hidden copies included, by statement.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/AuditedBulkDeleteExtensions.cs: AuditedBulkDeleteExtensions.SoftDeleteRowsAsync",
         // Sets each row's duplicate flag from its links, which reach rows the clamp hides, and returns only a count.
