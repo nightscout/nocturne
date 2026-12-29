@@ -911,7 +911,7 @@ public class DataSourceService : IDataSourceService
                 }
                 catch (Exception ex) when (ConnectorStoreFailure.IsRawOrTranslated(ex))
                 {
-                    _logger.LogWarning(ex, "Deleted records of connector {ConnectorId} stay out until the delete runs again", configurationName);
+                    _logger.LogWarning(ex, "Deleted records of connector {ConnectorId} stay out until the delete runs again", metadata.ConnectorName);
                 }
 
                 await _connectorConfiguration.SetActiveAsync(
