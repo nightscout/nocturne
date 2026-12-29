@@ -3,7 +3,7 @@ namespace Nocturne.API.Services.Auth;
 /// <summary>
 /// How long an access token minted from a grant lives: its usual lifetime, cut short so it ends no
 /// later than the grant. A grant whose expiry is lowered later is refused at the new date by
-/// <see cref="Core.Contracts.Auth.IOAuthGrantService.IsGrantLiveAsync"/>; the cut keeps the token's
+/// <see cref="Core.Contracts.Auth.IOAuthGrantService.FindLiveGrantAsync"/>; the cut keeps the token's
 /// own expiry from promising more than the grant gives.
 /// </summary>
 internal static class GrantTokenLifetime

@@ -17,6 +17,13 @@ public class TenantUsageReaderStoredReasonTests
         TenantUsageReader.StoredReason("SignInFailed").Should().Be(ConnectorSyncReason.SignInFailed);
 
     [Theory]
+    [InlineData("LibreLinkUpFollowsSeveral", ConnectorSyncReason.PatientNotChosen)]
+    [InlineData("LibreLinkUpPersonNotFollowed", ConnectorSyncReason.PatientNotFound)]
+    [InlineData("EversensePersonNotFollowed", ConnectorSyncReason.PatientNotFound)]
+    public void ANameOfAnOlderBuildIsTheReasonThatTookItsPlace(string name, ConnectorSyncReason expected) =>
+        TenantUsageReader.StoredReason(name).Should().Be(expected);
+
+    [Theory]
     [InlineData("SomeReasonANewerBuildWrote")]
     [InlineData("9999")]
     [InlineData("")]

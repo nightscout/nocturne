@@ -199,6 +199,39 @@ public class OAuthPkceFlowIntegrationTests : ApiIntegrationTestBase
         body.GetProperty("error").GetString().Should().Be("invalid_request");
     }
 
+    [Fact]
+    public async Task Authorize_issues_a_code_without_asking_only_to_the_persons_own_sign_in()
+    {
+        using var session = AuthTestHelpers.CreateBearerClient(Fixture, _accessToken);
+        var clientId = await AuthTestHelpers.RegisterOAuthClientAsync(session, scope: "treatments.readwrite");
+        var app = await AuthTestHelpers.ExecutePkceFlowAsync(session, clientId, scope: "treatments.readwrite");
+        var minted = await session.PostAsJsonAsync(
+            "/api/auth/direct-grants", new { label = "reader", scopes = new[] { "glucose.read" } });
+        minted.StatusCode.Should().Be(HttpStatusCode.OK, await minted.Content.ReadAsStringAsync());
+        var narrowToken = JsonSerializer.Deserialize<JsonElement>(await minted.Content.ReadAsStringAsync())
+            .GetProperty("token").GetString()!;
+
+        (await AuthorizeLocationAsync(_accessToken, clientId, "treatments.readwrite"))
+            .Should().StartWith("http://localhost:9999/callback?code=", "the person approved this app before");
+        foreach (var (name, token) in new[] { ("direct grant", narrowToken), ("the app's own token", app.AccessToken) })
+        {
+            (await AuthorizeLocationAsync(token, clientId, "treatments.readwrite"))
+                .Should().StartWith("/oauth/consent?", $"{name} is not the person, so the person is asked");
+        }
+    }
+
+    private async Task<string> AuthorizeLocationAsync(string bearer, string clientId, string scope)
+    {
+        var (_, codeChallenge) = AuthTestHelpers.GeneratePkceChallenge();
+        using var client = Fixture.CreateHttpClient(new HttpClientHandler { AllowAutoRedirect = false });
+        client.DefaultRequestHeaders.Add("Authorization", $"Bearer {bearer}");
+        var response = await client.GetAsync(
+            $"/api/oauth/authorize?client_id={clientId}&redirect_uri={Uri.EscapeDataString("http://localhost:9999/callback")}"
+            + $"&response_type=code&scope={Uri.EscapeDataString(scope)}&code_challenge={codeChallenge}&code_challenge_method=S256");
+        response.StatusCode.Should().Be(HttpStatusCode.Redirect, await response.Content.ReadAsStringAsync());
+        return response.Headers.Location!.ToString();
+    }
+
     #endregion
 
     #region Token Exchange

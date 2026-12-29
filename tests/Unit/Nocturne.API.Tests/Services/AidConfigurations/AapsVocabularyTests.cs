@@ -46,6 +46,7 @@ public class AapsVocabularyTests
     [InlineData("lgsThreshold", "\"65.0\"", "65.0")]
     [InlineData("lgsThreshold", "36", "36")]
     [InlineData("lgsThreshold", "\"4.0\"", "72.07280")]
+    [InlineData("lgsThreshold", "\"-70000000000000000000000000000\"", "-70000000000000000000000000000")]
     [InlineData("openapsama_smb_delivery_ratio_bg_range", "\"10.0\"", "10.0")]
     [InlineData("openapsama_smb_delivery_ratio_bg_range", "\"2.0\"", "36.03640")]
     [InlineData("openapsama_smb_delivery_ratio_bg_range", "\"0.0\"", "0.0")]

@@ -632,6 +632,9 @@ public interface IStateSpanRepository
         DateTime? to = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>The number of spans <see cref="GetActivityStateSpansAsync"/> returns with no page.</summary>
+    Task<int> CountActivityStateSpansAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Returns the latest <c>StartTimestamp</c> across activity-category state spans written by
     /// <paramref name="source"/> (a connector's resume watermark), or <c>null</c> when that source
@@ -702,5 +705,5 @@ public interface IStateSpanRepository
 /// <see langword="null"/> when a row the user deleted, or one of another source, holds the span's original
 /// id, so nothing was written.
 /// </param>
-/// <param name="HeldByAnotherSource">Whether the row that blocked it is a live row of another source.</param>
+/// <param name="HeldByAnotherSource">Whether the row that blocked it is a live row of another source, or of a record written with another scope.</param>
 public sealed record StateSpanUpsert(StateSpan Span, V4.Repositories.UpsertOutcome? Outcome, bool HeldByAnotherSource = false);
