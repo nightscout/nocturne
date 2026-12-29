@@ -469,6 +469,10 @@ public interface IStatisticsService
     /// <param name="endDate">UTC.</param>
     /// <param name="userTimeZone">The zone that buckets the hours; null leaves them empty.</param>
     /// <param name="basalInjections">MDI basal doses.</param>
+    /// <param name="extendedBolusIsBasal">
+    /// Counts all of an extended bolus delivered as a temp basal, and not only its basal part, which every other figure
+    /// of basal counts.
+    /// </param>
     BasalAnalysisResponse CalculateBasalAnalysis(
         IEnumerable<TempBasal> tempBasals,
         PumpSuspensions suspensions,
@@ -476,7 +480,8 @@ public interface IStatisticsService
         DateTime endDate,
         long untilMills,
         TimeZoneInfo? userTimeZone = null,
-        IEnumerable<BasalInjection>? basalInjections = null);
+        IEnumerable<BasalInjection>? basalInjections = null,
+        bool extendedBolusIsBasal = false);
 
     /// <summary>
     /// Calculate the average insulin delivered per hour of day, from temp basals (with any profile

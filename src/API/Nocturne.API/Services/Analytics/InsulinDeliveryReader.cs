@@ -186,11 +186,31 @@ public sealed class InsulinDeliveryReader(
     public async Task<List<TempBasal>> ReadStoredTempBasalsAsync(DateTime from, DateTime to, CancellationToken ct) =>
         [.. await StoredTempBasalsAsync(tempBasalRepository, from, to, ct)];
 
-    private Task<ExtendedBolusCopies> ReadExtendedBolusCopiesAsync(
+    private async Task<ExtendedBolusCopies> ReadExtendedBolusCopiesAsync(
         IEnumerable<TempBasal> temps, IReadOnlyCollection<string>? dataSources, DateTime to, CancellationToken ct,
-        DateTime? givenAfter = null) =>
-        ExtendedBolusCopies.ReadAsync(
-            temps, bolusRepository, basalSegments, stateSpanRepository, dataSources, to, ct, givenAfter);
+        DateTime? givenAfter = null)
+    {
+        List<TempBasal> read = [.. temps];
+        await FillExtendedBolusRatesAsync(read, ct);
+        return await ExtendedBolusCopies.ReadAsync(
+            read, bolusRepository, basalSegments, stateSpanRepository, dataSources, to, ct, givenAfter);
+    }
+
+    /// <summary>
+    /// Fills the scheduled rate of each extended bolus delivered as a temp basal that reports none, so every figure of
+    /// these records divides it into the same basal and bolus (<see cref="DeliveredPieceSplit"/>).
+    /// </summary>
+    /// <remarks>
+    /// Done whether or not the caller may read therapy settings: the rate only divides the dose, and no reader of these
+    /// records serves it. The time a pump reported nothing still goes by the caller's <see cref="BasalScheduleAccess"/>.
+    /// </remarks>
+    private async Task FillExtendedBolusRatesAsync(List<TempBasal> temps, CancellationToken ct)
+    {
+        var unfilled = temps.Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && MissesScheduledRate(t)).ToList();
+        if (unfilled.Count > 0)
+            await FillMissingScheduledRatesAsync(
+                unfilled, ScheduleBetween(unfilled.Min(t => t.StartTimestamp), unfilled.Max(t => t.StartTimestamp).AddMilliseconds(1)), ct);
+    }
 
     /// <summary>
     /// The temp basal that started last at or before <paramref name="to"/>, however long ago; null when there is none. An
@@ -270,10 +290,12 @@ public sealed class InsulinDeliveryReader(
     /// share would read an empty one, which is not a missing one.
     /// </summary>
     public BasalScheduleAccess ScheduleOver(DateTime startUtc, DateTime endUtc) =>
+        ScheduleBetween(StatisticsService.TempBasalReadStart(startUtc), endUtc);
+
+    private BasalScheduleAccess ScheduleBetween(DateTime startUtc, DateTime endUtc) =>
         categoryReadContext.IsShare
             ? BasalScheduleAccess.NotReadable
-            : BasalScheduleAccess.From(async ct =>
-                await ReadBasalScheduleAsync(StatisticsService.TempBasalReadStart(startUtc), endUtc, ct));
+            : BasalScheduleAccess.From(async ct => await ReadBasalScheduleAsync(startUtc, endUtc, ct));
 
     /// <summary>
     /// <paramref name="boluses"/> with what each has given by now (<see cref="BolusDelivery.GivenBy"/>), which is what
