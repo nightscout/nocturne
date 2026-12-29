@@ -120,7 +120,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         var overlapping = scope ?? Scope();
         var changes = new SubscribersPublisher(
             hiddenCopies, new InterruptedAnnouncement(between),
-            new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(overlapping, contexts)));
+            new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(overlapping, overlapping, contexts)));
         var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes);
         var carbs = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, changes);
         var checks = new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, changes);
@@ -4072,7 +4072,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     /// <summary>What a V4 request publishes to: it sends no event of a treatment.</summary>
     private SubscribersPublisher V4Publisher(OverlappingWrites? scope = null) =>
-        new(new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(scope ?? Scope(), _contexts)));
+        new(new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(scope ?? Scope(), Scope(), _contexts)));
 
     private static Type? LastModelOf(string eventType) => eventType == "Meal Bolus" ? typeof(CarbIntake) : null;
 
