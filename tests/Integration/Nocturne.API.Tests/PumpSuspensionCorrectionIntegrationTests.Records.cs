@@ -171,6 +171,9 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     [InlineData("-5d 0s 8R 10d 20s 25d")]
     [InlineData("-5d 0s 5S 10d 15d")]
     [InlineData("-5d 0s 5d 10d 15s 20d")]
+    [InlineData("-5d 0s 5s 10s 12d 7R")]
+    [InlineData("-5d 0s 5s 10s 12d 7R 20s 25d")]
+    [InlineData("10s 12d 7R 0s")]
     public async Task Deleting_a_status_leaves_the_time_suspended_that_the_other_records_give(string history)
     {
         var records = History(history);
@@ -210,6 +213,18 @@ public partial class PumpSuspensionCorrectionIntegrationTests
             $"/api/v1/devicestatus?find[created_at][$gte]={Iso(At(-10))}&find[created_at][$lte]={Iso(At(20))}")).EnsureSuccessStatusCode();
 
         (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(10))]);
+    }
+
+    /// <summary>The status at 0 makes the one at 10 repeat the suspension that the resume ended, unless a person set the end of its own.</summary>
+    [Fact]
+    public async Task A_status_that_joins_a_suspension_to_one_a_resume_ended_leaves_an_end_a_person_set()
+    {
+        await SendAllAsync(History("10s 12d 7R"));
+        await EditOnlySuspensionAsync(new { endMills = Mills(At(11)) });
+
+        await SendAllAsync(History("0s"));
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(7)), (At(10), (DateTime?)At(11))]);
     }
 
     [Fact]
@@ -339,6 +354,9 @@ public partial class PumpSuspensionCorrectionIntegrationTests
                 data.Add("0S", 0, "4S", how);
                 data.Add("-5d 0S 2s 7s 12d", 1, "4S", how);
                 data.Add("0S 50R 40S 80R", 0, "60S", how);
+                data.Add("-5d 0s 5s 10s 12d 7R", 5, "3R", how);
+                data.Add("-5d 0s 5s 10s 12d 7R", 5, "14R", how);
+                data.Add("-5d 0s 5s 10s 12d 14R", 5, "7R", how);
             }
 
             return data;
@@ -427,6 +445,8 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     [InlineData("0S 5S 10R", 0, "")]
     [InlineData("0S 5S 10R", 1, "")]
     [InlineData("0S 50R 40S 80R", 0, "")]
+    [InlineData("-5d 0S 20d 60R", 3, "100s 160d")]
+    [InlineData("-5d 0s 50s 100s 105d 60R", 5, "")]
     public async Task A_deleted_event_restored_gives_the_time_suspended_that_it_would_have(string history, int at, string meanwhile)
     {
         var (records, later) = (History(history), History(meanwhile));
