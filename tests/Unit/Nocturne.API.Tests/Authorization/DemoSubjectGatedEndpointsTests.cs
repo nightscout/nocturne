@@ -8,6 +8,7 @@ using Nocturne.API.Controllers.V4.Account;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Controllers.V4.Identity;
+using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Controllers.V4.Platform;
 using Nocturne.API.Controllers.V4.Profiles;
 using Xunit;
@@ -46,6 +47,7 @@ public class DemoSubjectGatedEndpointsTests
         // Acting as a platform user.
         { typeof(PlatformController), nameof(PlatformController.CreateTenant) },
         { typeof(MyTenantsController), nameof(MyTenantsController.CreateTenant) },
+        { typeof(TenantController), nameof(TenantController.Create) },
         { typeof(MemberInviteController), nameof(MemberInviteController.AcceptInvite) },
         { typeof(MembershipRequestController), nameof(MembershipRequestController.CreateRequest) },
         { typeof(AuthorizationController), nameof(AuthorizationController.CreateSubject) },
