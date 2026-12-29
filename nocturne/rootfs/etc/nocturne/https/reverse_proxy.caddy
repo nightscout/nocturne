@@ -1,0 +1,5 @@
+# Plain HTTP for the operator's proxy, which answers HTTPS and sets X-Forwarded-Proto and
+# X-Forwarded-Host. Caddy passes those on only from a trusted proxy (TRUSTED_PROXIES).
+http://:8080 {
+	import edge
+}

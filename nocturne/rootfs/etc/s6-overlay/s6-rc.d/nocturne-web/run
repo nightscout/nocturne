@@ -1,0 +1,12 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# The bot framework keeps its state in Postgres and connects as it starts, so it waits for
+# Postgres to take connections.
+# env -i keeps the Supervisor's token and the rest of the container's environment out of it.
+set -euo pipefail
+/etc/s6-overlay/scripts/wait-postgres
+settings=()
+mapfile -t settings < /run/nocturne/web.env
+cd /opt/nocturne/web/packages/app
+exec s6-setuidgid nocturne env -i PATH=/usr/local/bin:/usr/bin:/bin HOME=/var/lib/nocturne LANG=C.UTF-8 \
+  TZ="${TZ:-UTC}" "${settings[@]}" /usr/local/bin/node server.js

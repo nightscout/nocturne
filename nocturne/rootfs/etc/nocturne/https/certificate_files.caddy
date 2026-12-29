@@ -1,0 +1,6 @@
+# One certificate for every name. A name it does not cover still answers, with a certificate the
+# browser refuses, which is what the app's log warns about at start.
+{$BASE_DOMAIN}, *.{$BASE_DOMAIN}, *.share.{$BASE_DOMAIN} {
+	tls {$NOCTURNE_CERTFILE} {$NOCTURNE_KEYFILE}
+	import edge
+}
