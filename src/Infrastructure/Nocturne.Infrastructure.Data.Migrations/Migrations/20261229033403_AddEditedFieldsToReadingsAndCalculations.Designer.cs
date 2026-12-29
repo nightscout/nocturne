@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261229031122_AddEditedFieldsToReadingsAndCalculations")]
+    [Migration("20261229033403_AddEditedFieldsToReadingsAndCalculations")]
     partial class AddEditedFieldsToReadingsAndCalculations
     {
         /// <inheritdoc />
@@ -8229,6 +8229,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(8)
                         .HasColumnType("character varying(8)")
                         .HasColumnName("default_glucose_units");
+
+                    b.Property<DateTime?>("DeletionStartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deletion_started_at");
 
                     b.Property<string>("DisplayName")
                         .IsRequired()

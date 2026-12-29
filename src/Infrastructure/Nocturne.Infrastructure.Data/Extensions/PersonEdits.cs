@@ -225,7 +225,8 @@ public static class PersonEdits
             e => (e.Slope, e.Intercept, e.Scale),
             (e, v) => (e.Slope, e.Intercept, e.Scale) = v,
             (before, after) => UnlessLeftOut(before.Slope, after.Slope) || UnlessLeftOut(before.Intercept, after.Intercept)
-                || UnlessLeftOut(before.Scale, after.Scale)) with
+                || UnlessLeftOut(before.Scale, after.Scale),
+            fill: (before, after) => (after.Slope ?? before.Slope, after.Intercept ?? before.Intercept, after.Scale ?? before.Scale)) with
         {
             Properties = [nameof(CalibrationEntity.Slope), nameof(CalibrationEntity.Intercept), nameof(CalibrationEntity.Scale)],
         },
@@ -239,7 +240,8 @@ public static class PersonEdits
             nameof(BolusCalculation.BloodGlucoseInput),
             e => (e.BloodGlucoseInput, e.BloodGlucoseInputSource),
             (e, v) => (e.BloodGlucoseInput, e.BloodGlucoseInputSource) = v,
-            (before, after) => UnlessLeftOut(before.Glucose, after.Glucose) || UnlessLeftOut(before.Source, after.Source)) with
+            (before, after) => UnlessLeftOut(before.Glucose, after.Glucose) || UnlessLeftOut(before.Source, after.Source),
+            fill: (before, after) => (after.Glucose ?? before.Glucose, after.Source ?? before.Source)) with
         {
             Properties = [nameof(BolusCalculationEntity.BloodGlucoseInput), nameof(BolusCalculationEntity.BloodGlucoseInputSource)],
         },
@@ -251,7 +253,9 @@ public static class PersonEdits
             e => (e.InsulinRecommendation, e.InsulinRecommendationForCorrection, e.InsulinRecommendationForCarbs),
             (e, v) => (e.InsulinRecommendation, e.InsulinRecommendationForCorrection, e.InsulinRecommendationForCarbs) = v,
             (before, after) => UnlessLeftOut(before.Whole, after.Whole) || UnlessLeftOut(before.ForCorrection, after.ForCorrection)
-                || UnlessLeftOut(before.ForCarbs, after.ForCarbs)) with
+                || UnlessLeftOut(before.ForCarbs, after.ForCarbs),
+            fill: (before, after) =>
+                (after.Whole ?? before.Whole, after.ForCorrection ?? before.ForCorrection, after.ForCarbs ?? before.ForCarbs)) with
         {
             Properties =
             [
@@ -270,7 +274,8 @@ public static class PersonEdits
             nameof(BolusCalculation.SplitNow),
             e => (e.SplitNow, e.SplitExt),
             (e, v) => (e.SplitNow, e.SplitExt) = v,
-            (before, after) => UnlessLeftOut(before.Now, after.Now) || UnlessLeftOut(before.Extended, after.Extended)) with
+            (before, after) => UnlessLeftOut(before.Now, after.Now) || UnlessLeftOut(before.Extended, after.Extended),
+            fill: (before, after) => (after.Now ?? before.Now, after.Extended ?? before.Extended)) with
         {
             Properties = [nameof(BolusCalculationEntity.SplitNow), nameof(BolusCalculationEntity.SplitExt)],
         },
@@ -819,7 +824,12 @@ public static class PersonEdits
         if (!writer.IsPerson())
             edited = [.. edited.Except(changed)];
         else if (ofConnector)
+        {
+            foreach (var (field, value) in held)
+                if (changed.Contains(field.Name))
+                    value.Fill();
             edited = [.. edited.Union(changed).Order(StringComparer.Ordinal)];
+        }
 
         if (!edited.SequenceEqual(row.EditedFields ?? []))
             row.EditedFields = edited.Length == 0 ? null : edited;
@@ -992,13 +1002,17 @@ public static class PersonEdits
 
     private static Field<T> Of<T, TValue>(
         string name, Func<T, TValue> read, Action<T, TValue> write, Func<TValue, TValue, bool>? edited = null,
-        Func<TValue, TValue, bool>? differs = null) =>
+        Func<TValue, TValue, bool>? differs = null, Func<TValue, TValue, TValue>? fill = null) =>
         new(name, row =>
         {
             var before = read(row);
             bool Differs() => differs?.Invoke(before, read(row)) ?? !EqualityComparer<TValue>.Default.Equals(before, read(row));
             return new HeldValue(
-                edited is null ? Differs : () => edited(before, read(row)), Differs, () => write(row, before));
+                edited is null ? Differs : () => edited(before, read(row)), Differs, () => write(row, before), () =>
+                {
+                    if (fill is not null)
+                        write(row, fill(before, read(row)));
+                });
         }, (from, to) => write(to, read(from)));
 
     /// <summary>
@@ -1017,5 +1031,9 @@ public static class PersonEdits
     /// <param name="Edited">Whether what the row holds now is an edit of the held value, had a person written it.</param>
     /// <param name="Differs">Whether the row holds anything else than the held value now.</param>
     /// <param name="PutBack">Writes the held value onto the row again.</param>
-    private sealed record HeldValue(Func<bool> Edited, Func<bool> Differs, Action PutBack);
+    /// <param name="Fill">
+    /// Gives the parts of the value that an edit left out what they held before it. The field is the person's after
+    /// it, so no sync would fill them again.
+    /// </param>
+    private sealed record HeldValue(Func<bool> Edited, Func<bool> Differs, Action PutBack, Action Fill);
 }

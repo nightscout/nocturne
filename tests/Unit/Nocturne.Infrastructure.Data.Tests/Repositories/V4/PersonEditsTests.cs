@@ -907,6 +907,35 @@ public class PersonEditsTests : IDisposable
         stored.EditedFields.Should().Equal("Carbs", "FatGrams");
     }
 
+    /// <summary>The values of one group are the person's together, so no sync would fill the ones their edit left out.</summary>
+    [Fact]
+    public async Task An_edit_of_one_value_of_a_group_keeps_the_stored_values_it_leaves_out()
+    {
+        ActAsTheConnector();
+        await WriteAsync(_calibrations, Path.ByLegacyId, Formula());
+        await WriteAsync(_calculations, Path.ByLegacyId, Calculation());
+
+        ActAsAPerson();
+        await WriteAsync(_calibrations, Path.ById, new Calibration { Timestamp = Noon, Slope = 900, LegacyId = LegacyId });
+        await WriteAsync(_calculations, Path.ById, new BolusCalculation
+        {
+            Timestamp = Noon,
+            BloodGlucoseInput = 170,
+            InsulinRecommendation = 6,
+            SplitNow = 50,
+            LegacyId = LegacyId,
+        });
+
+        var formula = await StoredAsync(_calibrations);
+        (formula.Slope, formula.Intercept, formula.Scale).Should().Be((900, 30000, 1));
+        formula.EditedFields.Should().Equal("Slope");
+        var calculation = await StoredAsync(_calculations);
+        (calculation.BloodGlucoseInput, calculation.BloodGlucoseInputSource).Should().Be((170, "Finger"));
+        Recommended(calculation).Should().Be(((double?)6, (double?)1, (double?)4));
+        (calculation.SplitNow, calculation.SplitExt).Should().Be((50, 40));
+        calculation.EditedFields.Should().Equal("BloodGlucoseInput", "InsulinRecommendation", "SplitNow");
+    }
+
     [Fact]
     public async Task A_sync_that_read_the_row_before_an_edit_does_not_write_over_it()
     {

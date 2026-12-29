@@ -629,7 +629,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         Guid[] ids = [.. rowIds];
         await AddAsync(db.Boluses.Where(e => e.WriterGrantId == null && e.EditedFields == null));
         await AddAsync(db.CarbIntakes.Where(e => e.WriterGrantId == null && e.EditedFields == null));
-        await AddAsync(db.BolusCalculations.Where(e => e.WriterGrantId == null));
+        await AddAsync(db.BolusCalculations.Where(e => e.WriterGrantId == null && e.EditedFields == null));
         await AddAsync(db.TempBasals.Where(TempBasalRepository.IsExtendedBolus).Where(e => e.WriterGrantId == null && e.EditedFields == null));
         own.ExceptWith((await StayedKeysAsync(db, [.. own], ct)).Keys);
         return own;
