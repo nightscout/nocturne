@@ -39,7 +39,7 @@ export function endingOf(guide: SetupGuide): Ending {
     }
   }
   if (nightscout && nightscout.status !== "to-do") {
-    lines.push("Leave Nightscout on. Some of your data or your people still need it.");
+    lines.push("Leave Nightscout on. Some of the data or the people still need it.");
   } else if (nightscout && !guide.finished(nightscout)) {
     lines.push("Nightscout can stay on. Turning it off is optional.");
   }

@@ -30,7 +30,7 @@
   <div class="max-w-prose text-sm" role="group" aria-label="Clear my plan">
     <p>
       This deletes your answers, the name, the site address and your finished steps from this
-      browser. It does not change Nocturne or your devices.
+      browser. It does not change Nocturne or a device.
     </p>
     <div class="mt-3 flex flex-wrap gap-3">
       <Button bind:ref={keep} variant="outline" size="sm" onclick={cancel}>Keep my plan</Button>

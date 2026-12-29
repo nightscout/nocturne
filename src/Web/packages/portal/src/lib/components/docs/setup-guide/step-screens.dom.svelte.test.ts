@@ -403,7 +403,7 @@ describe("the end of a part", () => {
   it("does not say that glucose comes before the person saw a reading", () => {
     plan({ ...NEW, start: ["nocturne"] });
     finish("glucose");
-    expect(chapterResult(chapter("glucose"))).not.toContain("comes to Nocturne");
+    expect(chapterResult(chapter("glucose"), guide.stepReader)).not.toContain("comes to Nocturne");
     expect(guide.connections.connected.size).toBe(0);
   });
 
@@ -492,7 +492,7 @@ it("prints the plan, and leaves the name out when the person wants that", async 
   plan(NEW, "Sam");
   show(OnePage, {});
   expect(text()).toContain("Nocturne setup for Sam");
-  expect(text()).toContain(chapterResult(chapter("first-reading")));
+  expect(text()).toContain(chapterResult(chapter("first-reading"), guide.stepReader));
   document.querySelector<HTMLElement>("#print-name")!.click();
   flushSync();
   expect(document.querySelector("ol")!.textContent).not.toContain("Sam");

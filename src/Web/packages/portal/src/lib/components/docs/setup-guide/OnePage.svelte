@@ -107,7 +107,7 @@
         </ol>
         {#if chapter.id === "first-reading"}
           <p class="mt-2 text-sm font-medium">
-            {chapterResult(chapter)} You can stop here, or do the rest on another day.
+            {chapterResult(chapter, reader)} You can stop here, or do the rest on another day.
           </p>
         {/if}
       </li>

@@ -20,7 +20,7 @@ import {
   stepText,
   type StepReader,
 } from "./steps.svelte.js";
-import { limitText, needText } from "./text.svelte.js";
+import { chapterTitle, limitText, needText } from "./text.svelte.js";
 import { STEP_SCREENSHOTS, type Answers, type StepText } from "./types.js";
 import manifest from "@nocturne/screenshots/manifest.json";
 
@@ -257,12 +257,13 @@ describe("a part of the plan", () => {
         chapterResult(
           planFor({ start: "new", hosting: "hosted", sensor }).chapters.find(
             (chapter) => chapter.id === id
-          )!
+          )!,
+          SELF
         )
       );
     for (const id of ["get-ready", "site"] as const) expect(new Set(results(id)).size).toBe(4);
     for (const { step } of all.filter(({ step: { kind } }) => kind === "prepare")) {
-      const result = chapterResult({ id: "get-ready", steps: [step], optional: false });
+      const result = chapterResult({ id: "get-ready", steps: [step], optional: false }, SELF);
       expect(result, step.id).not.toBe("");
     }
   });
@@ -416,6 +417,75 @@ it("says which product has a limit, and gives no product to a limit of the plan"
   expect(ofScreen).toMatch(/^SugarPixel: /);
   const [ofPlan] = chapterLimits(chapter("alerts", { sensor: "none" }));
   expect(ofPlan).toBe(limitText("no-glucose-alerts"));
+});
+
+it("leaves the product out of a limit when the part is about one product only", () => {
+  const insulin = planFor({
+    start: "nightscout",
+    hosting: "hosted",
+    sensor: "dexcom-g7",
+    pump: "omnipod-5",
+    system: "SmartAdjust",
+  }).chapters.find(({ id }) => id === "insulin")!;
+  expect(insulin.limits.length).toBeGreaterThan(1);
+  expect(chapterLimits(insulin)).toEqual(insulin.limits.map(limitText));
+});
+
+describe("a person who sets it up for somebody else", () => {
+  const PARENT: StepReader = {
+    asker: { self: false, name: "" },
+    who: "caregiver",
+    alarms: ["sensor"],
+    moves: true,
+  };
+  /** What belongs to the reader also then. A text about anything else says whose it is. */
+  const THEIRS =
+    /^(site|nocturne|own|new|server|plan|answers?|provider|password manager|account|clock|face|phone or computer|discord|slack|telegram|whatsapp)\b/i;
+  /** Each "your" that is not about the reader. The words of Nocturne itself stand in quotes. */
+  const wrong = (text: string) =>
+    [...text.replace(/“[^”]*”/g, "").matchAll(/\byours?\b\s*([^.,]*)/gi)]
+      .filter(([, what]) => !THEIRS.test(what))
+      .map(([found]) => found);
+
+  it("never reads that the glucose, the devices or the data are their own", () => {
+    for (const { step, chapter } of all) {
+      const { title, body, sees, calm, asked, fixes, stops } = stepText(step, chapter, PARENT);
+      // A question that Nocturne asks is in its own words.
+      const said = JSON.stringify([
+        title,
+        body,
+        sees,
+        calm,
+        asked?.map((a) => a.answer),
+        fixes,
+        stops,
+      ]);
+      expect(wrong(said), step.id).toEqual([]);
+    }
+    for (const id of new Set(all.map(({ chapter }) => chapter))) {
+      const steps = all.filter(({ chapter }) => chapter === id).map(({ step }) => step);
+      const part = { id, steps, needs: PRODUCTS.flatMap(({ needs }) => needs), limits: [] };
+      for (const optional of [true, false]) {
+        for (const some of [steps, []]) {
+          expect(wrong(chapterResult({ id, steps: some, optional }, PARENT)), id).toEqual([]);
+        }
+      }
+      expect(wrong(chapterNeeds(part).join(". ")), id).toEqual([]);
+      for (const moves of [true, false]) expect(wrong(chapterTitle(id, moves))).toEqual([]);
+    }
+    for (const limit of PRODUCTS.flatMap(({ limits }) => limits)) {
+      expect(wrong(limitText(limit)), limit).toEqual([]);
+    }
+  });
+
+  it("gets the same words for the alarms at the end of the part as in its step", () => {
+    const alarms = planFor({ start: "new", sensor: "none" }).chapters.find(
+      ({ id }) => id === "alerts"
+    )!;
+    const { sees } = stepText(alarms.steps[0], "alerts", PARENT);
+    expect(sees).toBe("The alarms of the sensor are on.");
+    expect(chapterResult(alarms, PARENT)).toBe(sees);
+  });
 });
 
 it("has a label for each need and limit of a product", () => {

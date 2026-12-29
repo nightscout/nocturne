@@ -100,6 +100,8 @@ export function alarmSources({ asker, alarms = [] }: StepReader): string {
   );
 }
 
+const alarmsOn = (reader: StepReader) => `The alarms of ${alarmSources(reader)} are on.`;
+
 /** A product in a sentence. The name of a part of Nocturne is a common noun. */
 function inSentence({ id, name }: Pick<Product, "id" | "name">): string {
   switch (id) {
@@ -279,11 +281,11 @@ function prepare(need: NeedId | undefined, { product, reader }: About): StepText
         fixes: [
           {
             problem: "I do not know the API secret",
-            fix: "The person or the service that runs your Nightscout can have it. It is the setting API_SECRET.",
+            fix: "The person or the service that runs Nightscout can have it. It is the setting API_SECRET.",
           },
           {
             problem: "I do not know the address",
-            fix: "Look in the settings of an app that shows your Nightscout.",
+            fix: "Look in the settings of an app that shows Nightscout.",
           },
         ],
       };
@@ -336,9 +338,14 @@ function firstAnswers({ who, asker }: StepReader, moves: boolean) {
   ];
 }
 
-const units = () => ({
+const units = ({ asker }: StepReader) => ({
   asks: "Glucose units and time",
-  answer: "The unit that the app or the meter shows, and your time zone.",
+  answer: voice(
+    asker,
+    "The unit that the app or the meter shows, and your time zone.",
+    `The unit that the app or the meter shows, and ${asker.name}'s time zone.`,
+    "The unit that the app or the meter shows, and their time zone."
+  ),
 });
 
 /** Back to the setup, which the person has open. */
@@ -394,7 +401,7 @@ function setupStops(
       fixes: [
         {
           problem: "The questions are gone",
-          fix: "You can connect your data on this page.",
+          fix: "You can connect the data on this page.",
           action: moves
             ? { label: "Open Move from Nightscout", path: "/settings/migration" as const }
             : { label: "Open Connect data", path: "/setup/connect-data" as const },
@@ -544,7 +551,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       device: "here",
       asked: [
         ...firstAnswers(reader, false),
-        units(),
+        units(reader),
         {
           asks: "Connect a data source",
           answer: isApp ? `${name}, below “Phone apps”` : `${name}, below “Cloud services”`,
@@ -556,7 +563,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
                 asks: "Configure your connection",
                 answer:
                   id === "carelink"
-                    ? "Your region. Select “Connect CareLink”, and sign in on the page that opens."
+                    ? "The region of the account. Select “Connect CareLink”, and sign in on the page that opens."
                     : [`The ${name} sign-in that you prepared.`, serverText(id)]
                         .filter(Boolean)
                         .join(" "),
@@ -588,7 +595,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
         asks: "Point us at your Nightscout",
         answer: "The address, and the API secret if the site needs it. Then “Start import”.",
       },
-      units(),
+      units(reader),
       {
         asks: voice(
           reader.asker,
@@ -612,7 +619,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     device: "here",
     asked: [
       ...firstAnswers(reader, false),
-      units(),
+      units(reader),
       { asks: "Connect a data source", answer: "“Skip for now”" },
       { asks: "You are in.", answer: "“Continue setting up”" },
     ],
@@ -682,7 +689,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
     device: "here",
     action: { label: "Open the Treatment log", path: "/reports/treatments" },
-    sees: "Your value in the list, with its time.",
+    sees: "The value in the list, with its time.",
     fixes: [
       {
         problem: "The value is not in the list",
@@ -694,7 +701,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
   "connect-nightscout": ({ product: { name } }) => ({
     title: "Connect Nocturne to Nightscout",
     body: [
-      "Enter the address of Nightscout and its API secret, and turn the connection on. Do not change your apps yet.",
+      "Enter the address of Nightscout and its API secret, and turn the connection on. Do not change the apps yet.",
       "Leave write-back off. Nocturne then only reads from Nightscout.",
     ],
     device: "here",
@@ -709,7 +716,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
   }),
   "import-history": () => ({
-    title: "Import your history from Nightscout",
+    title: "Import the history from Nightscout",
     body: [
       "The import only reads from Nightscout. It runs on the server, so you can close the page.",
     ],
@@ -748,7 +755,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
             label: "Open Home Assistant in Nocturne",
             path: "/settings/connectors/homeassistant",
           },
-          sees: "Your glucose in Home Assistant.",
+          sees: "The glucose in Home Assistant.",
           fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
         }
       : {
@@ -767,7 +774,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       title: signsInThere ? "Connect CareLink" : `Enter the sign-in for ${name}`,
       body: signsInThere
         ? [
-            "Select your region, and then “Connect CareLink”. You sign in on the page of CareLink, so Nocturne does not get your password.",
+            "Select the region of the account, and then “Connect CareLink”. You sign in on the page of CareLink, so Nocturne does not get the password.",
           ]
         : [
             "Enter it only in Nocturne, and not in this guide.",
@@ -778,7 +785,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
         id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-credentials" } : undefined,
       action: connectorAction(product),
       sees: signsInThere
-        ? "The page of CareLink in Nocturne, with your account."
+        ? "The page of CareLink in Nocturne, with the account."
         : `The data that you saved, on the page of ${name}.`,
       fixes: [
         {
@@ -908,7 +915,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       sees: sends ? `${name} accepts both, and shows no error.` : `A glucose number in ${name}.`,
       calm:
         sends && reader.moves
-          ? "Your therapy settings did not change. You can enter the old address and secret again at any time."
+          ? "The therapy settings did not change. You can enter the old address and secret again at any time."
           : undefined,
       fixes: [
         {
@@ -917,7 +924,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
         },
         {
           problem: "I cannot find the Nightscout settings",
-          fix: `They can have a different place in your version. The documentation of ${name} shows it.`,
+          fix: `They can have a different place in some versions. The documentation of ${name} shows it.`,
         },
       ],
     };
@@ -964,20 +971,20 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       "Do not turn off an alarm because you use Nocturne.",
     ],
     device: "alarms",
-    sees: `The alarms of ${alarmSources(reader)} are on.`,
+    sees: alarmsOn(reader),
     fixes: [
       {
         problem: "I turned an alarm off",
-        fix: "Turn it on again in the app or on the device. If you are not sure which alarms you need, ask your care team.",
+        fix: "Turn it on again in the app or on the device. If you are not sure which alarms are necessary, ask the care team.",
       },
     ],
   }),
   "make-alert-rule": () => ({
-    title: "Set up your alerts and test them",
+    title: "Set up the alerts and test them",
     body: [
-      "Nocturne suggests some alerts. Set them to what you and your care team agreed.",
+      "Nocturne suggests some alerts. Set them to what you agreed with the care team.",
       "An alert in the browser shows only while Nocturne is open. To get alerts at night, select “Send somewhere else”.",
-      "Then select “Send a test alert”. The first test also saves your alerts. When it arrives, select “Yes”, or select where it arrived and then “Confirm”.",
+      "Then select “Send a test alert”. The first test also saves the alerts. When it arrives, select “Yes”, or select where it arrived and then “Confirm”.",
     ],
     device: "here",
     action: { label: "Open the alert setup", path: "/setup/alerts" },
@@ -992,7 +999,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
   }),
   "add-channel": ({ product: { name } }) => ({
-    title: `Add ${name} to your alerts`,
+    title: `Add ${name} to the alerts`,
     body: [`In the rule of the alert, add ${name} as a channel.`],
     device: "here",
     picture: { kind: "screenshot", id: "alert-rule-channels" },
@@ -1135,7 +1142,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       label: `Open the guide for ${inSentence(product)}`,
       href: pages(product.links)[0] ?? "/docs/sharing",
     },
-    sees: `Your glucose in ${inSentence(product)}.`,
+    sees: `The glucose in ${inSentence(product)}.`,
     fixes: [NO_CONNECTION()],
   }),
 
@@ -1153,7 +1160,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     title: "Make sure that nothing uses Nightscout",
     body: [
       "Each app that sent data to Nightscout must be Active in Nocturne.",
-      "Each person who follows you must see glucose in Nocturne.",
+      "Each person who looks at the glucose must see it in Nocturne.",
     ],
     device: "here",
     action: { label: "Open Connectors & apps", ...CONNECTORS },
@@ -1166,7 +1173,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
   }),
   "check-alerts": () => ({
-    title: "Make sure that your alerts arrive",
+    title: "Make sure that the alerts arrive",
     body: [
       "The alarms of Nightscout do not continue in Nocturne by themselves. Send another test, and tell Nocturne when it arrives.",
     ],
@@ -1197,14 +1204,14 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
   }),
   "export-nightscout": () => ({
     title: "Export the database of Nightscout",
-    body: ["Keep the file. With it, you can fill a gap in your history later."],
+    body: ["Keep the file. With it, you can fill a gap in the history later."],
     device: "here",
     action: { label: "Open the migration guide", href: "/docs/migrating-from-nightscout" },
-    sees: "A file with your Nightscout data, in a safe place.",
+    sees: "A file with the Nightscout data, in a safe place.",
     fixes: [
       {
         problem: "I do not know how to export it",
-        fix: "Ask the person or the service that runs your Nightscout. Leave Nightscout on until you have the file.",
+        fix: "Ask the person or the service that runs Nightscout. Leave Nightscout on until you have the file.",
       },
     ],
   }),
@@ -1241,8 +1248,14 @@ export function stepText(step: PlanStep, chapter: ChapterId, reader: StepReader)
   return TEXTS[step.kind](about);
 }
 
-/** The limits of a chapter, each with the product that has it. A limit of the plan has none. */
+/**
+ * The limits of a chapter, each with the product that has it when the chapter is about more than
+ * one. A limit of the plan has none.
+ */
 export function chapterLimits({ limits, steps }: Pick<Chapter, "limits" | "steps">): string[] {
+  // A move from Nightscout has steps about Nightscout too.
+  const about = steps.map((step) => stepProduct(step).id).filter((id) => id !== "nightscout");
+  if (about.length > 0 && about.every((id) => id === about[0])) return limits.map(limitText);
   return limits.map((limit) => {
     const by = steps.find((step) => step.product && productOf(step.product).limits.includes(limit));
     return by ? `${stepProduct(by).name}: ${limitText(limit)}` : limitText(limit);
@@ -1289,11 +1302,10 @@ function preparedText({ need, product }: PlanStep): string {
 }
 
 /** What is true when a chapter is finished. */
-export function chapterResult({
-  id,
-  steps,
-  optional,
-}: Pick<Chapter, "id" | "steps" | "optional">): string {
+export function chapterResult(
+  { id, steps, optional }: Pick<Chapter, "id" | "steps" | "optional">,
+  reader: StepReader
+): string {
   const has = (kind: StepKind) => steps.some((step) => step.kind === kind);
   switch (id) {
     case "get-ready":
@@ -1309,29 +1321,27 @@ export function chapterResult({
     }
     case "first-reading":
       return has("enter-meter-value")
-        ? "Your first value shows in Nocturne."
+        ? "The first value shows in Nocturne."
         : "Glucose shows in Nocturne.";
     case "import":
-      return "Nocturne has a copy of your history.";
+      return "Nocturne has a copy of the history.";
     case "side-by-side":
       return "Nocturne reads from Nightscout, and Nightscout stays on.";
     case "glucose":
       // Before the first reading, it is only a connection.
       return optional
-        ? "Your glucose comes to Nocturne directly."
+        ? "The glucose comes to Nocturne directly."
         : "The connection is active. The next part looks for the first reading.";
     case "insulin":
-      return "Your insulin and carbs come to Nocturne.";
+      return "The insulin and carbs come to Nocturne.";
     case "server":
       return "Your server is ready for the next part.";
     case "more-data":
-      return "Your other data comes to Nocturne.";
+      return "The other data comes to Nocturne.";
     case "followers":
-      return "Your people and screens get glucose from Nocturne.";
+      return "The other people and screens get glucose from Nocturne.";
     case "alerts":
-      return has("make-alert-rule")
-        ? "A test alert arrived."
-        : "The alarms of your devices are on.";
+      return has("make-alert-rule") ? "A test alert arrived." : alarmsOn(reader);
     case "turn-off-nightscout":
       return "You use only Nocturne.";
   }

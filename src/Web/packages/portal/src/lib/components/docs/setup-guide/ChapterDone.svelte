@@ -34,7 +34,7 @@
         class="mb-6 w-full max-w-56 sm:max-w-72"
       />
     {/if}
-    <GuideHeading>{chapterResult(chapter)}</GuideHeading>
+    <GuideHeading>{chapterResult(chapter, guide.stepReader)}</GuideHeading>
     <div class="mt-4 max-w-prose space-y-2 text-lead text-muted-foreground">
       {#if isReading}
         {#each chapterLimits(chapter) as limit (limit)}<p>{limit}</p>{/each}

@@ -95,7 +95,7 @@
 {#snippet state(chapter: Chapter)}
   {@const count = chapter.steps.filter((step) => guide.isDone(step)).length}
   {#if guide.finished(chapter)}
-    {chapterResult(chapter)}
+    {chapterResult(chapter, guide.stepReader)}
   {:else if guide.aside.includes(chapter.id)}
     You left this part for later.
   {:else if chapter.status !== "to-do"}
@@ -201,7 +201,9 @@
             </Button>
           {/if}
         {:else}
-          <p class="mt-1 text-muted-foreground">At the end: {chapterResult(next)}</p>
+          <p class="mt-1 text-muted-foreground">
+            At the end: {chapterResult(next, guide.stepReader)}
+          </p>
           <PartNeeds chapter={next} />
           {#each chapterLimits(next) as limit (limit)}
             <p class="mt-4 text-sm">{limit}</p>

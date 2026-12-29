@@ -26,7 +26,7 @@ export function titleOf(screen: Screen, guide: SetupGuide): string {
     }
     case "done": {
       const chapter = guide.plan.chapters.find(({ id }) => id === screen.id);
-      return chapter ? `${chapterResult(chapter)} · ${own}` : own;
+      return chapter ? `${chapterResult(chapter, guide.stepReader)} · ${own}` : own;
     }
     case "complete":
       return `${endingOf(guide).title} · ${own}`;
