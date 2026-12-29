@@ -750,8 +750,14 @@ public class UploadedSpanKeptIntegrationTests(ApiIntegrationTestFixture fixture,
         {
             db.Set<StateSpanEntity>().Add(new StateSpanEntity
             {
-                Id = id, TenantId = Fixture.TenantId, Category = "DataExclusion", State = "Moved", Source = "other-app",
-                StartTimestamp = _at.UtcDateTime, EndTimestamp = _at.AddHours(1).UtcDateTime, LegacyId = Guid.NewGuid().ToString("N")[..24],
+                Id = id,
+                TenantId = Fixture.TenantId,
+                Category = "DataExclusion",
+                State = "Moved",
+                Source = "other-app",
+                StartTimestamp = _at.UtcDateTime,
+                EndTimestamp = _at.AddHours(1).UtcDateTime,
+                LegacyId = Guid.NewGuid().ToString("N")[..24],
             });
             await db.SaveChangesAsync();
             await db.LinkedRecords.Where(l => l.RecordId == own).ExecuteDeleteAsync();

@@ -246,8 +246,16 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         var (tenant, id) = await SeedCutOverrideAsync();
         StateSpanEntity Copy(string legacyId, StateSpanCategory category) => new()
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, Category = category.ToString(), State = "Custom", Source = legacyId,
-            LegacyId = legacyId, StartTimestamp = Start, EndTimestamp = Start.AddHours(1), CreatedAt = Start, UpdatedAt = Start,
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            Category = category.ToString(),
+            State = "Custom",
+            Source = legacyId,
+            LegacyId = legacyId,
+            StartTimestamp = Start,
+            EndTimestamp = Start.AddHours(1),
+            CreatedAt = Start,
+            UpdatedAt = Start,
         };
         var same = Copy("same", StateSpanCategory.Override);
         var moved = Copy("moved", StateSpanCategory.DataExclusion);

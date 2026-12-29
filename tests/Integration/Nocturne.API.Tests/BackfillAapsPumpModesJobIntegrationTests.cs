@@ -190,7 +190,10 @@ public class BackfillAapsPumpModesJobIntegrationTests(ApiIntegrationTestFixture 
             await scope.ServiceProvider.GetRequiredService<IStateSpanRepository>().UpsertStateSpanAsync(
                 new StateSpan
                 {
-                    Category = StateSpanCategory.PumpMode, State = "Automatic", StartTimestamp = At(-600), Source = "glooko",
+                    Category = StateSpanCategory.PumpMode,
+                    State = "Automatic",
+                    StartTimestamp = At(-600),
+                    Source = "glooko",
                     OriginalId = "glooko-automatic",
                 },
                 WriteOrigin.Live);
