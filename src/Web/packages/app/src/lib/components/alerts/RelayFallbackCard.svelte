@@ -28,15 +28,11 @@
     destinationError,
   } from "./channelText.svelte";
 
-  import { channelSecretToSave, keepsStoredSecret } from "./types";
+  import { channelSecretToSave } from "./types";
   import WebhookSecretField from "./WebhookSecretField.svelte";
 
   /** A fallback channel as the card edits it. */
-  type Draft = RelayFallbackChannelDto & {
-    destination: string;
-    hasSecret?: boolean;
-    storedDestination?: string;
-  };
+  type Draft = RelayFallbackChannelDto & { destination: string; removesSecret?: boolean };
 
   interface Props {
     /** Whether the caller may change the fallback channels. */
@@ -79,17 +75,32 @@
     (fallbackQuery.current?.channels ?? []).map((c) => ({
       ...c,
       destination: c.destination ?? "",
-      storedDestination: c.destination ?? "",
     }))
   );
   const channels: Draft[] = $derived(draft ?? stored);
+
+  /**
+   * Whether the server holds a secret for the channel as it is now edited. Asked of the latest answer, as a save
+   * can store another address while a row is still edited.
+   */
+  function hasStoredSecret(channel: Draft): boolean {
+    return (
+      !channel.removesSecret &&
+      stored.some(
+        (c) =>
+          c.hasSecret &&
+          c.channelType === channel.channelType &&
+          c.destination === channel.destination
+      )
+    );
+  }
 
   function memberName(subjectId: string | undefined): string {
     return recipients.find((r) => r.subjectId === subjectId)?.name ?? "Member";
   }
 
   function edit(): Draft[] {
-    draft ??= stored.map((c) => ({ ...c }));
+    draft ??= stored.map(({ channelType, destination }) => ({ channelType, destination }));
     return draft;
   }
 
@@ -114,7 +125,7 @@
         channels: sent.map((c) => ({
           channelType: c.channelType,
           destination: c.destination,
-          secret: channelSecretToSave(c),
+          secret: channelSecretToSave({ secret: c.secret, hasSecret: hasStoredSecret(c) }),
         })),
       });
       // What was changed since the save began is not saved yet.
@@ -213,13 +224,13 @@
               <WebhookSecretField
                 id="relay-fallback-secret-{i}"
                 secret={channel.secret}
-                hasSecret={keepsStoredSecret(channel)}
+                hasSecret={hasStoredSecret(channel)}
                 urlShown
                 onType={(secret) => {
                   edit()[i].secret = secret;
                 }}
                 onRemove={() => {
-                  Object.assign(edit()[i], { hasSecret: false, secret: "" });
+                  Object.assign(edit()[i], { removesSecret: true, secret: "" });
                 }}
               />
             {/if}

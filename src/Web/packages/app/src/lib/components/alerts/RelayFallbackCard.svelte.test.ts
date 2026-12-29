@@ -14,7 +14,7 @@ import {
 const ALEX = "0199a1b2-0000-7000-8000-00000000000a";
 const SAM = "0199a1b2-0000-7000-8000-00000000000b";
 
-let fallback: RelayFallbackChannelsResponse;
+let fallback: RelayFallbackChannelsResponse = $state.raw({});
 let fallbackQuery: RemoteQueryStub<RelayFallbackChannelsResponse>;
 const saved = vi.fn();
 
@@ -370,5 +370,33 @@ describe("RelayFallbackCard", () => {
       "https://example.test/second",
     ]);
     await expect.poll(() => save.elements()).toHaveLength(0);
+  });
+
+  it("promises no saved secret for an address that a save replaced while the card was edited", async () => {
+    const old = "https://example.test/old";
+    const channel = (destination: string, hasSecret: boolean) => ({
+      channelType: ChannelType.Webhook,
+      destination,
+      hasSecret,
+    });
+    let answer!: () => void;
+    saved.mockReturnValueOnce(new Promise<void>((resolve) => (answer = resolve)));
+    fallback = { ...fallback, channels: [channel(old, true)] };
+    await render(RelayFallbackCard, { canEdit: true, used: true });
+    const field = page.getByRole("textbox", { name: "Webhook URL" });
+    const save = page.getByRole("button", { name: "Save" });
+
+    await field.fill("https://example.test/new");
+    await save.click();
+    await field.fill(old);
+    fallback = { ...fallback, channels: [channel("https://example.test/new", false)] };
+    answer();
+
+    await expect
+      .element(page.getByLabelText("Signing secret (optional)"))
+      .toHaveAttribute("placeholder", "Shared with your receiver");
+    await expect.element(save).toBeEnabled();
+    await save.click();
+    await expect.poll(() => saved.mock.calls[1]?.[0].channels[0].secret).toBe("");
   });
 });
