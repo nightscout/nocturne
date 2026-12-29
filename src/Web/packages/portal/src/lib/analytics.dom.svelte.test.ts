@@ -103,11 +103,14 @@ it("is in the footer of each page, on a page of its own and not in the guide", (
 it("tells the script of Plausible about the choice at once, also from another tab", () => {
   setCounts(true);
   const leave = load();
-  const seen: [string, string | null][] = [];
+  const { fetch } = window;
+  const seen: [string, string | null, unknown][] = [];
   // Its reading time goes on until a pageview that it does not count.
-  window.plausible = (event) => void seen.push([event, localStorage.getItem("plausible_ignore")]);
+  window.plausible = (event) =>
+    void seen.push([event, localStorage.getItem("plausible_ignore"), window.fetch]);
   setCounts(false);
-  expect(seen).toEqual([["pageview", "true"]]);
+  expect(seen).toEqual([["pageview", "true", undefined]]);
+  expect(window.fetch).toBe(fetch);
   window.dispatchEvent(new StorageEvent("storage", { key: "plausible_ignore" }));
   const told = seen.length;
   expect(told).toBeGreaterThan(1);

@@ -327,7 +327,14 @@ export function counts(): boolean {
  * the next pageview. It does not count this one, and then stays silent.
  */
 function silence(): void {
-  window.plausible?.("pageview");
+  const { fetch } = window;
+  // Before it looks at the choice, it sends the reading time up to now, and only when it can.
+  Reflect.set(window, "fetch", undefined);
+  try {
+    window.plausible?.("pageview");
+  } finally {
+    window.fetch = fetch;
+  }
 }
 
 export function setCounts(on: boolean): void {
