@@ -982,8 +982,9 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                     let key = takenBack.GetValueOrDefault(of) ?? sentAgain.GetValueOrDefault(of)
                     where key is not null
                     from row in @group
-                    where live.Contains(row) && !sentAgain.ContainsKey(row) && !ofTheirOwn.Contains(row) && !pulled.Contains(row)
-                    select new TakenBackCopy(of, key, sentAgain.ContainsKey(of), row, documents.Contains(of) && !heldBeside.Contains(row))).Distinct(),
+                    where live.Contains(row) && !sentAgain.ContainsKey(row) && !pulled.Contains(row)
+                    select new TakenBackCopy(of, key, sentAgain.ContainsKey(of), row, documents.Contains(of),
+                        ofTheirOwn.Contains(row) ? CopyHeldIn.ItsOwn : heldBeside.Contains(row) ? CopyHeldIn.AnotherCopys : CopyHeldIn.NoOther)).Distinct(),
             ];
 
             HashSet<Guid> RowsBeside(Func<GroupLink, bool> isHeld)

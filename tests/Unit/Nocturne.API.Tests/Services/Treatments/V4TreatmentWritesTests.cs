@@ -88,6 +88,8 @@ public class V4TreatmentWritesTests
         _store.Setup(s => s.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StoredTreatment> rows, CancellationToken _) =>
                 new TreatmentReadBack([.. rows.Select(row => _servedOtherwise.GetValueOrDefault(Guid.Parse(row.Created.Id!)) ?? ServedAs(Guid.Parse(row.Created.Id!)))], new HashSet<Guid>()));
+        _sent.Setup(s => s.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<SentDocument>>());
         _sent.Setup(s => s.GetSentDeletedRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToHashSet());
         _sent.Setup(s => s.GetSentRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -466,12 +468,8 @@ public class V4TreatmentWritesTests
         { Id = carbs.Id.ToString(), LegacyId = "copy", Mills = carbs.Mills, EventType = TreatmentTypes.CarbCorrection, Carbs = 25 };
         _servedOtherwise[_bolus.Id] = new Treatment
         {
-            Id = _bolus.Id.ToString(),
-            RecordId = _bolus.Id,
-            Mills = _bolus.Mills,
-            EventType = TreatmentTypes.MealBolus,
-            LegacyId = _bolus.LegacyId,
-            Insulin = _bolus.Insulin,
+            Id = _bolus.Id.ToString(), RecordId = _bolus.Id, Mills = _bolus.Mills, EventType = TreatmentTypes.MealBolus,
+            LegacyId = _bolus.LegacyId, Insulin = _bolus.Insulin,
         };
         await SendAsync(carbs, changes);
 
@@ -862,7 +860,7 @@ public class V4TreatmentWritesTests
         var again = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "app-1" };
         _connectors.Add(pump.Id);
         _unsent.Add(pump.Id);
-        Copies(new TakenBackCopy(Guid.CreateVersion7(), "app-1", IsSentAgain: false, pump.Id, WasItsOnlyDocument: true));
+        Copies(new TakenBackCopy(Guid.CreateVersion7(), "app-1", IsSentAgain: false, pump.Id, HadDocument: true, CopyHeldIn.NoOther));
 
         await SendAsync(SentAgain("app-1"), pump, again);
 
@@ -875,7 +873,7 @@ public class V4TreatmentWritesTests
     {
         var pump = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 3, LegacyId = "pump-1", DataSource = "pump-connector" };
         var again = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "app-1" };
-        Copies(new TakenBackCopy(Guid.CreateVersion7(), "app-1", IsSentAgain: false, pump.Id, WasItsOnlyDocument: false));
+        Copies(new TakenBackCopy(Guid.CreateVersion7(), "app-1", IsSentAgain: false, pump.Id, HadDocument: false, CopyHeldIn.NoOther));
 
         await SendAsync(SentAgain("app-1"), pump, again);
 
@@ -943,9 +941,11 @@ public class V4TreatmentWritesTests
         _updates.Select(t => t.Insulin).Should().Equal(4, 6);
     }
 
-    /// <summary>Another app's meal went onto the document, and the dose sent again is that of the meal.</summary>
-    [Fact]
-    public async Task ADoseSentAgain_LeavesOutOnlyTheCarbsOfAMealItIsTheDoseOf()
+    /// <summary>Another app's meal went onto the document, and the document of the dose sent again, or of a third app, holds that of the meal.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADoseSentAgain_LeavesOutOnlyTheCarbsOfAMealWhoseDoseIsHeld(bool inItsOwn)
     {
         var group = Guid.CreateVersion7();
         var meal = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "loop-1", CorrelationId = group };
@@ -953,8 +953,9 @@ public class V4TreatmentWritesTests
         var again = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "app-1" };
         _unsent.UnionWith([meal.Id, carbs.Id]);
         Copies(
-            new TakenBackCopy(Guid.CreateVersion7(), "app-1", IsSentAgain: false, meal.Id, WasItsOnlyDocument: true),
-            new TakenBackCopy(again.Id, "app-1", IsSentAgain: true, meal.Id, WasItsOnlyDocument: false));
+            new TakenBackCopy(
+                Guid.CreateVersion7(), "app-1", IsSentAgain: false, meal.Id, HadDocument: true, inItsOwn ? CopyHeldIn.NoOther : CopyHeldIn.AnotherCopys),
+            new TakenBackCopy(inItsOwn ? again.Id : Guid.CreateVersion7(), inItsOwn ? "app-1" : "none", IsSentAgain: true, meal.Id, HadDocument: false, CopyHeldIn.NoOther));
 
         await SendAsync(SentAgain("app-1"), meal, carbs, again);
 
@@ -993,8 +994,8 @@ public class V4TreatmentWritesTests
         var pump = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "pump-1", DataSource = "pump-connector" };
         var pumpsCarbs = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 30, LegacyId = "pump-2", DataSource = "pump-connector" };
         Copies([
-            new TakenBackCopy(bolus.Id, "loop-1", IsSentAgain: false, pump.Id, WasItsOnlyDocument: true),
-            .. carbsStillReported ? new[] { new TakenBackCopy(carbs.Id, "loop-1", IsSentAgain: false, pumpsCarbs.Id, WasItsOnlyDocument: true) } : []]);
+            new TakenBackCopy(bolus.Id, "loop-1", IsSentAgain: false, pump.Id, HadDocument: true, CopyHeldIn.NoOther),
+            .. carbsStillReported ? new[] { new TakenBackCopy(carbs.Id, "loop-1", IsSentAgain: false, pumpsCarbs.Id, HadDocument: true, CopyHeldIn.NoOther) } : []]);
         _sent.Setup(s => s.GetHeldCopyKeyAsync(pump.Id, It.IsAny<CancellationToken>())).ReturnsAsync(wasOnIt ? "app-1" : null);
         _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(carbsStillReported ? [bolus.Id, carbs.Id] : new HashSet<Guid> { bolus.Id });
@@ -1024,7 +1025,7 @@ public class V4TreatmentWritesTests
             ? new TempBasal { Id = Guid.CreateVersion7(), StartTimestamp = At, EndTimestamp = At.AddHours(1), ExtendedBolusRate = 1, LegacyId = "loop-1", CorrelationId = group }
             : new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "loop-1", CorrelationId = group };
         var pumps = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 30, LegacyId = "pump-2", DataSource = "pump-connector" };
-        Copies(new TakenBackCopy(carbs.Id, "loop-1", IsSentAgain: false, pumps.Id, WasItsOnlyDocument: false));
+        Copies(new TakenBackCopy(carbs.Id, "loop-1", IsSentAgain: false, pumps.Id, HadDocument: false, CopyHeldIn.NoOther));
         _sent.Setup(s => s.GetHeldCopyKeyAsync(pumps.Id, It.IsAny<CancellationToken>())).ReturnsAsync("app-1");
         _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HashSet<Guid> { carbs.Id });

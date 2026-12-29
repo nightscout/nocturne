@@ -120,6 +120,38 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertTotalAsync(2, 0);
     }
 
+    /// <summary>
+    /// A third app reports the dose too, in a document of its own. The meal's carbs are on the first app's document, which
+    /// that app writes over, or which is the last to hold them when the meal is taken back.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheCarbsOfAMealOnADocumentThatStayed_AreHeldAsLongAsTheyAreStored_BesideAThirdAppsDose(bool sentAgain)
+    {
+        await UploadAsync("v1 POST", Uploaded(2));
+        await UploadAsync("v1 POST", And(MealOfALoop(MongoObjectId.NewObjectId()), d =>
+        {
+            var at = _at.AddSeconds(3);
+            (d["created_at"], d["date"], d["eventType"], d["data_source"]) = (Iso(at), at.ToUnixTimeMilliseconds(), "Correction Bolus", DataSources.AndroidAps);
+            d.Remove("carbs");
+        }));
+        await TakeBackAsync("v1 POST", Uploaded(2, isValid: false));
+        var id = MongoObjectId.NewObjectId();
+        await UploadAsync("v1 POST", MealOfALoop(id));
+        (await HeldAsync()).Sum(d => d.Carbs).Should().Be(30);
+
+        if (sentAgain)
+        {
+            await UploadAsync("v1 POST", Uploaded(2));
+            (await HeldAsync()).Sum(d => d.Carbs).Should().Be(30);
+        }
+
+        await TakeBackAsync("v1 POST", MealOfALoop(id, isValid: false));
+        (await StoredAsync(Treatments)).Sum(d => DoseOf(d).Carbs).Should().Be(0);
+        (await HeldAsync()).Sum(d => d.Carbs).Should().Be(0);
+    }
+
     private async Task AssertTotalAsync(double insulin, double carbs)
     {
         var (held, served) = (await HeldAsync(), (await StoredAsync(Treatments)).Select(DoseOf).ToList());

@@ -511,7 +511,9 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         treatments.Setup(t => t.SendChangedByConnectorAsync(It.IsAny<IReadOnlyCollection<TempBasal>>()))
             .Callback((IReadOnlyCollection<TempBasal> rows) => sent.AddRange(rows.Select(row => row.Id))).Returns(Task.CompletedTask);
 
-        (await RunRedateAsync(new TandemRedateOptions(null, From, To, Apply: true), treatments: treatments.Object)).Problem.Should().BeNull();
+        (await RunRedateAsync(
+            new TandemRedateOptions(null, From, To, Apply: true), AnHourLaterLog(), AnHourLaterPumperJson, treatments: treatments.Object))
+            .Problem.Should().BeNull();
 
         var after = (await RowsAsync("temp_basals")).ToDictionary(row => row.Id);
         var (moved, ended) = (before.Where(row => after[row.Id].At != row.At).ToList(), before.Where(row => after[row.Id].At == row.At && after[row.Id].End != row.End).ToList());

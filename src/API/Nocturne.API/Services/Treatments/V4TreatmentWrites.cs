@@ -341,13 +341,14 @@ internal sealed class V4TreatmentWrites(
 
     /// <summary>
     /// Takes as written what a record sent again (<see cref="V4TreatmentChanges.SentAgain"/>) leaves out of its document:
-    /// each copy that is another dose now, and of one that is the same dose the rest of its meal.
+    /// each copy whose dose no other document holds, and of one whose dose that of the record or of another copy holds the
+    /// rest of its meal.
     /// </summary>
     private async Task TakeLeftOutAsync(V4TreatmentChanges changes, CancellationToken ct)
     {
         var copies = (await sentRecords.GetCopiesOfTakenBackAsync(changes.SentAgain, ct)).ToList();
-        // What upstream never held stays out of it, as a connector's own record does, and what another document holds is there.
-        copies.RemoveAll(copy => !copy.IsSentAgain && !copy.WasItsOnlyDocument);
+        // What upstream never held stays out of it, as a connector's own record does.
+        copies.RemoveAll(copy => copy.HeldIn == CopyHeldIn.ItsOwn || (!copy.IsSentAgain && !copy.HadDocument));
         if (copies.TrueForAll(copy => copy.IsSentAgain))
             return;
 
@@ -356,14 +357,14 @@ internal sealed class V4TreatmentWrites(
         foreach (var row in await StoredUnderAsync([.. copies.Select(copy => copy.Key).Distinct()], ct))
             changes.Written[row.Id] = row;
 
-        var same = copies.Where(copy => copy.IsSentAgain).Select(copy => copy.Row).ToHashSet();
+        var held = copies.Where(copy => copy.IsSentAgain || copy.HeldIn == CopyHeldIn.AnotherCopys).Select(copy => copy.Row).ToHashSet();
         var rows = await StoredAsync([.. copies.Where(copy => !copy.IsSentAgain).Select(copy => copy.Row).Distinct()], ct);
-        foreach (var row in rows.Where(row => !same.Contains(row.Id)))
+        foreach (var row in rows.Where(row => !held.Contains(row.Id)))
             changes.Written[row.Id] = row;
-        foreach (var row in rows.Where(row => same.Contains(row.Id)))
+        foreach (var row in rows.Where(row => held.Contains(row.Id)))
             changes.HeldElsewhere[row.Id] = 0;
 
-        List<Guid> meals = [.. rows.Where(row => same.Contains(row.Id)).Select(row => row.CorrelationId).OfType<Guid>().Distinct()];
+        List<Guid> meals = [.. rows.Where(row => held.Contains(row.Id)).Select(row => row.CorrelationId).OfType<Guid>().Distinct()];
         if (meals.Count == 0)
             return;
 
@@ -373,7 +374,7 @@ internal sealed class V4TreatmentWrites(
             .. await repositories.CarbIntakes.GetByCorrelationIdsAsync(meals, ct),
             .. await repositories.TempBasals.GetExtendedBolusesByCorrelationIdsAsync(meals, ct),
         ];
-        var rest = halves.Select(V4TreatmentChanges.RowOf).OfType<Row>().Where(half => !same.Contains(half.Id)).ToList();
+        var rest = halves.Select(V4TreatmentChanges.RowOf).OfType<Row>().Where(half => !held.Contains(half.Id)).ToList();
         var own = await sentRecords.GetConnectorsOwnRowsAsync([.. rest.Select(half => half.Id)], ct);
         foreach (var half in rest.Where(half => !own.Contains(half.Id)))
             changes.Written[half.Id] = half;
@@ -381,8 +382,8 @@ internal sealed class V4TreatmentWrites(
 
     /// <summary>
     /// Takes as written each row that still reports a dose of a meal taken back, when the meal had gone onto the document
-    /// that had stayed for that row (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>): nothing else takes the rest
-    /// of the meal out of it.
+    /// that had stayed for that row: nothing else takes the rest of the meal out of it. A row that has a document of its own
+    /// takes the place of that one (<see cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>).
     /// </summary>
     private async Task TakeStillReportedAsync(V4TreatmentChanges changes, CancellationToken ct)
     {
@@ -397,9 +398,10 @@ internal sealed class V4TreatmentWrites(
             .. halves.Where(half => halves.Any(other => other.Model != half.Model && IsLeftOf(half, other) && !copies[other.Id].Any()))
                 .SelectMany(half => copies[half.Id]).Distinct(),
         ];
+        var stayed = await sentRecords.GetStayedDocumentsAsync(reports, ct);
         foreach (var row in await StoredAsync(reports, ct))
         {
-            if (await sentRecords.GetHeldCopyKeyAsync(row.Id, ct) is null)
+            if (!stayed.ContainsKey(row.Id) && await sentRecords.GetHeldCopyKeyAsync(row.Id, ct) is null)
                 continue;
 
             changes.Written[row.Id] = row;
