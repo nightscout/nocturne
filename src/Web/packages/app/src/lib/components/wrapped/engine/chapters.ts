@@ -104,3 +104,6 @@ export const CHAPTERS: Record<ChapterId, ChapterLook> = {
 
 /** Whether the chapter's sky is too light behind white text without a shade under it. */
 export const isDawn = (chapter: ChapterId) => CHAPTERS[chapter].sky.light >= 0.25;
+
+/** Whether the chapter sets its words on a dawn sky itself; the coda's pages have a panel under them. */
+export const wordsOnDawn = (chapter: ChapterId) => isDawn(chapter) && chapter !== "Coda";
