@@ -49,9 +49,17 @@ export interface MatrixSource {
     readonly platform: string;
     readonly docs: string;
   }[];
+  readonly globalGroups?: readonly { readonly name: string; readonly link: string }[];
   readonly apps?: readonly MatrixApp[];
   readonly cloudAccounts?: readonly { readonly id: string; readonly name: string }[];
 }
+
+/** The matrix describes in words what each group is for. */
+const GROUPS: Readonly<Record<AlgorithmId, string>> = {
+  loop: "Loop and Learn",
+  trio: "Loop and Learn",
+  aaps: "AndroidAPS Users",
+};
 
 export interface PumpAccount {
   readonly name: string;
@@ -81,6 +89,7 @@ export function readMatrix(source: MatrixSource) {
   return {
     pumps: source.pumps,
     sensors: source.sensors,
+    systems: source.algorithms,
 
     /** The open-source systems that can run a pump today. A planned driver is not one. */
     systemsFor(id: PumpId): OpenSourceSystem[] {
@@ -114,6 +123,11 @@ export function readMatrix(source: MatrixSource) {
       const device = source.sensors.find((sensor) => sensor.id === id);
       const profiles: Profile[] = device ? [device, ...(device.variants ?? [])] : [];
       return [...new Set(profiles.flatMap((profile) => profile.apps ?? []).map(({ app }) => app))];
+    },
+
+    /** Where the volunteers of an open-source system answer questions. */
+    groupOf(id: AlgorithmId): { readonly name: string; readonly link: string } | undefined {
+      return source.globalGroups?.find(({ name }) => name === GROUPS[id]);
     },
 
     pumpAccounts(id: PumpId): PumpAccount[] {

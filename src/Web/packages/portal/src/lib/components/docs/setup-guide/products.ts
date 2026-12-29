@@ -61,13 +61,12 @@ export type LimitId =
   | "service-ends";
 
 export type StepKind =
-  | "choose-hosting"
   | "prepare"
   | "sign-up-provider"
   | "get-domain"
   | "install-server"
   | "open-site"
-  | "start-first-run"
+  | "finish-first-run"
   | "connect-in-setup"
   | "connect-nightscout-in-setup"
   | "import-history"
@@ -90,9 +89,11 @@ export type StepKind =
   | "set-up-on-server"
   | "create-read-token"
   | "invite-member"
+  | "hand-over"
   | "create-guest-link"
   | "turn-on-public-link"
   | "make-clock"
+  | "open-clock"
   | "open-on-phone"
   | "open-guide"
   | "link-chat-account"
@@ -428,7 +429,7 @@ const VIEWS = [
     searchTerms: ["bedside", "tablet", "nightstand"],
     platforms: ["Web"],
     role: "view",
-    steps: ["make-clock"],
+    steps: ["make-clock", "open-clock"],
     links: ["/docs/sharing/clock"],
     support: "supported",
     lastChecked: CHECKED,

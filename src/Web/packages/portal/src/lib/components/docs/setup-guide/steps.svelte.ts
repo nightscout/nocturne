@@ -1,0 +1,1066 @@
+import type { UploaderId } from "@nocturne/api-client/data-sources";
+import { LINKS } from "#lib/data/links.js";
+import { matrix } from "./matrix.js";
+import type { ChapterId, PlanStep } from "./plan.js";
+import {
+  PRODUCTS,
+  SYSTEM_PRODUCTS,
+  product as productOf,
+  type NeedId,
+  type Product,
+  type StepKind,
+} from "./products.js";
+import { voice, type Asker } from "./questions.svelte.js";
+import type { Device, DocsPath, Fix, StepText } from "./types.js";
+
+/*
+ * What each step says, for every product. A menu path, a time or a price stands here only when a
+ * page of the docs or of the product says it.
+ */
+
+export interface StepReader {
+  readonly asker: Pick<Asker, "self" | "name">;
+  readonly who?: "self" | "caregiver" | "helper";
+  readonly phone?: "iphone" | "android";
+  readonly server?: string;
+}
+
+const CONNECTORS = { path: "/settings/connectors" } as const;
+
+const isUploader = (id: string): id is UploaderId =>
+  PRODUCTS.some((known) => known.id === id && known.platforms.length > 0 && known.role === "app") ||
+  id === "prelude";
+
+/** The page of a connector, or the setup of an app, on the person's own Nocturne. */
+function setupAction({ id, name }: Pick<Product, "id" | "name">) {
+  // @wc-ignore
+  const path = isUploader(id) ? (`/settings/connectors?connect=${id}` as const) : CONNECTORS.path;
+  return { label: `Open ${name} in Nocturne`, path };
+}
+
+const pages = (links: readonly string[]) =>
+  links.filter((link): link is DocsPath => link.startsWith("/docs/"));
+
+const SIGN_IN_AGAIN = (): Fix => ({
+  problem: "Nocturne asks me to sign in",
+  fix: "Use the account that you made for your site.",
+});
+const NO_CONNECTION = (): Fix => ({
+  problem: "The page does not open",
+  fix: "Make sure that this device is online. Then open the page again.",
+});
+const LOST_TOKEN = (): Fix => ({
+  problem: "I closed the page before I copied the token",
+  fix: "Nocturne shows a token one time. Create a new one, and revoke the old one.",
+  action: { label: "Open Connectors & apps", ...CONNECTORS },
+});
+
+/** The device in words, for the line above the title. `app` is what a viewer uses. */
+export function deviceText(device: Device, { asker, phone }: StepReader, app?: string): string {
+  switch (device) {
+    case "here":
+      return "On this phone or computer";
+    case "server":
+      return "On your server";
+    case "bedside":
+      return "On the screen beside the bed";
+    case "viewer":
+      return app ? `On the device that has ${app}` : "On the phone that shows the glucose";
+    case "wearer": {
+      const { name } = asker;
+      if (phone === "iphone") {
+        return voice(asker, "On your iPhone", `On ${name}'s iPhone`, "On their iPhone");
+      }
+      if (phone === "android") {
+        return voice(
+          asker,
+          "On your Android phone",
+          `On ${name}'s Android phone`,
+          "On their Android phone"
+        );
+      }
+      return voice(asker, "On your phone", `On ${name}'s phone`, "On their phone");
+    }
+  }
+}
+
+interface About {
+  readonly step: PlanStep;
+  /** The product or the follower app of the step. */
+  readonly product: Pick<Product, "id" | "name" | "links">;
+  /** The step is a part of Nocturne's own first-run setup, which is open already. */
+  readonly inSetup: boolean;
+  readonly reader: StepReader;
+}
+
+/** What to have ready before the site, outside Nocturne. */
+function prepare(need: NeedId | undefined, { product, reader }: About): StepText {
+  const { name } = product;
+  const nothing = {
+    problem: "I do not have it now",
+    fix: "Your plan stays here. Come back when you have it.",
+  };
+  const account = (sees: string): Omit<StepText, "title"> => ({
+    body: ["Nocturne signs in with this account later. Do not enter the password in this guide."],
+    device: "here",
+    sees,
+    fixes: [
+      {
+        problem: "I do not know the password",
+        fix: `Use the sign-in page of ${name} to get a new one. Then sign in to the app of ${name} again.`,
+      },
+      nothing,
+    ],
+  });
+  switch (need) {
+    case "dexcom-share":
+      return {
+        title: "Turn on Share in the Dexcom app",
+        body: [
+          "Nocturne reads the glucose that the Dexcom app shares.",
+          "Keep the user name and the password of that Dexcom account ready. Do not enter them in this guide.",
+        ],
+        device: "wearer",
+        sees: "Share is on, and the Dexcom app shows a glucose number.",
+        calm: "The sensor and the alarms of the Dexcom app work as before.",
+        fixes: [
+          {
+            problem: "The Dexcom app shows no number",
+            fix: "Wait until the app shows a number again. Then continue here.",
+          },
+          nothing,
+        ],
+      };
+    case "librelinkup-follower":
+      return {
+        title: "Have a LibreLinkUp account that follows the sensor",
+        body: [
+          "LibreLinkUp is the app for followers. Nocturne reads the glucose with the account of a follower.",
+          "Keep the email address and the password of that account ready. Do not enter them in this guide.",
+        ],
+        device: "wearer",
+        sees: "A glucose number in the LibreLinkUp app.",
+        fixes: [
+          {
+            problem: "LibreLinkUp shows no number",
+            fix: "Nocturne then gets none either. Invite the account again from the app of the sensor, and accept the invitation in LibreLinkUp.",
+          },
+          nothing,
+        ],
+      };
+    case "eversense-follower":
+      return {
+        title: "Have an Eversense NOW account that follows the sensor",
+        body: [
+          "Nocturne reads the glucose with the account of a follower.",
+          "Keep the sign-in of that account ready. Do not enter it in this guide.",
+        ],
+        device: "wearer",
+        sees: "A glucose number in the Eversense NOW app.",
+        fixes: [nothing],
+      };
+    case "twiist-follower":
+      return {
+        title: "Have an account that follows the person with the pump",
+        body: ["Nocturne reads the data of the pump with the account of a follower."],
+        device: "wearer",
+        sees: "The data of the pump, when you sign in with that account.",
+        fixes: [nothing],
+      };
+    case "app-shows-glucose":
+      return {
+        title: `Have the phone with ${name} ready`,
+        body: [
+          `Nocturne makes an address and a key for ${name}. A later step enters them on that phone.`,
+          `${name} works as before, and nothing changes there now.`,
+        ],
+        device: "wearer",
+        sees: `A glucose number in ${name}.`,
+        fixes: [
+          {
+            problem: `${name} shows no number`,
+            fix: `Wait until ${name} works as usual. Then continue here.`,
+          },
+        ],
+      };
+    case "nightscout-secret":
+      return {
+        title: "Find the address and the API secret of Nightscout",
+        body: [
+          "Open Nightscout in the browser and copy its address. Nightscout stays on, and nothing changes there.",
+          "Nocturne asks for the API secret if the site needs one to show its data. Do not enter it in this guide.",
+        ],
+        device: "here",
+        sees: "The address and the API secret, in your password manager or on paper.",
+        fixes: [
+          {
+            problem: "I do not know the API secret",
+            fix: "The person or the service that runs your Nightscout can have it. It is the setting API_SECRET.",
+          },
+          {
+            problem: "I do not know the address",
+            fix: "Look in the settings of an app that shows your Nightscout.",
+          },
+        ],
+      };
+    case "carelink-account":
+      return {
+        title: "Find the CareLink sign-in",
+        ...account("The CareLink user name, the password and the country of the account."),
+      };
+    case "tandem-account":
+      return {
+        title: "Find the Tandem Source sign-in",
+        ...account("The Tandem Source sign-in, the password and the region of the account."),
+      };
+    case "glooko-account":
+      return {
+        title: "Find the Glooko sign-in",
+        ...account("The sign-in of the Glooko account that gets the data of the pump."),
+      };
+    default:
+      return {
+        title: `Have ${name} ready`,
+        ...account(`The sign-in for ${name}.`),
+      };
+  }
+}
+
+/** The answers for the first screens of Nocturne's setup, in its order. */
+function firstAnswers({ who, asker }: StepReader, moves: boolean) {
+  const answers: Record<NonNullable<StepReader["who"]>, string> = {
+    self: "“Me”",
+    caregiver: "“Someone I care for”",
+    helper: "“I'm setting it up for someone else”",
+  };
+  return [
+    { asks: "Who is Nocturne for?", answer: answers[who ?? "self"] },
+    {
+      asks: "How are you arriving?",
+      answer: moves
+        ? voice(
+            asker,
+            "“Migrate my Nightscout data”",
+            `“Migrate ${asker.name}'s Nightscout data”`,
+            "“Migrate Nightscout data”"
+          )
+        : "“Start with a blank slate”",
+    },
+  ];
+}
+
+const units = () => ({
+  asks: "Glucose units and time",
+  answer: "The unit that the app or the meter shows, and your time zone.",
+});
+
+const setupBody = () => [
+  "Your new site asks some questions. It asks some of this again, because the guide does not send your answers.",
+  "Keep this page open, and come back to it for each answer.",
+];
+
+/** The help for the long step in Nocturne: it asks first where the person stopped. */
+function setupStops(name: string | undefined, moves: boolean): StepText["stops"] {
+  const source = name ?? "";
+  return [
+    {
+      where: "At the account or the sign-in",
+      fixes: [
+        SIGN_IN_AGAIN(),
+        {
+          problem: "I closed the page before the questions",
+          fix: "Open the address of your site again.",
+        },
+      ],
+    },
+    ...(name
+      ? [
+          {
+            where: moves ? "At the address of Nightscout" : "At the data source",
+            fixes: moves
+              ? [
+                  {
+                    problem: "Nocturne does not accept the address or the secret",
+                    fix: "Copy the address from the browser while Nightscout is open. Then enter the API secret again.",
+                  },
+                ]
+              : [
+                  {
+                    problem: `I cannot find ${source}`,
+                    fix: "Nocturne has two lists: “Cloud services” and “Phone apps”. Look in both.",
+                  },
+                  {
+                    problem: "Nocturne does not accept the sign-in",
+                    fix: `Sign in to ${source} itself with the same data. If that works, enter it in Nocturne again.`,
+                  },
+                ],
+          },
+        ]
+      : []),
+    {
+      where: "I left the setup before the end",
+      fixes: [
+        {
+          problem: "The questions are gone",
+          fix: "You can connect your data on this page.",
+          action: moves
+            ? { label: "Open Move from Nightscout", path: "/settings/migration" as const }
+            : { label: "Open Connect data", path: "/setup/connect-data" as const },
+        },
+      ],
+    },
+    {
+      where: "At the end, but I see no reading",
+      fixes: [
+        {
+          problem: "The dashboard is empty",
+          fix: "The first reading comes after the first sync. Continue here. The next part waits for it.",
+        },
+      ],
+    },
+  ];
+}
+
+const calmSetup = () => "Your site keeps what you already saved.";
+
+/** The guide of the server that the person selected. */
+function installGuide(server: string | undefined): DocsPath {
+  switch (server) {
+    case "oracle-cloud":
+    case "proxmox":
+    case "portainer":
+    case "home-assistant":
+      // @wc-ignore
+      return `/docs/installation/${server}`;
+    default:
+      return "/docs/installation/install-script";
+  }
+}
+
+const inviteFixes = (): Fix[] => [
+  {
+    problem: "The link does not work for them",
+    fix: "An invite stops after some days. Create a new one and send it again.",
+  },
+  SIGN_IN_AGAIN(),
+];
+
+const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
+  prepare: (about) => prepare(about.step.need, about),
+
+  "sign-up-provider": () => ({
+    title: "Select a provider and sign up",
+    body: [
+      "A provider runs Nocturne for you and stores the data. The page lists the providers.",
+      "Read the price and the terms of the provider before you sign up.",
+    ],
+    device: "here",
+    action: { label: "See the providers", href: "/docs/managed-service" },
+    sees: "The address of your own Nocturne site.",
+    fixes: [
+      {
+        problem: "I do not want to use a provider",
+        fix: "You can run Nocturne on your own server. Change your answer in My plan.",
+      },
+    ],
+  }),
+  "get-domain": () => ({
+    title: "Get a domain name",
+    body: [
+      "Your site needs a name on the internet. A free name from DuckDNS is sufficient.",
+      "The installation guide says how to point the name to your server.",
+    ],
+    device: "here",
+    action: { label: "Open the installation guide", href: "/docs/installation" },
+    sees: "A domain name that you can use for your server.",
+    fixes: [
+      {
+        problem: "I do not want to use a domain and a server",
+        fix: "A provider can run Nocturne for you. Change your answer in My plan.",
+      },
+    ],
+  }),
+  "install-server": ({ reader }) => ({
+    title: "Install Nocturne on your server",
+    body: [
+      "Follow the installation guide to its end, and then come back here.",
+      "Save the keys that it tells you to save. Do not enter them in this guide.",
+    ],
+    device: "server",
+    action: { label: "Open the installation guide", href: installGuide(reader.server) },
+    sees: "The end of the guide, with the address of your new site.",
+    fixes: [
+      {
+        problem: "The installation stops with an error",
+        fix: "The installation guide has a part for problems. With the install script, you can run it again.",
+      },
+    ],
+  }),
+  "open-site": ({ reader }) => ({
+    title: "Open your site and create your account",
+    body: [
+      "The first account is the owner of the site.",
+      ...(reader.asker.self
+        ? []
+        : ["Use your own phone or computer. A passkey belongs to the device that makes it."]),
+    ],
+    device: "here",
+    action: { label: "Open my site", path: "/" },
+    sees: "Your new site, with the question “Who is Nocturne for?”",
+    fixes: [
+      {
+        problem: "Nocturne asks for a passkey",
+        fix: "A passkey is the unlock of your phone or computer, such as your face or a PIN. Follow the message on the screen.",
+      },
+      {
+        problem: "The site does not open",
+        fix: "Make sure that the address is correct. A new site can need some minutes.",
+      },
+    ],
+  }),
+  "connect-in-setup": ({ product: { id, name }, reader }) => {
+    const isApp = isUploader(id);
+    return {
+      title: "Go through the setup in Nocturne",
+      body: setupBody(),
+      device: "here",
+      asked: [
+        ...firstAnswers(reader, false),
+        units(),
+        {
+          asks: "Connect a data source",
+          answer: isApp ? `${name}, below “Phone apps”` : `${name}, below “Cloud services”`,
+        },
+        ...(isApp
+          ? []
+          : [
+              { asks: "Configure your connection", answer: "The sign-in that you prepared" },
+              { asks: "You are in.", answer: "“Continue setting up”" },
+            ]),
+      ],
+      sees: isApp
+        ? "What the app needs to connect. Keep that page open, and come back here."
+        : "The words “You are in.” Select “Continue setting up”, and then come back here.",
+      calm: calmSetup(),
+      fixes: [],
+      stops: setupStops(name, false),
+    };
+  },
+  "connect-nightscout-in-setup": ({ product: { name }, reader }) => ({
+    title: "Go through the setup in Nocturne",
+    body: [
+      ...setupBody(),
+      "Nocturne only reads from Nightscout. It does not change the data there.",
+    ],
+    device: "here",
+    asked: [
+      ...firstAnswers(reader, true),
+      {
+        asks: "Point us at your Nightscout",
+        answer: "The address, and the API secret if the site needs it. Then “Start import”.",
+      },
+      units(),
+      {
+        asks: "Bringing the history across",
+        answer: "Wait, or continue. The import runs on the server.",
+      },
+    ],
+    sees: "The last screen of the setup, with “Continue setting up”. Select it, and then come back here.",
+    calm: "Nightscout works as before.",
+    fixes: [],
+    stops: setupStops(name, true),
+  }),
+  "skip-source-in-setup": ({ reader }) => ({
+    title: "Go through the setup in Nocturne",
+    body: setupBody(),
+    device: "here",
+    asked: [
+      ...firstAnswers(reader, false),
+      units(),
+      { asks: "Connect a data source", answer: "“Skip for now”" },
+      { asks: "You are in.", answer: "“Continue setting up”" },
+    ],
+    sees: "The words “You are in.” Select “Continue setting up”, and then come back here.",
+    calm: calmSetup(),
+    fixes: [],
+    stops: setupStops(undefined, false),
+  }),
+  "finish-first-run": ({ product: { name } }) => ({
+    title: "Finish the setup in Nocturne",
+    body: [
+      `Go back to the page that you kept open. It waits for the first data from ${name}.`,
+      "When it says “Receiving data”, select “Continue to dashboard”. Then select “Continue setting up”.",
+    ],
+    device: "here",
+    sees: "The words “You are in.”, and then a list of more things to set up.",
+    fixes: [
+      {
+        problem: "It still says “Waiting for data”",
+        fix: `Open ${name} on the phone. The first data can need some minutes.`,
+      },
+      {
+        problem: "I closed the page",
+        fix: "Open your site again, and give the same answers.",
+      },
+    ],
+  }),
+
+  "check-glucose": ({ product: { id, name } }) => ({
+    title: "Look for the first reading",
+    body: [
+      ...(id === "nightscout"
+        ? ["Open Nocturne and Nightscout, and compare the glucose number and its time."]
+        : ["Open Nocturne, and look for a glucose number."]),
+      "It can need some minutes. You can close this page and look again later.",
+    ],
+    device: "here",
+    picture: { kind: "reading" },
+    action: { label: "Open my Nocturne", path: "/" },
+    sees:
+      id === "nightscout"
+        ? "The same number on both sites, or numbers that are a few minutes apart."
+        : "A glucose number in Nocturne, with the time of the reading.",
+    fixes: [
+      {
+        problem: "There is no number",
+        fix: `Make sure that ${name} shows a number now. Then look at its connection in Nocturne.`,
+        action: { label: "Open Connectors & apps", ...CONNECTORS },
+      },
+      {
+        problem: "The number is old",
+        fix: `Compare the time with the time in ${name}. Nocturne shows the newest reading that it got.`,
+      },
+    ],
+  }),
+  "enter-meter-value": () => ({
+    title: "Enter the last value of the meter",
+    body: [
+      "Nocturne cannot read a meter by itself, so you enter each value. You do not need a new measurement.",
+      "In the Treatment log, add a BG check.",
+    ],
+    device: "here",
+    action: { label: "Open the Treatment log", path: "/reports/treatments" },
+    sees: "Your value in the list, with its time.",
+    fixes: [
+      {
+        problem: "The value is not in the list",
+        fix: "Make sure that you saved it, and that its date is in the period of the list.",
+      },
+    ],
+  }),
+
+  "connect-nightscout": ({ product: { name } }) => ({
+    title: "Connect Nocturne to Nightscout",
+    body: [
+      "Enter the address of Nightscout and its API secret, and turn the connection on. Do not change your apps yet.",
+      "Leave write-back off. Nocturne then only reads from Nightscout.",
+    ],
+    device: "here",
+    action: { label: `Open ${name} in Nocturne`, path: "/settings/connectors/nightscout" },
+    sees: "The word Active beside Nightscout.",
+    calm: "Nightscout works as before.",
+    fixes: [
+      {
+        problem: "Nocturne does not accept the address or the secret",
+        fix: "Copy the address from the browser while Nightscout is open. Then enter the API secret again.",
+      },
+    ],
+  }),
+  "import-history": () => ({
+    title: "Import your history from Nightscout",
+    body: [
+      "The import only reads from Nightscout. It runs on the server, so you can close the page.",
+    ],
+    device: "here",
+    action: { label: "Open Move from Nightscout", path: "/settings/migration" },
+    sees: "The import on the History tab, with its result.",
+    fixes: [
+      {
+        problem: "The import takes a long time",
+        fix: "A long history needs more time. You can continue with the guide.",
+      },
+    ],
+  }),
+  "compare-days": () => ({
+    title: "Compare some days that you know",
+    body: ["Open the same days in Nocturne and in Nightscout."],
+    device: "here",
+    action: { label: "Open Move from Nightscout", path: "/settings/migration" },
+    sees: "The same glucose, insulin and carbs on both sites.",
+    fixes: [
+      {
+        problem: "Something is missing in Nocturne",
+        fix: "Look at the result of the import on the History tab. You can import again with a date range.",
+      },
+    ],
+  }),
+
+  "add-connector": ({ product: known }) => ({
+    title: `Find ${known.name} in Nocturne`,
+    body: ["The page lists what Nocturne can connect. Select Add a connection."],
+    device: "here",
+    picture: { kind: "screenshot", id: "connections-add-cloud" },
+    action: { label: "Open Connectors & apps", ...CONNECTORS },
+    sees: `The page of ${known.name}.`,
+    fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
+  }),
+  "enter-account": ({ product: { id, name } }) => ({
+    title: `Enter the sign-in for ${name}`,
+    body: ["Enter it only in Nocturne, and not in this guide. Then save it."],
+    device: "here",
+    picture:
+      id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-credentials" } : undefined,
+    action: { label: "Open Connectors & apps", ...CONNECTORS },
+    sees: `The data that you saved, on the page of ${name}.`,
+    fixes: [
+      {
+        problem: "Nocturne does not accept the sign-in",
+        fix: `Sign in to ${name} itself with the same data. If that works, enter it in Nocturne again.`,
+      },
+    ],
+  }),
+  "turn-on-connector": ({ product: { id, name } }) => ({
+    title: `Turn ${name} on`,
+    body: ["The switch is on the same page."],
+    device: "here",
+    picture: id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-enable" } : undefined,
+    action: { label: "Open Connectors & apps", ...CONNECTORS },
+    sees: "The switch is on.",
+    fixes: [
+      {
+        problem: "I cannot turn it on",
+        fix: "Go back one step, and save the sign-in again.",
+      },
+    ],
+  }),
+  "turn-on-cgm-backfill": () => ({
+    title: "Turn on the glucose of Glooko",
+    body: [
+      "In the settings of the Glooko connector, open Advanced and turn on Include CGM backfill.",
+    ],
+    device: "here",
+    action: { label: "Open Glooko in Nocturne", path: "/settings/connectors/glooko" },
+    sees: "Include CGM backfill is on.",
+    fixes: [NO_CONNECTION()],
+  }),
+  "copy-mylife-history": () => ({
+    title: "Copy the history of mylife Cloud",
+    body: [
+      "mylife Cloud ends, and you cannot get its history after that.",
+      "Add the mylife connector, and use Fill in missing history.",
+    ],
+    device: "here",
+    action: { label: "Open mylife in Nocturne", path: "/settings/connectors/mylife" },
+    sees: "The older records in Nocturne.",
+    fixes: [
+      {
+        problem: "mylife Cloud does not answer",
+        fix: "Try again later. Do not wait too long, because the service ends.",
+      },
+    ],
+  }),
+  "import-file": ({ product: { name, links } }) => ({
+    title: `Import the file from ${name}`,
+    body: [`Get an export from ${name} first. The guide says how.`],
+    device: "here",
+    action: { label: `Open the ${name} guide`, href: pages(links)[0] ?? "/docs/data-sources/oura" },
+    sees: "The words “Import complete”.",
+    fixes: [NO_CONNECTION()],
+  }),
+  "connect-google": () => ({
+    title: "Connect Google Health",
+    body: ["Select Connect Google Health, and then select the data to import."],
+    device: "here",
+    action: { label: "Open Google Health in Nocturne", path: "/settings/connectors/google-health" },
+    sees: "Google Health is connected.",
+    fixes: [
+      {
+        problem: "Google Health is not there",
+        fix: "The server must have it turned on. Ask your provider, or set it up on your own server.",
+      },
+    ],
+  }),
+
+  "create-app-token": ({ product: known }) => ({
+    title: `Create a token for ${known.name}`,
+    body: [
+      "A token is a password for one app. Nocturne shows it one time, so keep the page open.",
+      "Use one token for each app and phone. Then you can stop one and keep the others.",
+    ],
+    device: "here",
+    action: setupAction(known),
+    sees: "The address of your site and the token, each with a button to copy it.",
+    fixes: [LOST_TOKEN()],
+  }),
+  "create-read-token": ({ product: { name } }) => ({
+    title: `Create a token for ${name} that can only read`,
+    body: [
+      `Enter ${name} as the label. Set All health data to No access, and then set only what ${name} needs to Read.`,
+      "Nocturne shows a token one time, so keep the page open.",
+    ],
+    device: "here",
+    picture: { kind: "screenshot", id: "api-token-create" },
+    action: { label: "Open Connectors & apps", ...CONNECTORS },
+    sees: "A token with a button to copy it.",
+    fixes: [LOST_TOKEN()],
+  }),
+  "enter-site-in-app": ({ step, product: { id, name }, inSetup }) => {
+    const sends = step.product !== undefined && productOf(step.product).role === "app";
+    const key = inSetup ? "the API key" : "the token";
+    return {
+      title: `Enter your Nocturne site in ${name}`,
+      body: [
+        id === "aaps"
+          ? "In AAPS, open Config Builder, then Synchronization, and select NSClient V3. In its settings, enter the address as Nightscout URL and the key as NS access token."
+          : `In ${name}, open the Nightscout settings. Enter the address of your Nocturne site, and ${key} as the API secret or the token.`,
+        ...(sends
+          ? [
+              `This changes only where ${name} sends a copy of its data. It does not change how ${name} works.`,
+            ]
+          : []),
+      ],
+      device: sends ? "wearer" : "viewer",
+      sees: sends ? `${name} accepts both, and shows no error.` : `A glucose number in ${name}.`,
+      calm: sends
+        ? `${name} and the pump continue to work. You can put the old address back at any time.`
+        : undefined,
+      fixes: [
+        {
+          problem: `${name} says that the secret or the token is wrong`,
+          fix: "Copy it again. Make sure that there is no space before or after it.",
+        },
+        {
+          problem: "I cannot find the Nightscout settings",
+          fix: `They can have a different place in your version. The documentation of ${name} shows it.`,
+        },
+      ],
+    };
+  },
+  "scan-code": ({ product: known, inSetup }) => ({
+    title: `Scan the code with the phone that has ${known.name}`,
+    body: [
+      inSetup
+        ? "Nocturne shows a QR code on the page that you kept open."
+        : `Open ${known.name} in Nocturne. It shows a QR code.`,
+      `Scan it with the phone. ${known.name} then shows a code of 8 characters. Enter that code in Nocturne.`,
+    ],
+    device: known.id === "prelude" ? "viewer" : "wearer",
+    action: inSetup ? undefined : setupAction(known),
+    sees: `Nocturne says that ${known.name} is connected.`,
+    fixes: [
+      {
+        problem: `${known.name} does not open`,
+        fix: `Make sure that ${known.name} is on that phone and has its latest version. Then scan again.`,
+      },
+    ],
+  }),
+  "check-active": ({ product: { name } }) => ({
+    title: `Make sure that ${name} reaches Nocturne`,
+    body: [`Find ${name} in the list of connections. The first data can need some minutes.`],
+    device: "here",
+    picture: { kind: "screenshot", id: "connections-list" },
+    action: { label: "Open Connectors & apps", ...CONNECTORS },
+    sees: `The word Active beside ${name}.`,
+    fixes: [
+      {
+        problem: `${name} is not Active`,
+        fix: `Open ${name} on its phone, or look at its sign-in in Nocturne. Then look again.`,
+      },
+    ],
+  }),
+
+  "keep-device-alarms": () => ({
+    title: "Keep the alarms of your devices on",
+    body: [
+      "Nocturne does not replace the alarms of the sensor, the pump or the loop app. An alert from Nocturne can be late or missing.",
+      "Do not turn off an alarm because you use Nocturne.",
+    ],
+    device: "here",
+    sees: "The alarms of your CGM app, pump and loop app are on.",
+    fixes: [
+      {
+        problem: "I turned an alarm off",
+        fix: "Turn it on again in the app or on the device. If you are not sure which alarms you need, ask your care team.",
+      },
+    ],
+  }),
+  "make-alert-rule": () => ({
+    title: "Choose when Nocturne alerts you, and where",
+    body: [
+      "Nocturne suggests some alerts. Set them to what you and your care team agreed.",
+      "An alert in the browser shows only while Nocturne is open. To get alerts at night, select “Send somewhere else”.",
+    ],
+    device: "here",
+    action: { label: "Open the alert setup", path: "/setup/alerts" },
+    sees: "Your alerts, and at least one place that they go to.",
+    fixes: [
+      {
+        problem: "The page does not open",
+        fix: "Only the owner of the site can open this setup. You can make a rule in Alerts.",
+        action: { label: "Open Alerts", path: "/alerts" },
+      },
+    ],
+  }),
+  "add-channel": ({ product: { name } }) => ({
+    title: `Add ${name} to your alerts`,
+    body: [`In the rule of the alert, add ${name} as a channel.`],
+    device: "here",
+    picture: { kind: "screenshot", id: "alert-rule-channels" },
+    action: { label: "Open Alerts", path: "/alerts" },
+    sees: `${name} in the list of channels.`,
+    fixes: [
+      {
+        problem: `I cannot select ${name}`,
+        fix: "The server must have it turned on. Ask your provider, or set it up on your own server.",
+      },
+    ],
+  }),
+  "test-rule": () => ({
+    title: "Send a test alert",
+    body: ["Select “Send a test alert”, and look for it in each place that you selected."],
+    device: "here",
+    action: { label: "Open the alert setup", path: "/setup/alerts" },
+    sees: "The words “The test alert arrived. Alerts are set up.”",
+    fixes: [
+      {
+        problem: "The test alert did not arrive",
+        fix: "Make sure that the app or the address is correct. Then send the test alert again.",
+      },
+    ],
+  }),
+  "link-chat-account": ({ product: { name } }) => ({
+    title: `Link your ${name} account`,
+    body: ["The page tells you what to write to the bot in the chat."],
+    device: "here",
+    action: { label: "Open the chat accounts", path: "/settings/integrations/chat" },
+    sees: `Your ${name} account in the list.`,
+    fixes: [
+      {
+        problem: "The bot does not answer",
+        fix: "The server must have it turned on. Ask your provider, or set it up on your own server.",
+      },
+    ],
+  }),
+  "set-up-on-server": ({ product: { name, links } }) => ({
+    title: `Set up ${name} on your server`,
+    body: ["You do this one time for all the people on the server."],
+    device: "server",
+    action: { label: `Open the ${name} guide`, href: pages(links)[0] ?? "/docs/configuration" },
+    sees: `${name} in Nocturne, where you can select it.`,
+    fixes: [NO_CONNECTION()],
+  }),
+
+  "invite-member": () => ({
+    title: "Create an invite for each person",
+    body: [
+      "Each person gets an own account. You select what the person can see and do.",
+      "Send each link only to that person, and not to a group.",
+    ],
+    device: "here",
+    picture: { kind: "screenshot", id: "sharing-invite-card" },
+    action: { label: "Open Sharing & privacy", path: "/settings/members" },
+    sees: "Each person in the list of members, after they accept the invite.",
+    fixes: inviteFixes(),
+  }),
+  "create-guest-link": () => ({
+    title: "Create a guest link",
+    body: [
+      "A guest can read the data without an account. The link works one time and stops 48 hours after you make it.",
+      "Make the link shortly before the visit.",
+    ],
+    device: "here",
+    picture: { kind: "screenshot", id: "sharing-guest-links" },
+    action: { label: "Open Sharing & privacy", path: "/settings/members" },
+    sees: "A guest link with a button to copy it.",
+    fixes: [
+      {
+        problem: "The person needs access for a longer time",
+        fix: "Create an invite in place of a guest link. The person then has an own account.",
+      },
+    ],
+  }),
+  "turn-on-public-link": () => ({
+    title: "Turn on the public link",
+    body: [
+      "Anyone who has the link can open it without an account. Send it only to people that you trust.",
+    ],
+    device: "here",
+    picture: { kind: "screenshot", id: "sharing-public-link" },
+    action: { label: "Open Sharing & privacy", path: "/settings/members" },
+    sees: "The link, with the list of what it shows.",
+    fixes: [NO_CONNECTION()],
+  }),
+  "hand-over": () => ({
+    title: "Make a link for the new owner",
+    body: [
+      "When they accept the link, Nocturne is theirs. They then choose where alerts go.",
+      "The new owner can do everything that you can do, and can also remove you.",
+    ],
+    device: "here",
+    action: { label: "Open the page to hand it over", path: "/setup/sharing" },
+    sees: "The words “Waiting for them to accept.”",
+    fixes: inviteFixes(),
+  }),
+  "make-clock": () => ({
+    title: "Make a clock in Nocturne",
+    body: ["A clock shows the glucose on the whole screen. You can change how it looks later."],
+    device: "here",
+    picture: { kind: "screenshot", id: "clock-list" },
+    action: { label: "Open Clock", path: "/clock" },
+    sees: "Your clock in the list.",
+    fixes: [NO_CONNECTION()],
+  }),
+  "open-clock": () => ({
+    title: "Open the clock on the other screen",
+    body: [
+      "On the clock, select Set up a screen. Scan the code with the device that will show the clock.",
+      "The link opens without a sign-in, so give it only to people that you trust.",
+    ],
+    device: "bedside",
+    picture: { kind: "reading" },
+    sees: "A large glucose number that fills the screen.",
+    fixes: [
+      {
+        problem: "The screen goes off",
+        fix: "Touch the screen. Its toolbar says if the browser can keep the screen on. If not, change the sleep time of that device.",
+      },
+    ],
+  }),
+  "open-on-phone": () => ({
+    title: "Open your site on the phone and sign in",
+    body: [
+      "If you read this on a computer, show the code and scan it with the camera of the phone.",
+    ],
+    device: "viewer",
+    action: { label: "Open my Nocturne", path: "/" },
+    sees: "The glucose number on the phone.",
+    fixes: [
+      {
+        problem: "I cannot sign in on the phone",
+        fix: "A passkey can be only on the device that made it. The sign-in page lets you use a different device.",
+      },
+    ],
+  }),
+  "open-guide": ({ product: { name, links } }) => ({
+    title: `Follow the guide for ${name}`,
+    body: ["The guide has all the steps. Come back here when you are done."],
+    device: "here",
+    action: { label: `Open the guide for ${name}`, href: pages(links)[0] ?? "/docs/sharing" },
+    sees: `Your glucose in ${name}.`,
+    fixes: [NO_CONNECTION()],
+  }),
+
+  "check-nobody-uses-nightscout": () => ({
+    title: "Does anyone still look at Nightscout?",
+    body: [
+      "Nightscout gets no new data from an app that you move. A person who still looks at it then sees an old number, and gets no alarm from it.",
+      "Think of family, school, a care team, and old phones or tablets.",
+    ],
+    device: "here",
+    sees: "Nobody uses Nightscout now, and your alerts from Nocturne arrive.",
+    fixes: [],
+  }),
+  "check-every-app": () => ({
+    title: "Make sure that nothing uses Nightscout",
+    body: [
+      "Each app that sent data to Nightscout must be Active in Nocturne.",
+      "Each person who follows you must see glucose in Nocturne.",
+    ],
+    device: "here",
+    action: { label: "Open Connectors & apps", ...CONNECTORS },
+    sees: "The word Active beside each app.",
+    fixes: [
+      {
+        problem: "An app is missing",
+        fix: "Move that app first. Nightscout can stay on for as long as you want.",
+      },
+    ],
+  }),
+  "check-alerts": () => ({
+    title: "Make sure that your alerts arrive",
+    body: ["The alarms of Nightscout do not continue in Nocturne by themselves."],
+    device: "here",
+    action: { label: "Open the alert setup", path: "/setup/alerts" },
+    sees: "A test alert, in each place that you use.",
+    fixes: [
+      {
+        problem: "The test alert did not arrive",
+        fix: "Leave Nightscout on. Repair the alert first.",
+      },
+    ],
+  }),
+  "turn-off-nightscout-connector": () => ({
+    title: "Turn the Nightscout connection off",
+    body: ["The switch is on the page of Nightscout in Nocturne."],
+    device: "here",
+    action: { label: "Open Nightscout in Nocturne", path: "/settings/connectors/nightscout" },
+    sees: "New readings in Nocturne, also after the connection is off.",
+    calm: "Nightscout still runs. If the readings stop, turn the connection on again.",
+    fixes: [
+      {
+        problem: "The readings stopped",
+        fix: "Turn the connection on again. An app still sends to Nightscout only.",
+        action: { label: "Open Nightscout in Nocturne", path: "/settings/connectors/nightscout" },
+      },
+    ],
+  }),
+  "export-nightscout": () => ({
+    title: "Export the database of Nightscout",
+    body: ["Keep the file. With it, you can fill a gap in your history later."],
+    device: "here",
+    action: { label: "Open the migration guide", href: "/docs/migrating-from-nightscout" },
+    sees: "A file with your Nightscout data, in a safe place.",
+    fixes: [
+      {
+        problem: "I do not know how to export it",
+        fix: "Ask the person or the service that runs your Nightscout. Leave Nightscout on until you have the file.",
+      },
+    ],
+  }),
+  "stop-nightscout": () => ({
+    title: "Stop the Nightscout site",
+    body: [
+      "Stop it at the place where it runs. This is optional, and Nightscout can also stay on.",
+    ],
+    device: "here",
+    action: { label: "Open the migration guide", href: "/docs/migrating-from-nightscout" },
+    sees: "New readings in Nocturne, also after Nightscout stopped.",
+    calm: "Keep the copy of the database.",
+    fixes: [
+      {
+        problem: "The readings stopped",
+        fix: "Start Nightscout again. An app still sends to it.",
+      },
+    ],
+  }),
+};
+
+/** The name of what a step is about, for its device and its texts. */
+export function stepProduct({
+  product,
+  followerApp,
+}: PlanStep): Pick<Product, "id" | "name" | "links"> {
+  if (product) return productOf(product);
+  const app = matrix.followerApps().find(({ id }) => id === followerApp);
+  return { id: app?.id ?? "nocturne", name: app?.name ?? "Nocturne", links: [] };
+}
+
+export function stepText(step: PlanStep, chapter: ChapterId, reader: StepReader): StepText {
+  const about = { step, product: stepProduct(step), inSetup: chapter === "site", reader };
+  return TEXTS[step.kind](about);
+}
+
+export interface Community {
+  readonly name: string;
+  readonly href: string;
+  /** People there answer questions about the app of the step, not about Nocturne. */
+  readonly ofApp?: string;
+}
+
+/** Who can help with a step: the group of the app for a step in it, else Nocturne's own. */
+export function communityOf(step: PlanStep, text: StepText): Community {
+  const system = matrix.systems.find(({ id }) => SYSTEM_PRODUCTS[id] === step.product);
+  const group = system && text.device === "wearer" ? matrix.groupOf(system.id) : undefined;
+  if (system && group) return { name: group.name, href: group.link, ofApp: system.name };
+  return { name: "Nocturne Discord", href: LINKS.discord };
+}

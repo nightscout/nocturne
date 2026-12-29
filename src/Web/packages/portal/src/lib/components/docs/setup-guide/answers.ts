@@ -58,6 +58,7 @@ export function readAnswers(answers: Answers, name = ""): Reading {
           answers.glucose
         )[0],
     pump: answeredInsulin && !usesPump ? "none" : pump,
+    handOver: chose(answers, "who", "helper"),
     system: pump && systemOptions(pump).find(({ id }) => chose(answers, "runner", id))?.id,
     products: [...new Set(followers)],
   };

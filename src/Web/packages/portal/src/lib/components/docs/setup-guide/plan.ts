@@ -32,6 +32,8 @@ export interface Selections {
   /** The person has a Nocturne site, so its first-run setup is behind them. */
   hasSite?: boolean;
   hosting?: "hosted" | "self-hosted";
+  /** The person sets it up for someone else, who then owns the site and chooses its alerts. */
+  handOver?: boolean;
   /** Missing means not answered, and "none" that only a meter measures glucose. */
   sensor?: SensorId | "none";
   /** Missing means not answered, and "none" that there is no pump. */
@@ -225,7 +227,7 @@ function chapterOf(
 }
 
 export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): Plan {
-  const { start, hosting, hasSite = false } = selections;
+  const { start, hosting, hasSite = false, handOver = false } = selections;
   const onlyMeter = selections.sensor === "none";
   const sensor = selections.sensor === "none" ? undefined : selections.sensor;
   const pumpIsOpen = selections.pump === undefined;
@@ -347,7 +349,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         step(kind, [ofApp(followerApp)], { followerApp })
       )
     );
-    if (views.length + followerApps.length > 0) return chapterOf("followers", views, { steps });
+    if (handOver) steps.push(step("hand-over"));
+    if (views.length + steps.length > 0) return chapterOf("followers", views, { steps });
     // Nobody named a follower, and a Nightscout site can still have some.
     return fromNightscout ? chapterOf("followers", ["member-account"]) : null;
   }
@@ -364,9 +367,13 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     status: "to-do",
     steps: [
       step("keep-device-alarms"),
-      step("make-alert-rule"),
-      ...alerts.filter((id) => product(id).support !== "not-yet").flatMap(stepsOf),
-      step("test-rule", alerts),
+      ...(handOver
+        ? []
+        : [
+            step("make-alert-rule"),
+            ...alerts.filter((id) => product(id).support !== "not-yet").flatMap(stepsOf),
+            step("test-rule", alerts),
+          ]),
     ],
   };
 
@@ -408,27 +415,35 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     };
   }
 
+  /** Nocturne's own first-run setup is one step, with its answers in the guide. */
   function siteChapter(): Draft {
-    const connect = fromNightscout ? "connect-nightscout-in-setup" : "connect-in-setup";
-    // A site goes through its first-run setup one time, so the last step is about the site too.
-    const site = hosting ? [hosting] : [];
-    const noSource = onlyMeter ? [step("skip-source-in-setup", ["meter", ...site])] : [];
-    const firstRun = firstSource
-      ? [step(connect, [firstSource, ...site], { product: firstSource })]
-      : noSource;
-    if (!hosting) {
-      return {
-        id: "site",
-        status: "needs-answer",
-        asks: ["hosting"],
-        steps: [step("choose-hosting"), ...firstRun],
-      };
-    }
+    if (!hosting) return { id: "site", status: "needs-answer", asks: ["hosting"] };
     const create =
       hosting === "hosted"
-        ? (["sign-up-provider", "open-site", "start-first-run"] as const)
-        : (["open-site", "start-first-run"] as const);
-    return { id: "site", steps: [...create.map((kind) => step(kind, [hosting])), ...firstRun] };
+        ? (["sign-up-provider", "open-site"] as const)
+        : (["open-site"] as const);
+    // Each site has its own first-run setup.
+    const about = [firstSource ?? (onlyMeter ? "meter" : "nocturne"), hosting];
+    const ofSource = firstSource ? { product: firstSource } : {};
+    const setup = fromNightscout ? "connect-nightscout-in-setup" : "connect-in-setup";
+    // The setup waits for the first data of an app, which the person connects on its phone.
+    const onPhone =
+      firstSource && product(firstSource).role === "app"
+        ? [
+            ...stepsOf(firstSource).filter(
+              ({ kind }) => kind === "enter-site-in-app" || kind === "scan-code"
+            ),
+            step("finish-first-run", about, ofSource),
+          ]
+        : [];
+    return {
+      id: "site",
+      steps: [
+        ...create.map((kind) => step(kind, [hosting])),
+        step(firstSource ? setup : "skip-source-in-setup", about, ofSource),
+        ...onPhone,
+      ],
+    };
   }
 
   function firstReadingChapter(): Draft {

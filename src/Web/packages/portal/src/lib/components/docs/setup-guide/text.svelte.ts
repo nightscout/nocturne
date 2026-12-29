@@ -1,73 +1,9 @@
 import type { ChapterId } from "./plan.js";
-import type { LimitId, NeedId, OwnProductId, StepKind, Support } from "./products.js";
+import type { LimitId, NeedId, OwnProductId, Support } from "./products.js";
 
 /*
- * Every label of the guide is in this file. No test depends on the wording.
+ * The labels of the plan. What a step says is in steps.svelte.ts. No test depends on the wording.
  */
-
-/** `product` is the name of the product or follower app of the step, for a step that has one. */
-export function stepText(kind: StepKind, product = "Nocturne"): string {
-  const texts: Record<StepKind, string> = {
-    prepare: `Have this ready for ${product}.`,
-    "choose-hosting": "Select a managed service, or use your own server.",
-    "sign-up-provider":
-      "Select a provider and sign up. The provider gives you the address of your site.",
-    "get-domain": "Get a domain name and point it to your server.",
-    "install-server": "Install Nocturne on your server.",
-    "open-site": "Open your site and create your account.",
-    "start-first-run": "Start the first-run setup of Nocturne and answer its questions.",
-    "connect-in-setup": `In the first-run setup, select ${product} as the data source and follow the steps on the screen.`,
-    "connect-nightscout-in-setup":
-      "In the first-run setup, select to migrate your Nightscout data. Enter the address and the API secret. Nocturne then imports your history and continues to read from Nightscout.",
-    "import-history":
-      "Open Legacy > Move from Nightscout and import your history. The import only reads from Nightscout.",
-    "compare-days": "Compare some days that you know in Nocturne and in Nightscout.",
-    "connect-nightscout":
-      "In Site settings > Connectors & apps, add the Nightscout connector and turn it on. Do not change your apps yet.",
-    "add-connector": `In Site settings > Connectors & apps, add ${product}.`,
-    "enter-account": `Enter the details of your ${product} account.`,
-    "turn-on-connector": `Turn the ${product} connection on.`,
-    "turn-on-cgm-backfill":
-      "In the settings of the Glooko connector, open Advanced and turn on Include CGM backfill.",
-    "copy-mylife-history":
-      "While mylife Cloud answers, add the mylife connector and use Fill in missing history.",
-    "import-file": `In Site settings > Connectors & apps, open ${product} and import the file of your export.`,
-    "connect-google":
-      "In Site settings > Connectors & apps, open Google Health, select Connect Google Health, and select the data to import.",
-    "create-app-token": `In Site settings > Connectors & apps, create an API token for ${product}. Use one token for each app and phone.`,
-    "enter-site-in-app": `In ${product}, open the Nightscout settings. Enter the address of your Nocturne site and the token.`,
-    "scan-code": `In Site settings > Connectors & apps, add ${product} and scan the QR code with the app.`,
-    "check-active": `Make sure that ${product} shows Active in Site settings > Connectors & apps.`,
-    "skip-source-in-setup":
-      "Continue the first-run setup without a data source. Nocturne cannot read a meter by itself.",
-    "enter-meter-value": "In the Treatment log, add a BG check with the last value of your meter.",
-    "check-glucose": "Make sure that your glucose shows in Nocturne.",
-    "set-up-on-server": `Set up ${product} on your server. You do this one time for all the people on the server.`,
-    "create-read-token": `Create an API token that can only read, for ${product}.`,
-    "invite-member":
-      "In Site settings > Sharing & privacy, create an invite and send the link to the person.",
-    "create-guest-link": "In Site settings > Sharing & privacy, create a guest link.",
-    "turn-on-public-link": "In Site settings > Sharing & privacy, turn on the public link.",
-    "make-clock": "In the Clock section, make a clock and open its link on the screen.",
-    "open-on-phone": "Open the address of your site on the phone, and sign in.",
-    "open-guide": `Follow the guide for ${product}.`,
-    "link-chat-account": `Link your ${product} account to your Nocturne account.`,
-    "make-alert-rule": "In Alerts, make an alert rule for each alarm that you want from Nocturne.",
-    "add-channel": `Add ${product} as a channel of the alert rule.`,
-    "test-rule": "Test each alert rule.",
-    "keep-device-alarms":
-      "Keep the alarms of your CGM app, pump and loop app on. Nocturne does not replace them.",
-    "check-nobody-uses-nightscout":
-      "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne, and that your alert rules in Nocturne reach you.",
-    "check-every-app":
-      "Make sure that each app that sent data to Nightscout shows Active in Nocturne, and that each person who follows you can open Nocturne.",
-    "check-alerts": "Make sure that your alert rules in Nocturne reach you.",
-    "turn-off-nightscout-connector": "Turn the Nightscout connector off in Nocturne.",
-    "export-nightscout": "Export the database of Nightscout and keep the file.",
-    "stop-nightscout": "Stop the Nightscout site.",
-  };
-  return texts[kind];
-}
 
 /** `product` is the name of the product that needs it. */
 export function needText(need: NeedId, product: string): string {
