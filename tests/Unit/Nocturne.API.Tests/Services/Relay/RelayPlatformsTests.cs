@@ -132,6 +132,67 @@ public sealed class RelayPlatformsTests : IAsyncLifetime
         (await replica.CurrentAsync(CancellationToken.None)).Hold.Should().Be(RelayHold.SendsFailing);
     }
 
+    /// <summary>A read that began before the third failure was counted may not serve the sends after it.</summary>
+    [Fact]
+    public async Task A_read_that_a_counted_send_overlaps_answers_its_caller_and_is_not_kept()
+    {
+        await _rig.ConnectAsync();
+        var read = new TaskCompletionSource();
+        var release = new TaskCompletionSource();
+        var hold = true;
+        var store = new Moq.Mock<IRelayRegistrationStore>();
+        store.Setup(s => s.ReadSummaryAsync(Moq.It.IsAny<CancellationToken>())).Returns(async (CancellationToken ct) =>
+        {
+            var summary = await _rig.Store.ReadSummaryAsync(ct);
+            if (hold)
+            {
+                read.SetResult();
+                await release.Task;
+            }
+
+            return summary;
+        });
+        store.Setup(s => s.RecordSendAsync(Moq.It.IsAny<bool>(), Moq.It.IsAny<DateTimeOffset>(), Moq.It.IsAny<CancellationToken>()))
+            .Returns((bool delivered, DateTimeOffset at, CancellationToken ct) => _rig.Store.RecordSendAsync(delivered, at, ct));
+        var replica = new RelayHealthService(store.Object, _rig.Entitlements, _rig.Time, NullLogger<RelayHealthService>.Instance);
+
+        var overlapped = replica.CurrentAsync(CancellationToken.None);
+        await read.Task;
+        for (var failed = 0; failed < RelayHealth.FailedSendsDown; failed++)
+            await replica.RecordSendAsync(delivered: false, CancellationToken.None);
+        hold = false;
+        release.SetResult();
+
+        (await overlapped).Hold.Should().NotBe(RelayHold.SendsFailing);
+        (await replica.CurrentAsync(CancellationToken.None)).Hold.Should().Be(RelayHold.SendsFailing);
+    }
+
+    [Fact]
+    public async Task The_first_read_names_the_platforms_for_a_store_that_then_fails_also_when_a_drop_overlaps_it()
+    {
+        await _rig.ConnectAsync();
+        await HeartbeatAsync(["discord", "telegram"], ["discord"]);
+        RelayHealthService replica = null!;
+        var failing = false;
+        var store = new Moq.Mock<IRelayRegistrationStore>();
+        store.Setup(s => s.ReadSummaryAsync(Moq.It.IsAny<CancellationToken>())).Returns(async (CancellationToken ct) =>
+        {
+            if (failing)
+                throw new StoreDown();
+            var summary = await _rig.Store.ReadSummaryAsync(ct);
+            replica.Invalidate();
+            return summary;
+        });
+        replica = new RelayHealthService(store.Object, _rig.Entitlements, _rig.Time, NullLogger<RelayHealthService>.Instance);
+        await replica.CurrentAsync(CancellationToken.None);
+
+        failing = true;
+        var health = await replica.CurrentAsync(CancellationToken.None);
+
+        health.Delivers.Should().BeFalse("the overlapped read is not kept");
+        health.IsRelayed(ChannelType.TelegramDm).Should().BeFalse();
+    }
+
     [Fact]
     public async Task A_send_that_cannot_be_counted_does_not_stop_its_caller()
     {

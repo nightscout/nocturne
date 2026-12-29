@@ -11,6 +11,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -863,6 +864,69 @@ public class SourceOwnedDataRepositoryPostgresTests(SourceOwnedDataRepositoryPos
         var extras = await db.DeviceStatusExtras.IgnoreQueryFilters().ToDictionaryAsync(e => e.CorrelationId);
         HeldAgainstReimport(extras[written]).Should().BeFalse();
         HeldAgainstReimport(extras[shared]).Should().BeTrue();
+    }
+
+    private async Task<Guid> SeedAloneAsync(
+        Guid tenant, string? source = null, string? device = null, Guid? writer = null, bool withLiveSnapshot = false)
+    {
+        var correlationId = Guid.CreateVersion7();
+        await using var db = Context(tenant);
+        db.DeviceStatusExtras.Add(new DeviceStatusExtrasEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = tenant,
+            CorrelationId = correlationId,
+            Timestamp = DateTime.UtcNow,
+            DataSource = source,
+            Device = device,
+            WriterGrantId = writer,
+            ExtrasJson = """{"meter":{"batteryLevel":40}}""",
+        });
+        if (withLiveSnapshot)
+        {
+            db.PumpSnapshots.Add(new PumpSnapshotEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = tenant,
+                CorrelationId = correlationId,
+                DataSource = OtherSource,
+                Timestamp = DateTime.UtcNow,
+            });
+        }
+
+        await db.SaveChangesAsync();
+        return correlationId;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AStatusWithoutASnapshotIsReleasedByItsOwnRowAndLeftByThePurge(bool byWriter)
+    {
+        var tenant = await InsertTenantAsync();
+        Guid writer = Guid.NewGuid(), other = Guid.NewGuid();
+        Guid[] named = byWriter
+            ? [await SeedAloneAsync(tenant, writer: writer)]
+            : [await SeedAloneAsync(tenant, Source), await SeedAloneAsync(tenant, device: Source)];
+        Guid[] kept =
+        [
+            await SeedAloneAsync(tenant, OtherSource, OtherSource, other), await SeedAloneAsync(tenant),
+            await SeedAloneAsync(tenant, Source, Source, writer, withLiveSnapshot: true),
+        ];
+        var selector = byWriter ? RecordSelector.ForWriters([writer]) : RecordSelector.ForSource(Source);
+        await Repository(tenant).SoftDeleteAsync(selector, CancellationToken.None);
+        await using (var db = Context(tenant))
+        {
+            (await db.DeviceStatusExtras.CountAsync()).Should().Be(named.Length + kept.Length);
+            await db.AuditedSoftDeleteAsync(db.DeviceStatusExtras, User(), "test");
+        }
+
+        await Repository(tenant).AllowReimportAsync(selector, CancellationToken.None);
+
+        await using var read = Context(tenant);
+        var held = await read.DeviceStatusExtras.IgnoreQueryFilters().Where(e => EF.Property<bool>(e, "DeletedByUser"))
+            .Select(e => e.CorrelationId).ToListAsync();
+        held.Should().BeEquivalentTo(kept);
     }
 
     private static TestAuditActor User() => new() { SubjectName = "tester" };

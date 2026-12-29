@@ -161,8 +161,7 @@ public interface IMetadataPublisher
 
     /// <summary>
     /// Soft-deletes the body weights of <paramref name="source"/> under <paramref name="ids"/>, uuids it gave them, that it
-    /// deleted, as a system sweep, so it can publish them again. One an API client edited goes too: the store keeps no
-    /// mark of an edit of a health series, and no page of the app makes one.
+    /// deleted, as a system sweep, so it can publish them again. One a person edited stays.
     /// </summary>
     /// <returns>How many were deleted. A failure of the store is thrown.</returns>
     Task<int> WithdrawBodyWeightsAsync(

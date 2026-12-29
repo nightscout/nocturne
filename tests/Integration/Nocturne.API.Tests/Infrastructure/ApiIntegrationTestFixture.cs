@@ -233,13 +233,13 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         // Kestrel binds it, and another host or a container can take it in between.
         for (var attempt = 1; _factory is null; attempt++)
         {
-            var port = FreeLoopbackPort();
+            var port = NextPort();
             var factory = CreateFactory(_database, port);
             try
             {
                 factory.StartServer();
             }
-            catch (IOException ex) when (ex.InnerException is AddressInUseException && attempt < StartAttempts)
+            catch (IOException ex) when (IsPortTaken(ex) && attempt < StartAttempts)
             {
                 await factory.DisposeAsync();
                 continue;
@@ -577,7 +577,21 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     internal static void RemoveConnectorRealtime(IServiceCollection services) =>
         services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(ConnectorRealtimeSupervisor)));
 
-    private static int FreeLoopbackPort()
+    /// <summary>
+    /// Whether the host did not start because another process holds its port.
+    /// </summary>
+    /// <remarks>
+    /// A port that is taken before Kestrel binds it gives an <see cref="AddressInUseException"/>. One taken between the
+    /// bind and the listen gives the bare <see cref="SocketException"/>, one for each loopback address.
+    /// </remarks>
+    internal static bool IsPortTaken(IOException failure) =>
+        failure.InnerException is { } inner
+        && ((inner as AggregateException)?.InnerExceptions ?? [inner]).Any(ex =>
+            ex is AddressInUseException or SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse });
+
+    private protected virtual int NextPort() => FreeLoopbackPort();
+
+    private protected static int FreeLoopbackPort()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();

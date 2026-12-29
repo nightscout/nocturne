@@ -5,6 +5,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
@@ -31,6 +32,8 @@ public sealed class CopiedRowRepository(
             CopiedRowKind.StepCount => await SeriesAsync(
                 db.StepCounts.Where(s => s.DataSource == source && s.Timestamp >= from && s.Timestamp <= to), ct),
             CopiedRowKind.Food => await FoodsAsync(db, Foods(db, source), auditedSince, ct),
+            CopiedRowKind.ProfileActivation => await ActivationsAsync(
+                db, Activations(db, source).Where(a => a.Timestamp >= from && a.Timestamp <= to), auditedSince, ct),
             _ => throw NotRead(kind),
         };
     }
@@ -44,6 +47,13 @@ public sealed class CopiedRowRepository(
             var nights = Sessions(db, source).IncludingDeleted().WhereBlocksRecreation()
                 .Where(s => s.StartTime >= from && s.StartTime <= to);
             return await ChangedAsync(nights, await SessionsAsync(db, nights, auditedSince, ct));
+        }
+
+        if (kind == CopiedRowKind.ProfileActivation)
+        {
+            var activations = Activations(db, source).IncludingDeleted().WhereBlocksRecreation()
+                .Where(a => a.Timestamp >= from && a.Timestamp <= to);
+            return await ChangedAsync(activations, await ActivationsAsync(db, activations, auditedSince, ct));
         }
 
         if (kind != CopiedRowKind.StateSpan)
@@ -103,6 +113,8 @@ public sealed class CopiedRowRepository(
             CopiedRowKind.HeartRate => await SeriesAsync(db.HeartRates.Where(h => h.DataSource == source).Where(Named<HeartRateEntity>(names)), ct),
             CopiedRowKind.StepCount => await SeriesAsync(db.StepCounts.Where(s => s.DataSource == source).Where(Named<StepCountEntity>(names)), ct),
             CopiedRowKind.Food => await FoodsAsync(db, Foods(db, source).Where(Named<FoodEntity>(names)), auditedSince, ct),
+            CopiedRowKind.ProfileActivation => await ActivationsAsync(
+                db, Activations(db, source).Where(a => names.Contains(a.SyncIdentifier!)), auditedSince, ct),
             _ => throw NotRead(kind),
         };
     }
@@ -196,6 +208,9 @@ public sealed class CopiedRowRepository(
     private static IQueryable<FoodEntity> Foods(NocturneDbContext db, string source) =>
         db.Foods.Where(f => f.ExternalSource == source);
 
+    private static IQueryable<ProfileActivationEntity> Activations(NocturneDbContext db, string source) =>
+        db.ProfileActivations.Where(a => a.DataSource == source && a.SyncIdentifier != null);
+
     /// <summary>Matches the rows a mapper serves under one of <paramref name="names"/>: an ObjectId kept beside the key, or the key.</summary>
     private static Expression<Func<T, bool>> Named<T>(string[] names) where T : class, IOriginalIdentified
     {
@@ -223,6 +238,14 @@ public sealed class CopiedRowRepository(
             .ConvertAll(s => new CopiedRow(s.Id, s.OriginalId!, s.StartTime, edited.Contains(s.Id)));
     }
 
+    private static async Task<List<CopiedRow>> ActivationsAsync(
+        NocturneDbContext db, IQueryable<ProfileActivationEntity> rows, DateTime? auditedSince, CancellationToken ct)
+    {
+        var edited = (await rows.WhereEdited(db, edited: true, auditedSince).Select(a => a.Id).ToListAsync(ct)).ToHashSet();
+        return (await rows.Select(a => new { a.Id, a.SyncIdentifier, a.Timestamp }).ToListAsync(ct))
+            .ConvertAll(a => new CopiedRow(a.Id, a.SyncIdentifier!, a.Timestamp, edited.Contains(a.Id)));
+    }
+
     private static async Task<List<CopiedRow>> FoodsAsync(
         NocturneDbContext db, IQueryable<FoodEntity> rows, DateTime? auditedSince, CancellationToken ct)
     {
@@ -231,9 +254,9 @@ public sealed class CopiedRowRepository(
             .ConvertAll(f => new CopiedRow(f.Id, f.OriginalId ?? f.Id.ToString(), f.SysCreatedAt, edited.Contains(f.Id)));
     }
 
-    /// <remarks>No page edits a heart rate or a step count, and the audit log keeps no change of one.</remarks>
+    /// <remarks>The audit log keeps no change of a heart rate or a step count, so the marks alone name an edit.</remarks>
     private static async Task<List<CopiedRow>> SeriesAsync<T>(IQueryable<T> rows, CancellationToken ct)
-        where T : class, IOriginalIdentified, IObservationTimestamped, ISyncDedupable, IOriginSourced =>
-        (await rows.Select(r => new { r.Id, r.OriginalId, r.Timestamp, r.SyncIdentifier, r.OriginSource }).ToListAsync(ct))
-            .ConvertAll(r => new CopiedRow(r.Id, r.OriginalId ?? r.Id.ToString(), r.Timestamp, EditedByPerson: false, r.SyncIdentifier, OriginSource: r.OriginSource));
+        where T : class, IOriginalIdentified, IObservationTimestamped, ISyncDedupable, IOriginSourced, IPersonEditedEntity =>
+        (await rows.Select(r => new { r.Id, r.OriginalId, r.Timestamp, r.SyncIdentifier, r.OriginSource, r.EditedFields }).ToListAsync(ct))
+            .ConvertAll(r => new CopiedRow(r.Id, r.OriginalId ?? r.Id.ToString(), r.Timestamp, r.EditedFields is not null, r.SyncIdentifier, OriginSource: r.OriginSource));
 }

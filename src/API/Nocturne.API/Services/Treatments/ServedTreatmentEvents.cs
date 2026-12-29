@@ -146,7 +146,8 @@ internal sealed class ServedTreatmentEvents(
         var crossed = await SendAsync(changes, told.Removed);
         List<ServedChange> sent = [.. changes];
         var deleted = told.Removed.Select(t => t.Id).OfType<string>().ToHashSet();
-        await overlapping.CorrectAsync([.. all.Except(heldElsewhere), .. documents.Select(document => document.Key)], async moved =>
+        HashSet<Guid> watched = [.. all.Except(heldElsewhere), .. documents.Select(document => document.Key)];
+        await overlapping.CorrectAsync(watched, async moved =>
         {
             var now = await read(
                 [.. moved.SelectMany(row => documents.Contains(row) ? documents[row].SelectMany(rows => rows) : [row]).Distinct()]);
@@ -166,6 +167,16 @@ internal sealed class ServedTreatmentEvents(
                     ? change.Created && now.Gone.Contains(id)
                     : now.Gone.Contains(id) || IsFolded(change.Served)))
                 .Select(change => change.Served).DistinctBy(t => t.Id).ToList();
+            // Clients can hold a document of a record that was one before this write put it in a treatment. The delete that
+            // took it since read it in that treatment, and did not know. One restored since this read is found by its note.
+            var since = began ?? overlapping.Start;
+            var taken = overlapping.TakeMoved([.. now.GoneApart.Select(t => t.RecordId).OfType<Guid>()], ref since).ToHashSet();
+            watched.UnionWith(taken);
+            gone =
+            [
+                .. gone.Concat(now.GoneApart.Where(t => taken.Contains(t.RecordId ?? Guid.Empty) && now.Served.All(served => served.Id != t.Id)))
+                    .DistinctBy(t => t.Id),
+            ];
             var goneIds = gone.Select(t => t.Id!).ToHashSet();
             // Carbs this write sent in a meal and that lead a treatment now are in the document of the meal no more.
             var leftDocuments = gone.SelectMany(RowsOf)
@@ -355,7 +366,7 @@ internal sealed class ServedTreatmentEvents(
                 && (leads.Contains(carbs)
                     || overlapping.Tell(
                         CopiesOf(carbs), document, sent, holdsDocument || LosesItsDocument(carbs), began) == Telling.Elsewhere);
-            foreach (var part in new[] { change.Served.CalculationRecordId, change.Served.ExtendedRecordId }.OfType<Guid>().Where(LosesItsDocument))
+            foreach (var part in change.Served.DosePartIds.Where(LosesItsDocument))
                 overlapping.Tell(CopiesOf(part), document, sent, creates: true, began);
             changes.Add(new ServedChange(
                 carbsElsewhere ? LegacyTreatmentTables.WithoutCarbs(change.Served) : change.Served,

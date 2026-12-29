@@ -8,7 +8,6 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.MyLife.Configurations;
 using Nocturne.Connectors.MyLife.Configurations.Constants;
 using Nocturne.Connectors.MyLife.Services;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Connectors;
@@ -171,9 +170,7 @@ public class MyLifeAuthTokenProviderRetryTests
     {
         var handler = new SoapHandler { PatientsJson = patients };
         using var httpClient = new HttpClient(handler);
-        var sessions = new MyLifeSessionCache();
-        var tenant = ResolvedTenant.Accessor();
-        var provider = ProviderFor(httpClient, serviceUrl: "", maxRetryAttempts: 3, out var config, sessions: sessions, tenant: tenant);
+        var provider = ProviderFor(httpClient, serviceUrl: "", maxRetryAttempts: 3, out var config);
         config.PatientId = patientId;
 
         var token = await provider.GetValidTokenAsync(config, CancellationToken.None);
@@ -181,7 +178,7 @@ public class MyLifeAuthTokenProviderRetryTests
         token.Should().BeNull();
         provider.SignInFailureReason.Should().Be(ConnectorSyncReason.MyLifePatientUnknown);
         handler.LoginAttempts.Should().Be(1);
-        sessions.Get(tenant.TenantId).Should().BeNull("a sync reads the person the session names");
+        MyLifeSession.From(await provider.GetCachedSessionAsync()).Should().BeNull("a sync reads the person the session names");
     }
 
     /// <summary>No patient ID that a person can set helps here.</summary>
@@ -211,14 +208,12 @@ public class MyLifeAuthTokenProviderRetryTests
     public async Task OnePerson_IsTheOneWhoseDataIsRead(string patients, string patientId, string expected)
     {
         using var httpClient = new HttpClient(new SoapHandler { PatientsJson = patients });
-        var sessions = new MyLifeSessionCache();
-        var tenant = ResolvedTenant.Accessor();
-        var provider = ProviderFor(httpClient, serviceUrl: "", maxRetryAttempts: 3, out var config, sessions: sessions, tenant: tenant);
+        var provider = ProviderFor(httpClient, serviceUrl: "", maxRetryAttempts: 3, out var config);
         config.PatientId = patientId;
 
         (await provider.GetValidTokenAsync(config, CancellationToken.None)).Should().Be("auth-token-1");
 
-        sessions.Get(tenant.TenantId)!.PatientId.Should().Be(expected);
+        MyLifeSession.From(await provider.GetCachedSessionAsync())!.PatientId.Should().Be(expected);
     }
 
     private static async Task<string?> AuthenticateAsync(
@@ -233,11 +228,8 @@ public class MyLifeAuthTokenProviderRetryTests
 
     private static MyLifeAuthTokenProvider ProviderFor(
         HttpClient httpClient, string serviceUrl, int maxRetryAttempts, out MyLifeConnectorConfiguration config,
-        ILogger<MyLifeAuthTokenProvider>? logger = null, IMyLifeSessionCache? sessions = null,
-        ITenantAccessor? tenant = null)
+        ILogger<MyLifeAuthTokenProvider>? logger = null)
     {
-        var tenantAccessor = tenant ?? ResolvedTenant.Accessor();
-
         var retryDelay = new Mock<IRetryDelayStrategy>();
         retryDelay.Setup(r => r.ApplyRetryDelayAsync(It.IsAny<int>(), It.IsAny<CancellationToken>())).Returns(Task.CompletedTask);
 
@@ -253,9 +245,8 @@ public class MyLifeAuthTokenProviderRetryTests
             httpClient,
             new ConnectorTokenCache(TimeProvider.System),
             new ConnectorServerResolver<MyLifeConnectorConfiguration>(null, null, null),
-            tenantAccessor,
+            ResolvedTenant.Accessor(),
             new MyLifeSoapClient(httpClient, NullLogger<MyLifeSoapClient>.Instance),
-            sessions ?? new MyLifeSessionCache(),
             logger ?? NullLogger<MyLifeAuthTokenProvider>.Instance,
             retryDelay.Object, timeProvider: TimeProvider.System);
     }
@@ -264,11 +255,9 @@ public class MyLifeAuthTokenProviderRetryTests
     [Fact]
     public async Task GetValidTokenAsync_AfterThePatientChanged_SignsInForTheNewOne()
     {
-        var sessions = new MyLifeSessionCache();
-        var tenant = ResolvedTenant.Accessor();
         var handler = new SoapHandler { PatientsJson = Two };
         using var httpClient = new HttpClient(handler);
-        var provider = ProviderFor(httpClient, string.Empty, 3, out var config, sessions: sessions, tenant: tenant);
+        var provider = ProviderFor(httpClient, string.Empty, 3, out var config);
         config.PatientId = "p1";
         await provider.GetValidTokenAsync(config, CancellationToken.None);
         await provider.GetValidTokenAsync(config, CancellationToken.None);
@@ -277,7 +266,7 @@ public class MyLifeAuthTokenProviderRetryTests
 
         await provider.GetValidTokenAsync(config, CancellationToken.None);
 
-        sessions.Get(tenant.TenantId)!.PatientId.Should().Be("p2");
+        MyLifeSession.From(await provider.GetCachedSessionAsync())!.PatientId.Should().Be("p2");
     }
 
     /// <summary>Answers the three SOAP calls of a MyLife login, with per-test failure injection.</summary>

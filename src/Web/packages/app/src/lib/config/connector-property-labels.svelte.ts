@@ -372,6 +372,13 @@ function connectorPropertyLabels(
             "Keep this empty if the account shows only one person. If the account shows more than one person, enter the email address or the mylife patient ID of the person whose data you want.",
         },
       };
+    case "nightscout":
+      return {
+        ApiSecret: {
+          description:
+            "The API_SECRET of the site. Nightscout gives the configuration of AAPS 4 only to an access token. To see it, keep the API secret here and add ?token= and the access token to the URL.",
+        },
+      };
     case "twiist":
       return {
         PatientId: {

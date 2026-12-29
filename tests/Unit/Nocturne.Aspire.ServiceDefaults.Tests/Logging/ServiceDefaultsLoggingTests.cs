@@ -1,8 +1,10 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Net;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -361,21 +363,22 @@ public class ServiceDefaultsLoggingTests
     [InlineData("/secret/hunter2")]
     public async Task Otlp_SendsTheTypeMessageAndStackOfAnException(string path)
     {
-        using var listener = new HttpListener();
-        var port = FreePort();
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
-        var received = ReceiveLogsAsync(listener);
+        var received = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var collector = await StartCollectorAsync(received);
 
-        CaptureConsole(
-            Environments.Production,
-            logger => logger.LogError(Thrown($"GET {path} failed", "plain"), "Failed"),
-            otlpEndpoint: $"http://127.0.0.1:{port}",
-            settings: new() { ["OTEL_EXPORTER_OTLP_PROTOCOL"] = "http/protobuf" },
-            redactSecrets: true
-        );
+        // The exporter gives up on a request that a busy machine answers too late.
+        for (var attempt = 0; attempt < 5 && !received.Task.IsCompleted; attempt++)
+        {
+            CaptureConsole(
+                Environments.Production,
+                logger => logger.LogError(Thrown($"GET {path} failed", "plain"), "Failed"),
+                otlpEndpoint: collector.Urls.Single(),
+                settings: new() { ["OTEL_EXPORTER_OTLP_PROTOCOL"] = "http/protobuf" },
+                redactSecrets: true
+            );
+        }
 
-        var body = await received.WaitAsync(TimeSpan.FromSeconds(30));
+        var body = await received.Task.WaitAsync(TimeSpan.FromSeconds(30));
         var shown = path.Replace("hunter2", "{redacted}");
         body.Should().NotContain("hunter2");
         body.Should().MatchRegex(@"(?s)exception\.type.{1,6}InvalidOperationException");
@@ -384,26 +387,23 @@ public class ServiceDefaultsLoggingTests
         System.Text.RegularExpressions.Regex.Count(body, "exception\\.type").Should().Be(1);
     }
 
-    private static int FreePort()
+    private static async Task<WebApplication> StartCollectorAsync(TaskCompletionSource<string> logs)
     {
-        using var socket = new System.Net.Sockets.TcpListener(IPAddress.Loopback, 0);
-        socket.Start();
-        return ((IPEndPoint)socket.LocalEndpoint).Port;
-    }
-
-    private static async Task<string> ReceiveLogsAsync(HttpListener listener)
-    {
-        while (true)
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        var app = builder.Build();
+        app.Run(async context =>
         {
-            var context = await listener.GetContextAsync();
             using var body = new MemoryStream();
-            await context.Request.InputStream.CopyToAsync(body);
-            context.Response.Close();
-            if (context.Request.Url!.AbsolutePath == "/v1/logs")
+            await context.Request.Body.CopyToAsync(body);
+            if (context.Request.Path == "/v1/logs")
             {
-                return Encoding.Latin1.GetString(body.ToArray());
+                logs.TrySetResult(Encoding.Latin1.GetString(body.ToArray()));
             }
-        }
+        });
+        await app.StartAsync();
+        return app;
     }
 
     private static void LogExceptionTextOutsideTheException(ILogger logger)

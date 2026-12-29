@@ -1,6 +1,7 @@
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Connectors.Core.Models;
@@ -63,7 +64,7 @@ public class DevicePublisherTests
             _mockPumpSnapshotRepository.Object,
             _mockUploaderSnapshotRepository.Object,
             _mockTreatments.Object,
-            Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System,
+            Mock.Of<IDecomposedDeviceStatusKeys>(), AidConfigurationDoubles.Recorder(), TimeProvider.System,
             new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance
         );

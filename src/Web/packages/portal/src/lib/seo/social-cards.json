@@ -476,6 +476,10 @@
     "heading": "Browser extension",
     "alt": "Browser extension, beside the popup of the browser extension"
   },
+  "/docs/pebble": {
+    "heading": "Pebble watchface",
+    "alt": "Pebble watchface, beside the Nocturne watchface for Pebble"
+  },
   "/docs/connecting-apps": {
     "heading": "App authorization with OAuth",
     "line": "Connecting apps",
@@ -522,5 +526,9 @@
   "/docs/browser-extension-privacy": {
     "heading": "Browser extension privacy policy",
     "alt": "Browser extension privacy policy, beside the settings of the browser extension"
+  },
+  "/docs/pebble-privacy": {
+    "heading": "Pebble watchface privacy policy",
+    "alt": "Pebble watchface privacy policy, beside the Nocturne watchface for Pebble"
   }
 }
