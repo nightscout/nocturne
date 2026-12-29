@@ -178,6 +178,7 @@ public static class DeviceCapabilities
             .OrderBy(DeviceKinds.HasLocalEngine)
             .ThenBy(k => k, StringComparer.Ordinal)
             .ToList(),
+        AlertScreenKinds = [.. DeviceKinds.All.Where(DeviceKinds.IsAlertScreen)],
         Capabilities = Registry.Values
             .Select(c => new DeviceCapabilityInfo
             {

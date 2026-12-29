@@ -188,7 +188,7 @@
                       </Button>
                     {/snippet}
                     {#snippet description()}
-                      Revoke this device? It will stop receiving alerts until it re-registers.
+                      Revoke this device? It stops receiving alerts until it connects again.
                     {/snippet}
                   </ConfirmDialog>
                 {/if}

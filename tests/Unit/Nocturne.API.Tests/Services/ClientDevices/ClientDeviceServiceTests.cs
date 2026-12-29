@@ -7,6 +7,7 @@ using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Services.ClientDevices;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -28,9 +29,10 @@ public class ClientDeviceServiceTests
         new HashSet<string> { Scope.DeviceNotify, Scope.DeviceActuate };
 
     private readonly Mock<IAlertDeliveryService> _deliveries = new();
+    private readonly Mock<IOAuthGrantService> _grants = new();
 
     private ClientDeviceService CreateService(NocturneDbContext ctx, ITenantMembershipRepository? members = null)
-        => new(ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()),
+        => new(ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), _grants.Object,
             members ?? Mock.Of<ITenantMembershipRepository>(), TestRelayGate.Off, _deliveries.Object, TimeProvider.System, NullLogger<ClientDeviceService>.Instance);
 
     private static NocturneDbContext CreateContext()
@@ -1009,6 +1011,23 @@ public class ClientDeviceServiceTests
 
         removed.Should().BeTrue();
         ctx.ClientDevices.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(DeviceKinds.Tv, true)]
+    [InlineData(DeviceKinds.Companion, false)]
+    public async Task DeleteAsync_ends_the_access_of_an_alert_screen_and_of_no_other_device(string kind, bool endsAccess)
+    {
+        using var ctx = CreateContext();
+        var (subject, grant) = (Guid.NewGuid(), Guid.NewGuid());
+        var svc = CreateService(ctx);
+        var device = await svc.RegisterAsync(subject, Req("d1", kind), FullDeviceScopes, grant);
+
+        (await svc.DeleteAsync(device.Id, Guid.NewGuid())).Should().BeFalse();
+        _grants.VerifyNoOtherCalls();
+        (await svc.DeleteAsync(device.Id, subject)).Should().BeTrue();
+
+        _grants.Verify(g => g.RevokeGrantAsync(grant, It.IsAny<CancellationToken>()), endsAccess ? Times.Once() : Times.Never());
     }
 
     [Fact]

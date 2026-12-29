@@ -557,6 +557,51 @@ public class AlertAcknowledgementServiceTests
     }
 
     [Fact]
+    public async Task AcknowledgeExcursion_ATVThatOnlyShows_IsRefusedAndMutesNoOne()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var caller = await OwnersTvAsync(Scope.AlertsRead, Scope.DeviceNotify);
+
+        var act = () => _service.AcknowledgeExcursionAsync(
+            _tenantId, excursionId, "Owner", caller, broadcast: true, CancellationToken.None);
+
+        await act.Should().ThrowAsync<AlertScreenOnlyShowsException>();
+        (await MutesAsync()).Should().BeEmpty();
+        (await AcknowledgedCountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AcknowledgeExcursion_OnATVThatMay_IsRecordedAsTheTVsAndNotAsItsOwnerHavingSeenIt()
+    {
+        var (excursionId, _) = await SeedActiveExcursionAsync();
+        var caller = await OwnersTvAsync(Scope.AlertsReadWrite);
+
+        var outcome = await _service.AcknowledgeExcursionAsync(
+            _tenantId, excursionId, "Owner", caller, broadcast: true, CancellationToken.None);
+
+        outcome.Should().Be(AlertAcknowledgementOutcome.Acknowledged);
+        await using var db = NewUnfilteredContext();
+        (await db.AlertExcursions.IgnoreQueryFilters().SingleAsync(e => e.Id == excursionId))
+            .AcknowledgedBy.Should().Be("Living room");
+        (await db.AlertExcursionEvents.IgnoreQueryFilters().SingleAsync())
+            .Should().Match<AlertExcursionEventEntity>(e => e.ActorKind == AlertActorKind.App && e.ActorId == caller.GrantId);
+        (await ReceiptsAsync()).Should().BeEmpty();
+    }
+
+    private async Task<AlertAcknowledgementAuthority> OwnersTvAsync(params string[] scopes)
+    {
+        var (owner, grant) = (Guid.NewGuid(), Guid.NewGuid());
+        await using var db = NewUnfilteredContext();
+        db.ClientDevices.Add(new ClientDeviceEntity
+        {
+            Id = Guid.NewGuid(), TenantId = _tenantId, SubjectId = owner, InstallId = "tv-1", Kind = DeviceKinds.Tv, GrantId = grant,
+            Label = "Living room",
+        });
+        await db.SaveChangesAsync();
+        return Member(owner, [Scope.FullAccess], scopes) with { GrantId = grant };
+    }
+
+    [Fact]
     public async Task AcknowledgeExcursion_ACallerWithNoSubjectAndNoAlertsWrite_IsRefusedBeforeItMutesOrAcknowledges()
     {
         var (excursionId, _) = await SeedActiveExcursionAsync();

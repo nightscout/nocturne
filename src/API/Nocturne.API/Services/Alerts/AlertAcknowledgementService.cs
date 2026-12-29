@@ -28,7 +28,7 @@ namespace Nocturne.API.Services.Alerts;
 /// Answering an alert is also seeing it, so the member who answered gets a receipt
 /// (<see cref="AlertReceiptService"/>) whoever calls this, also for a mute and for an alert that was
 /// answered already, but not for an answer from before the alert was sent again. The system, a clock
-/// face and a credential with no member get none.
+/// face, an alert screen and a credential with no member get none.
 /// </summary>
 /// <seealso cref="IAlertAcknowledgementService"/>
 /// <seealso cref="ISignalRBroadcastService"/>
@@ -201,14 +201,23 @@ internal sealed class AlertAcknowledgementService(
         AcknowledgementOrigin? origin = null)
     {
         await using var db = await CreateContextForAsync(tenantId, ct);
+        var screen = await ScreenOfAsync(db, caller, ct);
+        if (screen is not null)
+        {
+            if (!Scope.Satisfies(caller.GrantedScopes, Scope.AlertsReadWrite))
+                throw new AlertScreenOnlyShowsException();
+            acknowledgedBy = screen.Label!;
+        }
+
+        var actor = screen ?? ActorOf(db, caller, acknowledgedBy);
         var forEveryone = await AcknowledgesForEveryoneAsync(db.TenantId, caller, ct);
         var written = await db.ExecuteInTransactionJudgedByCommitAsync(
-            token => WriteAnswerAsync(db, tenantId, excursionId, acknowledgedBy, caller, forEveryone, origin, token),
+            token => WriteAnswerAsync(db, tenantId, excursionId, acknowledgedBy, caller, actor, forEveryone, origin, token),
             standsWithoutCheck: w => !w.Saved,
             ct: ct);
 
         if (written.Outcome is AlertAcknowledgementOutcome.Acknowledged or AlertAcknowledgementOutcome.Muted)
-            await RecordSeenAsync([excursionId], ActorOf(db, caller, acknowledgedBy));
+            await RecordSeenAsync([excursionId], actor);
 
         if (written is { Outcome: AlertAcknowledgementOutcome.Muted, Excursion: { } muted })
         {
@@ -249,6 +258,7 @@ internal sealed class AlertAcknowledgementService(
         Guid excursionId,
         string acknowledgedBy,
         AlertAcknowledgementAuthority caller,
+        AlertActor actor,
         bool forEveryone,
         AcknowledgementOrigin? origin,
         CancellationToken ct)
@@ -304,7 +314,7 @@ internal sealed class AlertAcknowledgementService(
             .ToListAsync(ct);
 
         ApplyAcknowledgement(
-            db, excursion, instances, acknowledgedBy, origin, ActorOf(db, caller, acknowledgedBy), now);
+            db, excursion, instances, acknowledgedBy, origin, actor, now);
 
         try
         {
@@ -377,15 +387,31 @@ internal sealed class AlertAcknowledgementService(
     public async Task<bool> IsScreenThatOnlyShowsAsync(
         Guid tenantId, AlertAcknowledgementAuthority caller, CancellationToken ct)
     {
-        if (caller.GrantId is not { } grantId || Scope.Satisfies(caller.GrantedScopes, Scope.AlertsReadWrite))
+        if (caller.GrantId is null || Scope.Satisfies(caller.GrantedScopes, Scope.AlertsReadWrite))
             return false;
 
         await using var db = await CreateContextForAsync(tenantId, ct);
-        var kinds = await db.ClientDevices.AsNoTracking()
+        return await ScreenOfAsync(db, caller, ct) is not null;
+    }
+
+    /// <summary>
+    /// The alert screen that <paramref name="caller"/>'s grant was given to, or null for any other caller. It is
+    /// the actor of what is answered there, and not its owner: anyone in the room holds its remote. It is an
+    /// <see cref="AlertActorKind.App"/> here, since an older version of Nocturne has to read the stored kind.
+    /// </summary>
+    private static async Task<AlertActor?> ScreenOfAsync(
+        NocturneDbContext db, AlertAcknowledgementAuthority caller, CancellationToken ct)
+    {
+        if (caller.GrantId is not { } grantId)
+            return null;
+
+        var devices = await db.ClientDevices.AsNoTracking()
             .Where(d => d.GrantId == grantId)
-            .Select(d => d.Kind)
+            .Select(d => new { d.Kind, d.Label })
             .ToListAsync(ct);
-        return kinds.Exists(DeviceKinds.IsAlertScreen);
+        return devices.Find(d => DeviceKinds.IsAlertScreen(d.Kind)) is { } screen
+            ? new AlertActor(AlertActorKind.App, grantId, screen.Label ?? "TV")
+            : null;
     }
 
     /// <remarks>

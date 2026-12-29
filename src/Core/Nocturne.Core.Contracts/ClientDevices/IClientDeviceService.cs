@@ -50,7 +50,8 @@ public interface IClientDeviceService
 
     /// <summary>
     /// Revoke (delete) a device the caller owns. Returns false if it doesn't exist or isn't owned by
-    /// <paramref name="subjectId"/>.
+    /// <paramref name="subjectId"/>. An alert screen loses its access too: it would register again by itself,
+    /// and nobody who removes a TV expects it to go on showing alerts.
     /// </summary>
     Task<bool> DeleteAsync(
         Guid deviceId,
