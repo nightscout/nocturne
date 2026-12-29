@@ -17,6 +17,7 @@ internal static class ConnectorWrites
         Changing<Bolus>();
         Changing<CarbIntake>();
         Changing<TempBasal>();
+        Changing<BolusCalculation>();
         return service;
 
         void Withdrawing<T>() where T : class, IV4Record =>

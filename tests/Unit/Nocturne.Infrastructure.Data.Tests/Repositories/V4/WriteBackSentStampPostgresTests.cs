@@ -898,6 +898,53 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         (await DeletedAsync(pump)).Select(d => d.Document).Should().Equal(Own("pump-1"));
     }
 
+    /// <summary>
+    /// An app takes back a dose that two pumps still report and sends it again: under its id, as the same dose or as
+    /// another one. The document was that of the pump without one of its own.
+    /// </summary>
+    [Theory]
+    [InlineData("not sent again")]
+    [InlineData("as the same dose")]
+    [InlineData("as another dose")]
+    public async Task What_a_document_had_stayed_for_is_named_by_its_key(string sent)
+    {
+        var app = BolusFrom("app", "app-1");
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        var withItsOwn = BolusFrom("second-pump", "second-1", kept: Sent);
+        var again = BolusFrom("app", "app-1", kept: null);
+        await StoreAsync(app, pump, withItsOwn);
+        await LinkAsync("bolus", app, pump, withItsOwn);
+        await DeleteAsync(app, byPerson: false);
+        if (sent != "not sent again")
+            await StoreAsync(again);
+        if (sent == "as the same dose")
+            await LinkAsync("bolus", pump, again);
+
+        var copies = await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesOfTakenBackAsync(["app-1", "never-stored"]);
+
+        TakenBackCopy left = new(app.Id, "app-1", IsSentAgain: false, pump.Id);
+        copies.Should().BeEquivalentTo(sent == "as the same dose" ? [left, left with { Of = again.Id, IsSentAgain = true }] : new[] { left });
+    }
+
+    [Theory]
+    [InlineData("was not taken back")]
+    [InlineData("is held in the document of another app")]
+    [InlineData("is the only report")]
+    public async Task A_record_names_no_copy_when_it(string otherwise)
+    {
+        var app = BolusFrom("app", "app-1");
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        var pulled = BolusFrom(DataSources.NightscoutConnector, "pulled-1", kept: null);
+        await StoreAsync(app, pump, pulled);
+        await LinkAsync("bolus", otherwise == "is held in the document of another app" ? [app, pump, pulled] : [app, pump]);
+        if (otherwise != "was not taken back")
+            await DeleteAsync(app, byPerson: false);
+        if (otherwise == "is the only report")
+            await DeleteAsync(pump, byPerson: false);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesOfTakenBackAsync(["app-1"])).Should().BeEmpty();
+    }
+
     /// <summary>Of two pumps that report the dose, one corrects it. The document is the other's then.</summary>
     [Fact]
     public async Task A_document_that_stayed_for_two_copies_is_not_that_of_one_alone()

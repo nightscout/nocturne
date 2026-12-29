@@ -830,6 +830,98 @@ public class V4TreatmentWritesTests
         _updates.Should().ContainSingle().Which.Insulin.Should().Be(4.5);
     }
 
+    private void Copies(params TakenBackCopy[] copies) =>
+        _sent.Setup(s => s.GetCopiesOfTakenBackAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<string> keys, CancellationToken _) => [.. copies.Where(copy => keys.Contains(copy.Key))]);
+
+    private static V4TreatmentChanges SentAgain(params string[] keys) => new(
+        Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+    { SentAgain = keys };
+
+    /// <summary>The app's document had held the pump's dose, which is another one than the app sends now.</summary>
+    [Fact]
+    public async Task ADoseSentAgain_IsWrittenFirst_AndTheDoseItsDocumentHadStayedForGetsItsOwn()
+    {
+        var pump = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 3, LegacyId = "pump-1", DataSource = "pump-connector" };
+        var again = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "app-1" };
+        _connectors.Add(pump.Id);
+        _unsent.Add(pump.Id);
+        Copies(new TakenBackCopy(Guid.CreateVersion7(), "app-1", IsSentAgain: false, pump.Id));
+
+        await SendAsync(SentAgain("app-1"), pump, again);
+
+        _updates.Select(t => (t.LegacyId, t.Insulin)).Should().Equal(("app-1", 2), ("pump-1", 3));
+    }
+
+    /// <summary>Another app's meal went onto the document, and the dose sent again is that of the meal.</summary>
+    [Fact]
+    public async Task ADoseSentAgain_LeavesOutOnlyTheCarbsOfAMealItIsTheDoseOf()
+    {
+        var group = Guid.CreateVersion7();
+        var meal = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "loop-1", CorrelationId = group };
+        var carbs = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 30, LegacyId = "loop-1", CorrelationId = group };
+        var again = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "app-1" };
+        _unsent.UnionWith([meal.Id, carbs.Id]);
+        Copies(
+            new TakenBackCopy(Guid.CreateVersion7(), "app-1", IsSentAgain: false, meal.Id),
+            new TakenBackCopy(again.Id, "app-1", IsSentAgain: true, meal.Id));
+
+        await SendAsync(SentAgain("app-1"), meal, carbs, again);
+
+        _updates.Select(t => (t.LegacyId, t.Insulin, t.Carbs)).Should().Equal(("app-1", 2d, null), ("loop-1", null, 30d));
+    }
+
+    [Fact]
+    public async Task ADoseSentAgainThatHadStayedForNone_WaitsForNoOtherSend()
+    {
+        Copies();
+        var hung = new TaskCompletionSource();
+        _answer = _ => hung.Task;
+        var other = SendAsync(Edited(5), _bolus);
+
+        await _sender().SendAsync(SentAgain("app-1")).WaitAsync(TimeSpan.FromSeconds(30));
+
+        other.IsCompleted.Should().BeFalse();
+        hung.SetResult();
+        await other;
+        _updates.Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// A meal went onto the document that had stayed for a pump's dose, and its app takes it back. The dose is written there
+    /// without the carbs, unless they are still reported too.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    public async Task ADoseStillReported_IsWrittenOntoTheDocumentAMealTakenBackLeavesCarbsIn(bool wasOnIt, bool carbsStillReported, bool written)
+    {
+        var group = Guid.CreateVersion7();
+        var bolus = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "loop-1", CorrelationId = group };
+        var carbs = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 30, LegacyId = "loop-1", CorrelationId = group };
+        var pump = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "pump-1", DataSource = "pump-connector" };
+        var pumpsCarbs = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 30, LegacyId = "pump-2", DataSource = "pump-connector" };
+        Copies([
+            new TakenBackCopy(bolus.Id, "loop-1", IsSentAgain: false, pump.Id),
+            .. carbsStillReported ? new[] { new TakenBackCopy(carbs.Id, "loop-1", IsSentAgain: false, pumpsCarbs.Id) } : []]);
+        _sent.Setup(s => s.GetHeldCopyKeyAsync(pump.Id, It.IsAny<CancellationToken>())).ReturnsAsync(wasOnIt ? "app-1" : null);
+        _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(carbsStillReported ? [bolus.Id, carbs.Id] : new HashSet<Guid> { bolus.Id });
+        _connectors.UnionWith([pump.Id, pumpsCarbs.Id]);
+        _unsent.UnionWith([bolus.Id, carbs.Id, pump.Id, pumpsCarbs.Id]);
+        Removes(_ => false);
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { Touched = new HashSet<Guid>(), AreTakenBack = true };
+        foreach (var half in new IV4Record[] { bolus, carbs })
+            changes.Deleted[half.Id] = V4TreatmentChanges.RowOf(half)!;
+
+        await SendAsync(changes, pump, pumpsCarbs);
+
+        _updates.Where(t => t.LegacyId == "pump-1").Select(t => (t.Insulin, t.Carbs)).Should().Equal(written ? [(2d, (double?)null)] : new (double?, double?)[] { });
+    }
+
     private static void Wrote(V4TreatmentChanges changes, params IV4Record[] records)
     {
         foreach (var record in records)
