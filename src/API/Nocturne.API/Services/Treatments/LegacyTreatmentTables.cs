@@ -1855,6 +1855,7 @@ internal static class LegacyTreatmentTables
                 ProfileJson = span.ProfileJson,
                 Percentage = span.Percentage,
                 Timeshift = span.UploadedTimeshift,
+                CircadianPercentageProfile = span.CircadianPercentageProfile ? true : null,
                 Reason = metadata.TryReadString("reason"),
                 OriginalProfileName = span.OriginalProfileName,
                 OriginalDuration = span.OriginalDuration,
