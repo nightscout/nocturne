@@ -21,7 +21,5 @@
     <span class="border-t border-muted-foreground/50" aria-hidden="true"></span>
     <span class="text-sm font-medium">the time</span>
   </div>
-  <figcaption class="mt-2 text-xs text-muted-foreground">
-    Example, not your reading
-  </figcaption>
+  <figcaption class="mt-2 text-xs text-muted-foreground">Example, not your reading</figcaption>
 </figure>

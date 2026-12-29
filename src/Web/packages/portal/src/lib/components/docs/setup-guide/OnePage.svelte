@@ -6,16 +6,18 @@
   import { Switch } from "@nocturne/ui/ui/switch";
   import { guide } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
-  import { deviceLabel } from "./plan.svelte.js";
-  import { open } from "./screens.js";
-  import type { Asker } from "./questions.svelte.js";
+  import { open } from "./open.js";
+  import { isExtra } from "./progress.js";
+  import { deviceText, stepProduct, stepText, type StepReader } from "./steps.svelte.js";
+  import { chapterResult, chapterTitle, limitText } from "./text.svelte.js";
 
   let named = $state(true);
-  const reader = $derived<Asker>({
-    self: guide.self,
-    name: named ? guide.name : "",
-    has: (id, option) => guide.has(id, option),
+  const asker = $derived(guide.reading.asker);
+  const reader = $derived<StepReader>({
+    ...guide.stepReader,
+    asker: { self: asker.self, name: named ? asker.name : "" },
   });
+  const chapters = $derived(guide.plan.chapters.filter(({ steps }) => steps.length > 0));
 </script>
 
 <div class="mx-auto max-w-2xl py-4 lg:py-10 print:max-w-none print:py-0">
@@ -28,7 +30,7 @@
       <Printer aria-hidden="true" />
       Print
     </Button>
-    {#if guide.name}
+    {#if !asker.self && asker.name}
       <span class="flex items-center gap-2">
         <Switch id="print-name" bind:checked={named} />
         <Label for="print-name">Show the name</Label>
@@ -37,24 +39,32 @@
   </div>
 
   <GuideHeading>
-    {#if reader.name}Nocturne setup for {reader.name}{:else}Nocturne setup{/if}
+    {#if !asker.self && reader.asker.name}
+      Nocturne setup for {reader.asker.name}
+    {:else}
+      Nocturne setup
+    {/if}
   </GuideHeading>
   <p class="mt-2 text-sm text-muted-foreground">
     Keep the alarms of the sensor and the pump on. Do not write passwords on this page.
   </p>
 
   <ol class="mt-6 list-none space-y-6 p-0 print:mt-4 print:space-y-4">
-    {#each guide.plan.chapters as chapter (chapter.id)}
+    {#each chapters as chapter (chapter.id)}
       <li>
         <h2 class="break-after-avoid text-lg font-semibold print:text-base">
-          {chapter.title}
-          {#if chapter.optional}
+          {chapterTitle(chapter.id, guide.moves)}
+          {#if isExtra(chapter)}
             <span class="font-normal text-muted-foreground">(optional)</span>
           {/if}
         </h2>
+        {#each chapter.limits as limit (limit)}
+          <p class="mt-1 text-sm font-medium">{limitText(limit)}</p>
+        {/each}
         <ol class="mt-2 list-none space-y-2 p-0 print:space-y-1">
           {#each chapter.steps as step (step.id)}
-            {@const done = guide.done.includes(step.id)}
+            {@const done = guide.isDone(step)}
+            {@const text = stepText(step, chapter.id, reader)}
             <li class="flex break-inside-avoid gap-3">
               <span
                 class="mt-1 flex size-4 shrink-0 items-center justify-center rounded-sm border border-foreground/60 text-xs"
@@ -64,18 +74,16 @@
                 {#if done}<span class="size-2 rounded-xs bg-foreground"></span>{/if}
               </span>
               <span class="min-w-0">
-                <span class="block">{step.title}</span>
+                <span class="block">{text.title}</span>
                 <span class="block text-sm text-muted-foreground">
-                  {deviceLabel(step.device, reader)}{#if step.sees}
-                    . You see: {step.sees}
-                  {/if}
+                  {deviceText(text.device, reader, stepProduct(step).name)}. You see: {text.sees}
                 </span>
-                {#if step.printsWarning}
-                  <span class="block text-sm font-medium">{step.body[0]}</span>
+                {#if step.kind === "check-nobody-uses-nightscout"}
+                  <span class="block text-sm font-medium">{text.body[0]}</span>
                 {/if}
-                {#if step.asked}
+                {#if text.asked}
                   <span class="mt-1 block text-sm">
-                    {#each step.asked as { asks, answer } (asks)}
+                    {#each text.asked as { asks, answer } (asks)}
                       <span class="block">
                         <span class="text-muted-foreground">{asks}</span>
                         {answer}
@@ -83,21 +91,13 @@
                     {/each}
                   </span>
                 {/if}
-                {#if step.command}
-                  <code class="mt-1 block text-xs whitespace-pre-wrap wrap-anywhere">
-                    {step.command}
-                  </code>
-                {/if}
               </span>
             </li>
           {/each}
         </ol>
-        {#if chapter.warning}
-          <p class="mt-2 text-sm font-medium">{chapter.warning}</p>
-        {/if}
-        {#if chapter.glucose}
+        {#if chapter.id === "first-reading"}
           <p class="mt-2 text-sm font-medium">
-            {chapter.result} You can stop here, or do the rest on another day.
+            {chapterResult(chapter)} You can stop here, or do the rest on another day.
           </p>
         {/if}
       </li>

@@ -48,7 +48,11 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
   const hub = by && product(by).role === "app" ? runner : undefined;
   const sends: PictureNode[] = [
     ...(sensor ? [] : [{ id: "empty-in", title: "Glucose", icon: Droplet, empty: true }]),
-    ...(hub ? [node("app", hub, [by ?? undefined])] : app ? [node("app", app, [sources.glucose])] : devices),
+    ...(hub
+      ? [node("app", hub, [by ?? undefined])]
+      : app
+        ? [node("app", app, [sources.glucose])]
+        : devices),
     ...(app && !hub && pump ? [node("pump", pump, [sources.insulin])] : []),
     ...(selected("insulin").some(({ id }) => id === "pen")
       ? [{ id: "pen", title: "Pen or syringe", detail: "You enter the doses", icon: Pen }]

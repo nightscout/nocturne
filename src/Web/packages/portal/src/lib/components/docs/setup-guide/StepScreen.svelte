@@ -66,9 +66,9 @@
     }
     // There is no good place to stop between the new site and its first reading.
     const next = chapter.id === "site" ? guide.nextAfter(chapter) : undefined;
-    const step_ = next?.id === "first-reading" ? guide.nextStep(next) : undefined;
-    if (step_) {
-      open({ kind: "step", id: step_.id, stuck: false });
+    const reading = next?.id === "first-reading" ? guide.nextStep(next) : undefined;
+    if (reading) {
+      open({ kind: "step", id: reading.id, stuck: false });
       return;
     }
     guide.light(chapter);

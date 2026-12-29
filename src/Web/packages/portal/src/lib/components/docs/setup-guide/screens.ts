@@ -10,8 +10,8 @@ export type Screen =
   | { kind: "done"; id: string };
 
 /**
- * The screen is in the hash, so Back works. The hash names a screen by an id of the plan. A name, an
- * address of a site and anything else that a person types never gets into it.
+ * The screen is in the hash, so Back works. The hash names a screen by an id of the plan. A name,
+ * an address of a site and anything else that a person types never gets into it.
  */
 export function screenOf(hash: string): Screen {
   const [, name, id] = /^#?([^/]*)(?:\/(.+))?$/.exec(hash) ?? [];

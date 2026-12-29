@@ -4,10 +4,11 @@
   import DocsHero from "#lib/components/docs/DocsHero.svelte";
   import { guide } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
-  import { deviceLabel } from "./plan.svelte.js";
-  import { open } from "./screens.js";
+  import { open } from "./open.js";
+  import type { Chapter } from "./plan.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import type { Chapter } from "./types.js";
+  import { deviceText, stepProduct, stepText } from "./steps.svelte.js";
+  import { chapterResult, chapterTitle, limitText } from "./text.svelte.js";
 
   interface Props {
     chapter: Chapter;
@@ -15,30 +16,36 @@
 
   let { chapter }: Props = $props();
 
-  // Read one time: the line draws itself for a chapter that finished now, not for one from before.
-  const lit = untrack(() =>
-    guide.fresh === chapter.id
-      ? [...chapter.connects, ...(chapter.glucose ? ["computer"] : [])]
-      : []
-  );
-  guide.fresh = undefined;
+  // Read one time: the lines draw themselves for a part that finished now, not for one from before.
+  const lit = untrack(() => guide.lit);
+  guide.lit = [];
 
+  const isReading = $derived(chapter.id === "first-reading");
   const next = $derived(guide.next);
   const step = $derived(next && guide.nextStep(next));
+  const device = $derived(
+    next &&
+      step &&
+      deviceText(
+        stepText(step, next.id, guide.stepReader).device,
+        guide.stepReader,
+        stepProduct(step).name
+      )
+  );
 </script>
 
 <div class="grid grid-cols-1 gap-12 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
   <div class="min-w-0">
-    {#if chapter.glucose}
+    {#if isReading}
       <DocsHero
         hero={{ artwork: "hub-dawn-ridges", palette: "dusk" }}
         class="mb-6 w-full max-w-56 sm:max-w-72"
       />
     {/if}
-    <GuideHeading>{chapter.result}</GuideHeading>
+    <GuideHeading>{chapterResult(chapter)}</GuideHeading>
     <div class="mt-4 max-w-prose space-y-2 text-lead text-muted-foreground">
-      {#if chapter.glucose}
-        {#if chapter.note}<p>{chapter.note}</p>{/if}
+      {#if isReading}
+        {#each chapter.limits as limit (limit)}<p>{limitText(limit)}</p>{/each}
         <p>
           The most important part is done. You can stop here, today or for good.
           {#if next}The other parts add to it.{/if}
@@ -51,15 +58,15 @@
       {/if}
     </div>
 
-    {#if next && step}
+    {#if next}
       <div class="mt-8">
         <p class="text-sm text-muted-foreground">The next part can wait until you are ready</p>
-        <p class="mt-1 text-lg font-medium">{next.title}</p>
-        <p class="mt-1 text-sm text-muted-foreground">{deviceLabel(step.device, guide)}</p>
+        <p class="mt-1 text-lg font-medium">{chapterTitle(next.id, guide.moves)}</p>
+        {#if device}<p class="mt-1 text-sm text-muted-foreground">{device}</p>{/if}
       </div>
     {/if}
     <div class="mt-6 flex flex-wrap gap-3">
-      {#if next && step}
+      {#if step && next?.asks.length === 0}
         <Button size="cta" onclick={() => open({ kind: "step", id: step.id, stuck: false })}>
           Continue
         </Button>

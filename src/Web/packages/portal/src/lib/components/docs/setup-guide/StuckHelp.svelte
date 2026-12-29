@@ -99,16 +99,17 @@
   <h2 id="stuck-people" class="text-lg font-semibold">Get help from a person</h2>
   <p class="mt-1 max-w-prose text-sm text-muted-foreground">
     {#if community.ofApp}
-      This step is in {community.ofApp}, so the people of {community.name} can help you best. Copy this
-      text, and paste it there.
+      This step is in {community.ofApp}, so the people of {community.name} can help you best. Copy
+      this text, and paste it there.
     {:else}
       Copy this text, and paste it in the {community.name}.
     {/if}
-    It has no name, no address and no password. The people there are volunteers, so an answer can need
-    some time.
+    It has no name, no address and no password. The people there are volunteers, so an answer can
+    need some time.
   </p>
   <pre
-    class="mt-3 max-w-prose rounded-lg bg-muted/50 p-4 font-sans text-sm wrap-anywhere whitespace-pre-wrap">{question}</pre>
+    class="mt-3 max-w-prose rounded-lg bg-muted/50 p-4 font-sans text-sm wrap-anywhere whitespace-pre-wrap"
+    >{question}</pre>
   <div class="mt-3 flex flex-wrap gap-3">
     <Button variant="outline" onclick={copy}>
       {#if copied === "yes"}

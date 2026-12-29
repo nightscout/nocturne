@@ -5,8 +5,8 @@ import { stepText } from "./steps.svelte.js";
 import { formatList } from "@nocturne/app/utils/formatting";
 
 /**
- * The text for "Copy my question". It is built from the plan and the selected options, and read as if
- * the person gave no name. Nothing that a person types can get into it: no name, no address of a
+ * The text for "Copy my question". It is built from the plan and the selected options, and read as
+ * if the person gave no name. Nothing that a person types can get into it: no name, no address of a
  * site, and nothing from a search.
  */
 export function questionText(

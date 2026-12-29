@@ -103,6 +103,11 @@ export function chapterResult({ id, steps }: Pick<Chapter, "id" | "steps">): str
   return texts[id];
 }
 
+/** Why a person does not connect something that they selected. */
+export function coveredText(what: string, by: string): string {
+  return `${by} sends this data. You do not need to connect ${what}.`;
+}
+
 /** Why a chapter has nothing to do now. */
 export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFor">): string {
   if (status === "needs-answer") return "It needs an answer first.";

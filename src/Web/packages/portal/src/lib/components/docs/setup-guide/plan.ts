@@ -500,6 +500,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       ...(insulinDraft ? [insulinDraft] : []),
     ];
     const first = drafts.find(({ status }) => status === "to-do");
+    // The last chapter checks the alerts again, so this check is about the first app that moves.
+    const moving = first?.steps?.flatMap((s) => s.product ?? []).slice(0, 1) ?? [];
+    const alertsFirst =
+      noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts", ...alerts, ...moving)];
     return drafts.map((draft) => {
       if (draft.status !== "to-do") return draft;
       if (stillOnNightscout.length > 0) {
@@ -511,8 +515,9 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       );
       return {
         ...draft,
+        limits: unique([...(draft.limits ?? []), ...(draft === first ? noGlucoseAlerts : [])]),
         steps: [
-          ...(draft === first ? [nobodyLeft] : []),
+          ...(draft === first ? [nobodyLeft, ...alertsFirst] : []),
           ...steps,
           ...unchecked.map((id) => step("check-active", [id], { product: id })),
         ],

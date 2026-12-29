@@ -7,30 +7,47 @@
   import { prefersReducedMotion } from "svelte/motion";
   import { MediaQuery } from "svelte/reactivity";
   import { fly } from "svelte/transition";
+  import { formatList } from "@nocturne/app/utils/formatting";
   import { Button } from "@nocturne/ui/ui/button";
   import { Item } from "@nocturne/ui/ui/item";
   import { guide } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
-  import { deviceLabel } from "./plan.svelte.js";
-  import { question } from "./questions.svelte.js";
-  import { open } from "./screens.js";
+  import { open } from "./open.js";
+  import type { Chapter } from "./plan.js";
+  import { product } from "./products.js";
+  import { isExtra } from "./progress.js";
+  import { QUESTION_OF, voice } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import type { Chapter } from "./types.js";
+  import { deviceText, stepProduct, stepText } from "./steps.svelte.js";
+  import {
+    chapterResult,
+    chapterTitle,
+    coveredText,
+    limitText,
+    needText,
+    waitText,
+  } from "./text.svelte.js";
 
+  const asker = $derived(guide.reading.asker);
   const plan = $derived(guide.plan);
   const next = $derived(guide.next);
   const nextStep = $derived(next && guide.nextStep(next));
+  // A part that asks something can wait for the answer while the person goes on with another part.
+  const instead = $derived(next && next.asks.length > 0 ? guide.nextAfter(next) : undefined);
+  const title = (chapter: Chapter) => chapterTitle(chapter.id, guide.moves);
+
+  const covered = $derived(plan.chapters.filter(({ status }) => status === "covered"));
   const done = $derived(plan.chapters.filter((chapter) => guide.finished(chapter)));
   const waiting = $derived(
-    plan.chapters.filter((chapter) => chapter !== next && !guide.finished(chapter))
+    plan.chapters.filter(
+      (chapter) => chapter !== next && !guide.finished(chapter) && !covered.includes(chapter)
+    )
   );
-  const lastNeeded = $derived(plan.chapters.findIndex((chapter) => chapter.glucose));
   /** The parts before the first glucose. All the others can wait. */
-  const needed = $derived(
-    waiting.filter((chapter) => plan.chapters.indexOf(chapter) <= lastNeeded)
-  );
-  const rest = $derived(waiting.filter((chapter) => !needed.includes(chapter)));
-  const openQuestions = $derived(guide.questions.filter((id) => guide.open.includes(id)));
+  const needed = $derived(waiting.filter((chapter) => !chapter.optional));
+  const rest = $derived(waiting.filter((chapter) => chapter.optional));
+  const openQuestions = $derived(guide.questions.filter((id) => !guide.answered(id)));
+  const notYet = $derived([...new Set(plan.chapters.flatMap((chapter) => chapter.notYet))]);
 
   // Read one time: the plan comes together after the last question, and is still after that.
   const assembling = guide.assembling && !prefersReducedMotion.current;
@@ -46,58 +63,89 @@
   const wide = new MediaQuery("min-width: 64rem");
   const restOpen = untrack(() => wide.current || guide.glucoseShows);
 
-  const go = (chapter: Chapter) => {
-    guide.takeUp(chapter);
-    open({ kind: "step", id: guide.nextStep(chapter).id, stuck: false });
+  function go(chapter: Chapter) {
+    const step = guide.nextStep(chapter);
+    if (step) {
+      guide.takeUp(chapter);
+      open({ kind: "step", id: step.id, stuck: false });
+    } else if (chapter.asks.length > 0) {
+      open({ kind: "question", id: QUESTION_OF[chapter.asks[0]] });
+    }
+  }
+
+  const needsOf = (chapter: Chapter) =>
+    chapter.needs.map((need) => {
+      const by = chapter.steps.find(
+        (step) => step.product && product(step.product).needs.includes(need)
+      );
+      return needText(need, by ? stepProduct(by).name : "Nocturne");
+    });
+
+  const deviceOf = (chapter: Chapter) => {
+    const step = guide.nextStep(chapter);
+    if (!step) return "";
+    const { device } = stepText(step, chapter.id, guide.stepReader);
+    return deviceText(device, guide.stepReader, stepProduct(step).name);
   };
 
-  function answerText(id: (typeof guide.questions)[number]): string {
-    const titles = question(id, guide)
-      .options.filter((option) => guide.has(id, option.id))
-      .map((option) => option.title);
-    return titles.join(", ") || "No answer";
-  }
+  /** What a person selected, by name. */
+  const selected = (what: "sensor" | "pump") =>
+    guide.selected(what === "sensor" ? "glucose" : "pump")[0]?.title ?? "";
 </script>
 
+{#snippet state(chapter: Chapter)}
+  {@const count = chapter.steps.filter((step) => guide.isDone(step)).length}
+  {#if guide.finished(chapter)}
+    {chapterResult(chapter)}
+  {:else if guide.aside.includes(chapter.id)}
+    You left this part for later.
+  {:else if chapter.status !== "to-do"}
+    {waitText(chapter)}
+  {:else if count > 0}
+    {count} of {chapter.steps.length} steps done
+  {:else if isExtra(chapter)}
+    Optional. Nightscout can stay on.
+  {:else}
+    {deviceOf(chapter)}
+  {/if}
+{/snippet}
+
 {#snippet row(chapter: Chapter, order: number)}
-  {@const finished = guide.finished(chapter)}
-  {@const later = guide.aside.includes(chapter.id)}
-  {@const count = chapter.steps.filter((step) => guide.done.includes(step.id)).length}
-  <li class="border-b border-border" in:fly|global={settle(order)}>
-    <Item variant="row" size="lg" onclick={() => go(chapter)}>
-      <span class="min-w-0 flex-1">
-        <span class="block font-medium text-foreground">{chapter.title}</span>
-        <span class="mt-0.5 block text-sm text-muted-foreground">
-          {#if finished}
-            {chapter.result}
-          {:else if later}
-            You left this part for later.
-          {:else if count > 0}
-            {count} of {chapter.steps.length} steps done
-          {:else}
-            {#if chapter.optional}Optional.{/if}
-            {chapter.minutes[0]} to {chapter.minutes[1]} minutes
-          {/if}
-        </span>
-        {#if chapter.warning && !finished}
-          <span class="mt-1 block text-sm text-foreground">{chapter.warning}</span>
-        {/if}
+  {@const opens = chapter.steps.length > 0 || chapter.asks.length > 0}
+  {#snippet content()}
+    <span class="min-w-0 flex-1">
+      <span class="block font-medium text-foreground">{title(chapter)}</span>
+      <span class="mt-0.5 block text-sm text-muted-foreground">{@render state(chapter)}</span>
+    </span>
+    {#if guide.finished(chapter)}
+      <span class="flex items-center gap-1 text-sm text-muted-foreground">
+        <Check class="size-4 text-brand" aria-hidden="true" />
+        Done
       </span>
-      {#if finished}
-        <span class="flex items-center gap-1 text-sm text-muted-foreground">
-          <Check class="size-4 text-brand" aria-hidden="true" />
-          Done
-        </span>
-      {:else if later}
-        <span class="flex items-center gap-1 text-sm text-muted-foreground">
-          <CirclePause class="size-4" aria-hidden="true" />
-          Waiting
-        </span>
-      {:else}
-        <ChevronRight class="size-4 text-muted-foreground" aria-hidden="true" />
-      {/if}
-    </Item>
+    {:else if guide.aside.includes(chapter.id) || !opens}
+      <span class="flex items-center gap-1 text-sm text-muted-foreground">
+        <CirclePause class="size-4" aria-hidden="true" />
+        Waiting
+      </span>
+    {:else}
+      <ChevronRight class="size-4 text-muted-foreground" aria-hidden="true" />
+    {/if}
+  {/snippet}
+  <li class="border-b border-border" in:fly|global={settle(order)}>
+    {#if opens}
+      <Item variant="row" size="lg" onclick={() => go(chapter)}>{@render content()}</Item>
+    {:else}
+      <div class="flex items-center gap-4 px-4 py-3">{@render content()}</div>
+    {/if}
   </li>
+{/snippet}
+
+{#snippet rows(chapters: readonly Chapter[], first: number)}
+  <ol class="mt-3 list-none border-t border-border p-0">
+    {#each chapters as chapter, index (chapter.id)}
+      {@render row(chapter, Math.min(first + index, 6))}
+    {/each}
+  </ol>
 {/snippet}
 
 {#snippet legend()}
@@ -112,48 +160,78 @@
     <GuideHeading>
       {#if guide.complete}
         Your setup is complete
-      {:else if guide.self}
-        Your plan
-      {:else if guide.name}
-        The plan for {guide.name}
       {:else}
-        Their plan
+        {voice(asker, "Your plan", `The plan for ${asker.name}`, "Their plan")}
       {/if}
     </GuideHeading>
 
-    {#if next && nextStep}
+    {#if next}
+      {@const needs = needsOf(next)}
       <section
         class="mt-6 rounded-xl border border-border bg-card p-6"
         aria-labelledby="map-next"
         in:fly|global={settle(0)}
       >
         <p class="text-sm text-muted-foreground">Next</p>
-        <h2 id="map-next" class="mt-1 text-xl font-semibold">{next.title}</h2>
-        <p class="mt-1 text-muted-foreground">At the end: {next.result}</p>
-        {#if next.warning}<p class="mt-2">{next.warning}</p>{/if}
-        <h3 class="mt-5 text-sm font-medium">What you need</h3>
-        <ul class="mt-1 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-          {#each next.needs as need (need)}
-            <li>{need}</li>
+        <h2 id="map-next" class="mt-1 text-xl font-semibold">{title(next)}</h2>
+        {#if next.asks.length > 0}
+          <p class="mt-1 text-muted-foreground">
+            The guide cannot say how, because you left a question open.
+          </p>
+          <div class="mt-5 flex flex-wrap gap-2">
+            {#each next.asks as ask (ask)}
+              <Button size="cta" onclick={() => open({ kind: "question", id: QUESTION_OF[ask] })}>
+                {guide.question(QUESTION_OF[ask]).title}
+              </Button>
+            {/each}
+          </div>
+          {#if nextStep || instead}
+            <Button
+              variant="subtle"
+              size="inline"
+              class="mt-3 min-h-11"
+              onclick={() => {
+                if (nextStep && !guide.isDone(nextStep)) go(next);
+                else if (instead) go(instead);
+              }}
+            >
+              Go on without an answer
+            </Button>
+          {/if}
+        {:else}
+          <p class="mt-1 text-muted-foreground">At the end: {chapterResult(next)}</p>
+          {#if needs.length > 0}
+            <h3 class="mt-5 text-sm font-medium">What you need</h3>
+            <ul class="mt-1 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+              {#each needs as need (need)}<li>{need}</li>{/each}
+            </ul>
+          {/if}
+          {#each next.limits as limit (limit)}
+            <p class="mt-4 text-sm">{limitText(limit)}</p>
           {/each}
-        </ul>
-        <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
-          <Button size="cta" onclick={() => go(next)}>
-            {next.steps.some((step) => guide.done.includes(step.id))
-              ? "Continue"
-              : "Start this part"}
-          </Button>
-          <span class="text-sm text-muted-foreground">{deviceLabel(nextStep.device, guide)}</span>
-        </div>
+          {#if next.alternatives.length > 0}
+            <p class="mt-4 text-sm text-muted-foreground">
+              There is also a different way:
+              {formatList(next.alternatives.map((id) => product(id).name))}. Set up only one of
+              them.
+            </p>
+          {/if}
+          <div class="mt-6 flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Button size="cta" onclick={() => go(next)}>
+              {next.steps.some((step) => guide.isDone(step)) ? "Continue" : "Start this part"}
+            </Button>
+            <span class="text-sm text-muted-foreground">{deviceOf(next)}</span>
+          </div>
+        {/if}
       </section>
-    {:else if !guide.complete}
+    {:else if guide.complete}
       <p class="mt-4 max-w-prose text-lead text-muted-foreground">
-        You left the other parts for later. Everything that you finished continues to work.
+        All the parts are done. Keep the alarms of the sensor and the pump on. Nocturne does not
+        replace them.
       </p>
     {:else}
       <p class="mt-4 max-w-prose text-lead text-muted-foreground">
-        All the parts are connected. Keep the alarms of the sensor and the pump on. Nocturne does
-        not replace them.
+        You left the other parts for later. Everything that you finished continues to work.
       </p>
     {/if}
 
@@ -168,11 +246,7 @@
     {#if needed.length > 0}
       <section class="mt-10" aria-labelledby="map-needed">
         <h2 id="map-needed" class="text-lg font-semibold">After that, until glucose shows</h2>
-        <ol class="mt-3 list-none border-t border-border p-0">
-          {#each needed as chapter, index (chapter.id)}
-            {@render row(chapter, index + 1)}
-          {/each}
-        </ol>
+        {@render rows(needed, 1)}
       </section>
     {/if}
 
@@ -188,11 +262,7 @@
         <summary class="w-fit cursor-pointer rounded-sm py-2 text-lg font-semibold">
           <h2 class="inline">Later, if you want ({rest.length})</h2>
         </summary>
-        <ol class="mt-3 list-none border-t border-border p-0">
-          {#each rest as chapter, index (chapter.id)}
-            {@render row(chapter, Math.min(needed.length + 2 + index, 6))}
-          {/each}
-        </ol>
+        {@render rows(rest, needed.length + 2)}
       </details>
     {/if}
 
@@ -201,51 +271,56 @@
         <summary class="w-fit cursor-pointer rounded-sm py-2 text-lg font-semibold">
           <h2 class="inline">Done ({done.length})</h2>
         </summary>
-        <ol class="mt-3 list-none border-t border-border p-0">
-          {#each done as chapter (chapter.id)}
-            {@render row(chapter, 0)}
-          {/each}
-        </ol>
+        {@render rows(done, 0)}
       </details>
     {/if}
-    <p class="mt-4 text-sm text-muted-foreground">
-      The times are samples for this prototype. Nobody measured them yet.
-    </p>
 
-    {#if plan.covered.length > 0}
+    {#if plan.covered.length + covered.length > 0}
       <section class="mt-10" aria-labelledby="map-covered">
         <h2 id="map-covered" class="text-lg font-semibold">Already covered</h2>
         <dl class="mt-3 space-y-3">
-          {#each plan.covered as item (item.title)}
+          {#each plan.covered as { what, by } (what)}
+            {@const name =
+              what === "sensor" || what === "pump" ? selected(what) : product(what).name}
             <div>
-              <dt class="font-medium">{item.title}</dt>
-              <dd class="text-sm text-muted-foreground">{item.reason}</dd>
+              <dt class="font-medium">{name}</dt>
+              <dd class="text-sm text-muted-foreground">{coveredText(name, product(by).name)}</dd>
             </div>
+          {/each}
+          {#each covered as chapter (chapter.id)}
+            {#if chapter.coveredBy}
+              <div>
+                <dt class="font-medium">{title(chapter)}</dt>
+                <dd class="text-sm text-muted-foreground">
+                  {product(chapter.coveredBy).name} already brings this data.
+                </dd>
+              </div>
+            {/if}
           {/each}
         </dl>
       </section>
     {/if}
 
-    {#if plan.notYet.length > 0}
+    {#if notYet.length > 0}
       <section class="mt-10" aria-labelledby="map-not-yet">
         <h2 id="map-not-yet" class="text-lg font-semibold">Not possible yet</h2>
-        <dl class="mt-3 space-y-3">
-          {#each plan.notYet as item (item.title)}
-            <div>
-              <dt class="font-medium">{item.title}</dt>
-              <dd class="text-sm text-muted-foreground">{item.reason}</dd>
-            </div>
+        <ul class="mt-3 list-none space-y-3 p-0">
+          {#each notYet as id (id)}
+            <li>
+              <span class="block font-medium">{product(id).name}</span>
+              <span class="block text-sm text-muted-foreground">
+                Nocturne has no way for it yet. The other parts work without it.
+              </span>
+            </li>
           {/each}
-        </dl>
+        </ul>
       </section>
     {/if}
 
     {#if openQuestions.length > 0}
       <section class="mt-10" aria-labelledby="map-open">
         <h2 id="map-open" class="text-lg font-semibold">Questions you left open</h2>
-        <p class="mt-1 text-sm text-muted-foreground">
-          The plan works without them. An answer makes it more exact.
-        </p>
+        <p class="mt-1 text-sm text-muted-foreground">An answer makes the plan more exact.</p>
         <ul class="mt-2 list-none p-0">
           {#each openQuestions as id (id)}
             <li>
@@ -255,7 +330,7 @@
                 class="min-h-11"
                 onclick={() => open({ kind: "question", id })}
               >
-                {question(id, guide).title}
+                {guide.question(id).title}
               </Button>
             </li>
           {/each}
@@ -272,8 +347,10 @@
           <li class="border-b border-border">
             <Item variant="row" size="lg" onclick={() => open({ kind: "question", id })}>
               <span class="min-w-0 flex-1">
-                <span class="block text-sm text-muted-foreground">{question(id, guide).title}</span>
-                <span class="block">{answerText(id)}</span>
+                <span class="block text-sm text-muted-foreground">{guide.question(id).title}</span>
+                <span class="block">
+                  {formatList(guide.selected(id).map((option) => option.title)) || "No answer"}
+                </span>
               </span>
               <span class="text-sm underline underline-offset-4">Change</span>
             </Item>
@@ -282,7 +359,7 @@
       </ul>
     </details>
 
-    <div class="mt-10 flex flex-wrap items-center gap-x-6 gap-y-4 border-t border-border pt-6">
+    <div class="mt-10 border-t border-border pt-6">
       <Button variant="outline" onclick={() => open({ kind: "print" })}>
         <Printer aria-hidden="true" />
         One page to print

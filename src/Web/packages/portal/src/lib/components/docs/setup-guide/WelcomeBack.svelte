@@ -3,17 +3,23 @@
   import DocsHero from "#lib/components/docs/DocsHero.svelte";
   import GuideHeading from "./GuideHeading.svelte";
   import SetupPicture from "./SetupPicture.svelte";
-  import { deviceLabel } from "./plan.svelte.js";
+  import { deviceText, stepProduct, stepText } from "./steps.svelte.js";
   import { guide } from "./guide.svelte.js";
-  import { open } from "./screens.js";
+  import { open } from "./open.js";
 
   const question = $derived(guide.mapped ? null : guide.firstUnanswered());
-  const step = $derived(guide.next && guide.nextStep(guide.next));
+  const next = $derived(guide.mapped ? guide.next : undefined);
+  // A part that asks something opens on the map, which has the question.
+  const step = $derived(next && next.asks.length === 0 ? guide.nextStep(next) : undefined);
+  const text = $derived(next && step && stepText(step, next.id, guide.stepReader));
 
   function proceed() {
     if (question) open({ kind: "question", id: question });
-    else if (step && guide.mapped) open({ kind: "step", id: step.id, stuck: false });
-    else open({ kind: "map" });
+    else if (step) open({ kind: "step", id: step.id, stuck: false });
+    else {
+      guide.reachMap();
+      open({ kind: "map" });
+    }
   }
 </script>
 
@@ -28,9 +34,9 @@
         Your answers are still here. You can continue with the next question.
       {:else if !guide.mapped}
         Your answers are still here, and your plan is ready.
-      {:else if !step && !guide.complete}
+      {:else if !next && !guide.complete}
         Your plan is still here, with the parts that you left for later.
-      {:else if !step}
+      {:else if !next}
         Your setup is complete. The plan is still here if you want to look at it.
       {:else if guide.glucoseShows}
         Glucose already shows in Nocturne. You can do the rest at any time.
@@ -38,16 +44,18 @@
         Your place is still here. The next step is ready when you are.
       {/if}
     </p>
-    {#if step && guide.mapped}
+    {#if step && text}
       <div class="mt-8 max-w-prose border-l border-border pl-4">
         <p class="text-sm text-muted-foreground">Your next step</p>
-        <p class="mt-1 text-lg font-medium">{step.title}</p>
-        <p class="mt-1 text-sm text-muted-foreground">{deviceLabel(step.device, guide)}</p>
+        <p class="mt-1 text-lg font-medium">{text.title}</p>
+        <p class="mt-1 text-sm text-muted-foreground">
+          {deviceText(text.device, guide.stepReader, stepProduct(step).name)}
+        </p>
       </div>
     {/if}
     <div class="mt-8 flex flex-wrap gap-3">
       <Button size="cta" onclick={proceed}>{step || question ? "Continue" : "Open my plan"}</Button>
-      {#if guide.mapped && step}
+      {#if step}
         <Button size="cta" variant="ghost" onclick={() => open({ kind: "map" })}>
           See the whole plan
         </Button>

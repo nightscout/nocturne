@@ -109,6 +109,8 @@ export class SetupGuide {
     phone: this.pick("phone", ["iphone", "android", "none"]),
     server: this.selected("server")[0]?.id,
   });
+  /** The data of the person goes to Nightscout now, so its parts move it. */
+  readonly moves = $derived(this.reading.selections.start === "nightscout");
   readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);
 
   question(id: QuestionId): Question {
@@ -193,8 +195,7 @@ export class SetupGuide {
     return chapters
       .slice(chapter ? chapters.findIndex(({ id }) => id === chapter.id) + 1 : 0)
       .find(
-        (other) =>
-          !isExtra(other) && !this.aside.includes(other.id) && isLeft(other, this.done)
+        (other) => !isExtra(other) && !this.aside.includes(other.id) && isLeft(other, this.done)
       );
   }
 
