@@ -122,8 +122,9 @@ public interface IStateSpanRepository
     /// <see cref="UpsertStateSpanAsync(StateSpan, WriteOrigin, CancellationToken)"/> weighs it, a span held by another source answering
     /// <see cref="StateSpanUpsert.HeldByAnotherSource"/>. A stored data exclusion is left as it is, and answers
     /// <see cref="V4.Repositories.UpsertOutcome.Unchanged"/>, where the write would leave it with no end. A stored span
-    /// of a record written with another scope is left as it is, also when it becomes one while the write runs, and answers
-    /// <see cref="StateSpanUpsert.Kept"/>.
+    /// that is another kind of record than an upload sends is left as it is, also when it becomes one while the write runs,
+    /// and answers <see cref="StateSpanUpsert.Kept"/>. One under the key of a fold (<see cref="PumpModeSpanKeys.IsOfAFold"/>)
+    /// that a person moved to another category is left as it is by every writer.
     /// </summary>
     /// <returns>Per input span, what the upsert did with it.</returns>
     Task<IReadOnlyList<StateSpanUpsert>> BulkUpsertAsync(
@@ -276,9 +277,8 @@ public interface IStateSpanRepository
     /// <summary>
     /// Deletes a state span by ID because the record that reported it is gone. A copy that reads hide behind
     /// another record's span goes alone, since that record still reports the span shown; any other span goes
-    /// as <see cref="DeleteStateSpanAsync(string, WriteOrigin, CancellationToken)"/> deletes it. A span that a person
-    /// moved out of <paramref name="category"/>, which the record reported, stays, and so does a copy of another
-    /// category.
+    /// as <see cref="DeleteStateSpanAsync(string, WriteOrigin, CancellationToken)"/> deletes it. A span that is
+    /// not in <paramref name="category"/> when it is deleted stays, and so does a copy of another category.
     /// </summary>
     /// <returns>The spans deleted, the requested one first; empty if not found.</returns>
     Task<IReadOnlyList<StateSpan>> WithdrawStateSpanAsync(
@@ -740,11 +740,11 @@ public interface IStateSpanRepository
 /// <see langword="null"/> when a row the user deleted, or one of another source, holds the span's original
 /// id, so nothing was written.
 /// </param>
-/// <param name="HeldByAnotherSource">Whether the row that blocked it is a live row of another source, or of a record written with another scope.</param>
+/// <param name="HeldByAnotherSource">Whether the row that blocked it is a live row of another source, or of another kind of record.</param>
 public sealed record StateSpanUpsert(StateSpan Span, V4.Repositories.UpsertOutcome? Outcome, bool HeldByAnotherSource = false)
 {
     /// <summary>
-    /// The category of the live row that blocked an upload, when that row is of a record written with another scope.
+    /// The category of the live row that blocked an upload, when that row is of another kind of record.
     /// </summary>
     public StateSpanCategory? Kept { get; init; }
 }

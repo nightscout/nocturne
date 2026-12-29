@@ -253,6 +253,30 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         _held.Count.Should().Be(1);
     }
 
+    /// <summary>A fold's span that a person moved stays for a connector, which is told of no other source, and a v4 client still writes its times.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_moved_span_under_the_key_of_a_fold_stays_for_a_connector_and_takes_the_times_of_a_v4_client(bool client)
+    {
+        await SeedAsync(Tandem);
+        var key = PumpModeSpanKeys.Of(Guid.NewGuid());
+        await StoredAsync(row => (row.LegacyId, row.Category) = (key, nameof(StateSpanCategory.DataExclusion)));
+        var span = Span(Tandem, "Sent", Start.AddMinutes(5), End.AddMinutes(5));
+        (span.OriginalId, span.Category) = (key, StateSpanCategory.PumpMode);
+
+        if (client)
+            await _repository.UpsertStateSpanAsync(span, WriteOrigin.Live);
+        else
+            using (UpstreamFingerprintScope.Open(new Dictionary<(string? Source, string LegacyId), string?>()))
+                (await _repository.BulkUpsertAsync([span], WriteOrigin.Live)).Should().ContainSingle().Which.Kept.Should().BeNull();
+
+        await using var db = _db.CreateContext();
+        var row = await db.StateSpans.SingleAsync(s => s.LegacyId == key);
+        (row.Category, row.StartTimestamp).Should().Be((nameof(StateSpanCategory.DataExclusion), client ? Start.AddMinutes(5) : Start));
+        _held.Count.Should().Be(0);
+    }
+
     public static TheoryData<bool> Folds => [false, true];
 
     [Theory]

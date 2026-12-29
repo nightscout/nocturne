@@ -891,7 +891,7 @@ public class StateSpanRepository : IStateSpanRepository
     /// original ids name, as it does a connector publish's (<see cref="UpstreamFingerprintScope.IsConnectorPublish"/>).
     /// A Nightscout pull (<see cref="NightscoutPull"/>) is written as a v1/v3 fold is: it restates a whole site, whose
     /// records name every uploader that sent them there. It keeps only the category a person gave a span
-    /// (<see cref="MovedByAPersonAsync"/>).
+    /// (<see cref="MovedByAPersonAsync"/>), and one under the key of a fold whole.
     /// </param>
     /// <param name="activities">Whether the spans are mapped from activities (<see cref="KeepExerciseOpen"/>).</param>
     /// <param name="keepsMetadata">
@@ -955,7 +955,8 @@ public class StateSpanRepository : IStateSpanRepository
 
                 // The keys of a fold are Nocturne's own, so one that finds another kind of span finds one a person moved.
                 var upload = !guarded && !NightscoutPull.IsUnderWay;
-                var judged = upload || PumpModeSpanKeys.IsOfAFold(stateSpan.OriginalId)
+                var folded = !keyed && PumpModeSpanKeys.IsOfAFold(stateSpan.OriginalId);
+                var judged = upload || folded
                     || (!NightscoutPull.IsUnderWay && hidden.Contains(governing));
                 var write = judged && IsAnotherKindOfRecord(governing, stateSpan)
                         ? KeyedWrite.Nothing
@@ -973,7 +974,7 @@ public class StateSpanRepository : IStateSpanRepository
                     continue;
                 }
 
-                if (upload || PumpModeSpanKeys.IsOfAFold(stateSpan.OriginalId))
+                if (upload || folded)
                     uploadedOver[governing] = stateSpan;
 
                 if (activities && !IsWritersOwn(governing, stateSpan))
@@ -1107,7 +1108,9 @@ public class StateSpanRepository : IStateSpanRepository
             using var untold = UntoldGroups.Watch(origin);
             await using var db = await _contexts.CreateAsync(cancellationToken);
             var upsert = await UpsertBatchAsync(db, stateSpans, keyed, activities, keepsMetadata: false, cancellationToken, writable);
-            if (upsert.Committed.Count(span => span.HeldByAnotherSource) is > 0 and var held)
+            // A fold's own span that a person moved is of no other source.
+            if (upsert.Committed.Zip(stateSpans).Count(w => w.First.HeldByAnotherSource
+                    && !(PumpModeSpanKeys.IsOfAFold(w.Second.OriginalId) && w.First.Span.Category != w.Second.Category)) is > 0 and var held)
                 _held?.AddHeldByAnotherSource(held);
             await LinkAndPublishAsync(db, upsert, origin, cancellationToken);
             return upsert.Committed;
@@ -1348,9 +1351,10 @@ public class StateSpanRepository : IStateSpanRepository
     /// <summary>
     /// Whether <paramref name="span"/> was uploaded as a record that is written with another scope than
     /// <paramref name="row"/>, the live row that holds its original id: one of a category another scope writes
-    /// (<see cref="StateSpanCategoryScopes"/>), or an override of a device status over one of any other origin.
-    /// The upload was authorized for its own kind, and the id is all it says about the row. A pull and a
-    /// connector publish write every kind; a v4 create names the categories its caller writes instead.
+    /// (<see cref="StateSpanCategoryScopes"/>), an override of a device status over one of any other origin, or a span of
+    /// a device status or a fold over one moved to any other category. The upload was authorized for its own kind, and
+    /// the id is all it says about the row. A pull and a connector publish write every kind, except under the key of a
+    /// fold; a v4 create names the categories its caller writes instead.
     /// </summary>
     private static bool IsAnotherKindOfRecord(StateSpanEntity row, StateSpan span)
     {
@@ -1719,19 +1723,28 @@ public class StateSpanRepository : IStateSpanRepository
         if (entity == null)
             return [];
 
+        var reported = category.ToString();
         var (withdrawn, shown, released) = await db.ExecuteInTransactionAsync<
             (IReadOnlyList<StateSpan>, IReadOnlyList<WrittenSpan>, IReadOnlyList<StateSpanEntity>)>(
             async token =>
             {
                 await DuplicateGroupPrimaries.LockGroupsOfAsync(db, RecordType.StateSpan, [entity.Id], token);
-                await LockRowsAsync(db, [entity.Id], token);
-                var stored = await db.StateSpans.AsNoTracking()
-                    .Where(s => s.Id == entity.Id)
-                    .Select(s => new { s.Category, s.IsDuplicate })
-                    .SingleOrDefaultAsync(token);
-                if (stored is null || stored.Category != category.ToString())
+                try
+                {
+                    await LockGroupToDeleteAsync(db, entity.Id, spans => spans.Where(s => s.Category == reported), writable: null, token);
+                }
+                catch (LeftScopeException)
+                {
                     return ([], [], []);
-                if (!stored.IsDuplicate)
+                }
+
+                var hidden = await db.StateSpans.AsNoTracking()
+                    .Where(s => s.Id == entity.Id)
+                    .Select(s => (bool?)s.IsDuplicate)
+                    .SingleOrDefaultAsync(token);
+                if (hidden is null)
+                    return ([], [], []);
+                if (hidden is false)
                 {
                     var group = await SoftDeleteGroupAsync(db, entity, token);
                     return (group.Deleted, AsStored(group.Promoted), group.Released);
