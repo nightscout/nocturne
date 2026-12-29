@@ -136,7 +136,12 @@ describe("a person without a site", () => {
       steps: [],
     });
     expect(plan.safeToStopAfter).toBeNull();
-    expect(stepsOf(plan, "site")).toEqual(["sign-up-provider", "open-site", "start-first-run"]);
+    expect(stepsOf(plan, "site")).toEqual([
+      "sign-up-provider",
+      "open-site",
+      "start-first-run",
+      "skip-source-in-setup",
+    ]);
   });
 
   it("is asked where the site runs", () => {

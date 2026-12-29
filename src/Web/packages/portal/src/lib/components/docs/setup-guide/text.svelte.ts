@@ -108,6 +108,9 @@ export function limitText(limit: LimitId): string {
       "When you delete or change a record in Trio, the old record stays in Nocturne and still counts in the totals.",
     "store-listing-pending":
       "Until the widget is in the Microsoft Store, you must build it yourself.",
+    "no-glucose-alerts":
+      "Nocturne cannot alert you about a low or a high glucose, because its glucose alerts use only the readings of a sensor.",
+    "not-checked": "Nobody checked yet that this works with Nocturne.",
     "service-ends": "This service ends, and you cannot get its history after the end.",
   };
   return texts[limit];

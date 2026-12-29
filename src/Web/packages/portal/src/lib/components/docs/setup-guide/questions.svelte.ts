@@ -25,7 +25,7 @@ import {
   type SystemOption,
 } from "./plan.js";
 import { PUMP_ACCOUNT, SENSOR_ACCOUNT, product, type ProductId } from "./products.js";
-import type { Option, Question, QuestionId } from "./types.js";
+import { QUESTION_IDS, type Option, type Question, type QuestionId } from "./types.js";
 
 /** What the wording and the options of a question depend on. */
 export interface Asker {
@@ -70,10 +70,10 @@ export const DISPLAYS: Readonly<Record<PlaceId, readonly ProductId[]>> = {
   home: ["alexa", "homeassistant"],
 };
 
-/** The way in that fits each kind of person, as Nocturne's own sharing page pairs them. */
+/** The way in that fits each kind of person, as the docs about sharing pair them. */
 export const PEOPLE = {
   family: "member-account",
-  school: "guest-link",
+  school: "member-account",
   clinic: "guest-link",
 } as const satisfies Record<string, ProductId>;
 
@@ -91,7 +91,13 @@ function sensors(): Option[] {
       search: words("cgm", maker, wordsOf(SENSOR_ACCOUNT[id])),
       ...deviceLook("sensor", id),
     })),
-    { id: "meter", title: "A meter with test strips", icon: Droplet, search: "finger prick bg" },
+    {
+      id: "meter",
+      title: "A meter with test strips",
+      description: "You enter each value. Nocturne cannot alert you about them.",
+      icon: Droplet,
+      search: "finger prick bg",
+    },
   ];
 }
 
@@ -99,11 +105,7 @@ function pumps(): Option[] {
   return matrix.pumps.map(({ id, name, maker }) => ({
     id,
     title: name,
-    search: words(
-      maker,
-      wordsOf(PUMP_ACCOUNT[id]),
-      systemOptions(id).map((option) => option.name ?? "")
-    ),
+    search: words(maker, wordsOf(PUMP_ACCOUNT[id])),
     ...deviceLook("pump", id),
   }));
 }
@@ -187,6 +189,34 @@ function displays(places: readonly PlaceId[]): Option[] {
       ...lookOf(id, "view"),
     }))
   );
+}
+
+const matches = (option: Option, term: string) =>
+  words(option.title, option.description, option.search).toLowerCase().includes(term);
+
+/** The options that have the words of a search in them. An empty search has all of them. */
+export function searched(options: readonly Option[], query: string): Option[] {
+  const term = query.trim().toLowerCase();
+  return options.filter((option) => matches(option, term));
+}
+
+/** An answer of another question, also of one that is not asked before an earlier answer. */
+export function answerElsewhere(
+  id: QuestionId,
+  query: string,
+  asker: Asker
+): { title: string; question: string } | undefined {
+  const askers = matrix.pumps.map((pump) => ({ ...asker, pump: pump.id, places: PLACE_IDS }));
+  const questions = QUESTION_IDS.filter((other) => other !== id && other !== "app").flatMap(
+    (other) =>
+      (other === "runner" ? askers : askers.slice(0, 1)).map((each) => question(other, each))
+  );
+  const term = query.trim().toLowerCase();
+  const all = questions.flatMap(({ title, options }) =>
+    searched(options, term).map((option) => ({ title: option.title, question: title }))
+  );
+  // The words of an account also find the devices behind it, so a name that fits comes first.
+  return all.find(({ title }) => title.toLowerCase().includes(term)) ?? all[0];
 }
 
 export function question(id: QuestionId, asker: Asker): Question {
@@ -290,6 +320,7 @@ export function question(id: QuestionId, asker: Asker): Question {
           },
         ],
         help: [
+          "Nocturne gets the readings of most sensors from the app on a phone, and not from a receiver or a reader.",
           "If the back of the phone has an apple on it, it is an iPhone. Other phones are usually Android.",
           "Without an answer, the steps say only “the phone”.",
         ],
@@ -400,11 +431,17 @@ export function question(id: QuestionId, asker: Asker): Question {
             search: "partner parent grandparent",
           },
           { id: "school", title: "School or childcare", icon: Backpack, search: "nurse teacher" },
-          { id: "clinic", title: "A care team", icon: Stethoscope, search: "doctor clinic nurse" },
+          {
+            id: "clinic",
+            title: "A care team",
+            description: "A link for one visit. It works one time and stops after 48 hours.",
+            icon: Stethoscope,
+            search: "doctor clinic nurse",
+          },
           { id: "nobody", title: "Nobody else", icon: User, alone: true },
         ],
         help: [
-          "You can invite people on any day after the setup.",
+          "You can invite people on any day after the setup. A care team that needs access for a longer time can get an account too.",
           "Without an answer, the plan invites nobody.",
         ],
       };

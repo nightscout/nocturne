@@ -1,4 +1,4 @@
-import { matrix } from "./matrix.js";
+import { matrix as pinnedMatrix, type Matrix } from "./matrix.js";
 import { planFor, systemOptions, type Chapter, type Plan, type Selections } from "./plan.js";
 import { product, type ProductId, type StepKind } from "./products.js";
 import {
@@ -26,12 +26,14 @@ const offered = <T extends string>(ids: readonly T[], chosen: readonly string[] 
   ids.filter((id) => chosen.includes(id));
 
 /** The way into Nocturne that a sensor still needs, when an app has to bring its glucose. */
-function appsFor(selections: Selections): ProductId[] {
-  const asking = planFor(selections).chapters.find(({ asks }) => asks.includes("sensor-app"));
+function appsFor(selections: Selections, matrix: Matrix): ProductId[] {
+  const asking = planFor(selections, matrix).chapters.find(({ asks }) =>
+    asks.includes("sensor-app")
+  );
   return (asking?.alternatives ?? []).filter((id) => product(id).role === "app");
 }
 
-export function readAnswers(answers: Answers, name = ""): Reading {
+export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinnedMatrix): Reading {
   const self = !chose(answers, "who", "caregiver") && !chose(answers, "who", "helper");
   const both = chose(answers, "start", "both");
   const hasSite = both || chose(answers, "start", "nocturne");
@@ -58,10 +60,16 @@ export function readAnswers(answers: Answers, name = ""): Reading {
           answers.glucose
         )[0],
     pump: answeredInsulin && !usesPump ? "none" : pump,
-    system: pump && systemOptions(pump).find(({ id }) => chose(answers, "runner", id))?.id,
+    system: pump && systemOptions(pump, matrix).find(({ id }) => chose(answers, "runner", id))?.id,
     products: [...new Set(followers)],
   };
-  const sensorApps = appsFor(withoutApp);
+  // The question is about the phone of the answer before it.
+  const phone = { iphone: "iOS", android: "Android" }[
+    offered(["iphone", "android"], answers.phone)[0] ?? ""
+  ];
+  const sensorApps = appsFor(withoutApp, matrix).filter(
+    (id) => !phone || product(id).platforms.includes(phone)
+  );
 
   const applies: Partial<Record<QuestionId, boolean>> = {
     phone: !onlyMeter,

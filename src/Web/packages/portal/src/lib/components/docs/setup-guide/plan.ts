@@ -259,10 +259,13 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     product(ofSystem).role !== "account" ||
     ofSystem === ofSensor ||
     matrix.pumpReads(pump, sensor);
+  // Without a sensor, no account and no app has glucose, whatever it can carry.
   const glucose = onePath(
     "glucose",
     candidates.filter(
-      (id) => pumpHasGlucose || id !== ofSystem || (selected.includes(id) && product(id).late)
+      (id) =>
+        !onlyMeter &&
+        (pumpHasGlucose || id !== ofSystem || (selected.includes(id) && product(id).late))
     )
   );
   const insulin = onePath("insulin", candidates);
@@ -287,10 +290,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
    */
   function glucoseChapter(): Draft | null {
     const id = "glucose";
-    if (glucose.by === null && onlyMeter) return null;
+    if (onlyMeter) return null;
     const noLivePath = glucose.by === null || lateGlucose;
     const late = glucose.by === null ? [] : [glucose.by, ...glucose.alternatives];
-    if (noLivePath && !sensor && !onlyMeter) {
+    if (noLivePath && !sensor) {
       return { id, status: "needs-answer", asks: ["sensor"], alternatives: late };
     }
     if (noLivePath && sensorApps.length > 0) {
@@ -362,11 +365,17 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const alertsChapter: Draft = {
     ...chapterOf("alerts", alerts),
     status: "to-do",
+    // A glucose rule reads the sensor only, so there is none to make for a meter.
+    limits: onlyMeter ? ["no-glucose-alerts"] : [],
     steps: [
       step("keep-device-alarms"),
-      step("make-alert-rule"),
-      ...alerts.filter((id) => product(id).support !== "not-yet").flatMap(stepsOf),
-      step("test-rule", alerts),
+      ...(onlyMeter
+        ? []
+        : [
+            step("make-alert-rule"),
+            ...alerts.filter((id) => product(id).support !== "not-yet").flatMap(stepsOf),
+            step("test-rule", alerts),
+          ]),
     ],
   };
 
@@ -412,10 +421,11 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     const connect = fromNightscout ? "connect-nightscout-in-setup" : "connect-in-setup";
     // A site goes through its first-run setup one time, so the last step is about the site too.
     const site = hosting ? [hosting] : [];
-    const noSource = onlyMeter ? [step("skip-source-in-setup", ["meter", ...site])] : [];
-    const firstRun = firstSource
-      ? [step(connect, [firstSource, ...site], { product: firstSource })]
-      : noSource;
+    const firstRun = [
+      firstSource
+        ? step(connect, [firstSource, ...site], { product: firstSource })
+        : step("skip-source-in-setup", [onlyMeter ? "meter" : "nocturne", ...site]),
+    ];
     if (!hosting) {
       return {
         id: "site",

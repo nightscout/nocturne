@@ -139,11 +139,14 @@ describe("a changed answer of a person who has a plan", () => {
 
   it("is held, says what it affects, and is dropped with the old answer", async () => {
     show("glucose");
-    expect(text()).not.toContain("This changes parts that you finished");
+    // The region is there before its text, or a screen reader stays silent.
+    const said = document.querySelector("[aria-live=polite]");
+    expect(said?.textContent.trim()).toBe("");
 
     await press("Libre 3 Plus");
     expect(guide.answers.glucose).toEqual(["dexcom-g7"]);
-    expect(text()).toContain("This changes parts that you finished: Get ready");
+    expect(said?.isConnected).toBe(true);
+    expect(said?.textContent).toContain("Get ready");
 
     await press("Keep my old answer");
     expect(guide.answers.glucose).toEqual(["dexcom-g7"]);

@@ -102,6 +102,62 @@ describe("the way through the questions", () => {
   });
 });
 
+describe("a new place in a finished plan", () => {
+  it("leads to what the person uses there, and a removed one does not", () => {
+    const guide = answered();
+    guide.reachMap();
+    guide.answer("places", ["bed", "home"]);
+    expect(guide.after("places")).toBe("displays");
+    guide.answer("displays", ["clock", "alexa"]);
+    expect(guide.after("displays")).toBeNull();
+    guide.answer("places", ["bed"]);
+    expect(guide.after("places")).toBeNull();
+  });
+});
+
+describe("the picture of the setup", () => {
+  const titles = (guide: SetupGuide) => {
+    const { through, sends, shows } = guide.picture;
+    return [through, sends, shows].map((nodes) => nodes.map(({ id }) => id));
+  };
+
+  it("starts with an empty place on each side, and grows with each answer", () => {
+    const guide = started();
+    expect(titles(guide)).toEqual([[], ["empty-in"], ["empty-out"]]);
+    guide.answer("start", ["nightscout"]);
+    expect(titles(guide)[1]).toEqual(["empty-in", "nightscout"]);
+    guide.answer("glucose", ["dexcom-g7"]);
+    expect(titles(guide)[1]).toEqual(["sensor", "nightscout"]);
+    guide.answer("insulin", ["pump"]);
+    guide.answer("pump", ["omnipod-5"]);
+    expect(titles(guide)[1]).toEqual(["sensor", "pump", "nightscout"]);
+    guide.answer("places", ["phone", "bed"]);
+    expect(titles(guide)[2]).toEqual(["place-phone", "place-bed"]);
+    guide.answer("displays", ["loopfollow", "clock"]);
+    guide.answer("people", ["family", "clinic"]);
+    expect(titles(guide)[2]).toEqual(["loopfollow", "clock", "people"]);
+    guide.answer("people", ["nobody"]);
+    expect(titles(guide)[2]).toEqual(["loopfollow", "clock"]);
+  });
+
+  it.each(["loop", "rockit"])("puts the devices behind the app that runs the pump: %s", (app) => {
+    const guide = answered();
+    expect(titles(guide).slice(0, 2)).toEqual([[], ["sensor", "pump"]]);
+    guide.answer("runner", [app]);
+    expect(titles(guide).slice(0, 2)).toEqual([["sensor", "pump"], ["app"]]);
+  });
+
+  it("says what a person enters", () => {
+    const guide = started();
+    guide.answer("glucose", ["meter"]);
+    guide.answer("insulin", ["pen"]);
+    expect(guide.picture.sends.map(({ id, detail }) => [id, detail !== undefined])).toEqual([
+      ["sensor", true],
+      ["pen", true],
+    ]);
+  });
+});
+
 describe("an answer", () => {
   it("keeps the other answers, also the ones that do not apply for a while", () => {
     const guide = answered();
@@ -216,12 +272,42 @@ describe("the storage of the browser", () => {
   it.each([
     ["no JSON", "{"],
     ["another shape", '{"answers":[]}'],
-    ["an unknown question", '{"answers":{"shoes":["big"]}}'],
   ])("is ignored with %s", (_, value) => {
     stored.set(KEY, value);
     const guide = started();
     expect(guide.started).toBe(true);
     expect(guide.begun).toBe(false);
+  });
+
+  it("of an older guide keeps what is still here", () => {
+    const guide = answered();
+    finish(guide, "get-ready");
+    const saved = JSON.parse(stored.get(KEY)!);
+    stored.set(
+      KEY,
+      JSON.stringify({ ...saved, answers: { ...saved.answers, shoes: ["big"] }, open: ["shoes"] })
+    );
+    const again = started();
+    expect(again.answers).toEqual(guide.answers);
+    expect(again.open).toEqual([]);
+    expect(again.done).toEqual(guide.done);
+  });
+
+  it("follows another tab, so that an old one brings nothing back", () => {
+    const [first, second] = [answered(), started()];
+    finish(first, "get-ready");
+    second.sync({ key: KEY, newValue: stored.get(KEY)! });
+    expect(second.done).toEqual(first.done);
+
+    second.sync({ key: "something-else", newValue: null });
+    expect(second.begun).toBe(true);
+
+    first.call("Sam");
+    first.clear();
+    second.sync({ key: KEY, newValue: null });
+    second.answer("who", ["self"]);
+    expect(stored.get(KEY)).not.toContain("Sam");
+    expect(second.answers).toEqual({ who: ["self"] });
   });
 
   it("is forgotten after 90 days without a visit", () => {

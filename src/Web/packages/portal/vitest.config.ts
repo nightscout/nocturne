@@ -36,6 +36,7 @@ export default defineConfig({
             ),
             "$app/navigation": stub("app-navigation"),
             "$app/paths": stub("app-paths"),
+            "$app/state": stub("app-state.svelte"),
           },
         },
         test: {
