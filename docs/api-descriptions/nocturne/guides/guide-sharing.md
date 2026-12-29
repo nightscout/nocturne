@@ -28,8 +28,10 @@ A share link is a host name: `https://<token>.share.<base-domain>`. A request to
 - `POST /api/v4/share/rotate?replace=true&linkCreatedAt=<time>` only replaces the link that was made at that time. Send the `linkCreatedAt` that you read. Without `replace`, a call with `linkCreatedAt` also only replaces. While another link is on, the answer is `409` with the code `share_link_replaced`, and the link that is on keeps working.
 - `linkCreatedAt` is the time when the link was made. It is null while the link is off. If it is not the time of a link that you keep, that link was replaced and no longer works.
 - `DELETE /api/v4/share` turns the link off. While it is off, `fullHistory` is false. If you turn it on again, the new link does not keep the categories or the full history of the old link.
-- `PUT /api/v4/share/scopes` and `PUT /api/v4/share/full-history` change a link that is on. While the link is off, the answer is `409` with the code `share_link_off`, and nothing is stored. `PATCH /api/v4/member-invites/members/{id}`, and the calls for the roles, the permissions and the 24-hour limit of a member, give the same answer for the Public member.
-- A person can only share the categories that they can read. If the link shares another category, they cannot show the link, replace it or turn on full history. `GET /api/v4/share` lists those categories in `callerMayNotShareScopes`.
+- `PUT /api/v4/share/scopes/{scope}` with `{"shared": true}` or `{"shared": false}` turns one category on or off. The other categories stay as they are stored, so a change that someone made after your last read is kept. Use it for a switch.
+- `PUT /api/v4/share/scopes` replaces the whole list of categories. A category that is not in your list is turned off.
+- These calls and `PUT /api/v4/share/full-history` change a link that is on. While the link is off, the answer is `409` with the code `share_link_off`, and nothing is stored. `PATCH /api/v4/member-invites/members/{id}`, and the calls for the roles, the permissions and the 24-hour limit of a member, give the same answer for the Public member.
+- A person can only share the categories that they can read. If the link shares another category, they cannot show the link, replace it or turn on full history, and they cannot change its categories, unless the change takes that category away. `GET /api/v4/share` lists those categories in `callerMayNotShareScopes`.
 
 ## Guest link
 

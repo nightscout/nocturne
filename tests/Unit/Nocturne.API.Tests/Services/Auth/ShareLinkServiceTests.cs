@@ -587,6 +587,48 @@ public sealed class ShareLinkServiceTests : IDisposable
         member.DirectPermissions.Should().BeEquivalentTo([Scope.GlucoseRead, Scope.TreatmentsRead]);
     }
 
+    [Theory]
+    [InlineData(Scope.FoodRead, true, new[] { Scope.GlucoseRead, Scope.TreatmentsRead, Scope.FoodRead })]
+    [InlineData(Scope.TreatmentsRead, false, new[] { Scope.GlucoseRead })]
+    [InlineData(Scope.TreatmentsRead, true, new[] { Scope.GlucoseRead, Scope.TreatmentsRead })]
+    [InlineData(Scope.FoodRead, false, new[] { Scope.GlucoseRead, Scope.TreatmentsRead })]
+    public async Task SwitchScope_changes_that_category_alone(string scope, bool shared, string[] expected)
+    {
+        await _service.RotateAsync(TenantId);
+        await _service.SetScopesAsync(TenantId, [Scope.GlucoseRead, Scope.TreatmentsRead]);
+
+        var dto = await _service.SwitchScopeAsync(TenantId, scope, shared);
+
+        dto.Scopes.Should().BeEquivalentTo(expected);
+        (await GetPublicMemberAsync()).DirectPermissions.Should().BeEquivalentTo(expected);
+    }
+
+    [Fact]
+    public async Task SwitchScope_keeps_the_other_categories_a_role_gave_and_drops_the_role()
+    {
+        await _service.RotateAsync(TenantId);
+        await GivePublicMemberARoleAsync(Scope.TreatmentsReadWrite);
+
+        var dto = await _service.SwitchScopeAsync(TenantId, Scope.GlucoseRead, shared: false);
+
+        dto.Scopes.Should().BeEquivalentTo([Scope.TreatmentsRead]);
+        var member = await GetPublicMemberAsync();
+        member.MemberRoles.Should().BeEmpty();
+        member.DirectPermissions.Should().BeEquivalentTo([Scope.TreatmentsRead]);
+    }
+
+    [Theory]
+    [InlineData(Scope.GlucoseReadWrite, true)]
+    [InlineData(Scope.MembersManage, true)]
+    [InlineData(Scope.MembersManage, false)]
+    public async Task SwitchScope_rejects_a_scope_outside_the_public_allow_list(string scope, bool shared)
+    {
+        await _service.RotateAsync(TenantId);
+
+        await FluentActions.Awaiting(() => _service.SwitchScopeAsync(TenantId, scope, shared))
+            .Should().ThrowAsync<ArgumentException>();
+    }
+
     [Fact]
     public async Task SetScopes_allows_an_empty_list_while_the_link_stays_live()
     {

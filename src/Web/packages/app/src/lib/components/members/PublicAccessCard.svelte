@@ -24,7 +24,7 @@
     rotateShareLink,
     disableShareLink,
     setShareLinkFullHistory,
-    setShareLinkScopes,
+    setShareLinkScope,
   } from "#lib/api/generated/shareLinks.generated.remote.js";
   import { categoriesIn } from "./data-categories";
   import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
@@ -61,11 +61,15 @@
 
   // Optimistic overrides held only while a mutation is in flight; null = use server truth.
   let pendingEnabled = $state<boolean | null>(null);
-  let pendingScopes = $state<string[] | null>(null);
+  /** By category, the last switch the person made of it. */
+  let pendingScopes = $state.raw<Record<string, { shared: boolean }>>({});
   let pendingFullHistory = $state<boolean | null>(null);
 
   const enabled = $derived(pendingEnabled ?? share?.enabled ?? false);
-  const scopes = $derived(pendingScopes ?? share?.scopes ?? []);
+  const scopes = $derived([
+    ...(share?.scopes ?? []).filter((scope) => !(scope in pendingScopes)),
+    ...Object.keys(pendingScopes).filter((scope) => pendingScopes[scope].shared),
+  ]);
   const fullHistory = $derived(pendingFullHistory ?? share?.fullHistory ?? false);
 
   let busy = $state(false);
@@ -76,7 +80,7 @@
   let confirmingFor = $state<{ linkCreatedAt: string | undefined } | null>(null);
   const copy = createCopyFeedback();
   let errorMessage = $state<string | null>(null);
-  let scopeWritesInFlight = $state(0);
+  let lastScopeWrite: Promise<void> = Promise.resolve();
 
   type ShareLink = Awaited<ReturnType<typeof revealShareLink>>;
 
@@ -349,20 +353,26 @@
     );
   }
 
-  async function toggleScope(scope: string) {
-    const list = [...toggled(new Set(scopes), scope)];
-    pendingScopes = list;
+  /**
+   * Sends the switches one after the other, so that the last one of a category wins, and the read
+   * that comes with the last answer has them all.
+   */
+  function switchScope(scope: string, shared: boolean) {
+    const change = { shared };
+    pendingScopes = { ...pendingScopes, [scope]: change };
     errorMessage = null;
-    scopeWritesInFlight++;
-    try {
-      await setShareLinkScopes({ scopes: list });
-    } catch (err) {
-      await showChangeRefusal(err, "Could not update what is shared. Try again.");
-    } finally {
-      // Hold the optimistic value until every concurrent toggle settles, then fall back to
-      // server truth — the generated command already refreshed getShareLink.
-      if (--scopeWritesInFlight === 0) pendingScopes = null;
-    }
+    lastScopeWrite = lastScopeWrite.then(async () => {
+      try {
+        await setShareLinkScope({ scope, request: change });
+      } catch (err) {
+        await showChangeRefusal(err, "Could not update what is shared. Try again.");
+      } finally {
+        if (pendingScopes[scope] === change) {
+          const { [scope]: _settled, ...rest } = pendingScopes;
+          pendingScopes = rest;
+        }
+      }
+    });
   }
 
   async function setWindow(fh: boolean) {
@@ -637,7 +647,7 @@
                 <Switch
                   checked={on}
                   disabled={scopeLocked}
-                  onCheckedChange={() => toggleScope(cat.scope)}
+                  onCheckedChange={(shared: boolean) => switchScope(cat.scope, shared)}
                   aria-label={dataCategoryName(cat)}
                   aria-describedby={lockedBy}
                 />

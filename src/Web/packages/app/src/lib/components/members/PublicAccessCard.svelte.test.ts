@@ -110,7 +110,17 @@ const setShareLinkFullHistory = vi.fn(async () => {
   await refuseWhenOff();
   if (madeElsewhere) share = madeElsewhere;
 });
-const setShareLinkScopes = vi.fn(refuseWhenOff);
+interface ScopeRequest {
+  scope: string;
+  request: { shared: boolean };
+}
+/** Changes that category alone of what the link shares now, which this card may not have read. */
+const setShareLinkScope = vi.fn(async ({ scope, request }: ScopeRequest) => {
+  await refuseWhenOff();
+  const now = madeElsewhere ?? share;
+  const others = now.scopes.filter((s) => s !== scope);
+  share = { ...now, scopes: request.shared ? [...others, scope] : others };
+});
 
 const NEW_URL = "https://srqpnmkjhgfedcba.share.example.com";
 const newerShare: ShareState = { ...enabledShare, linkCreatedAt: "2026-12-01T09:00:00.654321Z" };
@@ -167,7 +177,7 @@ vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
   revealShareLink: () => revealShareLink(),
   rotateShareLink: (request: RotateRequest) => rotateShareLink(request),
   setShareLinkFullHistory: () => setShareLinkFullHistory(),
-  setShareLinkScopes: () => setShareLinkScopes(),
+  setShareLinkScope: () => setShareLinkScope(),
 }));
 
 import PublicAccessCard from "./PublicAccessCard.svelte";
@@ -232,7 +242,7 @@ describe("PublicAccessCard", () => {
   });
 
   it.each([
-    ["a category", "switch", "Treatments", setShareLinkScopes],
+    ["a category", "switch", "Treatments", setShareLinkScope],
     ["the time window", "radio", "All history", setShareLinkFullHistory],
   ] as const)(
     "says that a change to %s was not saved when the link is off, and shows it as off",
@@ -658,7 +668,7 @@ describe("PublicAccessCard", () => {
   it("describes a new link with 24 hours while a change to the time window still runs", async () => {
     turnedOffElsewhere = true;
     let refuseCategory!: () => void;
-    setShareLinkScopes.mockImplementationOnce(() =>
+    setShareLinkScope.mockImplementationOnce(() =>
       new Promise<void>((resolve) => (refuseCategory = resolve)).then(refuseWhenOff)
     );
     let refuseWindow!: () => void;
@@ -683,6 +693,72 @@ describe("PublicAccessCard", () => {
 
     await expect.element(browser.getByTestId("public-access-window")).toBeVisible();
     expect(document.querySelector('[data-testid="public-access-new-link"]')).toBeNull();
+  });
+
+  it("changes only the category that is switched, when another tab turned one off", async () => {
+    share = { ...enabledShare, scopes: ["glucose.read", "food.read"] };
+    madeElsewhere = { ...enabledShare, scopes: ["glucose.read"] };
+    await render(PublicAccessCard);
+    await expect.element(browser.getByRole("switch", { name: "Food" })).toBeChecked();
+
+    await browser.getByRole("switch", { name: "Devices" }).click();
+
+    await expect.element(browser.getByRole("switch", { name: "Food" })).not.toBeChecked();
+    await expect.element(browser.getByRole("switch", { name: "Devices" })).toBeChecked();
+    expect(setShareLinkScope.mock.calls).toEqual([
+      [{ scope: "devices.read", request: { shared: true } }],
+    ]);
+  });
+
+  it("sends switches in the order they were made, and shows each at once", async () => {
+    const answers: (() => void)[] = [];
+    const answerLater = async ({ scope, request }: ScopeRequest) => {
+      await new Promise<void>((resolve) => answers.push(resolve));
+      const others = share.scopes.filter((s) => s !== scope);
+      share = { ...share, scopes: request.shared ? [...others, scope] : others };
+    };
+    setShareLinkScope
+      .mockImplementationOnce(answerLater)
+      .mockImplementationOnce(answerLater)
+      .mockImplementationOnce(answerLater);
+    await render(PublicAccessCard);
+    const devices = browser.getByRole("switch", { name: "Devices" });
+    const food = browser.getByRole("switch", { name: "Food" });
+
+    await devices.click();
+    await food.click();
+    await devices.click();
+
+    await expect.element(food).toBeChecked();
+    await expect.element(devices).not.toBeChecked();
+    await expect.poll(() => answers.length).toBe(1);
+    answers[0]();
+    await expect.poll(() => answers.length).toBe(2);
+    await expect.element(devices).not.toBeChecked();
+    answers[1]();
+    await expect.poll(() => answers.length).toBe(3);
+    answers[2]();
+
+    await expect.poll(() => share.scopes).toEqual(["glucose.read", "food.read"]);
+    await expect.element(food).toBeChecked();
+    await expect.element(devices).not.toBeChecked();
+    expect(setShareLinkScope.mock.calls.map(([call]) => call)).toEqual([
+      { scope: "devices.read", request: { shared: true } },
+      { scope: "food.read", request: { shared: true } },
+      { scope: "devices.read", request: { shared: false } },
+    ]);
+  });
+
+  it("takes back only the switch that was refused, and still sends the next one", async () => {
+    setShareLinkScope.mockImplementationOnce(async () => error(403, "You cannot share this."));
+    await render(PublicAccessCard);
+
+    await browser.getByRole("switch", { name: "Devices" }).click();
+    await browser.getByRole("switch", { name: "Food" }).click();
+
+    await expect.element(browser.getByRole("switch", { name: "Devices" })).not.toBeChecked();
+    await expect.element(browser.getByRole("switch", { name: "Food" })).toBeChecked();
+    await expect.poll(() => share.scopes).toEqual(["glucose.read", "food.read"]);
   });
 
   it("names each category the link can share, with what it holds", async () => {
