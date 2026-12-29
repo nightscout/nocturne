@@ -178,7 +178,13 @@ public sealed class TenantlessDashboardPathsTests
     [InlineData("/api/v4/me/tenants/validate-slug", "GET")]
     [InlineData("/api/v4/admin/tenant-invites", "POST")]
     [InlineData("/api/v4/admin/platform-settings", "GET")]
+    [InlineData("/api/v4/admin/platform-settings/telegram", "PUT")]
     [InlineData("/api/v4/admin/relay", "GET")]
+    [InlineData("/api/v4/admin/relay/connect", "POST")]
+    [InlineData("/api/v4/admin/platform-policy", "GET")]
+    [InlineData("/api/v4/admin/platform-policy", "PUT")]
+    [InlineData("/api/v4/admin/telemetry/usage-report", "GET")]
+    [InlineData("/api/v4/platform/transition-status", "GET")]
     public void Every_request_of_the_server_pages_is_served_without_a_tenant_and_never_as_the_sole_one(string path, string method)
     {
         TenantResolutionMiddleware.IsTenantlessAllowed(path, method).Should().BeTrue();

@@ -54,12 +54,14 @@ describe("access requests approval", () => {
         name: "Sam",
         siteId: HOME,
         siteName: "Home",
+        siteSlug: "home",
       },
       {
         subjectId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
         name: "Jo",
         siteId: OTHER,
         siteName: "Other site",
+        siteSlug: "other",
       }
     );
     options = {
@@ -81,8 +83,8 @@ describe("access requests approval", () => {
   it("names the site of each request, and reads the roles of that site", async () => {
     await render(AccessRequestsPage);
 
-    await expect.element(page.getByText("Request for the site Home")).toBeVisible();
-    await expect.element(page.getByText("Request for the site Other site")).toBeVisible();
+    await expect.element(page.getByText("Request for the site Home (home)")).toBeVisible();
+    await expect.element(page.getByText("Request for the site Other site (other)")).toBeVisible();
     for (const { subjectId } of requests) {
       expect(mocks.getGrantOptions).toHaveBeenCalledWith({ subjectId, tenantId: undefined });
     }

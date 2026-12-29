@@ -58,6 +58,7 @@ public sealed class AccessRequestServiceTests : IDisposable
             TestDirectMembership.Build(_dbContext.AsFactory(), TimeProvider.System, announcer: InertTeamStaff.Announcer(_teams)));
 
         _dbContext.Tenants.Add(new TenantEntity { Id = _tenantId, Slug = "test", DisplayName = "Test" });
+        _dbContext.Subjects.Add(new SubjectEntity { Id = Approver, Name = "Approver", IsActive = true, IsPlatformAdmin = true });
         _dbContext.SaveChanges();
     }
 
@@ -333,9 +334,10 @@ public sealed class AccessRequestServiceTests : IDisposable
 
     [Theory]
     [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
     [InlineData(false, true, false)]
-    [InlineData(false, false, true)]
-    public async Task TheSiteOfARequestThatNamesNone_isThatOfItsMembershipRequest_orTheOnlySite(
+    [InlineData(false, false, false)]
+    public async Task TheSiteOfARequestThatNamesNone_isThatOfItsMembershipRequest_andNeverGuessed(
         bool filedHere, bool severalSites, bool known)
     {
         if (severalSites)
@@ -387,6 +389,39 @@ public sealed class AccessRequestServiceTests : IDisposable
 
         (await _service.ListPendingAsync()).Select(r => (r.Requester.Id, r.Site?.Id)).Should().BeEquivalentTo(
             new (Guid, Guid?)[] { (here, _tenantId), (elsewhere, other), (filed, _tenantId), (unknown, null) });
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task Approve_byASubjectWhoIsNoActiveAdministratorUnderTheLocks_writesNothing(bool active, bool admin)
+    {
+        var requestorId = await SeedPendingRequestAsync();
+        await _dbContext.Subjects.Where(s => s.Id == Approver)
+            .ExecuteUpdateAsync(s => s.SetProperty(x => x.IsActive, active).SetProperty(x => x.IsPlatformAdmin, admin));
+
+        (await Approve(requestorId, directPermissions: ["glucose.read"])).Outcome
+            .Should().Be(ApproveAccessRequestOutcome.ApproverNoLongerAdmin);
+        await ShouldBeLeftPendingAsync(requestorId);
+    }
+
+    [Fact]
+    public async Task Approve_intoASiteWhoseDeletionStartsMeanwhile_writesNothing()
+    {
+        var requestorId = await SeedPendingRequestAsync();
+        _roles
+            .Setup(s => s.ValidateRoleGrantAsync(
+                It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns(async () =>
+            {
+                await _dbContext.Tenants.Where(t => t.Id == _tenantId)
+                    .ExecuteUpdateAsync(t => t.SetProperty(x => x.DeletionStartedAt, DateTime.UtcNow));
+                return RoleGrantValidation.Valid;
+            });
+
+        (await Approve(requestorId, directPermissions: ["glucose.read"])).Outcome.Should().Be(ApproveAccessRequestOutcome.SiteNotFound);
+        await ShouldBeLeftPendingAsync(requestorId);
     }
 
     private async Task<Guid> SeedTenantAsync(string slug, bool deletionStarted = false)

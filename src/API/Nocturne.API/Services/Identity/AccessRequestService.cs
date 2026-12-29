@@ -82,12 +82,6 @@ public class AccessRequestService(
             }
         }
 
-        if (filed.Count < unnamed.Count && await tenants.ListNonDemoAsync(2, ct) is [var only])
-        {
-            foreach (var subjectId in unnamed)
-                filed.TryAdd(subjectId, only.Id);
-        }
-
         return filed;
     }
 
@@ -139,6 +133,14 @@ public class AccessRequestService(
                 tenantId, subjectId,
                 async (writers, requester, token) =>
                 {
+                    // Judged before the locks were held. A caller with no membership of the site is read by nothing
+                    // else under them, and a site whose deletion started takes the new membership with it.
+                    if (decidedBySubjectId is { } decider
+                        && await writers.Accounts.GetSignInStateAsync(decider, token) is not { IsActivePlatformAdmin: true })
+                        throw new RefusedCommitException<ApproveAccessRequestOutcome>(ApproveAccessRequestOutcome.ApproverNoLongerAdmin);
+                    if (await new TenantRepository(writers.Unit).GetAsync(tenantId, token) is not { DeletionStartedAt: null })
+                        throw new RefusedCommitException<ApproveAccessRequestOutcome>(ApproveAccessRequestOutcome.SiteNotFound);
+
                     if (requester.ApprovalStatus != nameof(ApprovalStatus.Pending))
                         throw new RefusedCommitException<ApproveAccessRequestOutcome>(
                             await writers.Members.IsDirectMemberAsync(tenantId, subjectId, time.GetUtcNow().UtcDateTime, token)

@@ -56,6 +56,7 @@ public class AccessRequestController(
             CreatedAt = r.Requester.CreatedAt,
             SiteId = r.Site?.Id,
             SiteName = r.Site?.DisplayName,
+            SiteSlug = r.Site?.Slug,
         }).ToList());
     }
 
@@ -124,10 +125,10 @@ public class AccessRequestController(
                 approver.Caller,
                 ct);
         }
-        catch (CallerAccessLoweredException lowered)
+        catch (CallerAccessLoweredException)
         {
-            // The approver is read again from their membership, so the action judges what they hold now.
-            return lowered.StillMember ? await Approve(subjectId, request, ct) : Challenge();
+            // Judged again on what they hold now, which is data only once they have left the site.
+            return await Approve(subjectId, request, ct);
         }
 
         switch (result.Outcome)
@@ -142,6 +143,8 @@ public class AccessRequestController(
                     detail: grantRefusal.Description,
                     statusCode: exceedsCaller ? 403 : 400,
                     title: exceedsCaller ? "Forbidden" : "Bad Request");
+            case ApproveAccessRequestOutcome.ApproverNoLongerAdmin:
+                return Challenge();
             case ApproveAccessRequestOutcome.ExemptFromHistoryClamp:
                 return this.BadRequestProblem(MemberScopeResolver.ExemptFromHistoryClampDetail);
             case ApproveAccessRequestOutcome.OwnerAccessEnds:
@@ -219,6 +222,9 @@ public class AccessRequestDto
 
     /// <summary>The name of that site.</summary>
     public string? SiteName { get; set; }
+
+    /// <summary>The address of that site, which tells apart two sites of one name.</summary>
+    public string? SiteSlug { get; set; }
 }
 
 /// <param name="Roles">Every role of the site.</param>

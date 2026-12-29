@@ -26,6 +26,9 @@ public enum ApproveAccessRequestOutcome
 
     /// <summary>The tenant the caller named does not exist, or is being deleted.</summary>
     SiteNotFound,
+
+    /// <summary>The approving subject stopped being an active platform administrator while the approval waited.</summary>
+    ApproverNoLongerAdmin,
     AlreadyMember,
 }
 
@@ -43,8 +46,9 @@ public sealed record PendingAccessRequest(SubjectRecord Requester, TenantRecord?
 /// </summary>
 /// <remarks>
 /// A request is for the tenant it was made on, whichever address the administrator answers it from, and nothing
-/// here reads the request's own tenant. That tenant is the one the subject names. A subject from before it named
-/// one has the tenant of its pending membership request, or the only tenant of a server that has one.
+/// here reads the request's own tenant. That tenant is the one the subject names, or for a subject from before it
+/// named one, that of its pending membership request. With neither it is not known, also on a server with one
+/// tenant: the one asked for may have been deleted.
 /// </remarks>
 public interface IAccessRequestService
 {

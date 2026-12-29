@@ -105,6 +105,15 @@ public sealed class AccessRequestControllerTests : IDisposable
             ((ObjectResult)result).StatusCode.Should().Be(code);
     }
 
+    [Fact]
+    public async Task Approve_byAnApproverWhoIsNoAdministratorAnyMore_isChallenged()
+    {
+        SetupApprove(new ApproveAccessRequestResult(ApproveAccessRequestOutcome.ApproverNoLongerAdmin));
+
+        (await _controller.Approve(Guid.CreateVersion7(), new ApproveAccessRequestRequest(), CancellationToken.None))
+            .Should().BeOfType<ChallengeResult>();
+    }
+
     [Theory]
     [InlineData(RoleGrantValidation.ForeignRole, 400, "Bad Request")]
     [InlineData(RoleGrantValidation.ExceedsGranter, 403, "Forbidden")]
@@ -270,23 +279,21 @@ public sealed class AccessRequestControllerTests : IDisposable
                 scopes = given;
                 if (asked++ > 0)
                     return Task.FromResult(new ApproveAccessRequestResult(ApproveAccessRequestOutcome.Approved));
-                JoinTheSite(direct: true, [Scope.GlucoseRead]);
+                if (stillMember)
+                    JoinTheSite(direct: true, [Scope.GlucoseRead]);
+                else
+                    _members.Reset();
                 throw new CallerAccessLoweredException(stillMember);
             });
 
         var result = await _controller.Approve(
             Guid.CreateVersion7(), new ApproveAccessRequestRequest { DirectPermissions = ["glucose.read"] }, CancellationToken.None);
 
-        if (stillMember)
-        {
-            result.Should().BeOfType<OkResult>();
-            scopes.Should().NotContain(Scope.FullAccess);
-        }
-        else
-        {
-            result.Should().BeOfType<ChallengeResult>();
-            asked.Should().Be(1);
-        }
+        result.Should().BeOfType<OkResult>();
+        asked.Should().Be(2);
+        scopes.Should().NotContain(Scope.FullAccess);
+        Scope.ValidateGrant([Scope.TreatmentsRead], scopes!).Should().Match<GrantCeilingViolation?>(
+            v => (v == null) == !stillMember, "without a membership the rule is data, with one it is what the membership gives");
     }
 
     [Fact]
