@@ -221,14 +221,12 @@ public sealed class MealPairing
         if (dose.CorrelationId is { } id && _mealByCorrelation.TryGetValue(id, out var linked))
             return linked;
 
-        int? nearest = null;
-        for (var i = SortedSearch.FirstEndingAfter(Meals, dose.Mills - EventAnchors.BolusAfterMealMs - 1, static m => m.Mills);
-             i < Meals.Count && Meals[i].Mills <= dose.Mills + EventAnchors.BolusBeforeMealMs;
-             i++)
-        {
-            if (nearest is not { } best || Math.Abs(Meals[i].Mills - dose.Mills) < Math.Abs(Meals[best].Mills - dose.Mills))
-                nearest = i;
-        }
-        return nearest;
+        // The nearest meal is one of the two on either side of the dose.
+        var next = SortedSearch.FirstEndingAfter(Meals, dose.Mills - 1, static m => m.Mills);
+        var after = next < Meals.Count ? Meals[next].Mills - dose.Mills : long.MaxValue;
+        var before = next > 0 ? dose.Mills - Meals[next - 1].Mills : long.MaxValue;
+        if (before <= EventAnchors.BolusAfterMealMs && before <= after)
+            return next - 1;
+        return after <= EventAnchors.BolusBeforeMealMs ? next : null;
     }
 }

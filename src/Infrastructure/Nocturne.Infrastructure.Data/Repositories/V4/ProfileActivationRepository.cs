@@ -34,13 +34,25 @@ public class ProfileActivationRepository
 
     protected override DateTime? RecencyOf(ProfileActivationEntity row) => row.EndTimestamp;
 
+    /// <remarks>A changed activation is settled among its neighbours, and the writer cannot see which ones the stored one ended.</remarks>
+    protected override bool LeavesHiddenAsStored => true;
+
     protected override void ApplyUpdate(ProfileActivationEntity target, ProfileActivation source) =>
         ProfileActivationMapper.UpdateEntity(target, source);
 
-    public async Task<IReadOnlyList<ProfileActivation>> GetOverlappingAsync(
+    public Task<IReadOnlyList<ProfileActivation>> GetOverlappingAsync(
         DateTime from, DateTime to, int limit, CancellationToken ct = default) =>
-        await HistoryReadWindow.BetweenChangesAsync(
-            this, ("overlapping", limit), [from, to],
+        BetweenActivationsAsync(("overlapping", limit), from, to, () => ReadOverlappingAsync(from, to, limit, ct), ct);
+
+    public Task<IReadOnlyList<ProfileActivation>> GetOverlappingWithoutSnapshotsAsync(
+        DateTime from, DateTime to, int limit, CancellationToken ct = default) =>
+        BetweenActivationsAsync(
+            ("overlapping without snapshots", limit), from, to, () => ReadOverlappingWithoutSnapshotsAsync(from, to, limit, ct), ct);
+
+    private Task<IReadOnlyList<ProfileActivation>> BetweenActivationsAsync(
+        object what, DateTime from, DateTime to, Func<Task<IReadOnlyList<ProfileActivation>>> read, CancellationToken ct) =>
+        HistoryReadWindow.BetweenChangesAsync(
+            this, what, [from, to],
             async (first, last) =>
             {
                 await using var ctx = await ContextFactory.CreateAsync(ct);
@@ -50,20 +62,59 @@ public class ProfileActivationRepository
                     .ToListAsync(ct);
                 return [.. spans.Select(s => s.Timestamp), .. spans.Select(s => s.EndTimestamp).OfType<DateTime>()];
             },
-            () => ReadOverlappingAsync(from, to, limit, ct));
+            read);
 
     private async Task<IReadOnlyList<ProfileActivation>> ReadOverlappingAsync(
         DateTime from, DateTime to, int limit, CancellationToken ct)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entities = await ctx.ProfileActivations.AsNoTracking()
-            .OverlapsWindow(e => e.Timestamp, e => e.EndTimestamp, from, to, OverlapEdges.EndAtFromExcluded)
-            .OrderByDescending(e => e.Timestamp)
-            .ThenByDescending(e => e.Id)
-            .Take(limit)
+        var entities = await Overlapping(ctx, from, to, limit).ToListAsync(ct);
+        return entities.Select(ProfileActivationMapper.ToDomainModel).Reverse().ToList();
+    }
+
+    private async Task<IReadOnlyList<ProfileActivation>> ReadOverlappingWithoutSnapshotsAsync(
+        DateTime from, DateTime to, int limit, CancellationToken ct)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var entities = await Overlapping(ctx, from, to, limit)
+            .Select(e => new ProfileActivationEntity
+            {
+                Id = e.Id,
+                Timestamp = e.Timestamp,
+                UtcOffset = e.UtcOffset,
+                Device = e.Device,
+                App = e.App,
+                DataSource = e.DataSource,
+                CorrelationId = e.CorrelationId,
+                LegacyId = e.LegacyId,
+                SysCreatedAt = e.SysCreatedAt,
+                SysUpdatedAt = e.SysUpdatedAt,
+                EndTimestamp = e.EndTimestamp,
+                Phase = e.Phase,
+                Origin = e.Origin,
+                BaseProfileName = e.BaseProfileName,
+                Percentage = e.Percentage,
+                TimeshiftMs = e.TimeshiftMs,
+                RequestedDurationMs = e.RequestedDurationMs,
+                RequestedActivationId = e.RequestedActivationId,
+                SnapshotIsCustomized = e.SnapshotIsCustomized,
+                EnteredBy = e.EnteredBy,
+                EndedAt = e.EndedAt,
+                EndedBy = e.EndedBy,
+                SyncIdentifier = e.SyncIdentifier,
+                DeviceId = e.DeviceId,
+                PatientDeviceId = e.PatientDeviceId,
+            })
             .ToListAsync(ct);
         return entities.Select(ProfileActivationMapper.ToDomainModel).Reverse().ToList();
     }
+
+    private static IQueryable<ProfileActivationEntity> Overlapping(NocturneDbContext ctx, DateTime from, DateTime to, int limit) =>
+        ctx.ProfileActivations.AsNoTracking()
+            .OverlapsWindow(e => e.Timestamp, e => e.EndTimestamp, from, to, OverlapEdges.EndAtFromExcluded)
+            .OrderByDescending(e => e.Timestamp)
+            .ThenByDescending(e => e.Id)
+            .Take(limit);
 
     public async Task<IReadOnlyList<ProfileActivation>> GetStartingAfterAsync(
         DateTime after, int limit, CancellationToken ct = default)
@@ -131,6 +182,18 @@ public class ProfileActivationRepository
             .ThenBy(e => e.Id)
             .ToListAsync(ct);
         return entities.Select(ProfileActivationMapper.ToDomainModel).ToList();
+    }
+
+    public async Task<bool> IsHeldByAnotherWriterAsync(
+        string dataSource, string syncIdentifier, CancellationToken ct = default)
+    {
+        var uploader = nameof(ProfileActivationOrigin.Uploader);
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        return await ctx.WriteWithHistoryClampLiftedAsync(
+            token => ctx.ProfileActivations.AnyAsync(
+                e => e.DataSource == dataSource && e.SyncIdentifier == syncIdentifier
+                    && (e.Origin != uploader || e.LegacyId != null), token),
+            ct);
     }
 
     public async Task<int> SettleAsync(

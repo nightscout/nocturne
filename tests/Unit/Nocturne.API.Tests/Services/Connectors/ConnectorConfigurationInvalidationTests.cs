@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
@@ -31,6 +32,9 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
     /// <summary>The name the configuration is stored and invalidated under, whatever the writer passed.</summary>
     private const string CanonicalName = "glooko";
 
+    /// <summary>Marks a secret the encryption service has sealed.</summary>
+    private const string Sealed = "sealed:";
+
     private readonly SqliteTestDatabase _db;
     private readonly NocturneDbContext _dbContext;
     private readonly Guid _tenantId = Guid.CreateVersion7();
@@ -56,10 +60,10 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         encryption.Setup(e => e.IsConfigured).Returns(true);
         encryption
             .Setup(e => e.EncryptSecrets(It.IsAny<Dictionary<string, string>>()))
-            .Returns<Dictionary<string, string>>(d => d);
+            .Returns<Dictionary<string, string>>(d => d.ToDictionary(p => p.Key, p => Sealed + p.Value));
         encryption
             .Setup(e => e.DecryptSecrets(It.IsAny<Dictionary<string, string>>()))
-            .Returns<Dictionary<string, string>>(d => d);
+            .Returns<Dictionary<string, string>>(d => d.ToDictionary(p => p.Key, p => p.Value.Replace(Sealed, "")));
 
         var nudge = new ConnectorPollerNudge();
         nudge.Subscribe(CanonicalName, _nudged.Add);
@@ -73,6 +77,8 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [new RecordingInvalidator(_invalidated), nudge],
             TimeProvider.System,
@@ -104,9 +110,27 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveConfigurationWithSecretsAsync_SealsTheSecretsAndInvalidatesForTheTenant()
+    {
+        await _service.SaveConfigurationWithSecretsAsync(
+            ConnectorName, JsonDocument.Parse("""{"username":"a"}"""),
+            new Dictionary<string, string> { ["refresh_token"] = "t" }, "someone");
+
+        var stored = (await _configurations.FindAsync(CanonicalName, default))!;
+        stored.SecretsJson.Should().Contain(Sealed + "t");
+        stored.ConfigurationJson.Should().Contain("\"username\"").And.NotContain("refresh_token");
+        stored.ModifiedBy.Should().Be("someone");
+        _invalidated.Should().ContainSingle().Which.Should().Be((CanonicalName, _tenantId));
+        _nudged.Should().ContainSingle().Which.Should().Be(_tenantId);
+    }
+
+    [Fact]
     public async Task SaveRuntimeSecretsAsync_StoresTheSecretsAndEmptiesNoCacheNorNudgesThePoller()
     {
-        await _service.SaveRuntimeSecretsAsync(ConnectorName, new Dictionary<string, string> { ["refresh_token"] = "rotated" });
+        await _configurations.SetActiveAsync(CanonicalName, isActive: true, modifiedBy: null, default);
+
+        await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" });
 
         (await _service.GetSecretsAsync(ConnectorName)).Should().Contain("refresh_token", "rotated");
         (await _configurations.FindAsync(CanonicalName, default))!.ModifiedBy
@@ -116,12 +140,49 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveRuntimeSecretsAsync_CreatesNothingForAConnectorWithNoConfiguration()
+    {
+        (await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" }))
+            .Should().BeFalse();
+
+        (await _configurations.FindAsync(CanonicalName, default)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SaveRuntimeSecretsAsync_KeepsSecretsChangedSinceTheRunReadThem()
+    {
+        var read = new Dictionary<string, string> { ["password"] = "old" };
+        await _service.SaveSecretsAsync(ConnectorName, new() { ["password"] = "new" }, modifiedBy: "owner", saver: null);
+
+        (await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, read, new Dictionary<string, string>(read) { ["refresh_token"] = "rotated" }))
+            .Should().BeFalse();
+
+        (await _service.GetSecretsAsync(ConnectorName)).Should().BeEquivalentTo(new Dictionary<string, string> { ["password"] = "new" });
+        (await _configurations.FindAsync(CanonicalName, default))!.ModifiedBy.Should().Be("owner");
+    }
+
+    [Fact]
+    public async Task SaveRuntimeSecretsAsync_OfSecretsTheConnectorAlreadyHolds_WritesNothingAndSaysItHoldsThem()
+    {
+        var held = new Dictionary<string, string> { ["refresh_token"] = "rotated" };
+        await _service.SaveSecretsAsync(ConnectorName, held, modifiedBy: "owner", saver: null);
+
+        (await _service.SaveRuntimeSecretsAsync(ConnectorName, new Dictionary<string, string>(), held)).Should().BeTrue();
+
+        (await _configurations.FindAsync(CanonicalName, default))!.ModifiedBy.Should().Be("owner");
+    }
+
+    [Fact]
     public async Task APersonsWrite_EndsTheSignInHold_AndKeepsTheOtherState()
     {
         Func<Task>[] writes =
         [
             () => _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse("{\"enabled\":true}")),
             () => _service.SaveSecretsAsync(ConnectorName, new Dictionary<string, string> { ["password"] = "x" }, modifiedBy: null, saver: null),
+            () => _service.SaveConfigurationWithSecretsAsync(
+                ConnectorName, JsonDocument.Parse("{}"), new Dictionary<string, string> { ["password"] = "x" }, modifiedBy: null),
             () => _service.SetActiveAsync(ConnectorName, isActive: true),
         ];
         await writes[0]();
@@ -144,7 +205,8 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         await _configurations.SetVendorStateAsync(
             CanonicalName, ConnectorVendorStateKeys.SignInNotice, JsonNode.Parse("""{"since":5,"answered":false}""")!, default);
 
-        await _service.SaveRuntimeSecretsAsync(ConnectorName, new Dictionary<string, string> { ["refresh_token"] = "rotated" });
+        await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" });
         (await NoticeAsync()).Should().Be("""{"since":5,"answered":false}""");
 
         await _service.SaveSecretsAsync(ConnectorName, new Dictionary<string, string> { ["password"] = "x" }, modifiedBy: null, saver: null);
@@ -160,7 +222,8 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         await _service.SetActiveAsync(ConnectorName, isActive: true);
         await HoldAsync();
 
-        await _service.SaveRuntimeSecretsAsync(ConnectorName, new Dictionary<string, string> { ["refresh_token"] = "rotated" });
+        await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" });
 
         (await HeldAsync()).Should().BeTrue();
     }
@@ -173,6 +236,19 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
 
     private async Task<bool> HeldAsync() =>
         await _configurations.GetVendorStateAsync(CanonicalName, ConnectorVendorStateKeys.SignInHold, default) is not null;
+
+    [Fact]
+    public async Task SaveRuntimeSecretsAsync_LeavesADeletedConnectorDeleted()
+    {
+        await _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse("{\"enabled\":true}"));
+        await _service.DeleteConfigurationAsync(ConnectorName);
+
+        var stored = await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" });
+
+        stored.Should().BeFalse();
+        (await _configurations.FindAsync(CanonicalName, default)).Should().BeNull();
+    }
 
     [Fact]
     public async Task SetActiveAsync_InvalidatesForTheTenant()

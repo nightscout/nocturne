@@ -190,6 +190,38 @@ public class SleepSessionSourceAppOperationsTests : IDisposable
         Sessions(_otherTenant).Should().Contain(("other-tenant-tombstone", true, true));
     }
 
+    /// <summary>
+    /// A person's delete of the source also claims the sessions its sync had deleted, for the retention purge
+    /// alone: they are not counted, and no import of them is blocked.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DeletingASource_ClaimsTheSessionsItsSyncHadDeleted_AndNoOthers(bool byApp)
+    {
+        AddNeighbours();
+        AddSession(_tenant, "swept", From, deletedAt: From, dataSource: Connector);
+        AddSession(_tenant, "swept-elsewhere", From, app: "Google Fit", deletedAt: From, dataSource: "nocturne-remote-connector");
+        AddSession(_otherTenant, "swept-other-tenant", From, deletedAt: From, dataSource: Connector);
+        Task<int> DeleteAsync(TestAuditActor actor) => byApp
+            ? Repository(_tenant).DeleteSourceAppAsync(SleepSource.Google, App, actor, "test")
+            : Repository(_tenant).DeleteDataSourceAsync(Connector, actor, "test");
+
+        (await DeleteAsync(new TestAuditActor { SubjectId = Guid.CreateVersion7() })).Should().Be(0);
+
+        Claimed(_tenant).Should().Equal("swept");
+        Claimed(_otherTenant).Should().BeEmpty();
+        Sessions(_tenant).Should().Contain(("swept", true, false));
+    }
+
+    private List<string?> Claimed(Guid tenant)
+    {
+        using var db = _db.CreateContext(tenant);
+        return db.SleepSessions.IncludingDeleted()
+            .Where(s => s.DeletedAt != null && EF.Property<DateTime?>(s, NocturneDbContext.ReleasedDeleteAtProperty) == s.DeletedAt)
+            .Select(s => s.OriginalId).ToList();
+    }
+
     private const string Connector = "nightscout-connector";
 
     [Fact]

@@ -215,6 +215,9 @@ public static class ServiceNames
         /// key. Without it the address is ignored, since any caller can write the address header.
         /// </summary>
         public const string ClientIpSignature = "X-Nocturne-Client-Ip-Signature";
+
+        /// <summary>Response header of a v3 read that covers the last 24 hours only.</summary>
+        public const string HistoryClamped = "X-Nocturne-History-Clamped";
     }
 
     /// <summary>

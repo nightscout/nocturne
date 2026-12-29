@@ -99,7 +99,7 @@
   // Data
   const allMembers = $derived(membersQuery?.current ?? []);
   const invites = $derived(invitesQuery?.current ?? []);
-  const activeInvites = $derived(invites.filter((i) => i.isValid));
+  const activeInvites = $derived(invites.filter((i) => i.isValid || i.makerMayNotGive));
   const allRoles = $derived(rolesQuery?.current ?? []);
   const teamsWithAccess = $derived(teamAccessQuery?.current ?? []);
   const pendingRequests = $derived(pendingRequestsQuery?.current ?? []);
@@ -163,13 +163,16 @@
   async function saveMemberChanges(memberId: string, changes: MemberChanges) {
     isSavingMember = true;
     memberSaveError = null;
-    const { roleIds, permissions, limitTo24Hours, accessEndsAt } = changes;
+    const { roleIds, seenRoleIds, permissions, seenPermissions, limitTo24Hours, accessEndsAt } =
+      changes;
     try {
       await updateMember({
         id: memberId,
         request: {
           roleIds,
+          seenRoleIds,
           directPermissions: permissions,
+          seenDirectPermissions: seenPermissions,
           limitTo24Hours,
           accessEndsAt: accessEndsAt ?? undefined,
           clearAccessEnd: accessEndsAt === null,

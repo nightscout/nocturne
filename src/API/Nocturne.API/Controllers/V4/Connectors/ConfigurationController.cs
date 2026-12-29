@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
@@ -95,7 +96,7 @@ public class ConfigurationController : ControllerBase
             return Problem(detail: $"No configuration found for connector '{LogText.Quote(connectorName)}'", statusCode: StatusCodes.Status404NotFound, title: "Not Found");
         }
 
-        var lockedKeys = LockedKeys(connectorName, stored);
+        var lockedKeys = await LockedKeysAsync(connectorName, stored, ct);
         config = await WithoutUnusableKeysAsync(connectorName, config, ct);
         config.Configuration = (await AddressesAsync(connectorName, ct)).Shown(config.Configuration);
         config.LockedKeys = lockedKeys;
@@ -109,8 +110,9 @@ public class ConfigurationController : ControllerBase
     private bool IsGuarded() =>
         RequireInteractiveSessionAttribute.Refuses(HttpContext) || !HttpContext.HasScope(Scope.TenantSettings);
 
-    private IReadOnlyList<string> LockedKeys(string connectorName, StoredConnectorConfiguration stored) =>
-        IsGuarded() ? _guard.GetGuardedKeys(connectorName, stored) : [];
+    private async Task<IReadOnlyList<string>> LockedKeysAsync(
+        string connectorName, StoredConnectorConfiguration stored, CancellationToken ct) =>
+        IsGuarded() ? await _guard.GetGuardedKeysAsync(connectorName, stored, ct) : [];
 
     /// <summary>
     /// Drops the stored keys the connector's configuration type does not bind, and the bound keys
@@ -241,10 +243,14 @@ public class ConfigurationController : ControllerBase
     /// reads again if the earlier key returns; a blank clears it.
     /// Refused for Google Health, whose options are saved by the Google Health endpoint. A delegated
     /// credential, and a caller without <c>tenant.settings</c>, is refused the changes
-    /// <see cref="DelegatedConfigurationGuard"/> lists.
+    /// <see cref="DelegatedConfigurationGuard"/> lists. On a server with several sites, a save by a platform
+    /// administrator with an address on the server's private network is refused with the code
+    /// <see cref="ApprovedAddresses.NotApprovedCode"/> and the <c>origins</c> it has to approve, until
+    /// <paramref name="approvedOrigins"/> names them.
     /// </summary>
     /// <param name="connectorName">The connector name</param>
     /// <param name="configuration">Configuration values as JSON</param>
+    /// <param name="approvedOrigins">The private addresses the connector may use, each a scheme, host and port</param>
     /// <param name="ct">Cancellation token</param>
     /// <returns>The saved configuration</returns>
     [HttpPut("{connectorName}")]
@@ -257,6 +263,7 @@ public class ConfigurationController : ControllerBase
     public async Task<ActionResult<ConnectorConfigurationResponse>> SaveConfiguration(
         string connectorName,
         [FromBody] JsonDocument configuration,
+        [FromQuery] string[]? approvedOrigins,
         CancellationToken ct)
     {
         var modifiedBy = User.Identity?.Name ?? "api";
@@ -273,6 +280,22 @@ public class ConfigurationController : ControllerBase
             return unknown;
         }
 
+        // Somebody else may write the row after the change is judged; it is then judged again.
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            if (await SaveJudgedAsync(connectorName, configuration, approvedOrigins ?? [], modifiedBy, ct) is { } result)
+                return result;
+        }
+
+        return Problem(
+            detail: "The connector was changed at the same time. Try again.",
+            statusCode: StatusCodes.Status409Conflict, title: "Conflict");
+    }
+
+    /// <summary>One pass of <see cref="SaveConfiguration"/>; null when the row was written since the pass read it.</summary>
+    private async Task<ActionResult<ConnectorConfigurationResponse>?> SaveJudgedAsync(
+        string connectorName, JsonDocument configuration, string[] approvedOrigins, string modifiedBy, CancellationToken ct)
+    {
         var addresses = await AddressesAsync(connectorName, ct);
         var stored = await _configService.GetStoredAsync(connectorName, ct);
         var unreadable = stored?.Unreadable ?? [];
@@ -304,8 +327,9 @@ public class ConfigurationController : ControllerBase
             return ValidationRefusal(validationErrors);
         }
 
-        if (IsGuarded()
-            && _guard.GetGuardedRefusals(connectorName, configuration, stored) is [_, ..] refused)
+        var guarded = IsGuarded();
+        if (guarded
+            && await _guard.GetGuardedRefusalsAsync(connectorName, configuration, stored, ct) is [_, ..] refused)
         {
             _logger.LogWarning("Refused a guarded change to {Fields} on connector {ConnectorName}",
                 string.Join(", ", refused), connectorName);
@@ -314,14 +338,24 @@ public class ConfigurationController : ControllerBase
             return this.ProblemWithCode(
                 DelegatedChangeRefusedCode,
                 $"Only a member who can change this site's settings, at their own sign-in, can change {string.Join(", ", refused)}." +
-                (refused.Any(addresses.Contains) ? WhyTheAddressIsLocked(connectorName, configuration) : ""),
+                (refused.Any(addresses.Contains) ? await WhyTheAddressIsLockedAsync(connectorName, configuration, ct) : ""),
                 StatusCodes.Status403Forbidden);
         }
 
-        StoredConnectorConfiguration saved;
+        if (await _configService.GetOriginsToApproveAsync(connectorName, configuration, stored, ct) is [_, ..] toApprove
+            && toApprove.Except(ApprovedAddresses.Origins(approvedOrigins), StringComparer.OrdinalIgnoreCase).ToList() is [_, ..] open)
+        {
+            _logger.LogInformation("Asked for an approval of {Origins} on connector {ConnectorName}",
+                string.Join(", ", open), connectorName);
+            return this.NotApproved(open, "To approve it, send the save again and name it in approvedOrigins.");
+        }
+
+        StoredConnectorConfiguration? saved;
         try
         {
-            saved = await _configService.SaveConfigurationAsync(connectorName, configuration, modifiedBy, carried, ct);
+            saved = guarded
+                ? await _configService.SaveConfigurationUnchangedAsync(connectorName, configuration, stored, modifiedBy, carried, approvedOrigins, ct)
+                : await _configService.SaveConfigurationAsync(connectorName, configuration, modifiedBy, carried, approvedOrigins, ct);
         }
         catch (SecretEncryptionNotConfiguredException ex)
         {
@@ -333,7 +367,10 @@ public class ConfigurationController : ControllerBase
                 "Bad Request");
         }
 
-        var lockedKeys = LockedKeys(connectorName, saved);
+        if (saved is null)
+            return null;
+
+        var lockedKeys = await LockedKeysAsync(connectorName, saved, ct);
         var result = saved.Response;
         result.Configuration = addresses.Shown(result.Configuration);
         result.LockedKeys = lockedKeys;
@@ -344,12 +381,12 @@ public class ConfigurationController : ControllerBase
     /// What a guarded caller whose address was refused can do instead, or that the server's settings lock
     /// it. Setting the connector up again helps only when the same save is allowed with nothing stored.
     /// </summary>
-    private string WhyTheAddressIsLocked(string connectorName, JsonDocument configuration)
+    private async Task<string> WhyTheAddressIsLockedAsync(string connectorName, JsonDocument configuration, CancellationToken ct)
     {
-        if (_guard.IsGuardedByTheInstance(connectorName))
+        if (await _guard.IsGuardedByTheInstanceAsync(connectorName, ct))
             return " The settings of this server already hold a secret or send records for this connector.";
 
-        return _guard.GetGuardedRefusals(connectorName, configuration, stored: null).Count == 0
+        return (await _guard.GetGuardedRefusalsAsync(connectorName, configuration, stored: null, ct)).Count == 0
             ? " To use another address, delete the connector and set it up again: it then holds no secret until one is saved."
             : "";
     }
@@ -725,7 +762,6 @@ public class ConfigurationController : ControllerBase
     /// <param name="ct">Cancellation token</param>
     /// <returns>The verification outcome</returns>
     [HttpPost("{connectorName}/verify")]
-    [RemoteCommand]
     [RequireScope(Scope.ConnectorsReadWrite)]
     [EnableRateLimiting(ServiceRegistrationExtensions.ConnectorVerifyRateLimitPolicy)]
     [ProducesResponseType(typeof(ConnectorCredentialVerificationResult), StatusCodes.Status200OK)]
@@ -826,6 +862,37 @@ public class ConfigurationController : ControllerBase
     }
 
     /// <summary>
+    /// Says that the person a connector's account lists now is the one whose data the site wants, after the sync
+    /// stopped because it is not the person whose data the site holds.
+    /// </summary>
+    /// <param name="connectorName">The connector name</param>
+    /// <param name="request">The person the connection list names</param>
+    /// <param name="ct">Cancellation token</param>
+    [HttpPost("{connectorName}/other-person")]
+    [RemoteCommand(Invalidates = ["Services_GetConnections"])]
+    [RequireScope(Scope.ConnectorsReadWrite)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public async Task<IActionResult> AcceptOtherPerson(
+        string connectorName,
+        [FromBody] AcceptOtherPersonRequest request,
+        CancellationToken ct)
+    {
+        if (RefuseUnknownConnector(connectorName) is { } unknown)
+        {
+            return unknown;
+        }
+
+        return await _configService.AcceptOtherPersonAsync(connectorName, request.PersonId, ct)
+            ? NoContent()
+            : Problem(
+                detail: "The account no longer lists this person, or the question was answered.",
+                statusCode: StatusCodes.Status409Conflict,
+                title: "Conflict");
+    }
+
+    /// <summary>
     /// Deletes all configuration and secrets for a connector.
     /// </summary>
     /// <param name="connectorName">The connector name</param>
@@ -860,3 +927,7 @@ public class ConfigurationController : ControllerBase
         return NoContent();
     }
 }
+
+/// <summary>The answer to whose data a connector is to store.</summary>
+/// <param name="PersonId">The id of <see cref="Nocturne.Core.Models.Services.Connection.OtherPerson"/>.</param>
+public sealed record AcceptOtherPersonRequest([property: Required, StringLength(500)] string PersonId);

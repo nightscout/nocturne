@@ -230,6 +230,39 @@ public class HubCredentialVerifierTests
         (await StillCoveredAsync(admitted)).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(AuthType.OAuthAccessToken)]
+    [InlineData(AuthType.DirectGrant)]
+    [InlineData(AuthType.ApiKey)]
+    public async Task A_narrowed_or_newly_limited_grant_withdraws_the_credential(AuthType authType)
+    {
+        await SeedAsync();
+        var admitted = await AdmittedAsync(Credential(authType, _grant));
+
+        await UpdateAsync(db => db.OAuthGrants.Single().Scopes = [Scope.AlertsRead]);
+        (await Verifier().ProveAsync(admitted, TenantContext))!.Scopes.Should().BeEquivalentTo([Scope.AlertsRead]);
+        (await StillCoveredAsync(admitted)).Should().BeFalse();
+
+        await UpdateAsync(db =>
+        {
+            var grant = db.OAuthGrants.Single();
+            grant.Scopes = [Scope.GlucoseRead, Scope.AlertsRead];
+            grant.LimitTo24Hours = true;
+        });
+        (await StillCoveredAsync(admitted)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task A_widened_grant_adds_nothing_to_a_token_minted_before()
+    {
+        await SeedAsync();
+        await UpdateAsync(db => db.OAuthGrants.Single().Scopes = [Scope.GlucoseReadWrite, Scope.AlertsRead, Scope.TreatmentsRead]);
+
+        var admitted = await AdmittedAsync(Credential(AuthType.OAuthAccessToken, _grant));
+
+        admitted.Scopes.Should().BeEquivalentTo([Scope.GlucoseRead, Scope.AlertsRead]);
+    }
+
     [Fact]
     public async Task An_api_secret_is_held_to_its_subjects_membership()
     {
@@ -448,7 +481,7 @@ public class HubCredentialVerifierTests
         var contexts = _contexts.AsNocturneFactory();
         var sessions = new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions()));
         var links = new GuestLinkService(
-            contexts, new OAuthGrantRepository(contexts), sessions, new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
+            contexts, new OAuthGrantRepository(contexts), new LinkMaker().Members, sessions, new GrantRevocationService(sessions, new MemoryCache(new MemoryCacheOptions())),
             TimeProvider.System,
             NullLogger<GuestLinkService>.Instance);
         _guestLinks
@@ -500,11 +533,11 @@ public class HubCredentialVerifierTests
     [Fact]
     public async Task Platform_access_lasts_while_the_subject_is_a_platform_admin()
     {
-        await SeedAsync(platformAdmin: true);
-        var credential = Credential(AuthType.PlatformAccess, null) with
+        await SeedAsync(platformAdmin: true, sessions: "operator");
+        var credential = Credential(AuthType.PlatformAccess, null, sessionId: "operator") with
         {
             Scopes = new HashSet<string> { Scope.FullAccess },
-            Source = Credential(AuthType.PlatformAccess, null).Source! with { ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) },
+            Source = Credential(AuthType.PlatformAccess, null, sessionId: "operator").Source! with { ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) },
         };
         (await StillCoveredAsync(credential)).Should().BeTrue();
 
@@ -516,16 +549,31 @@ public class HubCredentialVerifierTests
     [Fact]
     public async Task Platform_access_ends_when_its_token_is_revoked()
     {
-        await SeedAsync(platformAdmin: true);
+        await SeedAsync(platformAdmin: true, sessions: "operator");
         var jti = Guid.NewGuid();
-        var credential = Credential(AuthType.PlatformAccess, jti) with
+        var credential = Credential(AuthType.PlatformAccess, jti, sessionId: "operator") with
         {
             Scopes = new HashSet<string> { Scope.FullAccess },
-            Source = Credential(AuthType.PlatformAccess, jti).Source! with { ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) },
+            Source = Credential(AuthType.PlatformAccess, jti, sessionId: "operator").Source! with { ExpiresAt = DateTimeOffset.UtcNow.AddHours(1) },
         };
         (await StillCoveredAsync(credential)).Should().BeTrue();
 
         _revokedTokens.Setup(r => r.IsRevokedAsync(jti.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+
+        (await StillCoveredAsync(credential)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Platform_access_ends_with_the_session_it_was_asked_for_with()
+    {
+        await SeedAsync(platformAdmin: true, sessions: "operator");
+        var credential = Credential(AuthType.PlatformAccess, null, expiresIn: TimeSpan.FromHours(1), sessionId: "operator") with
+        {
+            Scopes = new HashSet<string> { Scope.FullAccess },
+        };
+        (await StillCoveredAsync(credential)).Should().BeTrue();
+
+        await SignOutAsync("operator");
 
         (await StillCoveredAsync(credential)).Should().BeFalse();
     }

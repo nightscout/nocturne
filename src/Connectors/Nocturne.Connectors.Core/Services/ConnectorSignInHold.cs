@@ -73,6 +73,15 @@ public sealed class ConnectorSignInHold(
         or ConnectorSyncReason.SignInAccountLocked;
 
     /// <summary>
+    ///     Whether <paramref name="reason"/> holds a run of <paramref name="config"/>: a refusal, and an answer
+    ///     that only a new sign-in helps when the username changed since the stored token was issued. The
+    ///     password then belongs to the username before as likely as not, so it is sent once and not on each
+    ///     scheduled run.
+    /// </summary>
+    private static bool Holds(BaseConnectorConfiguration config, ConnectorSyncReason? reason) =>
+        Refuses(reason) || (reason is ConnectorSyncReason.SignInReconnectRequired && config.HoldsTokenOfAnotherUsername);
+
+    /// <summary>
     ///     The hold stored for the credentials in <paramref name="config"/>, or null when none is. One whose
     ///     wait is over is returned too, with <see cref="SignInHold.InForce"/> false.
     /// </summary>
@@ -93,7 +102,7 @@ public sealed class ConnectorSignInHold(
             return null;
         }
 
-        if (stored is null || !Refuses(stored.Reason) || !IsOf(stored, config))
+        if (stored is null || !Holds(config, stored.Reason) || !IsOf(stored, config))
             return null;
 
         return new SignInHold(
@@ -103,7 +112,7 @@ public sealed class ConnectorSignInHold(
     }
 
     /// <summary>
-    ///     Holds the connector when <paramref name="reason"/> is a refusal (<see cref="Refuses"/>). A hold
+    ///     Holds the connector when <paramref name="reason"/> is a refusal (<see cref="Holds"/>). A hold
     ///     that cannot be stored is logged: the next run signs in once more, and the refused run still
     ///     reports its refusal.
     /// </summary>
@@ -114,7 +123,7 @@ public sealed class ConnectorSignInHold(
     public async Task<bool> StartIfRefusedAsync(
         BaseConnectorConfiguration config, ConnectorSyncReason? reason, SignInHold? earlier)
     {
-        if (reason is not { } refusal || !Refuses(refusal))
+        if (reason is not { } refusal || !Holds(config, refusal))
             return false;
 
         var waits = earlier is null
@@ -154,8 +163,8 @@ public sealed class ConnectorSignInHold(
     private static string NameOf(BaseConnectorConfiguration config) =>
         ConnectorRegistrationAttribute.DeclaredOn(config.GetType()).ConnectorName;
 
-    /// <summary>Stored encrypted only: a bare hash of a password can be guessed.</summary>
-    private static string Fingerprint(BaseConnectorConfiguration config)
+    /// <summary>The values of the <see cref="SignInKeys"/>. Stored encrypted only: a bare hash of a password can be guessed.</summary>
+    internal static string Fingerprint(BaseConnectorConfiguration config)
     {
         var values = new SortedDictionary<string, string?>(StringComparer.Ordinal);
         foreach (var property in config.GetType().GetProperties(BindingFlags.Public | BindingFlags.Instance))

@@ -63,6 +63,9 @@ public class OidcProviderAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create([FromBody] CreateOidcProviderRequest request)
     {
+        if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
+            return Challenge();
+
         if (RefuseWhileConfigManaged() is { } refusal) return refusal;
 
         var provider = new OidcProvider
@@ -116,6 +119,9 @@ public class OidcProviderAdminController : ControllerBase
     public async Task<IActionResult> Update(
         Guid id, [FromBody] UpdateOidcProviderRequest request, [FromQuery] bool force = false)
     {
+        if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
+            return Challenge();
+
         if (RefuseWhileConfigManaged() is { } refusal) return refusal;
 
         var existing = await _providerService.GetProviderByIdAsync(id);
@@ -135,16 +141,28 @@ public class OidcProviderAdminController : ControllerBase
             if (conflict is not null) return conflict;
         }
 
+        var sameIssuer = string.Equals(
+            OidcIssuer.Stored(existing.IssuerUrl), OidcIssuer.Stored(request.IssuerUrl), StringComparison.OrdinalIgnoreCase);
+        if ((existing.ClientSecretUnreadable || !string.IsNullOrEmpty(existing.ClientSecret))
+            && string.IsNullOrEmpty(request.ClientSecret)
+            && !request.RemoveClientSecret
+            && !(sameIssuer && TokenEndpoint(existing.ProviderType, existing.OAuth2) == TokenEndpoint(request.ProviderType, request.OAuth2)))
+        {
+            return this.ProblemWithCode(
+                "client_secret_required",
+                "The issuer or the token endpoint changed, so the client secret must be given again.",
+                StatusCodes.Status400BadRequest,
+                "Bad Request");
+        }
+
         existing.Name = request.Name;
         existing.ProviderType = request.ProviderType;
         existing.OAuth2 = request.OAuth2;
         existing.Apple = request.Apple;
-        var sameIssuer = string.Equals(
-            OidcIssuer.Stored(existing.IssuerUrl), OidcIssuer.Stored(request.IssuerUrl), StringComparison.OrdinalIgnoreCase);
         existing.IssuerUrl = request.IssuerUrl;
         existing.ClientId = request.ClientId;
-        if (request.ClientSecret is not null || request.RemoveClientSecret)
-            existing.ClientSecret = request.ClientSecret;
+        // Null leaves the stored secret as it is, which another save may have replaced since the read.
+        existing.ClientSecret = request.ClientSecret;
         existing.Scopes = request.Scopes ?? existing.Scopes;
         existing.ClaimMappings = request.ClaimMappings ?? existing.ClaimMappings;
         existing.DefaultRoles = request.DefaultRoles ?? existing.DefaultRoles;
@@ -159,6 +177,10 @@ public class OidcProviderAdminController : ControllerBase
         var updated = await _providerService.UpdateProviderAsync(existing, request.RemoveClientSecret);
         return updated is null ? NotFound() : Ok(OidcProviderResponse.FromDomain(updated));
     }
+
+    /// <summary>The token endpoint a provider is given by its settings; empty when its issuer publishes it.</summary>
+    private static string TokenEndpoint(OidcProviderType type, OAuth2ProviderSettings? settings) =>
+        type == OidcProviderType.OAuth2 ? settings?.TokenEndpoint?.Trim().ToLowerInvariant() ?? "" : "";
 
     [HttpDelete("{id:guid}")]
     [RemoteCommand(Invalidates = ["GetAll"])]
@@ -187,6 +209,9 @@ public class OidcProviderAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Enable(Guid id)
     {
+        if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
+            return Challenge();
+
         if (RefuseWhileConfigManaged() is { } refusal) return refusal;
 
         var enabled = await _providerService.EnableProviderAsync(id);
@@ -215,7 +240,6 @@ public class OidcProviderAdminController : ControllerBase
 
     /// <inheritdoc cref="IOidcProviderService.TestProviderAsync"/>
     [HttpPost("{id:guid}/test")]
-    [RemoteCommand]
     [ProducesResponseType(typeof(OidcProviderTestResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> TestExisting(Guid id)

@@ -50,8 +50,6 @@ using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Configuration;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
-using FluentValidation;
-using FluentValidation.AspNetCore;
 using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 
 var planOutput = MigrationPlanCommand.IsInvoked(args) ? MigrationPlanCommand.TakeStandardOutput() : null;
@@ -95,9 +93,7 @@ builder.Configuration.AddEnvironmentVariables();
 // Configure Kestrel to allow larger request bodies for analytics endpoints
 // 90 days of demo data can exceed the 30MB default limit
 builder.WebHost.ConfigureKestrel(options =>
-{
-    options.Limits.MaxRequestBodySize = 100 * 1024 * 1024; // 100 MB
-});
+    ApiKestrelLimits.Configure(options));
 
 builder.Services.Configure<HostOptions>(options =>
     options.ShutdownTimeout = TimeSpan.FromSeconds(ApplicationConstants.Shutdown.HostTimeoutSeconds));
@@ -208,12 +204,15 @@ builder.Services.AddHostedService<ReadAccessLogDrain>();
 builder.Services.AddScoped<ReadAccessAuditFilter>();
 builder.Services.AddControllers(options =>
 {
+    options.Filters.Add<JsonBodySizeFilter>();
     options.Filters.Add<NightscoutJsonFilter>();
+    options.Filters.Add<ScheduleConventionFilter>();
     options.Filters.Add<TenantCacheVaryFilter>();
     options.Filters.Add<RecreationBlockedFilter>();
     options.Filters.Add<RefusalFilter>();
     options.Filters.Add<RemoteAccountAccessFilter>();
     options.Filters.Add<RelayOnlyOwnerFilter>();
+    options.Filters.Add<PausedOwnerFilter>();
     options.Filters.AddService<ReadAccessAuditFilter>();
     options.AddNocturneBindingConventions();
 })
@@ -223,8 +222,10 @@ builder.Services.AddControllers(options =>
 builder.Services.AddTransient<
     Microsoft.Extensions.Options.IConfigureOptions<Microsoft.AspNetCore.Mvc.MvcOptions>,
     NightscoutJsonInputFormatterSetup>();
-builder.Services.AddFluentValidationAutoValidation();
-builder.Services.AddValidatorsFromAssemblyContaining<Program>();
+builder.Services.AddSingleton<
+    Microsoft.Extensions.Options.IPostConfigureOptions<Microsoft.AspNetCore.Mvc.MvcOptions>,
+    FiniteNumberOutputSetup>();
+builder.Services.AddRequestValidation();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiErrorEnvelopeHandler>();
 builder.Services.AddSingleton<Microsoft.AspNetCore.Mvc.Infrastructure.IClientErrorFactory, NightscoutV3ClientErrorFactory>();
@@ -602,9 +603,13 @@ app.MapScalarApiReference((options, httpContext) =>
 // the read (app.is_share is not 'true'), so the endpoint gate is the only protection for that
 // PHI. No AllowAnonymous: the HasPermissions fallback policy applies, as on the rest of the
 // API surface. A public info page would need the latest_entry payload stripped first.
+var rootJson = new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web)
+{
+    Converters = { new Nocturne.Core.Models.Serializers.FiniteDoubleConverter() },
+};
 app.MapGet(
     "/",
-    async (IEntryService entries) =>
+    async (HttpContext context, IEntryService entries) =>
     {
         // The latest entry may be a cache hit; database_status says whether one was served, not that the database was reached.
         string databaseStatus = "unknown";
@@ -617,14 +622,17 @@ app.MapGet(
             if (entry != null)
             {
                 databaseStatus = "connected";
-                latestEntry = new
+                if (context.HasScope(Scope.GlucoseRead))
                 {
-                    date = entry.Date,
-                    dateString = entry.DateString,
-                    sgv = entry.Sgv,
-                    mbg = entry.Mbg,
-                    direction = entry.Direction,
-                };
+                    latestEntry = new
+                    {
+                        date = entry.Date,
+                        dateString = entry.DateString,
+                        sgv = entry.Sgv,
+                        mbg = entry.Mbg,
+                        direction = entry.Direction,
+                    };
+                }
             }
             else
             {
@@ -654,7 +662,8 @@ app.MapGet(
                     profile = "/api/v1/profile",
                     versions = "/api/versions",
                 },
-            }
+            },
+            rootJson
         );
     }
 );

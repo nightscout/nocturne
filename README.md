@@ -171,8 +171,7 @@ The bundled Caddy is the hop that decides which address Nocturne records in audi
 rate limits against, and by default that is whoever connected to it. Behind a CDN that is the CDN's
 edge, so every visitor sharing a point of presence shares one bucket. Set `TRUSTED_PROXIES` to the
 CDN's published ranges (Cloudflare's are at <https://www.cloudflare.com/ips/>) and Caddy will take
-the visitor's address from `CF-Connecting-IP`, or from the last entry of `X-Forwarded-For` that no
-declared proxy vouched for — but only from those ranges, so nobody else can claim to be someone
+the visitor's address from the last entry of `X-Forwarded-For` that no declared proxy vouched for — but only from those ranges, so nobody else can claim to be someone
 they aren't. This works for any CDN, not just Cloudflare. Leave it alone if no CDN is in front, and
 never set it empty: an empty value is a Caddy startup error, not a way to turn the feature off.
 
@@ -182,7 +181,7 @@ The production compose includes [Watchtower](https://github.com/nicholas-fedor/w
 
 A fresh install has no tenants, so the API answers every request with `503 {"error":"setup_required"}` until the first owner secures the instance. This is expected — it's the signal for the web UI to show the setup wizard. A local `aspire start` skips this step: it seeds a `dev` tenant (see [Quick Start with Aspire](#quick-start-with-aspire-development)).
 
-**In a browser (normal path).** Open your Nocturne site (the apex `https://<BASE_DOMAIN>/`). The setup wizard walks you through creating the first tenant and registering a passkey (or linking an OIDC provider). When it completes you're shown a set of recovery codes — save them. That's the whole setup.
+**In a browser (normal path).** Open your Nocturne site (the apex `https://<BASE_DOMAIN>/`). The setup wizard walks you through creating the first tenant and registering a passkey (or linking an OIDC provider). When it completes you're shown a set of recovery codes — save them. That's the whole setup. Do this as soon as the server is reachable: the first person who opens the site of a fresh install can create its owner account.
 
 **Headless / automated setup (no browser).** Trusted automation can stand up a tenant — create it, configure connectors, change settings, push data — before any human registers a passkey, using the `INSTANCE_KEY` from your `.env`. The instance key is the highest-trust service credential (cross-tenant platform admin), so treat it like a root password. Requests authenticate with two headers: `X-Instance-Key` carrying the **SHA-256 hex of `INSTANCE_KEY`**, and an `X-Instance-Service` marker naming the caller.
 

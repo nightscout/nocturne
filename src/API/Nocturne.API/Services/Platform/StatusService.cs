@@ -65,8 +65,8 @@ public class StatusService : IStatusService
 
     /// <summary>
     /// Whether the caller may see thresholds derived from the tenant's alert rules. A share,
-    /// whatever its scopes, and an anonymous caller resolve the configured defaults. Also the
-    /// cache's one caller-dependent dimension.
+    /// whatever its scopes, and an anonymous caller resolve the configured defaults. With whether the
+    /// request is on a share host, the cache's caller-dependent dimension.
     /// </summary>
     private bool ReadsAlertRules =>
         !_categoryReadContext.IsShare && _httpContextAccessor.HttpContext?.IsAuthenticated() == true;
@@ -137,8 +137,8 @@ public class StatusService : IStatusService
 
         // Not an ITenantCache key, for the reason its remarks give.
         var demoSuffix = _demoModeService.IsEnabled ? ":demo" : "";
-        var rulesSuffix = ReadsAlertRules ? "" : ":defaults";
-        var cacheKey = SystemStatusCacheKey(TenantCacheId) + demoSuffix + rulesSuffix;
+        var readerSuffix = _categoryReadContext.IsShare ? ":share" : ReadsAlertRules ? "" : ":defaults";
+        var cacheKey = SystemStatusCacheKey(TenantCacheId) + demoSuffix + readerSuffix;
         var cacheTtl = TimeSpan.FromMinutes(2);
 
         var ct = _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
@@ -193,10 +193,9 @@ public class StatusService : IStatusService
             nextVisitorResetAt = demoConfig?.NextVisitorResetAt is { } visitorReset && visitorReset > serverTime ? visitorReset : null;
         }
 
-        // Tenant-level and caller-independent, so safe to include in the cached per-tenant response;
-        // the web app uses it to gate anonymous dashboard access.
+        // The web app gates anonymous dashboard access by it on a share host, the one host it is answered on.
         var anonymousReadAccess = false;
-        var publicTenantId = _tenantAccessor.Context?.TenantId;
+        var publicTenantId = _categoryReadContext.IsShare ? _tenantAccessor.Context?.TenantId : null;
         if (publicTenantId.HasValue)
         {
             try
@@ -492,7 +491,7 @@ public class StatusService : IStatusService
     {
         if (!ReadsAlertRules)
         {
-            return (_thresholdClassifier.Defaults, false);
+            return (_thresholdClassifier.Defaults.Thresholds, false);
         }
 
         var ct = _httpContextAccessor.HttpContext?.RequestAborted ?? CancellationToken.None;
@@ -500,15 +499,16 @@ public class StatusService : IStatusService
         {
             var rules = await _alertRepository.GetEnabledRulesAsync(ct);
             // A Nightscout client keeps these settings after it reads them, and the target in effect changes with the hour.
-            return (await _thresholdClassifier.ResolveThresholdsAsync(
-                rules, targets: null, _time.GetUtcNow().UtcDateTime, ct), false);
+            var bounds = await _thresholdClassifier.ResolveThresholdsAsync(
+                rules, targets: null, _time.GetUtcNow().UtcDateTime, ct);
+            return (bounds.Thresholds, false);
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(ex, "Failed to read alert rules for status thresholds; using the defaults");
         }
 
-        return (_thresholdClassifier.Defaults, true);
+        return (_thresholdClassifier.Defaults.Thresholds, true);
     }
 
     /// <summary>

@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Dexcom.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using System.Reflection;
 using FluentAssertions;
@@ -178,6 +179,24 @@ public class ConnectorPollingRegistrationTests
                 (instance as IDisposable)?.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// A poller asks for the pace on each run, whichever connectors the instance has turned on, and a
+    /// configuration save has to reach the same one.
+    /// </summary>
+    [Fact]
+    public void ThePaceOfSharedSources_IsThereWithEveryConnectorTurnedOff_AndHearsOfASave()
+    {
+        var off = Polling.ToDictionary(name => $"Connectors:{name}:Enabled", string? (_) => "false");
+        var services = new ServiceCollection();
+        services.AddConnectors(new ConfigurationBuilder().AddInMemoryCollection(off).Build(), typeof(ConnectorBackgroundService<,>));
+        using var provider = services.BuildServiceProvider();
+
+        var pace = provider.GetRequiredService<SourcePace>();
+
+        services.Should().NotContain(d => d.ServiceType == typeof(DexcomConnectorService));
+        provider.GetServices<IConnectorCacheInvalidator>().Should().Contain(pace);
     }
 
     /// <summary>

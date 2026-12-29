@@ -171,6 +171,11 @@
           name: editName.trim(),
           description: editDescription.trim() || undefined,
           permissions: editPermissions,
+          seen: {
+            name: originalEditName.trim(),
+            description: originalEditDescription.trim() || undefined,
+            permissions: originalEditPermissions,
+          },
         },
       });
       message.success("Role updated successfully.", { wash: true });

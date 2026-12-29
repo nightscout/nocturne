@@ -165,6 +165,7 @@ public class ConnectorBackgroundServiceTests
         Exception? configLoadFailure = null,
         StoredSignInHolds? holds = null,
         IGlucosePublisher? glucose = null,
+        SourcePace? pace = null,
         IConnectorSignInNotices? notices = null)
     {
         var services = new ServiceCollection();
@@ -175,6 +176,7 @@ public class ConnectorBackgroundServiceTests
         // Registered unconditionally, as production does: a harness that leaves it out would let
         // every test that does not pass one run down a path production never takes.
         services.AddSingleton(tokenCache ?? new ConnectorTokenCache(TimeProvider.System));
+        services.AddSingleton(pace ?? new SourcePace(TimeProvider.System));
 
         db.AddToServices(services);
 
@@ -280,6 +282,27 @@ public class ConnectorBackgroundServiceTests
         during.Should().NotBeNull("the capture handler learns the tenant and connector of a sync from it");
         during!.TenantId.Should().Be(tenant);
         during.ConnectorId.Should().Be("testconnector");
+        during.IsScheduled.Should().BeTrue("a run the scheduler brings back ends on a limit instead of waiting it out");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AScheduledSync_HoldsThePrivateAddressPermit_WhereItsAddressesAreApproved(bool approved)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        IReadOnlyCollection<string>? during = null;
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = true }, NullLogger.Instance,
+            onSync: () => during = Nocturne.Infrastructure.Outbound.PrivateAddressPermit.Origins);
+        var config = Enabled();
+        if (approved)
+            config.ApproveOrigins(["http://192.168.1.20:1337"]);
+
+        await RunAsync(sut, BuildServiceProvider(db, BuildEnabledConfigMock(), config), tenant);
+
+        during.Should().Equal(approved ? ["http://192.168.1.20:1337"] : []);
     }
 
     [Fact]
@@ -466,6 +489,94 @@ public class ConnectorBackgroundServiceTests
             outcome = await RunAsync(sut, root, tenant);
 
         DueAt(outcome!).Should().Be(Start + TimeSpan.FromHours(1) + PhaseOf(tenant));
+    }
+
+    /// <summary>
+    /// A limit most often ends at the next turn, so it is a failed connection only once the readings, or the
+    /// last sync that brought everything, are old.
+    /// Any other failure is shown at once.
+    /// </summary>
+    [Theory]
+    [InlineData(ConnectorSyncReason.RateLimited, 14, 14, false, false)]
+    [InlineData(ConnectorSyncReason.RateLimited, 14, 14, true, false)]
+    [InlineData(ConnectorSyncReason.RateLimited, 16, 14, false, true)]
+    [InlineData(ConnectorSyncReason.RateLimited, 16, 14, true, true)]
+    [InlineData(ConnectorSyncReason.RateLimited, 14, 16, false, true)]
+    [InlineData(ConnectorSyncReason.RateLimited, null, 14, false, true)]
+    [InlineData(ConnectorSyncReason.SourceUnavailable, 14, 14, false, true)]
+    [InlineData(ConnectorSyncReason.SourceUnavailable, 14, 14, true, true)]
+    public async Task ALimit_IsShownAsAFailureOnlyOnceTheReadingsAreOld(
+        ConnectorSyncReason reason, int? newestMinutesAgo, int workedMinutesAgo, bool throws, bool shown)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var health = BuildEnabledConfigMock();
+        health.Setup(h => h.GetHealthStateAsync("TestConnector", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorHealthStateDto { LastSuccessfulSync = Start.UtcDateTime.AddMinutes(-workedMinutesAgo) });
+        var clock = new FakeTimeProvider(Start);
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = false, Reason = reason },
+            NullLogger.Instance,
+            onSync: () =>
+            {
+                if (throws)
+                    throw new SourceFetchException("refused", reason);
+            },
+            timeProvider: clock);
+        var root = BuildServiceProvider(db, health, Enabled(), glucose: NewestReading(newestMinutesAgo));
+
+        if (throws)
+            await FluentActions.Awaiting(() => RunAsync(sut, root, tenant)).Should().ThrowAsync<SourceFetchException>();
+        else
+            await RunAsync(sut, root, tenant);
+
+        health.Invocations.Count(i => i.Arguments.Contains(false)).Should().Be(shown ? 1 : 0);
+    }
+
+    /// <summary>A connector that lets the refusal through is brought back at its turn as well, not after a backoff.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASyncEndedByTheLimitOfASharedSource_ComesDueAtItsTurn_AndWaitsForIt(bool throws)
+    {
+        var (tenant, db) = Tenant();
+        using var _ = db;
+        var clock = new FakeTimeProvider(Start);
+        var pace = new SourcePace(clock, () => 1);
+        var connection = new SourceConnection(tenant, "testconnector");
+        pace.Asking(new SourceConnection(Guid.NewGuid(), "testconnector"), "source.example.org");
+        var sut = new TestConnectorBackgroundService(
+            new SyncResult { Success = false, Reason = ConnectorSyncReason.RateLimited },
+            NullLogger.Instance,
+            onSync: () =>
+            {
+                pace.Asking(connection, "source.example.org");
+                pace.Refused(connection, clock.GetUtcNow(), null);
+                if (throws)
+                    throw new SourceFetchException("refused", ConnectorSyncReason.RateLimited);
+            },
+            timeProvider: clock);
+        var root = BuildServiceProvider(db, BuildEnabledConfigMock(), Enabled(), pace: pace);
+
+        var due = DueAt(await RunAsync(sut, root, tenant, Start));
+
+        due.Should().BeOnOrAfter(Start + SourcePace.FirstHold).And.BeBefore(Start.AddMinutes(1));
+
+        DueAt(await RunAsync(sut, root, tenant, Start)).Should().Be(due);
+        sut.CallCount.Should().Be(1, "a run before the turn asks nothing");
+
+        clock.SetUtcNow(due);
+        await RunAsync(sut, root, tenant, due);
+        sut.CallCount.Should().Be(2);
+    }
+
+    private static IGlucosePublisher NewestReading(int? minutesAgo)
+    {
+        var publisher = new Mock<IGlucosePublisher>();
+        publisher.Setup(p => p.GetLatestSensorGlucoseTimestampAsync(
+                It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(minutesAgo is { } ago ? Start.UtcDateTime.AddMinutes(-ago) : null);
+        return publisher.Object;
     }
 
     /// <summary>
@@ -1083,6 +1194,8 @@ public class ConnectorBackgroundServiceTests
     [InlineData(ConnectorSyncReason.UnreadableSettings, ConnectorSyncReason.SignInReconnectRequired, null)]
     [InlineData(ConnectorSyncReason.UnreadableAddress, null, null)]
     [InlineData(ConnectorSyncReason.NotSetUp, null, null)]
+    [InlineData(ConnectorSyncReason.ServerSettingsForOneSite, null, null)]
+    [InlineData(ConnectorSyncReason.OwnAddressNeedsOwnSecret, ConnectorSyncReason.OwnAddressNeedsOwnSecret, true)]
     [InlineData(ConnectorSyncReason.GoogleHealthNoClient, null, null)]
     public async Task AConnectorThatCannotSync_EndsTheNoticeOnlyForAPersonsChoice(
         ConnectorSyncReason stopped, ConnectorSyncReason? health, bool? sent)

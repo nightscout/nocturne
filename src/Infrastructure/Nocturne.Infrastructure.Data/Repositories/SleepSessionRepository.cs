@@ -102,6 +102,15 @@ public class SleepSessionRepository : ISleepSessionRepository
     }
 
     /// <inheritdoc />
+    public async Task<int> CountSessionsStartingInAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default)
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        return await BuildFilteredQuery(lease.Context, null, null, null, null)
+            .InWindow(e => e.StartTime, from, to)
+            .CountAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
     public async Task<bool> AnySessionOverlappingAsync(DateTime from, DateTime to, CancellationToken cancellationToken = default)
     {
         await using var lease = await OpenAsync(cancellationToken);
@@ -186,7 +195,8 @@ public class SleepSessionRepository : ISleepSessionRepository
         var upserted = await ctx.ExecuteInTransactionAsync(async token =>
         {
             var entity = SleepSessionMapper.ToEntity(session, ctx.TenantId);
-            var sentCreatedAt = entity.CreatedAt;
+            var sent = (entity.CreatedAt, session.Source, session.OriginalId);
+            SleepSession? answer = null;
             var hidden = false;
 
             // Dedup by Source + OriginalId first: a re-sync of the same source record replaces
@@ -245,19 +255,42 @@ public class SleepSessionRepository : ISleepSessionRepository
 
                 if (existing.DeletedAt is null && !StoredDataSourceExtensions.UpsertClaims(existing.Source, entity.Source))
                     (entity.Source, entity.OriginalId) = (existing.Source, existing.OriginalId);
+                if (hidden)
+                {
+                    // The writer is not told what a night it cannot see holds, nor what a person kept in it.
+                    answer = SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
+                    (answer.CreatedAt, answer.Source, answer.OriginalId) = sent;
+                }
+
+                // Of a deleted night only what a person changed comes back, not what its source measured.
+                await KeepEditsAsync(ctx, existing, entity, session.SentAsActivity && existing.DeletedAt is null, hidden, token);
                 ctx.SleepSessions.Remove(existing);
                 await SaveAsync(ctx, hidden, token);
             }
 
             ctx.SleepSessions.Add(entity);
             await ctx.SaveChangesAsync(token);
-            var answer = SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
-            if (hidden)
-                answer.CreatedAt = sentCreatedAt;
-            return answer;
+            return answer ?? SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
         }, ct: cancellationToken);
         await lease.WroteAsync(_changes, typeof(SleepSession));
         return upserted;
+    }
+
+    /// <summary>Gives <paramref name="replacement"/> what it keeps of <paramref name="stored"/>, whose place it takes (<see cref="PersonEdits"/>).</summary>
+    private static async Task KeepEditsAsync(
+        NocturneDbContext ctx, SleepSessionEntity stored, SleepSessionEntity replacement, bool sentAsActivity, bool hidden,
+        CancellationToken ct)
+    {
+        if (!PersonEdits.ReadsWhole(stored, sentAsActivity, ctx.AuditContext))
+            return;
+
+        var whole = hidden ? await ctx.WriteWithHistoryClampLiftedAsync(ReadAsync, ct) : await ReadAsync(ct);
+        PersonEdits.Onto(whole, replacement, sentAsActivity, ctx.AuditContext);
+
+        // Untracked, so the save of the removed row leaves its stages and samples to the database.
+        Task<SleepSessionEntity> ReadAsync(CancellationToken token) =>
+            WithSoftDeleted(ctx).AsNoTracking().Include(s => s.Stages).Include(s => s.BiometricSamples).AsSplitQuery()
+                .SingleAsync(s => s.Id == stored.Id, token);
     }
 
     /// <summary>
@@ -335,6 +368,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             entity.CreatedAt = existing.CreatedAt;
             entity.WriteBackSentFingerprint = existing.WriteBackSentFingerprint;
             (entity.DataSource, entity.UpstreamFingerprint) = (existing.DataSource, existing.UpstreamFingerprint);
+            await KeepEditsAsync(ctx, existing, entity, session.SentAsActivity, hidden: false, token);
             ctx.SleepSessions.Remove(existing);
             await ctx.SaveChangesAsync(token);
 
@@ -407,7 +441,7 @@ public class SleepSessionRepository : ISleepSessionRepository
         var storedSource = source.ToString();
         return await AnnouncedAsync(lease, _changes, await lease.Context.SleepSessions
             .Where(s => s.Source == storedSource && s.SourceApp == sourceApp
-                        && s.DeletedAt == null && ids.Contains(s.Id))
+                        && s.DeletedAt == null && s.EditedFields == null && ids.Contains(s.Id))
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(s => s.DeletedAt, deletedAt)
                 .SetProperty(s => EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty), false),
@@ -454,6 +488,7 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
+        await ctx.ClaimHiddenDeletesAsync(FromSourceApp(ctx, source, sourceApp), auditContext, scope, cancellationToken);
         return await AnnouncedAsync(lease, _changes, await ctx.AuditedSoftDeleteAsync(
             FromSourceApp(ctx, source, sourceApp), auditContext, scope, ct: cancellationToken));
     }
@@ -464,6 +499,7 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
+        await ctx.ClaimHiddenDeletesAsync(FromDataSource(ctx, dataSource), auditContext, scope, cancellationToken);
         return await AnnouncedAsync(lease, _changes, await ctx.AuditedSoftDeleteAsync(
             FromDataSource(ctx, dataSource), auditContext, scope, ct: cancellationToken));
     }

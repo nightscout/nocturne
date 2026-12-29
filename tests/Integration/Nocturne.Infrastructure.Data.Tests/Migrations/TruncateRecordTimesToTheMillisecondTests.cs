@@ -117,6 +117,10 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("notes", "edited_fields", "text"),
         ("temp_basals", "edited_fields", "text"),
         ("basal_injections", "edited_fields", "text"),
+        ("heart_rates", "edited_fields", "text"),
+        ("step_counts", "edited_fields", "text"),
+        ("body_weights", "edited_fields", "text"),
+        ("sleep_sessions", "edited_fields", "text"),
         ("notes", "created_by_subject_id", "uuid"),
         ("uploader_snapshots", "has_uploader_block", "boolean NOT NULL DEFAULT true"),
         ("device_events", "is_inferred", "boolean NOT NULL DEFAULT false"),
@@ -152,6 +156,10 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("profile_activations", "legacy_id_hash", "character varying(24)"),
         ("state_spans", "legacy_id_hash", "character varying(24)"),
         ("carb_intakes", "split_carbs_hash", "character varying(24)"),
+        ("basal_injections", "released_delete_at", "timestamp with time zone"),
+        ("heart_rates", "released_delete_at", "timestamp with time zone"),
+        ("sensor_state_reports", "released_delete_at", "timestamp with time zone"),
+        ("step_counts", "released_delete_at", "timestamp with time zone"),
     ];
 
     /// <summary>

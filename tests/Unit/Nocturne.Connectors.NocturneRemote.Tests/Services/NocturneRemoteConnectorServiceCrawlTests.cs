@@ -938,6 +938,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
             .Serve(NocturneRemoteConstants.ProfileActivations, RemoteFakeHandler.Json($$"""
                 [{"id":"{{remoteId}}","baseProfileName":"Sick","percentage":120,"timeshiftHours":1.5,
                   "phase":"Effective","origin":"Uploader","app":"AAPS","isTemporary":true,
+                  "notes":"Sick day","enteredBy":"Caregiver","isAnnouncement":true,
                   "startMills":1767427200000,"endMills":1767430800000}]
                 """));
         var fixture = new ServiceFixture(handler);
@@ -945,7 +946,9 @@ public class NocturneRemoteConnectorServiceCrawlTests
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.StateSpans] }, fixture.Config, CancellationToken.None);
 
-        handler.Requests.Should().Contain(u => u.Contains(NocturneRemoteConstants.ProfileActivations + "?applied=true"));
+        handler.Requests.Should().Contain(
+            u => u.Contains(NocturneRemoteConstants.ProfileActivations + "?applied=true&from=1970-01-01T00:00:00"),
+            "the remote gives only a month to a request that names no start");
         var activation = fixture.PublishedActivations.Should().ContainSingle().Subject;
         activation.SyncIdentifier.Should().Be(remoteId.ToString());
         activation.BaseProfileName.Should().Be("Sick");
@@ -953,7 +956,16 @@ public class NocturneRemoteConnectorServiceCrawlTests
         activation.TimeshiftMs.Should().Be(5_400_000);
         activation.RequestedDurationMs.Should().Be(3_600_000);
         activation.EndMills.Should().Be(1767430800000);
+        activation.EnteredBy.Should().Be("Caregiver");
+        var served = ProfileActivationDto.From(activation);
+        (served.IsAnnouncement, served.Notes).Should().Be((true, "Sick day"));
         result.Errors.Should().BeEmpty();
+
+        handler.Requests.Clear();
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.StateSpans] }, fixture.Config, CancellationToken.None);
+        handler.Requests.Should().ContainSingle(u => u.Contains(NocturneRemoteConstants.ProfileActivations))
+            .Which.Should().NotContain("from=1970", "the whole history is copied once, though no span gives a point to resume from");
     }
 
     [Fact]
@@ -973,6 +985,26 @@ public class NocturneRemoteConnectorServiceCrawlTests
         var profile = fixture.PublishedProfiles.Should().ContainSingle().Subject;
         profile.Id.Should().Be("remote-doc");
         profile.Store.Keys.Should().BeEquivalentTo("Weekday", "Weekend", "Sick");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_PublishesProfilesPageByPage()
+    {
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.ProfileRecords,
+                RemoteFakeHandler.Json("""
+                    {"data":[{"_id":"a","mills":1767225600000,"store":{"Default":{"dia":4}}},
+                             {"_id":"b","mills":1767225500000,"store":{"Default":{"dia":4}}}],
+                     "pagination":{"limit":2,"offset":0,"total":4}}
+                    """),
+                RemoteFakeHandler.Status(HttpStatusCode.BadRequest));
+        var fixture = new ServiceFixture(handler);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Profiles] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        fixture.PublishedProfiles.Select(profile => profile.Id).Should().Equal("a", "b");
     }
 
     [Fact]

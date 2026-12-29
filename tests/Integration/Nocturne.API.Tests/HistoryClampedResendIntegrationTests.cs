@@ -280,6 +280,75 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<DateTime?>(LiveActivationEnd, id)).Should().Equal([at.AddHours(1)]);
     }
 
+    /// <summary>
+    /// A switch that ended before the window, sent again through the V4 API under its key. Sent an hour long inside a
+    /// temporary switch the credential reads, it would end that one too.
+    /// </summary>
+    [Theory]
+    [InlineData(-50, null, HttpStatusCode.OK)]
+    [InlineData(-48, 60, HttpStatusCode.OK)]
+    [InlineData(-27, 60, HttpStatusCode.OK)]
+    [InlineData(-2, 60, HttpStatusCode.Conflict)]
+    [InlineData(-27, 600, HttpStatusCode.Conflict)]
+    [InlineData(-27, null, HttpStatusCode.Conflict)]
+    public async Task An_uploaded_profile_switch_stored_before_the_window_stays_as_stored_with_its_neighbours(
+        int resentAtHours, int? resentMinutes, HttpStatusCode expected)
+    {
+        var now = DateTime.UtcNow;
+        now = new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
+        var source = $"uploader-{NewLegacyId()}";
+        object Switch(string key, int atHours, int? minutes, string? notes = null) => new
+        {
+            timestamp = Iso(now.AddHours(atHours)),
+            dataSource = source,
+            syncIdentifier = key,
+            baseProfileName = key,
+            durationMinutes = minutes,
+            notes,
+        };
+        const string uploads = "/api/v4/profile/activations/uploads";
+        foreach (var made in new[]
+        {
+            Switch("Weekday", -80, null),
+            Switch("Weekend", -50, null, "the stored note"),
+            Switch("Night", -30, null),
+            Switch("Sport", -28, 600),
+        })
+            (await AuthenticatedClient.PostAsJsonAsync(uploads, made)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        const string stored = """
+            SELECT concat_ws(' ', base_profile_name, round(extract(epoch FROM start_timestamp - @now) / 3600),
+                round(extract(epoch FROM end_timestamp - @now) / 3600), requested_duration_ms, additional_properties, sys_updated_at)
+            FROM profile_activations WHERE data_source = @key AND deleted_at IS NULL ORDER BY start_timestamp
+            """;
+        async Task<List<string>> StoredAsync()
+        {
+            await using var conn = await TenantConnectionAsync();
+            return await conn.QueryAsync(stored, reader => reader.GetString(0), ("key", source), ("now", now));
+        }
+        var before = await StoredAsync();
+        before.Should().HaveCount(4);
+        before[0].Should().StartWith("Weekday -80 -50");
+        before[1].Should().StartWith("Weekend -50 -30");
+        before[3].Should().StartWith("Sport -28 -18");
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var response = await clamped.PostAsJsonAsync(uploads, Switch("Weekend", resentAtHours, resentMinutes));
+
+        var answer = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(expected, answer);
+        (await StoredAsync()).Should().Equal(before);
+        answer.Should().NotContain("the stored note");
+        if (expected != HttpStatusCode.OK)
+            return;
+
+        long Mills(double hours) => new DateTimeOffset(now.AddHours(hours)).ToUnixTimeMilliseconds();
+        var answered = JsonNode.Parse(answer)!;
+        answered["startMills"]!.GetValue<long>().Should().Be(Mills(resentAtHours));
+        answered["endMills"]!.GetValue<long>().Should().Be(
+            Mills(resentMinutes is { } minutes ? resentAtHours + minutes / 60.0 : -30), "the next switch the credential reads starts there");
+    }
+
     [Fact]
     public async Task A_profile_switch_stored_before_the_window_resent_as_a_note_is_dropped_and_the_switch_it_ended_runs_on()
     {
@@ -1236,6 +1305,38 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
         (await ColumnAsync<string>(LiveCarbKeys, carbs)).Should().Equal([added]);
         (await ColumnAsync<Guid>(LiveCarbs, retyped)).Should().BeEmpty();
+    }
+
+    /// <param name="uploaded">Whether the calculation is an uploaded wizard's, and not a pump connector's.</param>
+    /// <param name="typed">Whether the wizard was stored with its type, as those before it was kept are not.</param>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    public async Task A_meal_changed_before_the_window_keeps_only_a_pumps_calculation(bool uploaded, bool typed)
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        await SeedMealAsync(at, id, "mylife-connector", $"sync-{NewLegacyId()}", 2, 30);
+        await ExecuteAsync(
+            """
+            INSERT INTO bolus_calculations (id, tenant_id, legacy_id, data_source, correlation_id, carb_ratio, additional_properties, "timestamp")
+            SELECT @calculation, @tenant, @key, data_source, correlation_id, 12, @properties::jsonb, @at FROM boluses WHERE legacy_id = @key;
+            UPDATE boluses SET bolus_calculation_id = @calculation WHERE legacy_id = @key AND @uploaded;
+            """,
+            id,
+            ("calculation", Guid.CreateVersion7()), ("at", at),
+            ("properties", typed ? """{"eventType":"Bolus Wizard"}""" : DBNull.Value), ("uploaded", uploaded));
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[]
+        {
+            Sourced(new { _id = id, eventType = "Meal Bolus", insulin = 3.0, carbs = 30.0, created_at = Iso(at) }, "loop"),
+        });
+
+        (await ColumnAsync<double>("SELECT insulin FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", id)).Should().Equal([3.0]);
+        (await ColumnAsync<Guid>("SELECT id FROM bolus_calculations WHERE legacy_id = @key AND deleted_at IS NULL", id))
+            .Should().HaveCount(uploaded ? 0 : 1);
     }
 
     private static object PreBolusMeal(DateTime at, double insulin, double carbs) => new

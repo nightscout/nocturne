@@ -76,6 +76,7 @@ public sealed class ConnectorSignInNotices(
         is ConnectorSyncReason.SignInReconnectRequired
         or ConnectorSyncReason.SignInAccountActionRequired
         or ConnectorSyncReason.SignInSavedAccountUnusable
+        or ConnectorSyncReason.OwnAddressNeedsOwnSecret
         or ConnectorSyncReason.GoogleHealthReconnectRequired
         or ConnectorSyncReason.GoogleHealthClientChanged;
 

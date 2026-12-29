@@ -15,6 +15,10 @@
       or a sign-in provider.
     </li>
     <li>
+      Do this as soon as Nocturne runs. The first person who opens the address of a new server can
+      create the owner account.
+    </li>
+    <li>
       Connect a data source (Dexcom, LibreLinkUp, CareLink, Glooko, or your existing Nightscout)
       under <strong>Settings &rsaquo; Connectors &amp; apps</strong>.
     </li>

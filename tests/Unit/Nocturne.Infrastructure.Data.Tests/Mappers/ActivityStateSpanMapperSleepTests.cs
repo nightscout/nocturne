@@ -29,6 +29,17 @@ public class ActivityStateSpanMapperSleepTests
     }
 
     [Fact]
+    public void SleepMetadataKeys_are_the_keys_an_activity_with_every_field_gives_a_night()
+    {
+        var activity = new Activity { Mills = new DateTimeOffset(Night).ToUnixTimeMilliseconds() };
+        foreach (var property in typeof(Activity).GetProperties().Where(p => p.PropertyType == typeof(string) && p.SetMethod is not null))
+            property.SetValue(activity, "2026-06-15T22:00:00.000Z");
+
+        ActivityStateSpanMapper.ToSleepSession(activity).Metadata!.Keys
+            .Should().BeEquivalentTo(ActivityStateSpanMapper.SleepMetadataKeys);
+    }
+
+    [Fact]
     public void ToSleepSession_rejects_a_null_activity()
     {
         var act = () => ActivityStateSpanMapper.ToSleepSession(null!);

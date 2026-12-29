@@ -391,8 +391,8 @@ public class MyLifeReadThroughTests
     [Fact]
     public async Task A_sync_that_stored_everything_succeeds_when_its_start_cannot_be_let_go()
     {
-        // One for each month from December to June.
-        _stateWritesLeft = 7;
+        // One for the person, and one for each month from December to June.
+        _stateWritesLeft = 8;
 
         await ScheduledAsync(succeeds: true);
 

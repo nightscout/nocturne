@@ -23,8 +23,8 @@ namespace Nocturne.API.Controllers.V4.Identity;
 /// <summary>
 /// Invites to join the tenant, and the tenant's members. A caller can send, list and revoke
 /// invites, accept an invite, list members, change a member's roles or permissions, set a member's
-/// 24-hour history limit or the date their access ends, remove a member from the tenant, step
-/// themselves down to a more limited role, and list, change and stop the teams given access to the tenant.
+/// 24-hour history limit or the date their access ends, pause and resume a member's access, remove a member from the
+/// tenant, step themselves down to a more limited role, and list, change and stop the teams given access to the tenant.
 /// </summary>
 /// <seealso cref="IMemberInviteService"/>
 /// <seealso cref="ITenantService"/>
@@ -261,6 +261,13 @@ public class MemberInviteController : ControllerBase
             // ProblemDetails through to the caller, and describeSubmitError surfaces the reason,
             // whereas other 4xx statuses collapse to the generic message. Wording and order match
             // the acceptance refusal.
+            if (invite is { IsExpired: false, IsRevoked: false, MakerMayNotGive: true })
+            {
+                return this.ProblemWithCode(
+                    IMemberInviteService.MakerMayNotGiveCode, IMemberInviteService.MakerMayNotGiveDetail,
+                    StatusCodes.Status400BadRequest);
+            }
+
             var reason = invite.IsExpired ? "This invite has expired."
                 : invite.IsRevoked ? "This invite has been revoked."
                 : "This invite has reached its maximum uses.";
@@ -275,7 +282,9 @@ public class MemberInviteController : ControllerBase
         var authContext = HttpContext.GetAuthContext();
         var isMember = await _tenantMemberService.IsDirectMemberAsync(subjectId.Value, tenantId, ct);
 
-        return Ok(ToJoinInfo(invite, new InviteViewer(subjectId, authContext?.SubjectName, isMember)));
+        return Ok(ToJoinInfo(invite, new InviteViewer(
+            subjectId, authContext?.SubjectName, isMember,
+            !isMember && await _memberInviteService.WasRemovedSinceAsync(invite, subjectId.Value))));
     }
 
     private static JoinInviteInfo ToJoinInfo(MemberInviteInfo invite, InviteViewer? viewer) => new(
@@ -322,6 +331,9 @@ public class MemberInviteController : ControllerBase
         // tenant", "This invite has expired".
         if (result.ErrorCode == SelfAdmission.OwnInviteCode)
             return this.ProblemWithCode(SelfAdmission.OwnInviteCode, result.ErrorDescription, StatusCodes.Status403Forbidden);
+
+        if (result.ErrorCode is IMemberInviteService.MakerMayNotGiveCode or IMemberInviteService.RemovedSinceCode)
+            return this.ProblemWithCode(result.ErrorCode, result.ErrorDescription, StatusCodes.Status400BadRequest);
 
         if (!result.Success)
             return this.BadRequestProblem(result.ErrorDescription);
@@ -534,9 +546,9 @@ public class MemberInviteController : ControllerBase
 
     /// <summary>
     /// Sets what a team's access to the current tenant gives: its roles, the 24-hour limit and the end, sent
-    /// whole. Bounded by the caller's own access and credential, as an approval is, and not by the link the
-    /// access was made from. No staff member is sent back to waiting, and each staff decision and the switch
-    /// stay as they are. Only an owner may.
+    /// whole. With <c>seen</c>, only what differs from it is changed, and the rest stays as it is stored. Bounded by the
+    /// caller's own access and credential, as an approval is, and not by the link the access was made from. No staff
+    /// member is sent back to waiting, and each staff decision and the switch stay as they are. Only an owner may.
     /// </summary>
     [HttpPut("team-access/{teamId:guid}")]
     [RequireScope(Scope.MembersManage)]
@@ -557,7 +569,12 @@ public class MemberInviteController : ControllerBase
             return this.CallerAccessFromTeamProblem();
 
         var caller = new TeamAccessApproverCredential(callerId, auth.AuthType, ceiling.Scopes, ceiling.HistoryClamped);
-        var terms = new TeamAccessTerms(request.RoleIds, request.LimitTo24Hours, AccessEndRequest.Instant(request.AccessEndsAt));
+        var terms = new TeamAccessTerms(request.RoleIds, request.LimitTo24Hours, AccessEndRequest.Instant(request.AccessEndsAt))
+        {
+            Read = request.Seen is { } seen
+                ? new TeamAccessTerms(seen.RoleIds, seen.LimitTo24Hours, AccessEndRequest.Instant(seen.AccessEndsAt))
+                : null,
+        };
         return await access.EditAccessAsync(_tenantAccessor.TenantId, teamId, caller, terms, ct) switch
         {
             { Decision: OwnerDecision.Decided, Refusal: { } refusal } => this.TeamAccessProblem(refusal),
@@ -606,6 +623,11 @@ public class MemberInviteController : ControllerBase
     /// A role or permission the caller could not grant can be neither added nor removed; one the member already
     /// holds stays in the set that is sent. The member is judged both as they are and as the whole change leaves
     /// them.
+    /// </para>
+    /// <para>
+    /// With <c>seenRoleIds</c> or <c>seenDirectPermissions</c>, only what differs from that set is given or taken away,
+    /// and the rest stays as it is stored. Without it, the set replaces what is stored. Each does nothing without the
+    /// set it goes with.
     /// </para>
     /// <para>
     /// From the end date the membership grants nothing, and nothing is revoked, so a later date restores the same
@@ -716,18 +738,18 @@ public class MemberInviteController : ControllerBase
     }
 
     /// <summary>
-    /// The change from <paramref name="direct"/>, as the caller's edit found it, to what they ask for, so a role or a
-    /// permission someone else gives or takes meanwhile stays as they left it.
+    /// The change to what the caller asks for, from what they saw, or from <paramref name="direct"/> as their edit found
+    /// it when they do not say, so a role or a permission someone else gives or takes meanwhile stays as they left it.
     /// </summary>
     private static MemberChange ChangeFrom(TenantMemberReasonRecord direct, UpdateMemberRequest request)
     {
-        var held = direct.Roles.Select(r => r.RoleId).ToList();
+        var held = request.SeenRoleIds ?? direct.Roles.Select(r => r.RoleId).ToList();
         return new MemberChange
         {
             RemovedRoleIds = request.RoleIds is { } kept ? held.Except(kept).ToList() : [],
             AddedRoleIds = request.RoleIds is { } wanted ? wanted.Except(held).ToList() : [],
             DirectPermissions = request.DirectPermissions is { } permissions
-                ? new MemberPermissionsChange(direct.DirectPermissions ?? [], permissions)
+                ? new MemberPermissionsChange(request.SeenDirectPermissions ?? direct.DirectPermissions ?? [], permissions)
                 : null,
             LimitTo24Hours = request.LimitTo24Hours,
             AccessEnd = request.ChangesAccessEnd ? new MemberAccessEnd(AccessEndRequest.Instant(request.AccessEndsAt)) : null,
@@ -891,6 +913,79 @@ public class MemberInviteController : ControllerBase
             time.GetUtcNow().UtcDateTime,
             ct);
 
+    /// <summary>
+    /// Pauses all access of a member to the current tenant, direct and through teams, until somebody resumes it. Their
+    /// roles, permissions, limit and end date stay, and nothing they made is revoked. Pausing a paused member changes
+    /// nothing.
+    /// </summary>
+    /// <remarks>
+    /// The guest links and public year-in-review links the member made open nothing meanwhile. An owner cannot be
+    /// paused. A member who has access through a team is paused only by an owner.
+    /// </remarks>
+    [HttpPost("members/{id:guid}/pause")]
+    [RequireScope(Scope.MembersManage)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> PauseMember(Guid id, CancellationToken ct) => SetPausedAsync(id, paused: true, ct);
+
+    /// <summary>
+    /// Resumes the paused access of a member to the current tenant, with the same roles, permissions, limit and end
+    /// date. Their apps work again with no new sign-in. Resuming a member who is not paused changes nothing.
+    /// </summary>
+    [HttpPost("members/{id:guid}/resume")]
+    [RequireScope(Scope.MembersManage)]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public Task<IActionResult> ResumeMember(Guid id, CancellationToken ct) => SetPausedAsync(id, paused: false, ct);
+
+    private async Task<IActionResult> SetPausedAsync(Guid id, bool paused, CancellationToken ct)
+    {
+        if (await HttpContext.IsCallerInactiveAsync(ct))
+            return Challenge();
+
+        if (HttpContext.CallerGrantCeiling() is not { } ceiling)
+            return this.CallerAccessFromTeamProblem();
+
+        var judge = new ChangeJudge<TenantMemberRecord>(member =>
+            (IsCallersOwnMembership(member.SubjectId) ? this.BadRequestProblem(SelfPauseDetail) : null)
+            ?? this.MemberOutlastsCallerRefusal(member.AccessEndsAt)
+            ?? MemberAboveCallerRefusal(member, ceiling));
+
+        MemberPauseOutcome outcome;
+        try
+        {
+            outcome = await _tenantService.SetMemberPausedAsync(
+                _tenantAccessor.TenantId, id, paused, judge.Allows, HttpContext.MemberCaller(), ct);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return await this.JudgeAgainAsync(lowered, Scope.MembersManage, () => SetPausedAsync(id, paused, ct));
+        }
+
+        return outcome switch
+        {
+            MemberPauseOutcome.Done => NoContent(),
+            MemberPauseOutcome.NotFound => NotFound(),
+            MemberPauseOutcome.NotAllowed => judge.Refusal!,
+            MemberPauseOutcome.Owner => this.BadRequestProblem("An owner's access cannot be paused."),
+            MemberPauseOutcome.SystemSubject => this.BadRequestProblem("The access of a system member cannot be paused."),
+            MemberPauseOutcome.OwnerOnly => this.ProblemWithCode(
+                MemberPauseProblemCodes.OwnerOnly,
+                "This person has access through a team, so only an owner can pause or resume it.",
+                StatusCodes.Status403Forbidden),
+            _ => throw new ArgumentOutOfRangeException(nameof(id), outcome, null),
+        };
+    }
+
+    private const string SelfPauseDetail =
+        "Cannot pause or resume your own access; ask another member with members.manage.";
+
     private const string SelfEditDetail =
         "Cannot change your own roles or permissions; ask another member with members.manage.";
 
@@ -1010,21 +1105,22 @@ public class MemberInviteController : ControllerBase
     private ObjectResult? PermissionsRefusal(
         TenantMemberRecord member, IReadOnlyList<string> held, MemberPermissionsChange edit, GrantCeiling ceiling)
     {
+        var left = edit.Onto(held);
         if (member.IsPublicSubject())
         {
             var outsideShareVocabulary = edit.Wanted.Where(p => !Scope.PublicShareScopes.Contains(p)).ToList();
             if (outsideShareVocabulary.Count > 0)
                 return this.BadRequestProblem($"Public access cannot be granted: {string.Join(", ", outsideShareVocabulary)}.");
 
-            if (this.SharingRefusal(edit.Wanted.Except(edit.Read), fullHistory: false) is { } sharingRefusal)
+            if (this.SharingRefusal(left.Except(held), fullHistory: false) is { } sharingRefusal)
                 return sharingRefusal;
         }
-        else if (Scope.ValidateGrant(edit.Wanted.Except(edit.Read), ceiling.Scopes) is { } violation)
+        else if (Scope.ValidateGrant(left.Except(held), ceiling.Scopes) is { } violation)
         {
             return GrantProblem(violation);
         }
 
-        return Scope.HeldAbove(held.Intersect(edit.Read.Except(edit.Wanted)), ceiling.Scopes).Count > 0
+        return Scope.HeldAbove(held.Except(left), ceiling.Scopes).Count > 0
             ? Problem(detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: 403)
             : null;
     }
@@ -1150,6 +1246,13 @@ public class MemberInviteController : ControllerBase
             : null;
 }
 
+/// <summary>The problem codes pausing and resuming a member answer with, which the web app words itself.</summary>
+public static class MemberPauseProblemCodes
+{
+    /// <summary>The member has access through a team, and the caller is not an owner.</summary>
+    public const string OwnerOnly = "member_pause_owner_only";
+}
+
 /// <summary>The problem codes the member invite routes answer with, which the web app words itself.</summary>
 public static class MemberInviteProblemCodes
 {
@@ -1176,8 +1279,14 @@ public sealed record UpdateMemberRequest
     /// <summary>The member's whole role set after the change; empty for none.</summary>
     public List<Guid>? RoleIds { get; init; }
 
+    /// <summary>The roles the editor saw, so that only what <see cref="RoleIds"/> adds to them or leaves out is changed.</summary>
+    public List<Guid>? SeenRoleIds { get; init; }
+
     /// <summary>The member's whole set of direct permissions after the change; empty for none.</summary>
     public List<string>? DirectPermissions { get; init; }
+
+    /// <summary>The direct permissions the editor saw, as <see cref="SeenRoleIds"/> for roles.</summary>
+    public List<string>? SeenDirectPermissions { get; init; }
 
     public bool? LimitTo24Hours { get; init; }
 
@@ -1202,7 +1311,7 @@ public sealed record SetTeamStaffRuleRequest
     public required string StaffRule { get; init; }
 }
 
-/// <summary>Everything a team's access gives after an owner's edit. Each member must be sent; it is not a patch.</summary>
+/// <summary>Everything a team's access gives after an owner's edit. Each member but <see cref="Seen"/> must be sent; it is not a patch.</summary>
 public sealed record EditTeamAccessRequest
 {
     public required IReadOnlyList<Guid> RoleIds { get; init; }
@@ -1210,6 +1319,19 @@ public sealed record EditTeamAccessRequest
     public required bool LimitTo24Hours { get; init; }
 
     /// <summary>When the access ends. Absent or null means the access does not end.</summary>
+    public DateTimeOffset? AccessEndsAt { get; init; }
+
+    /// <summary>What the editor saw, so that the edit changes only what differs from it. Omit to set the access whole.</summary>
+    public SeenTeamAccess? Seen { get; init; }
+}
+
+/// <summary>What an editor saw of what a team's access gives.</summary>
+public sealed record SeenTeamAccess
+{
+    public required IReadOnlyList<Guid> RoleIds { get; init; }
+
+    public required bool LimitTo24Hours { get; init; }
+
     public DateTimeOffset? AccessEndsAt { get; init; }
 }
 

@@ -67,6 +67,14 @@ describe("MemberHistoryEntryRow sentences", () => {
       .toMatchTextContent("Alex removed the permission View glucose readings from Sam.");
   });
 
+  it.each([
+    { kind: MemberHistoryKind.Paused, text: "Alex paused Sam's access." },
+    { kind: MemberHistoryKind.Resumed, text: "Alex resumed Sam's access." },
+  ])("states a pause and a resume: $kind", async ({ kind, text }) => {
+    const row = await sentence({ kind });
+    await expect.element(row).toMatchTextContent(text);
+  });
+
   it("states a limit to 24 hours", async () => {
     const row = await sentence({
       kind: MemberHistoryKind.HistoryLimitChanged,

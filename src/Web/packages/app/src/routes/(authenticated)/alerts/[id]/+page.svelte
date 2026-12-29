@@ -14,10 +14,12 @@
     getRules,
     getSettingOptions,
     updateRule,
+    keepChannel,
     deleteRule,
     testFire,
   } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { ruleRefusalCodes } from "#lib/components/alerts/ruleRefusal.svelte.js";
   import { toast } from "svelte-sonner";
   import {
     conditionIssuesMessage,
@@ -103,6 +105,7 @@
     passesDnd,
     buildBody,
     freshnessIssue,
+    hasUnreadState,
     markChannelsSaved,
     markSaved,
     renotifyIssue,
@@ -117,6 +120,7 @@
   const canChange = $derived(canChangeAlertRules(page.data.effectivePermissions));
 
   let saving = $state(false);
+  let keeping = $state(false);
   let deleting = $state(false);
   let testingSaved = $state(false);
   let testSent = $state(false);
@@ -130,12 +134,10 @@
   // As text, so that no edit in the editor can reach it.
   let savedBody = $state<string | null>(null);
   let savedEnabled = $state(true);
-  // A stored channel that is removed and added again sends the same body, but only the answer to a
-  // save says whether it has stopped.
   const isDirty = $derived(
     savedBody === null ||
       JSON.stringify(buildBody(editor)) !== savedBody ||
-      editor.channels.some((c) => c.id === undefined)
+      hasUnreadState(editor.channels)
   );
 
   // Queries — fire on the server during SSR, results land in cache for hydration.
@@ -273,7 +275,7 @@
     } catch (e) {
       const refusal =
         conditionIssuesMessage(e, settingOptionsQuery.current) ??
-        describeSubmitError(e, "Failed to save the alert rule. Try again.");
+        describeSubmitError(e, "Failed to save the alert rule. Try again.", ruleRefusalCodes(e));
       if (seededId !== id) {
         toast.error(`${sent.name || unnamedLabel()}: ${refusal}`);
         return;
@@ -284,6 +286,15 @@
         sentence === null ? null : { minutes: sent.renotify?.intervalMinutes, sentence };
     } finally {
       saving = false;
+    }
+  }
+
+  async function keepStopped(channelId: string) {
+    keeping = true;
+    try {
+      return (await keepChannel({ ruleId, channelId })).channels;
+    } finally {
+      keeping = false;
     }
   }
 
@@ -423,7 +434,7 @@
         <Button
           type="button"
           onclick={requestSave}
-          disabled={saving || loading || !canSave}
+          disabled={saving || keeping || loading || !canSave}
           aria-describedby={saveBlocked ? "rule-save-blocked" : undefined}
         >
           {#if saving}
@@ -661,8 +672,8 @@
               severity={editor.severity}
               condition={editor.condition}
               renotify={editor.renotify}
-              {ruleId}
-              busy={saving}
+              onKeep={keepStopped}
+              busy={saving || keeping}
             />
             <OpenOnlyWarning channels={editor.channels} canEdit={canChange} />
           </CardContent>

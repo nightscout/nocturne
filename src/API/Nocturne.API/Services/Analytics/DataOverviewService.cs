@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Linq.Expressions;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Clinical.Statistics;
@@ -454,26 +455,49 @@ public class DataOverviewService : IDataOverviewService
             dataSources != null ? string.Join(",", dataSources.Select(LogText.Sanitize)) : "(all)"
         );
 
-        var sourceKey = dataSources is { Length: > 0 }
-            ? string.Join(",", dataSources.OrderBy(s => s, StringComparer.OrdinalIgnoreCase))
-            : "all";
+        var named = dataSources is { Length: > 0 }
+            ? dataSources.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray()
+            : null;
         var clock = await _tenantClock.ResolveAsync(_patientRecords, cancellationToken);
         if (clock.Zone is not { } tz)
             return new EHbA1cTimelineResponse { Year = year, TimeZoneUnavailableReason = clock.Reason };
 
+        var longest = await LongestEHbA1cLifetimeAsync(named, cancellationToken);
+        if (longest == TimeSpan.Zero)
+            return (await BuildEHbA1cTimelineAsync(year, named, tz, longest, cancellationToken)).Value;
+
+        // The names are encoded, so no source's name can spell the key of another selection.
+        var sourceKey = named is null ? "all" : $"of:{JsonSerializer.Serialize(named)}";
         var cacheKey = $"{EHbA1cCacheFamily(year)}:{EHbA1cFigures}:{tz.Id}:{sourceKey}";
 
         return await _cache.GetOrSetAsync(
             cacheKey,
-            () => BuildEHbA1cTimelineAsync(year, dataSources, tz, cancellationToken),
+            () => BuildEHbA1cTimelineAsync(year, named, tz, longest, cancellationToken),
             cancellationToken
         );
+    }
+
+    /// <summary>
+    /// How long a timeline of <paramref name="named"/> may stay cached: whole weeks for every source or a single
+    /// one of the site's, minutes for a selection of several, and not at all when the site has no such source.
+    /// </summary>
+    private async Task<TimeSpan> LongestEHbA1cLifetimeAsync(string[]? named, CancellationToken cancellationToken)
+    {
+        if (named is null)
+            return TimeSpan.MaxValue;
+
+        var known = (await GetDataExtentAsync(cancellationToken)).DataSources;
+        if (named.Except(known, StringComparer.Ordinal).Any())
+            return TimeSpan.Zero;
+
+        return named.Length == 1 ? TimeSpan.MaxValue : TimeSpan.FromMinutes(5);
     }
 
     private async Task<CacheResult<EHbA1cTimelineResponse>> BuildEHbA1cTimelineAsync(
         int year,
         string[]? dataSources,
         TimeZoneInfo tz,
+        TimeSpan longest,
         CancellationToken cancellationToken
     )
     {
@@ -532,7 +556,7 @@ public class DataOverviewService : IDataOverviewService
         // reach or leave (EHbA1cCacheFamilies), and a bulk delete or a stream walk that changed a
         // reading (GlucoseStreamWalk) clears every year; the TTL bounds any other write.
         var ttl = isCurrentYear ? TimeSpan.FromHours(1) : TimeSpan.FromDays(14);
-        return new CacheResult<EHbA1cTimelineResponse>(response, ttl);
+        return new CacheResult<EHbA1cTimelineResponse>(response, ttl < longest ? ttl : longest);
     }
 
     /// <summary>

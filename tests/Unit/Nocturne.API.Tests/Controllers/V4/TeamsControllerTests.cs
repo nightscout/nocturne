@@ -251,6 +251,7 @@ public class TeamsControllerTests
     [InlineData(TeamInviteRefusal.Revoked, "This invite has been revoked.", TeamProblemCodes.Revoked)]
     [InlineData(TeamInviteRefusal.UsedUp, "This invite has reached its maximum uses.", TeamProblemCodes.UsedUp)]
     [InlineData(TeamInviteRefusal.NoLongerValid, "This invite is no longer valid.", TeamProblemCodes.NoLongerValid)]
+    [InlineData(TeamInviteRefusal.RemovedSince, "You were removed from this team after this invite was made.", TeamProblemCodes.RemovedSince)]
     [InlineData(TeamInviteRefusal.AlreadyMember, "You are already a member of this team.", TeamProblemCodes.AlreadyMember)]
     public async Task An_invite_that_cannot_be_accepted_states_why(TeamInviteRefusal refusal, string detail, string code)
     {
@@ -270,6 +271,7 @@ public class TeamsControllerTests
     [InlineData(TeamInviteRefusal.Revoked, TeamProblemCodes.Revoked)]
     [InlineData(TeamInviteRefusal.UsedUp, TeamProblemCodes.UsedUp)]
     [InlineData(TeamInviteRefusal.NoLongerValid, TeamProblemCodes.NoLongerValid)]
+    [InlineData(TeamInviteRefusal.RemovedSince, TeamProblemCodes.RemovedSince)]
     public async Task Looking_up_an_invite_that_cannot_be_accepted_carries_the_code(TeamInviteRefusal refusal, string code)
     {
         _teams.Setup(t => t.GetInviteInfoAsync(It.IsAny<string>(), Caller, It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
@@ -370,6 +372,7 @@ public class TeamsControllerTests
     [InlineData(TeamInviteRefusal.Revoked, TeamProblemCodes.Revoked)]
     [InlineData(TeamInviteRefusal.UsedUp, TeamProblemCodes.UsedUp)]
     [InlineData(TeamInviteRefusal.NoLongerValid, TeamProblemCodes.NoLongerValid)]
+    [InlineData(TeamInviteRefusal.RemovedSince, TeamProblemCodes.RemovedSince)]
     [InlineData(TeamInviteRefusal.StaffEndPassed, TeamProblemCodes.StaffInviteEndPassed)]
     public async Task Looking_up_a_staff_invite_that_cannot_be_accepted_carries_the_code(TeamInviteRefusal refusal, string code)
     {

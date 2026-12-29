@@ -266,7 +266,7 @@ internal sealed class StepsDataset : ReportDataset<StepsParameters>
             ["steps"] = s.Values.Sum(),
         }).ToList();
 
-        var total = records.Sum(r => r.Metric);
+        var total = records.Sum(r => (long)r.Metric);
         var context = $"{ReportFacts.Window(request.From, request.To, request.Clock)}. {ReportFacts.Plural(records.Count, "step record")}.";
         if (records.Count == 0)
             return new ReportDatasetOutput { Rows = [], Summary = "No steps in this period.", Sentence = "No steps in this period.", Context = context };
@@ -299,7 +299,7 @@ internal sealed class StepsDataset : ReportDataset<StepsParameters>
         var zone = placed ?? TimeZoneInfo.Utc;
         var days = HealthDays.Of(request);
         var byDay = records.GroupBy(r => LocalSlotBinning.LocalDay(ReportTime.Mills(r.Timestamp), zone)).ToList();
-        double? perDay = byDay.Count == 0 ? null : ScaledRounding.Round(byDay.Sum(d => (double)d.Sum(r => r.Metric)) / byDay.Count, 0);
+        double? perDay = byDay.Count == 0 ? null : ScaledRounding.Round(byDay.Sum(d => (double)d.Sum(r => (long)r.Metric)) / byDay.Count, 0);
         double? covered = byDay.Count == 0 ? null : HealthDays.Percent(byDay.Count, days);
         var row = new Dictionary<string, object?> { ["stepsPerDay"] = perDay, [CoverageField] = covered };
 

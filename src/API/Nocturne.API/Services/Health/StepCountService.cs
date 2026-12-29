@@ -12,16 +12,17 @@ namespace Nocturne.API.Services.Health;
 /// <see cref="IStepCountService"/> over <see cref="IObservedHealthSeriesRepository{T}"/>, broadcasting
 /// each committed write.
 /// </summary>
-public class StepCountService(
+internal class StepCountService(
     IObservedHealthSeriesRepository<StepCount> repository,
     IDocumentProcessingService documentProcessingService,
     ISignalRBroadcastService signalRBroadcastService,
     IHealthSourceRule sources,
-    IUpstreamDeletion<Activity>? upstreamDeletion = null
+    IUpstreamDeletion<Activity>? upstreamDeletion = null,
+    ServedDocuments? served = null
 ) : IStepCountService
 {
     private readonly HealthSeriesWriter<StepCount> _series =
-        new(repository, documentProcessingService, signalRBroadcastService, "stepcount", upstreamDeletion);
+        new(repository, documentProcessingService, signalRBroadcastService, "stepcount", upstreamDeletion, served);
 
     public async Task<IEnumerable<StepCount>> GetStepCountsAsync(
         int count = 10,
@@ -39,6 +40,13 @@ public class StepCountService(
         DateTime? to,
         CancellationToken cancellationToken = default
     ) => await repository.GetNewestFirstAsync(count, skip, from, to, HiddenSourceSpans.None, cancellationToken);
+
+    public async Task<int> CountStepCountsAsync(
+        DateTime? from, DateTime? to, bool everySource, CancellationToken cancellationToken = default) =>
+        await repository.CountInWindowAsync(
+            from, to,
+            everySource ? HiddenSourceSpans.None : await sources.HiddenAsync(HealthMetric.Steps, from, to, cancellationToken),
+            cancellationToken);
 
     public async Task<IEnumerable<StepCount>> GetStoredStepCountsByDateRangeAsync(
         DateTime from,

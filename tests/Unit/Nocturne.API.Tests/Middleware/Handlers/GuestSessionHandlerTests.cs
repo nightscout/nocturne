@@ -67,6 +67,7 @@ public class GuestSessionHandlerTests
         services.AddDataServices();
         services.AddSingleton<TimeProvider>(_time);
         services.AddSingleton(AccountLinkRoutes.Off);
+        services.AddSingleton(new LinkMaker().Members);
         services.AddScoped<IGuestLinkService, GuestLinkService>();
         services.AddScoped<GrantRevocationService>();
         var provider = services.BuildServiceProvider();
@@ -275,7 +276,7 @@ public class GuestSessionHandlerTests
         await using (var ctx = new NocturneDbContext(_dbOptions) { TenantId = _tenantId })
         {
             var service = new GuestLinkService(
-                ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), _sessionCache, new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
+                ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), new LinkMaker().Members, _sessionCache, new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
             (await service.RevokeAsync(grantId, _dataOwnerId)).Should().BeTrue();
         }
 
@@ -283,6 +284,83 @@ public class GuestSessionHandlerTests
 
         result.Succeeded.Should().BeFalse();
         result.ShouldSkip.Should().BeFalse();
+    }
+
+    private async Task PauseMakerAsync(DateTime? pausedAt)
+    {
+        await using var ctx = new NocturneDbContext(_dbOptions) { TenantId = _tenantId };
+        var member = await ctx.TenantMembers.FirstOrDefaultAsync(m => m.TenantId == _tenantId && m.SubjectId == _dataOwnerId);
+        if (member is null)
+        {
+            member = new TenantMemberEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, SubjectId = _dataOwnerId };
+            ctx.TenantMembers.Add(member);
+        }
+
+        member.PausedAt = pausedAt;
+        await ctx.SaveChangesAsync();
+    }
+
+    private GuestLinkService Links(NocturneDbContext ctx) => new(
+        ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), new LinkMaker().Members, _sessionCache,
+        new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
+
+    [Fact]
+    public async Task PausedMaker_KeepsTheCookie_AndTheSameCookieWorksAgainAtOnceAfterTheResume()
+    {
+        var grantId = await SeedActivatedGrantAsync(_tenantId);
+        var cookie = ProtectCookie(grantId);
+        await PauseMakerAsync(DateTime.UtcNow);
+
+        for (var request = 0; request < 2; request++)
+        {
+            var context = BuildContext(_tenantId, cookie);
+            var paused = await _handler.AuthenticateAsync(context);
+
+            paused.Succeeded.Should().BeFalse();
+            paused.ShouldSkip.Should().BeFalse();
+            context.Response.Headers.SetCookie.ToString().Should().BeEmpty();
+        }
+
+        await PauseMakerAsync(pausedAt: null);
+
+        (await _handler.AuthenticateAsync(BuildContext(_tenantId, cookie))).Succeeded.Should().BeTrue(
+            "nothing about the pause was cached");
+    }
+
+    [Fact]
+    public async Task RevokedLinkOfAPausedMaker_ClearsTheCookie()
+    {
+        var grantId = await SeedActivatedGrantAsync(_tenantId);
+        await PauseMakerAsync(DateTime.UtcNow);
+        await using (var ctx = new NocturneDbContext(_dbOptions) { TenantId = _tenantId })
+            (await Links(ctx).RevokeAsync(grantId, _dataOwnerId)).Should().BeTrue();
+        var context = BuildContext(_tenantId, ProtectCookie(grantId));
+
+        (await _handler.AuthenticateAsync(context)).Succeeded.Should().BeFalse();
+
+        context.Response.Headers.SetCookie.ToString().Should().Contain(CookieName);
+    }
+
+    [Fact]
+    public async Task CodeOfAPausedMaker_IsNotRedeemedNorSpent()
+    {
+        await using var ctx = new NocturneDbContext(_dbOptions) { TenantId = _tenantId };
+        var links = Links(ctx);
+        var code = (await links.CreateGuestLinkAsync(
+            _dataOwnerId, new CredentialMaker(_dataOwnerId, null, ReadAsMember: false), "Caregiver", "https://acme.example.test",
+            Unbounded(), caller: null)).Code;
+        await PauseMakerAsync(DateTime.UtcNow);
+
+        (await links.HasRedeemableCodeAsync()).Should().BeFalse();
+        var refused = await links.ActivateAsync(code, "1.2.3.4", "TestAgent");
+        refused.Success.Should().BeFalse();
+        refused.Error.Should().Be("This guest link does not work now. Try again later.");
+        (await links.ActivateAsync("ABC-DEFG", "1.2.3.4", "TestAgent")).Error.Should().Be("Invalid or expired code");
+
+        await PauseMakerAsync(pausedAt: null);
+
+        (await links.HasRedeemableCodeAsync()).Should().BeTrue();
+        (await links.ActivateAsync(code, "1.2.3.4", "TestAgent")).Success.Should().BeTrue();
     }
 
     [Theory]
@@ -307,7 +385,7 @@ public class GuestSessionHandlerTests
     {
         await using var ctx = new NocturneDbContext(_dbOptions) { TenantId = tenantId };
         var service = new GuestLinkService(
-            ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), _sessionCache, new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
+            ctx.AsFactory(), new OAuthGrantRepository(ctx.AsFactory()), new LinkMaker().Members, _sessionCache, new GrantRevocationService(_sessionCache, new MemoryCache(new MemoryCacheOptions())), _time, NullLogger<GuestLinkService>.Instance);
 
         var created = await service.CreateGuestLinkAsync(
             _dataOwnerId, new CredentialMaker(_dataOwnerId, null, ReadAsMember: false), "Caregiver", "https://acme.example.test",

@@ -103,6 +103,14 @@ public interface IOAuthGrantRepository
     /// <summary>The token hashes of every grant of the tenant that has one.</summary>
     Task<IReadOnlySet<string>> GetTokenHashesAsync(CancellationToken ct);
 
+    /// <summary>
+    /// The Nightscout token digest of each of <paramref name="grantIds"/> that has one. A digest is a
+    /// working credential and <see cref="OAuthGrantRecord"/> carries none, so a caller asks for it only
+    /// to show the token to someone who could create it.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, string>> GetLegacyTokenDigestsAsync(
+        IReadOnlyCollection<Guid> grantIds, CancellationToken ct);
+
     /// <summary>The guest links of <paramref name="dataOwnerSubjectId"/>, newest first.</summary>
     Task<IReadOnlyList<OAuthGrantRecord>> GetGuestLinksAsync(
         Guid dataOwnerSubjectId, bool includeDismissed, CancellationToken ct);
@@ -137,7 +145,10 @@ public interface IOAuthGrantRepository
     /// <summary>How many guest links of <paramref name="dataOwnerSubjectId"/> are unrevoked and unexpired at <paramref name="now"/>.</summary>
     Task<int> CountLiveGuestLinksAsync(Guid dataOwnerSubjectId, DateTime now, CancellationToken ct);
 
-    /// <summary>Whether the tenant has a guest code still redeemable at <paramref name="now"/>: not used, revoked or expired.</summary>
+    /// <summary>
+    /// Whether the tenant has a guest code redeemable at <paramref name="now"/>: not used, revoked or expired, and not
+    /// made by a member whose access is paused.
+    /// </summary>
     Task<bool> HasRedeemableGuestCodeAsync(DateTime now, CancellationToken ct);
 
     /// <summary>Whether the tenant has a guest or follower grant unrevoked and unexpired at <paramref name="now"/>.</summary>
@@ -175,7 +186,7 @@ public interface IOAuthGrantRepository
     /// </summary>
     /// <exception cref="InvalidOperationException">On a unit of work, no transaction is open.</exception>
     /// <exception cref="MemberAccessChangedException">
-    /// The maker was read as a member and was removed before the lock was taken; nothing is stored.
+    /// The maker was read as a member and was removed or paused before the lock was taken; nothing is stored.
     /// </exception>
     Task<Guid> AdoptMadeCredentialAsync(AdoptedLegacyCredential credential, CredentialMaker maker, CancellationToken ct);
 
@@ -220,12 +231,27 @@ public interface IOAuthGrantRepository
         Guid grantId, IEnumerable<string> scopes, bool limitTo24Hours, bool approvedByDeviceCode, CancellationToken ct);
 
     /// <summary>
+    /// The guest link whose code hashes to <paramref name="codeHash"/> if it is redeemable at
+    /// <paramref name="now"/>, left redeemable; null when no such code is.
+    /// </summary>
+    Task<OAuthGrantRecord?> FindRedeemableGuestAsync(string codeHash, DateTime now, CancellationToken ct);
+
+    /// <summary>
     /// Activates the guest link whose code hashes to <paramref name="codeHash"/> if it is
     /// redeemable at <paramref name="now"/>, recording where from, and returns it activated; null
-    /// when no such code is redeemable.
+    /// when no such code is redeemable (<see cref="HasRedeemableGuestCodeAsync"/>).
     /// </summary>
     Task<OAuthGrantRecord?> ActivateGuestAsync(
         string codeHash, DateTime now, GrantPresentation presentation, CancellationToken ct);
+
+    /// <summary>
+    /// Whether the guest code that hashes to <paramref name="codeHash"/> is refused at <paramref name="now"/> only
+    /// because the access of the member who made it is paused.
+    /// </summary>
+    Task<bool> IsGuestCodePausedAsync(string codeHash, DateTime now, CancellationToken ct);
+
+    /// <summary>Whether the member who made grant <paramref name="grantId"/> has paused access to its tenant.</summary>
+    Task<bool> IsMadeByPausedMemberAsync(Guid grantId, CancellationToken ct);
 
     /// <summary>Dismisses grant <paramref name="grantId"/> from the list at <paramref name="now"/>.</summary>
     Task<bool> DismissAsync(Guid grantId, DateTime now, CancellationToken ct);

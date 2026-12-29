@@ -89,8 +89,9 @@ internal static class MigrationJobHarness
     /// that opens nothing, for the tests that never reach the database.
     /// </summary>
     public static MigrationJobService CreateService(
-        IServiceProvider provider, IConfiguration? configuration = null, TimeProvider? time = null) => new(
-        NullLogger<MigrationJobService>.Instance,
+        IServiceProvider provider, IConfiguration? configuration = null, TimeProvider? time = null,
+        ILogger<MigrationJobService>? logger = null) => new(
+        logger ?? NullLogger<MigrationJobService>.Instance,
         provider,
         configuration ?? new ConfigurationBuilder().Build(),
         provider.GetService<INocturneDbContextFactory>() ?? Mock.Of<INocturneDbContextFactory>(),
@@ -180,6 +181,12 @@ internal static class MigrationJobHarness
             .AddScoped<ITenantAccessor, SettableTenantAccessor>()
             .AddScoped<IAuditContext, AuditContext>()
             .AddSingleton<IHttpClientFactory>(new StubHttpClientFactory(handler))
+            .AddSingleton<IConfiguration>(new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    [Nocturne.Core.Constants.ServiceNames.ConfigKeys.InstanceKey] = "test-instance-key",
+                })
+                .Build())
             .AddSingleton(entries.Object)
             .AddSingleton(Mock.Of<IRejectedUploadRecorder>())
             .AddSingleton(treatments.Object)

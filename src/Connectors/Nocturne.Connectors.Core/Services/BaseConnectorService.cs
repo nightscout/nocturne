@@ -157,7 +157,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     protected SyncResult AuthenticationFailedResult()
     {
-        var detail = _authenticationFailureDetail ?? _requestRefusal
+        var detail = _authenticationFailureDetail ?? _requestRefusal?.Message
                      ?? $"Sign-in failed: {SignInFailure}";
         return new SyncResult
         {
@@ -177,7 +177,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     protected ConnectorSyncReason SignInFailure =>
         _authenticationFailureReason
-        ?? (_requestRefusal is not null ? ConnectorSyncReason.RequestRefused : ConnectorSyncReason.SignInUnavailable);
+        ?? (_requestRefusal is { } refusal ? ConnectorFaults.ReasonOf(refusal) : ConnectorSyncReason.SignInUnavailable);
 
     /// <summary>
     ///     Runs one sync for the lifetime of <paramref name="progressReporter"/> and emits the
@@ -279,16 +279,16 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
         // A successful run's message describes the success, and the dialog shows only the message.
         if (result.Success)
-            result.Message = refusal;
+            result.Message = refusal.Message;
         result.Success = false;
-        result.Reason = ConnectorSyncReason.RequestRefused;
-        if (!result.Errors.Contains(refusal))
-            result.Errors.Add(refusal);
+        result.Reason = ConnectorFaults.ReasonOf(refusal);
+        if (!result.Errors.Contains(refusal.Message))
+            result.Errors.Add(refusal.Message);
 
         return result;
     }
 
-    private string? _requestRefusal;
+    private OutboundRefusedException? _requestRefusal;
 
     /// <summary>
     ///     Records a request a connector client did not send because the refusal is final
@@ -302,7 +302,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             ConnectorSource,
             operation,
             refusal.Message);
-        _requestRefusal ??= refusal.Message;
+        _requestRefusal ??= refusal;
     }
 
     /// <summary>
@@ -329,9 +329,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             ? new SyncResult
             {
                 Success = false,
-                Reason = ConnectorSyncReason.RequestRefused,
-                Message = refusal,
-                Errors = { refusal },
+                Reason = ConnectorFaults.ReasonOf(refusal),
+                Message = refusal.Message,
+                Errors = { refusal.Message },
             }
             : null;
 
@@ -1039,13 +1039,15 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected async Task<int?> PublishRecentByRouteAsync<T>(
         IEnumerable<T> records,
         TConfig config,
-        CancellationToken cancellationToken) where T : class
+        CancellationToken cancellationToken,
+        WriteOrigin? origin = null) where T : class
     {
         var route = PublishRoutes.For<T>();
         var publishRecent = route.PublishRecent
             ?? throw new InvalidOperationException($"{typeof(T).Name} has no recent publish member.");
         return await DispatchAsync<T, int?>(route, records, config, null,
-            (publisher, origin) => publishRecent(publisher, records, ConnectorSource, origin, cancellationToken));
+            (publisher, resolved) => publishRecent(publisher, records, ConnectorSource, resolved, cancellationToken),
+            origin);
     }
 
     /// <summary>

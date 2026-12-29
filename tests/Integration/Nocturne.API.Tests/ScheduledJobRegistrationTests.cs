@@ -46,6 +46,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("key-ring-notice", JobEnrolment.Platform),
         ("legacy-id-case-backfill", JobEnrolment.PerTenant),
         ("legacy-id-case-profile-backfill", JobEnrolment.PerTenant),
+        ("patient-device-history", JobEnrolment.OnRequest),
         ("wire-hash-backfill-v2", JobEnrolment.PerTenant),
         ("low-disk-notice", JobEnrolment.Platform),
         ("membership-lapse", JobEnrolment.Platform),

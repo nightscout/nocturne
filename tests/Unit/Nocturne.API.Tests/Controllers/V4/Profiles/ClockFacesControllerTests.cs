@@ -77,7 +77,7 @@ public class ClockFacesControllerTests
             RequestServices = new ServiceCollection()
                 .AddSingleton(Mock.Of<ICategoryReadContext>()).BuildServiceProvider(),
         };
-        httpContext.SetAuthContext(auth ?? new AuthContext { IsAuthenticated = true, SubjectId = _owner });
+        httpContext.SetAuthContext(auth ?? new AuthContext { IsAuthenticated = true, AuthType = AuthType.SessionCookie, SubjectId = _owner });
         httpContext.SetGrantedScopes(new HashSet<string> { Scope.SharingManage, Scope.GlucoseRead });
         controller.ControllerContext = new ControllerContext
         {
@@ -540,13 +540,13 @@ public class ClockFacesControllerTests
         return id;
     }
 
-    private void TenantAlertsAbove(int mgdl) =>
+    private void TenantAlertsAbove(int mgdl, string @operator = ">") =>
         _alertRepositoryMock
             .Setup(r => r.GetEnabledRulesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([
                 new AlertRuleSnapshot(
                     Guid.NewGuid(), _tenant, "High", AlertConditionType.Threshold,
-                    $$"""{"schema_version":2,"operator":">","value":{{mgdl}}}""",
+                    $$"""{"schema_version":2,"operator":"{{@operator}}","value":{{mgdl}}}""",
                     AlertRuleSeverity.Warning, "{}", 0, false, null),
             ]);
 
@@ -563,6 +563,19 @@ public class ClockFacesControllerTests
     public async Task GetGlucose_GivesTheNewestReadingItsRange(double mgdl, GlucoseStatus expected)
     {
         var dtos = await ReadGlucoseAsync(AFaceShowing(mgdl, 120));
+
+        dtos[0].Status.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(">=", GlucoseStatus.High)]
+    [InlineData(">", GlucoseStatus.InRange)]
+    public async Task GetGlucose_AReadingExactlyOnTheLimitOfARule_FollowsTheRule(string @operator, GlucoseStatus expected)
+    {
+        OwnerHolds(Scope.GlucoseRead, Scope.AlertsRead);
+        TenantAlertsAbove(140, @operator);
+
+        var dtos = await ReadGlucoseAsync(AFaceShowing(ShowingAlerts(), 140));
 
         dtos[0].Status.Should().Be(expected);
     }
@@ -805,6 +818,23 @@ public class ClockFacesControllerTests
 
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Which.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(AuthType.PlatformAccess, null, true)]
+    [InlineData(AuthType.OAuthAccessToken, "an-app", true)]
+    [InlineData(AuthType.OAuthAccessToken, null, false)]
+    [InlineData(AuthType.DirectGrant, null, false)]
+    public async Task List_AnswersAVisitAndAnApprovedApp_AndNoTokenWithoutAnApp(AuthType authType, string? clientId, bool listed)
+    {
+        _clockFaceServiceMock
+            .Setup(s => s.GetByUserAsync(_owner.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var caller = new AuthContext { IsAuthenticated = true, AuthType = authType, ClientId = clientId, SubjectId = _owner };
+
+        var result = await CreateController(caller).List();
+
+        result.Result.Should().BeOfType(listed ? typeof(OkObjectResult) : typeof(ForbidResult));
     }
 
     [Fact]

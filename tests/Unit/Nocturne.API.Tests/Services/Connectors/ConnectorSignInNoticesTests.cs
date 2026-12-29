@@ -341,6 +341,7 @@ public sealed class ConnectorSignInNoticesTests : IDisposable
             ConnectorSyncReason.SignInReconnectRequired,
             ConnectorSyncReason.SignInAccountActionRequired,
             ConnectorSyncReason.SignInSavedAccountUnusable,
+            ConnectorSyncReason.OwnAddressNeedsOwnSecret,
             ConnectorSyncReason.GoogleHealthReconnectRequired,
             ConnectorSyncReason.GoogleHealthClientChanged,
         ]);
