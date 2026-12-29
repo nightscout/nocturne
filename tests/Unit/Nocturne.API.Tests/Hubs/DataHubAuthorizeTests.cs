@@ -80,7 +80,7 @@ public class DataHubAuthorizeTests
     }
 
     [Theory]
-    [InlineData(HubCredentialKind.Subject, "authorized,user-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb")]
+    [InlineData(HubCredentialKind.Subject, "authorized,user-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb,user-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb-general,user-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb-alerts,user-bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb-glucose")]
     [InlineData(HubCredentialKind.Infrastructure, "authorized,relay")]
     [InlineData(HubCredentialKind.Restricted, "")]
     public async Task Authorize_joins_the_tenant_wide_groups_of_the_credentials_kind_alone(

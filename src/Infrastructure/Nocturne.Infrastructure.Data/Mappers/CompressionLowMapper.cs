@@ -53,18 +53,4 @@ public static class CompressionLowMapper
             DataSource = model.DataSource
         };
     }
-
-    /// <summary>
-    /// Update existing entity from domain model
-    /// </summary>
-    public static void UpdateEntity(CompressionLowSuggestionEntity entity, CompressionLowSuggestion model)
-    {
-        entity.StartMills = model.StartMills;
-        entity.EndMills = model.EndMills;
-        entity.Confidence = model.Confidence;
-        entity.Status = model.Status.ToString();
-        entity.ReviewedAt = model.ReviewedAt;
-        entity.StateSpanId = model.StateSpanId;
-        entity.DataSource = model.DataSource;
-    }
 }

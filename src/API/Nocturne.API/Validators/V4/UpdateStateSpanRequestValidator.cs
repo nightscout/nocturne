@@ -13,8 +13,8 @@ public class UpdateStateSpanRequestValidator : AbstractValidator<UpdateStateSpan
 {
     public UpdateStateSpanRequestValidator()
     {
-        RuleFor(x => x.StartMills).Representable();
-        RuleFor(x => x.EndMills).Representable();
+        RuleFor(x => x.StartMills).WithinCalendar();
+        RuleFor(x => x.EndMills).WithinCalendar();
         RuleFor(x => x.State).MaximumLength(ColumnLengths.StateSpan.State);
     }
 }

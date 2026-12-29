@@ -125,7 +125,9 @@ public class MyFitnessPalSignInFailureTests
             NullLogger<MyFitnessPalConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             provider,
-            Mock.Of<IConnectorConfigurationService>(), timeProvider: TimeProvider.System);
+            Mock.Of<IConnectorConfigurationService>(s =>
+                s.GetSecretsAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())
+                    == Task.FromResult(new Dictionary<string, string>())), timeProvider: TimeProvider.System);
 
         return await service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Food] },

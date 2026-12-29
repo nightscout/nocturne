@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
 
@@ -27,6 +28,7 @@ public class UpsertNoteRequestValidator : AbstractValidator<UpsertNoteRequest>
     {
         RuleFor(x => x.RecordId).ChosenRecordId(x => x.SyncIdentifier);
         RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();

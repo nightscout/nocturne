@@ -67,6 +67,7 @@ public class FoodController : BaseV3Controller<Food>
 
         var find = FindQuery.Parse(FindOf(parameters));
         var matching = foodRecords
+            .Until(cancellationToken)
             .Where(food => find.Matches(JsonSerializer.SerializeToElement(ToFilterDocument(food, food.Id))))
             .ToList();
         if (find.HasAbandonedRegex)

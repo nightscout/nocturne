@@ -31,6 +31,12 @@ public interface IStepCountService
         CancellationToken cancellationToken = default
     );
 
+    /// <summary>
+    /// The number of records in <c>[from, to]</c>, a <see langword="null"/> bound being none: of every source when
+    /// <paramref name="everySource"/> is set, else those <see cref="GetStepCountsAsync"/> reads.
+    /// </summary>
+    Task<int> CountStepCountsAsync(DateTime? from, DateTime? to, bool everySource, CancellationToken cancellationToken = default);
+
     /// <summary><see cref="GetStepCountsByDateRangeAsync"/> with the records of every source, as <see cref="GetStoredStepCountsAsync"/>.</summary>
     Task<IEnumerable<StepCount>> GetStoredStepCountsByDateRangeAsync(
         DateTime from,

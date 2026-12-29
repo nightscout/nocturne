@@ -42,7 +42,7 @@ public static class UploadedFoodLabel
             ? made == note
             : carbs.LegacyId is { } key && key != carbs.Id.ToString() && key != MongoObjectId.FromGuid(carbs.Id)
                 && line.CreatedAt - carbs.CreatedAt is var after && after >= TimeSpan.Zero && after < MadeWithin
-                && line.Carbs == carbs.Carbs.ToDecimal());
+                && line.Carbs == carbs.Carbs.OrUnknown(ValueLimits.Grams)?.ToDecimal());
 
     private static readonly TimeSpan MadeWithin = TimeSpan.FromSeconds(5);
 }

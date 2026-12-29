@@ -177,6 +177,24 @@ public class CountControllerTests
         Rows(await _controller.CountGeneric("food")).Should().ContainSingle().Which.Count.Should().Be(8L);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CountEntries_FieldFilteredFindWithNoDate_CountsTheLastFourDays(bool generic)
+    {
+        const string find = "{\"sgv\":{\"$gte\":100}}";
+        string? counted = null;
+        _mockEntryService
+            .Setup(s => s.CountEntriesAsync(It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Callback((string? asked, string? _, CancellationToken _) => counted = asked)
+            .ReturnsAsync(1L);
+        var oldest = DateTimeOffset.UtcNow.AddDays(-4).ToUnixTimeMilliseconds();
+
+        _ = generic ? await _controller.CountGeneric("entries", find) : await _controller.CountEntries(find);
+
+        FindQuery.Parse(counted).FromMills.Should().BeGreaterThanOrEqualTo(oldest);
+    }
+
     [Fact]
     public async Task CountEntries_BracketedFind_ReachesTheStore()
     {

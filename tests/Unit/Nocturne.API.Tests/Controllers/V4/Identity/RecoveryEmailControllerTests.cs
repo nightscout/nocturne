@@ -270,6 +270,16 @@ public class RecoveryEmailControllerTests : IDisposable
     }
 
     [Fact]
+    public async Task Delete_FromAnEndedSession_IsChallengedAndKeepsTheAddress()
+    {
+        var id = await SeedMemberAsync(Address, confirmed: true);
+
+        (await Controller(id, sessionId: "ended-session").DeleteRecoveryEmail()).Should().BeOfType<ChallengeResult>();
+
+        (await StoredAsync(id)).Email.Should().Be(Address);
+    }
+
+    [Fact]
     public async Task Put_ADifferentAddress_ClearsTheConfirmationAndSendsTheLinkToTheNewOne()
     {
         var id = await SeedMemberAsync(Address, confirmed: true);
