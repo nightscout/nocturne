@@ -1,12 +1,10 @@
 <script lang="ts">
   import CodeBlock from "#lib/components/docs/CodeBlock.svelte";
-  import { docsSite } from "#lib/components/docs/site/site.svelte.js";
   import guideValues from "#lib/release/helm/guide-values.yaml?raw";
+  import { SITE_PLACEHOLDER } from "../site/site-address.js";
+  import { docsSite } from "../site/site.svelte.js";
 
-  // The file's domain is the placeholder of the docs, in two parts so that the build leaves it alone.
-  const values = $derived(
-    guideValues.replaceAll(["nocturne", "example.com"].join("."), docsSite.shown)
-  );
+  const values = $derived(guideValues.replaceAll(SITE_PLACEHOLDER, docsSite.shown));
 </script>
 
 <CodeBlock code={values} />
