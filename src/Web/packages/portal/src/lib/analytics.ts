@@ -11,7 +11,7 @@
  */
 import { PLAN_PRODUCT_IDS } from "@nocturne/app/constants/setup-plan";
 import videos from "@nocturne/video/manifest.json";
-import { CHAPTER_IDS, STEP_KINDS } from "#lib/components/docs/setup-guide/ids.js";
+import { CHAPTER_IDS, STEP_KINDS, TIMES_KEY } from "#lib/components/docs/setup-guide/ids.js";
 import { PLAUSIBLE_DOMAIN, PLAUSIBLE_HOST } from "#lib/config.js";
 import { DOCS_NAV_SECTIONS } from "#lib/data/docs-nav.js";
 
@@ -226,7 +226,10 @@ const KEPT_QUERY_PARAMS = [
 
 declare global {
   interface Window {
-    plausible?: (event: string, options?: { u?: string; props?: Record<string, string> }) => void;
+    plausible?: {
+      (event: string, options?: { u?: string; props?: Record<string, string> }): void;
+      q?: unknown[];
+    };
   }
 }
 
@@ -322,14 +325,37 @@ export function counts(): boolean {
 export function setCounts(on: boolean): void {
   try {
     if (on) localStorage.removeItem(OFF_KEY);
-    else localStorage.setItem(OFF_KEY, "true");
+    else {
+      localStorage.setItem(OFF_KEY, "true");
+      localStorage.removeItem(TIMES_KEY);
+    }
   } catch {
     // See counts.
   }
 }
 
+/**
+ * Adds the script of Plausible with the first thing to count, and not with the page: also a request
+ * for the script tells its host that this person visits.
+ */
+function load(): void {
+  if (!PLAUSIBLE_ENABLED || document.querySelector(`script[src="${PLAUSIBLE_SCRIPT_SRC}"]`)) return;
+  // Keeps the calls until the script runs, which then sends them.
+  if (!window.plausible) {
+    const calls: unknown[] = [];
+    window.plausible = Object.assign((...call: unknown[]) => void calls.push(call), { q: calls });
+  }
+  const script = document.createElement("script");
+  script.defer = true;
+  script.dataset.domain = PLAUSIBLE_DOMAIN;
+  script.dataset.api = PLAUSIBLE_EVENT_API;
+  script.src = PLAUSIBLE_SCRIPT_SRC;
+  document.head.append(script);
+}
+
 export function track(event: AnalyticsEvent, props?: Record<string, string>): void {
   if (typeof window === "undefined" || !counts()) return;
+  load();
   const url = new URL(window.location.href);
   window.plausible?.(event, {
     u: pageviewUrl(url),
@@ -340,6 +366,7 @@ export function track(event: AnalyticsEvent, props?: Record<string, string>): vo
 /** The setup guide has its screens in the hash, and all of them are one page. */
 export function trackPageview(from: URL | undefined, url: URL): void {
   if (from?.pathname === url.pathname || !counts()) return;
+  load();
   window.plausible?.("pageview", {
     u: pageviewUrl(url),
     props: allowedProps("pageview", pageProps(url)),

@@ -142,6 +142,20 @@ it("follows a plan that another tab cleared", () => {
   expect(events("Guide Plan")).toHaveLength(1);
 });
 
+it("does not count again a plan from before, when the switch was off on another page", () => {
+  plan(NEW);
+  guide.finish(chapter("get-ready").steps[0]);
+  setCounts(false);
+  expect(localStorage.getItem(TIMES)).toBeNull();
+  setCounts(true);
+  sent = [];
+  const later = new SetupGuide();
+  later.start();
+  const [step] = later.plan.chapters[0].steps;
+  later.opened(later.find(step.id)!, false);
+  expect(events("Guide Chapter Start")).toEqual([]);
+});
+
 it("counts a pageview for another page and for the first one, and not for another screen", () => {
   const at = (path: string) => new URL(path, "https://docs.example.com");
   trackPageview(undefined, at("/docs"));
@@ -302,7 +316,7 @@ describe("the switch", () => {
     openStep(chapter("get-ready").steps[0].id);
     expect(sent.length).toBeGreaterThan(0);
     show(CountNote, {});
-    expect(text()).toContain("never has a name, an address, a password");
+    expect(text()).toContain("never has a name, an address that you enter, a password");
     document.querySelector<HTMLElement>("[role=switch]")!.click();
     expect(counts()).toBe(false);
     expect(localStorage.getItem(TIMES)).toBeNull();

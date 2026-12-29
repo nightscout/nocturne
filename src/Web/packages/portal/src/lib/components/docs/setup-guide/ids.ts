@@ -5,6 +5,9 @@ import { INSTALL_STEP_KINDS } from "../install/guide-ids.js";
  * events that this site may send has them too, and each page of the site loads that list.
  */
 
+/** Where the guide keeps the times of the parts, for the count only. */
+export const TIMES_KEY = "nocturne-docs:setup-guide-times";
+
 export const CHAPTER_IDS = [
   "get-ready",
   "site",
