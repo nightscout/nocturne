@@ -21,6 +21,7 @@ public class AuditContext : IAuditContext, ISystemAttributable
     public string? IpAddress { get; set; }
     public Guid? TokenId { get; set; }
     public string? CredentialFingerprint { get; set; }
+    public bool IsPlatformAdmin { get; set; }
     public string? UserAgent { get; set; }
     public string? TraceId { get; set; }
     public string? Endpoint { get; set; }
@@ -41,6 +42,7 @@ public class AuditContext : IAuditContext, ISystemAttributable
         IpAddress = source.IpAddress;
         TokenId = source.TokenId;
         CredentialFingerprint = source.CredentialFingerprint;
+        IsPlatformAdmin = source.IsPlatformAdmin;
         UserAgent = source.UserAgent;
         TraceId = source.TraceId;
         Endpoint = source.Endpoint;
@@ -55,6 +57,7 @@ public class AuditContext : IAuditContext, ISystemAttributable
         SubjectName = null;
         TokenId = null;
         CredentialFingerprint = null;
+        IsPlatformAdmin = false;
         KeptWriterGrantId = null;
         IpAddress = null;
         UserAgent = null;

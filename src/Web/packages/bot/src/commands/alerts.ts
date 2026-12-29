@@ -111,8 +111,21 @@ export function registerAlertCommands(bot: Chat) {
     settled("/alerts", async (event) => {
       await requireLink(event, async (link) => {
         try {
-          const excursions = (await getApi().alerts.getActiveAlerts()) ?? [];
+          const result = await getApi().alerts.getActiveAsLinkedMember(link.id, {
+            platform: event.adapter.name,
+            platformUserId: event.user.userId,
+          });
 
+          if (!result.permitted) {
+            await event.channel.postEphemeral(
+              event.user,
+              `You do not have permission to see the alerts of ${link.displayName}.`,
+              { fallbackToDM: true }
+            );
+            return;
+          }
+
+          const excursions = result.data;
           if (!excursions.length) {
             await event.channel.post(`No active alerts for ${link.displayName}.`);
             return;

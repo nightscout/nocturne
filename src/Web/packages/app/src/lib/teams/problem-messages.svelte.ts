@@ -24,6 +24,8 @@ export function teamProblemMessages(): ProblemCodeMessages {
     team_invite_no_longer_valid:
       "The manager who made this link left the team. Ask a manager of the team for a new link.",
     team_invite_already_member: "You are already a member of this team.",
+    team_invite_removed_since:
+      "A manager removed you from this team after this link was made. Ask a manager of the team for a new link.",
     team_access_role_invalid: "A link cannot suggest this role. Choose another role.",
     team_access_end_invalid: "The end date must be in the future. Choose a later date.",
     team_staff_ceiling_invalid: "Staff cannot be limited to this role. Choose another role.",

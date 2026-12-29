@@ -292,6 +292,9 @@ public class TeamsController(
     public async Task<IActionResult> CreateStaffInvite(
         Guid teamId, [FromBody] CreateTeamStaffInviteRequest request, CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (HttpContext.GetSubjectId() is not { } subjectId)
             return Unauthorized();
 
@@ -391,6 +394,9 @@ public class TeamsController(
         Guid teamId, Guid subjectId, [FromBody] UpdateTeamStaffRequest request, [FromServices] TeamAccessService access,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (HttpContext.GetSubjectId() is not { } callerId)
             return Unauthorized();
 
@@ -498,6 +504,9 @@ public class TeamsController(
         Guid teamId, Guid groupId, [FromBody] TeamGroupMembersRequest request, [FromServices] TeamAccessService access,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (HttpContext.GetSubjectId() is not { } callerId)
             return Unauthorized();
 
@@ -549,6 +558,9 @@ public class TeamsController(
     public async Task<IActionResult> SetStaffReach(
         Guid teamId, [FromBody] SetTeamStaffReachRequest request, [FromServices] TeamAccessService access, CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (HttpContext.GetSubjectId() is not { } subjectId)
             return Unauthorized();
 
@@ -808,6 +820,7 @@ public class TeamsController(
         TeamInviteRefusal.UsedUp => TeamProblemCodes.UsedUp,
         TeamInviteRefusal.NoLongerValid => TeamProblemCodes.NoLongerValid,
         TeamInviteRefusal.StaffEndPassed => TeamProblemCodes.StaffInviteEndPassed,
+        TeamInviteRefusal.RemovedSince => TeamProblemCodes.RemovedSince,
         _ => null,
     };
 
@@ -818,6 +831,7 @@ public class TeamsController(
         TeamInviteRefusal.UsedUp => "This invite has reached its maximum uses.",
         TeamInviteRefusal.NoLongerValid => "This invite is no longer valid.",
         TeamInviteRefusal.StaffEndPassed => "The end this invite gives has passed.",
+        TeamInviteRefusal.RemovedSince => "You were removed from this team after this invite was made.",
         _ => null,
     };
 }
@@ -981,6 +995,7 @@ public static class TeamProblemCodes
     public const string UsedUp = "team_invite_used_up";
     public const string NoLongerValid = "team_invite_no_longer_valid";
     public const string AlreadyMember = "team_invite_already_member";
+    public const string RemovedSince = "team_invite_removed_since";
     public const string AccessRoleInvalid = "team_access_role_invalid";
     public const string AccessEndInvalid = "team_access_end_invalid";
     public const string AccessAlreadyGiven = "team_access_already_given";

@@ -355,7 +355,7 @@ public partial class TenantService : ITenantService
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
         await RequireAsync(id, ct);
-        await TenantRowWrites.DeleteAsync(_factory, _cache, id, ct);
+        await TenantRowWrites.DeleteAsync(_factory, _cache, id, _time.GetUtcNow().UtcDateTime, ct);
     }
 
     public async Task<bool> AddMemberAsync(

@@ -138,15 +138,12 @@ public class GitHubTranslationService(
             sb.AppendLine("<details>");
             sb.AppendLine($"<summary>{result.Unmatched.Count} entr{(result.Unmatched.Count == 1 ? "y" : "ies")} no longer in the catalog (skipped)</summary>");
             sb.AppendLine();
-            // Backticks are dropped rather than escaped: a backslash is literal
-            // inside a CommonMark code span, so an escaped backtick would still
-            // close it.
             foreach (var entry in result.Unmatched.Take(50))
             {
-                var display = ColumnText.Cut(entry.MsgId.Replace("\r", "").Replace("\n", "\\n").Replace("`", ""), 120, "…");
+                var display = CodeSpanText(entry.MsgId);
                 var context = entry.Context.Length == 0
                     ? ""
-                    : $" (context: {GitHubPrClient.SanitizeMetadata(entry.Context)})";
+                    : $" (context: `{CodeSpanText(entry.Context)}`)";
                 sb.AppendLine($"- `{display}`{context}");
             }
             sb.AppendLine();
@@ -163,4 +160,11 @@ public class GitHubTranslationService(
 
         return sb.ToString();
     }
+
+    /// <summary>
+    /// Backticks are dropped rather than escaped: a backslash is literal inside a CommonMark code
+    /// span, so an escaped backtick would still close it.
+    /// </summary>
+    private static string CodeSpanText(string value) =>
+        ColumnText.Cut(value.Replace("\r", "").Replace("\n", "\\n").Replace("`", ""), 120, "…");
 }

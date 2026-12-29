@@ -17,16 +17,20 @@ public class ConnectorConfigurationLoader<TConfig>(
     : IConnectorConfigurationLoader<TConfig>
     where TConfig : BaseConnectorConfiguration, new()
 {
+    private static readonly HashSet<string> s_secretNames =
+        new(ConnectorConfigurationBinder.SecretKeyNames(typeof(TConfig)), StringComparer.OrdinalIgnoreCase);
+
     private readonly ConnectorConfigurationReader<TConfig> _reader = new(registration, configService);
     private readonly TimeProvider _timeProvider = timeProvider;
 
     public async Task<TConfig> LoadForTenantAsync(CancellationToken ct)
     {
         TConfig? config = null;
+        var defaults = await _reader.DefaultsAsync(ct);
 
         try
         {
-            config = await _reader.ReadConfigurationAsync(registration.Defaults, ct);
+            config = await _reader.ReadConfigurationAsync(defaults, ct);
             if (config is null)
             {
                 // No per-tenant configuration row exists, so this connector is not configured for
@@ -35,7 +39,7 @@ public class ConnectorConfigurationLoader<TConfig>(
                 // would poll every tenant with empty credentials — producing auth failures and
                 // "configuration not found" health-state noise across all tenants. The secrets live
                 // on the same row, so there is nothing to read for them either.
-                config = ConnectorConfigurationReader<TConfig>.Seed(registration.Defaults, null);
+                config = ConnectorConfigurationReader<TConfig>.Seed(defaults, null);
                 config.StopSyncing(ConnectorSyncReason.NotSetUp, "Not syncing: the connector has no stored configuration.");
                 return config;
             }
@@ -47,7 +51,7 @@ public class ConnectorConfigurationLoader<TConfig>(
             logger.LogWarning(ex,
                 "Failed to load database configuration for {ConnectorName}",
                 registration.ConnectorName);
-            config ??= ConnectorConfigurationReader<TConfig>.Seed(registration.Defaults, null);
+            config ??= ConnectorConfigurationReader<TConfig>.Seed(defaults, null);
             const string unreadable = "Not syncing: the stored settings failed to load.";
             config.StopSyncing(ConnectorSyncReason.UnreadableSettings, unreadable);
             await ReportNotSyncingAsync(ConnectorSyncReason.UnreadableSettings, unreadable, ct);
@@ -81,8 +85,15 @@ public class ConnectorConfigurationLoader<TConfig>(
                 var detail =
                     $"Not syncing: {string.Join(", ", missing)} {(missing.Count == 1 ? "is" : "are")} required "
                     + "but not configured.";
-                config.StopSyncing(ConnectorSyncReason.NotSetUp, detail);
-                await ReportNotSyncingAsync(ConnectorSyncReason.NotSetUp, detail, ct);
+                var reason = config.LeavesOutInstanceSecrets
+                             && missing.All(name => s_secretNames.Contains(name))
+                    ? ConnectorSyncReason.OwnAddressNeedsOwnSecret
+                    : !ReferenceEquals(defaults, registration.Defaults)
+                      && missing.Except(registration.Defaults.MissingRequiredProperties()).Any()
+                        ? ConnectorSyncReason.ServerSettingsForOneSite
+                        : ConnectorSyncReason.NotSetUp;
+                config.StopSyncing(reason, detail);
+                await ReportNotSyncingAsync(reason, detail, ct);
             }
         }
 

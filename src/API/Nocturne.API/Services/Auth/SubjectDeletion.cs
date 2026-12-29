@@ -12,7 +12,7 @@ namespace Nocturne.API.Services.Auth;
 /// <inheritdoc cref="ISubjectDeletion"/>
 /// <remarks>
 /// The delete runs on one unit
-/// (<see cref="SubjectRepository.DeleteAsync(Guid, bool, Func{Guid, CancellationToken, Task}, CancellationToken)"/>),
+/// (<see cref="SubjectRepository.DeleteAsync(Guid, bool, Func{Guid, CancellationToken, Task}, CancellationToken, bool)"/>),
 /// which stages each tenant's stop (<see cref="MadeByStop"/>) once nothing refuses it, so the stop commits
 /// with the delete or not at all, and no reader sees what it stopped while the subject still exists. A
 /// commit that reports failure is judged by whether its transaction committed
@@ -38,7 +38,15 @@ public sealed class SubjectDeletion(
     private const string AuditEndpoint = "service:subject-deletion";
 
     /// <inheritdoc/>
-    public async Task<SubjectDeletionOutcome> DeleteAsync(Guid subjectId, bool evenLastOwner, CancellationToken ct)
+    public Task<SubjectDeletionOutcome> DeleteAsync(Guid subjectId, bool evenLastOwner, CancellationToken ct) =>
+        DeleteAsync(subjectId, evenLastOwner, onlyPending: false, ct);
+
+    /// <inheritdoc/>
+    public Task<SubjectDeletionOutcome> DeletePendingAsync(Guid subjectId, CancellationToken ct) =>
+        DeleteAsync(subjectId, evenLastOwner: false, onlyPending: true, ct);
+
+    private async Task<SubjectDeletionOutcome> DeleteAsync(
+        Guid subjectId, bool evenLastOwner, bool onlyPending, CancellationToken ct)
     {
         var subject = await subjects.GetAsync(subjectId, ct);
         if (subject is null)
@@ -63,7 +71,8 @@ public sealed class SubjectDeletion(
                         unit, await new OAuthGrantRepository(unit).GetActiveForSubjectAsync(subjectId, inTenant));
                     await MadeByStop.StopAsync(unit, grantRevocation, tenantId, subjectId, now, inTenant);
                 },
-                token),
+                token,
+                onlyPending),
             standsWithoutCheck: attempt => attempt.Change is not SubjectChange.Changed,
             ct);
 

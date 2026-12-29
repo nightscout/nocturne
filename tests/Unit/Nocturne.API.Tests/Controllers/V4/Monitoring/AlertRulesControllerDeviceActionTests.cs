@@ -43,7 +43,7 @@ public class AlertRulesControllerDeviceActionTests
         var factory = new TestNocturneDbContextFactory(ctx);
 
         var http = new DefaultHttpContext();
-        http.Items[AuthContextKeys.GrantedScopes] = new HashSet<string> { Scope.AlertsReadWrite };
+        http.Items[AuthContextKeys.GrantedScopes] = new HashSet<string> { Scope.AlertsReadWrite, Scope.GlucoseRead };
         return new AlertRulesController(
             TestRelayGate.Off,
             factory,

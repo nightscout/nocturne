@@ -8,8 +8,10 @@ use super::elapsed::{ClockLeaf, minutes};
 use crate::clock_anomaly::ClockAnchor;
 use crate::context::SensorContext;
 use crate::enums::{CmpOp, DayOfWeek};
+use crate::facts::ContextFact;
 use crate::model::{DayOfWeekPayload, TimeOfDayPayload, TimeSincePayload};
 use crate::truth::Truth;
+use crate::unknown::UnknownReason;
 
 /// The tenant's zone id: an IANA zone id, matched exactly and then ignoring
 /// ASCII case, since stored tenant ids are often mis-cased (`ETC/GMT-2`).
@@ -75,12 +77,17 @@ pub(super) fn day_of_week(p: &DayOfWeekPayload, env: &Env) -> Truth {
 }
 
 /// The time since `anchor`; a missing anchor is infinitely long ago, so `>`
-/// and `>=` hold on cold start, unlike loop_stale.
+/// and `>=` hold on cold start, unlike loop_stale. A missing anchor the host
+/// could not read is unknown by `unread`.
 pub(super) fn time_since(
     p: &TimeSincePayload,
     anchor: Option<DateTime<Utc>>,
     source: ClockAnchor,
+    unread: Option<ContextFact>,
 ) -> ClockLeaf {
+    if let (None, Some(fact)) = (anchor, unread) {
+        return ClockLeaf::Unknown(fact, UnknownReason::Absent);
+    }
     anchor.map_or(
         ClockLeaf::Fixed(matches!(p.operator, CmpOp::Gt | CmpOp::Ge).into()),
         |anchor| minutes(anchor, Some(source), p.operator, p.minutes.get()),
