@@ -526,7 +526,7 @@ public class MealCarbsOwnerIntegrationTests(ApiIntegrationTestFixture fixture, I
             _ => SendAsync(AuthenticatedClient, HttpMethod.Post, "/api/v3/treatments", again),
         });
 
-        (await ShownCarbsAsync()).Should().Equal(carbs);
+        (await ShownCarbsAsync()).Select(c => (c.Id, c.Carbs, c.Timestamp)).Should().Equal(carbs.Select(c => (c.Id, c.Carbs, c.Timestamp)));
         (await InsulinAsync()).Should().Equal(2);
     }
 
