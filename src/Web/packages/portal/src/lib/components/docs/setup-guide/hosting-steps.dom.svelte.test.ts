@@ -508,6 +508,17 @@ describe("alerts in a chat app", () => {
     expect(sees).toMatch(/^Email, or a chat app that is not Discord/);
   });
 
+  it("name the chat account on the step of the chat app, and not on the second channel", () => {
+    const [chapter] = chapters(["discord"]).filter(({ id }) => id === "alerts");
+    const at = (kind: StepKind) => {
+      const index = chapter.steps.findIndex((step) => step.kind === kind);
+      show(StepScreen, { place: { chapter, step: chapter.steps[index], index }, stuck: false });
+      return text();
+    };
+    expect(at("add-channel-without-relay")).not.toContain("An account with the chat service");
+    expect(at("link-chat-account")).toContain("An account with the chat service");
+  });
+
   it("have a channel without the relay before the one that can use it", () => {
     expect(kinds(["discord"])).toEqual([
       "keep-device-alarms",

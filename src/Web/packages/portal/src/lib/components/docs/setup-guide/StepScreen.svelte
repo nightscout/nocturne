@@ -67,10 +67,17 @@
       ? text.install.domain === undefined || docsSite.host !== null
       : (!action && !text.ways) || opened
   );
-  /** "Continue" after another part jumps over the plan, which says the same. */
+  /**
+   * "Continue" after another part jumps over the plan, which says the same. A channel without the
+   * relay is not the product that the needs are about.
+   */
   const isStart = $derived(
     chapter.optional &&
-      place.index === steps.findIndex(({ product }) => product && product !== "nightscout")
+      place.index ===
+        steps.findIndex(
+          ({ kind, product }) =>
+            product && product !== "nightscout" && kind !== "add-channel-without-relay"
+        )
   );
   const reason = $derived(isStart ? chapterReason(chapter, guide.stepReader) : undefined);
   /** A part after the first glucose can wait, also when it is not finished. */
