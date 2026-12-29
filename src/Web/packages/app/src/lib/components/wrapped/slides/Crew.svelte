@@ -37,7 +37,7 @@
       <em>{plural(total, ["# person", "# people"])}</em> followed along this year.
     </p>
     {#if people.length > 0}
-      <ul class="people" class:many={people.length > 4}>
+      <ul class="people" data-aside class:many={people.length > 4}>
         {#each people as person, i (i)}
           <li class="wrapped-bloom" style:--d="{400 + i * 200}ms">
             <span class="face" aria-hidden="true">
@@ -99,7 +99,7 @@
         {deviceKindLabel(headliner.kind)}
       </p>
     {/if}
-    <ul class="acts">
+    <ul class="acts" class:many={devices.length > 5} data-aside>
       {#each devices.slice(1) as device, i (i)}
         <li class="wrapped-rise" style:--d="{900 + i * 180}ms">
           <span>{device.name}</span>
@@ -215,6 +215,15 @@
     align-items: center;
     gap: 6px;
   }
+  .acts.many {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 14px;
+    align-items: start;
+  }
+  .acts.many li {
+    font-size: 18px;
+  }
   .acts li {
     display: flex;
     flex-direction: column;
@@ -227,5 +236,27 @@
   }
   .since {
     margin-top: 30px;
+  }
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
+    .people,
+    .acts {
+      gap: 12px;
+    }
+    .headliner {
+      margin-top: 8px;
+      font-size: 40px;
+    }
+    .kind {
+      margin-bottom: 0;
+    }
+    .acts li {
+      font-size: 20px;
+    }
+    .acts.many li {
+      font-size: 16px;
+    }
+    .since {
+      margin-top: 14px;
+    }
   }
 </style>

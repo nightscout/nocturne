@@ -56,7 +56,7 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
             Mock.Of<IPumpSnapshotRepository>(),
             Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<ITreatmentService>(),
-            Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System,
+            Mock.Of<IDecomposedDeviceStatusKeys>(), AidConfigurationDoubles.Recorder(), TimeProvider.System,
             _skips,
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),

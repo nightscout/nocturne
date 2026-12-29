@@ -244,11 +244,21 @@ public sealed record NewTenantRole(
 public sealed record TenantRoleEdit(string Name, string Slug, string? Description, IReadOnlyList<string> Permissions)
 {
     /// <summary>
-    /// The role's permissions when the edit was judged, so the write applies only the change from them
-    /// (<see cref="PermissionEdit.Onto"/>). Null to write <see cref="Permissions"/> as they are.
+    /// The role the edit was made from, so the write applies only the change from it: a name or a description equal
+    /// to the one read stays as it is stored, and so does each permission the edit neither adds nor removes
+    /// (<see cref="PermissionEdit.Onto"/>). Null to write the edit as it is.
     /// </summary>
-    public IReadOnlyList<string>? ReadPermissions { get; init; }
+    public TenantRoleRead? Read { get; init; }
+
+    /// <summary>
+    /// Whether the editor may make the edit to a role that holds the permissions it is given, asked under the locks of
+    /// the write. Null asks nothing.
+    /// </summary>
+    public Func<IReadOnlyList<string>, bool>? Allows { get; init; }
 }
+
+/// <summary>What an editor of a role saw of it.</summary>
+public sealed record TenantRoleRead(string Name, string? Description, IReadOnlyList<string> Permissions);
 
 /// <summary>What an edit of a member's direct permissions found.</summary>
 public enum DirectPermissionEditOutcome
@@ -276,6 +286,9 @@ public enum RoleChangeOutcome
 
     /// <summary>A member holds no permission but those the role gives, so it may not be deleted.</summary>
     LeavesMembersWithNone,
+
+    /// <summary>The editor may not make the edit to the role as it is now (<see cref="TenantRoleEdit.Allows"/>).</summary>
+    NotAllowed,
 }
 
 /// <summary>What a role edit found, and the role after it when it changed.</summary>
