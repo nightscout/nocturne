@@ -433,7 +433,7 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
     }
 
     [Fact]
-    public async Task The_key_of_another_member_is_told_with_their_name()
+    public async Task The_key_of_another_member_is_told_without_their_name()
     {
         Guid member;
         await using (var conn = await OpenPostgresAsync())
@@ -444,7 +444,7 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         await RunAsync();
 
         (await NoticesAsync()).Should().NotBeEmpty().And.OnlyContain(n =>
-            n.Subtitle == "api_key_in_records_member_subtitle" && n.Metadata.Contains("Synthetic Member") && !n.Metadata.Contains("keyName"));
+            n.Subtitle == "api_key_in_records_member_subtitle" && !n.Metadata.Contains("Synthetic Member") && !n.Metadata.Contains("keyName"));
     }
 
     private async Task<IReadOnlyList<string>> OwnersAsync()

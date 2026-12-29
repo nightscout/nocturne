@@ -29,9 +29,6 @@ public static class NotificationParameters
     /// <summary>The label of the API key, for <see cref="NotificationLabel.ApiKeyInRecordsSubtitle"/> and <see cref="NotificationLabel.ApiKeyInRecordsMemberSubtitle"/>.</summary>
     public const string KeyName = "keyName";
 
-    /// <summary>The member whose API key it is, for <see cref="NotificationLabel.ApiKeyInRecordsMemberSubtitle"/>.</summary>
-    public const string MemberName = "memberName";
-
     /// <summary>The brand name of the connector, for a <see cref="InAppNotificationType.ConnectorInsulinUnread"/> notice.</summary>
     public const string ConnectorName = "connectorName";
 

@@ -153,11 +153,8 @@ describe("resolveNotificationLabel", () => {
       const member = NotificationLabel.ApiKeyInRecordsMemberSubtitle;
       expect(text(subtitle, { keyName: "xDrip" })).toContain("The API key xDrip was in");
       expect(text(subtitle, {})).toContain("An API key was in");
-      expect(text(member, { keyName: "xDrip", memberName: "Ada" })).toMatch(
-        /^The API key xDrip of Ada was in .* Tell Ada to make a new key/
-      );
-      expect(text(member, { memberName: "Ada" })).toContain("An API key of Ada was in");
-      expect(text(member, { keyName: "xDrip" })).toContain("The API key of a member was in");
+      expect(text(member, { keyName: "xDrip" })).toContain("The API key xDrip of a member was in");
+      expect(text(member, {})).toContain("The API key of a member was in");
     });
 
     it("says how many doses of which connector, and what the basal rate is now", () => {

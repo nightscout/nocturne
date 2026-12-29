@@ -226,7 +226,7 @@ public enum NotificationLabel
     [EnumMember(Value = "api_key_in_records_subtitle"), JsonStringEnumMemberName("api_key_in_records_subtitle")]
     ApiKeyInRecordsSubtitle,
 
-    /// <summary>For the key of another member, who alone can replace it. The web app words it with both names.</summary>
+    /// <summary>For the key of another member, who alone can replace it. It does not name them: see <see cref="NotificationSubjectNaming"/>.</summary>
     [EnumMember(Value = "api_key_in_records_member_subtitle"), JsonStringEnumMemberName("api_key_in_records_member_subtitle")]
     ApiKeyInRecordsMemberSubtitle,
 

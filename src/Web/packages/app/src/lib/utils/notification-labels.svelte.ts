@@ -194,11 +194,10 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
     }
     case NotificationLabel.ApiKeyInRecordsMemberSubtitle: {
       const key = metadataText(metadata, "keyName");
-      const member = metadataText(metadata, "memberName");
-      if (!member) return undefined;
-      return key
-        ? `The API key ${key} of ${member} was in the text of old records. Nocturne removed it there. Tell ${member} to make a new key and delete this one.`
-        : `An API key of ${member} was in the text of old records. Nocturne removed it there. Tell ${member} to make a new key and delete the old one.`;
+      return (
+        key &&
+        `The API key ${key} of a member was in the text of old records. Nocturne removed it there. Tell the member to make a new key and delete this one.`
+      );
     }
     case NotificationLabel.MealMatchSuggested:
       return mealMatchText(values);

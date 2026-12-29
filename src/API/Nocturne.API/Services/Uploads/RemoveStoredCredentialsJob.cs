@@ -116,7 +116,7 @@ internal sealed class RemoveStoredCredentialsJob(
                 var listed = key.SubjectId == devices || key.SubjectId.ToString() == owner;
                 await ownerNotices.ReconcileAsync(
                     run.Services, tenant, owner,
-                    Notice(key, listed ? null : (await subjects.GetAsync(key.SubjectId, ct))?.Name ?? "", listed),
+                    Notice(key, listed),
                     clear: false, ct);
             }
         }
@@ -147,13 +147,11 @@ internal sealed class RemoveStoredCredentialsJob(
         }
     }
 
-    private static OwnerNotice Notice(DirectGrantCredential key, string? member, bool listed)
+    private static OwnerNotice Notice(DirectGrantCredential key, bool listed)
     {
         var metadata = new Dictionary<string, object>();
         if (!string.IsNullOrWhiteSpace(key.Label))
             metadata[NotificationParameters.KeyName] = key.Label;
-        if (!string.IsNullOrWhiteSpace(member))
-            metadata[NotificationParameters.MemberName] = member;
 
         return new OwnerNotice(
             NoticeSource, NoticeSource, InAppNotificationType.ApiKeyStoredInRecords, key.Id.ToString(),
