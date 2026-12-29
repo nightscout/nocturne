@@ -208,7 +208,7 @@ describe("the plan for the setup of Nocturne", () => {
     guide.answer("start", ["both"]);
     show(PlanMap, {});
     const link = control("Open my site with this plan")!.getAttribute("href")!;
-    expect(link).toMatch(new RegExp(`^https://${SITE.replaceAll(".", "\\.")}/setup#plan=`));
+    expect(link.startsWith(`https://${SITE}/setup#plan=`)).toBe(true);
     expect(link).toContain("loop");
   });
 
