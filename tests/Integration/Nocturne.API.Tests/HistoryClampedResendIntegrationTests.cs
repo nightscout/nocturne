@@ -379,7 +379,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
         (await ColumnAsync<string>("SELECT COALESCE(data_source, 'none') FROM notes WHERE legacy_id = @key AND deleted_at IS NULL", earlier))
             .Should().Equal("none");
-        (await clamped.GetStringAsync("/api/v4/notes?limit=1000")).Should().NotContain(source);
+        (await clamped.GetStringAsync("/api/v4/observations/notes?limit=1000")).Should().NotContain(source);
     }
 
     /// <summary>The rate of a percent temp basal follows the hidden switch that is in force again at its time.</summary>
