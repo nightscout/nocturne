@@ -286,21 +286,23 @@ internal class TreatmentService : ITreatmentService
 
         var typed = treatment.ShallowCopy();
         typed.EventType = UntypedTreatment.TypeOf(treatment);
-        var uploads = (await store.GetUploadsAtAsync(treatment.Mills, cancellationToken))
-            .Where(stored => EffectiveProfileSwitch.AreAlike(typed, stored)).ToList();
+        var uploads = await store.GetUploadsAtAsync(treatment.Mills, cancellationToken);
         if (uploads.Count == 0)
             return null;
 
         var ofTheApp = TreatmentFallbackKey.OfTheApp(typed, uploads);
         var own = await FindUploadBesideDoseAsync(ofTheApp)
-            ?? ofTheApp.FirstOrDefault(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
+            ?? ofTheApp.FirstOrDefault(IsRepeated)
             ?? await FindUploadBesideDoseAsync(uploads.OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored)));
         return own ?? (await store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken))
-            .Where(stored => EffectiveProfileSwitch.AreAlike(typed, stored) && TreatmentFallbackKey.IsSameV3Document(typed, stored))
+            .Where(IsRepeated)
             .OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored))
             .FirstOrDefault();
 
-        // The first upload that the treatment repeats with its dose.
+        bool IsRepeated(Treatment stored) =>
+            EffectiveProfileSwitch.AreAlike(typed, stored) && TreatmentFallbackKey.IsSameV3Document(typed, stored);
+
+        // The first upload that the treatment repeats with its dose. A dose sent as a profile switch is served as no switch.
         async Task<Treatment?> FindUploadBesideDoseAsync(IEnumerable<Treatment> stored)
         {
             var asServed = typed.ShallowCopy();
