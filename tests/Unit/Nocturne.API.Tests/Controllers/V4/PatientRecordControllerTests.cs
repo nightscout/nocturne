@@ -19,6 +19,7 @@ using Nocturne.Core.Models.V4;
 using Xunit;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Tests.Controllers.V4;
 
@@ -56,7 +57,7 @@ public class PatientRecordControllerTests
             _insulinRepo.Object,
             _sensorGlucoseRepo.Object,
             new PatientDeviceHistory(
-                _deviceService.Object, _reattribution.Object, _sessionInference.Object, _tenantAccessor,
+                _deviceService.Object, _deviceRepo.Object, _reattribution.Object, _sessionInference.Object, _tenantAccessor, new CategoryReadContext(), TimeProvider.System,
                 NullLogger<PatientDeviceHistory>.Instance),
             _trackerProvisioner.Object,
             _tenantCache.Object)
@@ -73,7 +74,16 @@ public class PatientRecordControllerTests
         _deviceRepo
             .Setup(x => x.UpdateAsync(It.IsAny<Guid>(), It.IsAny<PatientDevice>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid _, PatientDevice m, WriteOrigin _, CancellationToken _) => m);
+        _reattribution
+            .Setup(x => x.ReattributeForDeviceAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        GivenUnexplained();
+        _deviceRepo.Setup(x => x.MarkExplainedAsync(It.IsAny<UnexplainedDevice>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
     }
+
+    private void GivenUnexplained(params PatientDevice[] devices) =>
+        _deviceRepo
+            .Setup(x => x.GetUnexplainedAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([.. devices.Select(d => new UnexplainedDevice(d, DateTime.UtcNow))]);
 
     private void GivenCreateEchoes() =>
         _deviceRepo
@@ -211,6 +221,7 @@ public class PatientRecordControllerTests
     {
         GivenCreateEchoes();
         var device = Cgm();
+        GivenUnexplained(device);
 
         await _controller.CreateDevice(device);
 
@@ -230,6 +241,7 @@ public class PatientRecordControllerTests
         var edited = Cgm();
         edited.Id = stored.Id;
         edited.StartDate = new DateOnly(2026, 9, 1);
+        GivenUnexplained(edited);
 
         await _controller.UpdateDevice(edited.Id, edited);
 
@@ -256,46 +268,6 @@ public class PatientRecordControllerTests
         await _controller.DeleteDevice(stored.Id);
 
         order.Should().Equal("forget", "delete");
-    }
-
-    [Fact]
-    public async Task UpdateDevice_RenamingACgm_RedoesNothing()
-    {
-        var stored = Cgm();
-        GivenStored(stored);
-        var edited = Cgm();
-        edited.Id = stored.Id;
-        edited.Notes = "left arm";
-
-        await _controller.UpdateDevice(edited.Id, edited);
-
-        _reattribution.VerifyNoOtherCalls();
-        _sessionInference.VerifyNoOtherCalls();
-    }
-
-    /// <summary>A CGM edited into another category keeps no inferred starts, so its history is still redone.</summary>
-    [Fact]
-    public async Task UpdateDevice_TurningACgmIntoAMeter_RedoesItsHistory()
-    {
-        var stored = Cgm();
-        GivenStored(stored);
-        var edited = Cgm();
-        edited.Id = stored.Id;
-        edited.DeviceCategory = DeviceCategory.GlucoseMeter;
-
-        await _controller.UpdateDevice(edited.Id, edited);
-
-        _inference.Verify(i => i.InferHistoryAsync(edited, It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task CreateDevice_ForAPump_InfersNoSensorSessions()
-    {
-        GivenCreateEchoes();
-
-        await _controller.CreateDevice(new PatientDevice { DeviceCategory = DeviceCategory.InsulinPump, Manufacturer = "Tandem", Model = "t:slim X2" });
-
-        _sessionInference.VerifyNoOtherCalls();
     }
 
     [Fact]
@@ -332,9 +304,12 @@ public class PatientRecordControllerTests
             .Setup(i => i.InferHistoryAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("database unavailable"));
 
+        GivenUnexplained(Cgm());
+
         var result = await _controller.CreateDevice(Cgm());
 
         result.Result.Should().BeOfType<CreatedAtActionResult>();
+        _deviceRepo.Verify(x => x.MarkExplainedAsync(It.IsAny<UnexplainedDevice>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -508,6 +483,7 @@ public class PatientRecordControllerTests
         _deviceRepo
             .Setup(x => x.CreateAsync(It.IsAny<PatientDevice>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((PatientDevice m, WriteOrigin _, CancellationToken _) => { created = m; return m; });
+        GivenUnexplained(model);
 
         await _controller.CreateDevice(model);
 

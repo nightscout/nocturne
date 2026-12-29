@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Moq;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
@@ -15,6 +16,7 @@ namespace Nocturne.API.Tests.Services.Profiles.Resolvers;
 public sealed class BasalSegmentServiceTests : IDisposable
 {
     private const long Hour = 3_600_000;
+    private const long HalfMinute = 30_000;
     private const long From = 1_705_320_000_000;
     private const long To = From + 4 * Hour;
 
@@ -247,8 +249,8 @@ public sealed class BasalSegmentServiceTests : IDisposable
         var segments = await DaySegmentsAsync();
 
         segments.Select(s => (s.StartMills, s.EndMills, s.UnitsPerHour)).Should().Equal(
-            (Midnight, Midnight + 2 * Hour, 1.0),
-            (Midnight + 2 * Hour, Midnight + 6 * Hour, 2.0));
+            (Midnight, Midnight + 2 * Hour - HalfMinute, 1.0),
+            (Midnight + 2 * Hour - HalfMinute, Midnight + 6 * Hour, 2.0));
     }
 
     [Fact]
@@ -264,8 +266,8 @@ public sealed class BasalSegmentServiceTests : IDisposable
         var segments = await DaySegmentsAsync();
 
         segments.Select(s => (s.StartMills, s.EndMills, s.UnitsPerHour)).Should().Equal(
-            (Midnight, Midnight + 2 * Hour, 1.0),
-            (Midnight + 2 * Hour, Midnight + 6 * Hour, 2.0));
+            (Midnight, Midnight + 2 * Hour - HalfMinute, 1.0),
+            (Midnight + 2 * Hour - HalfMinute, Midnight + 6 * Hour, 2.0));
     }
 
     [Theory]

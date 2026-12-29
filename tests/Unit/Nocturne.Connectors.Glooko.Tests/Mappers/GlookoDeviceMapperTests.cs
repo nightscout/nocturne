@@ -87,7 +87,9 @@ public class GlookoDeviceMapperTests
     [Theory]
     [InlineData("Dexcom G6", "dexcom-g6")]
     [InlineData("Dexcom G9", null)]
-    [InlineData("FreeStyle Libre 3", null)]
+    [InlineData("FreeStyle Libre 3", "libre-3")]
+    [InlineData("TouchCare Nano CGM", "medtrum-nano-cgm")]
+    [InlineData("FreeStyle Libre", null)]
     [InlineData("Guardian 4", "medtronic-guardian-4")]
     [InlineData(null, null)]
     public void A_CGM_has_the_catalog_entry_that_its_model_names(string? cgmModel, string? catalogId) =>

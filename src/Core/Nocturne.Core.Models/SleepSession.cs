@@ -178,6 +178,12 @@ public class SleepSession
     public string? DataSource { get; set; }
 
     /// <summary>
+    /// Whether the night was sent as a Nightscout activity, which says only when it was, whether it was a nap, and its notes.
+    /// </summary>
+    [JsonIgnore]
+    public bool SentAsActivity { get; set; }
+
+    /// <summary>
     /// Source-specific metadata (stored as JSON).
     /// </summary>
     [JsonPropertyName("metadata")]

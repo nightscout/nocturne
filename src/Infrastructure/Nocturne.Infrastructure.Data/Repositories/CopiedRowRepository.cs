@@ -254,9 +254,9 @@ public sealed class CopiedRowRepository(
             .ConvertAll(f => new CopiedRow(f.Id, f.OriginalId ?? f.Id.ToString(), f.SysCreatedAt, edited.Contains(f.Id)));
     }
 
-    /// <remarks>No page edits a heart rate or a step count, and the audit log keeps no change of one.</remarks>
+    /// <remarks>The audit log keeps no change of a heart rate or a step count, so the marks alone name an edit.</remarks>
     private static async Task<List<CopiedRow>> SeriesAsync<T>(IQueryable<T> rows, CancellationToken ct)
-        where T : class, IOriginalIdentified, IObservationTimestamped, ISyncDedupable, IOriginSourced =>
-        (await rows.Select(r => new { r.Id, r.OriginalId, r.Timestamp, r.SyncIdentifier, r.OriginSource }).ToListAsync(ct))
-            .ConvertAll(r => new CopiedRow(r.Id, r.OriginalId ?? r.Id.ToString(), r.Timestamp, EditedByPerson: false, r.SyncIdentifier, OriginSource: r.OriginSource));
+        where T : class, IOriginalIdentified, IObservationTimestamped, ISyncDedupable, IOriginSourced, IPersonEditedEntity =>
+        (await rows.Select(r => new { r.Id, r.OriginalId, r.Timestamp, r.SyncIdentifier, r.OriginSource, r.EditedFields }).ToListAsync(ct))
+            .ConvertAll(r => new CopiedRow(r.Id, r.OriginalId ?? r.Id.ToString(), r.Timestamp, r.EditedFields is not null, r.SyncIdentifier, OriginSource: r.OriginSource));
 }

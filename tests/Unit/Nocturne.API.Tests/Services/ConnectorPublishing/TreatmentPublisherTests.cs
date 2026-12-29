@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
@@ -88,7 +89,7 @@ public class TreatmentPublisherTests
                 deviceEvents: _mockDeviceEventRepository.Object),
             _mockBasalInjectionRepository.Object,
             _mockPatientInsulinRepository.Object,
-            _mockBasalRateResolver.Object,
+            _mockBasalRateResolver.Object, new ScheduleConvention(),
             Mock.Of<IPatientDeviceStamper>(),
             auditHorizon ?? TestAuditHorizon.NeverPurged(),
             auditContext,
