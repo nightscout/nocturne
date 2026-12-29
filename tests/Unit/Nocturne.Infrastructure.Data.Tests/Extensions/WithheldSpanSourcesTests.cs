@@ -2,6 +2,7 @@ using System.Reflection;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -25,6 +26,23 @@ public class WithheldSpanSourcesTests
             column.GetValue(known[0]).Should().Be(withheld, column.Name);
             column.GetValue(known[1]).Should().Be(column.GetValue(plain), column.Name);
         }
+    }
+
+    [Fact]
+    public void AClampedReader_IsGivenEveryColumnOfAnActivation_ButTheSourceAndWriterOfAReopenedOne()
+    {
+        var reopened = new ProfileActivationEntity
+        {
+            Id = Guid.CreateVersion7(), BaseProfileName = "Night", Phase = "Requested", Origin = "Uploader", EnteredBy = "person",
+            DataSource = "source", WriterGrantId = Guid.CreateVersion7(), ReopenedIntoWindow = true, Percentage = 90,
+        };
+        var plain = new ProfileActivationEntity { DataSource = "source", WriterGrantId = Guid.CreateVersion7(), BaseProfileName = "Day" };
+
+        var known = new[] { reopened, plain }.AsQueryable().Select(WithheldSpanSources.ActivationWithSourceWithheld).ToList();
+
+        known[0].Should().BeEquivalentTo(reopened, o => o.Excluding(a => a.DataSource).Excluding(a => a.WriterGrantId));
+        (known[0].DataSource, known[0].WriterGrantId).Should().Be((null, null));
+        known[1].Should().BeEquivalentTo(plain);
     }
 
     [Theory]

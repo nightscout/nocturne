@@ -12142,6 +12142,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(16)")
                         .HasColumnName("phase");
 
+                    b.Property<bool>("ReopenedIntoWindow")
+                        .HasColumnType("boolean")
+                        .HasColumnName("reopened_into_window");
+
                     b.Property<Guid?>("RequestedActivationId")
                         .HasColumnType("uuid")
                         .HasColumnName("requested_activation_id");
