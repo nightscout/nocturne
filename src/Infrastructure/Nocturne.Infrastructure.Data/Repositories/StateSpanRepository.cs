@@ -2438,10 +2438,7 @@ public class StateSpanRepository : IStateSpanRepository
                 .Select(g => g.MaxBy(s => s.DeletedAt)!.Id)];
             edited = last.Length == 0
                 ? []
-                : (await AuditRowsOf(db, last).AsNoTracking().Where(IsEditByAPerson)
-                        .Select(a => new { a.EntityId, a.ChangesJson }).ToListAsync(cancellationToken))
-                    .GroupBy(a => a.EntityId!.Value)
-                    .ToDictionary(g => g.Key, g => g.Any(a => Changes(a.ChangesJson, nameof(StateSpanEntity.EndTimestamp))));
+                : await EditedByAPersonAsync(db, last, cancellationToken);
         }
 
         if (edited.Count == 0)
@@ -2450,6 +2447,23 @@ public class StateSpanRepository : IStateSpanRepository
         var restored = await BulkRestoreAsync(edited.Keys, origin, cancellationToken);
         return [.. restored.Restored.Where(s => s.RecordId is not null).Select(s => new RestoredPumpSuspension(s, edited[s.RecordId!.Value]))];
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<Guid>> GetEndedByAPersonAsync(
+        IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        var edited = await EditedByAPersonAsync(db, [.. recordIds], cancellationToken);
+        return edited.Where(e => e.Value).Select(e => e.Key).ToHashSet();
+    }
+
+    /// <summary>Those of <paramref name="spanIds"/> a person edited, and whether they changed the end.</summary>
+    private static async Task<Dictionary<Guid, bool>> EditedByAPersonAsync(
+        NocturneDbContext db, Guid[] spanIds, CancellationToken ct) =>
+        (await AuditRowsOf(db, spanIds).AsNoTracking().Where(IsEditByAPerson)
+            .Select(a => new { a.EntityId, a.ChangesJson }).ToListAsync(ct))
+        .GroupBy(a => a.EntityId!.Value)
+        .ToDictionary(g => g.Key, g => g.Any(a => Changes(a.ChangesJson, nameof(StateSpanEntity.EndTimestamp))));
 
     /// <summary>Whether the audited <paramref name="changes"/> name <paramref name="column"/>.</summary>
     private static bool Changes(string? changes, string column) =>

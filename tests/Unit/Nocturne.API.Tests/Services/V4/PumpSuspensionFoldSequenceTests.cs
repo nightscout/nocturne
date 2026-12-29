@@ -442,6 +442,72 @@ public class PumpSuspensionFoldSequenceTests
     public async Task ATreatmentsSuspendAfterASilence_LeavesTheSilentTimeUnsuspended(string arrivals, string expected) =>
         Text(await SpansOfAsync(arrivals)).Should().Be(expected);
 
+    /// <summary>
+    /// A late resume event cuts the suspension that a status ended, at a delivering status, at the next suspension or by
+    /// expiry. No status after it suspends that time again: the suspended ones still belong to the suspension that was
+    /// cut, and the next one starts at a suspended status after a delivering one.
+    /// </summary>
+    [Theory]
+    [InlineData("1 s0 | 11 s10 | 151 s150 | 161 r160 | 180 R60", "0-60")]
+    [InlineData("1 s0 | 11 s10 | 151 s150 | 161 r160 | 180 R60 | 190 r160 | 191 s0 | 192 s150 | 193 r160", "0-60")]
+    [InlineData("1 s0 | 11 s10 | 151 s150 | 161 r160 | 180 R60 | 190 s0 s10 s150 r160", "0-60")]
+    [InlineData("1 s0 | 11 s10 | 61 R60 | 151 s150 | 161 r160", "0-60")]
+    [InlineData("1 s0 | 11 s10 | 151 s150 | 155 R60 | 161 r160 | 171 r170", "0-60")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 171 s170 | 180 R60 | 181 r180", "0-60 170-180")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 | 181 R90", "0-60")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R90 | 181 R60", "0-60")]
+    [InlineData("1 s0 | 2881 u2880 | 2882 R60", "0-60")]
+    [InlineData("1 S0 | 11 s10 | 161 r160 | 180 R60", "0-60")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 S60", "0-60 60-160")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 170 S100 | 180 R60", "0-60 100-160")]
+    public async Task ALateResumeEvent_CutsASuspensionThatStatusesEnded_AndNoStatusSuspendsThatTimeAgain(string arrivals, string expected) =>
+        Text(Suspending(await SpansOfAsync(arrivals))).Should().Be(expected);
+
+    public static TheoryData<string> OrdersOfStatusesAndAResume =>
+        [.. Permutations(["s0", "s50", "s100", "r120", "R60"]).Select(order => string.Join(' ', order))];
+
+    /// <summary>The statuses and the resume give the same suspended time in every order, one by one and in one upload.</summary>
+    [Theory]
+    [MemberData(nameof(OrdersOfStatusesAndAResume))]
+    public async Task StatusesAndAResumeEvent_InEveryOrder_SuspendTheTimeUpToTheResume(string arrivals)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        await pump.ArriveLateAsync(arrivals.Split(' '));
+
+        Text(Joined(Suspending(await pump.SuspensionsAsync()))).Should().Be("0-60");
+
+        await pump.ArriveAsync(300, "s0 s50 s100 r120");
+
+        Text(Joined(Suspending(await pump.SuspensionsAsync()))).Should().Be("0-60");
+    }
+
+    /// <summary>A delivering status that arrives late does not cut a suspension that a resume event ended.</summary>
+    [Theory]
+    [InlineData("1 S0 | 161 R160 | 180 s30 | 181 r60", "0-160")]
+    [InlineData("1 S0 | 161 R160 | 180 s30 r60", "0-160")]
+    [InlineData("1 s0 | 161 R160 | 180 r60", "0-160")]
+    public async Task ALateDeliveringStatus_DoesNotCutASuspensionThatAResumeEventEnded(string arrivals, string expected) =>
+        Text(Suspending(await SpansOfAsync(arrivals))).Should().Be(expected);
+
+    /// <summary>A person's end stays, though a delivering status follows it.</summary>
+    [Fact]
+    public async Task ALateResumeEvent_InsideAStatusSuspensionAPersonEnded_LeavesItsEnd()
+    {
+        using var pump = new Pump(Source.Treatments);
+        await pump.ArriveAsync(1, "s0");
+        await pump.ArriveAsync(161, "r160");
+        await pump.EndByHandAsync(null, at: 120);
+
+        await pump.ArriveAsync(180, "R60");
+
+        Text(await pump.SuspensionsAsync()).Should().Be("0-120");
+    }
+
+    /// <summary>Those of <paramref name="spans"/> that cover time.</summary>
+    private static List<(int Start, int? End)> Suspending(IReadOnlyList<(int Start, int? End)> spans) =>
+        [.. spans.Where(s => s.End != s.Start)];
+
     private static async Task<IReadOnlyList<(int Start, int? End)>> SpansOfAsync(string arrivals)
     {
         using var pump = new Pump(Source.Treatments);

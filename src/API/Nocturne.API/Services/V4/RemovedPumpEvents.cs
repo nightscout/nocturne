@@ -241,7 +241,7 @@ internal sealed class RemovedPumpEvents(
         await EndAtTheNextRecordAsync(
             resumes.SelectMany(r => r.ReadAt).Append(silentFrom).Min(),
             resumes.SelectMany(r => r.ReadAt).Append(gone.Timestamp).Max(),
-            s => PumpModeLines.IsSuspension(s.State) && s.SupersededById is null && OpenedByAFold(s)
+            s => PumpModeLines.IsSuspension(s.State) && s.SupersededById is null && PumpSuspensionSpanKeys.IsOfAFold(s)
                 && (OpenPastIt(s) || (s.EndTimestamp > s.StartTimestamp && (InTheSilence(s) || resumes.Any(r => r.Ended(s))))),
             origin, ct);
 
@@ -253,11 +253,6 @@ internal sealed class RemovedPumpEvents(
         if (after.SaysSuspended() != true || !(await spans.GetDeletedPumpSuspensionsAsync([key], ct)).Contains(key))
             await FoldStatusAsync(after, origin, ct);
     }
-
-    /// <summary>Whether a fold opened <paramref name="span"/>, not another source, whose span only it ends.</summary>
-    private static bool OpenedByAFold(StateSpan span) =>
-        PumpSuspensionSpanKeys.IsOfStatus(span)
-        || span.OriginalId?.StartsWith(PumpSuspensionSpanKeys.DeviceEventPrefix, StringComparison.Ordinal) == true;
 
     /// <summary>A suspend or resume, as it was, that is or is about to be stored at the time <paramref name="To"/>.</summary>
     internal readonly record struct Moved(DeviceEvent Stored, DateTime To);
@@ -414,24 +409,6 @@ internal sealed class RemovedPumpEvents(
     private static PumpModeSpanClock.Transition ClockOf(DeviceEvent stored) => new(stored.Timestamp, stored.CreatedAt);
 
     private static PumpModeSpanClock.Transition ClockOf(Moved moved) => new(moved.To, moved.Stored.CreatedAt);
-
-    /// <summary>
-    /// Ends again each suspension that a delivering status ended while <paramref name="resume"/>, dated inside it and now
-    /// restored, was deleted. The fold of events takes such an end for one a person set, so it would not cut it.
-    /// </summary>
-    /// <returns>The time they gave up, to fold again with <see cref="FoldUncoveredAsync"/>.</returns>
-    public async Task<IReadOnlyList<Uncovered>> EndAtRestoredAsync(DeviceEvent resume, WriteOrigin origin, CancellationToken ct)
-    {
-        var at = ClockOf(resume).At;
-        if (await FirstDeliveringAfterAsync(at, ct) is not { } status)
-            return [];
-        var ending = PumpModeFolder.TransitionOf(status);
-        return await EndAtTheNextRecordAsync(
-            at, at,
-            s => PumpModeSpanClock.EndedSuspension(s) && s.SupersededById is null && OpenedByAFold(s)
-                && s.StartTimestamp < at && s.EndTimestamp > at && ending.Ended(s),
-            origin, ct);
-    }
 
     /// <summary>Ends <paramref name="suspensions"/>, stored ones, at the first stored record after each start that ends it.</summary>
     public async Task EndAgainAsync(IReadOnlyList<StateSpan> suspensions, WriteOrigin origin, CancellationToken ct)

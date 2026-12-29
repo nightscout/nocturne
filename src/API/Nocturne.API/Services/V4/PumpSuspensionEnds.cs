@@ -20,8 +20,10 @@ namespace Nocturne.API.Services.V4;
 /// <param name="pumpModes">The pump-mode spans the fold holds.</param>
 /// <param name="resumes">The stored resumes the fold read, whose ends are a record's.</param>
 /// <param name="suspends">When the stored suspends the fold read, the batch's among them, are dated.</param>
+/// <param name="endedByAStatus">Of a fold of events, <see cref="IPumpTransitionRecords.EndedByAStatus"/>.</param>
 internal sealed class PumpSuspensionEnds(
-    List<StateSpan> pumpModes, IReadOnlyCollection<PumpModeSpanClock.Transition> resumes, IReadOnlyCollection<DateTime> suspends)
+    List<StateSpan> pumpModes, IReadOnlyCollection<PumpModeSpanClock.Transition> resumes, IReadOnlyCollection<DateTime> suspends,
+    IReadOnlySet<StateSpan>? endedByAStatus = null)
 {
     private static readonly string Category = nameof(StateSpanCategory.PumpMode);
 
@@ -54,18 +56,25 @@ internal sealed class PumpSuspensionEnds(
             && pumpModes.Any(s => PumpModeLines.IsSuspension(s.State) && s.StartTimestamp == span.EndTimestamp
                 && EndOf(s) != s.StartTimestamp));
 
+    /// <summary>
+    /// Whether a resume dated inside <paramref name="span"/> cuts it: a record ended it, or a status did and the resume is an
+    /// event. The end a resume event gave stays when a status says delivering before it.
+    /// </summary>
+    public bool MayBeCut(StateSpan span, PumpModeSpanClock.Transition? opener = null) =>
+        EndedByARecord(span, opener) || endedByAStatus?.Contains(span) == true;
+
     /// <summary>Whether <paramref name="at"/> falls inside a suspension that has an end.</summary>
     public bool Holds(DateTime at) => pumpModes.Any(s =>
         PumpModeLines.IsSuspension(s.State) && s.StartTimestamp < at && EndOf(s) > at);
 
     /// <summary>
-    /// The end a resume dated inside <paramref name="span"/> gives it when a record ended the span, kept as the
-    /// end a suspension opened inside the cut takes; none otherwise.
+    /// The end a resume dated inside <paramref name="span"/> gives it when it may be cut (<see cref="MayBeCut"/>), kept as
+    /// the end a suspension opened inside the cut takes; none otherwise.
     /// </summary>
     public DateTime? Cut(
         StateSpan span, PumpModeSpanClock.Transition transition, PumpModeSpanClock.Transition? opener = null)
     {
-        if (!EndedByARecord(span, opener) || PumpModeSpanClock.CutEnd(span, transition, opener) is not { } end)
+        if (!MayBeCut(span, opener) || PumpModeSpanClock.CutEnd(span, transition, opener) is not { } end)
             return null;
         _cuts.Add(new(end, span.EndTimestamp!.Value, span.EndedByExpiry()));
         return end;

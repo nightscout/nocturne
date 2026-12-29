@@ -195,6 +195,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             [.. reported.Expiries.Select(EndOf), .. endsOfExpired],
             folds.Where(f => f.Suspension is not null).ToDictionary(f => f.Suspension!, f => f.Pump), storedBy);
         var counted = PastACutEnd(transitions, spans[StateSpanCategory.PumpMode], openerOf);
+        await statuses.ReadResumedRunsAsync(folds.Where(f => f.RepeatsASuspended).Select(f => f.Pump), spans, ct);
         await statuses.ReadStoredResumesAsync(transitions, counted, spans, ct);
         var suspensionFold = await PumpSuspensionFold.OpenAsync(spans, transitions, statuses, openerOf, ct);
         foreach (var fold in folds)
@@ -229,7 +230,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             RepeatedDeliveries(batch, reported.Snapshots),
             sentAt => RepeatedDeliveriesAsync(sentAt, newest.Timestamp, storedBy, ct),
             span => storedBy is null ? Task.FromResult<(DateTime End, bool Expired)?>(null) : ReplacedEndAsync(span, moveEndsWithStarts, ct));
-        foreach (var span in contradicted)
+        foreach (var span in contradicted.Concat(suspensionFold.EndRepeated()))
             owners[span] = newest.CorrelationId ?? Guid.Empty;
         await EndJoinedAtTheirLimitAsync(suspensionSuccessors.Values, expired, spans, openers, owners, storedBy, ct);
     }
@@ -595,6 +596,36 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
 
         public IReadOnlyCollection<DateTime> Suspends { get; } = [.. reported.Suspends().Select(p => TransitionOf(p).At)];
 
+        public IReadOnlyCollection<ResumedRun> ResumedRuns { get; private set; } = [];
+
+        /// <remarks>None: only a resume event cuts by this.</remarks>
+        public IReadOnlySet<StateSpan> EndedByAStatus { get; } = new HashSet<StateSpan>();
+
+        /// <summary>
+        /// Reads <see cref="ResumedRuns"/>, and into <paramref name="spans"/> the suspensions their statuses opened: around
+        /// each suspend, the prior of each resume, and each of <paramref name="repeats"/>, statuses that repeat the state
+        /// before them, that opened a suspension of its own before that one arrived.
+        /// </summary>
+        public async Task ReadResumedRunsAsync(IEnumerable<PumpSnapshot> repeats, SpanState spans, CancellationToken ct)
+        {
+            var pumpModes = spans[StateSpanCategory.PumpMode];
+            var sent = snapshotOf.Keys.Select(t => t is PumpTransition.Resume resume ? resume.Prior?.Clock.SentAt : snapshotOf[t].Timestamp)
+                .OfType<DateTime>()
+                .Concat(repeats.Where(p => pumpModes.Any(s => OpenerId(s) == p.Id && s.EndTimestamp != s.StartTimestamp)).Select(p => p.Timestamp));
+            var runs = new List<ResumedRun>();
+            foreach (var at in sent.Distinct().Order())
+            {
+                if (await ResumedRun.AroundAsync(snapshots, events, at, storedBy, ct) is { } run
+                    && runs.All(r => !r.Keys.SetEquals(run.Keys)))
+                    runs.Add(run);
+            }
+
+            if (runs.Count == 0)
+                return;
+            ResumedRuns = runs;
+            await PumpSuspensionFold.ReadSpansAsync(corrections, spans, [.. runs.SelectMany(r => r.Keys)], [], [], ct);
+        }
+
         /// <remarks>
         /// During a suspension a status arrives every few minutes, so the timeline does not reach the resume. It also
         /// reads when the timeline holds it: one read a batch costs less than telling that case apart. It reads nothing
@@ -622,10 +653,11 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
 
         /// <remarks>
         /// Only of one whose span a person deleted, of one before such a suspension, and of one past a cut end. The stored
-        /// status next after any other late one is folded again with it.
+        /// status next after any other late one is folded again with it. Also of one whose run a resume event ended.
         /// </remarks>
         public PumpModeSpanClock.Transition? StoredResumeOf(PumpTransition.Suspend suspend) =>
-            _storedResumes.TryGetValue(suspend, out var resume) ? resume : null;
+            ResumedRuns.FirstOrDefault(r => r.Keys.Contains(suspend.Key))?.Resume
+                ?? (_storedResumes.TryGetValue(suspend, out var resume) ? resume : null);
 
         /// <summary>
         /// Reads what <see cref="StoredResumeOf"/> answers. The store refuses the span of a suspend whose span a person
