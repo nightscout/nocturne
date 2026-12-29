@@ -49,7 +49,12 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
     private readonly Mock<IPatientInsulinRepository> _insulins = new();
     private readonly TherapySettings _settings = new()
     {
-        ProfileName = Profile, Timestamp = T0.AddDays(-1), Units = "mg/dl", Dia = ProfileDia, CarbsHr = 30, Timezone = "UTC",
+        ProfileName = Profile,
+        Timestamp = T0.AddDays(-1),
+        Units = "mg/dl",
+        Dia = ProfileDia,
+        CarbsHr = 30,
+        Timezone = "UTC",
     };
     private TherapySettings? _other;
     private IReadOnlyList<ProfileStoreRow> _storeIndex =
@@ -229,7 +234,11 @@ public sealed class SwitchedInsulinActionTimeTests : IDisposable
             LegacyId = "65f000000000000000000001",
             Snapshot = new ProfileActivationSnapshot
             {
-                Basal = AllDay(0.8), CarbRatio = AllDay(10), Sensitivity = AllDay(50), Targets = Targets(), Dia = 7,
+                Basal = AllDay(0.8),
+                CarbRatio = AllDay(10),
+                Sensitivity = AllDay(50),
+                Targets = Targets(),
+                Dia = 7,
             },
             SnapshotIsCustomized = customized,
         };
