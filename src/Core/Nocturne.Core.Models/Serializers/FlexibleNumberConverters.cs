@@ -331,7 +331,7 @@ public class FlexibleDoubleConverter : JsonConverter<double>
 
     public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
     {
-        writer.WriteNumberValue(value);
+        FiniteDoubleConverter.WriteFinite(writer, value);
     }
 }
 
@@ -352,7 +352,7 @@ public class FlexibleNullableDoubleConverter : JsonConverter<double?>
     {
         if (value.HasValue)
         {
-            writer.WriteNumberValue(value.Value);
+            FiniteDoubleConverter.WriteFinite(writer, value.Value);
         }
         else
         {
@@ -400,7 +400,7 @@ public class RoundedNullableDoubleConverter : JsonConverter<double?>
     {
         if (value.HasValue)
         {
-            writer.WriteNumberValue(Math.Round(value.Value));
+            FiniteDoubleConverter.WriteFinite(writer, Math.Round(value.Value));
         }
         else
         {

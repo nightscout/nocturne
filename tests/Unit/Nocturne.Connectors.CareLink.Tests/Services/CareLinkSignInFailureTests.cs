@@ -59,6 +59,22 @@ public class CareLinkSignInFailureTests
         result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
     }
 
+    [Fact]
+    public async Task Sync_WhenTheTokenIsOfAnotherUsernameAndNoPasswordIsSet_AsksCareLinkNothingAndTheTenantToConnectAgain()
+    {
+        var handler = new CareLinkLoginHandler();
+
+        var result = await SyncAgainst(
+            handler,
+            new CareLinkConnectorConfiguration
+            {
+                Username = "user@example.com", RefreshToken = "token", RefreshTokenUsername = "before@example.com", Server = "EU"
+            });
+
+        result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
+        handler.Asked.Should().Be(0);
+    }
+
     private static async Task<SyncResult> SyncAgainst(
         CareLinkLoginHandler handler, CareLinkConnectorConfiguration? config = null)
     {
@@ -124,16 +140,19 @@ public class CareLinkSignInFailureTests
     /// </summary>
     private sealed class CareLinkLoginHandler : HttpMessageHandler
     {
-        private const string LoginHost = "carelink-login.example";
+        private const string LoginHost = "carelink-login.minimed.eu";
         private const string SsoConfigUrl = $"https://{LoginHost}/configs/carepartner_auth0_sso_config.json";
         private const string FormActionUrl = $"https://{LoginHost}/u/login";
         private const string TokenUrl = $"https://{LoginHost}/oauth/token";
 
         public bool Unreachable { get; init; }
 
+        public int Asked { get; private set; }
+
         protected override Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            Asked++;
             if (Unreachable)
                 throw new HttpRequestException("No such host is known");
 

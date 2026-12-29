@@ -31,6 +31,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.API.Services.Migration;
 
@@ -195,7 +196,8 @@ public class MigrationJobService : IMigrationJobService
 
         var job = new MigrationJob(jobId, tenantId, request, jobInfo, tenantContext, _logger, _serviceProvider, _timeProvider)
         {
-            StoredRequest = _secrets.Encrypt(System.Text.Json.JsonSerializer.Serialize(request)),
+            StoredRequest = _secrets.Encrypt(System.Text.Json.JsonSerializer.Serialize(
+                new StoredMigrationRequest(request) { PermittedOrigins = PrivateAddressPermit.Origins })),
             Starter = starter,
         };
 
@@ -246,6 +248,7 @@ public class MigrationJobService : IMigrationJobService
 
         var job = MigrationJob.Resume(run, request, tenant, _logger, _serviceProvider, _timeProvider);
         _running[run.Id] = job;
+        using var reach = PrivateAddressPermit.Enter(request.PermittedOrigins);
         try
         {
             await job.ExecuteAsync(SliceLength, ct);
@@ -261,14 +264,14 @@ public class MigrationJobService : IMigrationJobService
         return await LiveRuns(after, tenant.TenantId).AnyAsync(r => r.Id == run.Id, ct);
     }
 
-    private StartMigrationRequest? ReadRequest(MigrationRunEntity run)
+    private StoredMigrationRequest? ReadRequest(MigrationRunEntity run)
     {
         if (string.IsNullOrEmpty(run.RequestEncrypted) || !_secrets.TryDecrypt(run.RequestEncrypted, out var request))
             return null;
 
         try
         {
-            return System.Text.Json.JsonSerializer.Deserialize<StartMigrationRequest>(request);
+            return System.Text.Json.JsonSerializer.Deserialize<StoredMigrationRequest>(request);
         }
         catch (System.Text.Json.JsonException)
         {
@@ -423,6 +426,7 @@ public class MigrationJobService : IMigrationJobService
                     MigrationFailureCause.ApiSecretRejected => MigrationConnectionFailure.ApiSecretRejected,
                     MigrationFailureCause.Unreachable => MigrationConnectionFailure.Unreachable,
                     MigrationFailureCause.NotSent => MigrationConnectionFailure.NotSent,
+                    MigrationFailureCause.PrivateAddressNotAllowed => MigrationConnectionFailure.PrivateAddressNotAllowed,
                     MigrationFailureCause.Status => MigrationConnectionFailure.SourceError,
                     _ => MigrationConnectionFailure.Failed,
                 },
@@ -439,7 +443,8 @@ public class MigrationJobService : IMigrationJobService
         var httpClient = CreateSourceClient(address, apiSecret);
         var status = await MigrationJob.ReadFromSourceAsync(
             httpClient, "api/v1/status.json", "status", ct, NightscoutRead.ImportProbe);
-        var profiles = await MigrationJob.ReadFromSourceAsync(httpClient, "api/v1/profile.json", "profile", ct);
+        var profiles = await MigrationJob.ReadFromSourceAsync(
+            httpClient, "api/v1/profile.json", "profile", ct, maxBytes: MigrationJob.ProbeMaxBytes);
         return NightscoutDisplaySettings.Parse(status, profiles);
     }
 
@@ -454,6 +459,12 @@ public class MigrationJobService : IMigrationJobService
 
         return httpClient;
     }
+
+    /// <summary>Opens a MongoDB source, held to the addresses the current flow may reach (<see cref="IPrivateAddressRule"/>).</summary>
+    internal static Task<MigrationMongoSource> OpenMongoAsync(
+        IServiceProvider services, string connectionString, string databaseName, CancellationToken ct) =>
+        MigrationMongoSource.OpenAsync(
+            connectionString, databaseName, services.GetRequiredService<IPrivateAddressRule>(), ct);
 
     private async Task<TestMigrationConnectionResult> TestMongoConnectionAsync(
         TestMigrationConnectionRequest request,
@@ -478,12 +489,25 @@ public class MigrationJobService : IMigrationJobService
             };
         }
 
-        var client = new MongoClient(request.MongoConnectionString);
-        var database = client.GetDatabase(request.MongoDatabaseName);
+        if (MigrationMongoSource.Refusal(request.MongoConnectionString, request.MongoDatabaseName) is { } refusal)
+            return new TestMigrationConnectionResult { IsSuccess = false, Failure = refusal };
 
-        // List collections
-        var collections = await database.ListCollectionNamesAsync(cancellationToken: ct);
-        var collectionList = await collections.ToListAsync(ct);
+        using var source = await OpenMongoAsync(_serviceProvider, request.MongoConnectionString, request.MongoDatabaseName, ct);
+        var database = source.Database;
+
+        List<string> collectionList;
+        try
+        {
+            collectionList = await source.ListCollectionNamesAsync(ct);
+        }
+        catch (MigrationSourceException ex) when (ex.Cause is MigrationFailureCause.PrivateAddressNotAllowed)
+        {
+            return new TestMigrationConnectionResult
+            {
+                IsSuccess = false,
+                Failure = MigrationConnectionFailure.PrivateAddressNotAllowed,
+            };
+        }
 
         // Get counts for main collections
         long entryCount = 0;
@@ -1666,7 +1690,7 @@ internal class MigrationJob
     /// <summary>A cause that belongs to the connection, so every remaining collection would meet it too.</summary>
     private static bool IsConnectionLevel(MigrationFailureCause cause) =>
         cause is MigrationFailureCause.ApiSecretRejected or MigrationFailureCause.Unreachable
-            or MigrationFailureCause.NotSent;
+            or MigrationFailureCause.NotSent or MigrationFailureCause.PrivateAddressNotAllowed;
 
     /// <summary>Set when a connection-level failure ended the run's remaining collections early.</summary>
     private MigrationFailureCause? _abandonedAfter;
@@ -1786,6 +1810,20 @@ internal class MigrationJob
         return string.Join(", ", parts);
     }
 
+    /// <summary>
+    /// The largest answer a probe takes. It reads a site's settings, which are a few hundred kilobytes
+    /// at most, while whoever asks waits.
+    /// </summary>
+    internal const long ProbeMaxBytes = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// The largest answer an import takes in one read. The largest real ones are a page of
+    /// <see cref="DeviceStatusPageSize"/> device statuses with their predictions, at up to 100 KB each,
+    /// a page of small records widened to <see cref="BackwardTimePager.MaxWidestPageSize"/>, and a whole
+    /// profile history.
+    /// </summary>
+    internal const long ImportMaxBytes = 256 * 1024 * 1024;
+
     /// <summary>Reads one URL from the source and returns the body as a string.</summary>
     /// <remarks>
     /// <paramref name="read"/> says what this read is, for the wording a failure gets. Collections
@@ -1794,13 +1832,16 @@ internal class MigrationJob
     /// </remarks>
     internal static Task<string> ReadFromSourceAsync(
         HttpClient httpClient, string url, string label, CancellationToken ct,
-        NightscoutRead read = NightscoutRead.ImportCollection) =>
-        ReadBodyFromSourceAsync(httpClient, url, label, read, (content, token) => content.ReadAsStringAsync(token), ct);
+        NightscoutRead read = NightscoutRead.ImportCollection, long? maxBytes = null) =>
+        ReadBodyFromSourceAsync(
+            httpClient, url, label, read,
+            maxBytes ?? (read == NightscoutRead.ImportProbe ? ProbeMaxBytes : ImportMaxBytes),
+            (content, token) => content.ReadAsStringAsync(token), ct);
 
     /// <summary>Reads the body as UTF-8, regardless of the declared charset.</summary>
     internal static Task<T[]> ReadPageFromSourceAsync<T>(
-        HttpClient httpClient, string url, string label, CancellationToken ct) =>
-        ReadBodyFromSourceAsync(httpClient, url, label, NightscoutRead.ImportCollection, async (content, token) =>
+        HttpClient httpClient, string url, string label, CancellationToken ct, long maxBytes = ImportMaxBytes) =>
+        ReadBodyFromSourceAsync(httpClient, url, label, NightscoutRead.ImportCollection, maxBytes, async (content, token) =>
         {
             await using var stream = await content.ReadAsStreamAsync(token);
             return await System.Text.Json.JsonSerializer.DeserializeAsync<T[]>(stream, JsonDefaults.CaseInsensitive, token) ?? [];
@@ -1812,7 +1853,7 @@ internal class MigrationJob
     /// mistake a rejection for the end of the data.
     /// </summary>
     private static async Task<T> ReadBodyFromSourceAsync<T>(
-        HttpClient httpClient, string url, string label, NightscoutRead read,
+        HttpClient httpClient, string url, string label, NightscoutRead read, long maxBytes,
         Func<HttpContent, CancellationToken, Task<T>> readBody, CancellationToken ct)
     {
         using var readToken = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -1821,7 +1862,13 @@ internal class MigrationJob
         using var response = await SendToSourceAsync(httpClient, url, label, read, readToken.Token, ct);
         try
         {
+            await response.Content.LoadIntoBufferAsync(maxBytes, readToken.Token);
             return await readBody(response.Content, readToken.Token);
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            throw new MigrationSourceException(
+                $"The source answered {label} with more than Nocturne reads in one answer.", MigrationFailureCause.Internal, ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException && !ct.IsCancellationRequested)
         {
@@ -1843,7 +1890,11 @@ internal class MigrationJob
         catch (Nocturne.Infrastructure.Outbound.OutboundRefusedException ex)
         {
             throw new MigrationSourceException(
-                ex.Message, ex.IsFinal ? MigrationFailureCause.NotSent : MigrationFailureCause.Unreachable, ex);
+                ex.Message,
+                ex.IsPrivateAddress ? MigrationFailureCause.PrivateAddressNotAllowed
+                    : ex.IsFinal ? MigrationFailureCause.NotSent
+                    : MigrationFailureCause.Unreachable,
+                ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !jobToken.IsCancellationRequested)
         {
@@ -2593,7 +2644,9 @@ internal class MigrationJob
                     return null;
                 }
             },
-            ct);
+            ct,
+            cutAt: count => _logger.LogWarning(
+                "Read the newest {Count} profile documents and left out the older ones", count));
 
         if (history is null)
         {
@@ -2743,15 +2796,15 @@ internal class MigrationJob
         if (!_counted)
             _currentOperation = "Connecting to MongoDB";
 
-        var client = new MongoClient(_request.MongoConnectionString);
-        var database = client.GetDatabase(_request.MongoDatabaseName);
+        using var source = await MigrationJobService.OpenMongoAsync(
+            _serviceProvider, _request.MongoConnectionString ?? "", _request.MongoDatabaseName ?? "", ct);
+        var database = source.Database;
 
         using var scope = CreateTenantScope();
         await using var dbContext = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync(ct);
 
         // List available collections
-        var collections = await database.ListCollectionNamesAsync(cancellationToken: ct);
-        var collectionList = await collections.ToListAsync(ct);
+        var collectionList = await source.ListCollectionNamesAsync(ct);
 
         // Filter to requested collections
         var collectionsToMigrate =
@@ -3403,7 +3456,7 @@ internal class MigrationJob
                 "Skipping subject migration: the API secret lacks admin access ({Reason})", ex.Message);
             RecordCollectionSkipped(collectionName, MigrationSkipCause.NeedsAdminSecret);
         }
-        catch (MigrationSourceException ex) when (ex.Cause is not (MigrationFailureCause.Unreachable or MigrationFailureCause.NotSent))
+        catch (MigrationSourceException ex) when (!IsConnectionLevel(ex.Cause))
         {
             _logger.LogWarning("Failed to fetch {List}: {Reason}", list, ex.Message);
             RecordCollectionFailure(collectionName, ex.Cause);

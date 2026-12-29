@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Logging;
-using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Connectors;
 
 namespace Nocturne.Connectors.Core.Extensions;
@@ -16,44 +16,39 @@ public static class AccountBoundRefreshToken
 
     /// <summary>
     ///     The stored <paramref name="token"/> when it was issued for <paramref name="username"/>, else
-    ///     null. A token stored with no username is never used. Usernames compare without regard to case.
+    ///     null. A token stored with no username is never used. Usernames compare without regard to
+    ///     case and to spaces around them.
     /// </summary>
     public static string? For(string? username, string? token, string? tokenUsername) =>
         !string.IsNullOrEmpty(token)
         && !string.IsNullOrEmpty(tokenUsername)
-        && string.Equals(username, tokenUsername, StringComparison.OrdinalIgnoreCase)
+        && string.Equals(username?.Trim(), tokenUsername.Trim(), StringComparison.OrdinalIgnoreCase)
             ? token
             : null;
 
     /// <summary>
-    ///     Removes the stored token and its username only while the store still holds
-    ///     <paramref name="refusedToken"/>, so a token saved after the run loaded its configuration
-    ///     is not cleared by a refusal of the older one.
+    ///     The stored <paramref name="token"/> unless it was issued for another username than
+    ///     <paramref name="username"/>. For a connector whose token a person may paste, or that stored tokens
+    ///     before it stored their username: one with no username is used, and the next sign-in that works
+    ///     stores the username beside it.
+    /// </summary>
+    public static string? UnlessAnothers(string? username, string? token, string? tokenUsername) =>
+        string.IsNullOrEmpty(tokenUsername) ? token : For(username, token, tokenUsername);
+
+    /// <summary>
+    ///     Removes the stored token and its username when the run's stored token is still
+    ///     <paramref name="refusedToken"/>, and not one the run has stored since.
     /// </summary>
     /// <returns>True when the stored secrets changed and were saved.</returns>
     public static async Task<bool> ClearIfStoredAsync(
         IConnectorConfigurationService configService,
-        string connectorName,
+        BaseConnectorConfiguration config,
         string tokenKey,
         string refusedToken,
         ILogger logger,
-        CancellationToken ct)
-    {
-        try
-        {
-            var stored = await configService.GetSecretsAsync(connectorName, ct);
-            if (stored.GetValueOrDefault(tokenKey) != refusedToken)
-                return false;
-        }
-        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, ct))
-        {
-            logger.LogWarning(ex, "Failed to read {ConnectorName} secrets", connectorName);
-            return false;
-        }
-
-        return await configService.TryPersistSecretsAsync(
-            connectorName, Updates(tokenKey, null, null), logger, ct);
-    }
+        CancellationToken ct) =>
+        config.StoredSecrets?.GetValueOrDefault(tokenKey) == refusedToken
+        && await configService.TryPersistSecretsAsync(config, Updates(tokenKey, null, null), logger, ct);
 
     /// <summary>
     ///     The secrets to merge so the token and its username are written together. A missing token

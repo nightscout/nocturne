@@ -357,4 +357,25 @@ public class UserDisplayPreferencesTests
 
         restored.EnergyUnit.Should().Be("kJ");
     }
+
+    [Theory]
+    [InlineData("#123456")]
+    [InlineData("var(--glucose-in-range)")]
+    public void Validate_accepts_a_color(string color)
+    {
+        new UserDisplayPreferences { Chart = new ChartPreferences { LineColor = color, PointColor = color } }
+            .Validate().Should().BeNull();
+    }
+
+    [Fact]
+    public void Validate_refuses_a_color_that_is_longer_than_any_color()
+    {
+        var atTheLimit = new string('a', 64);
+        new UserDisplayPreferences { Chart = new ChartPreferences { LineColor = atTheLimit, PointColor = atTheLimit } }
+            .Validate().Should().BeNull();
+        new UserDisplayPreferences { Chart = new ChartPreferences { LineColor = atTheLimit + "a" } }
+            .Validate().Should().StartWith("chart.lineColor: ");
+        new UserDisplayPreferences { Chart = new ChartPreferences { PointColor = atTheLimit + "a" } }
+            .Validate().Should().StartWith("chart.pointColor: ");
+    }
 }

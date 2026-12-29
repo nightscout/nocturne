@@ -364,7 +364,7 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
                     .Setup(s => s.GenerateJwtFromAccessTokenAsync(It.IsAny<string>()))
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
                 authorization
-                    .Setup(s => s.GetAllSubjectsAsync())
+                    .Setup(s => s.GetAllSubjectsAsync(It.IsAny<SubjectTokenCeiling?>()))
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
                 authorization
                     .Setup(s => s.GetAllRolesAsync())

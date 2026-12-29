@@ -755,4 +755,54 @@ public class ProfileWriteServicePublishTests
 
         _changes.Deleted.Should().ContainSingle().Which.Should().BeSameAs(stored);
     }
+
+    private static ProfileData StoreOf(int entries) => new()
+    {
+        Sens = [.. Enumerable.Range(0, entries).Select(i => new TimeValue { TimeAsSeconds = i, Value = 50 })],
+    };
+
+    private static Profile WithStores(int stores, int entries)
+    {
+        var profile = Document();
+        profile.Store = Enumerable.Range(0, stores).ToDictionary(i => $"Store {i}", _ => StoreOf(entries));
+        return profile;
+    }
+
+    [Theory]
+    [InlineData(ProfileStoreLimits.MaxStores, ScheduleEntryTime.MaxEntries, false)]
+    [InlineData(ProfileStoreLimits.MaxStores + 1, 1, true)]
+    [InlineData(1, ScheduleEntryTime.MaxEntries + 1, true)]
+    public async Task ADocumentAboveTheStoreLimits_IsRefusedWhole(int stores, int entries, bool refused)
+    {
+        var create = () => Service().CreateProfilesAsync([WithStores(stores, entries)]);
+        var update = () => Service().UpdateProfileAsync(Id, WithStores(stores, entries));
+
+        if (refused)
+        {
+            await create.Should().ThrowAsync<InputRefusedException>();
+            await update.Should().ThrowAsync<InputRefusedException>();
+        }
+        else
+        {
+            await create.Should().NotThrowAsync();
+            await update.Should().NotThrowAsync();
+        }
+
+        _decomposer.Verify(
+            d => d.ReplaceBatchAsync(It.IsAny<IReadOnlyList<Profile>>(), It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()),
+            refused ? Times.Never() : Times.Exactly(2));
+    }
+
+    [Fact]
+    public async Task ASync_StoresTheOtherDocumentsOfABatchWithOneAboveTheLimits()
+    {
+        var large = WithStores(1, ScheduleEntryTime.MaxEntries + 1);
+        var honest = Document("5f8d0c1e8a7b4c3d9e5f0002");
+
+        await Service().ReplaceProfilesAsync([large, honest], RemoteControlStamp.DocumentTime);
+
+        _decomposer.Verify(d => d.ReplaceBatchAsync(
+            It.Is<IReadOnlyList<Profile>>(sent => sent.Count == 1 && sent[0] == honest),
+            It.IsAny<WriteOrigin>(), It.IsAny<RemoteControlStamp>(), It.IsAny<CancellationToken>()));
+    }
 }

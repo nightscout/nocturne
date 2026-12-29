@@ -49,8 +49,11 @@ public interface IOidcProviderRepository
     /// </summary>
     Task<bool> ReplaceSecretAsync(Guid providerId, byte[] stored, byte[] secret, bool unreadable, CancellationToken ct);
 
-    /// <summary>Keeps the discovery document fetched at <paramref name="cachedAt"/>; false when there is no such provider.</summary>
-    Task<bool> CacheDiscoveryDocumentAsync(Guid providerId, string documentJson, DateTime cachedAt, CancellationToken ct);
+    /// <summary>
+    /// Keeps the discovery document fetched from <paramref name="issuerUrl"/> at <paramref name="cachedAt"/>;
+    /// false when no such provider holds that issuer.
+    /// </summary>
+    Task<bool> CacheDiscoveryDocumentAsync(Guid providerId, string issuerUrl, string documentJson, DateTime cachedAt, CancellationToken ct);
 
     /// <summary>
     /// Makes the stored providers match <paramref name="configured"/>, each of which names the id a

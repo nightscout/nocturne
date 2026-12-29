@@ -320,6 +320,24 @@ public class TeamStaffPostgresTests(TeamStaffPostgresTests.Database database)
         (await StoredInviteAsync(invite)).UseCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false, TeamInviteRefusal.RemovedSince)]
+    [InlineData(true, null)]
+    public async Task A_staff_invite_made_before_the_person_was_removed_does_not_take_them_again(bool left, TeamInviteRefusal? refusal)
+    {
+        var (team, manager) = await TeamAsync();
+        var staff = await NewSubjectAsync();
+        var other = await NewSubjectAsync();
+        var (token, _) = await StaffInviteAsync(team, manager);
+        (await TeamWrites.JoinStaffAsync(Contexts(staff), token, staff, Now)).Refusal.Should().BeNull();
+        var by = left ? staff : manager;
+        (await TeamWrites.RemoveStaffAsync(Contexts(by), team, by, staff)).Should().BeTrue();
+
+        (await Teams().GetStaffInviteInfoAsync(token, staff, Now, default))!.Refusal.Should().Be(refusal);
+        (await TeamWrites.JoinStaffAsync(Contexts(staff), token, staff, Now)).Refusal.Should().Be(refusal);
+        (await TeamWrites.JoinStaffAsync(Contexts(other), token, other, Now)).Refusal.Should().BeNull();
+    }
+
     [Fact]
     public async Task A_staff_invite_whose_maker_no_longer_manages_the_team_adds_no_one()
     {

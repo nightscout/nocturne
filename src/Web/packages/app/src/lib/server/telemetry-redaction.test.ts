@@ -418,6 +418,44 @@ describe("span attributes", () => {
   });
 });
 
+describe("the tokens a chat platform takes in its path", () => {
+  it("replaces a Telegram bot token, in a call and in a file address", () => {
+    expect(redactCapabilityPath("/bot123456:AAF-x_1/sendMessage")).toBe("/{token}/sendMessage");
+    expect(redactCapabilityPath("/bot123456%3AAAF-x_1/getMe")).toBe("/{token}/getMe");
+    expect(redactCapabilityPath("/file/bot123456:AAF-x_1/photos/1.jpg")).toBe(
+      "/file/{token}/photos/1.jpg"
+    );
+  });
+
+  it("replaces a Discord webhook and interaction token and keeps the rest", () => {
+    expect(redactCapabilityPath("/api/v10/webhooks/1100/aW50ZXI/messages/@original")).toBe(
+      "/api/v10/webhooks/1100/{token}/messages/@original"
+    );
+    expect(redactCapabilityPath("/api/webhooks/1100/aW50ZXI")).toBe("/api/webhooks/1100/{token}");
+    expect(redactCapabilityPath("/api/v10/interactions/1100/aW50ZXI/callback")).toBe(
+      "/api/v10/interactions/1100/{token}/callback"
+    );
+  });
+
+  it("replaces a Slack response token and keeps the rest", () => {
+    expect(redactCapabilityPath("/commands/T0MJR11A4/21974584944/yk1S9ndf35Q1")).toBe(
+      "/commands/T0MJR11A4/21974584944/{token}"
+    );
+    expect(redactCapabilityPath("/actions/T0MJR11A4/21974584944/yk1S9ndf35Q1")).toBe(
+      "/actions/T0MJR11A4/21974584944/{token}"
+    );
+    expect(redactCapabilityPath("/services/T0MJR11A4/B024BE7LH/yk1S9ndf35Q1")).toBe(
+      "/services/T0MJR11A4/B024BE7LH/{token}"
+    );
+  });
+
+  it("leaves a path that only looks alike", () => {
+    expect(redactCapabilityPath("/services/list/all/items")).toBeUndefined();
+    expect(redactCapabilityPath("/bots/list")).toBeUndefined();
+    expect(redactCapabilityPath("/api/v4/webhooks/settings/list")).toBeUndefined();
+  });
+});
+
 describe("capabilityRedactingInstrumentations", () => {
   const http = capabilityRedactingInstrumentations["@opentelemetry/instrumentation-http"];
   const undici = capabilityRedactingInstrumentations["@opentelemetry/instrumentation-undici"];
