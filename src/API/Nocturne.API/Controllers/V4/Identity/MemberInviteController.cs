@@ -546,9 +546,9 @@ public class MemberInviteController : ControllerBase
 
     /// <summary>
     /// Sets what a team's access to the current tenant gives: its roles, the 24-hour limit and the end, sent
-    /// whole. Bounded by the caller's own access and credential, as an approval is, and not by the link the
-    /// access was made from. No staff member is sent back to waiting, and each staff decision and the switch
-    /// stay as they are. Only an owner may.
+    /// whole. With <c>seen</c>, only what differs from it is changed, and the rest stays as it is stored. Bounded by the
+    /// caller's own access and credential, as an approval is, and not by the link the access was made from. No staff
+    /// member is sent back to waiting, and each staff decision and the switch stay as they are. Only an owner may.
     /// </summary>
     [HttpPut("team-access/{teamId:guid}")]
     [RequireScope(Scope.MembersManage)]
@@ -569,7 +569,12 @@ public class MemberInviteController : ControllerBase
             return this.CallerAccessFromTeamProblem();
 
         var caller = new TeamAccessApproverCredential(callerId, auth.AuthType, ceiling.Scopes, ceiling.HistoryClamped);
-        var terms = new TeamAccessTerms(request.RoleIds, request.LimitTo24Hours, AccessEndRequest.Instant(request.AccessEndsAt));
+        var terms = new TeamAccessTerms(request.RoleIds, request.LimitTo24Hours, AccessEndRequest.Instant(request.AccessEndsAt))
+        {
+            Read = request.Seen is { } seen
+                ? new TeamAccessTerms(seen.RoleIds, seen.LimitTo24Hours, AccessEndRequest.Instant(seen.AccessEndsAt))
+                : null,
+        };
         return await access.EditAccessAsync(_tenantAccessor.TenantId, teamId, caller, terms, ct) switch
         {
             { Decision: OwnerDecision.Decided, Refusal: { } refusal } => this.TeamAccessProblem(refusal),
@@ -618,6 +623,11 @@ public class MemberInviteController : ControllerBase
     /// A role or permission the caller could not grant can be neither added nor removed; one the member already
     /// holds stays in the set that is sent. The member is judged both as they are and as the whole change leaves
     /// them.
+    /// </para>
+    /// <para>
+    /// With <c>seenRoleIds</c> or <c>seenDirectPermissions</c>, only what differs from that set is given or taken away,
+    /// and the rest stays as it is stored. Without it, the set replaces what is stored. Each does nothing without the
+    /// set it goes with.
     /// </para>
     /// <para>
     /// From the end date the membership grants nothing, and nothing is revoked, so a later date restores the same
@@ -728,18 +738,18 @@ public class MemberInviteController : ControllerBase
     }
 
     /// <summary>
-    /// The change from <paramref name="direct"/>, as the caller's edit found it, to what they ask for, so a role or a
-    /// permission someone else gives or takes meanwhile stays as they left it.
+    /// The change to what the caller asks for, from what they saw, or from <paramref name="direct"/> as their edit found
+    /// it when they do not say, so a role or a permission someone else gives or takes meanwhile stays as they left it.
     /// </summary>
     private static MemberChange ChangeFrom(TenantMemberReasonRecord direct, UpdateMemberRequest request)
     {
-        var held = direct.Roles.Select(r => r.RoleId).ToList();
+        var held = request.SeenRoleIds ?? direct.Roles.Select(r => r.RoleId).ToList();
         return new MemberChange
         {
             RemovedRoleIds = request.RoleIds is { } kept ? held.Except(kept).ToList() : [],
             AddedRoleIds = request.RoleIds is { } wanted ? wanted.Except(held).ToList() : [],
             DirectPermissions = request.DirectPermissions is { } permissions
-                ? new MemberPermissionsChange(direct.DirectPermissions ?? [], permissions)
+                ? new MemberPermissionsChange(request.SeenDirectPermissions ?? direct.DirectPermissions ?? [], permissions)
                 : null,
             LimitTo24Hours = request.LimitTo24Hours,
             AccessEnd = request.ChangesAccessEnd ? new MemberAccessEnd(AccessEndRequest.Instant(request.AccessEndsAt)) : null,
@@ -1022,21 +1032,22 @@ public class MemberInviteController : ControllerBase
     private ObjectResult? PermissionsRefusal(
         TenantMemberRecord member, IReadOnlyList<string> held, MemberPermissionsChange edit, GrantCeiling ceiling)
     {
+        var left = edit.Onto(held);
         if (member.IsPublicSubject())
         {
             var outsideShareVocabulary = edit.Wanted.Where(p => !Scope.PublicShareScopes.Contains(p)).ToList();
             if (outsideShareVocabulary.Count > 0)
                 return this.BadRequestProblem($"Public access cannot be granted: {string.Join(", ", outsideShareVocabulary)}.");
 
-            if (this.SharingRefusal(edit.Wanted.Except(edit.Read), fullHistory: false) is { } sharingRefusal)
+            if (this.SharingRefusal(left.Except(held), fullHistory: false) is { } sharingRefusal)
                 return sharingRefusal;
         }
-        else if (Scope.ValidateGrant(edit.Wanted.Except(edit.Read), ceiling.Scopes) is { } violation)
+        else if (Scope.ValidateGrant(left.Except(held), ceiling.Scopes) is { } violation)
         {
             return GrantProblem(violation);
         }
 
-        return Scope.HeldAbove(held.Intersect(edit.Read.Except(edit.Wanted)), ceiling.Scopes).Count > 0
+        return Scope.HeldAbove(held.Except(left), ceiling.Scopes).Count > 0
             ? Problem(detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: 403)
             : null;
     }
@@ -1188,8 +1199,14 @@ public sealed record UpdateMemberRequest
     /// <summary>The member's whole role set after the change; empty for none.</summary>
     public List<Guid>? RoleIds { get; init; }
 
+    /// <summary>The roles the editor saw, so that only what <see cref="RoleIds"/> adds to them or leaves out is changed.</summary>
+    public List<Guid>? SeenRoleIds { get; init; }
+
     /// <summary>The member's whole set of direct permissions after the change; empty for none.</summary>
     public List<string>? DirectPermissions { get; init; }
+
+    /// <summary>The direct permissions the editor saw, as <see cref="SeenRoleIds"/> for roles.</summary>
+    public List<string>? SeenDirectPermissions { get; init; }
 
     public bool? LimitTo24Hours { get; init; }
 
@@ -1214,7 +1231,7 @@ public sealed record SetTeamStaffRuleRequest
     public required string StaffRule { get; init; }
 }
 
-/// <summary>Everything a team's access gives after an owner's edit. Each member must be sent; it is not a patch.</summary>
+/// <summary>Everything a team's access gives after an owner's edit. Each member but <see cref="Seen"/> must be sent; it is not a patch.</summary>
 public sealed record EditTeamAccessRequest
 {
     public required IReadOnlyList<Guid> RoleIds { get; init; }
@@ -1222,6 +1239,19 @@ public sealed record EditTeamAccessRequest
     public required bool LimitTo24Hours { get; init; }
 
     /// <summary>When the access ends. Absent or null means the access does not end.</summary>
+    public DateTimeOffset? AccessEndsAt { get; init; }
+
+    /// <summary>What the editor saw, so that the edit changes only what differs from it. Omit to set the access whole.</summary>
+    public SeenTeamAccess? Seen { get; init; }
+}
+
+/// <summary>What an editor saw of what a team's access gives.</summary>
+public sealed record SeenTeamAccess
+{
+    public required IReadOnlyList<Guid> RoleIds { get; init; }
+
+    public required bool LimitTo24Hours { get; init; }
+
     public DateTimeOffset? AccessEndsAt { get; init; }
 }
 

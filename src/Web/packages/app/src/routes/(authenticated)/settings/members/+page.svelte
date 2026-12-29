@@ -163,13 +163,16 @@
   async function saveMemberChanges(memberId: string, changes: MemberChanges) {
     isSavingMember = true;
     memberSaveError = null;
-    const { roleIds, permissions, limitTo24Hours, accessEndsAt } = changes;
+    const { roleIds, seenRoleIds, permissions, seenPermissions, limitTo24Hours, accessEndsAt } =
+      changes;
     try {
       await updateMember({
         id: memberId,
         request: {
           roleIds,
+          seenRoleIds,
           directPermissions: permissions,
+          seenDirectPermissions: seenPermissions,
           limitTo24Hours,
           accessEndsAt: accessEndsAt ?? undefined,
           clearAccessEnd: accessEndsAt === null,
