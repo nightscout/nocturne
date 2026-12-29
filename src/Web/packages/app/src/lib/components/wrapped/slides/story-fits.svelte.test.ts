@@ -9,7 +9,9 @@ import {
   type WrappedSlide,
   type WrappedStory,
 } from "@nocturne/api-client";
+import { lowestContrast, wordsOn } from "#lib/test-utils/painted-contrast.js";
 import PublicStory from "../public/PublicStory.svelte";
+import OwnerLastPage from "./OwnerLastPage.test.svelte";
 import { PAYLOADS, night, trace } from "./slide-payloads.fixtures.js";
 
 vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
@@ -146,6 +148,7 @@ const story: WrappedStory = {
 
 interface Words {
   text: string;
+  el: Element;
   box: DOMRect;
 }
 
@@ -163,7 +166,11 @@ function wordsOf(slide: Element): Words[] {
     for (const { x, y, width, height } of range.getClientRects()) {
       if (width === 0) continue;
       const letters = parent.closest("svg") ? height : Math.min(height, size * 0.8);
-      out.push({ text, box: new DOMRect(x, y + (height - letters) / 2, width, letters) });
+      out.push({
+        text,
+        el: parent,
+        box: new DOMRect(x, y + (height - letters) / 2, width, letters),
+      });
     }
   }
   return out;
@@ -194,13 +201,57 @@ function misfits(slide: Element): string[] {
     const box = el.getBoundingClientRect();
     if (box.bottom > innerHeight || box.top < bar) out.push(`button: ${el.textContent!.trim()}`);
   }
-  for (const el of slide.querySelectorAll(".plot")) {
+  for (const el of slide.querySelectorAll(".plot, .card-ring")) {
     const box = el.getBoundingClientRect();
-    if (box.height < 100 || box.width < 150 || box.bottom > innerHeight || box.top < bar - 1)
+    if (Math.min(box.width, box.height) < 100 || box.bottom > innerHeight || box.top < bar - 1)
       out.push(`chart: ${[box.left, box.top, box.right, box.bottom].map(Math.round).join(" ")}`);
+    for (const w of words)
+      if (!el.contains(w.el) && overlap(w.box, box)) out.push(`over the chart: ${say(w)}`);
   }
   return out;
 }
+
+describe("the dawn chapters on a phone held sideways", () => {
+  it.each([
+    [667, 375],
+    [568, 320],
+  ])("keep every word readable on %i by %i", { timeout: 60_000 }, async (width, height) => {
+    const still = document.createElement("style");
+    still.textContent = "* { animation: none !important; transition: none !important }";
+    document.head.append(still);
+    await page.viewport(width, height);
+    const dawn = ["Growth", "Back", "Crew"];
+    const slides = story.slides!.filter((slide) => dawn.includes(slide.chapter!));
+    await render(PublicStory, {
+      story: { ...story, slides, dots: [] },
+      referralLink: null,
+      title: "",
+    });
+    const low: Record<string, number> = {};
+    for (let step = 0; step < slides.length + dawn.length; step++) {
+      await expect.poll(() => document.querySelectorAll("[data-story-slide]")).toHaveLength(1);
+      await expect.poll(() => document.querySelector(".horizon.shown")).not.toBeNull();
+      const slide = document.querySelector("[data-story-slide]")!;
+      const words = wordsOn(slide).filter((el) => !el.closest(".sr-only, .face"));
+      for (const [text, ratio] of Object.entries(await lowestContrast(words)))
+        if (ratio < 4.5) low[text] = Math.round(ratio * 10) / 10;
+      await userEvent.keyboard("{ArrowRight}");
+    }
+    still.remove();
+    expect(low).toEqual({});
+  });
+});
+
+const SCREENS = [
+  ["held sideways", 667, 375],
+  ["held sideways, with the browser's bars", 667, 320],
+  ["held sideways, small", 568, 320],
+  ["held sideways, large", 932, 430],
+  ["upright", 375, 667],
+  ["upright, small", 360, 640],
+  ["upright, small, with the browser's bars", 375, 553],
+  ["upright, large", 412, 915],
+] as const;
 
 describe("the whole story on a phone", () => {
   const still = document.createElement("style");
@@ -208,16 +259,15 @@ describe("the whole story on a phone", () => {
   beforeEach(() => void document.head.append(still));
   afterEach(() => still.remove());
 
-  it.each([
-    ["held sideways", 667, 375],
-    ["held sideways, with the browser's bars", 667, 320],
-    ["held sideways, small", 568, 320],
-    ["held sideways, large", 932, 430],
-    ["upright", 375, 667],
-    ["upright, small", 360, 640],
-    ["upright, small, with the browser's bars", 375, 553],
-    ["upright, large", 412, 915],
-  ])("fits %s, %i by %i", { timeout: 60_000 }, async (_name, width, height) => {
+  it.each(SCREENS)("fits its owner's last page %s, %i by %i", async (_name, width, height) => {
+    await page.viewport(width, height);
+    const slides = story.slides!.filter((slide) => slide.kind === K.Coda);
+    await render(OwnerLastPage, { story: { ...story, slides } });
+    await expect.element(page.getByRole("button", { name: "Share your whole year" })).toBeVisible();
+    expect(misfits(document.querySelector("[data-story-slide]")!)).toEqual([]);
+  });
+
+  it.each(SCREENS)("fits %s, %i by %i", { timeout: 60_000 }, async (_name, width, height) => {
     await page.viewport(width, height);
     await render(PublicStory, {
       story,

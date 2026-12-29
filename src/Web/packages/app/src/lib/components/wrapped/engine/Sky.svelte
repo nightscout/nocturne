@@ -10,7 +10,7 @@
   import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { prefersReducedMotion } from "svelte/motion";
-  import { CHAPTERS } from "./chapters.js";
+  import { CHAPTERS, isDawn } from "./chapters.js";
   import type { ChapterId } from "./chapter-ids.js";
   import { HORIZONS, type HorizonPalette } from "./paintings.js";
   import { imageSettled } from "#lib/utils/image-settled.js";
@@ -78,6 +78,7 @@
       {@attach imageSettled({ loaded: () => loaded.add(p) })}
     />
   {/each}
+  <div class={["shade", { dawn: isDawn(chapter) }]}></div>
 </div>
 
 <style>
@@ -142,7 +143,27 @@
   .horizon.shown {
     opacity: 0.75;
   }
+  /* The words of a phone held sideways reach down to the light of dawn. */
+  .shade {
+    display: none;
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(to bottom, rgb(7 12 32 / 0.3), rgb(7 12 32 / 0.72));
+    opacity: 0;
+    transition: opacity 1.8s ease;
+  }
+  .shade.dawn {
+    opacity: 1;
+  }
+  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+    .shade {
+      display: block;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
+    .shade {
+      transition: none;
+    }
     .layer:not(:first-child) {
       animation: none;
     }

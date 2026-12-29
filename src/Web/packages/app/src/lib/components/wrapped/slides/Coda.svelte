@@ -114,9 +114,9 @@
     .card-ring {
       position: absolute;
       inset: 0 auto 0 0;
-      width: auto;
-      height: 100%;
-      margin: 0;
+      width: 42%;
+      max-height: 100%;
+      margin: auto 0;
     }
     .card-name,
     .card-facts {

@@ -20,7 +20,7 @@
   import Sky from "./Sky.svelte";
   import StoryProgress from "./StoryProgress.svelte";
   import { COVER_CHAPTER } from "./chapter-ids.js";
-  import { CHAPTERS } from "./chapters.js";
+  import { CHAPTERS, isDawn } from "./chapters.js";
   import { chapterTitle } from "./chapter-titles.svelte.js";
   import type { FieldDot, Registry } from "./dot-field.svelte.js";
   import { advance, frameSeconds } from "./frame-clock.js";
@@ -318,11 +318,8 @@
       {#if entry}
         {#key entry}
           <!-- A slide that leaves keeps the colors of its own chapter until it is gone. -->
-          {@const {
-            accent,
-            sky: { light },
-          } = CHAPTERS[entry.chapter]}
-          {@const sky = light >= 0.25 ? "dawn" : "night"}
+          {@const { accent } = CHAPTERS[entry.chapter]}
+          {@const sky = isDawn(entry.chapter) ? "dawn" : "night"}
           <section
             class="slide"
             data-story-slide

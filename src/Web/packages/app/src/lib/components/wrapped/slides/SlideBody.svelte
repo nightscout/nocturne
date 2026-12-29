@@ -27,8 +27,9 @@
     .slide-body {
       padding-block: 4px 10px;
       justify-content: safe center;
+      gap: 8px;
     }
-    .slide-body:has(> :global(:is(.plot, .aside):not(:empty))) {
+    .slide-body:has(> :global(:is(.plot, .aside:not(:empty)))) {
       padding-right: 51%;
     }
     .slide-body > :global(:is(.plot, .aside)) {
