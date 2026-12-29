@@ -399,6 +399,7 @@ describe("the plan of a setup guide link", () => {
     writePlan({ ids: ["dexcom"] });
   });
   afterEach(() => {
+    sources.afterRefresh = undefined;
     writePlan(null);
     appPage.data = {};
   });
@@ -490,7 +491,6 @@ describe("the plan of a setup guide link", () => {
 
       await expect.element(left().getByRole("link", { name: "Connect Loop" })).toBeVisible();
       expect(left().getByRole("link", { name: "Connect Glooko" }).elements()).toHaveLength(0);
-      sources.afterRefresh = undefined;
     });
 
     it("reads the sources only after the yes", async () => {
