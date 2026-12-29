@@ -420,11 +420,14 @@ describe("the plan of a setup guide link", () => {
   });
 
   describe("in use on a site whose list has no row to connect data", () => {
+    /** Every row but the one to connect data, open unless `states` says otherwise. */
+    const rows = (states: Partial<Record<SetupHubItemKey, SetupHubItemState>>): SetupHubStatus => {
+      const open = hubWith(0);
+      const items = open.items!.filter(({ key }) => key !== SetupHubItemKey.ConnectData);
+      return { ...open, items: items.map((i) => ({ ...i, state: states[i.key!] ?? i.state })) };
+    };
     const use = (...ids: PlanProductId[]) => {
-      hub.status = {
-        ...hubWith(3),
-        items: hubWith(3).items!.filter(({ key }) => key !== SetupHubItemKey.ConnectData),
-      };
+      hub.status = rows({});
       appPage.data = { effectivePermissions: ["*"], user: { subjectId: "subject-1" } };
       writePlan({ ids, acceptedBy: "subject-1" });
     };
@@ -446,17 +449,44 @@ describe("the plan of a setup guide link", () => {
       });
     });
 
-    it("has a way to an app whose readings only came with Nightscout", async () => {
-      use("nightscout", "loop");
+    it("sends an app to the guide while Nightscout is connected, and keeps another source", async () => {
+      use("nightscout", "loop", "myfitnesspal");
       sources.overview = {
-        availableConnectors: [{ id: "nightscout", isConfigured: true }],
+        availableConnectors: [{ id: "nightscout", isConfigured: true }, { id: "myfitnesspal" }],
         activeDataSources: [{ sourceType: "loop", connectorId: "nightscout" }],
       };
       await render(SetupHub);
 
-      await expect.element(left().getByRole("link", { name: "Connect Loop" })).toBeVisible();
-      expect(left().element().textContent).not.toContain("Nightscout");
+      await expect.element(left()).toMatchTextContent(/Move Loop with the guide\./);
+      const links = left().getByRole("link");
+      expect(links.elements().map((link) => link.textContent?.trim())).toEqual([
+        "Connect MyFitnessPal",
+      ]);
     });
+
+    it("has a way to an app on a site without Nightscout, and none to what the app covers", async () => {
+      use("dexcom", "loop");
+      sources.overview = { availableConnectors: [{ id: "dexcom" }] };
+      await render(SetupHub);
+
+      await expect.element(left().getByRole("link", { name: "Connect Loop" })).toBeVisible();
+      expect(left().getByRole("link").elements()).toHaveLength(1);
+      expect(left().element().textContent).not.toContain("with the guide");
+    });
+
+    it.each([SetupHubItemState.Done, SetupHubItemState.NotForMe])(
+      "leaves out a row that is %s",
+      async (state) => {
+        use("guest-link", "email");
+        const status = rows({ [SetupHubItemKey.Sharing]: state });
+        hub.status = status;
+        sources.overview = {};
+        await render(SetupHub);
+
+        await expect.element(left().getByRole("link", { name: "Alerts" })).toBeVisible();
+        expect(left().getByRole("link", { name: "Sharing" }).elements()).toHaveLength(0);
+      }
+    );
 
     it("leads to sharing and alerts, and names what the guide has", async () => {
       use("dexcom", "guest-link", "email", "clock");
@@ -484,12 +514,16 @@ describe("the plan of a setup guide link", () => {
     });
 
     it("has no link to a source that was connected after the list was last read", async () => {
-      use("glooko", "loop");
-      sources.overview = { availableConnectors: [{ id: "glooko" }] };
-      sources.afterRefresh = { availableConnectors: [{ id: "glooko", isConfigured: true }] };
+      use("glooko", "myfitnesspal");
+      sources.overview = { availableConnectors: [{ id: "glooko" }, { id: "myfitnesspal" }] };
+      sources.afterRefresh = {
+        availableConnectors: [{ id: "glooko", isConfigured: true }, { id: "myfitnesspal" }],
+      };
       await render(SetupHub);
 
-      await expect.element(left().getByRole("link", { name: "Connect Loop" })).toBeVisible();
+      await expect
+        .element(left().getByRole("link", { name: "Connect MyFitnessPal" }))
+        .toBeVisible();
       expect(left().getByRole("link", { name: "Connect Glooko" }).elements()).toHaveLength(0);
     });
 

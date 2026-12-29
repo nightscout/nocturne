@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { PlanProductId } from "#lib/constants/setup-plan.js";
-import { connectedSources, nextMark, planParts, type PlanSteps } from "./plan-marks.js";
+import {
+  connectedSources,
+  nextMark,
+  planParts,
+  type PlanState,
+  type PlanSteps,
+} from "./plan-marks.js";
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -26,26 +32,78 @@ describe("the sources that are connected", () => {
 });
 
 describe("the parts of a plan", () => {
-  const plan: PlanProductId[] = [
-    "dexcom",
-    "glooko",
-    "nightscout",
-    "public-link",
-    "discord",
-    "clock",
-  ];
+  const core = (connected: ReadonlySet<string> = NONE): PlanState => ({ stage: "core", connected });
 
   it("are what is marked, what is connected and what stays with the guide", () => {
-    expect(planParts(plan, "core", new Set(["dexcom"]))).toEqual({
-      marked: ["glooko", "nightscout", "public-link", "discord"],
+    const plan: PlanProductId[] = ["dexcom", "glooko", "nightscout", "public-link", "clock"];
+    expect(planParts(plan, core(new Set(["dexcom"])))).toEqual({
+      marked: ["glooko", "nightscout", "public-link"],
       connected: ["dexcom"],
+      covered: [],
+      move: [],
+      closed: [],
       guide: ["clock"],
     });
   });
 
   it("leave the move from Nightscout to the guide after the first run, unless it is done", () => {
-    expect(planParts(["nightscout"], "hub", NONE).guide).toEqual(["nightscout"]);
-    expect(planParts(["nightscout"], "hub", new Set(["nightscout"])).guide).toEqual([]);
+    const hub = (connected: ReadonlySet<string>): PlanState => ({ stage: "hub", connected });
+    expect(planParts(["nightscout"], hub(NONE)).guide).toEqual(["nightscout"]);
+    expect(planParts(["nightscout"], hub(new Set(["nightscout"]))).guide).toEqual([]);
+  });
+
+  it("put a planned row that is not open apart", () => {
+    const parts = planParts(["guest-link", "email"], {
+      stage: "hub",
+      connected: NONE,
+      closed: new Set(["audience"]),
+    });
+    expect(parts).toMatchObject({ marked: ["email"], closed: ["guest-link"] });
+  });
+
+  describe("for a person with Nightscout", () => {
+    it.each<[string, PlanProductId[], PlanState]>([
+      ["is connected", ["loop", "tandem", "prelude"], core(new Set(["nightscout"]))],
+      ["is in the plan", ["nightscout", "loop", "tandem", "prelude"], core()],
+      ["is on the path", ["loop", "tandem", "prelude"], { ...core(), nightscout: true }],
+    ])("move an app that sends to it, and no other source, when it %s", (_, plan, state) => {
+      const parts = planParts(plan, state);
+      expect(parts.move).toEqual(["loop"]);
+      expect(parts.marked).toContain("prelude");
+      expect(parts.marked).not.toContain("loop");
+    });
+
+    it("keep an account that Nocturne reads beside it", () => {
+      const parts = planParts(["glooko", "xdrip"], core(new Set(["nightscout"])));
+      expect(parts).toMatchObject({ marked: ["glooko"], move: ["xdrip"] });
+    });
+
+    it("do not move an app that already sends here", () => {
+      expect(planParts(["loop"], core(new Set(["nightscout", "loop"]))).move).toEqual([]);
+    });
+  });
+
+  it("mark an app for a person without Nightscout", () => {
+    expect(planParts(["loop"], core())).toMatchObject({ marked: ["loop"], move: [] });
+  });
+
+  it.each<[string, PlanProductId[], PlanProductId[], [PlanProductId, PlanProductId][]]>([
+    ["an account that a loop app covers", ["dexcom", "loop"], ["loop"], [["dexcom", "loop"]]],
+    ["a pump account too", ["glooko", "aaps"], ["aaps"], [["glooko", "aaps"]]],
+    ["insulin that a sensor app does not send", ["tandem", "xdrip"], ["tandem", "xdrip"], []],
+    [
+      "food, which a loop app does not bring",
+      ["myfitnesspal", "loop"],
+      ["myfitnesspal", "loop"],
+      [],
+    ],
+    ["an app that sends no glucose", ["dexcom", "prelude"], ["dexcom", "prelude"], []],
+    ["two accounts", ["dexcom", "glooko"], ["dexcom", "glooko"], []],
+    ["the history of a service that ends", ["mylife", "loop"], ["mylife", "loop"], []],
+  ])("take the rules of the guide for %s", (_, plan, marked, covered) => {
+    const parts = planParts(plan, core());
+    expect(parts.marked).toEqual(marked);
+    expect(parts.covered.map(({ id, by }) => [id, by])).toEqual(covered);
   });
 });
 

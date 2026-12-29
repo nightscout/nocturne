@@ -9,10 +9,11 @@
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { getSetupHub } from "#lib/api/generated/setupHubs.generated.remote.js";
   import { getPatientRelationship } from "#lib/api/generated/tenantSettings.generated.remote.js";
-  import { PatientRelationship } from "#lib/api/index.js";
+  import { PatientRelationship, SetupHubItemKey, SetupHubItemState } from "#lib/api/index.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import type { PlanMeaning } from "#lib/setup-plan/plan-meaning.svelte.js";
   import PlanInList from "#lib/setup-plan/PlanInList.svelte";
   import PlanQuestion from "#lib/setup-plan/PlanQuestion.svelte";
   import SetupChrome from "../SetupChrome.svelte";
@@ -26,6 +27,16 @@
 
   const hub = $derived(hubQuery.current);
   const voice = $derived(patientVoice(relationshipQuery.current));
+  /** The rows with nothing left to ask, by what a plan calls them. Undefined until the list is read. */
+  const closedKinds = $derived.by(() => {
+    if (!hub) return undefined;
+    const isOpen = (key: SetupHubItemKey) =>
+      hub.items?.some((item) => item.key === key && item.state === SetupHubItemState.Open);
+    return new Set<PlanMeaning["kind"]>([
+      ...(isOpen(SetupHubItemKey.Sharing) ? [] : (["audience"] as const)),
+      ...(isOpen(SetupHubItemKey.Alerts) ? [] : (["alert"] as const)),
+    ]);
+  });
   const complete = $derived(hub !== undefined && hub.openCount === 0);
   const handover = $derived(hub?.handover);
   const isRecipient = $derived(!!handover && !handover.callerIsHelper);
@@ -85,8 +96,12 @@
     <Button variant="ghost-muted" size="xs" href={resolve("")}>Go to dashboard</Button>
   {/snippet}
   <div class="mx-auto w-full max-w-3xl">
-    <PlanQuestion stage="hub" owner={satisfiesScope(page.data.effectivePermissions ?? [], "*")}>
-      {#snippet inUse()}<PlanInList />{/snippet}
+    <PlanQuestion
+      stage="hub"
+      owner={satisfiesScope(page.data.effectivePermissions ?? [], "*")}
+      known={{ closed: closedKinds }}
+    >
+      {#snippet inUse()}<PlanInList closed={closedKinds} />{/snippet}
       <div class="flex flex-col gap-6">
         {#if complete && !washing}
           <Card.Root variant="success" size="sm" data-testid="hub-all-set">
