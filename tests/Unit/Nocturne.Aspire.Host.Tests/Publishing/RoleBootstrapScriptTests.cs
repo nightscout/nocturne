@@ -10,7 +10,7 @@ namespace Nocturne.Aspire.Host.Tests.Publishing;
 [Trait("Category", "Guard")]
 public partial class RoleBootstrapScriptTests
 {
-    [GeneratedRegex(@"^(?!\s*(?::|\w+_PASSWORD=|PGPASSWORD=""\$\([^)]*\)""\s*$)).*\$\{?\w*PASSWORD", RegexOptions.Multiline)]
+    [GeneratedRegex(@"^(?!\s*(?::|\w+_PASSWORD=|PGPASSWORD=""\$\(printf %s ""\$PGPASSWORD""\)""\s*$)).*\$\{?\w*PASSWORD", RegexOptions.Multiline)]
     private static partial Regex PasswordExpansion();
 
     [Theory]
