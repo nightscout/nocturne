@@ -600,14 +600,18 @@ public partial class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTe
     }
 
     /// <summary>The spans of an upload are written after its statuses, so a fold can be lost between the two.</summary>
-    [Fact]
-    public async Task A_status_sent_again_stores_a_suspension_that_was_never_written()
+    [Theory]
+    [InlineData(null, 10)]
+    [InlineData(7, 7)]
+    public async Task A_status_sent_again_stores_a_suspension_that_was_never_written(int? resumedAt, int end)
     {
         var resume = Status(At(10), suspended: false);
         await SendAsync(Status(At(-5), suspended: false));
         await SendAsync(Status(At(0), suspended: true));
         await SendAsync(Status(At(5), suspended: true));
         await SendAsync(resume);
+        if (resumedAt is { } at)
+            await SendAsync(PumpEvent("Pump Resume", At(at)));
         await using (var conn = await OpenPostgresAsync())
         await using (var lose = conn.CreateCommand())
         {
@@ -618,7 +622,7 @@ public partial class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTe
 
         await SendAsync(resume);
 
-        (await SuspensionsAsync()).Should().Equal([(At(5), (DateTime?)At(10))]);
+        (await SuspensionsAsync()).Should().Equal([(At(5), (DateTime?)At(end))]);
     }
 
     [Fact]

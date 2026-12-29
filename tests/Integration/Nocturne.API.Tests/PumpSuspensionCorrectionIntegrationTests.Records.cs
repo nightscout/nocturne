@@ -221,10 +221,12 @@ public partial class PumpSuspensionCorrectionIntegrationTests
     {
         await SendAllAsync(History("10s 12d 7R"));
         await EditOnlySuspensionAsync(new { endMills = Mills(At(11)) });
+        // Back to the time of the delivering status, so only the audit log tells who set it.
+        await EditOnlySuspensionAsync(new { endMills = Mills(At(12)) });
 
         await SendAllAsync(History("0s"));
 
-        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(7)), (At(10), (DateTime?)At(11))]);
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(7)), (At(10), (DateTime?)At(12))]);
     }
 
     /// <summary>A person who ends a suspension where it starts says that there was none.</summary>
