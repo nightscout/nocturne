@@ -51,7 +51,7 @@ internal sealed class CopiedRecords(
     TreatmentTelling? telling = null,
     ServedDocuments? served = null,
     ServedFoodNames? foodNames = null)
-    : ConnectorPublisherBase(auditContext, skips, tenantAccessor, processing, logger, telling: telling), ICopiedRecords
+    : ConnectorPublisherBase(auditContext, skips, tenantAccessor, processing, logger, telling: telling, treatments: treatments), ICopiedRecords
 {
     private readonly object[] _repositories =
     [

@@ -1307,7 +1307,7 @@ internal class TreatmentService : ITreatmentService
     public async Task<IReadOnlyList<T>> ChangingByConnectorAsync<T>(
         Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<IReadOnlyList<T>>> change) where T : class, IV4Record
     {
-        if (_meals is null)
+        if (_meals is null || NightscoutPull.IsUnderWay)
             return await change();
 
         var stayed = await _store.GetStayedDocumentsAsync(await rows(), CancellationToken.None);

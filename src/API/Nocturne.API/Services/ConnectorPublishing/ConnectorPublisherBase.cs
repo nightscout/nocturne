@@ -1,5 +1,6 @@
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.Uploads;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -8,6 +9,7 @@ using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -30,14 +32,16 @@ internal abstract class ConnectorPublisherBase
     private readonly IDocumentProcessingService _processing;
     private readonly IRejectedUploadRecorder? _rejected;
     private readonly TreatmentTelling? _telling;
+    private readonly ITreatmentService? _treatments;
 
     protected ConnectorPublisherBase(
         IAuditContext auditContext, PublishSkipTally skips, ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing, ILogger logger, IRejectedUploadRecorder? rejected = null,
-        TreatmentTelling? telling = null)
+        TreatmentTelling? telling = null, ITreatmentService? treatments = null)
     {
         _rejected = rejected;
         _telling = telling;
+        _treatments = treatments;
         _processing = processing ?? throw new ArgumentNullException(nameof(processing));
         _auditContext = auditContext ?? throw new ArgumentNullException(nameof(auditContext));
         _skips = skips ?? throw new ArgumentNullException(nameof(skips));
@@ -181,7 +185,7 @@ internal abstract class ConnectorPublisherBase
         CancellationToken ct,
         Func<List<TRecord>, Task>? beforeWrite = null,
         Func<BulkWrite<TRecord>, Task>? afterWrite = null)
-        where TRecord : IV4Record
+        where TRecord : class, IV4Record
     {
         var recordType = typeof(TRecord).Name;
         var recordList = records.ToList();
@@ -199,7 +203,7 @@ internal abstract class ConnectorPublisherBase
                     await beforeWrite(recordList);
 
                 var written = Together(await WriteRefusingAsync(
-                    recordList, source, batch => repository.BulkCreateAsync(batch, origin, ct)));
+                    recordList, source, batch => SendingChangedAsync(() => repository.BulkCreateAsync(batch, origin, ct))));
                 _skips.AddSkippedDeleted(written.SkippedDeleted);
                 if (afterWrite is not null)
                     await afterWrite(written);
@@ -223,6 +227,25 @@ internal abstract class ConnectorPublisherBase
     protected Task<List<TRecord>> WithoutUnstorableAsync<TRecord>(IReadOnlyList<TRecord> records, string source)
         where TRecord : IV4Record =>
         WithoutRefusedAsync(records, r => UnstorableText.ReasonFor(r), r => UnstorableText.Of(r, source));
+
+    /// <summary>
+    /// Runs <paramref name="write"/> and sends upstream the treatments it changed in place, as
+    /// <see cref="ITreatmentService.ChangingByConnectorAsync"/> says. No such write takes a row out of its duplicate group,
+    /// so what stayed upstream for a row is still found after it.
+    /// </summary>
+    private async Task<BulkWrite<TRecord>> SendingChangedAsync<TRecord>(Func<Task<BulkWrite<TRecord>>> write)
+        where TRecord : class, IV4Record
+    {
+        var written = await write();
+        if (_treatments is not null && written.Updated.Count > 0 && LegacyTreatmentTables.Models.Contains(typeof(TRecord)))
+        {
+            await _treatments.ChangingByConnectorAsync(
+                () => Task.FromResult<IReadOnlyCollection<Guid>>([.. written.Updated.Select(row => row.Id)]),
+                () => Task.FromResult(written.Updated));
+        }
+
+        return written;
+    }
 
     private static BulkWrite<TRecord> Together<TRecord>(IReadOnlyList<BulkWrite<TRecord>> writes) =>
         writes is [var whole]
@@ -276,7 +299,7 @@ internal abstract class ConnectorPublisherBase
                 {
                     var live = (await StoredRedate.ReadNamedAsync(repository, keyed, rows, source, ct))
                         .Select(named => named.Row.Id).ToHashSet();
-                    await repository.BulkUpsertAsync(rows.Where(row => live.Contains(row.Id)), origin, ct);
+                    await SendingChangedAsync(() => repository.BulkUpsertAsync(rows.Where(row => live.Contains(row.Id)), origin, ct));
                 }
             }
 

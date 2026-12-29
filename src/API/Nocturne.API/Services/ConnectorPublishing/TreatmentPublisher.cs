@@ -58,7 +58,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         IRejectedUploadRecorder? rejected = null,
         TreatmentTelling? telling = null,
         TimeProvider? clock = null)
-        : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling, treatmentService)
     {
         _clock = clock ?? TimeProvider.System;
         _treatmentService = treatmentService ?? throw new ArgumentNullException(nameof(treatmentService));

@@ -432,11 +432,23 @@ internal sealed class TandemRedate(
             },
             async (stop, token) =>
             {
-                var moves = await StoredRedate.WriteAsync(repository, plan.Writes(context.Rezone), beforeWrite, stop, token);
-                if (moves.Stopped)
-                    return moves;
-                var ends = await StoredRedate.WriteAsync(repository, plan.Ended, null, stop, token);
-                return new StoredWrite(moves.Written + ends.Written, moves.Skipped + ends.Skipped, ends.Stopped);
+                List<T> changed = [];
+                try
+                {
+                    var moves = await StoredRedate.WriteAsync(repository, plan.Writes(context.Rezone), beforeWrite, stop, token, changed);
+                    if (moves.Stopped)
+                        return moves;
+                    var ends = await StoredRedate.WriteAsync(repository, plan.Ended, null, stop, token, changed);
+                    return new StoredWrite(moves.Written + ends.Written, moves.Skipped + ends.Skipped, ends.Stopped);
+                }
+                finally
+                {
+                    // What was written stays, whatever ended the run.
+                    foreach (var rows in changed.Chunk(StoredRedate.WriteChunk))
+                        await treatments.ChangingByConnectorAsync<T>(
+                            () => Task.FromResult<IReadOnlyCollection<Guid>>([.. rows.Select(row => row.Id)]),
+                            () => Task.FromResult<IReadOnlyList<T>>(rows));
+                }
             });
     }
 
