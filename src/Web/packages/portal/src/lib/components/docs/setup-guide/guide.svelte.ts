@@ -278,13 +278,18 @@ export class SetupGuide {
     return isFinished(chapter, this.done);
   }
 
-  /** The finished parts that a new answer takes out of the plan or opens again. */
+  /** The finished parts that lose a step with a new answer, or leave the plan. */
   undoneBy(id: QuestionId, options: string[]): Chapter[] {
     const next = planOf(this.read({ ...this.answers, [id]: options }), this.done);
-    const kept = next.chapters.filter((chapter) => this.finished(chapter)).map((c) => c.id);
-    return this.plan.chapters.filter(
-      (chapter) => this.finished(chapter) && !kept.includes(chapter.id)
-    );
+    // A part that only gets more steps keeps what the person did in it.
+    const kept = (chapter: Chapter) =>
+      next.chapters.some(
+        ({ id, status, steps }) =>
+          id === chapter.id &&
+          status === "to-do" &&
+          chapter.steps.every((step) => steps.some((other) => other.id === step.id))
+      );
+    return this.plan.chapters.filter((chapter) => this.finished(chapter) && !kept(chapter));
   }
 
   /** The first part with something left in it, or the first one after `chapter`. */

@@ -46,7 +46,11 @@
     )
   );
   /** The part asks it now, and nobody changes an old answer. */
-  const asked = untrack(() => id === "chat" && guide.asksChat);
+  const asked = untrack(
+    () =>
+      (id === "chat" && guide.asksChat) ||
+      (id === "hosting" && guide.reading.asker.hasSite && !guide.answered(id))
+  );
   const undone = $derived(editing && !asked ? guide.undoneBy(id, chosen) : []);
   const forOther = $derived(
     editing
@@ -144,6 +148,10 @@
   }
 
   function back() {
+    if (asked && id === "hosting") {
+      open({ kind: "question", id: "chat" });
+      return;
+    }
     const rule = asked && guide.plan.chapters.flatMap(({ steps }) => steps);
     const step = rule && rule.find(({ kind }) => kind === "make-alert-rule");
     if (step) {
@@ -157,6 +165,8 @@
 
   function leaveOpen() {
     guide.leaveOpen(id);
+    // The bot has steps that need no answer.
+    addsSteps = asked;
     proceed();
   }
 
@@ -219,7 +229,7 @@
     >
       I'm not sure
     </Button>
-    {#if !showsSearch && !inPart}
+    {#if !showsSearch && !inPart && !asked}
       <Button variant="subtle" size="inline" class="min-h-11" onclick={startSearch}>
         <Search aria-hidden="true" />
         Search
@@ -243,7 +253,7 @@
               Make a free server
             </Button>
           </div>
-        {:else if !editing}
+        {:else if !editing || (asked && !inPart)}
           <Button class="mt-4" variant="outline" onclick={leaveOpen}>
             Continue without an answer
           </Button>

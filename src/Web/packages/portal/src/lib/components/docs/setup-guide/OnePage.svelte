@@ -70,11 +70,11 @@
           {/if}
         </h2>
         {#if guide.aside.includes(chapter.id) && !guide.finished(chapter)}
-          <p class="mt-1 text-sm print:text-xs">You left this part for later.</p>
+          <p class="break-after-avoid mt-1 text-sm print:text-xs">You left this part for later.</p>
         {/if}
-        {#if reason}<p class="mt-1 text-sm print:text-xs">{reason}</p>{/if}
+        {#if reason}<p class="break-after-avoid mt-1 text-sm print:text-xs">{reason}</p>{/if}
         {#each chapterLimits(chapter) as limit (limit)}
-          <p class="mt-1 text-sm font-medium print:text-xs">{limit}</p>
+          <p class="break-after-avoid mt-1 text-sm font-medium print:text-xs">{limit}</p>
         {/each}
         <ol class="mt-2 list-none space-y-2 p-0 print:space-y-1">
           {#each chapter.steps as step (step.id)}

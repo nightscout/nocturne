@@ -143,9 +143,26 @@ describe("the question about a chat app", () => {
     expect(lastOpened()).toBe("hosting");
     showQuestion("hosting");
     expect(text()).toContain("Where does your Nocturne run?");
+    expect(text()).toContain("Set up alerts");
+    for (const name of ["Save this answer", "Leave it open", "Search"]) {
+      expect(control(name), name).toBeUndefined();
+    }
+    await press("Back");
+    expect(lastOpened()).toBe("chat");
     await press("It runs on my own server");
-    await press("Save this answer");
+    await press("Continue");
     expect(lastOpened()).toBe("step/slack/set-up-on-server");
+  });
+
+  it("goes on without an answer about who runs the site", async () => {
+    plan({ start: ["nocturne"], hosting: [] });
+    finish("alerts");
+    guide.answer("chat", ["slack"]);
+    showQuestion("hosting");
+    await press("I'm not sure");
+    await press("Continue without an answer");
+    expect(guide.open).toContain("hosting");
+    expect(lastOpened()).toBe("step/slack/link-chat-account");
   });
 
   it("takes one more app later, which has a part of its own", async () => {
@@ -158,7 +175,10 @@ describe("the question about a chat app", () => {
     await press("Add another chat app");
     expect(lastOpened()).toBe("chat");
     ask();
+    expect(text()).toContain("Which chat apps do you want for alerts?");
     await press("Discord");
+    // "Prepare your server" gets one more step, and loses none.
+    expect(text()).not.toContain("This changes parts that you finished");
     await press("Save this answer");
     expect(guide.answers.chat).toEqual(["telegram", "discord"]);
     expect(guide.finished(chapter("alerts")!)).toBe(true);
@@ -180,7 +200,7 @@ describe("the question about a chat app", () => {
     finish("server", "alerts");
     ask();
     await press("Telegram");
-    expect(text()).toContain("This changes parts that you finished: Set up alerts.");
+    expect(text()).toMatch(/This changes parts that you finished: [^.]*Set up alerts\./);
   });
 
   it("does not come before the part about alerts for a caregiver", () => {
@@ -204,6 +224,23 @@ describe("the question about a chat app", () => {
     showStep("add-channel-without-relay");
     expect(control("Open the alert setup")).toBeDefined();
     expect(control("Open Alerts")).toBeUndefined();
+  });
+
+  it("offers a chat app to a caregiver in the step of the test alert, until they have one", async () => {
+    plan({ who: ["caregiver"], hosting: ["hosted"] });
+    showStep("make-alert-rule");
+    await press("Select a chat app");
+    expect(lastOpened()).toBe("chat");
+    guide.answer("chat", ["not-now"]);
+    showStep("make-alert-rule");
+    expect(control("Select a chat app")).toBeDefined();
+    guide.answer("chat", ["telegram"]);
+    showStep("make-alert-rule");
+    expect(control("Select a chat app")).toBeUndefined();
+    guide.answer("who", ["self"]);
+    guide.answer("chat", ["not-now"]);
+    showStep("make-alert-rule");
+    expect(control("Select a chat app")).toBeUndefined();
   });
 
   it("leads a caregiver out of a test alert that needs a chat app", async () => {
@@ -281,6 +318,13 @@ describe("the steps of a chat app", () => {
     expect(needs).toContain("A Telegram account");
     expect(needs).toContain("A WhatsApp account");
     expect(needs).toHaveLength(4);
+  });
+
+  it("do not speak of an own server when a provider runs the site", () => {
+    const part = { needs: product("slack").needs, steps: [] };
+    expect(chapterNeeds(part, "hosted").join(" ")).not.toMatch(/own server|your server/);
+    expect(chapterNeeds(part, "self-hosted").join(" ")).not.toContain("provider");
+    expect(chapterNeeds(part).join(" ")).toMatch(/own server.*provider/);
   });
 
   it("have help for more than a page that does not open", () => {

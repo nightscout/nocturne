@@ -132,12 +132,16 @@ export interface Way {
   readonly action: StepAction;
 }
 
+/** A question of the guide whose answer adds what the step needs. */
+export interface QuestionAction {
+  readonly label: string;
+  readonly question: QuestionId;
+}
+
 export interface Fix {
   readonly problem: string;
   readonly fix: string;
-  readonly action?:
-    | { readonly label: string; readonly path: AppPath }
-    | { readonly label: string; readonly question: QuestionId };
+  readonly action?: { readonly label: string; readonly path: AppPath } | QuestionAction;
 }
 
 /** What the screen of a step says. The plan decides which steps there are, and in what order. */
@@ -156,6 +160,7 @@ export interface StepText {
     readonly permanent?: string;
   }[];
   readonly action?: StepAction;
+  readonly needs?: QuestionAction;
   /** In place of one action. */
   readonly ways?: readonly Way[];
   /** The section of an installation guide that the screen shows. */
@@ -164,8 +169,6 @@ export interface StepText {
     readonly section: string;
     /** The screen has the field for the domain, or needs the domain that a person entered. */
     readonly domain?: "asks" | "needs";
-    /** Where the page of the guide has the same text, and where to stop reading. */
-    readonly reading?: string;
   };
   /** Follows "When it works, you see". */
   readonly sees: string;

@@ -161,12 +161,11 @@ describe("the map", () => {
     expect(opened()).toEqual([`step/${chapter("alerts").steps[0].id}`]);
   });
 
-  it("names the server and the domain before an own installation starts", () => {
+  it("says that Oracle wants a payment card before the installation starts", () => {
     plan({ ...NEW, hosting: ["self-hosted"], server: ["oracle-cloud"] });
     show(PlanMap, {});
-    const needs = document.querySelector("[aria-labelledby=map-next]")!.textContent;
-    expect(needs).toContain("Oracle Cloud");
-    expect(needs).toContain("domain");
+    const next = document.querySelector("[aria-labelledby=map-next]")!.textContent;
+    expect(next).toContain("Oracle verifies a payment card");
   });
 });
 
@@ -204,6 +203,29 @@ describe("a step", () => {
     await type("#docs-site", "other.example.com");
     await vi.waitFor(() => expect(code()).toBeTruthy());
     await vi.waitFor(() => expect(code()).not.toBe(before));
+  });
+
+  it("opens the code below the whole row, and keeps room for both labels of its button", async () => {
+    plan(MOVING);
+    showStep(stepOf("create-app-token"));
+    await type("#docs-site", "sam.example.com");
+    const button = control("Open it on another device")!;
+    const row = button.parentElement!;
+    const before = [...row.children];
+    const labels = button.textContent!.replace(/\s+/g, " ").trim();
+    await press("Open it on another device");
+    const code = await vi.waitFor(() => {
+      const image = document.querySelector("img[src^=data]");
+      expect(image).not.toBeNull();
+      return image!;
+    });
+    expect(row.contains(code)).toBe(false);
+    expect([...row.children]).toEqual(before);
+    expect(button.textContent!.replace(/\s+/g, " ").trim()).toBe(labels);
+    const read = [...button.querySelectorAll("span span")].filter(
+      (label) => !label.classList.contains("invisible")
+    );
+    expect(read.map((label) => label.textContent)).toEqual(["Hide the code"]);
   });
 
   it("has a way back to the setup only when the address is known, always in the same tab", async () => {

@@ -26,7 +26,7 @@ import {
 } from "./products.js";
 import { voice, type Asker } from "./questions.svelte.js";
 import { limitText, needText } from "./text.svelte.js";
-import type { Device, DocsPath, Fix, StepText } from "./types.js";
+import type { Device, DocsPath, Fix, QuestionAction, StepText } from "./types.js";
 
 /*
  * What each step says, for every product. A menu path, a time or a price stands here only when a
@@ -476,6 +476,7 @@ const isChat = (id: string) => CHAT_APPS.some((app) => app === id);
 
 const OPEN_INTEGRATIONS = () =>
   ({ label: "Open the integrations", path: "/settings/admin?tab=integrations" }) as const;
+const SELECT_CHAT = (): QuestionAction => ({ label: "Select a chat app", question: "chat" });
 const OPEN_CHAT_ACCOUNTS = () =>
   ({ label: "Open the chat accounts", path: "/settings/integrations/chat" }) as const;
 
@@ -1026,6 +1027,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
     device: "here",
     action: { label: "Open the alert setup", path: "/setup/alerts" },
+    ...(who === "caregiver" ? { needs: SELECT_CHAT() } : {}),
     sees: TESTED(),
     fixes: [
       ...testFixes(),
@@ -1034,8 +1036,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             {
               problem: "I have no channel that works while Nocturne is closed",
               fix: "Email is one, and the page “Email alerts” of the docs says how to set it up. A chat app is one too. Select an app, and the plan shows how to set it up before this step.",
-              action: { label: "Select a chat app", question: "chat" },
-            } as const,
+              action: SELECT_CHAT(),
+            },
           ]
         : []),
       {
@@ -1468,12 +1470,15 @@ export function chapterLimits({ limits, steps }: Pick<Chapter, "limits" | "steps
 }
 
 /** What a person needs for a chapter. */
-export function chapterNeeds({ needs, steps }: Pick<Chapter, "needs" | "steps">): string[] {
+export function chapterNeeds(
+  { needs, steps }: Pick<Chapter, "needs" | "steps">,
+  hosting?: StepReader["hosting"]
+): string[] {
   return needs.flatMap((need) => {
     const by = steps.filter((step) => step.product && productOf(step.product).needs.includes(need));
     const names = by.length > 0 ? by.map((step) => stepProduct(step).name) : ["Nocturne"];
     return names
-      .map((name) => needText(need, name))
+      .map((name) => needText(need, name, hosting))
       .filter((text, index, all) => all.indexOf(text) === index);
   });
 }

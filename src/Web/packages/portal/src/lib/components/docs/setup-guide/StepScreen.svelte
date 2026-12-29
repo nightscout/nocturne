@@ -38,12 +38,16 @@
   const steps = $derived(chapter.steps);
   const text = $derived(stepText(step, chapter.id, guide.stepReader));
   const device = $derived(placeText(step, chapter.id, guide.stepReader));
+  const hasChat = $derived(guide.reading.asker.chats.length > 0);
   const DeviceIcon = $derived(
     text.device === "here" || text.device === "computer"
       ? Laptop
       : text.device === "server"
         ? Server
         : Smartphone
+  );
+  const instead = $derived(
+    text.needs && guide.questions.includes(text.needs.question) && !hasChat ? text.needs : undefined
   );
   /** The steps in a row on this device, said one time, when the person must fetch it. */
   const run = $derived.by(() => {
@@ -252,21 +256,31 @@
         {#if asksAddress}<DocsSiteField class="mt-6 max-w-sm" />{/if}
         <ul class="mt-6 grid list-none gap-4 p-0 sm:grid-cols-2">
           {#each text.ways as way (way.title)}
-            <li class="flex flex-col items-start rounded-lg border border-border p-4">
+            <!-- The buttons share a line of the grid, so a code that opens below one moves none of them. -->
+            <li
+              class="row-span-3 grid grid-rows-subgrid justify-items-start gap-y-0 rounded-lg border border-border p-4"
+            >
               <h2 class="font-medium">{way.title}</h2>
               <div class="mt-2 mb-4 space-y-2 text-sm text-muted-foreground">
                 {#each way.body as line (line)}<p>{line}</p>{/each}
               </div>
-              <div class="mt-auto">{@render opener(way.action, false)}</div>
+              <div class="min-w-0">{@render opener(way.action, false)}</div>
             </li>
           {/each}
         </ul>
       {/if}
       {#if action}
         <div class="mt-6">{@render opener(action, !text.ways)}</div>
-        {#if text.install?.reading}
-          <p class="mt-2 text-sm text-muted-foreground">{text.install.reading}</p>
-        {/if}
+      {/if}
+      {#if instead}
+        <Button
+          class="mt-4"
+          size="cta"
+          variant="outline"
+          onclick={() => open({ kind: "question", id: instead.question })}
+        >
+          {instead.label}
+        </Button>
       {/if}
 
       <section class="mt-8 border-t border-border pt-6" aria-labelledby="step-sees">

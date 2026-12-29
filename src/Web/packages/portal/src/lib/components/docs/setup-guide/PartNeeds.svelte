@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { guide } from "./guide.svelte.js";
   import type { Chapter } from "./plan.js";
   import { chapterNeeds } from "./steps.svelte.js";
 
@@ -8,7 +9,7 @@
 
   let { chapter }: Props = $props();
 
-  const needs = $derived(chapterNeeds(chapter));
+  const needs = $derived(chapterNeeds(chapter, guide.reading.selections.hosting));
 </script>
 
 {#if needs.length > 0}

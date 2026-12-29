@@ -88,7 +88,10 @@ describe("a copy of a plan", () => {
     expect(copy.done).toHaveLength(
       new URLSearchParams(hash.slice(1)).get("done")!.split(".").length
     );
-    expect(copyFragment(copy)).toBe(hash);
+    // The steps can have another order now, and all of them go on to the next device.
+    const again = readCopy(copyFragment(copy))!;
+    expect(new Set(again.done)).toEqual(new Set(copy.done));
+    expect({ ...again, done: [] }).toEqual({ ...copy, done: [] });
   });
 
   it("is short enough for a code that a phone can read", () => {
