@@ -17,7 +17,9 @@
   // The docs are prerendered, so the stored domain is read only in the browser.
   onMount(() => docsSite.start());
 
-  const invalid = $derived(docsSite.domain !== "" && !docsSite.valid);
+  // A part of an address is not an error yet.
+  let typing = $state(false);
+  const invalid = $derived(!typing && docsSite.domain !== "" && !docsSite.valid);
 
   function clear() {
     docsSite.clear();
@@ -35,7 +37,11 @@
       id="docs-site"
       bind:ref={docsSite.field}
       value={docsSite.input}
-      oninput={(event) => docsSite.set(event.currentTarget.value)}
+      oninput={(event) => {
+        typing = true;
+        docsSite.set(event.currentTarget.value);
+      }}
+      onblur={() => (typing = false)}
       size="sm"
       placeholder={SITE_PLACEHOLDER}
       autocomplete="off"

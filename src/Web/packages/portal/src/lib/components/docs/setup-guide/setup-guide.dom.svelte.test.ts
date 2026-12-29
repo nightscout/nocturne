@@ -53,6 +53,22 @@ it("welcomes a person who comes back", () => {
   expect(title()).not.toBe(front);
 });
 
+it("has a page title for each screen, without the name of a person", () => {
+  const front = document.title;
+  expect(front).not.toBe("");
+  guide.answer("who", ["caregiver"]);
+  guide.call("Zebedee");
+  const titles = ["#glucose", "#insulin", "#map"].map((hash) => {
+    at(hash);
+    return document.title;
+  });
+  expect(new Set([front, ...titles]).size).toBe(4);
+  expect(titles[0]).toContain("What measures their glucose?");
+  expect(titles.join(" ")).not.toContain("Zebedee");
+  at("");
+  expect(document.title).toBe(front);
+});
+
 it("moves the focus to the heading of each new screen, and not on the first visit", () => {
   const navigated = vi.mocked(afterNavigate).mock.lastCall![0];
   const go = (type: string) => navigated({ type } as AfterNavigate);

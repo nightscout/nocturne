@@ -12,6 +12,7 @@
   import QuestionScreen from "./QuestionScreen.svelte";
   import { screenOf } from "./screens.js";
   import StepScreen from "./StepScreen.svelte";
+  import { titleOf } from "./titles.svelte.js";
   import WelcomeBack from "./WelcomeBack.svelte";
 
   onMount(() => guide.start());
@@ -31,6 +32,11 @@
   const chapter = $derived(
     screen.kind === "done" ? guide.plan.chapters.find(({ id }) => id === screen.id) : undefined
   );
+
+  const title = $derived(titleOf(screen, guide));
+  $effect(() => {
+    document.title = title;
+  });
 
   afterNavigate(({ type }) => {
     if (type === "enter") return;

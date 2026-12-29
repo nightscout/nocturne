@@ -12,6 +12,7 @@ import {
 } from "#lib/test-stubs/guide-screen.js";
 import { guide } from "./guide.svelte.js";
 import QuestionScreen from "./QuestionScreen.svelte";
+import { noAnswerText } from "./questions.svelte.js";
 import type { QuestionId } from "./types.js";
 
 const show = (id: QuestionId) => showScreen(QuestionScreen, { id });
@@ -55,7 +56,42 @@ describe("a question", () => {
     await type("input[type=search]", "omnipod");
     expect(text()).toContain(guide.question("pump").title);
     await type("input[type=search]", "zzz");
-    expect(text()).toContain("There is no answer with that name");
+    expect(text()).toContain(noAnswerText("glucose"));
+  });
+
+  it("says that a search found nothing in a region that was there before", async () => {
+    show("pump");
+    const said = document.querySelector("[data-no-answer][aria-live=polite]");
+    expect(said?.textContent.trim()).toBe("");
+    await type("input[type=search]", "zzz");
+    expect(said?.isConnected).toBe(true);
+    expect(said?.textContent.trim()).toBe(noAnswerText("pump"));
+    // Without a sensor there is no reading, so the rest of the guide does not simply work.
+    expect(noAnswerText("glucose")).toContain("cannot connect the sensor");
+    expect(noAnswerText("pump")).not.toBe(noAnswerText("glucose"));
+  });
+
+  it("has its help above a long list, and below a short one", () => {
+    const isAbove = () =>
+      Boolean(
+        control("I'm not sure")!.compareDocumentPosition(
+          document.querySelector("[role=radiogroup]")!
+        ) & Node.DOCUMENT_POSITION_FOLLOWING
+      );
+    show("glucose");
+    expect(isAbove()).toBe(true);
+    show("start");
+    expect(isAbove()).toBe(false);
+  });
+
+  it("selects the first answer that an arrow key goes to, also in an empty group", async () => {
+    show("start");
+    const [first, second] = document.querySelectorAll<HTMLElement>("[role=radio]");
+    first.focus();
+    expect(guide.answers.start).toBeUndefined();
+    first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(document.activeElement).toBe(second);
+    expect(guide.answers.start).toEqual([second.dataset.value]);
   });
 
   it("takes several answers, and Nobody else alone", async () => {
@@ -110,7 +146,7 @@ describe("a changed answer of a person who has a plan", () => {
   it("is held, says what it affects, and is dropped with the old answer", async () => {
     show("glucose");
     // The region is there before its text, or a screen reader stays silent.
-    const said = document.querySelector("[aria-live=polite]");
+    const said = document.querySelector("[aria-live=polite]:not([data-no-answer])");
     expect(said?.textContent.trim()).toBe("");
 
     await press("Libre 3 Plus");
