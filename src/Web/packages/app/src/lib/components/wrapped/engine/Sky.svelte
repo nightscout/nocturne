@@ -10,7 +10,7 @@
   import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { prefersReducedMotion } from "svelte/motion";
-  import { CHAPTERS, wordsOnDawn } from "./chapters.js";
+  import { CHAPTERS, chapterOnSky, wordsOnDawn } from "./chapters.js";
   import type { ChapterId } from "./chapter-ids.js";
   import { HORIZONS, type HorizonPalette } from "./paintings.js";
   import { imageSettled } from "#lib/utils/image-settled.js";
@@ -78,7 +78,7 @@
       {@attach imageSettled({ loaded: () => loaded.add(p) })}
     />
   {/each}
-  <div class={["shade", { dawn: wordsOnDawn(chapter) }]}></div>
+  <div class={["shade", { dawn: wordsOnDawn(chapter), short: chapterOnSky(chapter) }]}></div>
 </div>
 
 <style>
@@ -143,21 +143,35 @@
   .horizon.shown {
     opacity: 0.75;
   }
-  /* The words of a phone held sideways reach down to the light of dawn. */
+  /*
+   * Keeps the night behind the words. They end within 640 px of the top on every upright screen, so
+   * the light under them stays. On a short screen they reach the painted horizon, at night too.
+   */
   .shade {
-    display: none;
+    --shade: 0.52;
     position: absolute;
     inset: 0;
-    background: linear-gradient(to bottom, rgb(7 12 32 / 0.25), rgb(7 12 32 / 0.74));
+    background: linear-gradient(
+      to bottom,
+      rgb(7 12 32 / 0.1),
+      rgb(7 12 32 / var(--shade)) min(80%, 520px),
+      rgb(7 12 32 / var(--shade)) 640px,
+      transparent 800px
+    );
     opacity: 0;
     transition: opacity 1.8s ease;
   }
   .shade.dawn {
     opacity: 1;
   }
-  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
+  @media (min-height: 750px) {
     .shade {
-      display: block;
+      --shade: 0.2;
+    }
+  }
+  @media not (min-height: 750px) {
+    .shade.short {
+      opacity: 1;
     }
   }
   @media (prefers-reduced-motion: reduce) {

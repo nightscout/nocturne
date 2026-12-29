@@ -28,10 +28,11 @@ const luminance = ([r, g, b]: readonly number[]) => {
 
 /** The lowest contrast of `el`'s text against every pixel of what is painted behind it. */
 export async function lowestContrast(els: HTMLElement[]): Promise<Record<string, number>> {
-  const inks = els.map((el) => rgba(getComputedStyle(el).color));
+  const inks = els.map((el) => rgba(getComputedStyle(el)[el.closest("svg") ? "fill" : "color"]));
   const opacities = els.map((el) => Number(getComputedStyle(el).opacity));
   const hide = document.createElement("style");
-  hide.textContent = `* * { color: transparent !important; text-shadow: none !important }`;
+  hide.textContent = `* * { color: transparent !important; -webkit-text-fill-color: transparent !important; text-shadow: none !important }`;
+  hide.textContent += "svg text { fill: transparent !important }";
   document.head.append(hide);
   const shot = await page.screenshot({ base64: true, save: false } as never);
   hide.remove();
@@ -47,11 +48,17 @@ export async function lowestContrast(els: HTMLElement[]): Promise<Record<string,
   const scale = image.width / innerWidth;
   const out: Record<string, number> = {};
   els.forEach((el, i) => {
-    const range = document.createRange();
-    range.selectNodeContents(el);
+    // Its own words, not what stands beside them, such as the dot of a legend.
+    const rects = [...el.childNodes]
+      .filter((node) => node.nodeType === Node.TEXT_NODE && node.textContent!.trim())
+      .flatMap((node) => {
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        return [...range.getClientRects()];
+      });
     const alpha = inks[i]![3] * opacities[i]!;
     let lowest = Infinity;
-    for (const r of range.getClientRects()) {
+    for (const r of rects) {
       const pixels = g.getImageData(
         Math.round(r.x * scale),
         Math.round(r.y * scale),

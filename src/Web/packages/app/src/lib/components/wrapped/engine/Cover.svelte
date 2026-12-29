@@ -106,10 +106,9 @@
     font-variant-numeric: tabular-nums;
   }
   .start {
-    margin: auto 0 24%;
+    margin: 16px 0 0;
     text-align: center;
     font-size: 14px;
-    color: color-mix(in oklab, var(--story-ink) 82%, transparent);
   }
   /* Eleven rows and the title on a short phone. */
   @media (max-height: 700px) {

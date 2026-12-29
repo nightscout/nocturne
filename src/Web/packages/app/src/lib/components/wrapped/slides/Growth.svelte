@@ -58,6 +58,16 @@
       <em>{figureText(growth.figure, to)}</em>.
     </p>
     <div class="plot waffle" use:plot={{ slide: entry, build }}></div>
+    <!-- A sighted reader sees what the dots are; the canvas tells a screen reader nothing. -->
+    <p class="sr-only">
+      {#if focus}
+        Each dot is 1% of your time.
+      {:else if per === 10}
+        Each dot is 0.1%.
+      {:else}
+        Each dot is 1%.
+      {/if}
+    </p>
     {#if focus}
       <div class="state">
         {#key later}
@@ -76,7 +86,6 @@
         class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
         style:--d="2600ms"
       >
-        Each dot is 1% of your time.
         {growth.better === WrappedDirection.Up
           ? "More time where you want to be."
           : "Less time out of range."}
@@ -96,8 +105,7 @@
         class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
         style:--d="2600ms"
       >
-        {per === 10 ? "Each dot is 0.1%." : "Each dot is 1%."} Lower is better, and you got it
-        lower. You did that.
+        Lower is better, and you got it lower. You did that.
       </p>
     {/if}
   </SlideBody>
@@ -128,6 +136,7 @@
         {/each}
       </div>
     </div>
+    <p class="sr-only">Each dot is one low, placed by the minutes it took.</p>
     <div class="back-fig wrapped-rise" style:--d="2000ms">
       <span
         class="text-wrapped-fig font-bold tabular-nums"
@@ -137,7 +146,7 @@
       </span>
       <span class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82">
         minutes, typically, from the start of a low to back above {glucoseText(70, view.unit)}
-        {view.unitLabel}. Each dot is one low, placed by the minutes it took.
+        {view.unitLabel}.
       </span>
     </div>
   </SlideBody>
