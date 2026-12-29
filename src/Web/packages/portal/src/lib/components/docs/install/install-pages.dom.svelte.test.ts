@@ -242,6 +242,11 @@ it.each(Object.entries(SECTIONS))("%s has its own text at each address", (id, se
   }
 });
 
+it("says which types of Home Assistant can install the app", () => {
+  show("/docs/installation/home-assistant");
+  expect(oneLine(document.body)).toContain("Home Assistant Core cannot install apps.");
+});
+
 describe("where to stop reading", () => {
   it.each(SHARED_GUIDE_IDS)("names headings that %s has, in order", async (id) => {
     show(`/docs/installation/${id}`);
