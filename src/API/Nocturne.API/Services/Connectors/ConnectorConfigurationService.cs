@@ -259,13 +259,15 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
     /// <summary>
     /// Stores how the connector reads its source under the settings that a save is about to replace with
-    /// <paramref name="configJson"/>, when that asks for another way and no sync has stored it yet
-    /// (<see cref="ConnectorVendorStateKeys.ReadMode"/>). Without a change the first sync judges it by the stored records.
+    /// <paramref name="configJson"/>, when that asks for another way and the syncs so far have not stored it
+    /// (<see cref="ConnectorVendorStateKeys.ReadMode"/>). Settings that no sync used say nothing about the records: the
+    /// first sync judges those.
     /// </summary>
     private async Task StoreReadingAsync(string connectorName, string configJson, CancellationToken ct)
     {
         if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName) is not { } configType
             || await _configurations.FindAsync(connectorName, ct) is not { } stored
+            || stored is { LastSyncAttempt: null, LastSuccessfulSync: null, ResumeStateJson: null }
             || await _configurations.GetVendorStateAsync(connectorName, ConnectorVendorStateKeys.ReadMode, ct) is not null
             || (await BindStoredAsync(stored, configType, connectorName, ct))?.AskedReading() is not { } reading)
             return;

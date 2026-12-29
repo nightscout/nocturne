@@ -207,6 +207,17 @@ public static class GlookoModeKinds
         ]),
     ];
 
+    /// <summary>What the ids start with that only SSV2 gives.</summary>
+    private static readonly IReadOnlyList<(Type Kind, string Prefix)> OfGranularOnly =
+    [
+        .. PrefixesOf("egv", "egv_raw").Select(prefix => (typeof(SensorGlucose), prefix)),
+        .. PrefixesOf(GlookoV4TreatmentMapper.InjectionBolusKind, GlookoV4TreatmentMapper.InsulinEventBolusKind)
+            .Select(prefix => (typeof(Bolus), prefix)),
+        .. PrefixesOf(GlookoV4TreatmentMapper.InjectionBasalKind, GlookoV4TreatmentMapper.InsulinEventBasalKind)
+            .Select(prefix => (typeof(BasalInjection), prefix)),
+        .. PrefixesOf(GlookoV4TreatmentMapper.CarbsEventKind).Select(prefix => (typeof(CarbIntake), prefix)),
+    ];
+
     /// <summary>
     ///     The mode that the records of the newest day were stored in, for a connector that lost its state with its
     ///     configuration. The mode of <paramref name="settings"/> unless their ids clearly show another one.
@@ -230,8 +241,10 @@ public static class GlookoModeKinds
         var kinds = WithShownMode.Where(shown => IsRead(settings, shown.Kind)).ToList();
         // The second of the modes of each kind is V3, and V2 and SSV2 share the ids of the others.
         var v3 = await DaysAsync(kinds.SelectMany(shown => shown.Modes[1].Select(prefix => (shown.Kind, prefix))));
+        var granular = await DaysAsync(OfGranularOnly);
         var others = await DaysAsync(kinds.SelectMany(shown =>
-            shown.Modes.Where((_, place) => place != 1).SelectMany(prefixes => prefixes).Select(prefix => (shown.Kind, prefix))));
+            shown.Modes.Where((_, place) => place != 1).SelectMany(prefixes => prefixes).Select(prefix => (shown.Kind, prefix)))
+            .Concat(OfGranularOnly.Where(shown => IsRead(settings, shown.Kind))));
         DateTime[] newest = [.. v3.Concat(others).Append(newestTreatment?.Date ?? DateTime.MinValue)];
         var (isV3, isOther) = (v3.Contains(newest.Max()), others.Contains(newest.Max()));
         if (isV3 == isOther || isV3 == asked is GlookoReadMode.V3)
@@ -239,13 +252,6 @@ public static class GlookoModeKinds
         if (isV3)
             return GlookoReadMode.V3;
 
-        var granular = await DaysAsync(
-        [
-            .. PrefixesOf("egv", "egv_raw").Select(prefix => (typeof(SensorGlucose), prefix)),
-            .. PrefixesOf(GlookoV4TreatmentMapper.InjectionBolusKind, GlookoV4TreatmentMapper.InsulinEventBolusKind)
-                .Select(prefix => (typeof(Bolus), prefix)),
-            .. PrefixesOf(GlookoV4TreatmentMapper.CarbsEventKind).Select(prefix => (typeof(CarbIntake), prefix)),
-        ]);
         return granular.Contains(newest.Max()) ? GlookoReadMode.Ssv2 : GlookoReadMode.V2;
     }
 

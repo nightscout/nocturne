@@ -19,9 +19,11 @@ using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -359,6 +361,22 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
 
         (await StoredAsync()).Should().OnlyHaveUniqueItems();
         (await DescribeAsync()).Should().BeEquivalentTo(new { Asked = asked, InUse = before, NeedsConfirmation = true });
+    }
+
+    /// <summary>The default mode is saved first, and corrected before anything is read in it.</summary>
+    [Fact]
+    public async Task A_mode_that_no_sync_used_is_not_taken_for_the_one_of_the_records()
+    {
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+        await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationService>().DeleteConfigurationAsync(Connector));
+
+        await ConfigureAsync(GlookoReadMode.V3);
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+
+        (await StoredAsync()).Should().OnlyHaveUniqueItems();
+        (await DescribeAsync()).Should().BeEquivalentTo(new { InUse = GlookoReadMode.Ssv2, NeedsConfirmation = false });
     }
 
     /// <summary>Granular sync reads the settings and the modes of a pump as they are, not as they were.</summary>
@@ -706,13 +724,15 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
     /// again. An older unchanged one stays, since it would not come back.
     /// </summary>
     [Theory]
-    [InlineData(7, true, true)]
-    [InlineData(1, false, true)]
-    [InlineData(7, false, false)]
-    public async Task A_dose_that_Nightscout_holds_is_taken_back_there_when_it_would_be_there_twice(int daysAgo, bool changed, bool takenBack)
+    [InlineData(170, true, true)]
+    [InlineData(2, false, true)]
+    [InlineData(30, false, false)]
+    [InlineData(170, false, false)]
+    public async Task A_dose_that_Nightscout_holds_is_taken_back_there_when_it_would_be_there_twice(int hoursAgo, bool changed, bool takenBack)
     {
+        // The dose is eight hours into the day of the account.
         _days.Clear();
-        _days.Add(DateTime.UtcNow.Date.AddDays(-daysAgo));
+        _days.Add(DateTime.UtcNow.AddHours(-hoursAgo - 8));
         await using var nightscout = new WireRecordingServer("[]");
         await ConfigureAsync(GlookoReadMode.V3);
         await SyncAsync();
@@ -747,6 +767,29 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         nightscout.Received.Any(request =>
                 request.StartsWith("DELETE", StringComparison.Ordinal) && request.Contains(row.ToString(), StringComparison.Ordinal))
             .Should().Be(takenBack);
+
+        // A pull of a document that stayed is one dose with the record that is read again.
+        await SyncAsync();
+        if (!takenBack)
+        {
+            var at = _days[0].AddHours(8);
+            await InScopeAsync(async services =>
+            {
+                using var pull = NightscoutPull.Begin();
+                return await services.GetRequiredService<IConnectorPublisher>().Treatments.PublishTreatmentsAsync(
+                    [new Treatment
+                    {
+                        Id = key, EventType = "Meal Bolus", Insulin = 4, Carbs = 45, CreatedAt = Iso(at), Mills = at.ToMills(),
+                        DataSource = DataSources.NightscoutConnector,
+                    }],
+                    DataSources.NightscoutConnector, WriteOrigin.Backfill);
+            });
+        }
+
+        using var person = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        JsonNode.Parse(await person.GetStringAsync("/api/v4/insulin/boluses"))!["data"]!.AsArray()
+            .Count(dose => dose!["insulin"]!.GetValue<double>() == 4).Should().Be(1);
         await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationService>().DeleteConfigurationAsync("nightscout"));
     }
 

@@ -189,11 +189,10 @@ internal sealed class GlookoModeChange(
             }
         }
 
-        // A record of the last day goes to Nightscout again once it is read again, and that can start a day later. An older
-        // one does not, and a pull of it is a copy of the same dose from another source, unless a person changed it here.
+        // A record of the last day goes to Nightscout again once it is read again. An older one does not, and a pull of it is a copy of the same dose from another source, unless a person changed it here.
         var (part, state) = change;
         var written = (await records.WrittenBackAsync(
-                RecordSelector.ForSource(Registration.DataSourceId, part), clock.GetUtcNow().UtcDateTime.AddDays(-2), ct))
+                RecordSelector.ForSource(Registration.DataSourceId, part), clock.GetUtcNow().UtcDateTime.AddDays(-1), ct))
             .Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>().ToList();
         var sentRows = await SentAsync(written, ct);
 

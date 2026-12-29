@@ -10,16 +10,17 @@ namespace Nocturne.Connectors.Glooko.Tests.Services;
 public class GlookoModeImportOriginTests
 {
     [Theory]
-    [InlineData(true, WriteOrigin.Backfill)]
-    [InlineData(false, WriteOrigin.Live)]
-    public async Task Only_the_last_day_is_published_live_until_the_import_is_complete(bool importing, WriteOrigin older)
+    [InlineData(true, true, WriteOrigin.Backfill)]
+    [InlineData(true, false, WriteOrigin.Backfill)]
+    [InlineData(false, true, WriteOrigin.Live)]
+    public async Task Only_the_last_day_is_published_live_until_the_import_is_complete(bool importing, bool leftRecords, WriteOrigin older)
     {
         static long X(DateTime at) => new DateTimeOffset(at).ToUnixTimeSeconds();
         var recentAt = GlookoAccount.Now.AddHours(-10);
-        var olderAt = GlookoAccount.Now.AddDays(-5);
+        var olderAt = GlookoAccount.Now.AddHours(-30);
         var account = new GlookoAccount
         {
-            LatestStored = GlookoAccount.Now,
+            LatestStored = leftRecords ? GlookoAccount.Now : null,
             History = { GlookoAccount.From("Etc/UTC", DateTime.MinValue) },
             Answers =
             {

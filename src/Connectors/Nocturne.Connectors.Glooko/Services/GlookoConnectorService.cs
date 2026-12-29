@@ -72,9 +72,13 @@ public class GlookoConnectorService
     protected override bool Stores(GlookoConnectorConfiguration config, object record) =>
         GlookoModeKinds.Stores(config.ReadState, record);
 
-    /// <remarks>What a change of the mode has read again was stored before.</remarks>
-    protected override bool IsNoNews(GlookoConnectorConfiguration config, object record) =>
-        config.ReadState is { Importing: true } && GlookoModeKinds.TimeOf(record) < Clock.GetUtcNow().UtcDateTime - LiveSpan;
+    /// <remarks>
+    ///     What a change of the mode has read again was stored before, so it is no news. The last day goes out live, also when
+    ///     the change left no record: the change took it back at Nightscout.
+    /// </remarks>
+    protected override WriteOrigin? OriginOf(GlookoConnectorConfiguration config, object record) =>
+        config.ReadState is not { Importing: true } ? null
+        : GlookoModeKinds.TimeOf(record) < Clock.GetUtcNow().UtcDateTime - LiveSpan ? WriteOrigin.Backfill : WriteOrigin.Live;
 
     private const string SyncSucceededMessage = "Sync completed successfully";
 

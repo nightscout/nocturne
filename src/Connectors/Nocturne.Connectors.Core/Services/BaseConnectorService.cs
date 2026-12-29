@@ -898,25 +898,22 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
-    ///     Whether <paramref name="record"/> is no news to alerts, followers or Nightscout although the connector stored
-    ///     others of its type before, so it is published as a backfill.
+    ///     The origin <paramref name="record"/> is published with, or null for that of the run: a source whose history is
+    ///     stored for the first time and one that is read on.
     /// </summary>
-    protected virtual bool IsNoNews(TConfig config, object record) => false;
+    protected virtual WriteOrigin? OriginOf(TConfig config, object record) => null;
 
     /// <summary>
-    ///     Publishes <paramref name="records"/> through <paramref name="publish"/>, those that are no news
-    ///     (<see cref="IsNoNews"/>) apart from the others and last. With an <paramref name="origin"/>, all under it.
+    ///     Publishes <paramref name="records"/> through <paramref name="publish"/>, each with its own origin
+    ///     (<see cref="OriginOf"/>), those that are no news last. With an <paramref name="origin"/>, all under it.
     /// </summary>
     protected async Task<bool> PublishApartAsync<T>(
         List<T> records, TConfig config, WriteOrigin? origin, Func<List<T>, WriteOrigin?, Task<bool>> publish) where T : class
     {
-        var older = origin is null ? records.FindAll(record => IsNoNews(config, record)) : [];
-        if (older.Count == 0)
-            return await publish(records, origin);
-
-        var recent = records.FindAll(record => !IsNoNews(config, record));
-        var landed = recent.Count == 0 || await publish(recent, null);
-        return await publish(older, WriteOrigin.Backfill) && landed;
+        var landed = true;
+        foreach (var part in records.GroupBy(record => origin ?? OriginOf(config, record)).OrderBy(part => part.Key is WriteOrigin.Backfill))
+            landed &= await publish([.. part], part.Key);
+        return landed;
     }
 
     /// <summary>
