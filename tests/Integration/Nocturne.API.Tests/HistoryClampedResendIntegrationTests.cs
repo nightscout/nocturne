@@ -1307,6 +1307,24 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<Guid>(LiveCarbs, retyped)).Should().BeEmpty();
     }
 
+    /// <summary>The window hides the span, and its dose is still one sent with it.</summary>
+    [Fact]
+    public async Task A_dose_sent_with_an_exercise_before_the_window_keeps_the_half_that_is_sent_again()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        object Upload(double? carbs) =>
+            Sourced(new { _id = id, eventType = "Exercise", duration = 30, insulin = 2.0, carbs, created_at = Iso(at) }, "loop");
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Upload(24) });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Upload(null) });
+
+        (await ColumnAsync<double>("SELECT insulin FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", id)).Should().Equal([2.0]);
+        (await ColumnAsync<Guid>(LiveCarbs, id)).Should().BeEmpty();
+        (await ColumnAsync<Guid>("SELECT id FROM state_spans WHERE original_id = @key AND deleted_at IS NULL", id)).Should().ContainSingle();
+    }
+
     /// <param name="uploaded">Whether the calculation is an uploaded wizard's, and not a pump connector's.</param>
     /// <param name="typed">Whether the wizard was stored with its type, as those before it was kept are not.</param>
     [Theory]
