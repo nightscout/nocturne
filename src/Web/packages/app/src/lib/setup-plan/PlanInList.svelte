@@ -26,6 +26,7 @@
     try {
       overview = (await fresh(overviewQuery)) ?? {};
     } catch {
+      // The page behind the link reads the same list, and says there why it could not.
       failed = true;
     }
   });
