@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
@@ -8,6 +9,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Serializers;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories.V4;
@@ -144,6 +146,71 @@ internal sealed class LegacyTreatmentStore(
         [.. LegacyTreatmentTables.ByServedPrecedence.SkipWhile(t => t.Model != typeof(CarbIntake)).Skip(1)];
 
     /// <summary>
+    /// Whether any of <paramref name="ids"/> names a stored profile switch, or a record stored beside one under its
+    /// key, whose write reaches both (<see cref="WholeUploadAsync"/>). The ids of a create are read as the write
+    /// resolves them (<see cref="ResolveKeysAsync"/>); others also as <see cref="ResolveAsync"/> resolves them for an
+    /// edit or a delete.
+    /// </summary>
+    internal async Task<bool> NamesAProfileSwitchAsync(IReadOnlyCollection<string> ids, bool create, CancellationToken ct)
+    {
+        var activations = _repositories.ProfileActivations;
+        if ((await activations.GetByLegacyIdsAsync(ids, ct)).Any())
+            return true;
+
+        List<string> served = [.. ids.Where(MongoObjectId.IsGuidPrefixShaped)];
+        if (served.Count > 0 && (await activations.GetByServedIdsAsync(served, ct)).Count > 0)
+            return true;
+
+        var uploads = await ResolveKeysAsync(ids, ct);
+        foreach (var id in create ? [] : ids)
+        {
+            if (await ResolveAsync(id, ct) is not { } resolved)
+                continue;
+
+            if (resolved is StoredRecord { Named.LegacyId: { } upload })
+                uploads.Add(upload);
+            if (await resolved.ReadAsync(ct) is { } treatment && EffectiveProfileSwitch.IsAnySwitch(treatment))
+                return true;
+        }
+
+        uploads.ExceptWith(ids);
+        return uploads.Count > 0 && (await activations.GetByLegacyIdsAsync(uploads, ct)).Any();
+    }
+
+    /// <summary>
+    /// The keys a create under <paramref name="ids"/> is stored under in place of them, in each form
+    /// <see cref="TreatmentDecomposer"/> resolves. A switch and what is stored beside it share their key, so only the
+    /// forms made of a row's own id are looked up in every table.
+    /// </summary>
+    private async Task<HashSet<string>> ResolveKeysAsync(IReadOnlyCollection<string> ids, CancellationToken ct)
+    {
+        // Every id of a row stored lately is hashed beside its key. The older ones are hashed here within a time, and
+        // no upload may cost that for the whole history.
+        var none = DateTime.UnixEpoch;
+        var activations = _repositories.ProfileActivations;
+        List<WireLegacyId> found =
+        [
+            .. await activations.ResolveUuidLegacyIdsAsync(ids, ct),
+            .. await activations.ResolveHashedLegacyIdsAsync(ids, none, none, ct),
+            .. await _repositories.CarbIntakes.ResolvePreBolusCarbsLegacyIdsAsync(ids, none, none, ct),
+        ];
+        var ownIds = ids.Where(id => MongoObjectId.TryGetOwnIdRange(id, out _, out _)).ToList();
+        if (ownIds.Count > 0)
+        {
+            foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
+                found.AddRange(await table.Records.ReadRepository(_repositories, new OwnIds(ownIds, ct)));
+        }
+
+        return found.Select(key => key.LegacyId).ToHashSet(StringComparer.Ordinal);
+    }
+
+    private sealed class OwnIds(IReadOnlyCollection<string> ids, CancellationToken ct) : IKeyedRepositoryReader<Task<IEnumerable<WireLegacyId>>>
+    {
+        public Task<IEnumerable<WireLegacyId>> Read<TRecord>(ILegacyKeyedRepository<TRecord> repository) where TRecord : class, IV4Record =>
+            repository.ResolveKeyedOwnIdsAsync(ids, ct);
+    }
+
+    /// <summary>
     /// Runs <paramref name="write"/> on the whole upload <paramref name="id"/> names a record of (<see cref="WholeUploadAsync"/>).
     /// </summary>
     internal async Task<Treatment?> PatchAsync(
@@ -189,6 +256,9 @@ internal sealed class LegacyTreatmentStore(
 
         var whole = ProjectAlone(doses);
         AddBeside(whole, beside);
+        // The text of a fingerstick is a record of its own.
+        if (record is not (null or Note) && (await _repositories.Notes.GetByLegacyIdsAsync([legacyId], ct)).FirstOrDefault() is { } note)
+            NoteBeside.Of(note).ServeOn(whole);
         return new SplitUpload(whole, served);
     }
 
@@ -299,11 +369,23 @@ internal sealed class LegacyTreatmentStore(
         var fields = JsonSerializer.SerializeToNode(from, SetFields)!.AsObject();
         foreach (var name in fields.Select(field => field.Key).Where(name => !takes(name)).ToList())
             fields.Remove(name);
-        JsonMergePatch.ApplyInPlace(treatment, JsonSerializer.SerializeToElement(fields));
+        JsonMergePatch.ApplyInPlace(treatment, JsonSerializer.SerializeToElement(fields), options: SetFields);
     }
 
-    private static readonly JsonSerializerOptions SetFields =
-        new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+    /// <summary>
+    /// Carries each stored number as it is, one JSON has no form for and the fraction that clients are not served
+    /// included, so that the write of the other fields does not change it.
+    /// </summary>
+    private static readonly JsonSerializerOptions SetFields = new()
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
+        TypeInfoResolver = new DefaultJsonTypeInfoResolver().WithAddedModifier(info =>
+        {
+            foreach (var rounded in info.Properties.Where(property => property.CustomConverter is RoundedNullableDoubleConverter))
+                rounded.CustomConverter = null;
+        }),
+    };
 
     /// <summary>The deleted records and state spans a client-sent treatment id names.</summary>
     internal async Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct)
@@ -542,6 +624,38 @@ internal sealed class LegacyTreatmentStore(
             .OfType<IV4Record>()
             .ToList();
         return (null, null, served.Find(record => record is not TempBasal) is (Bolus or CarbIntake) and var dose ? dose : served.FirstOrDefault());
+    }
+
+    /// <summary>
+    /// The records of <paramref name="result"/> that reads serve as a treatment beside the one that names it
+    /// (<see cref="NamedBy"/>): the event a dose was sent as, or the dose sent as an exercise or another span. None for a
+    /// treatment served as one. A Note is part of what it was written beside.
+    /// </summary>
+    internal static DecompositionResult? BesideOf(DecompositionResult result)
+    {
+        var isDose = NamedBy(result).Served is not (Bolus or CarbIntake);
+        bool IsBeside(object record) => record is IV4Record and not Note
+            && isDose == (record is Bolus or CarbIntake || LegacyTreatmentTables.IsPartOfDose(record));
+        if (!result.StoredRecords.Any(record => record is Bolus or CarbIntake)
+            || !result.StoredRecords.Any(record => IsBeside(record)))
+            return null;
+
+        var beside = new DecompositionResult { CorrelationId = result.CorrelationId };
+        beside.CreatedRecords.AddRange(result.CreatedRecords.Where(IsBeside));
+        beside.UpdatedRecords.AddRange(result.UpdatedRecords.Where(IsBeside));
+        beside.UnchangedRecords.AddRange(result.UnchangedRecords.Where(IsBeside));
+        return beside;
+    }
+
+    /// <summary>
+    /// The treatment <see cref="BesideOf"/> records are served as, named by its row, which costs no read. Carbs can be
+    /// served with a bolus of another upload, so they are resolved by their id.
+    /// </summary>
+    internal static StoredTreatment ToBeside(DecompositionResult beside)
+    {
+        var record = NamedBy(beside).Served!;
+        var treatment = LegacyTreatmentTables.ProjectAlone(record)!;
+        return new StoredTreatment.Named(treatment, record.Mills) { ServedId = record is CarbIntake ? null : treatment.Id };
     }
 
     /// <inheritdoc cref="ITreatmentStore.ReadBackAsync"/>

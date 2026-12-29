@@ -64,6 +64,40 @@ public class DeviceStatusPredictionServiceTests
     [Theory]
     [InlineData(AidAlgorithm.OpenAps)]
     [InlineData(AidAlgorithm.Loop)]
+    public async Task ACurveWithAValueThatCannotBeGlucose_IsNoForecast(AidAlgorithm algorithm)
+    {
+        var snapshot = Snapshot(algorithm, iob: 1, cob: 2, bg: 120, eventualBg: 130);
+        snapshot.PredictedDefaultJson = "[100.0,1e300,110.0]";
+
+        var read = () => ServiceFor(snapshot).GetPredictionsAsync();
+
+        await read.Should().ThrowAsync<NoForecastToGiveException>();
+    }
+
+    [Fact]
+    public async Task ADefaultCurveThatCannotBeGlucose_IsNotReplacedByAnother()
+    {
+        var snapshot = Snapshot(AidAlgorithm.OpenAps, iob: 1, cob: 2, bg: 120, eventualBg: 130);
+        snapshot.PredictedDefaultJson = "[100.0,1e300]";
+        snapshot.PredictedIobJson = "[100.0,95.0]";
+
+        var read = () => ServiceFor(snapshot).GetPredictionsAsync();
+
+        await read.Should().ThrowAsync<NoForecastToGiveException>();
+    }
+
+    [Fact]
+    public async Task ACurveThatFallsBelowZero_IsAForecast()
+    {
+        var snapshot = Snapshot(AidAlgorithm.Loop, iob: 1, cob: 2, bg: 120, eventualBg: 130);
+        snapshot.PredictedDefaultJson = "[60.0,10.0,-45.0]";
+
+        (await ServiceFor(snapshot).GetPredictionsAsync()).Predictions.Default.Should().Equal(60, 10, -45);
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.OpenAps)]
+    [InlineData(AidAlgorithm.Loop)]
     public async Task RecordedZeroScalars_StayZero(AidAlgorithm algorithm)
     {
         var service = ServiceFor(Snapshot(algorithm, iob: 0, cob: 0, bg: 0, eventualBg: 0));

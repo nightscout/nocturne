@@ -8,7 +8,7 @@
   interface Props {
     inspection?: PointInspection;
     findNearby: (time: Date) => EntryRecord[];
-    onready: (editTreatment: (treatmentId: string) => Promise<void>) => void;
+    onready: (editRecord: (id: string) => Promise<void>) => void;
     onstore?: (store: RealtimeStore) => void;
   }
 
@@ -20,7 +20,7 @@
 
   let actions: ChartEntryActions | undefined = $state();
   $effect(() => {
-    if (actions) onready((id) => actions!.editTreatment(id));
+    if (actions) onready((id) => actions!.editRecord(id));
   });
 </script>
 

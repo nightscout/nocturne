@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
@@ -10,6 +11,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -109,8 +111,20 @@ public class TenantAlertSettingsController : ControllerBase
                 return this.BadRequestProblem("An in-app fallback goes to a member of this site.");
         }
 
-        await _fallbackChannels.SaveAsync(
-            [.. request.Channels.Select(c => new RelayFallbackChannel(c.ChannelType, c.Destination.Trim()))], ct);
+        try
+        {
+            await _fallbackChannels.SaveAsync(
+                [.. request.Channels.Select(c => new RelayFallbackChannel(c.ChannelType, c.Destination.Trim()))],
+                HttpContext.GetSubjectId() is { } saver
+                    ? new CredentialMaker(saver, HttpContext.CallerAccessEndsAt(), HttpContext.IsCallerMember())
+                    : null,
+                ct);
+        }
+        catch (MemberAccessChangedException)
+        {
+            return this.CallerAccessChangedProblem();
+        }
+
         return await GetRelayFallback(ct);
     }
 

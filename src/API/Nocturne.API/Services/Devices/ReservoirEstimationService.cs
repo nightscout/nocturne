@@ -36,7 +36,7 @@ public interface IReservoirEstimationService
 {
     /// <summary>
     /// Resolve the reservoir level as of <paramref name="asOf"/> (null = now).
-    /// Returns null when no snapshot carries a reservoir value.
+    /// Returns null when no snapshot carries a reservoir value, or when what was delivered since is not known.
     /// </summary>
     Task<ReservoirEstimate?> GetEstimateAsync(DateTime? asOf, CancellationToken ct = default);
 }
@@ -54,6 +54,8 @@ public interface IReservoirEstimationService
 /// anchor on their newest snapshot with nothing delivered since, so estimation
 /// degrades to the raw reading. Anchors older than <see cref="MaxAnchorAge"/> are
 /// ignored — depletion drift over longer windows makes the projection meaningless.
+/// A level past <see cref="ValueLimits.InsulinUnits"/> is no reading, and neither is a snapshot dated further
+/// ahead than a wrong clock explains (<see cref="FutureDatedReadings.Margin"/>).
 /// </para>
 /// <para>
 /// Time whose basal is not known (<see cref="PumpDelivered.UncountedTime"/>) depletes nothing and marks the estimate
@@ -98,7 +100,7 @@ internal sealed class ReservoirEstimationService(
         var windowStart = now - MaxAnchorAge;
 
         var snapshots = (await pumpSnapshots.GetAsync(
-            from: windowStart, to: asOf, device: null, source: null,
+            from: windowStart, to: asOf ?? now + FutureDatedReadings.Margin, device: null, source: null,
             limit: SnapshotScanLimit, offset: 0, descending: true, ct: ct)).ToList();
         if (snapshots.Count == SnapshotScanLimit)
         {
@@ -110,7 +112,7 @@ internal sealed class ReservoirEstimationService(
 
         PumpSnapshot? anchor = null;
         PumpSnapshot? newestBound = null;
-        foreach (var snapshot in snapshots.Where(s => s.Reservoir is not null))
+        foreach (var snapshot in snapshots.Where(s => s.Reservoir.OrUnknown(ValueLimits.InsulinUnits) is not null))
         {
             if (ReservoirDisplayFormat.IsLowerBound(snapshot.ReservoirDisplay))
             {
@@ -128,7 +130,8 @@ internal sealed class ReservoirEstimationService(
                 : new ReservoirEstimate(newestBound.Reservoir!.Value.ToDecimal(), IsLowerBound: true, IsEstimated: false, IsUpperBound: false, Floor: null);
         }
 
-        var (delivered, uncounted) = await GetInsulinDeliveredAsync(anchor.Timestamp, now, ct);
+        if (await GetInsulinDeliveredAsync(anchor.Timestamp, now, ct) is not var (delivered, uncounted))
+            return null;
         var estimate = Math.Max(anchor.Reservoir!.Value - delivered, 0);
 
         // A capped reading newer than the anchor proves the level is still at least
@@ -166,21 +169,22 @@ internal sealed class ReservoirEstimationService(
     private async Task<decimal?> MostBasalPerHourAsync(DateTime now, CancellationToken ct)
     {
         var setting = await LoopMaximumBasalRate.AtAsync(activeProfiles, therapySettings, versions, now, ct);
-        if (setting is > 0)
-            return setting.Value.ToDecimal();
+        if (setting.OrUnknown(ValueLimits.InsulinUnits) is { } most and > 0)
+            return most.ToDecimal();
 
         var recent = await tempBasals.GetAsync(
             from: now - HighestRateWindow, to: now, device: null, source: null,
             limit: RecordFetchLimit, offset: 0, descending: false, ct: ct);
-        var highest = recent.Where(t => !t.IsMomentary).Max(t => t.DeliveredRate());
+        var highest = recent.Where(t => !t.IsMomentary).Max(t => t.DeliveredRate().OrUnknown(ValueLimits.InsulinUnits));
         return highest is > 0 ? highest.Value.ToDecimal() : null;
     }
 
     /// <returns>
     /// The insulin delivered over the window, and how much of it has basal that is not known
-    /// (<see cref="PumpDelivered.UncountedTime"/>).
+    /// (<see cref="PumpDelivered.UncountedTime"/>). Null when a record says more than a pump can deliver, since
+    /// the reservoir would read as empty.
     /// </returns>
-    private async Task<(double Delivered, TimeSpan Uncounted)> GetInsulinDeliveredAsync(
+    private async Task<(double Delivered, TimeSpan Uncounted)?> GetInsulinDeliveredAsync(
         DateTime from, DateTime to, CancellationToken ct)
     {
         // The anchor reading already reflects a bolus stamped at the same instant
@@ -202,6 +206,15 @@ internal sealed class ReservoirEstimationService(
                 "Temp basal fetch returned exactly the fetch limit ({Limit}) for window {From:o}..{To:o}; " +
                 "records were likely truncated and the reservoir estimate may be skewed",
                 RecordFetchLimit, StatisticsService.TempBasalReadStart(from), to);
+        }
+
+        if (bolusRecords.Any(b => !ValueLimits.IsWithin(b.Insulin, ValueLimits.InsulinUnits))
+            || !ValueLimits.IsWithin(basal.BasalUnits, ValueLimits.InsulinUnits * MaxAnchorAge.TotalDays))
+        {
+            logger.LogWarning(
+                "A record in window {From:o}..{To:o} says more insulin than a pump can deliver; the reservoir is unknown",
+                from, to);
+            return null;
         }
 
         return (basal.ExtendedBoluses.Split(bolusRecords).Sum(b => BolusDelivery.Of(b).UnitsWithin(from.ToMills(), to.ToMills())) + basal.BasalUnits, basal.UncountedTime);

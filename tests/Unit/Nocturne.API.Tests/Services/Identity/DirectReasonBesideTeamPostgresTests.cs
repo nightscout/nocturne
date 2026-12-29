@@ -80,7 +80,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         var manager = await subjects.CreateAsync(new NewSubject($"{slug}-manager"), Ct);
         var person = await subjects.CreateAsync(
             personPending
-                ? new NewSubject($"{slug}-person", IsActive: false, ApprovalStatus: "Pending")
+                ? new NewSubject($"{slug}-person", IsActive: false, ApprovalStatus: "Pending", AccessRequestTenantId: tenant)
                 : new NewSubject($"{slug}-person"),
             Ct);
         (await members.AddMemberAsync(new NewTenantMember(tenant, manager, [owner]) { How = MembershipJoinHow.Direct, By = null }, Ct)).Should().BeTrue();
@@ -364,6 +364,7 @@ public class DirectReasonBesideTeamPostgresTests(DirectReasonBesideTeamPostgresT
         var service = new AccessRequestService(
             new SubjectRepository(Contexts(s.Tenant, s.Manager), AccountLinkRoutes.Off, time: TimeProvider.System),
             new TenantMembershipRepository(Contexts(s.Tenant, s.Manager), AccountLinkRoutes.Off),
+            new TenantRepository(Contexts(s.Tenant, s.Manager)),
             GrantsEverything(),
             new FakeTimeProvider(Now),
             NullLogger<AccessRequestService>.Instance,

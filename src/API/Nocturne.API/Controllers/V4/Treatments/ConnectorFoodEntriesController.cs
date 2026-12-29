@@ -39,7 +39,7 @@ public class ConnectorFoodEntriesController : ControllerBase
     }
 
     /// <summary>
-    /// Import connector food entries.
+    /// Import connector food entries, at most 1,000 in one request.
     /// </summary>
     [HttpPost("import")]
     [Authorize]
@@ -52,6 +52,11 @@ public class ConnectorFoodEntriesController : ControllerBase
         if (imports == null || imports.Length == 0)
         {
             return Ok(Array.Empty<ConnectorFoodEntry>());
+        }
+
+        if (this.ValidateBulkSize(imports, "Food entry", "food entries") is { } oversized)
+        {
+            return oversized;
         }
 
         if (await this.ValidateEachAsync(imports, "Food entry", HttpContext.RequestAborted) is { } rejected)

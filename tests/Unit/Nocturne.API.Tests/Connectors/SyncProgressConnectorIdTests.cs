@@ -1,3 +1,4 @@
+using Nocturne.API.Services;
 using Nocturne.Core.Contracts.Treatments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -109,6 +110,8 @@ public class SyncProgressConnectorIdTests
             null!,
             [],
             [],
+            new TenantRunGuard(),
+            SettableTenantAccessor.Resolved(),
             TimeProvider.System,
             Mock.Of<ILogger<DataSourceService>>());
 

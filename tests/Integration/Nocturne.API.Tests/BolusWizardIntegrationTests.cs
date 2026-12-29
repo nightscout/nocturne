@@ -407,6 +407,86 @@ public class BolusWizardIntegrationTests(ApiIntegrationTestFixture fixture, ITes
         }
     }
 
+    /// <summary>MyLife stores the bolus, the carbs and the calculation of a meal under the id of one event.</summary>
+    [Theory]
+    [InlineData("v1 put")]
+    [InlineData("v1 post")]
+    [InlineData("v3 put")]
+    [InlineData("v3 patch")]
+    [InlineData("socket")]
+    public async Task An_edit_of_a_pump_meal_keeps_the_calculation_it_does_not_send(string write)
+    {
+        await StorePumpMealAsync("pump_event_1", "pump_event_1", "pump_event_1");
+        var stored = await V4IdAsync("insulin/calculations");
+        var id = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Which["_id"]!.GetValue<string>();
+
+        await ChangeAsync(write, id, "Meal Bolus", new() { ["insulin"] = 3, ["carbs"] = 30 });
+
+        var served = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Subject;
+        served["eventType"]!.GetValue<string>().Should().Be("Meal Bolus");
+        (served["insulin"]!.GetValue<double>(), served["carbs"]!.GetValue<double>(), served["CR"]!.GetValue<double>()).Should().Be((3, 30, 12));
+        (await V4IdAsync("insulin/calculations")).Should().Be(stored);
+    }
+
+    [Theory]
+    [InlineData("v1 put")]
+    [InlineData("socket")]
+    public async Task A_pump_meal_changed_to_a_note_keeps_nothing_of_its_dose(string write)
+    {
+        await StorePumpMealAsync("pump_event_1", "pump_event_1", "pump_event_1");
+        var id = (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Which["_id"]!.GetValue<string>();
+
+        await ChangeAsync(write, id, "Note", new() { ["insulin"] = null, ["carbs"] = null, ["notes"] = "synthetic text" });
+
+        (await CountAsync("insulin/calculations")).Should().Be(0);
+        (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Which["eventType"]!.GetValue<string>().Should().Be("Note");
+    }
+
+    [Theory]
+    [InlineData("v1 put")]
+    [InlineData("v1 post")]
+    [InlineData("socket")]
+    public async Task A_wizard_changed_to_a_meal_loses_its_calculation(string write)
+    {
+        await UploadAsync(Wizard);
+
+        await ChangeAsync(write, Id, "Meal Bolus", new() { ["insulin"] = 2, ["carbs"] = 10 });
+
+        (await CountAsync("insulin/calculations")).Should().Be(0);
+        (await ReadAsync("/api/v1/treatments")).Should().ContainSingle().Which["eventType"]!.GetValue<string>().Should().Be("Meal Bolus");
+    }
+
+    private async Task SendAsync(HttpMethod method, string path, JsonNode body)
+    {
+        using var request = new HttpRequestMessage(method, path) { Content = JsonContent.Create(body) };
+        var response = await AuthenticatedClient.SendAsync(request);
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+    }
+
+    private async Task<int> CountAsync(string route) =>
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{route}"))!["data"]!.AsArray().Count;
+
+    private async Task ChangeAsync(string write, string id, string eventType, JsonObject fields)
+    {
+        fields["eventType"] = eventType;
+        var whole = fields.DeepClone().AsObject();
+        whole["_id"] = id;
+        whole["created_at"] = Iso(At);
+        await (write switch
+        {
+            "v1 put" => SendAsync(HttpMethod.Put, "/api/v1/treatments", whole),
+            "v1 post" => SendAsync(HttpMethod.Post, "/api/v1/treatments", new JsonArray(whole)),
+            "v3 put" => SendAsync(HttpMethod.Put, $"/api/v3/treatments/{id}", whole),
+            "v3 patch" => SendAsync(HttpMethod.Patch, $"/api/v3/treatments/{id}", fields),
+            _ => SendAsync(HttpMethod.Post, "/api/v4/legacy-socket", new JsonObject
+            {
+                ["event"] = "dbUpdate",
+                ["message"] = new JsonObject { ["collection"] = "treatments", ["_id"] = id, ["data"] = fields },
+                ["authorized"] = true,
+            }),
+        });
+    }
+
     [Fact]
     public async Task A_wizard_an_app_changes_to_one_without_insulin_keeps_the_carbs_it_sends()
     {

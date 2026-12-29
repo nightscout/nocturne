@@ -53,6 +53,26 @@ public class ActogramReadScopeGuardTests
         data.SleepSpans.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Redact_TheTargetLines_NeedTherapyBesideGlucose(bool therapy)
+    {
+        var report = OneRecordPerCategory();
+        report.Thresholds = report.Thresholds with { TargetLow = 90, TargetHigh = 140 };
+
+        var data = ActogramReadScopeGuard.Redact(
+            report, Granted([Scope.GlucoseRead, .. therapy ? new[] { Scope.TherapyRead } : []]));
+
+        data.Thresholds.Should().Be(new ChartThresholdsDto
+        {
+            Low = 70,
+            High = 180,
+            TargetLow = therapy ? 90 : null,
+            TargetHigh = therapy ? 140 : null,
+        });
+    }
+
     [Fact]
     public void Redact_StepCountOnlyGrant_KeepsOnlyStepCounts()
     {

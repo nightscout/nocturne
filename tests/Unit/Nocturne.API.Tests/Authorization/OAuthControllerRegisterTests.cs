@@ -108,6 +108,34 @@ public class OAuthControllerRegisterTests
             Times.Never);
     }
 
+    [Theory]
+    [InlineData(255, 255, true)]
+    [InlineData(256, 10, false)]
+    [InlineData(10, 256, false)]
+    public async Task Register_TakesNamesUpToTheLengthThatIsStored(int softwareId, int clientName, bool accepted)
+    {
+        _clientService
+            .Setup(s => s.RegisterClientAsync(
+                It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<IReadOnlyList<string>>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OAuthClientInfo { ClientId = "generated-client-id" });
+        var request = new ClientRegistrationRequest
+        {
+            SoftwareId = new string('s', softwareId),
+            ClientName = new string('n', clientName),
+            Scope = "glucose.read",
+        };
+
+        var result = await CreateController().Register(request, _redirectUriValidator, CancellationToken.None);
+
+        if (accepted)
+            result.Should().BeOfType<OkObjectResult>();
+        else
+            result.Should().BeOfType<BadRequestObjectResult>().Which.Value.Should().BeOfType<OAuthError>()
+                .Which.Error.Should().Be(OAuthErrorCode.InvalidClientMetadata);
+    }
+
     [Fact]
     public async Task Register_WithTheScalarSoftwareId_IsRefused()
     {

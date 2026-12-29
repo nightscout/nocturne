@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Moq;
@@ -24,7 +25,10 @@ public class ServicesControllerResetCursorTests
             Mock.Of<IConnectionService>(),
             Mock.Of<IConnectorHealthService>(),
             syncService,
-            Mock.Of<ILogger<ServicesController>>());
+            Mock.Of<ILogger<ServicesController>>())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
 
     [Fact]
     public async Task ResetConnectorCursor_SetsUpperBound_ToForceExplicitRangeRePull()

@@ -3,9 +3,13 @@ using System.Text.Json.Serialization;
 namespace Nocturne.Core.Models.Alerts;
 
 /// <summary>A channel of this server that gets an alert a chat channel could not deliver, and the messages of a relay outage.</summary>
+/// <param name="AddedBySubjectId">As <see cref="AlertRuleChannelWrite.AddedBySubjectId"/>: who typed the destination in.</param>
+/// <param name="StopsAt">As <see cref="AlertRuleChannelSnapshot.StopsAt"/>: when the access of who typed it in ends.</param>
 public sealed record RelayFallbackChannel(
     [property: JsonPropertyName("channelType")] ChannelType ChannelType,
-    [property: JsonPropertyName("destination")] string Destination)
+    [property: JsonPropertyName("destination")] string Destination,
+    [property: JsonPropertyName("addedBySubjectId")] Guid? AddedBySubjectId = null,
+    [property: JsonPropertyName("stopsAt")] DateTime? StopsAt = null)
 {
     /// <summary>
     /// The channel types a fallback may use: the ones this server delivers without the relay, or

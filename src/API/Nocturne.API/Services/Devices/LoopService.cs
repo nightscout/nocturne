@@ -1,9 +1,11 @@
 using System.Globalization;
 using dotAPNS;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Devices;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.Devices;
@@ -21,12 +23,16 @@ public class LoopService : ILoopService, IDisposable
     private readonly ILogger<LoopService> _logger;
     private readonly LoopConfiguration _configuration;
     private readonly IApnsClientFactory _apnsClientFactory;
+    private readonly ITenantAccessor _tenant;
+    private readonly IOnlySite _onlySite;
     private bool disposedValue;
 
     public LoopService(
         ILogger<LoopService> logger,
         IOptions<LoopConfiguration> configuration,
         IApnsClientFactory apnsClientFactory,
+        ITenantAccessor tenant,
+        IOnlySite onlySite,
         TimeProvider timeProvider
     )
     {
@@ -34,6 +40,8 @@ public class LoopService : ILoopService, IDisposable
         _logger = logger;
         _configuration = configuration.Value;
         _apnsClientFactory = apnsClientFactory;
+        _tenant = tenant;
+        _onlySite = onlySite;
 
         if (_apnsClientFactory.IsConfigured)
         {
@@ -71,7 +79,7 @@ public class LoopService : ILoopService, IDisposable
         try
         {
             // Validate configuration (matches legacy validation)
-            var configValidation = ValidateConfiguration();
+            var configValidation = await ValidateConfigurationAsync(cancellationToken);
             if (!configValidation.IsValid)
             {
                 return CreateErrorResponse(
@@ -116,9 +124,9 @@ public class LoopService : ILoopService, IDisposable
     /// Validates Loop configuration settings
     /// Implements the legacy configuration validation checks
     /// </summary>
-    public bool IsConfigurationValid()
+    public async Task<bool> IsConfigurationValidAsync(CancellationToken cancellationToken = default)
     {
-        return _apnsClientFactory.IsConfigured;
+        return _apnsClientFactory.IsConfigured && await TenantRefusalAsync(cancellationToken) is null;
     }
 
     /// <summary>
@@ -142,7 +150,7 @@ public class LoopService : ILoopService, IDisposable
     /// <summary>
     /// Validates configuration settings matching legacy validation logic
     /// </summary>
-    private (bool IsValid, string? ErrorMessage) ValidateConfiguration()
+    private async Task<(bool IsValid, string? ErrorMessage)> ValidateConfigurationAsync(CancellationToken cancellationToken)
     {
         if (string.IsNullOrEmpty(_configuration.ApnsKey))
         {
@@ -171,7 +179,22 @@ public class LoopService : ILoopService, IDisposable
             );
         }
 
-        return (true, null);
+        return await TenantRefusalAsync(cancellationToken) is { } refusal
+            ? (false, $"Loop notification failed: {refusal}")
+            : (true, null);
+    }
+
+    /// <summary>Why this site may not push with the server's key (<see cref="LoopConfiguration.Tenants"/>), or null.</summary>
+    private async Task<string?> TenantRefusalAsync(CancellationToken cancellationToken)
+    {
+        if (_configuration.Tenants.Length > 0)
+            return _configuration.Tenants.Contains(_tenant.Context?.Slug, StringComparer.OrdinalIgnoreCase)
+                ? null
+                : "This site is not in Loop:Tenants.";
+
+        return await _onlySite.IsAsync(cancellationToken)
+            ? null
+            : "This server has more than one site. Set Loop:Tenants to the sites that may send with its APNs key.";
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -36,17 +37,27 @@ internal static class SetupOwnerClaim
         this NocturneDbContext db, Guid tenantId, Guid subjectId, CancellationToken ct,
         [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
     {
+        if (await db.LockSetupOfAsync(tenantId, subjectId, ct, file, line) is not { } tenant)
+            return false;
+
+        tenant.SetupOwnerSubjectId = null;
+        return true;
+    }
+
+    /// <summary>
+    /// Takes the tenant's setup lock and returns the tenant while its record names <paramref name="subjectId"/>, else null.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
+    internal static async Task<TenantEntity?> LockSetupOfAsync(
+        this NocturneDbContext db, Guid tenantId, Guid subjectId, CancellationToken ct,
+        [CallerFilePath] string file = "", [CallerLineNumber] int line = 0)
+    {
         if (db.Database.IsRelational() && db.Database.CurrentTransaction is null)
             throw new InvalidOperationException("The setup is claimed inside a transaction");
 
         await db.TakeInOrderAsync(
             RankedLock.On(LockRank.Setup, tenantId), () => db.LockForTransactionAsync(Class, tenantId, ct), file, line);
-        var tenant = await db.Tenants.FirstOrDefaultAsync(t => t.Id == tenantId, ct);
-        if (tenant?.SetupOwnerSubjectId is not { } recorded || recorded != subjectId)
-            return false;
-
-        tenant.SetupOwnerSubjectId = null;
-        return true;
+        return await db.Tenants.FirstOrDefaultAsync(t => t.Id == tenantId && t.SetupOwnerSubjectId == subjectId, ct);
     }
 
     /// <summary>
