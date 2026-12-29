@@ -60,6 +60,7 @@
     "water-ui": "workspace:*",
     "lucide": "^1.47.0",
     "marked": "^18.0.2",
+    "osaid-compatibility-matrix": "github:nightscout/osaid-compatibility-matrix#3d771c1e079f4ef9952c4745df5b506d004de682",
     "zod": "^4.1.13"
   },
   "imports": {
