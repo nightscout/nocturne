@@ -1,7 +1,7 @@
+using System.Runtime.Serialization;
 using System.Text.Json.Serialization;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Jobs;
-using Nocturne.API.Services.Treatments;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -63,22 +63,28 @@ public sealed record GlookoModeStatus(
 public enum GlookoModeChangeOutcome
 {
     /// <summary>The records are deleted, and the next sync reads them in the mode the settings ask for.</summary>
-    [JsonStringEnumMemberName("changed")] Changed,
+    [EnumMember(Value = "changed"), JsonStringEnumMemberName("changed")]
+    Changed,
 
     /// <summary>The settings ask for another mode than the person confirmed, or nothing waits. Nothing is deleted.</summary>
-    [JsonStringEnumMemberName("not_waiting")] NotWaiting,
+    [EnumMember(Value = "not_waiting"), JsonStringEnumMemberName("not_waiting")]
+    NotWaiting,
 
     /// <summary>The connector does not sync, so nothing would read the records again. Nothing is deleted.</summary>
-    [JsonStringEnumMemberName("connector_off")] ConnectorOff,
+    [EnumMember(Value = "connector_off"), JsonStringEnumMemberName("connector_off")]
+    ConnectorOff,
 
     /// <summary>Glooko did not accept the sign-in. Nothing is deleted.</summary>
-    [JsonStringEnumMemberName("sign_in_failed")] SignInFailed,
+    [EnumMember(Value = "sign_in_failed"), JsonStringEnumMemberName("sign_in_failed")]
+    SignInFailed,
 
     /// <summary>A sync or a delete runs. Nothing is deleted.</summary>
-    [JsonStringEnumMemberName("sync_running")] SyncRunning,
+    [EnumMember(Value = "sync_running"), JsonStringEnumMemberName("sync_running")]
+    SyncRunning,
 
     /// <summary>The delete stopped. The mode in use goes on, and the change still waits.</summary>
-    [JsonStringEnumMemberName("delete_failed")] DeleteFailed,
+    [EnumMember(Value = "delete_failed"), JsonStringEnumMemberName("delete_failed")]
+    DeleteFailed,
 }
 
 /// <summary>The sync mode of the tenant's Glooko connector.</summary>
@@ -114,7 +120,7 @@ internal sealed class GlookoModeChange(
     ICarbIntakeRepository carbIntakes,
     ISystemEventRepository alarms,
     IWriteBackSentRecords sent,
-    V4TreatmentChanges upstream,
+    ITreatmentService treatments,
     IJobLedger ledger,
     ITenantAccessor tenant,
     TimeProvider clock,
@@ -151,7 +157,7 @@ internal sealed class GlookoModeChange(
     /// <inheritdoc />
     public async Task<GlookoModeChangeOutcome> ConfirmAsync(GlookoReadMode mode, CancellationToken ct)
     {
-        IReadOnlyList<V4TreatmentChanges.Row> sentRows = [];
+        IReadOnlyList<IV4Record> sentRows = [];
         GlookoModeChangeOutcome outcome;
         // The row that a sync of this connector holds on any instance. What is read under it stays true until the delete.
         var (hold, busy) = await JobRowHold.TryAsync(
@@ -168,7 +174,7 @@ internal sealed class GlookoModeChange(
     }
 
     /// <returns>The outcome, and the records Nightscout holds that a delete, whole or stopped, was to take.</returns>
-    private async Task<(GlookoModeChangeOutcome Outcome, IReadOnlyList<V4TreatmentChanges.Row> Sent)> ChangeAsync(
+    private async Task<(GlookoModeChangeOutcome Outcome, IReadOnlyList<IV4Record> Sent)> ChangeAsync(
         GlookoReadMode mode, CancellationToken ct)
     {
         var configuration = await settings.LoadForTenantAsync(ct);
@@ -194,7 +200,7 @@ internal sealed class GlookoModeChange(
         var (part, state) = change;
         var written = (await records.WrittenBackAsync(
                 RecordSelector.ForSource(Registration.DataSourceId, part), clock.GetUtcNow().UtcDateTime.AddDays(-1), ct))
-            .Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>().ToList();
+            .OfType<IV4Record>().ToList();
         var sentRows = await SentAsync(written, ct);
 
         // Only SSV2 keeps cursors, which would skip the records that are read again, also in the mode in use when the
@@ -220,7 +226,7 @@ internal sealed class GlookoModeChange(
     /// Takes back at Nightscout those of <paramref name="rows"/> that are deleted now, also when the delete stopped: it was
     /// sent under the id of the deleted row, and a pull would store it beside the record that is read again.
     /// </summary>
-    private async Task TakeBackAsync(IReadOnlyList<V4TreatmentChanges.Row> rows)
+    private async Task TakeBackAsync(IReadOnlyList<IV4Record> rows)
     {
         if (rows.Count == 0)
             return;
@@ -230,7 +236,7 @@ internal sealed class GlookoModeChange(
             var left = await SentAsync(rows, CancellationToken.None);
             var gone = rows.Where(row => !left.Contains(row.Id)).ToList();
             if (gone.Count > 0)
-                await upstream.SendTakenBackAsync(gone);
+                await treatments.SendDeletedByConnectorAsync(gone);
         }
         catch (Exception ex) when (ConnectorStoreFailure.IsRawOrTranslated(ex))
         {
@@ -238,7 +244,7 @@ internal sealed class GlookoModeChange(
         }
     }
 
-    private Task<IReadOnlySet<Guid>> SentAsync(IReadOnlyList<V4TreatmentChanges.Row> rows, CancellationToken ct) =>
+    private Task<IReadOnlySet<Guid>> SentAsync(IReadOnlyList<IV4Record> rows, CancellationToken ct) =>
         sent.GetSentRowsAsync([.. rows.Select(row => row.Id)], ct);
 
     private Task StoreAsync(GlookoReadState state) => configurations.SetVendorStateAsync(

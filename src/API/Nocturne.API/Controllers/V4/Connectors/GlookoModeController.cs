@@ -23,6 +23,7 @@ namespace Nocturne.API.Controllers.V4.Connectors;
 [Produces("application/json")]
 [Authorize]
 [DenyDemoSubject]
+[ErrorEnvelope]
 public class GlookoModeController(IGlookoModeChange mode) : ControllerBase
 {
     /// <summary>
@@ -48,7 +49,7 @@ public class GlookoModeController(IGlookoModeChange mode) : ControllerBase
     /// <param name="request">The mode the person was asked about.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpPost("confirm")]
-    [RemoteCommand(Invalidates = ["GetGlookoMode", "GetServicesOverview", "GetConnections", "GetActiveDataSources", "ConnectorStatus_GetStatus", "GetConnectorDataSummary"])]
+    [RemoteCommand(Invalidates = ["GetGlookoMode", "Services_GetServicesOverview", "Services_GetConnectorDataSummary"])]
     [RequireScope(Scope.TenantSettings)]
     [EnableRateLimiting(ServiceRegistrationExtensions.ConnectorVerifyRateLimitPolicy)]
     [ProducesResponseType(typeof(GlookoModeConfirmation), StatusCodes.Status200OK)]

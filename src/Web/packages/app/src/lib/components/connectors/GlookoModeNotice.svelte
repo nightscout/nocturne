@@ -42,7 +42,7 @@
 
   function modeName(mode: GlookoReadMode | undefined): string {
     if (mode === GlookoReadMode.Ssv2) return "Granular Sync";
-    return mode === GlookoReadMode.V2 ? "the V2 API" : "the V3 API";
+    return mode === GlookoReadMode.V2 ? "V2 API" : "V3 API";
   }
 
   const typeNames = (of: GlookoModeStatus) => formatList((of.turnedOn ?? []).map(dataTypeLabel));
@@ -197,8 +197,8 @@
     <Alert.Title>A change of the sync mode waits for you</Alert.Title>
     <Alert.Description>
       <p>
-        The settings select {modeName(status.asked)}. Nocturne still syncs with
-        {modeName(status.inUse)} until a person confirms the change.
+        Selected sync mode: {modeName(status.asked)}. Sync mode in use: {modeName(status.inUse)}.
+        Nocturne starts to use the selected mode when a person confirms the change.
       </p>
       {@render reviewAction("Review the change")}
     </Alert.Description>
@@ -228,9 +228,9 @@
       </p>
       {#if !status.repairsStoredTwice}
         <p>
-          Some of those days are older than {modeName(status.asked)} can import again. To repair
-          them, select "Delete data" on this page, and then select "Allow re-import". After that,
-          select the start of your history in "Fill in missing history".
+          Some of those days are too old to import again. To repair them, select "Delete data" on
+          this page, and then select "Allow re-import". After that, select the start of your history
+          in "Fill in missing history".
         </p>
       {:else if !status.needsConfirmation}
         {@render reviewAction("Review the repair")}
@@ -270,7 +270,7 @@
       {#if question.onlyTurnedOn}
         <p>This change is only for these types: {typeNames(question)}.</p>
       {:else}
-        <p>Records that {modeName(question.asked)} does not import stay.</p>
+        <p>Records that this sync mode does not import stay.</p>
       {/if}
       <p class="font-medium">
         WARNING: Until the import is complete, insulin on board and carbs on board are too low. Do

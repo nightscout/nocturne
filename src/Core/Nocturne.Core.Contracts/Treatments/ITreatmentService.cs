@@ -318,6 +318,12 @@ public interface ITreatmentService
     Task<T> DeletingByConnectorAsync<T>(Func<Task<T>> delete);
 
     /// <summary>
+    /// As <see cref="DeletingByConnectorAsync"/>, for <paramref name="deleted"/> that are deleted already. One that is not a
+    /// treatment is left out.
+    /// </summary>
+    Task SendDeletedByConnectorAsync(IReadOnlyCollection<IV4Record> deleted);
+
+    /// <summary>
     /// Moves <paramref name="source"/>'s records stored under a treatment's client id
     /// (<see cref="TreatmentClientId"/>) onto the treatment's own id, when nothing is stored under that
     /// id yet. Of treatments sharing a client id, the one at the records' time takes them (the first when

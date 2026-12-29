@@ -186,7 +186,7 @@ describe("the sync mode of Glooko", () => {
 
     await expect
       .element(page.getByTestId("glooko-mode-waiting"))
-      .toMatchTextContent(/select Granular Sync\. Nocturne still syncs with the V3 API/);
+      .toMatchTextContent(/Selected sync mode: Granular Sync\. Sync mode in use: V3 API\./);
     await page.getByTestId("glooko-mode-review").click();
     await agree();
 

@@ -1,3 +1,4 @@
+using System.Runtime.Serialization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -11,11 +12,14 @@ namespace Nocturne.Connectors.Glooko.Configurations;
 /// </summary>
 public enum GlookoReadMode
 {
-    [JsonStringEnumMemberName("v2")] V2,
-    [JsonStringEnumMemberName("v3")] V3,
+    [EnumMember(Value = "v2"), JsonStringEnumMemberName("v2")]
+    V2,
+    [EnumMember(Value = "v3"), JsonStringEnumMemberName("v3")]
+    V3,
 
     /// <summary>Glooko's granular sync (<see cref="GlookoConnectorConfiguration.UseSsv2Sync"/>).</summary>
-    [JsonStringEnumMemberName("ssv2")] Ssv2,
+    [EnumMember(Value = "ssv2"), JsonStringEnumMemberName("ssv2")]
+    Ssv2,
 }
 
 /// <summary>
