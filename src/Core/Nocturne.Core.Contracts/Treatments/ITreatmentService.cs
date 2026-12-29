@@ -578,6 +578,14 @@ public interface ITreatmentService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <see cref="AnnouncingRowsAsync{T}"/> for a <paramref name="write"/> that changes the food of the stored carbs
+    /// <paramref name="carbIntakeIds"/> and leaves the carbs. An upstream that holds a treatment whose food changed is sent
+    /// it again; one that does not is given nothing new.
+    /// </summary>
+    Task<T> AnnouncingFoodsAsync<T>(
+        Func<Task<IReadOnlyCollection<Guid>>> carbIntakeIds, Func<Task<T>> write, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Runs <paramref name="purge"/>, a delete of every record of a source, which can cover years. v1 and v3 clients are
     /// told what it changed of the treatments in force, and once that the collection changed, so that one that keeps older
     /// treatments reads them again.

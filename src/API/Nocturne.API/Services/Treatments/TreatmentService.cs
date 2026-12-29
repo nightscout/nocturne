@@ -464,6 +464,28 @@ internal class TreatmentService : ITreatmentService
             : write();
 
     /// <inheritdoc />
+    public async Task<T> AnnouncingFoodsAsync<T>(
+        Func<Task<IReadOnlyCollection<Guid>>> carbIntakeIds, Func<Task<T>> write, CancellationToken cancellationToken = default)
+    {
+        if (_rowChanges is null)
+            return await write();
+
+        IReadOnlyCollection<Guid> changed = [];
+        try
+        {
+            return await _rowChanges.AnnounceAsync(
+                async () => [.. (await carbIntakeIds()).Select(id => new StoredTreatmentRow(typeof(Core.Models.V4.CarbIntake), id))],
+                write, cancellationToken, foodsChanged: carbs => changed = carbs);
+        }
+        finally
+        {
+            // The write can fail after its commit.
+            if (_meals is not null)
+                await _meals.SendFoodsAsync(changed);
+        }
+    }
+
+    /// <inheritdoc />
     public async Task<T> AnnouncingPurgeAsync<T>(
         DateTime now, Func<DateTime, DateTime, Task<ILookup<Type, Guid>>> current, Func<Task<T>> purge, Func<T, long> deleted,
         CancellationToken cancellationToken = default)

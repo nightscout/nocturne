@@ -77,14 +77,16 @@ internal sealed class ServedRowChanges(
     /// <param name="write">The write.</param>
     /// <param name="ct">Cancels the first read and the write.</param>
     /// <param name="joins">The correlation id the write moves the rows to, if any.</param>
+    /// <param name="foodsChanged">Told of the carb intakes whose treatments are served with another food than before the write.</param>
     public async Task<T> AnnounceAsync<T>(
-        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct, Guid? joins = null)
+        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct, Guid? joins = null,
+        Action<IReadOnlyCollection<Guid>>? foodsChanged = null)
     {
         var gate = Gates.GetOrAdd(services.GetService<ITenantAccessor>()?.TenantId ?? Guid.Empty, _ => new SemaphoreSlim(1, 1));
         var entered = await gate.WaitAsync(TurnWithin, ct);
         try
         {
-            return await AnnounceInTurnAsync(rows, write, joins, ct);
+            return await AnnounceInTurnAsync(rows, write, joins, foodsChanged, ct);
         }
         finally
         {
@@ -94,7 +96,8 @@ internal sealed class ServedRowChanges(
     }
 
     private async Task<T> AnnounceInTurnAsync<T>(
-        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, Guid? joins, CancellationToken ct)
+        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, Guid? joins,
+        Action<IReadOnlyCollection<Guid>>? foodsChanged, CancellationToken ct)
     {
         using var told = telling?.ByTheWriter();
         var held = overlapping?.Held ?? new HeldDocuments();
@@ -122,7 +125,7 @@ internal sealed class ServedRowChanges(
             finally
             {
                 if (before.Count > 0)
-                    await SendChangesAsync(held, before, began);
+                    await SendChangesAsync(held, before, began, foodsChanged);
             }
         }
         finally
@@ -131,12 +134,13 @@ internal sealed class ServedRowChanges(
         }
     }
 
-    private async Task SendChangesAsync(HeldDocuments held, IReadOnlyList<ServedRows> before, long? began)
+    private async Task SendChangesAsync(
+        HeldDocuments held, IReadOnlyList<ServedRows> before, long? began, Action<IReadOnlyCollection<Guid>>? foodsChanged)
     {
         var entered = await held.Telling.WaitAsync(TurnWithin);
         try
         {
-            await SendChangesInTurnAsync(held, before, began);
+            await SendChangesInTurnAsync(held, before, began, foodsChanged);
         }
         finally
         {
@@ -145,7 +149,8 @@ internal sealed class ServedRowChanges(
         }
     }
 
-    private async Task SendChangesInTurnAsync(HeldDocuments clients, IReadOnlyList<ServedRows> before, long? began)
+    private async Task SendChangesInTurnAsync(
+        HeldDocuments clients, IReadOnlyList<ServedRows> before, long? began, Action<IReadOnlyCollection<Guid>>? foodsChanged)
     {
         var now = await TryReadAsync<List<ServedRows>?>(
             async projection =>
@@ -159,6 +164,7 @@ internal sealed class ServedRowChanges(
         if (now is null)
             return;
 
+        foodsChanged?.Invoke(CarbsOfAnotherFood(before, now));
         var held = clients.Of(
             before.Concat(now).SelectMany(read => read.Treatments), before.Concat(now).SelectMany(read => read.Around).Select(row => row.Id));
         var after = ById(now.SelectMany(n => n.Treatments));
@@ -267,6 +273,17 @@ internal sealed class ServedRowChanges(
 
     private Task<IReadOnlySet<Guid>> WithheldAsync(IReadOnlyCollection<Guid> rows) =>
         ReadAsync(projection => projection.GetWithheldFromLoopsAsync(rows, CancellationToken.None));
+
+    private static List<Guid> CarbsOfAnotherFood(IReadOnlyList<ServedRows> before, IReadOnlyList<ServedRows> now)
+    {
+        var was = ById(before.SelectMany(b => b.Treatments));
+        return
+        [
+            .. ById(now.SelectMany(n => n.Treatments)).Values
+                .Where(t => was.TryGetValue(t.Id!, out var old) && (old.FoodType, old.Fat, old.Protein) != (t.FoodType, t.Fat, t.Protein))
+                .Select(t => t.CarbsRecordId ?? t.RecordId).OfType<Guid>(),
+        ];
+    }
 
     private static Dictionary<string, Treatment> ById(IEnumerable<Treatment> served) =>
         served.Where(t => t.Id is not null).DistinctBy(t => t.Id).ToDictionary(t => t.Id!, StringComparer.Ordinal);

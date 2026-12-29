@@ -139,6 +139,18 @@ internal sealed class V4TreatmentChanges(
     }
 
     /// <summary>
+    /// Sends the treatments of <paramref name="carbIntakes"/>, whose food changed and not their carbs, but for those this
+    /// action sends itself (<see cref="FoodsWritten"/>). Only what upstream holds already is sent (<see cref="OnlySent"/>).
+    /// </summary>
+    public Task SendFoodsAsync(IEnumerable<Guid> carbIntakes)
+    {
+        var changes = new V4TreatmentChanges(scopes, tenant, logger) { OnlySent = true };
+        foreach (var id in carbIntakes.Where(id => !CarbsWithFoods.ContainsKey(id)))
+            changes.CarbsWithFoods[id] = 0;
+        return changes.IsEmpty ? Task.CompletedTask : DetachedUpstreamSend.BeforeAnswerAsync(changes.SendApartAsync());
+    }
+
+    /// <summary>
     /// Sends that a connector deleted <paramref name="rows"/>, which takes back what its source reported, as
     /// <see cref="SendTakenBackAsync"/> does for an app.
     /// </summary>
