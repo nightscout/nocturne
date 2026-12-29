@@ -654,9 +654,7 @@ public partial class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTe
 
         await DeleteAsync(suspend, Delete.V1);
 
-        // The delivering status had already opened the suspension of the suspended one before it, up to the resume.
-        (await SuspensionsAsync()).Should().Equal(
-            delivering ? [(At(2), (DateTime?)At(7)), (At(7), (DateTime?)At(10))] : [(At(2), (DateTime?)At(10))]);
+        (await SuspensionsAsync()).Should().Equal([(At(2), (DateTime?)At(10))]);
     }
 
     [Fact]

@@ -196,6 +196,16 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             [.. reported.Expiries.Select(EndOf), .. endsOfExpired],
             folds.Where(f => f.Suspension is not null).ToDictionary(f => f.Suspension!, f => f.Pump), storedBy);
         await statuses.ReadResumedRunsAsync(folds.Where(f => f.RepeatsASuspended).Select(f => f.Pump), spans, ct);
+        if (statuses.ResumedRuns.Count > 0)
+        {
+            // A suspension that the resume event ended can be before the window read around the batch.
+            await ReadSuspensionsAroundAsync(
+                [.. transitions.OfType<PumpTransition.Resume>().Select(r => r.Prior).OfType<PumpTransition.Suspend>()
+                    .Where(p => statuses.ResumedRuns.Any(r => r.Holds(p.Key)) && !HoldsASuspensionAt(spans, p.At)).Select(p => p.At)],
+                spans, ct);
+            openerOf = await OpenersAsync(spans, openers, ct);
+        }
+
         await statuses.ReadRepeatedAsync(spans[StateSpanCategory.PumpMode], ct);
         var counted = PastACutEnd(transitions, spans[StateSpanCategory.PumpMode], openerOf, statuses.Repeated);
         await statuses.ReadStoredResumesAsync(transitions, counted, spans, ct);
