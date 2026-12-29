@@ -200,7 +200,7 @@ public class ClientDevicesController : ControllerBase
     /// </summary>
     [HttpPost("{id:guid}/alerts/{excursionId:guid}/shown")]
     [Authorize]
-    [RequireScope(Scope.AlertsRead)]
+    [RequireScope(Scope.DeviceNotify)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
@@ -220,7 +220,7 @@ public class ClientDevicesController : ControllerBase
     /// </summary>
     [HttpPost("{id:guid}/alerts/{excursionId:guid}/seen")]
     [Authorize]
-    [RequireScope(Scope.AlertsRead)]
+    [RequireScope(Scope.DeviceNotify)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
