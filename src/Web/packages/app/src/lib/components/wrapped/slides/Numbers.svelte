@@ -355,6 +355,11 @@
     font-weight: 700;
     color: var(--story-ink);
   }
+  @media (max-height: 600px) {
+    .year-count {
+      font-size: 30px;
+    }
+  }
   @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     .year-count {
       font-size: min(32px, 7dvh);
