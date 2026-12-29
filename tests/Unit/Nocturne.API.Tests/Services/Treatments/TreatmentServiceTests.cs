@@ -199,6 +199,35 @@ public class TreatmentServiceTests
             It.Is<IReadOnlyList<Treatment>>(announced => announced.Single().Id == "held"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>An exercise is told of as it was sent, and so holds the dose already.</summary>
+    [Fact]
+    public async Task CreateTreatmentsAsync_WhenAnExerciseSentWithADoseDoesNotReadBack_TellsOfTheDoseOnce()
+    {
+        var sent = new Treatment { Id = "exercise", EventType = "Exercise", Insulin = 2 };
+        var dose = new Treatment { Id = "dose", EventType = "Correction Bolus", Insulin = 2 };
+        _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>(), It.IsAny<TreatmentWriteMode>()))
+            .Callback<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, ICollection<StoredTreatment>?, TreatmentWriteMode>((_, _, _, landed, _) =>
+            {
+                landed!.Add(new StoredTreatment.Unnamed(sent) { HasBeside = true });
+                landed.Add(new StoredTreatment.Named(dose, 0)
+                {
+                    IsBeside = true,
+                    NamedBy = new StoredTreatmentRow(typeof(V4Models.Bolus), Guid.CreateVersion7()),
+                });
+            })
+            .ReturnsAsync(new BulkWrite<Treatment>([sent], 0));
+        ReadsBack(null, dose);
+        var told = new List<Treatment>();
+        _mockEvents.Setup(x => x.OnServedChangedAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<Treatment>, IReadOnlyList<Treatment>, IReadOnlyList<Treatment>, CancellationToken>(
+                (created, updated, _, _) => told.AddRange([.. created, .. updated]));
+
+        await _treatmentService.CreateTreatmentsAsync([new Treatment()]);
+
+        told.Should().ContainSingle().Which.Should().BeSameAs(sent);
+    }
+
     [Theory]
     [InlineData(typeof(NullReferenceException))]
     [InlineData(typeof(OperationCanceledException))]
@@ -1078,7 +1107,7 @@ public class TreatmentServiceTests
             .ReturnsAsync(new BulkWrite<Treatment>(created, 0));
 
     /// <summary>Reads serve <paramref name="served"/> for the stored treatments, in order.</summary>
-    private void ReadsBack(params Treatment[] served) =>
+    private void ReadsBack(params Treatment?[] served) =>
         _mockStore.Setup(x => x.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TreatmentReadBack(served, new HashSet<Guid>()));
 }
