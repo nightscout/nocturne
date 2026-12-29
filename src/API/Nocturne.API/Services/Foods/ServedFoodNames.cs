@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models.V4;
@@ -23,14 +24,14 @@ public sealed class ServedFoodNames(ITreatmentFoodRepository lines, ITreatmentSe
             () => lines.GetCarbIntakesWithFoodAsync(time.GetUtcNow().UtcDateTime - Window, ct), write, ct);
 
     /// <summary>
-    /// Runs <paramref name="write"/>, which gives the stored <paramref name="carbs"/> the food lines of others. Of those,
-    /// the ones within <see cref="Window"/> are told of: a clean-up of a source can go through years of them.
+    /// Runs <paramref name="write"/>, with which a connector gives the stored <paramref name="carbs"/> the food lines of
+    /// others. Those its sync told of without the lines (<see cref="CurrentTreatments"/>) are told of again.
     /// </summary>
     public Task AnnouncingGivenLinesAsync(IEnumerable<CarbIntake> carbs, Func<Task> write, CancellationToken ct)
     {
-        var since = time.GetUtcNow().UtcDateTime - Window;
-        Guid[] recent = [.. carbs.Where(c => c.Timestamp >= since).Select(c => c.Id).Distinct()];
-        return recent.Length == 0 ? write() : AnnouncingAsync(() => Task.FromResult<IReadOnlyCollection<Guid>>(recent), write, ct);
+        var now = time.GetUtcNow().UtcDateTime;
+        Guid[] told = [.. carbs.Where(c => CurrentTreatments.Holds(c, now)).Select(c => c.Id).Distinct()];
+        return told.Length == 0 ? write() : AnnouncingAsync(() => Task.FromResult<IReadOnlyCollection<Guid>>(told), write, ct);
     }
 
     /// <summary>

@@ -308,7 +308,8 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
     [Theory]
     [InlineData(WriteOrigin.Live, 0, true)]
     [InlineData(WriteOrigin.Backfill, 0, true)]
-    [InlineData(WriteOrigin.Live, 49, false)]
+    [InlineData(WriteOrigin.Live, 58, true)]
+    [InlineData(WriteOrigin.Live, 61, false)]
     public async Task Carbs_that_a_connector_gives_the_foods_of_an_entry_are_told_of_with_them(WriteOrigin origin, int hoursAgo, bool told)
     {
         var at = _at.AddHours(-hoursAgo).UtcDateTime;
