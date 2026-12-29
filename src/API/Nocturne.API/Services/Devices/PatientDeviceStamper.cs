@@ -38,7 +38,15 @@ internal sealed class PatientDeviceStamper : IPatientDeviceStamper
     }
 
     /// <inheritdoc />
-    public async Task StampAsync(
+    public Task StampAsync(
+        IReadOnlyList<IDeviceAttributed> records,
+        IReadOnlyList<DeviceCategory> categories,
+        string? batchSource,
+        CancellationToken ct = default) =>
+        TryStampAsync(records, categories, batchSource, ct);
+
+    /// <inheritdoc />
+    public async Task<bool> TryStampAsync(
         IReadOnlyList<IDeviceAttributed> records,
         IReadOnlyList<DeviceCategory> categories,
         string? batchSource,
@@ -47,11 +55,13 @@ internal sealed class PatientDeviceStamper : IPatientDeviceStamper
         try
         {
             await StampCoreAsync(records, categories, batchSource, ct);
+            return true;
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to resolve PatientDeviceId for batch from {Source}", batchSource);
+            return false;
         }
     }
 
