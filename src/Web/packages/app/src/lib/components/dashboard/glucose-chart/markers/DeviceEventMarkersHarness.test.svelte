@@ -2,13 +2,13 @@
   import { Chart, Svg } from "layerchart";
   import { scaleTime } from "d3-scale";
   import { DeviceEventMarkers, partialView, setGlucoseChartContext } from "@nocturne/charts";
-  import type { DeviceEventMarkerData } from "@nocturne/charts";
+  import type { DeviceEventMarkerData, MarkerClick } from "@nocturne/charts";
   import { computeTrackLayout } from "@nocturne/charts/core";
   import { appChartContext } from "../app-chart-context.svelte";
 
   interface Props {
     markers: DeviceEventMarkerData[];
-    onMarkerClick?: (recordId: string) => void;
+    onMarkerClick?: MarkerClick;
   }
 
   let { markers, onMarkerClick }: Props = $props();
