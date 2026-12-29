@@ -394,7 +394,7 @@ public class GlucoseStatusClassifierTests
     [InlineData(20, GlucoseStatus.Stale)]
     public void Classify_aReadingStoredWithoutAValue_isNeverALow(int minutesAgo, GlucoseStatus expected)
     {
-        GlucoseStatusClassifier.Classify(0, Now.AddMinutes(-minutesAgo), null, Defaults, StaleAfter, Now)
+        GlucoseStatusClassifier.Classify(0, Now.AddMinutes(-minutesAgo), null, DefaultBounds, StaleAfter, Now)
             .Should().Be(expected);
     }
 
