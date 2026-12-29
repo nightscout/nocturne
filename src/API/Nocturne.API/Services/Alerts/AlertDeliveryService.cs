@@ -605,15 +605,17 @@ internal sealed class AlertDeliveryService(
 
     /// <summary>
     /// The channels a test fire does not send to, by position in <paramref name="channels"/>: those
-    /// <see cref="SendToProviderAsync"/> skips for their state.
+    /// <see cref="SendToProviderAsync"/> skips for their state, and those a demo site holds back.
     /// </summary>
-    private static List<AlertChannelNotSent> NotSent(
+    private List<AlertChannelNotSent> NotSent(
         IReadOnlyList<AlertRuleChannelSnapshot> channels, AlertChannelStates states)
     {
         var notSent = new List<AlertChannelNotSent>();
         for (var i = 0; i < channels.Count; i++)
         {
-            if (states.Of(channels[i]) is { IsActive: false } verdict)
+            if (StaysInDemo(tenantAccessor.Context, channels[i].ChannelType))
+                notSent.Add(new AlertChannelNotSent(i, channels[i].ChannelType, AlertChannelState.Stopped));
+            else if (states.Of(channels[i]) is { IsActive: false } verdict)
                 notSent.Add(new AlertChannelNotSent(i, channels[i].ChannelType, verdict.State));
         }
         return notSent;
@@ -642,9 +644,21 @@ internal sealed class AlertDeliveryService(
             IsTest = isTest,
         };
 
-    public async Task MarkDeliveredAsync(Guid deliveryId, string? platformMessageId, string? platformThreadId, CancellationToken ct)
+    public Task MarkDeliveredAsync(Guid deliveryId, string? platformMessageId, string? platformThreadId, CancellationToken ct) =>
+        RecordDeliveredAsync(deliveryId, platformMessageId, platformThreadId, ct);
+
+    public async Task MarkRelayDeliveredAsync(
+        Guid deliveryId, string? platformMessageId, string? platformThreadId, CancellationToken ct)
     {
-        var delivered = await SettleAsync(deliveryId, Outcome.Delivered, platformMessageId, delivery =>
+        if (await RecordDeliveredAsync(deliveryId, platformMessageId, platformThreadId, ct) is { ViaRelay: true })
+            await relay.RecordSendAsync(true, ct);
+    }
+
+    /// <returns>The delivery, or null when there is none or it stays failed.</returns>
+    private async Task<AlertDeliveryEntity?> RecordDeliveredAsync(
+        Guid deliveryId, string? platformMessageId, string? platformThreadId, CancellationToken ct)
+    {
+        return await SettleAsync(deliveryId, Outcome.Delivered, platformMessageId, delivery =>
         {
             delivery.Status = "delivered";
             delivery.DeliveredAt = timeProvider.GetUtcNow().UtcDateTime;
@@ -653,8 +667,6 @@ internal sealed class AlertDeliveryService(
             delivery.LastError = null;
             delivery.RetryAt = null;
         }, ct);
-        if (delivered?.ViaRelay == true)
-            await relay.RecordSendAsync(true, ct);
     }
 
     public Task MarkFailedAsync(Guid deliveryId, string error, ChatSendFailure failure, CancellationToken ct) =>
@@ -1001,29 +1013,32 @@ internal sealed class AlertDeliveryService(
     public async Task DispatchFallbackAsync(Guid deliveryId, CancellationToken ct)
     {
         AlertDeliveryEntity? row;
+        AlertRuleChannelSnapshot? channel = null;
         await using (var db = await contextFactory.CreateAsync(ct))
         {
             row = await db.AlertDeliveries
                 .FirstOrDefaultAsync(
                     d => d.Id == deliveryId && d.FallbackForDeliveryId != null
                          && d.Status == "pending" && d.DispatchedAt == null, ct);
+            if (row is not null)
+                channel = await FallbackChannelOfAsync(row, ct);
             if (row is not null
-                && (await UnansweredAsync(db, row.AlertInstanceId, timeProvider.GetUtcNow().UtcDateTime, ct))?.Stands(row.CreatedAt) != true)
+                && (channel is null
+                    || (await UnansweredAsync(db, row.AlertInstanceId, timeProvider.GetUtcNow().UtcDateTime, ct))?.Stands(row.CreatedAt) != true))
             {
                 row.Status = "expired";
                 await db.SaveChangesAsync(ct);
                 logger.LogInformation(
-                    "Fallback delivery {DeliveryId} was never sent and its alert needs no fallback now; it is not sent", deliveryId);
+                    "Fallback delivery {DeliveryId} was never sent and its alert or its channel needs none now; it is not sent", deliveryId);
                 return;
             }
         }
 
-        if (row is null)
+        if (row is null || channel is null)
             return;
 
         var payload = JsonSerializer.Deserialize<AlertPayload>(row.Payload)
             ?? throw new InvalidOperationException($"Delivery {deliveryId} has no payload");
-        var channel = new AlertRuleChannelSnapshot(Guid.Empty, Guid.Empty, row.ChannelType, row.Destination, null, 0);
         var states = await StatesAsync([channel], ct);
         if (!await HandOverAsync(deliveryId, ct))
             return;
@@ -1148,6 +1163,17 @@ internal sealed class AlertDeliveryService(
         }
     }
 
+    /// <summary>The error of a delivery a demo site does not send (<see cref="StaysInDemo"/>).</summary>
+    internal const string DemoSendsNothingOutside = "Not sent: a demo site sends nothing outside itself";
+
+    /// <summary>
+    /// Whether a channel is held back because <paramref name="site"/> is a demo, which sends
+    /// only to its own apps.
+    /// </summary>
+    internal static bool StaysInDemo(TenantContext? site, ChannelType channel) =>
+        site is { IsDemo: true }
+        && channel is not (ChannelType.InApp or ChannelType.DeviceAction or ChannelType.HomeAssistant);
+
     private async Task<SendOutcome> SendToProviderAsync(
         AlertDeliveryEntity delivery,
         AlertRuleChannelSnapshot channel,
@@ -1155,6 +1181,12 @@ internal sealed class AlertDeliveryService(
         AlertPayload payload,
         CancellationToken ct)
     {
+        if (StaysInDemo(tenantAccessor.Context, channel.ChannelType))
+        {
+            logger.LogInformation("Delivery {DeliveryId} via {ChannelType} not sent: a demo site", delivery.Id, delivery.ChannelType);
+            return SendOutcome.Failed(DemoSendsNothingOutside, fallBack: null);
+        }
+
         var verdict = states.Of(channel);
         if (!verdict.IsActive)
         {

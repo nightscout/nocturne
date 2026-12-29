@@ -530,8 +530,11 @@ public class OidcLogoutResult
     /// </summary>
     public string? Error { get; set; }
 
-    public static OidcLogoutResult Succeeded(string? providerLogoutUrl = null) =>
-        new() { Success = true, ProviderLogoutUrl = providerLogoutUrl };
+    /// <summary>Whether the call ended a session, rather than finding none to end.</summary>
+    public bool EndedSession { get; set; }
+
+    public static OidcLogoutResult Succeeded(string? providerLogoutUrl = null, bool endedSession = false) =>
+        new() { Success = true, ProviderLogoutUrl = providerLogoutUrl, EndedSession = endedSession };
 
     public static OidcLogoutResult Failed(string error) => new() { Success = false, Error = error };
 }

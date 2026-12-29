@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Extensions;
 using System.Net;
 using System.Text.Json;
 using FluentAssertions;

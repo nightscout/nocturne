@@ -32,13 +32,16 @@ public class SettingsUnavailableResponseTests
     {
         var service = new Mock<ICompressionLowService>();
         service
-            .Setup(s => s.GetSuggestionWithEntriesAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetSuggestionWithEntriesAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new SettingsUnavailableException("UI settings", Mock.Of<DbException>()));
 
         var controller = new CompressionLowController(
             service.Object,
             Mock.Of<ICompressionLowDetectionService>()
-        );
+        )
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
 
         (await controller.GetSuggestion(Guid.NewGuid()))
             .Result.Should()

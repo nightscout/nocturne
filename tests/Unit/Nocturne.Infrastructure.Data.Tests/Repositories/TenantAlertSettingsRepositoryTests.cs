@@ -129,9 +129,9 @@ public class TenantAlertSettingsRepositoryTests
         RelayFallbackChannel[] first = [new(ChannelType.Webhook, "https://example.test/first")];
         RelayFallbackChannel[] second = [new(ChannelType.Webhook, "https://example.test/second")];
 
-        await repo.SetRelayFallbackChannelsAsync(first, default);
+        await repo.ChangeRelayFallbackChannelsAsync(null, (_, _) => first, default);
         (await repo.GetRelayFallbackChannelsAsync(default)).Should().Equal(first);
-        await repo.SetRelayFallbackChannelsAsync(second, default);
+        await repo.ChangeRelayFallbackChannelsAsync(null, (_, _) => second, default);
         (await repo.GetRelayFallbackChannelsAsync(default)).Should().Equal(second);
 
         await using var db = Db();

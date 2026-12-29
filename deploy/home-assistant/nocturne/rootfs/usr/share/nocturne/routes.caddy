@@ -3,13 +3,13 @@
 # bundled Caddy does in front of the gateway.
 (to_nocturne_api) {
 	reverse_proxy 127.0.0.1:5080 {
-		header_up X-Forwarded-For {http.request.client_ip}
+		header_up X-Forwarded-For {client_ip}
 	}
 }
 
 (to_nocturne_api_Instance_Key_Instance_Service_Nocturne_Client_Ip_Nocturne_Client_Ip_Signature) {
 	reverse_proxy 127.0.0.1:5080 {
-		header_up X-Forwarded-For {http.request.client_ip}
+		header_up X-Forwarded-For {client_ip}
 		header_up -X-Instance-Key
 		header_up -X-Instance-Service
 		header_up -X-Nocturne-Client-Ip
@@ -19,7 +19,7 @@
 
 (to_nocturne_web) {
 	reverse_proxy 127.0.0.1:5173 {
-		header_up X-Forwarded-For {http.request.client_ip}
+		header_up X-Forwarded-For {client_ip}
 	}
 }
 

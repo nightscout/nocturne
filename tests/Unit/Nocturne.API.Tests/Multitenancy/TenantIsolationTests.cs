@@ -446,21 +446,21 @@ public class TenantIsolationTests
     public async Task Broadcast_NotificationCreated_TargetsTenantSpecificUserAndRelayGroups()
     {
         var (service, dataClients, _, _, _, _, _) = CreateBroadcastService(TenantA);
-        var notification = new InAppNotificationDto { Id = Guid.NewGuid() };
+        var notification = new InAppNotificationDto { Id = Guid.NewGuid(), Type = EnumWireNames<InAppNotificationType>.Of(InAppNotificationType.MealMatchingSuggestedMatch) };
 
         await service.BroadcastNotificationCreatedAsync("user-123", notification);
 
-        dataClients.Verify(c => c.Group($"{TenantAId}:user-user-123"), Times.Once);
+        dataClients.Verify(c => c.Group($"{TenantAId}:user-user-123-meals"), Times.Once);
         // The tenant-wide copy goes to the infrastructure relay, which only the bridge joins — not
         // to the data group, which any member holding glucose read joins.
         dataClients.Verify(c => c.Group($"{TenantAId}:relay"), Times.Once);
         dataClients.Verify(c => c.Group($"{TenantAId}:authorized"), Times.Never);
-        dataClients.Verify(c => c.Group("user-user-123"), Times.Never);
+        dataClients.Verify(c => c.Group("user-user-123-meals"), Times.Never);
         dataClients.Verify(c => c.Group("relay"), Times.Never);
     }
 
     [Fact]
-    public async Task Broadcast_TrackerUpdate_TargetsTenantSpecificAuthorizedGroup()
+    public async Task Broadcast_TrackerUpdate_TargetsTenantSpecificTrackerGroup()
     {
         var (service, dataClients, _, _, _, _, _) = CreateBroadcastService(TenantA);
 
@@ -469,8 +469,8 @@ public class TenantIsolationTests
             new TrackerInstanceDto { Id = Guid.NewGuid() }
         );
 
-        dataClients.Verify(c => c.Group($"{TenantAId}:authorized"), Times.Once);
-        dataClients.Verify(c => c.Group("authorized"), Times.Never);
+        dataClients.Verify(c => c.Group($"{TenantAId}:trackers"), Times.Once);
+        dataClients.Verify(c => c.Group($"{TenantAId}:authorized"), Times.Never);
     }
 
     [Fact]

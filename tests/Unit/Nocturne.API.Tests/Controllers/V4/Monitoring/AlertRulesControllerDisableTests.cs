@@ -108,7 +108,7 @@ public class AlertRulesControllerDisableTests
             new AlertRuleRetirement(
                 tracker.Object, resolution ?? handler.Object, Mock.Of<IUnevaluableRuleNotice>(),
                 supersession ?? Mock.Of<IAlertSupersessionCheck>()),
-            Mock.Of<ILogger<AlertRulesController>>(), time ?? TimeProvider.System);
+            Mock.Of<ILogger<AlertRulesController>>(), time ?? TimeProvider.System).AsOwner();
 
         return (controller, excursionId, tracker, handler, () => ruleExistedAtClose);
     }

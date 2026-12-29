@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, type Mock } from "vitest";
-import type { ActiveExcursionResponse } from "@nocturne/api-client";
+import type { ChatActiveAlert } from "@nocturne/api-client";
 import type { ActionEvent, Chat, SlashCommandEvent } from "chat";
 import { registerAlertCommands } from "./alerts.js";
 import { runWithContext, type BotRequestContext } from "../lib/request-context.js";
@@ -53,12 +53,12 @@ const asDefault = (c: DirectoryCandidate): DirectoryCandidate => ({
 
 interface ScopedAlerts {
   acknowledgeAsLinkedMember: Mock;
-  getActiveAlerts: Mock;
+  getActiveAsLinkedMember: Mock;
 }
 
 function createContext(
   candidates: DirectoryCandidate[] | null,
-  activeAlerts: ActiveExcursionResponse[] | null = []
+  activeAlerts: ChatActiveAlert[] = []
 ) {
   const resolve = vi.fn().mockResolvedValue(candidates);
   const ambientAcknowledge = vi.fn().mockResolvedValue(undefined);
@@ -76,7 +76,7 @@ function createContext(
           acknowledgedBy: "Sam Tester",
           alreadyAcknowledged: false,
         }),
-        getActiveAlerts: vi.fn().mockResolvedValue(activeAlerts),
+        getActiveAsLinkedMember: vi.fn().mockResolvedValue({ permitted: true, data: activeAlerts }),
       };
       alertsBySlug.set(tenantSlug, alerts);
     }
@@ -475,7 +475,7 @@ describe("/alerts command", () => {
     handler = registerHandlers().commands.get("/alerts")!;
   });
 
-  const excursion = (id: string, ruleName: string): ActiveExcursionResponse => ({
+  const excursion = (id: string, ruleName: string): ChatActiveAlert => ({
     id,
     ruleName,
     startedAt: new Date(Date.now() - 3 * 60_000).toISOString(),
@@ -490,7 +490,12 @@ describe("/alerts command", () => {
 
     await runWithContext(ctx.context, () => handler(event));
 
-    expect(ctx.alertsBySlug.get("work-clinic")!.getActiveAlerts).toHaveBeenCalledOnce();
+    expect(
+      ctx.alertsBySlug.get("work-clinic")!.getActiveAsLinkedMember
+    ).toHaveBeenCalledExactlyOnceWith(WORK.id, {
+      platform: "discord",
+      platformUserId: "discord-user-1",
+    });
     expect(cardFields(post.mock.calls[0]?.[0])).toEqual([
       `Urgent low: Firing, started ${ago(3)}`,
       `High: Firing, started ${ago(3)}`,
@@ -549,13 +554,24 @@ describe("/alerts command", () => {
     expect(post).toHaveBeenCalledExactlyOnceWith("No active alerts for WORK.");
   });
 
-  it("reads a null response as no active alerts", async () => {
-    const ctx = createContext([asDefault(WORK)], null);
-    const { event, post } = createSlashEvent();
+  it("tells a member who may not see alerts so, and not that there are none", async () => {
+    const ctx = createContext([asDefault(WORK)]);
+    const { event, post, postEphemeral } = createSlashEvent();
+    ctx.scopedApiFactory.mockImplementation(
+      () =>
+        ({
+          alerts: { getActiveAsLinkedMember: vi.fn().mockResolvedValue({ permitted: false }) },
+        }) as unknown as BotApiClient
+    );
 
     await runWithContext(ctx.context, () => handler(event));
 
-    expect(post).toHaveBeenCalledExactlyOnceWith("No active alerts for WORK.");
+    expect(post).not.toHaveBeenCalled();
+    expect(postEphemeral).toHaveBeenCalledExactlyOnceWith(
+      event.user,
+      "You do not have permission to see the alerts of WORK.",
+      { fallbackToDM: true }
+    );
   });
 
   it("reports a failed lookup", async () => {
@@ -565,7 +581,7 @@ describe("/alerts command", () => {
       () =>
         ({
           alerts: {
-            getActiveAlerts: vi.fn().mockRejectedValue(new Error("503")),
+            getActiveAsLinkedMember: vi.fn().mockRejectedValue(new Error("503")),
           },
         }) as unknown as BotApiClient
     );

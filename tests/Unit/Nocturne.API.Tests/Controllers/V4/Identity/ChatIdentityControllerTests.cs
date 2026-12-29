@@ -134,7 +134,7 @@ public class ChatIdentityControllerTests : IDisposable
         return token;
     }
 
-    private ChatIdentityController CreateController(bool withSubject = true, Guid? tenantId = null)
+    private ChatIdentityController CreateController(bool withSubject = true, Guid? tenantId = null, string? appScope = null)
     {
         var tenantAccessor = SettableTenantAccessor.Resolved(tenantId ?? _tenantId);
 
@@ -142,6 +142,8 @@ public class ChatIdentityControllerTests : IDisposable
         httpContext.Items["AuthContext"] = new AuthContext
         {
             IsAuthenticated = true,
+            AuthType = appScope is null ? AuthType.None : AuthType.OAuthAccessToken,
+            Scopes = [appScope ?? Scope.IdentityRead],
             SubjectId = withSubject ? _callerSubjectId : null,
             TenantId = _tenantId,
         };
@@ -253,6 +255,19 @@ public class ChatIdentityControllerTests : IDisposable
         var link = SingleLink(await CreateController().GetLinks(CancellationToken.None));
 
         link.PlatformUserId.Should().Be(CallerChatUser);
+    }
+
+    [Theory]
+    [InlineData(Scope.AlertsRead, null)]
+    [InlineData(Scope.IdentityRead, CallerChatUser)]
+    public async Task GetLinks_returns_the_callers_own_platform_user_id_to_an_app_with_the_identity_scope(string scope, string? expected)
+    {
+        InsertLink(_tenantId, _callerSubjectId, "lily", isDefault: true);
+
+        var link = SingleLink(await CreateController(appScope: scope).GetLinks(CancellationToken.None));
+
+        link.PlatformUserId.Should().Be(expected);
+        link.IsOwnedByCaller.Should().BeTrue();
     }
 
     [Fact]

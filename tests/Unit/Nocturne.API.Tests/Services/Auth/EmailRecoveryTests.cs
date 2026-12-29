@@ -485,7 +485,7 @@ public class EmailRecoveryTests : IDisposable
         var contexts = Contexts(_tenantId);
         return await controller.RecoveryModeRedeem(
             new RecoveryModeRedeemRequest { Code = code }, _loginCodes,
-            new MemberRecoveryEligibility(new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System), _delivery));
+            new MemberRecoveryEligibility(new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System), new TeamRepository(contexts), _delivery));
     }
 
     private static bool StartedASession(ActionResult<RecoveryModeRedeemResponse> result, ControllerBase controller) =>
@@ -670,16 +670,17 @@ public class EmailRecoveryTests : IDisposable
     }
 
     [Fact]
-    public async Task RedeemingARecoveryLink_InvalidatesTheMembersOwnRecoveryCodes()
+    public async Task RedeemingARecoveryLink_InvalidatesTheMembersOwnRecoveryCodesAndForgetsTheirTrustedDevices()
     {
         var memberId = await SeedMemberAsync("Rhys");
         var recoveryCodes = new Mock<IRecoveryCodeService>();
+        var trustedDevices = new Mock<ITrustedDeviceService>();
         var contexts = Contexts(_tenantId);
         var controller = new PasskeyController(
             new Mock<IPasskeyService>().Object,
             new SignInCompletion(new Mock<ITotpService>().Object, new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System), new Mock<ISessionService>().Object, new Mock<ISubjectService>().Object, new Mock<IAuthAuditService>().Object),
             PasskeyEnrolments.NotReached(),
-            new Mock<ITrustedDeviceService>().Object,
+            trustedDevices.Object,
             recoveryCodes.Object,
             new RecoverySession(contexts, _loginCodes, new TenantMemberService(new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), TimeProvider.System), Options.Create(new OidcOptions()), Mock.Of<IPendingIdentityLinkRepository>(), NullLogger<RecoverySession>.Instance),
             new Mock<ISubjectService>().Object, new Mock<IAuthAuditService>().Object,
@@ -695,6 +696,7 @@ public class EmailRecoveryTests : IDisposable
 
         result.Result.Should().BeOfType<OkObjectResult>();
         recoveryCodes.Verify(r => r.InvalidateAllAsync(memberId, It.IsNotNull<DbUnitOfWork>()), Times.Once);
+        trustedDevices.Verify(t => t.RevokeAllAsync(memberId, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     #endregion

@@ -9,10 +9,12 @@ using Nocturne.API.Services.Migration;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -163,27 +165,26 @@ public class AlertSetupService(
     }
 
     /// <summary>
-    /// Keeps a stopped channel on every starter rule where it has stopped: the caller becomes the member
-    /// who added it, so it stops at <paramref name="callerAccessEndsAt"/>, or never when that is null.
+    /// Keeps a stopped channel on every starter rule where it has stopped: <paramref name="caller"/> becomes
+    /// the member who added it, so it stops when their access ends, or never when it has no end.
     /// A copy that has not stopped keeps the member who added it. A channel that no longer stops
     /// anywhere is left as it is.
     /// </summary>
     /// <exception cref="KeyNotFoundException">No starter rule has a channel with this id.</exception>
     /// <exception cref="InputRefusedException">The channel goes to a member, so there is nothing to keep.</exception>
     /// <exception cref="ConflictRefusedException">The onboarder is a helper.</exception>
-    public async Task<AlertSetupStatus> KeepChannelAsync(
-        Guid callerId, DateTime? callerAccessEndsAt, Guid channelId, CancellationToken ct)
+    public async Task<AlertSetupStatus> KeepChannelAsync(CredentialMaker caller, Guid channelId, CancellationToken ct)
     {
         await using (var unit = await DbUnitOfWork.OpenAsync(contexts, ct))
-            await unit.CommitAsync(token => RestampStoppedAsync(unit, callerId, callerAccessEndsAt, channelId, token), ct);
+            await unit.CommitAsync(token => RestampStoppedAsync(unit, caller, channelId, token), ct);
 
-        return await GetAsync(callerId, ct);
+        return await GetAsync(caller.SubjectId, ct);
     }
 
-    private async Task RestampStoppedAsync(
-        DbUnitOfWork unit, Guid callerId, DateTime? callerAccessEndsAt, Guid channelId, CancellationToken ct)
+    private async Task RestampStoppedAsync(DbUnitOfWork unit, CredentialMaker caller, Guid channelId, CancellationToken ct)
     {
         var db = unit.Context;
+        var saver = await MemberCreations.LockMakerAsync(unit, caller, ct);
         if (await RoutingAsync(db, ct) == AlertRouting.LeftForRecipient)
             throw new ConflictRefusedException("The person this is handed over to chooses where alerts go.");
 
@@ -200,7 +201,7 @@ public class AlertSetupService(
             throw new InputRefusedException(AlertRuleChannelWriter.KeepMemberChannelDetail);
 
         foreach (var copy in copies.Where(c => states.Of(c).State == AlertChannelState.Stopped))
-            await writer.RestampChannelAsync(copy.AlertRuleId, copy.Id, callerId, callerAccessEndsAt, ct);
+            await writer.RestampChannelAsync(copy.AlertRuleId, copy.Id, saver.SubjectId, saver.AccessEndsAt, ct);
 
         await db.SaveChangesAsync(ct);
     }
@@ -213,7 +214,7 @@ public class AlertSetupService(
     /// mmol/L never moves it. A changed threshold changes only the stored <c>value</c>, so a clear
     /// margin stays. A rule the rule editor made into more than a numeric threshold keeps its
     /// conditions and resolve condition as they are, and a threshold sent for it is ignored. A channel with a typed-in destination
-    /// stops at <paramref name="callerAccessEndsAt"/>, when the caller's access ends. A save starts
+    /// stops when the access of <paramref name="caller"/> ends. A save starts
     /// no channel that has stopped (<see cref="StoppedAsStored"/>); only <see cref="KeepChannelAsync"/> does.
     /// </summary>
     /// <remarks>
@@ -227,39 +228,41 @@ public class AlertSetupService(
     /// a rule turned on reads one that is gone (<see cref="RuleReferenceResolver.MissingTargets"/>).
     /// </exception>
     /// <exception cref="ConflictRefusedException">The onboarder is a helper, who leaves alerts to the recipient.</exception>
-    public async Task<AlertSetupStatus> SaveAsync(
-        Guid callerId, DateTime? callerAccessEndsAt, SaveAlertSetupRequest request, CancellationToken ct)
+    /// <exception cref="MemberAccessChangedException"><paramref name="caller"/> was read as a member and is one no longer.</exception>
+    public async Task<AlertSetupStatus> SaveAsync(CredentialMaker caller, SaveAlertSetupRequest request, CancellationToken ct)
     {
         try
         {
-            return await SaveOnceAsync(callerId, callerAccessEndsAt, request, ct);
+            return await SaveOnceAsync(caller, request, ct);
         }
         catch (DbUpdateException e) when (e.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation })
         {
-            return await SaveOnceAsync(callerId, callerAccessEndsAt, request, ct);
+            return await SaveOnceAsync(caller, request, ct);
         }
     }
 
     private async Task<AlertSetupStatus> SaveOnceAsync(
-        Guid callerId, DateTime? callerAccessEndsAt, SaveAlertSetupRequest request, CancellationToken ct)
+        CredentialMaker caller, SaveAlertSetupRequest request, CancellationToken ct)
     {
         await using (var unit = await DbUnitOfWork.OpenAsync(contexts, ct))
         {
             var retired = await unit.CommitAsync(
-                token => SaveStartersAsync(unit, callerId, callerAccessEndsAt, request, token), ct: ct);
+                token => SaveStartersAsync(unit, caller, request, token), ct: ct);
             rearm.Committed();
             if (retired.Count > 0)
                 await retirement.CloseDisabledAsync(retired, unit.Context.TenantId, CancellationToken.None);
         }
 
-        return await GetAsync(callerId, ct);
+        return await GetAsync(caller.SubjectId, ct);
     }
 
     /// <returns>The rules the save turned off, which the caller closes once it has committed.</returns>
     private async Task<IReadOnlyList<Guid>> SaveStartersAsync(
-        DbUnitOfWork unit, Guid callerId, DateTime? callerAccessEndsAt, SaveAlertSetupRequest request, CancellationToken ct)
+        DbUnitOfWork unit, CredentialMaker caller, SaveAlertSetupRequest request, CancellationToken ct)
     {
         var db = unit.Context;
+        var callerId = caller.SubjectId;
+        var saver = await MemberCreations.LockMakerAsync(unit, caller, ct);
         var routing = await RoutingAsync(db, ct);
         if (routing == AlertRouting.LeftForRecipient)
             throw new ConflictRefusedException("The person this is handed over to chooses where alerts go.");
@@ -277,7 +280,7 @@ public class AlertSetupService(
             channelRequests, AlertRuleChannelWriter.NoStoredRecipients, db, members, callerId, time.GetUtcNow().UtcDateTime, ct) is { } badChannel)
             throw new InputRefusedException(badChannel);
 
-        var channelWrites = await _channels.ToWritesAsync(channelRequests, callerId, callerAccessEndsAt, db, ct);
+        var channelWrites = await _channels.ToWritesAsync(channelRequests, saver.SubjectId, saver.AccessEndsAt, db, ct);
         var stopped = await StoppedChannelsAsync(starters.Values, db.TenantId, ct);
         var rearmed = new List<Guid>();
         var retired = new List<Guid>();

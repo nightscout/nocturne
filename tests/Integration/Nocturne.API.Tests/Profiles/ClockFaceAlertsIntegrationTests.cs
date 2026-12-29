@@ -72,6 +72,29 @@ public class ClockFaceAlertsIntegrationTests : ApiIntegrationTestBase
     }
 
     [Fact]
+    public async Task The_faces_are_listed_to_a_session_and_to_an_approved_app_that_reads_glucose()
+    {
+        var faceId = await CreateFaceAsync(showAlerts: true);
+        var minted = await _owner.PostAsJsonAsync("/api/auth/direct-grants", new { label = "reader", scopes = new[] { "glucose.read" } });
+        var token = JsonNode.Parse(await minted.Content.ReadAsStringAsync())!["token"]!.GetValue<string>();
+        using var app = AuthTestHelpers.CreateBearerClient(Fixture, token);
+
+        using var refused = await app.GetAsync("/api/v4/clockfaces");
+        (await refused.Content.ReadAsStringAsync()).Should().NotContain(faceId.ToString());
+        refused.StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        (await _owner.GetStringAsync("/api/v4/clockfaces")).Should().Contain(faceId.ToString());
+        foreach (var (scope, listed) in new[] { ("glucose.read", true), ("treatments.read", false) })
+        {
+            var clientId = await AuthTestHelpers.RegisterOAuthClientAsync(_owner, scope: scope);
+            var approved = await AuthTestHelpers.ExecutePkceFlowAsync(_owner, clientId, scope: scope);
+            using var client = AuthTestHelpers.CreateBearerClient(Fixture, approved.AccessToken);
+            using var response = await client.GetAsync("/api/v4/clockfaces");
+            response.StatusCode.Should().Be(listed ? HttpStatusCode.OK : HttpStatusCode.Forbidden, scope);
+        }
+    }
+
+    [Fact]
     public async Task AFaceNotShowingAlerts_ServesNone()
     {
         var faceId = await CreateFaceAsync(showAlerts: false);

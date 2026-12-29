@@ -25,6 +25,7 @@ public sealed record NewSubject(
     bool IsDemoSubject = false,
     string ApprovalStatus = "Approved",
     string? AccessRequestMessage = null,
+    Guid? AccessRequestTenantId = null,
     Guid? Id = null,
     IReadOnlyList<string>? RoleNames = null,
     NewOidcLink? OidcIdentity = null,
@@ -69,6 +70,9 @@ public sealed record SubjectRecord(
     DateTime? LastLoginAt,
     IReadOnlyList<Role> Roles)
 {
+    /// <summary>The tenant this subject's access request was made on; null when it made none or it is not known.</summary>
+    public Guid? AccessRequestTenantId { get; init; }
+
     /// <summary>Whether this is an active account of a person who signs in on this server.</summary>
     public bool HoldsStanding => SubjectStanding.Holds(IsActive, IsSystemSubject, IsDemoSubject, Kind);
 }

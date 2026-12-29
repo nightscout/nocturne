@@ -8,6 +8,7 @@ using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Xunit;
+using CredentialMaker = Nocturne.Core.Models.Authorization.CredentialMaker;
 
 namespace Nocturne.API.Tests.Controllers;
 

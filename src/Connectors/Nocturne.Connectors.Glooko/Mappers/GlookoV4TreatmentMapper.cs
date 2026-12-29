@@ -1293,10 +1293,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             && graph.TryGetValue(at.ToUnixTimeSeconds(), out var drawn))
             return drawn;
 
-        var foods = LiveFoods(meal).ToList();
-        return foods.Count > 0 && foods.All(food => food.Carbs is not null)
-            ? (double)foods.Sum(food => food.Carbs!.Value.ToDecimal())
-            : null;
+        var foods = LiveFoods(meal).Select(food => food.Carbs.OrUnknown(ValueLimits.Grams)?.ToDecimal()).ToList();
+        return foods.Count > 0 && !foods.Contains(null) ? (double)foods.Sum()!.Value : null;
     }
 
     /// <summary>

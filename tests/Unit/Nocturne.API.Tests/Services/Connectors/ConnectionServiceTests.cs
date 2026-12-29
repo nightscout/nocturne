@@ -94,7 +94,7 @@ public class ConnectionServiceTests
         Guid? subject = null,
         DateTime? revokedAt = null,
         DateTime? lastUsedAt = null,
-        OAuthClientIdentity identity = OAuthClientIdentity.Verified) =>
+        OAuthClientIdentity identity = OAuthClientIdentity.Claimed) =>
         new(
             Guid.NewGuid(), Guid.NewGuid(), clientEntityId, client, identity,
             subject ?? Viewer, null, type, ["*"], label, Now.UtcDateTime.AddDays(-10), lastUsedAt, null, null,
@@ -785,6 +785,25 @@ public class ConnectionServiceTests
         var overview = await ListAsync();
 
         overview.Connections.Should().ContainSingle().Which.TimeZone.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(ConnectorSyncReason.OtherPersonListed, "Bob")]
+    [InlineData(ConnectorSyncReason.RateLimited, null)]
+    public async Task AConnectorThatWaitsForAnAnswerNamesTheOtherPerson(ConnectorSyncReason reason, string? expected)
+    {
+        _statuses.Add(new ConnectorStatusDto
+        {
+            Id = "eversense", Name = "eversense", Status = ConnectionStatus.Error, IsEnabled = true,
+            HasDatabaseConfig = true, StateReason = reason,
+        });
+        _connectorState
+            .Setup(c => c.VendorAsync(It.IsAny<string>(), FollowedPerson.VendorStateKey, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(JsonNode.Parse("""{"person":{"id":"1","name":"Ann"},"other":{"id":"2","name":"Bob"}}"""));
+
+        var overview = await ListAsync();
+
+        overview.Connections.Should().ContainSingle().Which.OtherPerson?.Name.Should().Be(expected);
     }
 
     [Fact]
