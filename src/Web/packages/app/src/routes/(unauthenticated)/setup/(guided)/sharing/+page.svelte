@@ -21,6 +21,7 @@
   import { PatientRelationship, SetupHubItemKey, SetupHubItemState } from "#lib/api/index.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+  import PlanBadge from "#lib/setup-plan/PlanBadge.svelte";
   import { plannedAudiences } from "#lib/setup-plan/plan-meaning.svelte.js";
   import {
     familyRoleChoices,
@@ -50,7 +51,8 @@
 
   /** Null until the person changes what their plan selected. */
   let picked = $state<SharingAudienceId[] | null>(null);
-  const chosen = $derived(picked ?? plannedAudiences(guidePlan.accepted));
+  const planned = $derived(plannedAudiences(guidePlan.accepted));
+  const chosen = $derived(picked ?? planned);
   let error = $state<string | undefined>(undefined);
   let keeping = $state(false);
   let handoverInvited = $state(false);
@@ -164,6 +166,7 @@
             <span class="text-xs leading-relaxed text-muted-foreground">
               {audience.description}
             </span>
+            {#if planned.includes(audience.id)}<PlanBadge />{/if}
           </span>
           {#if on}
             <Check class="absolute right-3 top-3 h-4 w-4 text-primary" />

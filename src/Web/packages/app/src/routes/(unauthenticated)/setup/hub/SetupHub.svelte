@@ -13,6 +13,8 @@
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+  import { ofKind, planParts } from "#lib/setup-plan/plan-marks.js";
   import type { PlanMeaning } from "#lib/setup-plan/plan-meaning.svelte.js";
   import PlanInList from "#lib/setup-plan/PlanInList.svelte";
   import PlanQuestion from "#lib/setup-plan/PlanQuestion.svelte";
@@ -35,6 +37,19 @@
     return new Set<PlanMeaning["kind"]>([
       ...(isOpen(SetupHubItemKey.Sharing) ? [] : (["audience"] as const)),
       ...(isOpen(SetupHubItemKey.Alerts) ? [] : (["alert"] as const)),
+    ]);
+  });
+  const plannedRows = $derived.by(() => {
+    const { marked } = planParts(guidePlan.accepted, {
+      stage: "hub",
+      // The row for a source goes away with the first one that is connected.
+      connected: new Set(),
+      closed: closedKinds,
+    });
+    return new Set<SetupHubItemKey | undefined>([
+      ...(ofKind(marked, "source").length > 0 ? [SetupHubItemKey.ConnectData] : []),
+      ...(ofKind(marked, "audience").length > 0 ? [SetupHubItemKey.Sharing] : []),
+      ...(ofKind(marked, "alert").length > 0 ? [SetupHubItemKey.Alerts] : []),
     ]);
   });
   const complete = $derived(hub !== undefined && hub.openCount === 0);
@@ -160,7 +175,7 @@
             <DropGroup name="setup hub items">
               <ul class="divide-y">
                 {#each hub.items ?? [] as item (item.key)}
-                  <li><HubItemRow {item} {voice} /></li>
+                  <li><HubItemRow {item} {voice} planned={plannedRows.has(item.key)} /></li>
                 {/each}
               </ul>
             </DropGroup>

@@ -46,6 +46,7 @@
 
   import StepSidebar from "./StepSidebar.svelte";
   import SetupChrome from "./SetupChrome.svelte";
+  import PlanBadge from "#lib/setup-plan/PlanBadge.svelte";
   import PlanInSteps from "#lib/setup-plan/PlanInSteps.svelte";
   import { connectedSources, planParts, type PlanSteps } from "#lib/setup-plan/plan-marks.js";
   import PlanQuestion from "#lib/setup-plan/PlanQuestion.svelte";
@@ -331,6 +332,13 @@
         currentStep?.id === "sync" ? (selectedConnectorId ?? selectedUploader?.id ?? null) : null,
     };
   });
+
+  /** The step on the screen signs in to a service of the plan. */
+  const planHere = $derived(
+    currentStep?.id === "connect"
+      ? planNow.marked.includes(MIGRATION_CONNECTOR)
+      : planNow.marked.some((id) => id === planSteps.configuring)
+  );
 
   // ── Progress over a reload ──────────────────────────────────────────
   let progressRestored = $state(false);
@@ -676,6 +684,9 @@
                 />
                 {#if setupRequired}
                   <FormError issues={refusal} focusOnShow class="mx-4 mt-4" />
+                {/if}
+                {#if planHere}
+                  <div class="flex justify-center px-4 pt-4"><PlanBadge /></div>
                 {/if}
                 {#if activeStep?.id === "tenant"}
                   <TenantIdentity onComplete={handleTenantCreated} />
