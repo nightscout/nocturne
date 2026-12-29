@@ -122,6 +122,15 @@ describe("every step", () => {
     }
   });
 
+  it("has no name in the parts that a person can copy for others", () => {
+    const named: StepReader = { asker: { self: false, name: "Zebedee" }, phone: "iphone" };
+    for (const { step, chapter } of all) {
+      const { title, sees, fixes, stops = [] } = stepText(step, chapter, named);
+      const parts = [title, sees, ...fixes.map((f) => f.problem), ...stops.map((s) => s.where)];
+      expect(parts.join(" "), step.id).not.toContain("Zebedee");
+    }
+  });
+
   it("asks for no secret in the guide itself", () => {
     for (const { step, text } of all.filter(
       ({ step: { need } }) => need && need !== "app-shows-glucose"
@@ -188,6 +197,19 @@ describe("Nocturne's own setup", () => {
       "finish-first-run",
     ]);
   });
+});
+
+it("speaks of the key that Nocturne shows: one in the setup, and a token after it", () => {
+  const step: PlanStep = {
+    id: "loop/enter-site-in-app",
+    kind: "enter-site-in-app",
+    product: "loop",
+  };
+  expect(stepText(step, "site", SELF).body[0]).toContain("API key");
+  expect(stepText(step, "glucose", SELF).body[0]).not.toContain("API key");
+  const scan: PlanStep = { id: "rockit/scan-code", kind: "scan-code", product: "rockit" };
+  expect(stepText(scan, "site", SELF).action).toBeUndefined();
+  expect(stepText(scan, "glucose", SELF).action).toBeDefined();
 });
 
 describe("the community for a step", () => {

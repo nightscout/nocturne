@@ -5,9 +5,9 @@ import { stepText } from "./steps.svelte.js";
 import { formatList } from "@nocturne/app/utils/formatting";
 
 /**
- * The text for "Copy my question". It is built from the plan and the selected options, and read as
- * if the person gave no name. Nothing that a person types can get into it: no name, no address of a
- * site, and nothing from a search.
+ * The text for "Copy my question". It is built from the titles and results of the steps and from
+ * the selected options, and none of these ever has a name in it. What a person types does not get
+ * here.
  */
 export function questionText(
   guide: SetupGuide,
@@ -15,10 +15,7 @@ export function questionText(
   step: PlanStep,
   tried: readonly string[]
 ): string {
-  const text = stepText(step, chapter.id, {
-    ...guide.stepReader,
-    asker: { self: guide.reading.asker.self, name: "" },
-  });
+  const text = stepText(step, chapter.id, guide.stepReader);
   const { sensor, pump, system, hosting, start } = guide.reading.selections;
   const chosen = (id: "glucose" | "phone" | "pump" | "runner") =>
     formatList(guide.selected(id).map(({ title }) => title));
