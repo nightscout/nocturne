@@ -917,9 +917,15 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             return [];
 
         var held = await HeldLiveAsync(db, [.. documents.Select(d => d.Document.Id).Distinct()], ct);
-        // A live row under the id is not in a document that the deleted half was sent in alone.
-        held.ExceptWith(byPerson.Concat(bySystem).Where(send => send.IsOfThisHalfAlone).Select(send => send.Key));
-        return [.. documents.Distinct().Select(d => new DeletedDocument(d.Row, d.Document, held.Contains(d.Document.Id)))];
+        var ofOneHalf = byPerson.Concat(bySystem).Where(send => send.IsOfThisHalfAlone).Select(send => send.Key).ToHashSet();
+        return
+        [
+            .. documents.Distinct().Select(d =>
+            {
+                var (isHeld, isOfOneHalf) = (held.Contains(d.Document.Id), ofOneHalf.Contains(d.Document.Id));
+                return new DeletedDocument(d.Row, d.Document, isHeld && !isOfOneHalf, isHeld && isOfOneHalf);
+            }),
+        ];
 
         bool IsToGo(KeptSend send) => send.NamesADocument && !groups[send.Id].Any(reported.Contains);
         Guid AskedRowOf(KeptSend send) => ids.Contains(send.Id) ? send.Id : ids.First(id => groups[id].Intersect(groups[send.Id]).Any());

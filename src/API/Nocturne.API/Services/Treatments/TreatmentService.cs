@@ -1562,7 +1562,8 @@ internal class TreatmentService : ITreatmentService
                 return null;
 
             await _upstreamDeletion.DeleteUpstreamAsync(deleted, documents, CancellationToken.None);
-            foreach (var document in documents)
+            // A live half beside the document was not stored again: it was never sent, or is held in another document.
+            foreach (var document in documents.Except(gone.Where(d => d.IsBesideALiveHalf).Select(d => d.Document)))
             {
                 if (await ReadingForUpstreamAsync(store => store.GetByIdAsync(document.Id, CancellationToken.None)) is { } back)
                     return back;
