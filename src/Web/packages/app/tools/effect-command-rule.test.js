@@ -41,7 +41,7 @@ new RuleTester({ languageOptions }).run("effect/no-tracked-command (script)", ru
     safe("after an await in its argument", inAsync("await save(await load(id));")),
     safe("after an await in its case", inAsync("switch (a) { case 1: await tick(); save(id); }")),
     safe("after an await in its branch", inAsync("if (a) { await tick(); save(id); }")),
-    safe("after an awaited assignment", inAsync("const x = await load(id); save(x);")),
+    safe("after an awaited assignment", inAsync("x = await load(id); save(x);")),
     safe("a then callback", "$effect(() => { load(id).then(() => save(id)); });"),
     safe("a catch callback", "$effect(() => { load(id).catch(() => save(id)); });"),
     safe("a timer", "$effect(() => { setTimeout(() => save(id), 100); });"),
@@ -56,6 +56,11 @@ new RuleTester({ languageOptions }).run("effect/no-tracked-command (script)", ru
       name: "a module that is not remote",
       filename,
       code: 'import { save } from "./store";\n$effect(() => { save(id); });',
+    },
+    {
+      name: "a computed member of a namespace",
+      filename,
+      code: 'import * as remote from "./sample.remote";\n$effect(() => { remote[save](id); });',
     },
     {
       name: "a missing module called outside an effect",
