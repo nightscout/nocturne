@@ -50,6 +50,15 @@ public class TempBasalDoseTests
         treatment.Rate.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(0.0)]
+    [InlineData(-1.0)]
+    public void InsulinThatIsNoDeliveryGivesNoRateAndNoLength(double insulin)
+    {
+        new Treatment { EventType = "Temp Basal", Duration = 30, Insulin = insulin }.Rate.Should().BeNull();
+        new Treatment { EventType = "Temp Basal", Rate = 1, Insulin = insulin }.Duration.Should().Be(0);
+    }
+
     [Fact]
     public void ARateAndALengthThatWereSentStayBesideADose()
     {
