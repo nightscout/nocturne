@@ -9,6 +9,7 @@ import {
   allowedProps,
   campaignUrl,
   docsSectionAt,
+  isAnotherPage,
   pageviewUrl,
 } from "./analytics";
 import { DOCS_NAV_SECTIONS } from "./data/docs-nav";
@@ -66,6 +67,23 @@ describe("pageviewUrl", () => {
     expect(pageviewUrl(new URL("https://getnocturne.dev/get-involved#donate"))).toBe(
       "https://getnocturne.dev/get-involved"
     );
+  });
+});
+
+describe("a pageview", () => {
+  const at = (path: string) => new URL(path, "https://getnocturne.dev");
+
+  it("counts for another page and for the first one, and not for another screen of one page", () => {
+    expect(isAnotherPage(undefined, at("/docs/setup-guide#map"))).toBe(true);
+    expect(isAnotherPage(at("/docs"), at("/docs/setup-guide"))).toBe(true);
+    expect(isAnotherPage(at("/docs/setup-guide#map"), at("/docs/setup-guide#print"))).toBe(false);
+  });
+
+  it("has no plan of the setup guide", () => {
+    for (const hash of ["#copy=plan&glucose=dexcom-g7", "#plan=dexcom.loop"]) {
+      const url = pageviewUrl(at(`/docs/setup-guide?name=Zebedee${hash}`));
+      expect(url).toBe("https://getnocturne.dev/docs/setup-guide");
+    }
   });
 });
 

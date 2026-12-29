@@ -1,4 +1,5 @@
 import { suggestedGuide, type InstallPlaceId } from "../install/guide-ids.js";
+import type { ChapterId } from "./ids.js";
 import {
   matrix as pinnedMatrix,
   type Matrix,
@@ -50,19 +51,7 @@ export interface Selections {
 
 export type Question = "hosting" | "sensor" | "sensor-app" | "pump" | "system";
 
-export type ChapterId =
-  | "get-ready"
-  | "site"
-  | "side-by-side"
-  | "first-reading"
-  | "import"
-  | "glucose"
-  | "insulin"
-  | "server"
-  | "more-data"
-  | "followers"
-  | "alerts"
-  | "turn-off-nightscout";
+export type { ChapterId };
 
 /**
  * - `covered`: another chapter already brings this data.

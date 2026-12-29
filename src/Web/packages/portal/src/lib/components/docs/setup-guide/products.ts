@@ -6,6 +6,7 @@ import {
   type UploaderId,
 } from "@nocturne/api-client/data-sources";
 import type { PlanAlertId, PlanProductId, PlanViewId } from "@nocturne/app/constants/setup-plan";
+import type { StepKind } from "./ids.js";
 import { ownName } from "./text.svelte.js";
 import type { AlgorithmId, OwnAutomation, PumpId, SensorId } from "./matrix.js";
 
@@ -68,54 +69,7 @@ export type LimitId =
   | "no-glucose-alerts"
   | "not-checked";
 
-export type StepKind =
-  | "prepare"
-  | "sign-up-provider"
-  | "get-domain"
-  | "install-server"
-  | "open-site"
-  | "finish-first-run"
-  | "connect-in-setup"
-  | "connect-nightscout-in-setup"
-  | "import-history"
-  | "compare-days"
-  | "connect-nightscout"
-  | "add-connector"
-  | "enter-account"
-  | "turn-on-connector"
-  | "turn-on-cgm-backfill"
-  | "copy-mylife-history"
-  | "import-file"
-  | "connect-google"
-  | "create-app-token"
-  | "enter-site-in-app"
-  | "scan-code"
-  | "check-active"
-  | "check-glucose"
-  | "skip-source-in-setup"
-  | "enter-meter-value"
-  | "set-up-on-server"
-  | "create-read-token"
-  | "invite-member"
-  | "hand-over"
-  | "create-guest-link"
-  | "turn-on-public-link"
-  | "make-clock"
-  | "open-clock"
-  | "open-on-phone"
-  | "open-guide"
-  | "link-chat-account"
-  | "make-alert-rule"
-  | "add-channel-without-relay"
-  | "add-channel"
-  | "test-rule"
-  | "keep-device-alarms"
-  | "check-nobody-uses-nightscout"
-  | "check-every-app"
-  | "check-alerts"
-  | "turn-off-nightscout-connector"
-  | "export-nightscout"
-  | "stop-nightscout";
+export type { StepKind };
 
 export type CheckedOn = `${number}-${number}-${number}`;
 

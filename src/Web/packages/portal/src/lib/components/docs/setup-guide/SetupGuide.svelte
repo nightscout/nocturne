@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import ChapterDone from "./ChapterDone.svelte";
   import ClearPlan from "./ClearPlan.svelte";
+  import CountNote from "./CountNote.svelte";
   import CompleteScreen from "./CompleteScreen.svelte";
   import CopyScreen from "./CopyScreen.svelte";
   import DeviceScreen from "./DeviceScreen.svelte";
@@ -88,6 +89,7 @@
         : ''}"
     >
       <ClearPlan />
+      <CountNote />
     </div>
   {/if}
 </div>

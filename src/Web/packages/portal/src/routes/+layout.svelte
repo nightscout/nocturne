@@ -9,14 +9,15 @@
     PLAUSIBLE_ENABLED,
     PLAUSIBLE_EVENT_API,
     PLAUSIBLE_SCRIPT_SRC,
+    isAnotherPage,
     trackPageview,
   } from "#lib/analytics.js";
 
   let { children } = $props();
 
   // Fires after the initial load as well, so the manual tracker needs no mount hook.
-  afterNavigate(({ to }) => {
-    if (to) trackPageview(to.url);
+  afterNavigate(({ from, to }) => {
+    if (to && isAnotherPage(from?.url, to.url)) trackPageview(to.url);
   });
 </script>
 

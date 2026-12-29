@@ -6,6 +6,7 @@ import { planOf, readAnswers, selectedOptions } from "./answers.js";
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
 import { planProducts } from "./plan-link.js";
+import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
 import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
 import { product } from "./products.js";
@@ -96,6 +97,8 @@ export class SetupGuide {
   assembling = false;
   /** Where the logo of a new answer starts its way into the picture on a phone. */
   travelsFrom: DOMRect | undefined;
+
+  private readonly pace = new GuidePace();
 
   /** The last answer added a place, and the person did not say yet what they use there. */
   private hasNewPlace = false;
@@ -258,8 +261,34 @@ export class SetupGuide {
   }
 
   finish(step: PlanStep): void {
+    const chapter = this.find(step.id)?.chapter;
+    const before = chapter && this.finished(chapter);
     if (!this.isDone(step)) this.done.push(step.id);
     this.save();
+    if (!chapter || before || !this.finished(chapter)) return;
+    const { selections } = this.reading;
+    this.pace.finished(chapter, selections);
+    if (chapter.id === "first-reading") this.pace.sawGlucose(selections);
+  }
+
+  /** The person opened a step, or its help. */
+  opened({ chapter, step }: StepPlace, stuck: boolean): void {
+    const { selections } = this.reading;
+    this.pace.began(chapter, selections);
+    if (stuck) this.pace.stuck(step, chapter, selections);
+  }
+
+  /** One more second on a step of `chapter`. */
+  used(chapter: Chapter): void {
+    this.pace.tick(chapter);
+  }
+
+  keepTimes(): void {
+    this.pace.save();
+  }
+
+  forgetTimes(): void {
+    this.pace.clear();
   }
 
   /** What `chapter` connected, for the screen that says that it is finished. */
@@ -288,12 +317,14 @@ export class SetupGuide {
     this.mapped = true;
     this.assembling = true;
     this.save();
+    this.pace.planned(this.reading.selections);
   }
 
   /** Browser only. */
   start(): void {
     if (this.started) return;
     docsSite.start();
+    this.pace.start();
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       const saved = readSaved(raw);
@@ -301,7 +332,10 @@ export class SetupGuide {
         this.load(saved);
         // A visit is a use, so the days start again.
         this.save();
-      } else if (raw !== null) localStorage.removeItem(STORAGE_KEY);
+      } else if (raw !== null) {
+        localStorage.removeItem(STORAGE_KEY);
+        this.pace.clear();
+      }
     } catch {
       // Storage is blocked. The guide then starts empty.
     }
@@ -323,6 +357,8 @@ export class SetupGuide {
    */
   adopt({ answers, open, done, aside, mapped }: PlanCopy): void {
     if (this.begun) this.clear();
+    // It is counted where the person made it.
+    this.pace.clear();
     this.load({ answers, open: [...open], name: "", done: [...done], aside: [...aside], mapped });
     this.save();
   }
@@ -354,6 +390,7 @@ export class SetupGuide {
     this.load(EMPTY);
     docsSite.clear();
     forgetInstallations();
+    this.pace.clear();
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {
