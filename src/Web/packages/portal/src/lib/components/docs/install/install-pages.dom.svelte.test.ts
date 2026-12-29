@@ -1,6 +1,7 @@
 import { flushSync, mount, tick, unmount, type Component } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page } from "$app/state";
+import { allowedProps } from "#lib/analytics.js";
 import { DOCS_NAV_SECTIONS } from "#lib/data/docs-nav.js";
 import { docsSite } from "../site/site.svelte.js";
 import { INSTALL_PLACE_IDS, SHARED_GUIDE_IDS, suggestedGuide } from "./guide-ids.js";
@@ -110,6 +111,8 @@ describe("the pages of the installation guides", () => {
     expect(
       all("[data-install-step]").map((el) => [el.dataset.installStep, el.id, oneLine(el)])
     ).toEqual(steps);
+    // A marker that analytics does not know is dropped, and its step is never counted.
+    for (const [step] of steps) expect(allowedProps("Install Step", { step })).toEqual({ step });
   });
 
   it("mark the other way of Portainer", async () => {
