@@ -102,6 +102,44 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertNightscoutHoldsWhatIsStoredAsync((2, 0));
     }
 
+    /// <summary>The meal's bolus is hidden behind the pump's, so its carbs are served alone.</summary>
+    [Theory]
+    [InlineData("v1 edit")]
+    [InlineData("v4 edit")]
+    [InlineData("v1 delete")]
+    [InlineData("v4 delete")]
+    public async Task AChangeOfTheCarbsOfAMealWrittenOntoADocumentThatStayed_IsHeldOnce(string change)
+    {
+        await LeaveADocumentForThePumpAsync();
+        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+        await AssertTotalAsync(2, 30);
+        var carbs = await OneV4Async(Carbs);
+        var served = (await StoredAsync(Treatments)).Single(d => DoseOf(d).Carbs > 0);
+
+        switch (change)
+        {
+            case "v1 edit":
+                served["carbs"] = 40;
+                await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", served);
+                break;
+            case "v4 edit":
+                await EditCarbsAsync(carbs, 40);
+                break;
+            case "v1 delete":
+                await DeleteAsync($"/api/v1/treatments/{(string)served["_id"]!}");
+                break;
+            default:
+                await DeleteAsync($"/api/v4/{Carbs}/{(string)carbs["id"]!}");
+                break;
+        }
+
+        await AssertTotalAsync(2, change.EndsWith("edit", StringComparison.Ordinal) ? 40 : 0);
+    }
+
+    private Task EditCarbsAsync(JsonObject carbs, double grams) => V4Async(
+        HttpMethod.Put, $"{Carbs}/{(string)carbs["id"]!}",
+        And(CarbsOf(grams, Guid.Parse((string)carbs["correlationId"]!)), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+
     /// <summary>The app sends the dose of the document again, which holds a meal of another app by then.</summary>
     [Theory]
     [InlineData(false, false)]
@@ -116,8 +154,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         var grams = edited ? 40 : 30;
         if (edited)
         {
-            var carbs = await OneV4Async(Carbs);
-            await V4Async(HttpMethod.Put, $"{Carbs}/{(string)carbs["id"]!}", And(CarbsOf(grams, Guid.Parse((string)carbs["correlationId"]!)), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+            await EditCarbsAsync(await OneV4Async(Carbs), grams);
             await AssertTotalAsync(2, grams);
         }
 

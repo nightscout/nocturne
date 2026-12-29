@@ -237,7 +237,7 @@ internal sealed class V4TreatmentWrites(
         KeepTouched(rows, changes);
         var connectors = (await sentRecords.GetConnectorsOwnRowsAsync([.. rows.Select(r => r.Id)], ct))
             .Where(id => !changes.Written.ContainsKey(id)).Union(changes.HeldElsewhere.Keys).ToHashSet();
-        var whole = Parts(rows, await ServedAsync(rows, ct));
+        var whole = Parts(rows, await WithHiddenMealsAsync(rows, await ServedAsync(rows, ct), changes, ct));
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
         var outgoing = await WithBesideAsync(await OnePerDocumentAsync(await ToWriteAsync(OnePerKey(parts), rows, changes, ct), ct), ct);
         var partsTakenAway = changes.Deleted.Values.Where(IsExtended).ToList();
@@ -920,6 +920,37 @@ internal sealed class V4TreatmentWrites(
             foreach (var row in found.Select(V4TreatmentChanges.RowOf).OfType<Row>())
                 rows.TryAdd(row.Id, row);
         }
+    }
+
+    /// <summary>
+    /// <paramref name="served"/> with the meal of each bolus that reads hide behind another copy of it, where the meal is one
+    /// document: that of a record sent again, and one written onto a document that had stayed, when a half of it changed.
+    /// Without its bolus the rest of it would go to a document of its own, and count twice.
+    /// </summary>
+    private async Task<IReadOnlyList<Treatment?>> WithHiddenMealsAsync(
+        IReadOnlyList<Row> rows, IReadOnlyList<Treatment?> served, V4TreatmentChanges changes, CancellationToken ct)
+    {
+        var whole = served.ToArray();
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var bolus = rows[i];
+            if (whole[i] is not null || bolus.Model != typeof(Bolus) || changes.HeldElsewhere.ContainsKey(bolus.Id))
+                continue;
+
+            List<int> meal = [.. Enumerable.Range(0, rows.Count).Where(at => IsHalf(rows[at]) && IsLeftOf(bolus, rows[at]))];
+            var isSentAgain = changes.SentAgain.Contains(bolus.Key, StringComparer.OrdinalIgnoreCase);
+            var hasChanged = meal.Any(at => changes.Written.ContainsKey(rows[at].Id)) || changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(bolus, gone));
+            if (!isSentAgain && !(hasChanged && await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is not null))
+                continue;
+
+            var document = LegacyTreatmentTables.AssembleWritten([.. meal.Select(at => rows[at].Record).OfType<IV4Record>()])[0];
+            if (meal.Where(at => rows[at].Model == typeof(CarbIntake)).Select(at => whole[at]).FirstOrDefault(carbs => carbs is not null) is { } carbs)
+                (document.FoodType, document.Fat, document.Protein) = (carbs.FoodType, carbs.Fat, carbs.Protein);
+            foreach (var at in meal)
+                whole[at] = document;
+        }
+
+        return whole;
     }
 
     private async Task<IReadOnlyList<Treatment?>> ServedAsync(IReadOnlyList<Row> rows, CancellationToken ct) =>
