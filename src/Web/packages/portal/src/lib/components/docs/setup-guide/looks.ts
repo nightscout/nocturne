@@ -52,12 +52,14 @@ const LOGOS: Partial<Record<ProductId | SensorId | PumpId, string>> = {
   glucotracker: "glucotracker",
   prelude: "prelude",
   sugarmate: "sugarmate",
+  "phone-browser": "nocturne",
 };
 
 const VIEW_ICONS: Partial<Record<ProductId, Look["icon"]>> = {
   "member-account": Users,
   "guest-link": Users,
-  "phone-browser": Smartphone,
+  loopfollow: Smartphone,
+  nightwatch: Smartphone,
   clock: TabletSmartphone,
   "browser-extension": Laptop,
   "windows-widget": Laptop,

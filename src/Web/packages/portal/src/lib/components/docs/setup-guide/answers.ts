@@ -73,7 +73,7 @@ export function readAnswers(answers: Answers, name = ""): Reading {
     server: hosting === "self-hosted",
   };
   return {
-    asker: { self, name: self ? "" : name, pump, places, sensorApps },
+    asker: { self, name, pump, places, sensorApps },
     questions: QUESTION_IDS.filter((id) => applies[id] ?? true),
     selections: {
       ...withoutApp,

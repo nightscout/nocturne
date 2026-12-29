@@ -1,0 +1,263 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { docsSite } from "#lib/components/docs/site/site.svelte.js";
+import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
+import { SetupGuide } from "./guide.svelte.js";
+import type { QuestionId } from "./types.js";
+
+const KEY = "nocturne-docs:setup-guide";
+let stored: Map<string, string>;
+
+beforeEach(() => {
+  stored = new Map();
+  vi.stubGlobal("localStorage", {
+    getItem: (key: string) => stored.get(key) ?? null,
+    setItem: (key: string, value: string) => void stored.set(key, value),
+    removeItem: (key: string) => void stored.delete(key),
+  });
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+const started = () => {
+  const guide = new SetupGuide();
+  guide.start();
+  return guide;
+};
+
+/** A new person with Dexcom G7 and Omnipod 5, run by Loop. */
+function answered() {
+  const guide = started();
+  const answers: [QuestionId, string[]][] = [
+    ["who", ["self"]],
+    ["start", ["new"]],
+    ["glucose", ["dexcom-g7"]],
+    ["phone", ["iphone"]],
+    ["insulin", ["pump"]],
+    ["pump", ["omnipod-5"]],
+    ["runner", ["SmartAdjust"]],
+    ["places", ["bed"]],
+    ["displays", ["clock"]],
+    ["people", ["nobody"]],
+    ["hosting", ["hosted"]],
+  ];
+  for (const [id, options] of answers) guide.answer(id, options);
+  return guide;
+}
+
+const chapter = (guide: SetupGuide, id: string) =>
+  guide.plan.chapters.find((other) => other.id === id)!;
+
+function finish(guide: SetupGuide, id: string) {
+  for (const step of chapter(guide, id).steps) guide.finish(step.id);
+}
+
+describe("the way through the questions", () => {
+  it("asks each question that applies, one after the other, and then shows the plan", () => {
+    const guide = started();
+    const seen: QuestionId[] = [];
+    for (let id: QuestionId | null = "who"; id; id = guide.after(id)) {
+      seen.push(id);
+      guide.leaveOpen(id);
+    }
+    expect(seen).toEqual([...guide.questions]);
+  });
+
+  it("asks a follow-up question at once", () => {
+    const guide = started();
+    guide.answer("insulin", ["pump"]);
+    expect(guide.after("insulin")).toBe("pump");
+    guide.answer("insulin", ["pen"]);
+    expect(guide.after("insulin")).toBe("places");
+    expect(guide.before("places")).toBe("insulin");
+    expect(guide.before("who")).toBeNull();
+  });
+
+  it("continues at the first question that has no answer and was not skipped", () => {
+    const guide = started();
+    guide.answer("who", ["self"]);
+    guide.leaveOpen("start");
+    expect(guide.firstUnanswered()).toBe("glucose");
+  });
+
+  it("counts seven parts, and six for a person who has a site", () => {
+    const guide = started();
+    expect(guide.topics).toHaveLength(7);
+    guide.answer("start", ["nocturne"]);
+    expect(guide.topics).toHaveLength(6);
+  });
+
+  it("goes back to the plan after one changed answer, or asks only what is new", () => {
+    const guide = answered();
+    guide.reachMap();
+    guide.answer("glucose", ["dexcom-g6"]);
+    expect(guide.after("glucose")).toBeNull();
+    // Loop does not run this pump, so what runs it is open again.
+    guide.answer("runner", ["loop"]);
+    guide.answer("pump", ["tslim-x2"]);
+    expect(guide.answered("runner")).toBe(false);
+    expect(guide.after("pump")).toBe("runner");
+  });
+});
+
+describe("an answer", () => {
+  it("keeps the other answers, also the ones that do not apply for a while", () => {
+    const guide = answered();
+    guide.answer("insulin", ["pen"]);
+    expect(guide.answered("pump")).toBe(false);
+    expect(guide.answered("displays")).toBe(true);
+    guide.answer("insulin", ["pump"]);
+    expect(guide.selected("pump").map(({ id }) => id)).toEqual(["omnipod-5"]);
+    expect(guide.selected("runner").map(({ id }) => id)).toEqual(["SmartAdjust"]);
+  });
+
+  it("closes a question that was left open, and opens again without one", () => {
+    const guide = started();
+    guide.leaveOpen("glucose");
+    expect(guide.open).toEqual(["glucose"]);
+    guide.answer("glucose", ["dexcom-g7"]);
+    expect(guide.open).toEqual([]);
+    guide.leaveOpen("glucose");
+    expect(guide.answered("glucose")).toBe(false);
+  });
+
+  it("about the hosting also shows the same path in the other docs", () => {
+    const guide = started();
+    guide.answer("hosting", ["self-hosted"]);
+    expect(hosting.current).toBe("self-host");
+    guide.answer("hosting", ["hosted"]);
+    expect(hosting.current).toBe("managed");
+  });
+});
+
+describe("a finished step", () => {
+  it("belongs to its product: another product has its own, and changing back restores it", () => {
+    const guide = answered();
+    finish(guide, "get-ready");
+    expect(guide.finished(chapter(guide, "get-ready"))).toBe(true);
+
+    guide.answer("glucose", ["libre3-plus"]);
+    expect(guide.finished(chapter(guide, "get-ready"))).toBe(false);
+
+    guide.answer("glucose", ["dexcom-g7"]);
+    expect(guide.finished(chapter(guide, "get-ready"))).toBe(true);
+  });
+
+  it("finishes its part only with all the others, and a part that waits is not finished", () => {
+    const guide = answered();
+    const { steps } = chapter(guide, "site");
+    for (const { id } of steps.slice(1)) guide.finish(id);
+    expect(guide.finished(chapter(guide, "site"))).toBe(false);
+    guide.finish(steps[0].id);
+    guide.finish(steps[0].id);
+    expect(guide.finished(chapter(guide, "site"))).toBe(true);
+    expect(guide.done).toHaveLength(steps.length);
+
+    const empty = started();
+    empty.leaveOpen("glucose");
+    expect(chapter(empty, "first-reading").steps).toEqual([]);
+    expect(empty.finished(chapter(empty, "first-reading"))).toBe(false);
+  });
+});
+
+describe("a changed answer that is not saved yet", () => {
+  it("names the finished parts that it opens again, and changes nothing", () => {
+    const guide = answered();
+    finish(guide, "get-ready");
+    finish(guide, "alerts");
+    const before = JSON.stringify([guide.answers, guide.done, guide.plan]);
+
+    const undone = guide.undoneBy("glucose", ["libre3-plus"]);
+
+    expect(undone.map(({ id }) => id)).toEqual(["get-ready"]);
+    expect(JSON.stringify([guide.answers, guide.done, guide.plan])).toBe(before);
+  });
+
+  it("names nothing for the same answer, or for a part that stays finished", () => {
+    const guide = answered();
+    finish(guide, "get-ready");
+    expect(guide.undoneBy("glucose", ["dexcom-g7"])).toEqual([]);
+    expect(guide.undoneBy("displays", ["sugarpixel"])).toEqual([]);
+  });
+
+  it("names a part that leaves the plan", () => {
+    const guide = answered();
+    finish(guide, "followers");
+    expect(guide.undoneBy("displays", []).map(({ id }) => id)).toEqual(["followers"]);
+  });
+});
+
+describe("the storage of the browser", () => {
+  it("brings the whole guide back", () => {
+    const guide = answered();
+    guide.answer("who", ["caregiver"]);
+    guide.call("Sam");
+    guide.leaveOpen("people");
+    guide.reachMap();
+    finish(guide, "get-ready");
+
+    const again = started();
+
+    for (const key of ["answers", "open", "name", "done", "mapped"] as const) {
+      expect(again[key]).toEqual(guide[key]);
+    }
+    expect(again.plan).toEqual(guide.plan);
+  });
+
+  it("keeps the plan of a person with a very long name", () => {
+    const guide = answered();
+    guide.call("Sam ".repeat(30));
+    expect(started().answered("glucose")).toBe(true);
+    expect(started().name).toBe(guide.name);
+  });
+
+  it.each([
+    ["no JSON", "{"],
+    ["another shape", '{"answers":[]}'],
+    ["an unknown question", '{"answers":{"shoes":["big"]}}'],
+  ])("is ignored with %s", (_, value) => {
+    stored.set(KEY, value);
+    const guide = started();
+    expect(guide.started).toBe(true);
+    expect(guide.begun).toBe(false);
+  });
+
+  it("is forgotten after 90 days without a visit", () => {
+    vi.useFakeTimers({ now: new Date("2027-01-01T00:00:00Z") });
+    answered();
+    vi.setSystemTime(new Date("2027-03-31T00:00:00Z"));
+    expect(started().begun).toBe(true);
+    vi.setSystemTime(new Date("2027-04-02T00:00:00Z"));
+    expect(started().begun).toBe(false);
+  });
+
+  it("can be blocked, and the guide works for this visit", () => {
+    const refuse = () => {
+      throw new DOMException("blocked", "SecurityError");
+    };
+    vi.stubGlobal("localStorage", { getItem: refuse, setItem: refuse, removeItem: refuse });
+    const guide = answered();
+    expect(guide.answered("glucose")).toBe(true);
+    guide.clear();
+    expect(guide.begun).toBe(false);
+  });
+
+  it("holds nothing of the guide after the person clears the plan", () => {
+    const guide = answered();
+    guide.call("Sam");
+    docsSite.set("sam.example.com");
+    guide.reachMap();
+    finish(guide, "get-ready");
+
+    guide.clear();
+
+    expect([...stored.keys()].filter((key) => key !== "nocturne-docs:hosting")).toEqual([]);
+    expect(docsSite.host).toBeNull();
+    expect(guide.name).toBe("");
+    expect(guide.done).toEqual([]);
+    expect(guide.mapped).toBe(false);
+    expect(started().begun).toBe(false);
+  });
+});
