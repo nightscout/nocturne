@@ -475,6 +475,7 @@
       recorded = true;
       recordFailed = false;
     } catch {
+      // The finish step words any refusal the same way, and its button tries again.
       recordFailed = !recorded;
     }
   }
