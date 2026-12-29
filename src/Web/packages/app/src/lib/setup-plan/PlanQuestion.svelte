@@ -3,24 +3,27 @@
   import ListChecks from "@lucide/svelte/icons/list-checks";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
+  import { findSourceFacts } from "#lib/constants/setup-sources.js";
+  import { formatList } from "#lib/utils/formatting.js";
   import { guidePlan } from "./guide-plan.svelte.js";
-  import type { PlanStage } from "./plan-meaning.svelte.js";
-  import { planParts } from "./plan-marks.js";
+  import { planProductName, type PlanStage } from "./plan-meaning.svelte.js";
+  import { ofKind, planParts, type PlanState } from "./plan-marks.js";
+  import PlanMoves from "./PlanMoves.svelte";
   import PlanProducts from "./PlanProducts.svelte";
 
   interface Props {
     stage: PlanStage;
     /** The viewer owns the site. Nobody else is asked, or sees that there is a plan. */
     owner: boolean;
-    /** The connected sources, where the page has them without a request of its own. */
-    connected?: ReadonlySet<string>;
+    /** What the page knows of the site without a request of its own. */
+    known?: Omit<PlanState, "stage" | "connected"> & Partial<Pick<PlanState, "connected">>;
     /** What is left of a plan in use. */
     inUse: Snippet;
     /** The page itself. The question takes its place, so an answer moves nothing under a finger. */
     children: Snippet;
   }
 
-  const { stage, owner, connected = new Set(), inUse, children }: Props = $props();
+  const { stage, owner, known = {}, inUse, children }: Props = $props();
 
   onMount(() => {
     guidePlan.restore();
@@ -28,7 +31,15 @@
   });
 
   const asked = $derived(owner ? guidePlan.asked : null);
-  const parts = $derived(planParts(asked ?? [], stage, connected));
+  const parts = $derived(planParts(asked ?? [], { connected: new Set(), ...known, stage }));
+
+  const coveringApps = $derived([...new Set(parts.covered.map(({ by }) => by))]);
+  /** On the setup list, only a request could tell whether Nightscout is connected. */
+  const unsureApps = $derived(
+    known.connected
+      ? []
+      : ofKind(parts.marked, "source").filter((id) => findSourceFacts(id)?.role === "app")
+  );
 
   let status = $state<HTMLElement>();
   let title = $state<HTMLElement>();
@@ -74,7 +85,7 @@
             {#if parts.marked.length > 0}
               Use the plan from your link?
             {:else}
-              This setup has no step for your plan
+              This setup has nothing left to do from your plan
             {/if}
           </h2>
           <p class="text-sm text-muted-foreground">
@@ -96,12 +107,38 @@
               {/if}
             </p>
             <PlanProducts ids={parts.marked} />
+            {#if unsureApps.length > 0}
+              <p class="text-muted-foreground">
+                If Nightscout is connected, move {formatList(unsureApps.map(planProductName))} with
+                the guide.
+              </p>
+            {/if}
           </div>
         {/if}
         {#if parts.connected.length > 0}
           <div class="flex flex-col gap-1.5">
             <p class="text-muted-foreground">These are connected already.</p>
             <PlanProducts ids={parts.connected} />
+          </div>
+        {/if}
+        {#if parts.move.length > 0}
+          <p class="text-muted-foreground"><PlanMoves ids={parts.move} /></p>
+        {/if}
+        {#if parts.covered.length > 0}
+          <div class="flex flex-col gap-1.5">
+            <p class="text-muted-foreground">
+              These need no step. Their data comes with
+              {formatList(coveringApps.map(planProductName))}.
+            </p>
+            <PlanProducts ids={parts.covered.map(({ id }) => id)} />
+          </div>
+        {/if}
+        {#if parts.closed.length > 0}
+          <div class="flex flex-col gap-1.5">
+            <p class="text-muted-foreground">
+              You finished the steps for these, or set them aside.
+            </p>
+            <PlanProducts ids={parts.closed} />
           </div>
         {/if}
         {#if parts.guide.length > 0}
@@ -128,7 +165,7 @@
     </section>
   </Card.Root>
 {:else if owner && guidePlan.accepted.size > 0}
-  <div class="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid="plan-in-use">
+  <div class="mb-6 flex flex-col items-start gap-2 text-sm" data-testid="plan-in-use">
     <div
       bind:this={status}
       tabindex="-1"

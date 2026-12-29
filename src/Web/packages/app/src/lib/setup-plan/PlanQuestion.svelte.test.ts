@@ -111,7 +111,11 @@ describe("PlanQuestion", () => {
     await render(PlanQuestion, { stage, owner: true, ...parts });
 
     await expect
-      .element(question().getByRole("heading", { name: "This setup has no step for your plan" }))
+      .element(
+        question().getByRole("heading", {
+          name: "This setup has nothing left to do from your plan",
+        })
+      )
       .toBeVisible();
     expect(listed("This setup has no step for these. Do these from the guide.")).toHaveLength(
       ids.length
@@ -160,12 +164,47 @@ describe("PlanQuestion", () => {
     await render(PlanQuestion, {
       stage: "core",
       owner: true,
-      connected: new Set(["dexcom"]),
+      known: { connected: new Set(["dexcom"]) },
       ...parts,
     });
 
     await expect.element(question()).toBeVisible();
     expect(listed("These are connected already.")).toEqual(["Dexcom"]);
     expect(listed("Nocturne marks these in the setup.")).toEqual(["Nightscout", "Discord"]);
+  });
+
+  it("sends an app of a Nightscout user to the guide, and says what the app covers", async () => {
+    writePlan({ ids: ["dexcom", "nightscout", "loop"] });
+    await render(PlanQuestion, { stage: "core", owner: true, ...parts });
+
+    await expect.element(question()).toBeVisible();
+    expect(listed("Nocturne marks these in the setup.")).toEqual(["Nightscout"]);
+    expect(collapsed(question().element().textContent)).toContain(
+      "Move Loop with the guide. The people who look at Nightscout move first."
+    );
+    expect(listed("These need no step. Their data comes with Loop.")).toEqual(["Dexcom"]);
+  });
+
+  it("says on the setup list that the guide moves an app if Nightscout is connected", async () => {
+    writePlan({ ids: ["glooko", "loop", "myfitnesspal"] });
+    const first = await render(PlanQuestion, { stage: "hub", owner: true, ...parts });
+    const condition = question().getByText("If Nightscout is connected, move Loop with the guide.");
+    await expect.element(condition).toBeVisible();
+    await first.unmount();
+
+    writePlan({ ids: ["glooko"] });
+    await render(PlanQuestion, { stage: "hub", owner: true, ...parts });
+    await expect.element(question()).toBeVisible();
+    expect(question().element().textContent).not.toContain("If Nightscout is connected");
+  });
+
+  it("puts the way to remove the plan on a row of its own, below what is left", async () => {
+    writePlan({ ids: ["dexcom"], acceptedBy: ME });
+    await render(PlanQuestion, { stage: "hub", owner: true, ...parts });
+    const remove = page.getByRole("button", { name: "Remove the plan" });
+    await expect.element(remove).toBeVisible();
+
+    const left = page.getByRole("group", { name: "Your plan" }).element().getBoundingClientRect();
+    expect(remove.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(left.bottom);
   });
 });

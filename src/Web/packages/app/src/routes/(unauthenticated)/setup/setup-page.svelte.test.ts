@@ -1102,11 +1102,11 @@ describe("the plan of a setup guide link", () => {
     await expect.element(freshCard()).not.toMatchTextContent(/In your plan/);
   });
 
-  it("names a second source after the first one is connected, and an app after Nightscout", async () => {
-    writePlan({ ids: ["dexcom", "xdrip"] });
+  it("names a second source after the first one is connected, and sends an app to the guide after Nightscout", async () => {
+    writePlan({ ids: ["dexcom", "glooko"] });
     const first = await render(SetupPage);
     await ask().click();
-    await expect.element(line()).toMatchTextContent("Dexcom and xDrip+, in step 4.");
+    await expect.element(line()).toMatchTextContent("Dexcom and Glooko, in step 4.");
     await skipButton().click();
     await skipToDataSource();
     await page.getByRole("button", { name: "Stub: choose dexcom" }).click();
@@ -1114,13 +1114,13 @@ describe("the plan of a setup guide link", () => {
     await page.getByRole("button", { name: "Stub: connector saved" }).click();
     await expect
       .element(line())
-      .toMatchTextContent("In your plan: xDrip+, in the setup list after these steps.");
+      .toMatchTextContent("In your plan: Glooko, in the setup list after these steps.");
 
     // Another source on the screen is not a saved one, and the saved one stays saved.
     await page.getByRole("button", { name: /Connect a data source/ }).click();
-    await expect.element(line()).toMatchTextContent("In your plan: xDrip+, in this step.");
-    await page.getByRole("button", { name: "Stub: choose xdrip" }).click();
-    await expect.element(line()).toMatchTextContent("In your plan: xDrip+, in this step.");
+    await expect.element(line()).toMatchTextContent("In your plan: Glooko, in this step.");
+    await page.getByRole("button", { name: "Stub: choose glooko" }).click();
+    await expect.element(line()).toMatchTextContent("In your plan: Glooko, in this step.");
     await first.unmount();
 
     sessionStorage.clear();
@@ -1133,7 +1133,19 @@ describe("the plan of a setup guide link", () => {
     await page.getByRole("button", { name: /^Stub: complete/i }).click();
     await expect
       .element(line())
-      .toMatchTextContent("In your plan: Loop, in the setup list after these steps.");
+      .toMatchTextContent(
+        "Move Loop with the guide. The people who look at Nightscout move first."
+      );
+  });
+
+  it("marks an app in the source step, and not an account that it covers", async () => {
+    writePlan({ ids: ["dexcom", "loop"] });
+    await render(SetupPage);
+    await ask().click();
+    await expect.element(line()).toMatchTextContent("In your plan: Loop, in step 4.");
+    await skipButton().click();
+    await skipToDataSource();
+    await expect.element(page.getByTestId("stub-planned")).toMatchTextContent(/^loop$/);
   });
 
   describe("over a reload", () => {

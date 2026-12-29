@@ -11,8 +11,16 @@
   import { setupHubItems } from "#lib/setup-hub/items.svelte.js";
   import { guidePlan } from "./guide-plan.svelte.js";
   import { planProductName } from "./plan-meaning.svelte.js";
-  import { connectedSources, ofKind, planParts } from "./plan-marks.js";
+  import { connectedSources, ofKind, planParts, type PlanState } from "./plan-marks.js";
+  import PlanMoves from "./PlanMoves.svelte";
   import PlanProducts from "./PlanProducts.svelte";
+
+  interface Props {
+    /** The kinds whose row in the setup list is not open. Undefined until the list is read. */
+    closed: PlanState["closed"];
+  }
+
+  const { closed }: Props = $props();
 
   // The list's own "Connect data" row goes away with the first source, so the rest of a plan needs
   // a way in of its own.
@@ -32,11 +40,14 @@
   });
 
   const parts = $derived(
-    planParts(
-      guidePlan.accepted,
-      "hub",
-      connectedSources(overview?.availableConnectors ?? [], overview?.activeDataSources ?? [])
-    )
+    planParts(guidePlan.accepted, {
+      stage: "hub",
+      connected: connectedSources(
+        overview?.availableConnectors ?? [],
+        overview?.activeDataSources ?? []
+      ),
+      closed,
+    })
   );
   const sources = $derived(ofKind(parts.marked, "source"));
   const rows = $derived.by(() => {
@@ -80,7 +91,7 @@
   {:else}
     <Skeleton class="h-4 w-56 max-w-full" />
   {/if}
-  {#if rows.length > 0}
+  {#if closed && rows.length > 0}
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       Your plan has marks in:
       {#each rows as row (row.slug)}
@@ -94,12 +105,15 @@
       {/each}
     </div>
   {/if}
+  {#if overview && parts.move.length > 0}
+    <p data-testid="plan-move"><PlanMoves ids={parts.move} /></p>
+  {/if}
   {#if overview && parts.guide.length > 0}
     <div class="flex flex-wrap items-center gap-x-2 gap-y-1">
       Do these from the guide:
       <PlanProducts ids={parts.guide} />
     </div>
-  {:else if overview && parts.marked.length === 0}
+  {:else if overview && parts.marked.length === 0 && parts.move.length === 0}
     This setup has nothing more to do from your plan.
   {/if}
 </div>

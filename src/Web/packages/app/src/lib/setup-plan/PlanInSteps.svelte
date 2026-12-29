@@ -2,13 +2,13 @@
   import { SetupHubItemKey } from "#lib/api/index.js";
   import { setupHubItems } from "#lib/setup-hub/items.svelte.js";
   import { formatList } from "#lib/utils/formatting.js";
-  import { guidePlan } from "./guide-plan.svelte.js";
   import { planProductName } from "./plan-meaning.svelte.js";
-  import { nextMark, ofKind, planParts, type PlanSteps } from "./plan-marks.js";
+  import { nextMark, ofKind, type PlanParts, type PlanSteps } from "./plan-marks.js";
+  import PlanMoves from "./PlanMoves.svelte";
 
-  const { connected, steps }: { connected: ReadonlySet<string>; steps: PlanSteps } = $props();
+  const { parts, steps }: { parts: PlanParts; steps: PlanSteps } = $props();
 
-  const next = $derived(nextMark(planParts(guidePlan.accepted, "core", connected).marked, steps));
+  const next = $derived(nextMark(parts.marked, steps));
 
   /** Sharing and alerts by the name of their row in the setup list, a source by its own. */
   const names = $derived.by(() => {
@@ -22,7 +22,9 @@
   });
 </script>
 
-{#if !next}
+{#if !next && parts.move.length > 0}
+  <PlanMoves ids={parts.move} />
+{:else if !next}
   This setup has nothing more to do from your plan.
 {:else if next.at === "list"}
   In your plan: {names}, in the setup list after these steps.

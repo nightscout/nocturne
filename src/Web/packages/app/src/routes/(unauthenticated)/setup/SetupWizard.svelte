@@ -47,7 +47,7 @@
   import StepSidebar from "./StepSidebar.svelte";
   import SetupChrome from "./SetupChrome.svelte";
   import PlanInSteps from "#lib/setup-plan/PlanInSteps.svelte";
-  import { connectedSources, type PlanSteps } from "#lib/setup-plan/plan-marks.js";
+  import { connectedSources, planParts, type PlanSteps } from "#lib/setup-plan/plan-marks.js";
   import PlanQuestion from "#lib/setup-plan/PlanQuestion.svelte";
   import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
   import { plannedProducts } from "#lib/setup-plan/plan-meaning.svelte.js";
@@ -307,6 +307,14 @@
       ...savedSources,
       ...(nightscoutConnected ? [MIGRATION_CONNECTOR] : []),
     ])
+  );
+
+  const planNow = $derived(
+    planParts(guidePlan.accepted, {
+      stage: "core",
+      connected: connectedNow,
+      nightscout: path === "migration",
+    })
   );
 
   const planSteps = $derived.by<PlanSteps>(() => {
@@ -609,8 +617,12 @@
     </div>
   {:else}
     <div class="mx-auto w-full max-w-280">
-      <PlanQuestion stage="core" owner={ownsSite} connected={connectedNow}>
-        {#snippet inUse()}<PlanInSteps connected={connectedNow} steps={planSteps} />{/snippet}
+      <PlanQuestion
+        stage="core"
+        owner={ownsSite}
+        known={{ connected: connectedNow, nightscout: path === "migration" }}
+      >
+        {#snippet inUse()}<PlanInSteps parts={planNow} steps={planSteps} />{/snippet}
         <div class="@container/wizard">
           <div
             class="w-full max-w-280 mx-auto grid grid-cols-1 gap-6 @4xl/wizard:grid-cols-[240px_minmax(0,1fr)] @4xl/wizard:gap-10 @6xl/wizard:grid-cols-[320px_minmax(0,1fr)] @6xl/wizard:gap-14 items-start"
@@ -727,7 +739,7 @@
                       {connectors}
                       {uploaderApps}
                       dataSources={activeDataSources}
-                      planned={guidePlan.accepted}
+                      planned={new Set(planNow.marked)}
                       isLoading={servicesLoading}
                       loadError={null}
                       onSelectConnector={handleSelectConnector}
