@@ -45,11 +45,19 @@ function domainWords(guide: SharedGuideId): Words {
     ? {
         ...words,
         fixes: words.fixes.slice(1),
-        sees: "Your domain in the field above. A DuckDNS name also has the address of your server.",
+        sees: "Your own domain name. A DuckDNS name also has the address of your server.",
       }
     : {
         ...words,
-        sees: "Your domain in the field above. With DuckDNS, you also have the token.",
+        body: [
+          ...words.body,
+          ...(guide === "home-assistant"
+            ? [
+                "First, make sure that you have Home Assistant OS or Home Assistant Supervised. Home Assistant Container and Home Assistant Core cannot install apps, so this way does not work there.",
+              ]
+            : []),
+        ],
+        sees: "Your own domain name. With DuckDNS, you also have the token.",
       };
 }
 
@@ -106,9 +114,7 @@ function checkWords(guide: SharedGuideId): Words {
   }
 }
 
-function lastWords(guide: SharedGuideId, section: string): Words {
-  // At Oracle Cloud, the records of an own domain end the installation.
-  const ownDomain = guide === "oracle-cloud" && section === "step-3";
+function lastWords(guide: SharedGuideId, ownDomain: boolean): Words {
   switch (guide) {
     case "install-script":
       return {
@@ -133,10 +139,10 @@ function lastWords(guide: SharedGuideId, section: string): Words {
       };
     case "proxmox":
       return {
-        title: "Connect Nocturne to the internet",
+        title: "Run the installer again",
         body: [
-          // Its container has no address to forward the ports to before the first run.
-          "When the ports are open, run the command of the step before this one again. It then ends with “Done”.",
+          "Do this only if the installer did not end with “Done”. The ports are open now, so it can finish.",
+          SAVE_KEY(),
           CLAIM(),
         ],
         device: "computer",
@@ -183,7 +189,9 @@ const NO_CAPACITY = (): Fix => ({
   fix: "The installer tries for 30 minutes. If it stops, run the same command again later. It uses again what it made before.",
 });
 
-const WORDS: Readonly<Record<InstallStepKind, (guide: SharedGuideId, section: string) => Words>> = {
+const WORDS: Readonly<
+  Record<InstallStepKind, (guide: SharedGuideId, ownDomain: boolean) => Words>
+> = {
   "get-domain": domainWords,
   "check-server": checkWords,
   "create-oracle-account": () => ({
@@ -206,7 +214,7 @@ const WORDS: Readonly<Record<InstallStepKind, (guide: SharedGuideId, section: st
     title: "Keep the server free and on",
     body: ["Oracle stops a free server that does little work. Select one way to prevent that."],
     device: "computer",
-    sees: "Pay As You Go for your account in the Oracle console. With Folding@home, you have nothing to do now.",
+    sees: "Pay As You Go for your account in the Oracle console, or Folding@home selected on this page.",
     fixes: [
       {
         problem: "I do not want Oracle to charge my card",
@@ -314,33 +322,40 @@ const WORDS: Readonly<Record<InstallStepKind, (guide: SharedGuideId, section: st
       PROVIDER(),
     ],
   }),
-  "open-ports": () => ({
-    title: "Open the ports of your router",
-    body: ["Nocturne must be reachable from the internet, so your router sends two ports to it."],
-    device: "computer",
-    sees: "Ports 80 and 443 in the settings of your router, with the address of Home Assistant. A domain that is not from DuckDNS also has its two records.",
-    fixes: [
-      {
-        problem: "I do not find this setting",
-        fix: "Look for the name port forwarding, or in the manual of the router.",
-      },
-      {
-        problem: "I cannot open the ports of my router",
-        fix: "With a proxy that you already use, you do not need them. See “More about this” in the step “Set the options”.",
-      },
-      PROVIDER(),
-    ],
-  }),
+  "open-ports": (guide, ownDomain) => {
+    const target = guide === "proxmox" ? "the container" : "Home Assistant";
+    const records = ownDomain ? " Your domain provider shows the two records." : "";
+    return {
+      title: "Open the ports of your router",
+      body: ["Nocturne must be reachable from the internet, so your router sends two ports to it."],
+      device: "computer",
+      sees: `Ports 80 and 443 in the settings of your router, with the address of ${target}.${records}`,
+      fixes: [
+        {
+          problem: "I do not find this setting",
+          fix: "Look for the name port forwarding, or in the manual of the router.",
+        },
+        {
+          problem: "I cannot open the ports of my router",
+          fix:
+            guide === "proxmox"
+              ? "With a proxy that you already use, you do not need them. See “If you use your own reverse proxy” in this step."
+              : "With a proxy that you already use, you do not need them. See “Other ways to serve HTTPS” in the step “Set the options”.",
+        },
+        PROVIDER(),
+      ],
+    };
+  },
   "run-installer": (guide) =>
     guide === "proxmox"
       ? {
           title: "Run the installer",
           body: [
-            "The ports are not open yet, so the installer can end with “Waiting for DNS” or “Installed, not answering yet”. This is correct for now.",
-            SAVE_KEY(),
+            "Keep this window open. After the container is ready, the installer shows its address, and then it waits for the ports. Go to the next step while it waits.",
+            "It waits for up to 10 minutes for the domain, and then for up to 10 minutes for the site.",
           ],
           device: "computer",
-          sees: "The address of the new container and the instance key, at the end of the installer.",
+          sees: "The words “On your router, forward ports 80 and 443”, with the address of the container.",
           fixes: [TOKEN(), RUN_AGAIN(), PROVIDER()],
         }
       : {
@@ -367,7 +382,7 @@ const NEEDS_DOMAIN: readonly InstallStepKind[] = [
 
 export function installStepText(
   kind: InstallStepKind,
-  { guide, section }: NonNullable<PlanStep["install"]>
+  { guide, section, ownDomain }: NonNullable<PlanStep["install"]>
 ): StepText {
   const range = readingRange(guide, section);
   const action: StepAction | undefined = range && {
@@ -381,7 +396,7 @@ export function installStepText(
       ? "the installation guide says what the domain needs."
       : "the same text is in the installation guide.";
   return {
-    ...WORDS[kind](guide, section),
+    ...WORDS[kind](guide, ownDomain),
     action,
     install: {
       guide,

@@ -93,7 +93,12 @@ export interface PlanStep {
   /** What to prepare, for a `prepare` step. */
   readonly need?: NeedId;
   /** The section of an installation guide that has the text of the step. */
-  readonly install?: { readonly guide: SharedGuideId; readonly section: string };
+  readonly install?: {
+    readonly guide: SharedGuideId;
+    readonly section: string;
+    /** The domain is not from DuckDNS, so the person makes its records. */
+    readonly ownDomain: boolean;
+  };
 }
 
 export interface Chapter {
@@ -424,7 +429,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         ? installSteps(server, selections.ownDomain).map(({ kind, section }) =>
             // The domain stays when the person selects another server.
             step(kind, [kind === "get-domain" ? hosting : server], {
-              install: { guide: server, section },
+              install: { guide: server, section, ownDomain: selections.ownDomain === true },
             })
           )
         : [];

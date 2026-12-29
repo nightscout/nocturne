@@ -1,0 +1,6 @@
+In the Proxmox web interface, select your node, then select **Shell**. Run this
+command:
+
+```bash
+bash -c "$(curl -fsSL https://github.com/nightscout/nocturne/releases/latest/download/proxmox-install.sh)"
+```

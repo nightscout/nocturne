@@ -39,7 +39,7 @@
     tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not
     accept it, you can paste another.
   </p>
-  <More>
+  <More title="What the server does with the token">
     <p class="text-muted-foreground mb-4">
       The server keeps the token in <code class={CODE}>/opt/nocturne/install.env</code>, which only
       root can read. Every five minutes, the server compares its public address with the last one it
@@ -89,7 +89,7 @@
   </ul>
   <CodeBlock code={installScript} class="mt-2" maxHeight="400px" />
 </details>
-<More>
+<More title="If anything goes wrong">
   <Callout type="info" title="If anything goes wrong, run it again">
     <p>
       Running the installer a second time is the fix for almost any failure. Each step checks before
