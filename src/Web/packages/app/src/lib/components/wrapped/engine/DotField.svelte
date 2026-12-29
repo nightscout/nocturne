@@ -25,7 +25,9 @@
     type Rgb,
   } from "./field.js";
   import { FrameBudget } from "./frame-budget.js";
+  import { frameSeconds } from "./frame-clock.js";
   import { readPaints, type Paint } from "./paints.js";
+  import { Push, type Mouse } from "./push.js";
 
   interface Props {
     /** The current story entry; the field draws its registration's formation. */
@@ -36,6 +38,8 @@
     rangeHighMgdl: number;
     /** The chapter's daylight, 0 to 1: the stars fade as it rises. */
     light?: number;
+    /** The mouse the dots make way for, read each frame; undefined while none is over the story. */
+    mouse?: () => Mouse | undefined;
     registry?: Registry;
   }
 
@@ -46,12 +50,14 @@
     rangeLowMgdl,
     rangeHighMgdl,
     light = 0,
+    mouse = () => undefined,
     registry = sharedRegistry,
   }: Props = $props();
 
   let canvas: HTMLCanvasElement | undefined = $state();
 
   const stars = $derived(makeStars(dots.length, 2026));
+  const push = $derived(new Push(dots.length));
   const motion: Motion = $derived(prefersReducedMotion.current ? "fade" : "fly");
 
   /** The current entry's registration. Another slide's coming or going leaves it as it is. */
@@ -208,6 +214,16 @@
       });
     };
 
+    /** This frame's push: where the mouse is and the seconds since the frame before. */
+    let pushing = false;
+    let near: Mouse | undefined;
+    let seconds = 0;
+    const shown = (i: number, flight: Flight, time: number, st: DotPlace) => {
+      breathe(i, flight, time, st);
+      if (pushing) push.apply(i, at, near, seconds);
+      return at;
+    };
+
     const place: DotPlace = { x: 0, y: 0, r: 0, a: 0 };
     const drawFlying = (time: number, elapsed: number) => {
       batches.reset(colours.colours.length);
@@ -215,7 +231,7 @@
         if (!stars[i]) continue;
         const flight = flights[i]!;
         const mix = placeAt(place, flight, elapsed, flightMotion);
-        const { a, x, y } = breathe(i, flight, time, place);
+        const { a, x, y } = shown(i, flight, time, place);
         batches.add(colourAt(colours, i, mix), a, x, y, Math.max(0.3, place.r));
       }
       fill();
@@ -226,7 +242,7 @@
       for (let i = 0; i < flights.length; i++) {
         if (!stars[i]) continue;
         const flight = flights[i]!;
-        const { a, x, y } = breathe(i, flight, time, flight.to);
+        const { a, x, y } = shown(i, flight, time, flight.to);
         batches.add(colourAt(colours, i, 1), a, x, y, Math.max(0.3, flight.to.r));
       }
       fill();
@@ -240,11 +256,15 @@
         resize();
       }
       const atRest = now >= restsAt;
-      if (atRest && !reduced && now - drawnAt < (cheap ? RESTING_FRAME_MS * 2 : RESTING_FRAME_MS)) {
+      const slow = atRest && !reduced && !push.displaced;
+      if (slow && now - drawnAt < (cheap ? RESTING_FRAME_MS * 2 : RESTING_FRAME_MS)) {
         frame = requestAnimationFrame(draw);
         return;
       }
+      seconds = frameSeconds(drawnAt, now);
       drawnAt = now;
+      near = reduced ? undefined : mouse();
+      pushing = !reduced && push.startFrame(near);
       g.clearRect(0, 0, innerWidth, innerHeight);
       if (atRest) drawResting(now / 1000);
       else drawFlying(now / 1000, now - startedAt);

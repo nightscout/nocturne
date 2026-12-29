@@ -168,6 +168,12 @@ public class ConnectorClientGuardCoverageTests
             "cannot capture its responses",
             connectorName, clientName);
 
+        handlers.FindIndex(handler => handler is ResponseSizeHandler).Should().BeGreaterThan(
+            handlers.FindIndex(handler => handler is ResponseCaptureHandler),
+            "{0}'s '{1}' client must go through ConfigureConnectorClient, which limits the length of an " +
+            "answer beneath the capture, so a captured read is limited too",
+            connectorName, clientName);
+
         var primary = builder.PrimaryHandler;
         var followsRedirects = primary switch
         {
@@ -193,9 +199,9 @@ public class ConnectorClientGuardCoverageTests
             "so a name that answers differently the second time is reached anyway",
             connectorName, clientName);
 
-        pin!.Policy.Should().Be(OutboundAddressPolicy.NotLinkLocal,
-            "{0}'s '{1}' client is a connector: private and LAN targets are supported and only " +
-            "link-local is refused",
+        pin!.Policy.Should().Be(OutboundAddressPolicy.PublicUnlessPermitted,
+            "{0}'s '{1}' client is a connector: private and LAN targets are supported where the " +
+            "guard permits them, and link-local is always refused",
             connectorName, clientName);
 
         var usesCookies = primary switch

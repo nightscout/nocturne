@@ -157,6 +157,19 @@ describe("RelayDiscordAdapter", () => {
     expect(response.status).toBe(401);
   });
 
+  it("refuses a forwarded gateway event", async () => {
+    const event = { type: "GATEWAY_MESSAGE_CREATE", timestamp: 1, data: {} };
+    const response = await adapter().handleWebhook(
+      new Request("https://nocturne.test/api/v4/bot/webhook/discord", {
+        method: "POST",
+        headers: { "x-discord-gateway-token": "relay" },
+        body: JSON.stringify(event),
+      })
+    );
+
+    expect(response.status).toBe(401);
+  });
+
   describe("an interaction the relay routed here", () => {
     const inbound = (overrides: Partial<RelayInbound>): RelayInbound => ({
       id: "in-1",

@@ -23,6 +23,8 @@ public class HistoryClampLiftAllowlistTests
     private static readonly string[] Allowed =
     [
         "src/Infrastructure/Nocturne.Infrastructure.Data/NocturneDbContext.cs: NocturneDbContext.SaveChangesAsync",
+        // The recent carbs that have a food say only which treatments clients are told of after a write of a food. Only ids leave it.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TreatmentFoodRepository.cs: TreatmentFoodRepository.GetCarbIntakesWithFoodAsync",
         // A user's delete reaches every copy of the record's duplicate group, hidden copies included, by statement.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/AuditedBulkDeleteExtensions.cs: AuditedBulkDeleteExtensions.SoftDeleteRowsAsync",
         // Sets each row's duplicate flag from its links, which reach rows the clamp hides, and returns only a count.
@@ -86,6 +88,8 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.GetCompletersAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.MoveEndAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.ReopenCompletedByAsync",
+        // Deleting a tenant deletes every row it has, whoever asks, and answers no row.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantDrain.cs: TenantDrain.OverDeadRowsAsync",
         // The records that came to stand for a change go to the trackers only, for the same decision.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/TrackerRepicks.cs: TrackerRepicks.TellAsync",
         // The stamp of what write-back is sending and sent reaches rows the clamp hides, and returns only a count.
@@ -95,6 +99,7 @@ public class HistoryClampLiftAllowlistTests
         // Only ids come back: they go upstream, or tell the sends under way of a delete, and never to the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetDeletedDocumentsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetHeldCopyKeyAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.IsWrittenOntoAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetStayedDocumentsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetSentRowsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSendAcceptedQuery.RowsOfDeleteAsync",
@@ -127,11 +132,12 @@ public class HistoryClampLiftAllowlistTests
         // A keyed upsert finds the row its key holds even when the clamp hides it, since the unique index spans
         // the tenant, and overwrites it with the writer's record. The answer carries only what the writer sent, and
         // a V4 row the clamp hides keeps its correlation id (KeptCorrelationIds).
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/ActivityRecordRepository.cs: ActivityRecordRepository.WriteHealthSeriesAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/ActivityRecordRepository.cs: ActivityRecordRepository.WriteOnceAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesUpsertPlan.cs: HealthSeriesUpsertPlan.StoredKeys.ReadAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesUpsertPlan.cs: HealthSeriesUpsertPlan.StoredKeys.ReadRowsBesideRevivedAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpsertAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpsertOnceAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SleepSessionRepository.cs: SleepSessionRepository.SaveAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SleepSessionRepository.cs: SleepSessionRepository.KeepEditsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/SleepSessionRepository.cs: SleepSessionRepository.UpsertSessionAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanRepository.cs: StateSpanRepository.LoadHiddenGoverningSpansAsync",
         // The one save of the spans a write takes, found under the clamp or by a key the writer sent. The write may
@@ -146,7 +152,7 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.SplitBySyncKeyAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/SyncUpsertRepositoryBase.cs: SyncUpsertRepositoryBase.UpsertStoredAsync",
         // A write by id or key of a record the clamp shows may move it before the window.
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpdateAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/Health/HealthSeriesRepository.cs: HealthSeriesRepository.UpdateOnceAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/ProfileActivationRepository.cs: ProfileActivationRepository.SaveChangedAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.BulkUpsertByLegacyIdAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.SaveUpdateAsync",
@@ -157,6 +163,8 @@ public class HistoryClampLiftAllowlistTests
         // The records a person added to the group of a re-sent record follow it to the id its source names, hidden
         // ones too, since half a meal left behind is another meal. No row is answered.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/TreatmentGroups.cs: TreatmentGroups.MoveAsync",
+        // Whether a key's activation belongs to another kind of writer only decides whether the upload is refused.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/ProfileActivationRepository.cs: ProfileActivationRepository.IsHeldByAnotherWriterAsync",
         // The unique legacy-id index spans the tenant, so an insert checks the ids hidden rows hold; the
         // check only decides whether to insert, and returns no row.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.BlockingLegacyIdsAsync",
@@ -191,11 +199,13 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.StampNoEarlierAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanLegacyKeys.cs: StateSpanLegacyKeys.GetHeldLegacyIdsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetHeldLegacyIdsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetDeletedAfterReplacedAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetStoredGroupRowsAsync",
         // The rows at a re-sent treatment's time decide only which stored treatment it is written over. The writer is
         // answered what it sent, under that treatment's id.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetStoredAtAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceStatusExtrasRepository.cs: DeviceStatusExtrasRepository.FindStoredAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceStatusExtrasRepository.cs: DeviceStatusExtrasRepository.FindUploadedAsync",
         // The client ids held under a re-sent treatment's synthetic and content ids decide only the id it is
         // written under, and whether a user delete of its own record skips it; no row reaches the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetHeldClientIdsAsync",

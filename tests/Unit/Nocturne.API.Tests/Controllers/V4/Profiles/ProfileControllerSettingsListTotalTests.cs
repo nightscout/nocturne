@@ -1,5 +1,6 @@
 using Nocturne.API.Tests.Infrastructure;
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Controllers.V4.Profiles;
@@ -38,7 +39,10 @@ public class ProfileControllerSettingsListTotalTests
             Mock.Of<IProfileMoveStamper>(),
             HandEnteredProfileTestDeps.NoOrigins(),
             Mock.Of<IHandEnteredProfiles>(),
-            HandEnteredProfileTestDeps.App());
+            HandEnteredProfileTestDeps.App())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
     }
 
     [Fact]

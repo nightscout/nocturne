@@ -41,6 +41,13 @@ internal class HeartRateService(
         CancellationToken cancellationToken = default
     ) => await repository.GetNewestFirstAsync(count, skip, from, to, HiddenSourceSpans.None, cancellationToken);
 
+    public async Task<int> CountHeartRatesAsync(
+        DateTime? from, DateTime? to, bool everySource, CancellationToken cancellationToken = default) =>
+        await repository.CountInWindowAsync(
+            from, to,
+            everySource ? HiddenSourceSpans.None : await sources.HiddenAsync(HealthMetric.HeartRate, from, to, cancellationToken),
+            cancellationToken);
+
     public async Task<IEnumerable<HeartRate>> GetStoredHeartRatesByDateRangeAsync(
         DateTime from,
         DateTime to,

@@ -90,6 +90,8 @@ export function goalRefusals(isOwner: boolean): ProblemCodeMessages {
     goal_predecessor_proposed:
       "The goal that this step follows is a proposal. An owner of this site must accept that proposal first.",
     goal_wrong_state: "The goal changed after this page got it. Try again.",
+    goal_too_many_proposals:
+      "You have too many proposals that wait for an answer. An owner of this site must answer one first.",
     goal_owner_only: "Only an owner of this site can accept, decline or retire a goal.",
   };
 }

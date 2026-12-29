@@ -1,3 +1,4 @@
+using Nocturne.API.Extensions;
 using System.Reflection;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -49,14 +50,33 @@ public sealed class ExerciseAdjustmentsControllerTests
             Marking(AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Activity", null, null, null)), CancellationToken.None);
 
         result.Result.Should().BeOfType<ForbidResult>();
-        _service.Verify(s => s.SaveAsync(It.IsAny<ExerciseMarks>(), It.IsAny<CancellationToken>()), Times.Never);
+        _service.Verify(s => s.SaveAsync(It.IsAny<ExerciseMarks>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ThePresetsThatNeverRan_AreAskedForWithTheTherapyScope(bool therapy)
+    {
+        var controller = Controller(clamped: false);
+        controller.HttpContext.SetGrantedScopes(Scope.Normalize(
+            [Scope.ReportsRead, Scope.TreatmentsRead, .. therapy ? new[] { Scope.TherapyRead } : []]));
+        _service.Setup(s => s.GetAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(new ExerciseAdjustmentList());
+        _service.Setup(s => s.SaveAsync(It.IsAny<ExerciseMarks>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ExerciseAdjustmentList());
+
+        await controller.GetExerciseAdjustments(CancellationToken.None);
+        await controller.SaveExerciseAdjustments(Marking(), CancellationToken.None);
+
+        _service.Verify(s => s.GetAsync(therapy, It.IsAny<CancellationToken>()), Times.Once);
+        _service.Verify(s => s.SaveAsync(It.IsAny<ExerciseMarks>(), therapy, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task AnUnclampedMember_SavesTheChoice()
     {
         var saved = new ExerciseAdjustmentList { Saved = true, MarkedTemporaryTargets = 1 };
-        _service.Setup(s => s.SaveAsync(It.IsAny<ExerciseMarks>(), It.IsAny<CancellationToken>())).ReturnsAsync(saved);
+        _service.Setup(s => s.SaveAsync(It.IsAny<ExerciseMarks>(), It.IsAny<bool>(), It.IsAny<CancellationToken>())).ReturnsAsync(saved);
 
         var result = await Controller(clamped: false).SaveExerciseAdjustments(
             Marking(AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Activity", null, null, null)), CancellationToken.None);
@@ -84,8 +104,8 @@ public sealed class ExerciseAdjustmentsControllerTests
     public async Task TheUpdate_SavesBothLists()
     {
         ExerciseMarks? sent = null;
-        _service.Setup(s => s.SaveAsync(It.IsAny<ExerciseMarks>(), It.IsAny<CancellationToken>()))
-            .Callback((ExerciseMarks marks, CancellationToken _) => sent = marks)
+        _service.Setup(s => s.SaveAsync(It.IsAny<ExerciseMarks>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback((ExerciseMarks marks, bool _, CancellationToken _) => sent = marks)
             .ReturnsAsync(new ExerciseAdjustmentList());
         var activity = AdjustmentIdentity.Create(AdjustmentKind.TemporaryTarget, "Activity", null, null, null);
         var running = AdjustmentIdentity.Create(AdjustmentKind.Override, "Running", null, null, null);

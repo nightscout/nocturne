@@ -39,6 +39,8 @@ public class PerOperationContextGuardTests
         "src/API/Nocturne.API/Controllers/V4/Identity/MyPermissionsController.cs: MyPermissionsController.BuildAsync",
         "src/API/Nocturne.API/Extensions/HttpContextExtensions.cs: HttpContextExtensions.IsCallerHistoryClamped",
         "src/API/Nocturne.API/Services/Identity/AuthorizationService.cs: AuthorizationService.CreateSubjectAsync",
+        // A clamped writer cannot give a device its older records, so the device stays listed for the job, which can.
+        "src/API/Nocturne.API/Services/Devices/PatientDeviceHistory.cs: PatientDeviceHistory.TryExplainAsync",
         // Only a clamped caller can have sent a meal the clamp hides from them, so only theirs is looked up again.
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
         // What the clamp hides of a treatment another write overlapped goes into the document upstream holds, and never into
@@ -50,6 +52,8 @@ public class PerOperationContextGuardTests
         "src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs: ServedRowChanges.ReadAsync",
         // Where the visible history starts, so that no value is calculated without doses the clamp hides.
         "src/Core/Nocturne.Core.Contracts/Multitenancy/ICategoryReadContext.cs: CategoryReadContextExtensions.HistoryVisibleFrom",
+        // A write reaches a profile switch the clamp hides, so a clamped caller's is looked for past it.
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReachesAProfileSwitchAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/ReaderCachePartition.cs: ReaderCachePartition.Current",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReadContext.cs: TenantReadContext.HistoryClamped",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReader.cs: TenantReader.Of",

@@ -29,7 +29,7 @@ There are two ways in:
 
 - From a rule's editor, press **Replay a past day**. This replays the rule
   as it is in the editor, including changes you have not saved yet, alongside
-  your other rules. Pick a time from **Past alerts** to open the day it
+  your other switched-on rules. Pick a time from **Past alerts** to open the day it
   really fired.
 - From **Alerts > Simulator**, which replays all your switched-on rules over a
   day you choose.
@@ -40,9 +40,11 @@ The graph shows your readings over the window, with a play control underneath
 that steps through it. A tick marks where an alert starts and where it ends, and
 a bar joins the two. A bar with no tick at its end is an alert that was still
 active when the replay stopped. Below that is the list of alerts the replay
-found, with the time each would have fired and ended. Beside the graph are your
-rules, each with a switch to leave it out of the replay. When you use a switch,
+found, with the time each would have fired and ended. Beside the graph are the
+rules of the replay, each with a switch to leave it out. When you use a switch,
 the replay runs again. Open a rule to see when each of its conditions was true.
+A rule that is off in your alerts is not in the list, unless you replay it from
+its editor.
 
 ### What Replay can and cannot tell you
 

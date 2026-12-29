@@ -18,5 +18,7 @@ public class PatientDeviceValidator : AbstractValidator<PatientDevice>
         RuleFor(x => x.SerialNumber).MaximumLength(ColumnLengths.PatientDevice.SerialNumber);
         RuleFor(x => x.Notes).MaximumLength(ColumnLengths.PatientDevice.Notes);
         RuleFor(x => x.EndDate).NotBefore(x => x.StartDate);
+        RuleFor(x => x.StartDate).WithinCalendar();
+        RuleFor(x => x.EndDate).WithinCalendar();
     }
 }

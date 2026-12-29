@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Configuration;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 
@@ -386,7 +387,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         {
             using var request = NewRequest(config, method, pathAndQuery);
 
-            using var response = await _httpClient.SendAsync(request, ct);
+            using var response = await SendUpstreamAsync(config, request, ct);
             response.EnsureSuccessStatusCode();
             var body = await response.Content.ReadAsStringAsync(ct);
             ResumeIfSecretChanged(config);
@@ -487,6 +488,13 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
         }
 
         return config;
+    }
+
+    private async Task<HttpResponseMessage> SendUpstreamAsync(
+        NightscoutConnectorConfiguration config, HttpRequestMessage request, CancellationToken ct)
+    {
+        using var reach = PrivateAddressPermit.Enter(config.ApprovedOrigins);
+        return await _httpClient.SendAsync(request, ct);
     }
 
     private static HttpRequestMessage NewRequest(
@@ -623,7 +631,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             using var request = NewRequest(config, method, Endpoint);
             request.Content = JsonContent.Create(payload, options: options);
 
-            using var response = await _httpClient.SendAsync(request, ct);
+            using var response = await SendUpstreamAsync(config, request, ct);
             if (response.StatusCode == HttpStatusCode.Unauthorized)
             {
                 PauseForRefusedCredential(config, method);

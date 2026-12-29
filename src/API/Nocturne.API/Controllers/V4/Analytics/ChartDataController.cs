@@ -85,6 +85,10 @@ public class ChartDataController : ControllerBase
         if (this.RejectDateSpan(startTime, endTime) is { } overlong)
             return overlong;
 
+        if ((endTime - startTime) / (intervalMinutes * TimeSpan.MillisecondsPerMinute) > AnalyticsIntervalBounds.MaxSteps)
+            return this.BadRequestProblem(
+                $"The range must not have more than {AnalyticsIntervalBounds.MaxSteps} steps; use a longer interval.");
+
         var result = await _chartDataService.GetDashboardChartDataAsync(
             startTime,
             endTime,
