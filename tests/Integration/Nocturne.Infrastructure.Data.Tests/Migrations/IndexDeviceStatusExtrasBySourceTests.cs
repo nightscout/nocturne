@@ -11,7 +11,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 /// </summary>
 public class IndexDeviceStatusExtrasBySourceFixture : IAsyncLifetime
 {
-    private const string PriorMigration = "20261228171358_AddDeviceStatusExtrasSourceAndWriter";
+    private const string PriorMigration = "20261229032435_KeyTheMigrationSourceDigests";
 
     internal string TooLong { get; } = Incompressible(8000);
 
