@@ -121,11 +121,12 @@ public class ApiClientGenerationInputsTests
             "OpenApi/DataSourcesDocumentProcessor.cs",
             "Services/Connectors/DataSourceService.cs",
             "../../Core/Nocturne.Core.Constants/DataSourceNames.cs",
+            "../../Core/Nocturne.Core.Constants/DataSources.cs",
             "../../Connectors/*/Configurations/*ConnectorConfiguration.cs");
-        files.Take(3).Should().AllSatisfy(file => File.Exists(Path.Combine(ProjectDirectory, file)).Should().BeTrue());
+        files.Take(4).Should().AllSatisfy(file => File.Exists(Path.Combine(ProjectDirectory, file)).Should().BeTrue());
 
-        var registrations = Directory
-            .GetFiles(Path.Combine(ProjectDirectory, "../../Connectors"), "*.cs", SearchOption.AllDirectories)
+        var registrations = RepoTree
+            .EnumerateFiles(Path.Combine(RepoTree.Root, "src", "Connectors"), "*.cs")
             .Where(file => File.ReadLines(file).Any(line => line.StartsWith("[ConnectorRegistration(", StringComparison.Ordinal)))
             .ToList();
         registrations.Should().HaveCountGreaterThan(10).And.AllSatisfy(file =>

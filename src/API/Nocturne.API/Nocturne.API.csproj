@@ -141,7 +141,7 @@
   <!-- missing. NSwag's inputs are nswag.json, the file that pins its version, and the API's -->
   <!-- reference assembly, which a build rewrites for a change to the public surface (controllers, -->
   <!-- DTOs, attributes) and not for one to a method body or a field value, so the files whose values -->
-  <!-- become the credential routes are inputs too. The three steps after it read only what -->
+  <!-- become the credential routes and the data sources are inputs too. The three steps after it read only what -->
   <!-- NSwag writes, so each takes NSwag's stamp and its own generator, with the config and version -->
   <!-- pin it has, and none takes another's stamp. -->
   <!-- Skipped on subsequent `dotnet watch` rebuilds (DOTNET_WATCH_ITERATION is set from -->
@@ -172,7 +172,7 @@
   </PropertyGroup>
   <ItemGroup>
     <_CredentialListFile Include="Configuration/CredentialPages.cs;Configuration/CredentialPathRedactor.cs;$(IntermediateOutputPath)page-route-ids.txt" />
-    <_DataSourceListFile Include="OpenApi/DataSourcesDocumentProcessor.cs;Services/Connectors/DataSourceService.cs;../../Core/Nocturne.Core.Constants/DataSourceNames.cs;../../Connectors/*/Configurations/*ConnectorConfiguration.cs" />
+    <_DataSourceListFile Include="OpenApi/DataSourcesDocumentProcessor.cs;Services/Connectors/DataSourceService.cs;../../Core/Nocturne.Core.Constants/DataSourceNames.cs;../../Core/Nocturne.Core.Constants/DataSources.cs;../../Connectors/*/Configurations/*ConnectorConfiguration.cs" />
     <_ZodGeneratorFile Include="$(MSBuildProjectDirectory)/../../Web/utils/generateZodSchemas/**/*" Exclude="$(MSBuildProjectDirectory)/../../Web/utils/generateZodSchemas/**/node_modules/**" />
     <_ApiConstantsGeneratorFile Include="$(MSBuildProjectDirectory)/../../Web/utils/generateApiConstants/**/*" Exclude="$(MSBuildProjectDirectory)/../../Web/utils/generateApiConstants/**/node_modules/**" />
   </ItemGroup>
