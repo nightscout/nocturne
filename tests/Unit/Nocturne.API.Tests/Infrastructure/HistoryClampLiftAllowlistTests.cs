@@ -86,6 +86,8 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.GetCompletersAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.MoveEndAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.ReopenCompletedByAsync",
+        // Deleting a tenant deletes every row it has, whoever asks, and answers no row.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantDrain.cs: TenantDrain.OverDeadRowsAsync",
         // The records that came to stand for a change go to the trackers only, for the same decision.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/TrackerRepicks.cs: TrackerRepicks.TellAsync",
         // The stamp of what write-back is sending and sent reaches rows the clamp hides, and returns only a count.
