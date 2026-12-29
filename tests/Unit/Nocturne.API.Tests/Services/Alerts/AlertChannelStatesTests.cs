@@ -54,7 +54,7 @@ public class AlertChannelStatesTests
         await db.SaveChangesAsync();
 
         var members = new Mock<ITenantMembershipRepository>();
-        members.Setup(m => m.ListLivePeopleAsync(Tenant, Now, It.IsAny<CancellationToken>())).ReturnsAsync(
+        members.Setup(m => m.ListLivePeopleAsync(Tenant, Now, It.IsAny<CancellationToken>())).ReturnsAsync(!subjectIsActive ? [] :
         [
             new TenantMemberRecord(
                 Id: Guid.CreateVersion7(), TenantId: Tenant, SubjectId: member, SubjectName: "Member",
@@ -145,6 +145,16 @@ public class AlertChannelStatesTests
             .Of(DirectMessage()).IsActive.Should().BeFalse();
         (await StatesAsync(active, permissions: ["*"], subjectIsActive: true))
             .Of(DirectMessage()).IsActive.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_typed_whatsapp_number_a_deactivated_subject_linked_is_held_back_with_them()
+    {
+        var deactivated = Guid.CreateVersion7();
+        var states = await StatesAsync(deactivated, permissions: ["*"], subjectIsActive: false);
+
+        states.Of(WhatsApp("+" + WaId)).Should().Match<AlertChannelVerdict>(
+            v => v.State == AlertChannelState.NoRecipient && v.MemberSubjectId == deactivated && !v.TypedIn);
     }
 
     [Fact]

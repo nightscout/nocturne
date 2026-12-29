@@ -62,4 +62,23 @@ public class DateTimeUtcExtensionsTests
 
         act.Should().Throw<ArgumentOutOfRangeException>();
     }
+
+    [Theory]
+    [InlineData(int.MaxValue)]
+    [InlineData(int.MinValue)]
+    [InlineData(double.PositiveInfinity)]
+    [InlineData(double.NaN)]
+    public void AddHoursOrNull_IsNullPastTheDatesThereAre(double hours) =>
+        DateTime.UnixEpoch.AddHoursOrNull(hours).Should().BeNull();
+
+    [Fact]
+    public void AddHoursOrNull_AddsAsAddHoursDoes()
+    {
+        var start = new DateTime(2026, 11, 21, 8, 0, 0, DateTimeKind.Utc);
+
+        start.AddHoursOrNull(-72.5).Should().Be(start.AddHours(-72.5)).And.BeIn(DateTimeKind.Utc);
+        DateTime.MaxValue.AddHoursOrNull(0).Should().BeNull("a zone could still move it past the last date");
+        DateTime.MaxValue.AddHoursOrNull(-24).Should().NotBeNull();
+        DateTime.MinValue.AddHoursOrNull(-1).Should().BeNull();
+    }
 }

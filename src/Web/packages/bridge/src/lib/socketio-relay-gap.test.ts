@@ -34,7 +34,7 @@ describe("a tenant's relay that is lost and comes back", () => {
   beforeEach(async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => ({ ok: true, status: 200, json: async () => ({}) }))
+      vi.fn(async () => ({ ok: true, status: 200, headers: new Headers(), json: async () => ({}) }))
     );
     const http = createServer();
     server = new SocketIOServer(http, {}, "nocturne.run", null, SECRET, "http://api.internal");

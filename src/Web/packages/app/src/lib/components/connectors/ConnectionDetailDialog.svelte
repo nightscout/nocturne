@@ -16,6 +16,7 @@
     keep as keepDeviceCredential,
     revoke as revokeDirectGrant,
   } from "#lib/api/generated/directGrants.generated.remote.js";
+  import { acceptOtherPerson } from "#lib/api/generated/configurations.generated.remote.js";
   import { deleteConnectionRecords } from "#lib/api/generated/services.generated.remote.js";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import * as Collapsible from "#lib/components/ui/collapsible/index.js";
@@ -40,6 +41,7 @@
   import { toast } from "svelte-sonner";
   import { getOAuthScopeDescription } from "#lib/constants/oauth-scopes.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import FormError from "#lib/forms/FormError.svelte";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
@@ -131,20 +133,15 @@
   const streams = $derived(connection?.streams ?? []);
   const credentials = $derived(connection?.credentials ?? []);
   const recordCounts = $derived(Object.entries(connection?.recordCounts ?? {}));
-  // The API withholds when another member's credential was last used, so "Never" is a claim only
-  // about the viewer's own.
-  const hasOwnCredential = $derived(credentials.some((c) => c.isOwn === true));
+  // The API gives the last use only of a credential the viewer sees in full, so "Never" is a claim
+  // only about one of those.
+  const knowsLastUse = $derived(credentials.some((c) => c.hasDetails === true));
   const canDeleteRecords = $derived(canManage && connection?.canDeleteRecords === true);
 
   let showDeleteRecords = $state(false);
 
   function canRevoke(credential: ConnectionCredential): boolean {
-    return (
-      !isConnector &&
-      credential.isOwn === true &&
-      credential.isRevoked !== true &&
-      !!credential.grantId
-    );
+    return credential.canRevoke === true && !!credential.grantId;
   }
 
   function canKeep(credential: ConnectionCredential): boolean {
@@ -172,6 +169,22 @@
       writeError = describeSubmitError(err, failed);
     } finally {
       pendingWrite = null;
+    }
+  }
+
+  let acceptingPerson = $state(false);
+  let acceptError = $state<string | null>(null);
+
+  async function handleAcceptPerson(connectorId: string, personId: string) {
+    acceptingPerson = true;
+    acceptError = null;
+    try {
+      await acceptOtherPerson({ connectorName: connectorId, request: { personId } });
+      onQuickSync(connectorId);
+    } catch (err) {
+      acceptError = describeSubmitError(err, "Failed to change the person. Try again.");
+    } finally {
+      acceptingPerson = false;
     }
   }
 
@@ -252,7 +265,7 @@
   {/if}
 {/snippet}
 
-<Dialog.Root bind:open onOpenChange={() => (writeError = null)}>
+<Dialog.Root bind:open onOpenChange={() => (writeError = acceptError = null)}>
   <Dialog.Content class="flex max-h-[85vh] max-w-lg flex-col">
     {#if connection}
       {@const name = connection.name ?? "API token"}
@@ -266,7 +279,10 @@
                 <BadgeCheck class="mr-1 h-3 w-3" />
                 Verified
               </Badge>
-            {:else if connection.identity === OAuthClientIdentity.Unverified}
+            {:else if
+              connection.identity === OAuthClientIdentity.Unverified ||
+              connection.identity === OAuthClientIdentity.Claimed
+            }
               <Badge variant="outline" class="shrink-0">Unverified</Badge>
             {:else}
               <Badge variant="outline" class="shrink-0">Self-registered</Badge>
@@ -292,7 +308,7 @@
             <ConnectionTime
               label="Last used"
               at={connection.lastUsedAt}
-              fallback={hasOwnCredential ? "Never" : undefined}
+              fallback={knowsLastUse ? "Never" : undefined}
             />
           {/if}
           {#if connection.direction === ConnectionDirection.Fetches}
@@ -359,6 +375,40 @@
                 <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
                 {syncReasonText(connection.errorReason, connection.sourceEnd, connection.errorRead)}
               </p>
+              {#if canSetUp && connection.connectorId && connection.otherPerson?.id}
+                {@const connectorId = connection.connectorId}
+                {@const person = connection.otherPerson}
+                <p class="text-sm">
+                  The account now shows {person.name || person.id}. If this is the person whose data
+                  you want, use their data. If not, correct the account, or set the person in the
+                  connector settings.
+                </p>
+                <ConfirmDialog
+                  title="Use the data of this person"
+                  confirmLabel="Use this person"
+                  onConfirm={() => handleAcceptPerson(connectorId, person.id!)}
+                >
+                  {#snippet trigger(props)}
+                    <Button
+                      {...props}
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={acceptingPerson}
+                    >
+                      {#if acceptingPerson}
+                        <Loader2 class="size-3.5 animate-spin" aria-hidden="true" />
+                      {/if}
+                      Use this person
+                    </Button>
+                  {/snippet}
+                  {#snippet description()}
+                    Nocturne adds the data of {person.name || person.id} to the data it already
+                    stored. If the stored data is of a different person, delete it first.
+                  {/snippet}
+                </ConfirmDialog>
+                <FormError issues={acceptError} focusOnShow />
+              {/if}
             {/if}
             {#if connection.clientUri}
               <a
@@ -423,7 +473,7 @@
                         <Badge variant="warning">Legacy: rotate to per-device key</Badge>
                       {/if}
                     </p>
-                    {#if credential.isOwn}
+                    {#if credential.hasDetails}
                       <p class="flex flex-wrap gap-x-4 gap-y-0.5 text-sm text-muted-foreground">
                         <ConnectionTime label="Created" at={credential.createdAt} />
                         <ConnectionTime
@@ -439,7 +489,10 @@
                         {/if}
                       </p>
                       {@render permissions(credential.scopes ?? [])}
-                    {:else}
+                    {/if}
+                    {#if credential.isSiteToken}
+                      <p class="text-sm text-muted-foreground">Belongs to this site</p>
+                    {:else if !credential.hasDetails}
                       <p class="text-sm text-muted-foreground">Belongs to another member</p>
                     {/if}
                     {#if credential.stopsAt}

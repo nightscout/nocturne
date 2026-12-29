@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -47,6 +48,8 @@ public class ConnectorConfigurationNeededSecretTests : IDisposable
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [],
             TimeProvider.System,
@@ -84,8 +87,10 @@ public class ConnectorConfigurationNeededSecretTests : IDisposable
     [Fact]
     public async Task TheStatus_NamesOnlyTheSecretsThatHoldAValue()
     {
+        await _service.SetActiveAsync(ConnectorName, isActive: true);
         await _service.SaveRuntimeSecretsAsync(
             ConnectorName,
+            new Dictionary<string, string>(),
             new Dictionary<string, string> { ["Password"] = "stored", ["Username"] = "" });
 
         var status = (await _service.GetAllConnectorStatusAsync()).Single(s => s.ConnectorName == ConnectorName);

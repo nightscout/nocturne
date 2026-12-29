@@ -654,17 +654,46 @@ fn evaluation_order(rules: &[Rule]) -> Result<Vec<usize>, ReplayError> {
     Ok(topological(&dependencies).unwrap_or_else(|| (0..rules.len()).collect()))
 }
 
-/// Dependencies first, or none on a cycle.
+/// Dependencies first, or none on a cycle. Depth-first on a stack of its own, so a chain of rules may
+/// have any length.
 fn topological(dependencies: &[Vec<usize>]) -> Option<Vec<usize>> {
-    let mut visited = vec![false; dependencies.len()];
+    let mut visits = vec![Visit::New; dependencies.len()];
     let mut order = Vec::with_capacity(dependencies.len());
-    for i in 0..dependencies.len() {
-        let mut path = HashSet::new();
-        if !visit(i, dependencies, &mut visited, &mut path, &mut order) {
-            return None;
+    for root in 0..dependencies.len() {
+        // A rule, and the dependencies of it that are still to visit.
+        let mut stack = vec![(root, None)];
+        while let Some((i, pending)) = stack.pop() {
+            let mut pending = match pending {
+                Some(pending) => pending,
+                None => match visits.get_mut(i) {
+                    Some(Visit::Open) => return None,
+                    Some(visit @ Visit::New) => {
+                        *visit = Visit::Open;
+                        dependencies.get(i).map_or(&[][..], Vec::as_slice).iter()
+                    }
+                    _ => continue,
+                },
+            };
+            if let Some(&dependency) = pending.next() {
+                stack.push((i, Some(pending)));
+                stack.push((dependency, None));
+            } else {
+                if let Some(visit) = visits.get_mut(i) {
+                    *visit = Visit::Done;
+                }
+                order.push(i);
+            }
         }
     }
     Some(order)
+}
+
+/// How far [`topological`] is with a rule.
+#[derive(Clone, Copy)]
+enum Visit {
+    New,
+    Open,
+    Done,
 }
 
 /// Whether `from` depends on `target`, directly or through other rules.
@@ -684,33 +713,6 @@ fn depends_on(from: usize, target: usize, dependencies: &[Vec<usize>]) -> bool {
         }
     }
     false
-}
-
-/// Depth-first, dependencies first; false on a cycle.
-fn visit(
-    i: usize,
-    dependencies: &[Vec<usize>],
-    visited: &mut [bool],
-    path: &mut HashSet<usize>,
-    order: &mut Vec<usize>,
-) -> bool {
-    if visited.get(i).copied().unwrap_or(true) {
-        return true;
-    }
-    if !path.insert(i) {
-        return false;
-    }
-    for &dep in dependencies.get(i).into_iter().flatten() {
-        if !visit(dep, dependencies, visited, path, order) {
-            return false;
-        }
-    }
-    path.remove(&i);
-    if let Some(v) = visited.get_mut(i) {
-        *v = true;
-    }
-    order.push(i);
-    true
 }
 
 /// The `alert_state` targets in the rule body, in pre-order; a body that

@@ -4,9 +4,11 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.API.Authorization;
 using Nocturne.API.Middleware;
+using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -160,6 +162,15 @@ public static class HttpContextExtensions
             ? authContext.TokenId
             : null;
     }
+
+    /// <summary>
+    /// The SHA-1, in lower-case hex, of the API secret the request authenticated with, or null when
+    /// another credential authenticated it.
+    /// </summary>
+    public static string? GetApiSecretHash(this HttpContext context) =>
+        context.GetAuthContext() is { AuthType: AuthType.ApiKey, TokenId: not null }
+            ? ApiKeyHandler.ReadSecretHash(context.Request)
+            : null;
 
     /// <summary>
     /// Check if the current request holds superuser permissions
@@ -467,6 +478,28 @@ public static class HttpContextExtensions
     }
 
     /// <summary>
+    /// Which Nightscout API tokens a list may show this caller, or null when it may show none: the
+    /// tokens the caller could create. A caller the create refuses (<see cref="DenyDemoSubjectAttribute"/>, <see cref="IsCallerInactiveAsync"/>,
+    /// <see cref="CredentialMakerAsync"/>) is shown none.
+    /// </summary>
+    public static async Task<SubjectTokenCeiling?> SubjectTokenCeilingAsync(this HttpContext context, CancellationToken ct)
+    {
+        if (await DenyDemoSubjectAttribute.RefusesAsync(context) || await context.IsCallerInactiveAsync(ct))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new SubjectTokenCeiling((await context.CredentialMakerAsync(ct))?.AccessEndsAt, context.IsCallerHistoryClamped());
+        }
+        catch (MemberAccessChangedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Whether the caller may remove the expiry of a device credential, so it outlasts the member who
     /// set it up: an interactive session (<see cref="RequireInteractiveSessionAttribute"/>) of a caller
     /// who may give the managing of members and whose access to give does not end
@@ -477,6 +510,16 @@ public static class HttpContextExtensions
         !RequireInteractiveSessionAttribute.Refuses(context)
         && context.CallerGrantCeiling() is { AccessEndsAt: null } ceiling
         && Scope.Satisfies(ceiling.Scopes, Scope.MembersManage);
+
+    /// <summary>
+    /// Whether the caller sees and revokes the tokens of the site's device subject. Not every member who can
+    /// read the site's data does. The token list, its revoke and the connections list all read this.
+    /// </summary>
+    /// <remarks>
+    /// The tokens belong to nobody (see <see cref="ISubjectRepository.FindDeviceSubjectAsync"/>), so no
+    /// person's own list contains them, and somebody has to be able to stop the token of a lost phone.
+    /// </remarks>
+    public static bool ManagesSiteTokens(this HttpContext context) => context.HasScope(Scope.MembersManage);
 
     /// <summary>
     /// The refusal a caller whose own access ends reads when they try to keep a device credential.

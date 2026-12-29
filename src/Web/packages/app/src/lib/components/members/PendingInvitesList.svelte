@@ -68,6 +68,11 @@
               &middot; Access ends {accessEnd}
             {/if}
           </p>
+          {#if invite.makerMayNotGive}
+            <p class="text-xs text-muted-foreground">
+              This invite does not work. The person who made it can no longer give this access.
+            </p>
+          {/if}
           {#if invite.outlastsCaller}
             <p id={outlastsReasonId} class="text-xs text-muted-foreground">
               This invite gives access that lasts longer than yours.

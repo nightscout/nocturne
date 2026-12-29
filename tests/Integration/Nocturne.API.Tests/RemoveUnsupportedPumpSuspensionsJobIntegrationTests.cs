@@ -1,8 +1,11 @@
 using System.Net.Http.Json;
 using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -27,6 +30,21 @@ public class RemoveUnsupportedPumpSuspensionsJobIntegrationTests(ApiIntegrationT
 
     private Task RunAsync(int pageSize = 1) => RunToDoneAsync(
         new RemoveUnsupportedPumpSuspensionsJob(NullLogger<RemoveUnsupportedPumpSuspensionsJob>.Instance, pageSize), Tenant);
+
+    /// <summary>
+    /// One claim of the tenant's ledger row by a scheduler that has the host's own job, with its page size, and no other.
+    /// </summary>
+    private async Task<JobLedgerEntry> RunScheduledAsync()
+    {
+        const string name = RemoveUnsupportedPumpSuspensionsJob.JobName;
+        var ledger = Fixture.Services.GetRequiredService<IJobLedger>();
+        await ledger.RequestAsync(name, Fixture.TenantId, default);
+        IScheduledJob[] jobs = [Fixture.Services.GetServices<IScheduledJob>().Single(j => j.Name == name)];
+        var scheduler = ActivatorUtilities.CreateInstance<JobScheduler>(Fixture.Services, (object)jobs);
+        (await scheduler.PollAsync(default)).Should().Be(1, "the requested row is due");
+        await scheduler.DrainAsync();
+        return (await ledger.FindAsync(name, Fixture.TenantId, default))!;
+    }
 
     /// <summary>Stores one status after the other, each a minute and whether it says suspended.</summary>
     private async Task StatusesAsync(params (int Minute, bool Suspended)[] statuses)
@@ -158,5 +176,42 @@ public class RemoveUnsupportedPumpSuspensionsJobIntegrationTests(ApiIntegrationT
         await RunAsync();
 
         (await SuspensionsAsync()).Should().Equal((20, 30));
+    }
+
+    /// <summary>Ten suspensions in one page, since a list of nine or more is read in a transaction planned for it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_scheduled_job_removes_the_unsupported_one_among_ten_suspensions(bool ofStatuses)
+    {
+        const int gone = 5;
+        int[] starts = [.. Enumerable.Range(0, 10).Select(i => i * 20)];
+        if (ofStatuses)
+        {
+            await StatusesAsync([(-5, false), .. starts.SelectMany(at => new[] { (at, true), (at + 10, false) })]);
+            await DeleteStatusesAsync(starts[gone], starts[gone]);
+        }
+        else
+        {
+            string[] ids = [.. starts.Select(_ => Guid.NewGuid().ToString("N")[..24])];
+            foreach (var (id, at) in ids.Zip(starts))
+            {
+                await EventAsync(id, "Pump Suspend", at);
+                await EventAsync(Guid.NewGuid().ToString("N")[..24], "Pump Resume", at + 10);
+            }
+
+            await ExecuteAsync(
+                "UPDATE device_events SET deleted_at = now(), deleted_by_user = true WHERE tenant_id = @tenant AND legacy_id = @id",
+                ("id", ids[gone]));
+        }
+
+        (await SuspensionsAsync()).Should().HaveCount(starts.Length);
+
+        var row = await RunScheduledAsync();
+
+        row.LastError.Should().BeNull();
+        row.NextDueAt.Should().BeNull("the job is done for the tenant");
+        (await SuspensionsAsync()).Should().Equal(
+            starts.Where((_, i) => i != gone).Select(at => ((double)at, (double?)(at + 10))));
     }
 }

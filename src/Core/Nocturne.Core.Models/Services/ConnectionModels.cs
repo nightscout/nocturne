@@ -136,8 +136,8 @@ public class ConnectionCredential
     public string? Label { get; set; }
 
     /// <summary>
-    /// The scopes the grant authorizes, as a listing shows them. Another member's grant is listed
-    /// with its label alone: no scopes, no use time and no device count.
+    /// The scopes the grant authorizes, as a listing shows them. A grant without
+    /// <see cref="HasDetails"/> is listed with its label alone: no scopes, no use time and no device count.
     /// </summary>
     [JsonPropertyName("scopes")]
     public List<string> Scopes { get; set; } = [];
@@ -166,9 +166,17 @@ public class ConnectionCredential
     [JsonPropertyName("deviceCount")]
     public int DeviceCount { get; set; }
 
-    /// <summary>Whether the grant belongs to the caller, who alone can revoke it here.</summary>
-    [JsonPropertyName("isOwn")]
-    public bool IsOwn { get; set; }
+    /// <summary>Whether the caller sees the grant in full: it is theirs, or a token of the site they manage.</summary>
+    [JsonPropertyName("hasDetails")]
+    public bool HasDetails { get; set; }
+
+    /// <summary>Whether the grant is a token of the site, which belongs to no person.</summary>
+    [JsonPropertyName("isSiteToken")]
+    public bool IsSiteToken { get; set; }
+
+    /// <summary>Whether the caller can revoke the grant.</summary>
+    [JsonPropertyName("canRevoke")]
+    public bool CanRevoke { get; set; }
 
     /// <summary>
     /// When a device credential a member set up stops authenticating: the end of that member's
@@ -250,6 +258,13 @@ public class Connection
     /// <summary>The zone a connector read its source's timestamps in on its last sync, when it records one.</summary>
     [JsonPropertyName("timeZone")]
     public ConnectorTimeZone? TimeZone { get; set; }
+
+    /// <summary>
+    /// The person a connector's account lists in place of the one whose data the site holds, while the sync waits
+    /// for an answer (<see cref="FollowedPerson"/>). Null for a caller who cannot give it.
+    /// </summary>
+    [JsonPropertyName("otherPerson")]
+    public ListedPerson? OtherPerson { get; set; }
 
     /// <summary>
     /// The data types a connector does not copy because its token has no right to read them, by <c>SyncDataType</c>

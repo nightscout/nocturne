@@ -63,11 +63,11 @@ public interface IOAuthGrantRepository
     Task<IReadOnlyList<OAuthGrantRecord>> GetActiveForSubjectAsync(Guid subjectId, CancellationToken ct);
 
     /// <summary>
-    /// The unrevoked grants of <paramref name="subjectId"/> and, in any state and of any subject, the
+    /// The unrevoked grants of <paramref name="subjectIds"/> and, in any state and of any subject, the
     /// grants <paramref name="writerIds"/> name, newest first.
     /// </summary>
     Task<IReadOnlyList<OAuthGrantRecord>> ListForConnectionsAsync(
-        Guid? subjectId, IReadOnlyCollection<Guid> writerIds, CancellationToken ct);
+        IReadOnlyCollection<Guid> subjectIds, IReadOnlyCollection<Guid> writerIds, CancellationToken ct);
 
     /// <summary>
     /// The app grants, in any state and of any subject, of the clients <paramref name="clientEntityIds"/>
@@ -102,6 +102,14 @@ public interface IOAuthGrantRepository
 
     /// <summary>The token hashes of every grant of the tenant that has one.</summary>
     Task<IReadOnlySet<string>> GetTokenHashesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// The Nightscout token digest of each of <paramref name="grantIds"/> that has one. A digest is a
+    /// working credential and <see cref="OAuthGrantRecord"/> carries none, so a caller asks for it only
+    /// to show the token to someone who could create it.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, string>> GetLegacyTokenDigestsAsync(
+        IReadOnlyCollection<Guid> grantIds, CancellationToken ct);
 
     /// <summary>The guest links of <paramref name="dataOwnerSubjectId"/>, newest first.</summary>
     Task<IReadOnlyList<OAuthGrantRecord>> GetGuestLinksAsync(
@@ -218,6 +226,12 @@ public interface IOAuthGrantRepository
     /// <exception cref="InvalidOperationException">The repository is not over a unit of work, or the unit has no transaction open.</exception>
     Task<OAuthGrantRecord?> MergeConsentAsync(
         Guid grantId, IEnumerable<string> scopes, bool limitTo24Hours, bool approvedByDeviceCode, CancellationToken ct);
+
+    /// <summary>
+    /// The guest link whose code hashes to <paramref name="codeHash"/> if it is redeemable at
+    /// <paramref name="now"/>, left redeemable; null when no such code is.
+    /// </summary>
+    Task<OAuthGrantRecord?> FindRedeemableGuestAsync(string codeHash, DateTime now, CancellationToken ct);
 
     /// <summary>
     /// Activates the guest link whose code hashes to <paramref name="codeHash"/> if it is

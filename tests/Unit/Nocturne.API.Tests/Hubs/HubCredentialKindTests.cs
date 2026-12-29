@@ -9,6 +9,7 @@ using Microsoft.Extensions.Options;
 using Nocturne.API.Extensions;
 using Nocturne.API.Hubs;
 using Nocturne.API.Services.Identity;
+using Nocturne.API.Services.Monitoring;
 using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -133,6 +134,80 @@ public class HubCredentialKindTests
         VerifyNotJoined(groups, RealtimeGroups.ForSubject(OtherSubject));
     }
 
+    [Theory]
+    [InlineData(new[] { Scope.GlucoseRead }, false, false)]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsReadWrite }, false, false)]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.AlertsRead }, false, true)]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.AlertsRead }, true, true)]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.AlertsReadWrite }, false, true)]
+    [InlineData(new[] { Scope.FullAccess }, false, true)]
+    public async Task A_member_joins_the_tracker_group_only_with_alerts_read(string[] scopes, bool clamped, bool joined)
+    {
+        var (hub, groups) = CreateHub(new HubAuthorization(
+            Tenant, Scope.Normalize(scopes), HubCredentialKind.Subject, Subject, clamped));
+
+        await hub.Authorize(new AuthorizeRequest { Token = "member" });
+
+        VerifyJoined(groups, RealtimeGroups.Authorized);
+        if (joined)
+            VerifyJoined(groups, RealtimeGroups.Trackers);
+        else
+            VerifyNotJoined(groups, RealtimeGroups.Trackers);
+    }
+
+    [Theory]
+    [InlineData(new[] { Scope.GlucoseRead }, new[] { "general", "alerts", "glucose" })]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.FoodRead }, new[] { "general", "alerts", "glucose", "meals" })]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.TherapyReadWrite }, new[] { "general", "alerts", "glucose", "therapy" })]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.DeviceNotify }, new[] { "general", "alerts", "messages", "glucose" })]
+    [InlineData(new[] { Scope.FullAccess }, new[] { "general", "alerts", "messages", "glucose", "meals", "therapy" })]
+    public async Task A_member_joins_the_notification_groups_of_the_kinds_it_reads(string[] scopes, string[] kinds)
+    {
+        var (hub, groups) = CreateHub(new HubAuthorization(
+            Tenant, Scope.Normalize(scopes), HubCredentialKind.Subject, Subject, HistoryClamped: false));
+
+        await hub.Authorize(new AuthorizeRequest { Token = "member" });
+
+        foreach (var kind in NotificationReadScopes.Kinds.Keys)
+        {
+            var group = RealtimeGroups.ForNotifications(Subject.ToString(), kind);
+            if (kinds.Contains(kind))
+                VerifyJoined(groups, group);
+            else
+                VerifyNotJoined(groups, group);
+        }
+    }
+
+    [Fact]
+    public async Task A_notification_goes_to_the_group_of_its_kind_alone()
+    {
+        var (broadcast, sends) = CreateBroadcastService();
+        var notification = new InAppNotificationDto { Type = InAppNotificationType.MealMatchingSuggestedMatch.ToWireString() };
+
+        await broadcast.BroadcastNotificationCreatedAsync(Subject.ToString(), notification);
+        await broadcast.BroadcastNotificationUpdatedAsync(Subject.ToString(), notification);
+        await broadcast.BroadcastNotificationArchivedAsync(Subject.ToString(), notification, NotificationArchiveReason.Dismissed);
+        await broadcast.BroadcastDeviceNotificationAsync(
+            new DeviceNotificationMirror { UserId = Subject.ToString(), Notification = notification });
+
+        sends.Distinct().Should().BeEquivalentTo(
+        [
+            Group(RealtimeGroups.ForNotifications(Subject.ToString(), NotificationReadScopes.Meals)),
+            Group(RealtimeGroups.Relay),
+        ]);
+    }
+
+    [Fact]
+    public async Task Tracker_broadcasts_go_only_to_the_tracker_group()
+    {
+        var (broadcast, sends) = CreateBroadcastService();
+
+        await broadcast.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Create, new TrackerInstanceDto());
+        await broadcast.BroadcastTrackerDefinitionUpdateAsync(Guid.CreateVersion7());
+
+        sends.Should().Equal(Group(RealtimeGroups.Trackers), Group(RealtimeGroups.Trackers));
+    }
+
     [Fact]
     public async Task The_bridge_joins_the_relay_group()
     {
@@ -147,6 +222,7 @@ public class HubCredentialKindTests
 
         VerifyJoined(groups, RealtimeGroups.Authorized);
         VerifyJoined(groups, RealtimeGroups.Relay);
+        VerifyJoined(groups, RealtimeGroups.Trackers);
     }
 
     // ── who the per-subject broadcasts reach ──────────────────────────────────────────────────
@@ -158,7 +234,7 @@ public class HubCredentialKindTests
 
         await broadcast.BroadcastNotificationCreatedAsync(Subject.ToString(), new InAppNotificationDto());
 
-        sends.Should().Contain(Group(RealtimeGroups.ForSubject(Subject)));
+        sends.Should().Contain(Group(RealtimeGroups.ForNotifications(Subject.ToString(), NotificationReadScopes.Messages)));
         sends.Should().Contain(Group(RealtimeGroups.Relay));
         sends.Should().NotContain(Group(RealtimeGroups.Authorized),
             "the tenant data group is reachable by any member holding glucose read, so a "
@@ -176,10 +252,10 @@ public class HubCredentialKindTests
             Notification = new InAppNotificationDto(),
         });
 
-        sends.Should().Contain(Group(RealtimeGroups.ForSubject(Subject)));
+        sends.Should().Contain(Group(RealtimeGroups.ForNotifications(Subject.ToString(), NotificationReadScopes.Messages)));
         sends.Should().Contain(Group(RealtimeGroups.Relay));
         sends.Should().NotContain(Group(RealtimeGroups.Authorized));
-        sends.Should().NotContain(Group(RealtimeGroups.ForSubject(OtherSubject)));
+        sends.Should().NotContain(group => group.Contains(OtherSubject.ToString()));
     }
 
     [Fact]
@@ -205,7 +281,7 @@ public class HubCredentialKindTests
         var provider = BuildRealtimeServices();
 
         RegisteredFilters(provider.GetRequiredService<IOptions<HubOptions>>().Value)
-            .Should().BeEquivalentTo([typeof(TenantHubFilter), typeof(HubAuthorizationFilter)],
+            .Should().BeEquivalentTo([typeof(TenantHubFilter), typeof(HubAuthorizationFilter), typeof(HubWaitingConnections)],
                 options => options.WithStrictOrdering(),
                 "the tenant accessor must be populated before anything inside resolves a "
                 + "tenant-scoped service");
@@ -213,6 +289,12 @@ public class HubCredentialKindTests
         provider.GetService<HubAuthorizationFilter>().Should().NotBeNull(
             "the filter type is resolved from the container when the pipeline is built");
         provider.GetService<TenantHubFilter>().Should().NotBeNull();
+
+        using var one = provider.CreateScope();
+        using var other = provider.CreateScope();
+        one.ServiceProvider.GetRequiredService<HubWaitingConnections>().Should().BeSameAs(
+            other.ServiceProvider.GetRequiredService<HubWaitingConnections>(),
+            "the connections of an address are counted over the whole server");
     }
 
     /// <summary>
@@ -298,7 +380,7 @@ public class HubCredentialKindTests
 
     private static (DataHub Hub, Mock<IGroupManager> Groups) CreateHub(HubAuthorization authorization)
     {
-        var httpContext = new DefaultHttpContext();
+        var httpContext = new DefaultHttpContext { RequestServices = new ServiceCollection().BuildServiceProvider() };
         httpContext.Items["TenantContext"] =
             new TenantContext(Tenant, "default", "Default", IsActive: true, IsDemo: false);
 

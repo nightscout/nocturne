@@ -72,6 +72,7 @@ const HOST = "rhys.nocturne.run";
 const TENANT_ID = "0198a3c4-7e21-7b10-9d2f-5c6e7f809a1b";
 const SUBJECT = "0a5f2c1e-1111-4222-8333-444455556666";
 const CATEGORIES = ["entries", "treatments", "care"];
+const KINDS = ["general", "alerts"];
 
 /**
  * Answers every call the bridge makes to the API: the tenant list, the apex, and each credential's
@@ -84,6 +85,9 @@ function stubApi() {
     "/api/v4/me/realtime-admission": {
       tenantRelay: true,
       categories: CATEGORIES,
+      trackers: true,
+      connectors: true,
+      notificationKinds: KINDS,
       historyClamped: false,
       subjectId: SUBJECT,
       mayAck: true,
@@ -93,7 +97,13 @@ function stubApi() {
     "fetch",
     vi.fn(async (input: string | URL) => {
       const body = answers[new URL(String(input)).pathname] ?? {};
-      return { ok: true, status: 200, statusText: "OK", json: async () => body };
+      return {
+        ok: true,
+        status: 200,
+        statusText: "OK",
+        headers: new Headers(),
+        json: async () => body,
+      };
     })
   );
 }
@@ -147,6 +157,9 @@ describe("what the clients of a tenant hear of the events its hubs send", () => 
     const grant = {
       tenantRelay: true,
       categories: CATEGORIES,
+      trackers: true,
+      connectors: true,
+      notificationKinds: KINDS,
       historyClamped: false,
       mayAck: false,
       subjectId: SUBJECT,
@@ -228,14 +241,17 @@ describe("what the clients of a tenant hear of the events its hubs send", () => 
   );
 
   it.each(["notificationCreated", "notificationArchived", "notificationUpdated"])(
-    "sends %s to the web app of the member it names",
+    "sends %s to the web app of the member it names, when it reads that kind",
     async (event) => {
       expect(
-        await heardOf(() => hubs.built.data.send(event, { id: "n1" }, "another-member"))
+        await heardOf(() => hubs.built.data.send(event, { id: "n1" }, "another-member", "general"))
       ).toEqual({});
-      expect(await heardOf(() => hubs.built.data.send(event, { id: "n1" }, SUBJECT))).toEqual({
-        web: [[event, { id: "n1" }]],
-      });
+      expect(
+        await heardOf(() => hubs.built.data.send(event, { id: "n1" }, SUBJECT, "glucose"))
+      ).toEqual({});
+      expect(
+        await heardOf(() => hubs.built.data.send(event, { id: "n1" }, SUBJECT, "general"))
+      ).toEqual({ web: [[event, { id: "n1" }]] });
     }
   );
 

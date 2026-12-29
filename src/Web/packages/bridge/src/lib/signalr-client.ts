@@ -242,20 +242,29 @@ class SignalRClient {
 
     // Handle in-app notification events. The relayed copy names the recipient as a second
     // argument because the payload itself has no user id.
-    this.dataConnection.on(HubEvent.NotificationCreated, (data: unknown, subjectId?: string) => {
-      logger.debug("Received notificationCreated from SignalR:", data);
-      this.messageHandler.handleNotificationCreated(data, subjectId);
-    });
+    this.dataConnection.on(
+      HubEvent.NotificationCreated,
+      (data: unknown, subjectId?: string, kind?: string) => {
+        logger.debug("Received notificationCreated from SignalR:", data);
+        this.messageHandler.handleNotificationCreated(data, subjectId, kind);
+      }
+    );
 
-    this.dataConnection.on(HubEvent.NotificationArchived, (data: unknown, subjectId?: string) => {
-      logger.debug("Received notificationArchived from SignalR:", data);
-      this.messageHandler.handleNotificationArchived(data, subjectId);
-    });
+    this.dataConnection.on(
+      HubEvent.NotificationArchived,
+      (data: unknown, subjectId?: string, kind?: string) => {
+        logger.debug("Received notificationArchived from SignalR:", data);
+        this.messageHandler.handleNotificationArchived(data, subjectId, kind);
+      }
+    );
 
-    this.dataConnection.on(HubEvent.NotificationUpdated, (data: unknown, subjectId?: string) => {
-      logger.debug("Received notificationUpdated from SignalR:", data);
-      this.messageHandler.handleNotificationUpdated(data, subjectId);
-    });
+    this.dataConnection.on(
+      HubEvent.NotificationUpdated,
+      (data: unknown, subjectId?: string, kind?: string) => {
+        logger.debug("Received notificationUpdated from SignalR:", data);
+        this.messageHandler.handleNotificationUpdated(data, subjectId, kind);
+      }
+    );
 
     this.dataConnection.on(HubEvent.TrackerUpdate, (data: unknown) => {
       logger.debug("Received trackerUpdate from SignalR:", data);

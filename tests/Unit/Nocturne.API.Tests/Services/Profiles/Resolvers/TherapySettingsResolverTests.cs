@@ -632,4 +632,29 @@ public class TherapySettingsResolverTests : IDisposable
         early.Should().Be(4.0);
         late.Should().Be(6.0);
     }
+
+    [Theory]
+    [InlineData(1e300, 5.0, 5.0)]
+    [InlineData(double.PositiveInfinity, 5.0, 5.0)]
+    [InlineData(1e300, null, null)]
+    [InlineData(1e300, 1e300, null)]
+    [InlineData(720.0, 5.0, 720.0)]
+    public async Task GetDIA_ReadsAnActionTimeNoInsulinHasAsUnset(double profileDia, double? insulinDia, double? expected)
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSettings(dia: profileDia, isExternallyManaged: true) });
+        _insulinRepo.Setup(r => r.GetPrimaryBolusInsulinAsync(default))
+            .ReturnsAsync(insulinDia is { } dia ? new PatientInsulin { Dia = dia, IsPrimary = true } : null);
+
+        (await _sut.GetDIAAsync(NoonMills)).Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task GetCarbAbsorptionRate_ReadsARateNobodyHasAsUnset()
+    {
+        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
+            .ReturnsAsync(new[] { MakeSettings(carbsHr: int.MaxValue) });
+
+        (await _sut.GetCarbAbsorptionRateAsync(NoonMills)).Should().BeNull();
+    }
 }

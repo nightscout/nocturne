@@ -6,6 +6,7 @@ using Nocturne.API.Services.Notifications;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Core.Models.V4;
@@ -467,7 +468,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
             );
             var payload = new { action, instance = trackerInstance };
             await _dataHubContext
-                .Clients.Group(TenantGroup(RealtimeGroups.Authorized))
+                .Clients.Group(TenantGroup(RealtimeGroups.Trackers))
                 .SendEventAsync(HubEvent.TrackerUpdate, new[] { payload });
             _logger.LogDebug("Tracker update broadcast completed for action {Action}", action);
         }, "Error broadcasting tracker update event");
@@ -476,7 +477,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
     public Task BroadcastTrackerDefinitionUpdateAsync(Guid definitionId) =>
         IsolatedAsync(
             () => _dataHubContext
-                .Clients.Group(TenantGroup(RealtimeGroups.Authorized))
+                .Clients.Group(TenantGroup(RealtimeGroups.Trackers))
                 .SendEventAsync(HubEvent.TrackerDefinitionUpdate, new object[] { new { definitionId } }),
             "Error broadcasting tracker definition update event");
 
@@ -516,7 +517,8 @@ public class SignalRBroadcastService : ISignalRBroadcastService
             );
 
             // Broadcast to tenant-scoped user-specific group for multi-user scenarios
-            var userGroup = RealtimeGroups.ForSubject(userId);
+            var kind = NotificationReadScopes.KindOf(pushed.Type);
+            var userGroup = RealtimeGroups.ForNotifications(userId, kind);
             await _dataHubContext
                 .Clients.Group(TenantGroup(userGroup))
                 .SendEventAsync(HubEvent.NotificationCreated, new object[] { pushed });
@@ -526,7 +528,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
                 .Clients.Group(TenantGroup(RealtimeGroups.Relay))
                 .SendEventAsync(
                     HubEvent.NotificationCreated,
-                    new object[] { pushed, RealtimeGroups.NormalizeSubjectId(userId) });
+                    new object[] { pushed, RealtimeGroups.NormalizeSubjectId(userId), kind });
 
             _logger.LogDebug("Notification created broadcast completed for user {UserId}", userId);
         }, "Error broadcasting notification created to user {UserId}", userId);
@@ -543,7 +545,8 @@ public class SignalRBroadcastService : ISignalRBroadcastService
                 archiveReason
             );
 
-            var userGroup = RealtimeGroups.ForSubject(userId);
+            var kind = NotificationReadScopes.KindOf(pushed.Type);
+            var userGroup = RealtimeGroups.ForNotifications(userId, kind);
             var payload = new { notification = pushed, archiveReason };
 
             // Broadcast to tenant-scoped user-specific group for multi-user scenarios
@@ -556,7 +559,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
                 .Clients.Group(TenantGroup(RealtimeGroups.Relay))
                 .SendEventAsync(
                     HubEvent.NotificationArchived,
-                    new object[] { payload, RealtimeGroups.NormalizeSubjectId(userId) });
+                    new object[] { payload, RealtimeGroups.NormalizeSubjectId(userId), kind });
 
             _logger.LogDebug("Notification archived broadcast completed for user {UserId}", userId);
         }, "Error broadcasting notification archived to user {UserId}", userId);
@@ -572,7 +575,8 @@ public class SignalRBroadcastService : ISignalRBroadcastService
                 pushed.Id
             );
 
-            var userGroup = RealtimeGroups.ForSubject(userId);
+            var kind = NotificationReadScopes.KindOf(pushed.Type);
+            var userGroup = RealtimeGroups.ForNotifications(userId, kind);
 
             // Broadcast to tenant-scoped user-specific group for multi-user scenarios
             await _dataHubContext
@@ -584,7 +588,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
                 .Clients.Group(TenantGroup(RealtimeGroups.Relay))
                 .SendEventAsync(
                     HubEvent.NotificationUpdated,
-                    new object[] { pushed, RealtimeGroups.NormalizeSubjectId(userId) });
+                    new object[] { pushed, RealtimeGroups.NormalizeSubjectId(userId), kind });
 
             _logger.LogDebug("Notification updated broadcast completed for user {UserId}", userId);
         }, "Error broadcasting notification updated to user {UserId}", userId);
@@ -670,7 +674,7 @@ public class SignalRBroadcastService : ISignalRBroadcastService
             // than the tenant. A device is expected to filter to its owner, but relying on the
             // client to do so made the mirror readable by every other connection in the tenant.
             await _dataHubContext
-                .Clients.Group(TenantGroup(RealtimeGroups.ForSubject(mirror.UserId)))
+                .Clients.Group(TenantGroup(RealtimeGroups.ForNotifications(mirror.UserId, NotificationReadScopes.KindOf(pushed.Notification.Type))))
                 .SendEventAsync(HubEvent.DeviceNotification, new object[] { pushed });
 
             await _dataHubContext
