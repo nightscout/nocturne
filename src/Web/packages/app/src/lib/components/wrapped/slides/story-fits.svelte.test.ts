@@ -267,6 +267,8 @@ function misfits(slide: Element): string[] {
   return out;
 }
 
+const LONG_NAME = "FreeStyle Libre 3 Plus";
+
 /** What else the dawn chapters can hold, with their words further down. */
 const MORE_AT_DAWN = [
   { chapter: "Growth", growth: { figure: WrappedGrowthFigure.Gmi, from: 7.4, to: 6.8 } },
@@ -283,10 +285,9 @@ const MORE_AT_DAWN = [
   {
     chapter: "Crew",
     lineup: {
-      devices: [
-        "FreeStyle Libre 3 Plus",
-        ...Array.from({ length: 7 }, (_, i) => `Companion device ${i + 1}`),
-      ].map((name) => ({ name })),
+      devices: [LONG_NAME, ...Array.from({ length: 7 }, (_, i) => `Companion device ${i + 1}`)].map(
+        (name) => ({ name })
+      ),
       since: "2024-02-04",
     },
   },
@@ -317,7 +318,7 @@ async function hardToRead(chapters: string[], width: number, height: number, lon
   const slides = [...story.slides!, ...MORE_AT_DAWN]
     .filter((slide) => chapters.includes(slide.chapter!))
     // Eight devices under a name of three lines do not fit a screen this low.
-    .filter((slide) => height > 650 || (slide.lineup?.devices?.length ?? 0) < 8)
+    .filter((slide) => height > 650 || slide.lineup?.devices?.[0]?.name !== LONG_NAME)
     .sort((a, b) => chapters.indexOf(a.chapter!) - chapters.indexOf(b.chapter!));
   await render(PublicStory, {
     // The cover names the chapters of the whole story.

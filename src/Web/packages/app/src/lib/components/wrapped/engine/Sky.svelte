@@ -2,8 +2,8 @@
   The sky the dot field's stars sit in: a gradient and a low glow that move from dusk to dawn as
   the chapters pass, and a painted horizon in each chapter's palette.
 
-  A chapter's sky fades in over the one before, and its horizon fades in over the last one, so a
-  chapter change only composites. The story's horizons load together, so each is ready before its
+  A chapter's sky fades in over the one before, its horizon fades in over the last one, and the shade
+  behind the words fades and stretches, so a change only composites. The story's horizons load together, so each is ready before its
   chapter.
 -->
 <script lang="ts">
@@ -82,11 +82,7 @@
       {@attach imageSettled({ loaded: () => loaded.add(p) })}
     />
   {/each}
-  <div
-    class="shade"
-    style:--shade={shadeFor(chapter, wordsEnd)}
-    style:--words-end="{wordsEnd * 100}%"
-  ></div>
+  <div class="shade" style:--shade={shadeFor(chapter, wordsEnd)} style:--words-end={wordsEnd}></div>
 </div>
 
 <style>
@@ -151,31 +147,27 @@
   .horizon.shown {
     opacity: 0.75;
   }
-  /* Registered, so that they move with the page rather than jump. */
-  @property --words-end {
-    syntax: "<percentage>";
-    inherits: false;
-    initial-value: 75%;
-  }
-  @property --shade {
-    syntax: "<number>";
-    inherits: false;
-    initial-value: 0;
-  }
-  /* Keeps the night behind the words, and leaves the light under them. */
+  /*
+   * Keeps the night behind the words, and leaves the light under them. At its full height the words
+   * end at the bottom of the screen, five sixths of the way down.
+   */
   .shade {
     position: absolute;
-    inset: 0;
+    inset: 0 0 auto;
+    height: 120%;
+    opacity: var(--shade);
+    transform: scaleY(var(--words-end));
+    transform-origin: top;
     background: linear-gradient(
       to bottom,
-      rgb(7 12 32 / calc(var(--shade) * 0.2)),
-      rgb(7 12 32 / var(--shade)) calc(var(--words-end) * 0.8),
-      rgb(7 12 32 / var(--shade)) var(--words-end),
-      transparent calc(var(--words-end) + 14%)
+      rgb(7 12 32 / 0.2),
+      rgb(7 12 32) 66%,
+      rgb(7 12 32) calc(100% / 1.2),
+      transparent
     );
     transition:
-      --shade 900ms ease,
-      --words-end 900ms ease;
+      opacity 900ms ease,
+      transform 900ms ease;
   }
   @media (prefers-reduced-motion: reduce) {
     .shade {

@@ -6,6 +6,7 @@
 <script lang="ts" generics="T extends StorySlide">
   import type { Snippet } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
+  import { SvelteMap } from "svelte/reactivity";
   import { fade } from "svelte/transition";
   import { resolve } from "$app/paths";
   import ChevronLeft from "@lucide/svelte/icons/chevron-left";
@@ -94,8 +95,8 @@
   const palettes = $derived([...new Set(entries.map((e) => CHAPTERS[e.chapter].palette))]);
 
   let progress = $state(0);
-  /** Where the words of the page on screen end, as a share of the screen's height. */
-  let wordsEnd = $state<number>();
+  /** Where the words of each page shown end, as a share of the screen's height. */
+  const wordsEnds = new SvelteMap<object, number>();
   let held = $state(false);
   let hidden = $state(false);
   /** Focus is on something inside the slide, so a keyboard or screen reader user is reading it. */
@@ -237,7 +238,11 @@
   onpointerup={mouseMoved}
   onpointerleave={() => (mouse = undefined)}
 >
-  <Sky chapter={entry?.chapter ?? COVER_CHAPTER} ahead={palettes} {wordsEnd} />
+  <Sky
+    chapter={entry?.chapter ?? COVER_CHAPTER}
+    ahead={palettes}
+    wordsEnd={entry && wordsEnds.get(entry)}
+  />
   <DotField
     slide={entry}
     {dots}
@@ -329,7 +334,7 @@
             data-sky={sky}
             style:--chapter-accent={accent}
             {@attach slideSection(entry)}
-            {@attach followWords((end) => (wordsEnd = end))}
+            {@attach followWords(entry, wordsEnds)}
             aria-label={label(entry)}
             tabindex="-1"
             {@attach takeFocus}

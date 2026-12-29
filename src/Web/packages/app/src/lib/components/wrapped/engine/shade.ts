@@ -17,25 +17,50 @@ export function shadeFor(chapter: ChapterId, end: number): number {
   return Math.min(DARKEST, Math.max(isDawn(chapter) ? 0.1 : 0, needed));
 }
 
-/** Where the lowest word of `page` ends, as a share of the screen's height. */
-export function wordsEnd(page: Element): number {
-  let bottom = 0;
-  const range = document.createRange();
-  const words = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
-  for (let node = words.nextNode(); node; node = words.nextNode()) {
-    if (!node.textContent?.trim() || node.parentElement?.closest(".sr-only")) continue;
-    range.selectNodeContents(node);
-    bottom = Math.max(bottom, range.getBoundingClientRect().bottom);
+/** What `read` finds with the words of `page` where they come to rest, not where they rise from. */
+function atRest<T>(page: Element, read: () => T): T {
+  const moving = page
+    .getAnimations({ subtree: true })
+    .filter((a) => a instanceof CSSAnimation && a.playState !== "finished")
+    .map((animation) => ({
+      animation,
+      now: animation.currentTime,
+      end: animation.effect?.getComputedTiming().endTime,
+    }))
+    .filter(({ end }) => Number.isFinite(end));
+  for (const { animation, end } of moving) animation.currentTime = end!;
+  try {
+    return read();
+  } finally {
+    for (const { animation, now } of moving) animation.currentTime = now;
   }
-  return Math.min(1, bottom / innerHeight);
 }
 
-/** Tells `found` where the page's words end, again when the fonts arrive or the screen changes. */
-export function followWords(found: (end: number) => void): Attachment<Element> {
+/** Where the lowest word of `page` ends, as a share of the screen's height. */
+export function wordsEnd(page: Element): number {
+  const range = document.createRange();
+  const words = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+  return atRest(page, () => {
+    let bottom = 0;
+    for (let node = words.nextNode(); node; node = words.nextNode()) {
+      if (!node.textContent?.trim() || node.parentElement?.closest(".sr-only")) continue;
+      range.selectNodeContents(node);
+      bottom = Math.max(bottom, range.getBoundingClientRect().bottom);
+    }
+    return Math.min(1, bottom / innerHeight);
+  });
+}
+
+/**
+ * Keeps in `ends` where the words of `entry`'s page end, again when the fonts arrive or the screen
+ * changes. Each page has its own place there: one that comes back while it still fades is not
+ * attached again.
+ */
+export function followWords(entry: object, ends: Map<object, number>): Attachment<Element> {
   return (page) => {
     let gone = false;
     const measure = () => {
-      if (!gone) found(wordsEnd(page));
+      if (!gone) ends.set(entry, wordsEnd(page));
     };
     measure();
     void document.fonts.ready.then(measure);
