@@ -152,16 +152,16 @@ public static class LoopHealthCalculator
             .Select(pair => new MillsInterval(pair.First.Mills, pair.Second.Mills)));
 
     /// <summary>
-    /// Each instant credited for up to <paramref name="creditMs"/>, cut short by the next instant
+    /// Each instant credited for up to <see cref="CycleCreditMs"/>, cut short by the next instant
     /// in <paramref name="following"/> order, merged so overlapping credits count once.
     /// </summary>
-    private static IntervalSet Credits(IReadOnlyList<long> instants, IReadOnlyList<long> following, long creditMs)
+    private static IntervalSet Credits(IReadOnlyList<long> instants, IReadOnlyList<long> following)
     {
         var credits = new List<MillsInterval>(instants.Count);
         foreach (var at in instants)
         {
             var next = SortedSearch.FirstEndingAfter(following, at, static m => m);
-            var end = next < following.Count ? Math.Min(at + creditMs, following[next]) : at + creditMs;
+            var end = next < following.Count ? Math.Min(at + CycleCreditMs, following[next]) : at + CycleCreditMs;
             credits.Add(new MillsInterval(at, end));
         }
         return IntervalSet.Of(credits);
@@ -206,8 +206,8 @@ public static class LoopHealthCalculator
         if (cycles.Any(c => c.Mills >= from && c.Mills < to))
         {
             var all = cycles.Select(c => c.Mills).ToList();
-            grid.AddTime(pump, Credits(all, all, CycleCreditMs));
-            grid.AddTime(closed, Credits(ClosedLoopCycles(cycles), all, CycleCreditMs));
+            grid.AddTime(pump, Credits(all, all));
+            grid.AddTime(closed, Credits(ClosedLoopCycles(cycles), all));
         }
         else
         {
@@ -223,18 +223,10 @@ public static class LoopHealthCalculator
             }
         }
 
-        var cgm = IntervalSet.Empty;
-        foreach (var stream in inputs.Glucose.Where(g => GlucoseStatistics.IsReading(g.Mgdl))
-                     .GroupBy(CanonicalGlucoseStream.StreamKey, StringComparer.Ordinal))
-        {
-            var ordered = stream.OrderBy(g => g.Mills).ToList();
-            var creditMs = (long)(GlucoseCadence.SeriesCadenceMinutes(GlucoseCadence.ReadingIntervals(ordered))
-                * LocalSlotBinning.MinuteMs);
-            var mills = ordered.Select(g => g.Mills).ToList();
-            cgm = cgm.Union(Credits(mills, mills, creditMs));
-        }
         var cgmTime = grid.New();
-        grid.AddTime(cgmTime, cgm);
+        grid.AddTime(cgmTime, IntervalSet.Of(
+            GlucoseCoverage.Credit([.. inputs.Glucose.Where(g => GlucoseStatistics.IsReading(g.Mgdl))])
+                .Select(credit => new MillsInterval(credit.Start.ToMills(), credit.End.ToMills()))));
 
         return new LoopHealthActivity
         {

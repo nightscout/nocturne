@@ -27,6 +27,7 @@
     DisplaySpan,
     DisplayTempBasalSpan,
     DisplayTemporaryTargetSpan,
+    MarkerClick,
   } from "@nocturne/charts";
 
   interface Props {
@@ -37,7 +38,7 @@
     offDomain?: number;
     width?: number;
     height?: number;
-    onMarkerClick?: (recordId: string) => void;
+    onMarkerClick?: MarkerClick;
   }
 
   let {
@@ -221,6 +222,7 @@
           {onMarkerClick}
         />
         <DeviceEventMarker
+          time={new Date(i * 60_000)}
           xPos={i * 10}
           yPos={200}
           eventType={DeviceEventType.SiteChange}
