@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { CONNECTOR_SOURCES, UPLOADER_SOURCES } from "@nocturne/api-client/data-sources";
-import { PLAN_IDS_WITHOUT_STEP, PLAN_PRODUCT_IDS } from "#lib/constants/setup-plan.js";
+import { PLAN_IDS_WITHOUT_STEP, PLAN_PRODUCT_IDS, planHasStep } from "#lib/constants/setup-plan.js";
 import { SET_UP_ELSEWHERE } from "#lib/components/connectors/set-up-elsewhere.js";
 import { CHANNEL_META } from "#lib/components/alerts/channelMeta.js";
 import { ChannelType } from "#lib/api/index.js";
+import { planParts } from "./plan-marks.js";
 import { PLAN_MEANING, planProductName } from "./plan-meaning.svelte.js";
 
 describe("what a product of a plan stands for", () => {
@@ -37,6 +38,19 @@ describe("what a product of a plan stands for", () => {
     const later = PLAN_PRODUCT_IDS.filter((id) => PLAN_MEANING[id].kind === "later");
 
     expect([...PLAN_IDS_WITHOUT_STEP].sort()).toEqual([...later].sort());
+  });
+
+  it("gives a plan a step exactly when setup marks something of it", () => {
+    for (const [index, one] of PLAN_PRODUCT_IDS.entries()) {
+      for (const other of PLAN_PRODUCT_IDS.slice(index)) {
+        for (const stage of ["core", "hub"] as const) {
+          const ids = [...new Set([one, other])];
+          const { marked, covered } = planParts(ids, { stage, connected: new Set() });
+          if (covered.length > 0) continue;
+          expect(planHasStep(ids, stage === "hub"), `${ids} ${stage}`).toBe(marked.length > 0);
+        }
+      }
+    }
   });
 
   it("has a name of its own for each product", () => {

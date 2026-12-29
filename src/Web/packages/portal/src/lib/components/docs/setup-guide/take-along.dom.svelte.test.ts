@@ -7,6 +7,7 @@ import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { close, control, opened, press, show, text } from "#lib/test-stubs/guide-screen.js";
 import DeviceScreen from "./DeviceScreen.svelte";
 import { guide } from "./guide.svelte.js";
+import OnePage from "./OnePage.svelte";
 import { readCopy } from "./plan-copy.js";
 import PlanMap from "./PlanMap.svelte";
 import SetupGuide from "./SetupGuide.svelte";
@@ -261,5 +262,17 @@ describe("the plan for the setup of Nocturne", () => {
       "nightscout"
     );
     expect(guide.products).toEqual([]);
+    // Only the guide moves an app away from Nightscout.
+    plan({ glucose: ["dexcom-g7"], insulin: ["pump"], pump: ["omnipod-5"], runner: ["loop"] });
+    guide.answer("people", ["nobody"]);
+    expect(guide.plan.chapters.flatMap((c) => c.steps.map((s) => s.product))).toContain("loop");
+    expect(guide.products).toEqual([]);
   });
+});
+
+it("says on paper only what is on the paper", () => {
+  plan({ ...PLAN, hosting: ["self-hosted"] });
+  show(OnePage, {});
+  expect(text()).toContain("A domain name for your site.");
+  expect(text()).not.toMatch(/\babove\b/);
 });

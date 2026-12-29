@@ -89,7 +89,8 @@
                 <span class="block text-sm text-muted-foreground print:text-xs">
                   {text.device === "here"
                     ? "On a phone or a computer"
-                    : placeText(step, chapter.id, reader)}. You see: {text.sees}
+                    : placeText(step, chapter.id, reader)}. You see:
+                  {text.install?.domain === "asks" ? "A domain name for your site." : text.sees}
                 </span>
                 {#if step.kind === "check-nobody-uses-nightscout"}
                   <span class="block text-sm font-medium print:text-xs">{text.body[0]}</span>

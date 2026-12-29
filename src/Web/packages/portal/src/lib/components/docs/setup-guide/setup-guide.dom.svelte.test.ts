@@ -110,10 +110,9 @@ describe("a step that the guide does not have any more", () => {
 
   it("opens the first step that is left, and never one that needs it", () => {
     const steps = guide.plan.chapters.flatMap((chapter) => chapter.steps);
-    const owners = [...new Set(steps.map(({ id }) => id.split("/")[0]))];
     for (const step of steps) {
       const next = guide.next && guide.nextStep(guide.next);
-      for (const owner of [...owners, "gone"]) {
+      for (const owner of [step.id.split("/")[0], "gone"]) {
         const { address, options } = follow(`#step/${owner}/gone`);
         expect(address.endsWith(next ? `#step/${next.id}` : "undefined")).toBe(true);
         if (next) expect(options).toMatchObject({ replaceState: true });
