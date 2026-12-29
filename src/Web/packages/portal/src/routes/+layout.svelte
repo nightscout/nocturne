@@ -1,6 +1,7 @@
 <script lang="ts">
   import "../app.css";
   import SiteHeader from "#lib/components/SiteHeader.svelte";
+  import Seo from "#lib/components/Seo.svelte";
   import SiteFooter from "#lib/components/SiteFooter.svelte";
   import { afterNavigate } from "$app/navigation";
   import { PLAUSIBLE_DOMAIN } from "#lib/config.js";
@@ -18,6 +19,8 @@
     if (to) trackPageview(to.url);
   });
 </script>
+
+<Seo />
 
 <svelte:head>
   {#if PLAUSIBLE_ENABLED}
