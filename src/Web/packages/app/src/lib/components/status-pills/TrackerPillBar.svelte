@@ -13,6 +13,7 @@
   import SiteDialog from "#lib/components/sites/SiteDialog.svelte";
   import { refreshOnTrackerChange } from "#lib/components/trackers/refresh-on-tracker-change.svelte.js";
   import { page } from "$app/state";
+  import type { SensorReadings } from "#lib/stores/realtime-store.svelte.js";
   import { cn } from "#lib/utils/index.js";
   import { coachmark } from "@nocturne/coach";
   import { coachFor } from "#lib/coach-marks/copy.svelte.js";
@@ -28,6 +29,8 @@
     fallbacks?: LegacyFallbackDto[];
     /** Epoch milliseconds the reached level is judged against. */
     now: number;
+    /** What the CGM sensor last reported of itself, for the details of a sensor's tracker. */
+    sensorReadings?: SensorReadings;
     /** Additional CSS classes */
     class?: string;
     /** Callback when complete button is clicked */
@@ -46,6 +49,7 @@
     definitions = [],
     fallbacks = [],
     now,
+    sensorReadings,
     class: className,
     onComplete,
     onCreateTracker,
@@ -68,6 +72,7 @@
     {instance}
     definition={trackerDefinition(instance, definitions)}
     {now}
+    {sensorReadings}
     {onComplete}
     onAddSite={run ? () => (addingSite = run) : undefined}
   />

@@ -14,7 +14,7 @@ internal sealed record BasalDeliveryParameters : ReportDatasetParameters
 }
 
 /// <summary>
-/// The basal the dashboard's basal track draws (<see cref="IChartDataService.GetBasalSeriesAsync"/>,
+/// The basal of the dashboard's basal track, without what a bolus counts (<see cref="IChartDataService.GetBasalSeriesAsync"/>,
 /// <c>GET /api/v4/chartdata/basal-series</c>): the delivered rate at each change and the rate the
 /// schedule called for there. The scheduled rate is the profile's, so it needs therapy.read; the
 /// service reads the profile for every caller, and the audit says so.
@@ -71,7 +71,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
         var series = (await request.Services.GetRequiredService<IChartDataService>().GetBasalSeriesAsync(from, to, cancellationToken))
             .OrderBy(p => p.Timestamp)
             .ToList();
-        // A range with no known rate is one gap, which is no basal record.
+        // The rows are what was delivered, so a range with no known rate has none.
         if (series.All(p => p.Rate is null))
             series = [];
         if (series.Count > 0)
@@ -105,6 +105,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
             SentenceAbout = series.Count == 0 ? null : ["delivered"],
             Context = $"{ReportFacts.Window(request.From, request.To, request.Clock)}. {ReportFacts.Plural(series.Count(p => p.Rate is not null), "rate change")}.",
             Omitted = omitted,
+            AxisMaxima = ReportDatasetOutput.BasalAxisMaxima("delivered", series.Select(p => (p.Rate, p.IsMomentary))),
             Resolution = new ReportResolution(1, interval, series.Count, rows.Count, rows.Count < series.Count),
         };
     }
@@ -180,7 +181,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
             lines.Add("Changes by origin: " + string.Join(", ", series.GroupBy(p => p.Origin).OrderByDescending(g => g.Count())
                 .Select(g => $"{g.Key} {g.Count()}")) + ".");
             if (rates.Count < series.Count)
-                lines.Add("Unknown marks time with no basal schedule and no pump record. No rate is known there.");
+                lines.Add("Unknown marks time in which neither a pump record nor the basal schedule tells the delivered rate.");
         }
         if (omitted.Count > 0)
             lines.Add("The schedule on its own is omitted: it needs the therapy.read scope, which this token does not hold. "

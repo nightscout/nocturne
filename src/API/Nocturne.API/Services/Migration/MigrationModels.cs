@@ -149,6 +149,9 @@ public record MigrationJobInfo
     /// a run in any other state.
     /// </summary>
     public bool HasUnimportedCollections { get; init; }
+
+    /// <summary>How many documents the run could not import, over all its collections.</summary>
+    public long DocumentsFailed { get; init; }
 }
 
 
@@ -284,9 +287,10 @@ public record CollectionProgress
     public bool IsComplete { get; init; }
 
     /// <summary>
-    /// Why this collection stopped short, or <see langword="null"/> when it finished. A collection
-    /// can end complete and failed at the same time: <see cref="IsComplete"/> only means nothing
-    /// more will be attempted for it. The text of the failure is in the server log, not here.
+    /// Why this collection stopped short or lost documents that a new import can store, or
+    /// <see langword="null"/> when it did neither. A collection can end complete and failed at the
+    /// same time: <see cref="IsComplete"/> only means nothing more will be attempted for it. The
+    /// text of the failure is in the server log, not here.
     /// </summary>
     public MigrationFailureCause? FailureCause { get; init; }
 
@@ -341,6 +345,12 @@ public enum MigrationFailureCause
     /// </summary>
     NotSent,
 
+    /// <summary>
+    /// The source is on the server's own network, the server has several sites, and no platform administrator
+    /// started the import or saved the address.
+    /// </summary>
+    PrivateAddressNotAllowed,
+
     /// <summary>The source answered, with a status that is not success.</summary>
     Status,
 
@@ -358,7 +368,7 @@ public enum MigrationFailureCause
     /// </summary>
     StarterRemoved,
 
-    /// <summary>A run stored a failure before it kept a cause.</summary>
+    /// <summary>A run stored a failure, or lost a page of documents, before it kept a cause.</summary>
     Unknown,
 }
 
@@ -387,6 +397,21 @@ public record TestMigrationConnectionRequest
     public string? MongoDatabaseName { get; init; }
 }
 
+/// <summary>A start request as the job keeps it, with what only the server may add to it.</summary>
+internal sealed record StoredMigrationRequest : StartMigrationRequest
+{
+    public StoredMigrationRequest()
+    {
+    }
+
+    public StoredMigrationRequest(StartMigrationRequest request) : base(request)
+    {
+    }
+
+    /// <summary>The origins the start held the <see cref="Nocturne.Infrastructure.Outbound.PrivateAddressPermit"/> for.</summary>
+    public IReadOnlyCollection<string> PermittedOrigins { get; init; } = [];
+}
+
 /// <summary>Why a migration connection test failed.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<MigrationConnectionFailure>))]
 public enum MigrationConnectionFailure
@@ -406,6 +431,15 @@ public enum MigrationConnectionFailure
     /// <summary>The request has no MongoDB database name.</summary>
     MongoDatabaseNameMissing,
 
+    /// <summary>MongoDB allows no database of that name.</summary>
+    MongoDatabaseNameInvalid,
+
+    /// <summary>The MongoDB connection string cannot be read.</summary>
+    MongoConnectionStringInvalid,
+
+    /// <summary>The MongoDB connection string asks to sign in as the machine the import runs on.</summary>
+    MongoSignInUnsupported,
+
     /// <summary>Nightscout refused the API secret.</summary>
     ApiSecretRejected,
 
@@ -420,6 +454,12 @@ public enum MigrationConnectionFailure
 
     /// <summary>Nocturne stopped the request before it was sent.</summary>
     NotSent,
+
+    /// <summary>
+    /// The address is on the server's own network, the server has several sites, and the caller is no
+    /// platform administrator.
+    /// </summary>
+    PrivateAddressNotAllowed,
 
     /// <summary>Nightscout answered with an error status.</summary>
     SourceError,

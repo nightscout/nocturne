@@ -18,6 +18,7 @@
   import AlertFallbacks from "#lib/components/alerts/AlertFallbacks.svelte";
   import AlertMetBy from "#lib/components/alerts/AlertMetBy.svelte";
   import AlertTimeline from "#lib/components/alerts/AlertTimeline.svelte";
+  import HoldBackHistoryCard from "#lib/components/alerts/HoldBackHistoryCard.svelte";
 
   let page = $state(1);
   const historyQuery = $derived(getAlertHistory({ page, pageSize: 25 }));
@@ -124,6 +125,8 @@
       </CardContent>
     </Card>
   </svelte:boundary>
+
+  <HoldBackHistoryCard />
 </div>
 
 <!-- Inline row snippet — defined after the markup so the {@render} above sees

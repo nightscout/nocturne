@@ -16,7 +16,10 @@
     ThresholdRules,
     type LegendState,
   } from "@nocturne/charts";
-  import { glucoseChartLabels } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
+  import {
+    basalMayBeHidden,
+    glucoseChartLabels,
+  } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
   import { chartTimeHref } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import { cn } from "#lib/utils/index.js";
 
@@ -89,7 +92,7 @@
   <GlucoseChartShell
     {engine}
     heightClass="h-64"
-    shared={!!page.data.isShareHost}
+    basalHidden={basalMayBeHidden(page.data)}
     legend={insulin ? undefined : GLUCOSE_ONLY}
     {selectionDomain}
     {onSelectionChange}

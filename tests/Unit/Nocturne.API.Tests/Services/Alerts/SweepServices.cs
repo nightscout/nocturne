@@ -37,6 +37,8 @@ internal static class SweepServices
         services.TryAddScoped<IAlertSupersessionReader, StoredSupersession>();
         services.TryAddSingleton(Mock.Of<IAlertRepeatCheck>());
         services.TryAddSingleton(Mock.Of<IMutedAlertCheck>());
+        services.TryAddSingleton(Mock.Of<IChatRetryCheck>());
+        services.TryAddSingleton(Mock.Of<IRelayNoticeOutbox>());
         services.TryAddSingleton(Mock.Of<IAcknowledgementEndedHandler>());
         services.TryAddSingleton(Mock.Of<ITenantMembershipRepository>());
         services.TryAddSingleton(Mock.Of<IAlertRuleRepository>(r =>
@@ -46,6 +48,7 @@ internal static class SweepServices
         services.TryAddSingleton(Mock.Of<INocturneDbContextFactory>());
         services.TryAddSingleton<IRelayChannelGate>(TestRelayGate.Off);
         services.TryAddSingleton(Mock.Of<IRelayFallbackChannels>());
+        services.TryAddSingleton(Mock.Of<IRuleScopeClassifier>());
         services.TryAddSingleton<RelayDeliveryWatch>();
         services.TryAddSingleton<AlertRuleEvaluationGate>();
         services.TryAddSingleton(sp => new AlertRuleDecisions(sp.GetService<TimeProvider>() ?? TimeProvider.System));

@@ -1,3 +1,4 @@
+import type { Note } from "@nocturne/api-client";
 import type { Entry, StorageEvent } from "#lib/websocket/types.js";
 import { deepEqual } from "#lib/forms/deep-equal.js";
 import { isRecordDocument } from "#lib/websocket/payloads.js";
@@ -125,6 +126,9 @@ export abstract class WindowList<T extends { mills?: number }> {
    */
   wholeDue = false;
 
+  /** The latest read asked for before {@link startOver}; null once a later one answered. */
+  private startsOverAfter: number | null = null;
+
   /** When the latest missed read was asked for. */
   private missedMs = 0;
   /** The latest read asked for before the live feed was lost; null once a later one answered. */
@@ -162,15 +166,16 @@ export abstract class WindowList<T extends { mills?: number }> {
   /**
    * Reads what the list may lack up to `nowMs`: the first read, a backfill or the retry of either.
    * The result lands the answer and returns how many missed rows it brought, which is none for a
-   * list's first answer, so a caller picks when it lands. A failed read marks the list rather than
-   * rejecting, and so does an answer that cannot be merged. `whole` reads the whole period the list
-   * covers, for a caller that may have missed the edit or the delete of any row; until such a read
-   * answers, every later one is whole.
+   * list's first answer or one that starts it over, so a caller picks when it lands. A failed read
+   * marks the list rather than rejecting, and so does an answer that cannot be merged. `whole`
+   * reads the whole period the list covers, for a caller that may have missed the edit or the
+   * delete of any row; until such a read answers, every later one is whole.
    */
   read(nowMs: number = Date.now(), whole = false): Promise<() => number> {
     const nth = ++this.reads;
     if (whole) this.wholeOwed = nth;
     this.wholeDue = false;
+    const startsOver = this.startsOverAfter !== null;
     const { fromMs, rows } = this.request(nowMs);
     const startsWhole = fromMs <= Math.max(this.coveredFrom, nowMs - DAY_MS);
     this.inFlight++;
@@ -179,7 +184,7 @@ export abstract class WindowList<T extends { mills?: number }> {
         if (answer === null || answer === "refused") {
           return this.miss(nth, nowMs, answer === "refused");
         }
-        return this.land(answer, { nth, fromMs, toMs: nowMs, whole: startsWhole });
+        return this.land(answer, { nth, fromMs, toMs: nowMs, whole: startsWhole, startsOver });
       } catch (error) {
         console.error(`Failed to merge ${this.options.name}:`, error);
         return this.miss(nth, nowMs, false);
@@ -226,6 +231,16 @@ export abstract class WindowList<T extends { mills?: number }> {
     this.feedSilent();
   }
 
+  /**
+   * Any row held may be gone, also one before the period the reads cover, so the next read starts
+   * the list again with its first read. Of the rows that read serves, its answer leaves only those
+   * it brings, one stamped ahead of the clock included, so that read must have no upper end. The
+   * rows held stay until it answers.
+   */
+  startOver(): void {
+    this.startsOverAfter = this.reads;
+  }
+
   /** The point up to which reads have brought every row: an uploader can store rows late. */
   private get readUpTo(): number {
     return Math.min(this.coveredTo ?? 0, this.newestRead);
@@ -234,14 +249,16 @@ export abstract class WindowList<T extends { mills?: number }> {
   /**
    * Asks from the point the last answer reached, whatever live rows came since, or from the start
    * of the covered period while a whole read is owed, and at most a day back. A list never read, or
-   * whose period ended over a day ago, starts with its first read.
+   * whose period ended over a day ago, starts with its first read, and so does one told to
+   * {@link startOver}.
    */
   private request(nowMs: number): { fromMs: number; rows: Promise<T[] | "refused" | null> } {
     const { name, cap, firstRead } = this.options;
     const { oneDayAgo, to } = initialReadWindows(nowMs);
     const dayAgoMs = nowMs - DAY_MS;
 
-    if (this.coveredTo === null || this.coveredTo < dayAgoMs) {
+    const startsOver = this.startsOverAfter !== null;
+    if (this.coveredTo === null || this.coveredTo < dayAgoMs || startsOver) {
       let fromMs = dayAgoMs;
       if (this.coveredTo === null) {
         const firstFrom = Date.parse(firstRead?.from(nowMs) ?? oneDayAgo);
@@ -275,7 +292,13 @@ export abstract class WindowList<T extends { mills?: number }> {
 
   private land(
     answer: T[],
-    { nth, fromMs, toMs, whole }: { nth: number; fromMs: number; toMs: number; whole: boolean }
+    {
+      nth,
+      fromMs,
+      toMs,
+      whole,
+      startsOver,
+    }: { nth: number; fromMs: number; toMs: number; whole: boolean; startsOver: boolean }
   ): number {
     // A later read has answered since, for a period that ends later.
     if (nth < this.lastAnswered) return 0;
@@ -287,13 +310,13 @@ export abstract class WindowList<T extends { mills?: number }> {
     const first = this.coveredTo === null;
     const joinMs = full ? this.readUpTo : (this.coveredTo ?? 0);
     const before = this.rows;
-    const apart = first || reachMs > joinMs;
+    const apart = first || startsOver || reachMs > joinMs;
     if (apart) this.dropBefore(reachMs);
 
     // Rows a full page's oldest one shares its time with may not have fitted on the page.
     const covers = (row: T) => {
       const mills = row.mills ?? 0;
-      return mills <= toMs && (full ? mills > reachMs : mills >= reachMs);
+      return (startsOver || mills <= toMs) && (full ? mills > reachMs : mills >= reachMs);
     };
     this.replaceCovered(answer, covers);
     for (const { after, change } of this.arrived) if (after >= nth) this.rows = change(this.rows);
@@ -315,6 +338,7 @@ export abstract class WindowList<T extends { mills?: number }> {
       this.wholeOwed = Math.max(this.wholeOwed, nth);
       this.wholeDue = true;
     }
+    if (this.startsOverAfter !== null && nth > this.startsOverAfter) this.startsOverAfter = null;
     if (this.feedLostAfter !== null && nth > this.feedLostAfter) this.feedLostAfter = null;
     if (nth > this.lastMissed) {
       this.gap = null;
@@ -322,7 +346,7 @@ export abstract class WindowList<T extends { mills?: number }> {
     } else if (this.gap) {
       this.gap = { ...this.gap, fromMs: this.readUpTo };
     }
-    return first ? 0 : added;
+    return first || startsOver ? 0 : added;
   }
 
   /**
@@ -394,6 +418,18 @@ export class RecordList<T extends { id?: string; mills?: number }> extends Windo
         : this.ordered([...added, ...others]);
     });
     return this.rows !== before;
+  }
+}
+
+/**
+ * The notes. A live event goes to every client of the site and does not name who wrote the note, so
+ * an edit keeps the name that a read brought.
+ */
+export class NoteList extends RecordList<Note> {
+  override apply(action: StorageAction, event: Pick<StorageEvent, "doc" | "id">): boolean {
+    const doc = event.doc;
+    const held = isRecordDocument<Note>(doc) && this.rows.find((note) => note.id === doc.id);
+    return super.apply(action, held ? { ...event, doc: { ...doc, author: held.author } } : event);
   }
 }
 

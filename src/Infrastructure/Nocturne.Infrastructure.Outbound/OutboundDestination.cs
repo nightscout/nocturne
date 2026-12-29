@@ -98,10 +98,33 @@ public static class OutboundDestination
     /// </summary>
     public static bool IsAllowed(IPAddress address, OutboundAddressPolicy policy) => policy switch
     {
-        OutboundAddressPolicy.PubliclyRoutable => IsPubliclyRoutable(address),
+        OutboundAddressPolicy.PubliclyRoutable or OutboundAddressPolicy.PublicUnlessPermitted => IsPubliclyRoutable(address),
         OutboundAddressPolicy.NotLinkLocal => !IsLinkLocal(address),
         _ => false,
     };
+
+    /// <summary>
+    /// True when a hop from <paramref name="from"/> to <paramref name="to"/> stays on the origin the request was
+    /// addressed to: the same scheme, host and port, or the same host from <c>http</c> on port 80 to
+    /// <c>https</c> on port 443 and not the reverse. Such a hop keeps the credentials of the request and its
+    /// <see cref="PrivateAddressPermit"/>.
+    /// </summary>
+    /// <remarks>
+    /// Hosts are compared by <see cref="Uri.IdnHost"/>, so a name and its punycode form are one
+    /// host. A name written with a trailing dot is another host, as it is to a browser: nothing
+    /// here says the two are served as one site.
+    /// </remarks>
+    public static bool IsSameOriginOrUpgrade(Uri from, Uri to)
+    {
+        if (!string.Equals(from.IdnHost, to.IdnHost, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (string.Equals(from.Scheme, to.Scheme, StringComparison.OrdinalIgnoreCase))
+            return from.Port == to.Port;
+
+        return from.Scheme == Uri.UriSchemeHttp && from.Port == 80
+            && to.Scheme == Uri.UriSchemeHttps && to.Port == 443;
+    }
 
     /// <summary>
     /// Addresses for <paramref name="host"/>, which may be a name or an IP literal. Brackets around

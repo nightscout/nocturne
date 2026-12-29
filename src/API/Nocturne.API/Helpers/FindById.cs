@@ -16,10 +16,16 @@ public static class FindById
     private const int MaxLookups = 100;
 
     /// <summary>
-    /// The same for treatments, whose lookup of an id nothing holds ends in a scan of every stored legacy id in
-    /// each of their tables.
+    /// The same for treatments and entries, whose lookup of an id nothing holds ends in a scan of every stored legacy
+    /// id in each of their tables.
     /// </summary>
-    public const int MaxTreatmentLookups = 20;
+    public const int MaxScanningLookups = 20;
+
+    /// <summary>
+    /// <paramref name="find"/> with <c>identifier</c> read as <c>_id</c>: a record is served with the same value in
+    /// both, so either name finds what the other does.
+    /// </summary>
+    public static FindQuery WithIdentifierAsId(this FindQuery find) => find.WithFieldRenamed("identifier", "_id");
 
     /// <summary>
     /// The ids <paramref name="find"/> names, or <see langword="null"/> when it is not one to resolve by

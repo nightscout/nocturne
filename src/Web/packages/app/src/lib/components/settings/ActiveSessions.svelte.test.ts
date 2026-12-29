@@ -1,12 +1,16 @@
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { page as pageState } from "$app/state";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { afterEach, describe, it, expect, beforeEach, vi } from "vitest";
 
 let revokeImpl: () => Promise<unknown>;
+let unread: unknown;
+let withCurrent = false;
 
 vi.mock("#lib/api/generated/sessions.generated.remote.js", () => ({
   list: () =>
+    unread ??
     remoteQuery(
       () => [
         {
@@ -16,6 +20,17 @@ vi.mock("#lib/api/generated/sessions.generated.remote.js", () => ({
           lastActiveAt: "2026-09-01T00:00:00Z",
           expiresAt: "2026-10-01T00:00:00Z",
         },
+        ...(withCurrent
+          ? [
+              {
+                sessionId: "this-session",
+                deviceDescription: "Chrome on Windows",
+                isCurrent: true,
+                lastActiveAt: "2026-09-02T00:00:00Z",
+                expiresAt: "2026-10-01T00:00:00Z",
+              },
+            ]
+          : []),
       ],
       { refresh: () => Promise.resolve() }
     ),
@@ -41,6 +56,23 @@ async function attemptRevoke() {
 describe("ActiveSessions", () => {
   beforeEach(() => {
     revokeImpl = () => Promise.resolve({});
+    withCurrent = false;
+    pageState.data = {};
+  });
+
+  it("lists the other sessions and offers to end only its own when it came from a sign-in link", async () => {
+    withCurrent = true;
+    pageState.data = { isHandedOffSession: true };
+    await render(ActiveSessions);
+
+    await expect.element(page.getByText("Firefox on Linux")).toBeInTheDocument();
+    await expect
+      .element(page.getByText("Sign in again to sign out your other sessions."))
+      .toBeInTheDocument();
+    await expect
+      .element(page.getByRole("button", { name: "Sign out everywhere else" }))
+      .not.toBeInTheDocument();
+    expect(page.getByRole("button", { name: "Sign out", exact: true }).elements()).toHaveLength(1);
   });
 
   it("confirms a signed out session with a plain banner, no wash", async () => {
@@ -91,5 +123,29 @@ describe("ActiveSessions", () => {
       .element(page.getByText("Failed to sign out the session. Try again."))
       .toBeInTheDocument();
     await expect.element(page.getByText("npgsql: connection reset")).not.toBeInTheDocument();
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(ActiveSessions);
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText("No active sessions found").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(ActiveSessions);
+
+    await expect
+      .element(page.getByText("Could not load the sessions. Reload the page to try again."))
+      .toBeVisible();
+    expect(page.getByText("No active sessions found").elements()).toHaveLength(0);
   });
 });

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -28,7 +29,9 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = false,
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        // A record that holds an infinity can still be corrected or deleted.
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
     };
 
     /// <summary>The <c>entity_type</c> an audit row records for <paramref name="entityType"/>.</summary>
@@ -68,7 +71,11 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
                 if (!wasDeleted && isDeleted)
                     entry.Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = !auditContext.IsSystemMutation();
                 else if (wasDeleted && !isDeleted)
+                {
                     entry.Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = false;
+                    if (PatientRecordRetention.Covers(entry.Metadata.ClrType))
+                        entry.Property(NocturneDbContext.ReleasedDeleteAtProperty).CurrentValue = null;
+                }
             }
 
             if (RowOf(context, entry, entityIds, now) is { } row)
@@ -233,6 +240,10 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
         return JsonSerializer.Serialize(snapshot, JsonOptions);
     }
 
+    /// <summary>Whether the audit log records only that the property changed.</summary>
+    internal static bool IsAuditRedacted(Type entityType, string propertyName) =>
+        GetPropertyBehavior(entityType, propertyName) == AuditPropertyBehavior.Redacted;
+
     /// <summary>Whether the property is left out of the audit log and of what counts as a change.</summary>
     internal static bool IsAuditIgnored(Type entityType, string propertyName) =>
         GetPropertyBehavior(entityType, propertyName) == AuditPropertyBehavior.Ignored;
@@ -270,7 +281,8 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
             if (property.GetCustomAttribute<AuditIgnoredAttribute>() is not null)
                 return AuditPropertyBehavior.Ignored;
 
-            if (property.GetCustomAttribute<AuditRedactedAttribute>() is not null)
+            if (property.GetCustomAttribute<AuditRedactedAttribute>() is not null
+                || key.EntityType.GetCustomAttribute<AuditRedactedInheritedAttribute>()?.Properties.Contains(key.PropertyName) == true)
                 return AuditPropertyBehavior.Redacted;
 
             if (property.GetCustomAttribute<AuditJsonDiffAttribute>() is not null)

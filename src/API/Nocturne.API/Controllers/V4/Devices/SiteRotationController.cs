@@ -58,13 +58,17 @@ public class SiteRotationController(
     }
 
     /// <summary>
-    /// Lists the running trackers of a sensor, site or pod whose site is not recorded, for the kinds that are on.
+    /// Lists the running trackers of a sensor, site or pod whose site is not recorded, for the kinds that are on. Empty
+    /// for a caller that reads no trackers.
     /// </summary>
     [HttpGet("runs-without-site")]
     [RemoteQuery]
     [ProducesResponseType(typeof(List<RunWithoutSite>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<RunWithoutSite>>> GetRunsWithoutSite(CancellationToken ct = default)
     {
+        if (!TrackerReadAccess.Allows(HttpContext))
+            return Ok(new List<RunWithoutSite>());
+
         var kinds = await settings.GetAsync(ct);
         return Ok((await placements.GetRunsWithoutSiteAsync(ct)).Where(r => kinds.Of(r.Kind).Enabled).ToList());
     }

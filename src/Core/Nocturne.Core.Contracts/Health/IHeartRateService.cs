@@ -10,13 +10,39 @@ public interface IHeartRateService
 {
     /// <summary>
     /// Get heart rate records with optional pagination, newest first. <paramref name="from"/> and
-    /// <paramref name="to"/> are inclusive bounds on the timestamp, or null for none.
+    /// <paramref name="to"/> are inclusive bounds on the timestamp, or null for none. Each day shows one source
+    /// (<see cref="HealthSourceOrder"/>), here and in every other read of a period but
+    /// <see cref="GetStoredHeartRatesAsync"/>.
     /// </summary>
     Task<IEnumerable<HeartRate>> GetHeartRatesAsync(
         int count = 10,
         int skip = 0,
         DateTime? from = null,
         DateTime? to = null,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary><see cref="GetHeartRatesAsync"/> with the records of every source, as uploaded: a sum over them can count a day twice.</summary>
+    Task<IEnumerable<HeartRate>> GetStoredHeartRatesAsync(
+        int count,
+        int skip,
+        DateTime? from,
+        DateTime? to,
+        CancellationToken cancellationToken = default
+    );
+
+    /// <summary>
+    /// The number of records in <c>[from, to]</c>, a <see langword="null"/> bound being none: of every source when
+    /// <paramref name="everySource"/> is set, else those <see cref="GetHeartRatesAsync"/> reads.
+    /// </summary>
+    Task<int> CountHeartRatesAsync(DateTime? from, DateTime? to, bool everySource, CancellationToken cancellationToken = default);
+
+    /// <summary><see cref="GetHeartRatesByDateRangeAsync"/> with the records of every source, as <see cref="GetStoredHeartRatesAsync"/>.</summary>
+    Task<IEnumerable<HeartRate>> GetStoredHeartRatesByDateRangeAsync(
+        DateTime from,
+        DateTime to,
+        int count,
+        int skip,
         CancellationToken cancellationToken = default
     );
 
@@ -89,4 +115,11 @@ public interface IHeartRateService
     /// </summary>
     /// <returns>True if deleted successfully, false otherwise</returns>
     Task<bool> DeleteHeartRateAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Soft-deletes the live heart rates of <paramref name="source"/> under <paramref name="ids"/>, which it deleted, as a
+    /// system delete, so a later sync may store them again.
+    /// </summary>
+    /// <returns>How many were deleted.</returns>
+    Task<int> WithdrawAsync(string source, IReadOnlyCollection<string> ids, CancellationToken cancellationToken = default);
 }

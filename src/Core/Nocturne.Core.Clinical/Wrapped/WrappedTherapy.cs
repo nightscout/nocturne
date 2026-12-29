@@ -6,7 +6,8 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.Core.Clinical.Wrapped;
 
 /// <summary>Steps a step record counted, at its instant.</summary>
-public readonly record struct WrappedStepSample(long Mills, double Steps);
+/// <param name="IsDayTotal">Whether the instant only names the day the steps are of (<see cref="DailyStepTotals"/>).</param>
+public readonly record struct WrappedStepSample(long Mills, double Steps, bool IsDayTotal = false);
 
 /// <summary>The records the therapy and meal facts of a year in review are computed from, over <c>[From, To)</c>.</summary>
 public sealed record WrappedTherapyInputs
@@ -26,8 +27,11 @@ public sealed record WrappedTherapyInputs
     /// <summary>Carb entries (<see cref="WrappedTherapyRecords.CarbOf"/>).</summary>
     public IReadOnlyList<CarbEvent> Carbs { get; init; } = [];
 
-    /// <summary>Boluses (<see cref="WrappedTherapyRecords.DoseOf"/>), read from <see cref="EventAnchors.BolusBeforeMealMs"/> before <see cref="From"/>.</summary>
-    public IReadOnlyList<InsulinDose> Doses { get; init; } = [];
+    /// <summary>
+    /// Read from <see cref="Bolus.MaxExtendedDuration"/> before <see cref="From"/>, so one that still ran at the start is
+    /// in it, which also covers a bolus given <see cref="EventAnchors.BolusBeforeMealMs"/> before a meal.
+    /// </summary>
+    public IReadOnlyList<Bolus> Boluses { get; init; } = [];
 
     /// <summary>Long-acting injections, counted only in the year's total insulin.</summary>
     public IReadOnlyList<InsulinDose> BasalInjections { get; init; } = [];
@@ -52,25 +56,26 @@ public sealed record WrappedTherapyInputs
     /// </summary>
     public IReadOnlyList<DeviceEvent> DeviceEvents { get; init; } = [];
 
-    /// <summary>Step records (<see cref="WrappedTherapyRecords.StepOf"/>).</summary>
+    /// <summary>Step records (<see cref="WrappedTherapyRecords.StepsOf"/>).</summary>
     public IReadOnlyList<WrappedStepSample> Steps { get; init; } = [];
 }
 
 /// <summary>Turns stored records into the inputs of <see cref="WrappedTherapy"/>, classified as Loop Analysis classifies them.</summary>
 public static class WrappedTherapyRecords
 {
-    /// <summary>A bolus is automatic when the algorithm gave it (<see cref="BolusKind.Algorithm"/>).</summary>
-    public static InsulinDose DoseOf(Bolus bolus) =>
-        new(bolus.Mills, bolus.Insulin, bolus.Kind == BolusKind.Algorithm, bolus.CorrelationId);
-
     public static CarbEvent CarbOf(CarbIntake carbs) => new(carbs.Mills, carbs.Carbs, carbs.CorrelationId);
 
     /// <summary>
-    /// A step record with steps, or null for one with none or one that may be a running counter, which the steps report
-    /// leaves out (<see cref="StepCount.IsPossibleRunningTotal"/>).
+    /// The step records with steps, without those that may be a running counter, which the steps report leaves out
+    /// (<see cref="StepCount.IsPossibleRunningTotal"/>).
     /// </summary>
-    public static WrappedStepSample? StepOf(StepCount record) =>
-        record.Metric > 0 && !record.IsPossibleRunningTotal() ? new WrappedStepSample(record.Mills, record.Metric) : null;
+    public static IEnumerable<WrappedStepSample> StepsOf(IReadOnlyCollection<StepCount> records, TimeZoneInfo zone)
+    {
+        var dayTotals = DailyStepTotals.Of(records, zone);
+        return records
+            .Where(r => r.Metric > 0 && !r.IsPossibleRunningTotal())
+            .Select(r => new WrappedStepSample(r.Mills, r.Metric, dayTotals.Contains(r)));
+    }
 }
 
 /// <summary>Every therapy and meal fact of a year in review; null where the person does not qualify.</summary>
@@ -93,21 +98,22 @@ public static class WrappedTherapy
 {
     public static WrappedTherapyResults Calculate(WrappedTherapyInputs inputs)
     {
-        var insulin = WrappedInsulin.Build(inputs.TempBasals, inputs.Doses, inputs.To, inputs.Suspensions);
-        var meals = WrappedMeals.Analyse(inputs.Glucose, inputs.Carbs, inputs.Doses, inputs.Steps, inputs.Zone, inputs.From, inputs.To);
+        List<InsulinDose> doses = [.. inputs.Boluses.Select(InsulinDose.Of)];
+        var insulin = WrappedInsulin.Build(inputs.TempBasals, inputs.Boluses, inputs.To, inputs.Suspensions);
+        var meals = WrappedMeals.Analyse(inputs.Glucose, inputs.Carbs, doses, inputs.Steps, inputs.Zone, inputs.From, inputs.To);
         var basalComplete = inputs.BasalComplete
-            && !WrappedLoop.AlgorithmTempsMissing(inputs.TempBasals, inputs.Doses, inputs.From, inputs.To);
+            && !WrappedLoop.AlgorithmTempsMissing(inputs.TempBasals, doses, inputs.From, inputs.To);
         return new WrappedTherapyResults(
             WrappedKit.Calculate(inputs.DeviceEvents, inputs.From, inputs.To),
-            WrappedTherapyCounts.Decisions(inputs.Doses, inputs.Carbs, inputs.From, inputs.To),
+            WrappedTherapyCounts.Decisions(doses, inputs.Carbs, inputs.From, inputs.To),
             WrappedLoop.Loop(inputs.TempBasals, insulin, inputs.Glucose, inputs.Carbs, inputs.From, inputs.To),
             basalComplete ? WrappedLoop.SharedWork(insulin, inputs.Zone, inputs.From, inputs.To) : null,
-            WrappedLoop.BusyNight(inputs.TempBasals, inputs.Doses, inputs.Glucose, inputs.Zone, inputs.From, inputs.To),
+            WrappedLoop.BusyNight(inputs.TempBasals, doses, inputs.Glucose, inputs.Zone, inputs.From, inputs.To),
             WrappedMeals.SteadyMeals(meals),
             WrappedMeals.PreBolus(meals),
             WrappedMeals.Walks(meals),
             WrappedTherapyCounts.CarbNumber(inputs.Carbs, inputs.From, inputs.To),
-            WrappedTherapyCounts.SignatureBolus(inputs.Doses, inputs.From, inputs.To),
+            WrappedTherapyCounts.SignatureBolus(doses, inputs.From, inputs.To),
             WrappedTherapyCounts.Teacup(insulin, inputs.BasalInjections, inputs.From, inputs.To),
             meals.Summary);
     }

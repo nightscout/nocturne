@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.Services.Relay;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Tests.TestDoubles;
@@ -66,6 +67,7 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
             new SubjectRepository(contexts, AccountLinkRoutes.Off, time: TimeProvider.System),
             alerts,
             new AlertRuleRepository(contexts, TimeProvider.System),
+            new DndWindowRepository(contexts, TimeProvider.System),
             accessor,
             new AlertReferenceService(alerts, accessor, NullLogger<AlertReferenceService>.Instance),
             Mock.Of<IAlertDeliveryService>(),
@@ -74,7 +76,7 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System).AsOwner();
         return (controller, tenant);
     }
 
@@ -123,6 +125,39 @@ public class AlertRulesControllerSavePostgresTests(AlertRulesControllerSavePostg
 
         await using var db = Context(tenant);
         (await db.AlertRules.AsNoTracking().SingleAsync(r => r.Id == rule)).ConditionParams.Should().Contain("delivered");
+    }
+
+    [Fact]
+    public async Task AChannelStopsWithTheAccessItsMemberHasWhenTheRuleIsStored()
+    {
+        var (controller, tenant) = await CreateAsync();
+        var ends = DateTime.UtcNow.AddDays(2);
+        Guid member;
+        await using (var db = Context(tenant))
+        {
+            member = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Sitter");
+            await db.TenantMembers.Where(m => m.SubjectId == member).ExecuteUpdateAsync(s => s.SetProperty(m => m.AccessEndsAt, ends));
+        }
+
+        // The request read the member before the end was set.
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext
+            {
+                Items = { ["AuthContext"] = new AuthContext { IsAuthenticated = true, SubjectId = member, TenantId = tenant } },
+            },
+        };
+        var rule = await SeedRuleAsync(tenant, AlertConditionType.Threshold, Body);
+
+        (await controller.UpdateRule(rule, Request(
+            AlertConditionType.Threshold, Body,
+            channels: [new CreateAlertRuleChannelRequest { ChannelType = ChannelType.DiscordChannel, Destination = "1234567890123456789" }]),
+            CancellationToken.None)).Result.Should().BeOfType<OkObjectResult>();
+
+        var channel = (await new AlertRepository(Contexts(tenant)).GetRuleAsync(rule, CancellationToken.None))!
+            .Channels.Should().ContainSingle().Subject;
+        channel.AddedBySubjectId.Should().Be(member);
+        channel.StopsAt.Should().BeCloseTo(ends, TimeSpan.FromMilliseconds(1));
     }
 
     private async Task<bool?> EnabledAsync(Guid tenant, Guid rule)

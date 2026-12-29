@@ -24,7 +24,8 @@ namespace Nocturne.API.Controllers.V2;
 /// <see cref="PropertiesController"/>, which names the per-category follow-up. The one exception
 /// is <c>activity</c> on <c>at</c> and <c>raw</c>: it merges heart rate, step count and sleep, so
 /// <see cref="ActivityReadScopeGuard"/> drops the records of every category the caller holds no
-/// read scope for, as the v1 activity read does.
+/// read scope for, as the v1 activity read does. A profile names the phone that remote commands go to only
+/// for a caller <see cref="PushTargetReadGuard"/> names it to.
 /// </remarks>
 /// <seealso cref="IDDataService"/>
 [ApiController]
@@ -75,6 +76,7 @@ public class DDataController : ControllerBase
             currentTime,
             cancellationToken
         );
+        result.Profiles = PushTargetReadGuard.Redact(result.Profiles, HttpContext);
         return Ok(result);
     }
 
@@ -103,7 +105,7 @@ public class DDataController : ControllerBase
         }
 
         var result = await _ddataService.GetDDataFrameAsync(unixTimestamp, cancellationToken);
-        return Ok(WithReadableActivity(result));
+        return Ok(ForCaller(result));
     }
 
     /// <summary>
@@ -132,16 +134,17 @@ public class DDataController : ControllerBase
         }
 
         var result = await _ddataService.GetDDataAsync(unixTimestamp, cancellationToken);
-        return Ok(WithReadableActivity(result));
+        return Ok(ForCaller(result));
     }
 
-    private T WithReadableActivity<T>(T ddata) where T : DData
+    private T ForCaller<T>(T ddata) where T : DData
     {
         ddata.Activity = ActivityReadScopeGuard.Filter(
             ddata.Activity,
             _activityDecomposer,
             HttpContext.GetGrantedScopes()
         );
+        ddata.Profiles = PushTargetReadGuard.Redact(ddata.Profiles, HttpContext);
         return ddata;
     }
 

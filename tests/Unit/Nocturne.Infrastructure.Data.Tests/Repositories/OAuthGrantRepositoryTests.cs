@@ -64,6 +64,35 @@ public class OAuthGrantRepositoryTests : IDisposable
             new AdoptedLegacyCredential(subject, "Reader", [Scope.GlucoseRead], LegacyTokenDigest: Digest), CancellationToken.None);
 
     [Fact]
+    public async Task ConnectionsAreTheUnrevokedGrantsOfTheNamedSubjectsAndTheNamedWriters()
+    {
+        var other = Guid.CreateVersion7();
+        await using (var db = _db.CreateContext(_tenant))
+        {
+            db.Subjects.Add(new SubjectEntity { Id = other, Name = "Other" });
+            await db.SaveChangesAsync();
+        }
+        var mine = await CreateAsync(Direct(_member, "h1"));
+        var revoked = await CreateAsync(Direct(_member, "h2"));
+        var site = await CreateAsync(Direct(_stranger, "h3"));
+        var writer = await CreateAsync(Direct(other, "h4"));
+        var silent = await CreateAsync(Direct(other, "h5"));
+        await using (var db = _db.CreateContext(_tenant))
+        {
+            await db.OAuthGrants.Where(g => g.Id == revoked || g.Id == writer)
+                .ExecuteUpdateAsync(s => s.SetProperty(g => g.RevokedAt, Now));
+        }
+
+        async Task<IEnumerable<Guid>> ListedAsync(Guid[] subjects, Guid? tenant = null) =>
+            (await Grants(tenant).ListForConnectionsAsync(subjects, [writer], CancellationToken.None)).Select(g => g.Id);
+
+        (await ListedAsync([_member, _stranger])).Should().BeEquivalentTo([mine, site, writer]).And.NotContain(silent);
+        (await ListedAsync([_member])).Should().BeEquivalentTo([mine, writer]);
+        (await ListedAsync([])).Should().BeEquivalentTo([writer]);
+        (await ListedAsync([_member, _stranger], _otherTenant)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task ALiveDirectGrantIsFoundByEachCredentialWithItsMembershipFromAnyScope()
     {
         var grant = await CreateAsync(Direct(_member, "h1", legacySecretHash: "s1"));
@@ -89,6 +118,18 @@ public class OAuthGrantRepositoryTests : IDisposable
         (await fromAnotherScope.FindLiveDirectGrantAsync(
             _tenant, new DirectGrantLookup.ByLegacyTokenDigestPrefix(Digest[8..24]), Now, CancellationToken.None))
             .Should().BeNull("a slice from the middle of the digest is not a prefix of it");
+    }
+
+    [Fact]
+    public async Task ADigestIsReadOnItsOwnTenantAndOnlyForTheGrantsAskedFor()
+    {
+        var adopted = await AdoptedAsync(_member);
+        var other = await AdoptedAsync(_member);
+        var plain = await CreateAsync(Direct(_member, "h1"));
+
+        (await Grants().GetLegacyTokenDigestsAsync([adopted, plain], CancellationToken.None))
+            .Should().Equal(new Dictionary<Guid, string> { [adopted] = Digest });
+        (await Grants(_otherTenant).GetLegacyTokenDigestsAsync([adopted, other], CancellationToken.None)).Should().BeEmpty();
     }
 
     [Fact]
@@ -168,11 +209,15 @@ public class OAuthGrantRepositoryTests : IDisposable
             _client, _member, OAuthGrantTypes.App, [Scope.GlucoseRead], null, null, null, null,
             LimitTo24Hours: false, ApprovedByDeviceCode: true)));
 
+        (await Grants().FindRedeemableGuestAsync("code", Now, CancellationToken.None))!.Id.Should().Be(guest);
+        (await Grants().FindRedeemableGuestAsync("code", Now.AddHours(48), CancellationToken.None)).Should().BeNull();
+
         var activated = await Grants().ActivateGuestAsync("code", Now, new GrantPresentation("ip", "ua"), CancellationToken.None);
         activated!.Id.Should().Be(guest);
         activated.ActivatedAt.Should().Be(Now);
         activated.CreatedBySubjectId.Should().Be(_stranger);
         (await Grants().ActivateGuestAsync("code", Now, new GrantPresentation("ip", "ua"), CancellationToken.None)).Should().BeNull();
+        (await Grants().FindRedeemableGuestAsync("code", Now, CancellationToken.None)).Should().BeNull();
         (await GetAsync(guest)).ActivatedIp.Should().Be("ip");
         app.Client!.ClientId.Should().Be("app", "a read by id carries the client");
 

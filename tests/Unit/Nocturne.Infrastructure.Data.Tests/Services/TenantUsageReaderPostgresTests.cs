@@ -115,4 +115,34 @@ public class TenantUsageReaderPostgresTests(TenantUsageReaderPostgresTests.Datab
             ConnectorErrorCategory.Unknown,
             "a stored reason is classified even on a healthy row, which a row with no reason and no message is not (none)");
     }
+
+    [Theory]
+    [InlineData("LibreLinkUpFollowsSeveral", ConnectorSyncReason.PatientNotChosen)]
+    [InlineData("LibreLinkUpPersonNotFollowed", ConnectorSyncReason.PatientNotFound)]
+    [InlineData("EversensePersonNotFollowed", ConnectorSyncReason.PatientNotFound)]
+    [InlineData("ReasonANewerBuildWrote", ConnectorSyncReason.Failed)]
+    public async Task ARowThatHoldsANameOfAnotherBuildIsRead(string stored, ConnectorSyncReason expected)
+    {
+        var tenant = await SeedTenantAsync(("dexcom", ConnectorSyncReason.Failed, null));
+        await using var db = TestContexts.Context(database.AppConnectionString, tenant);
+        await db.Database.ExecuteSqlAsync($"UPDATE connector_configurations SET last_error_reason = {stored}");
+
+        (await db.ConnectorConfigurations.AsNoTracking().SingleAsync()).LastErrorReason.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("Profiles", ConnectorRead.Profiles)]
+    [InlineData("ReadANewerBuildNamed", null)]
+    [InlineData(null, null)]
+    public async Task ARowThatNamesAReadOfAnotherBuildIsRead(string? stored, ConnectorRead? expected)
+    {
+        var tenant = await SeedTenantAsync(("dexcom", ConnectorSyncReason.FetchFailed, null));
+        await using var db = TestContexts.Context(database.AppConnectionString, tenant);
+        await db.Database.ExecuteSqlAsync($"UPDATE connector_configurations SET last_error_read = {stored}");
+
+        (await db.ConnectorConfigurations.AsNoTracking().SingleAsync()).LastErrorRead.Should().Be(expected);
+
+        await db.ConnectorConfigurations.ExecuteUpdateAsync(s => s.SetProperty(c => c.LastErrorRead, ConnectorRead.Food));
+        (await db.ConnectorConfigurations.AsNoTracking().SingleAsync()).LastErrorRead.Should().Be(ConnectorRead.Food);
+    }
 }

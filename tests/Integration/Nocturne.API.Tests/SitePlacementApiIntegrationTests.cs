@@ -335,10 +335,64 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
         var needed = (await NeededAsync()).Should().ContainSingle().Subject!;
         ((string?)needed["kind"]).Should().Be("InfusionSite");
         var run = (string?)needed["trackerInstanceId"];
+        using (var devices = await ScopedAsync(Scope.DevicesReadWrite))
+        {
+            (await ReadAsync(await devices.GetAsync($"{Rotation}/runs-without-site"))).AsArray().Should().BeEmpty("it reads no trackers");
+            await ReadAsync(
+                await devices.PostAsJsonAsync(Placements, new { kind = "InfusionSite", zone = "Back Left Buttock", trackerInstanceId = run }), HttpStatusCode.BadRequest);
+        }
+
         await ReadAsync(await PostAsync(new { kind = "Sensor", zone = "Back Left Buttock", trackerInstanceId = run }), HttpStatusCode.BadRequest);
         var created = await ReadAsync(await PostAsync(new { kind = "InfusionSite", zone = "Back Left Buttock", trackerInstanceId = run }), HttpStatusCode.Created);
         ((string?)created["deviceEventId"], (string?)created["trackerInstanceId"], (DateTimeOffset)created["timestamp"]!, (bool)created["placedAtSetByUser"]!)
             .Should().Be((deviceEvent, run, Now.AddDays(-1), false), "the site belongs to the event the run started with");
         (await NeededAsync()).Should().BeEmpty();
+    }
+
+    private async Task<HttpClient> ScopedAsync(params string[] scopes)
+    {
+        using var owner = AuthTestHelpers.CreateAuthenticatedSubjectClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        var grant = await ReadAsync(
+            await owner.PostAsJsonAsync("/api/auth/direct-grants", new { label = "site-scope", scopes }));
+        return AuthTestHelpers.CreateBearerClient(Fixture, (string)grant["token"]!);
+    }
+
+    [Theory]
+    [InlineData("/api/v4/insulin/boluses", false)]
+    [InlineData("/api/v4/insulin/boluses/bulk", true)]
+    [InlineData("/api/v4/insulin/basal-injections", false)]
+    [InlineData("/api/v4/insulin/basal-injections/bulk", true)]
+    public async Task A_dose_with_a_site_needs_the_scope_that_sites_are_written_under(string path, bool bulk)
+    {
+        object Dose(string key, object? site) => path.Contains("boluses", StringComparison.Ordinal)
+            ? new { timestamp = Now, insulin = 4, dataSource = "app", syncIdentifier = key, site }
+            : new { timestamp = Now, units = 4, dataSource = "app", syncIdentifier = key, site };
+        Task<HttpResponseMessage> SendAsync(HttpClient client, string key, object? site) => bulk
+            ? client.PostAsJsonAsync(path, new[] { Dose(key, site) })
+            : client.PostAsJsonAsync(path, Dose(key, site));
+        var site = new { zone = "Side Left Upper Thigh" };
+        using var doses = await ScopedAsync(Scope.TreatmentsReadWrite, Scope.DevicesRead);
+        using var both = await ScopedAsync(Scope.TreatmentsReadWrite, Scope.DevicesReadWrite);
+
+        await ReadAsync(await SendAsync(doses, "one", null), HttpStatusCode.Created);
+        await ReadAsync(await SendAsync(doses, "two", site), HttpStatusCode.Forbidden);
+        (await ListAsync()).Should().BeEmpty();
+        await ReadAsync(await SendAsync(both, "three", site), HttpStatusCode.Created);
+        (await ListAsync()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_site_names_a_dose_only_for_a_caller_that_reads_doses()
+    {
+        var bolus = (string)(await ReadAsync(
+            await AuthenticatedClient.PostAsJsonAsync("/api/v4/insulin/boluses", new { timestamp = Now.AddHours(-1), insulin = 4 }), HttpStatusCode.Created))["id"]!;
+        var body = new { kind = "Injection", zone = "Side Left Upper Thigh", bolusId = bolus };
+        using var devices = await ScopedAsync(Scope.DevicesReadWrite);
+        using var both = await ScopedAsync(Scope.DevicesReadWrite, Scope.TreatmentsRead);
+
+        (await ReadAsync(await devices.PostAsJsonAsync(Placements, body), HttpStatusCode.BadRequest)).ToJsonString()
+            .Should().Contain("was not found");
+        await ReadAsync(await both.PostAsJsonAsync(Placements, body), HttpStatusCode.Created);
     }
 }

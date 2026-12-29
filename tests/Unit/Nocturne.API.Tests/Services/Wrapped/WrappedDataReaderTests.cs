@@ -21,6 +21,7 @@ using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.API.Tests.Services.Wrapped;
 
@@ -79,9 +80,9 @@ public class WrappedDataReaderTests
                 Mock.Of<INocturneDbContextFactory>(), NullLogger<WrappedDataReader>.Instance);
         }
 
-        public Task<WrappedSources> ReadAsync(IReadOnlySet<string> scopes, bool hasAccount = true) =>
+        public Task<WrappedSources> ReadAsync(IReadOnlySet<string> scopes, bool hasAccount = true, TimeZoneInfo? zone = null) =>
             Reader().ReadAsync(
-                new WrappedReadRequest(From, To, Week, TimeZoneInfo.Utc, WrappedAccess.Of(scopes, hasAccount), Viewer), default);
+                new WrappedReadRequest(From, To, Week, zone ?? TimeZoneInfo.Utc, WrappedAccess.Of(scopes, hasAccount), Viewer), default);
     }
 
     private static async IAsyncEnumerable<BasalSegment> AsAsync(IEnumerable<BasalSegment> segments)
@@ -143,6 +144,32 @@ public class WrappedDataReaderTests
         await harness.ReadAsync(Scopes(Scope.GlucoseRead, scope));
 
         source(harness).Invocations.Should().NotBeEmpty();
+    }
+
+    [Fact]
+    public async Task ADayTotalOfStepsIsKeptAndSaysItHasNoTime()
+    {
+        var harness = new Harness();
+        var midnight = From.AddHours(-1);
+        harness.Steps
+            .Setup(s => s.GetStepCountsByDateRangeAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(
+            [
+                new StepCount { Timestamp = midnight, Metric = 9_000 },
+                new StepCount { Timestamp = midnight.AddDays(1), Metric = 40 },
+                new StepCount { Timestamp = midnight.AddDays(1).AddHours(9), Metric = 700 },
+                new StepCount { Timestamp = midnight.AddDays(2), Metric = 0 },
+                new StepCount
+                {
+                    Timestamp = midnight.AddDays(3), Metric = 9_999,
+                    Source = StepCount.PossibleRunningTotalFlag, Type = StepCount.XDripStepsTotalType,
+                },
+            ]);
+
+        var sources = await harness.ReadAsync(
+            Scopes(Scope.GlucoseRead, Scope.StepCountRead), zone: TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin"));
+
+        sources.Steps!.Select(s => (s.Steps, s.IsDayTotal)).Should().Equal((9_000, true), (40, false), (700, false));
     }
 
     [Fact]
@@ -248,6 +275,29 @@ public class WrappedDataReaderTests
         var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.TreatmentsRead, Scope.TherapyRead));
 
         sources.ScheduledFill.Should().BeNull("neither the injections nor the pump's schedule covers the whole window");
+    }
+
+    [Fact]
+    public async Task ABolusStillExtendingAtTheStartOfTheWindowIsRead()
+    {
+        var harness = new Harness();
+        var stillRunning = new Bolus
+        {
+            Timestamp = From - Bolus.MaxExtendedDuration + TimeSpan.FromHours(1),
+            Insulin = 6,
+            Kind = BolusKind.Manual,
+            BolusType = BolusType.Square,
+            Duration = Bolus.MaxExtendedDuration.TotalMinutes,
+        };
+        harness.Boluses.Setup(r => r.GetAsync(
+                It.Is<DateTime?>(from => from <= stillRunning.Timestamp), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), BolusKind.Manual,
+                It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([stillRunning]);
+
+        var sources = await harness.ReadAsync(Scopes(Scope.GlucoseRead, Scope.TreatmentsRead));
+
+        sources.Insulin!.Insulin.ManualBoluses.Should().Equal(stillRunning);
     }
 
     [Fact]

@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Authorization;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.SignalR;
@@ -145,7 +146,7 @@ public class SignalRBroadcastServiceTests
                 "overviewUpdate",
                 It.Is<object[]>(args =>
                     args.Length == 1 &&
-                    args[0]!.ToString()!.Contains("00000000-0000-0000-0000-000000000001")),
+                    PayloadText.Of(args[0], "overviewUpdate").Contains("00000000-0000-0000-0000-000000000001")),
                 default),
             Times.Once);
     }
@@ -485,14 +486,14 @@ public class SignalRBroadcastServiceTests
     }
 
     [Fact]
-    public async Task BroadcastTrackerUpdateAsync_ReachesTheTenantsAuthorizedGroupOnly()
+    public async Task BroadcastTrackerUpdateAsync_ReachesTheTenantsTrackerGroupOnly()
     {
         var instance = new TrackerInstanceDto { Id = Guid.NewGuid() };
 
         await _service.BroadcastTrackerUpdateAsync(TrackerRealtimeAction.Create, instance);
 
         _mockDataClients.Verify(
-            x => x.Group("00000000-0000-0000-0000-000000000001:authorized"),
+            x => x.Group("00000000-0000-0000-0000-000000000001:trackers"),
             Times.Once
         );
         _mockDataClients.Verify(x => x.Group(It.Is<string>(g => g.Contains(":user-"))), Times.Never);
@@ -527,14 +528,14 @@ public class SignalRBroadcastServiceTests
     }
 
     [Fact]
-    public async Task BroadcastTrackerDefinitionUpdateAsync_SendsTheDefinitionIdToTheAuthorizedGroup()
+    public async Task BroadcastTrackerDefinitionUpdateAsync_SendsTheDefinitionIdToTheTrackerGroup()
     {
         var definitionId = Guid.NewGuid();
 
         await _service.BroadcastTrackerDefinitionUpdateAsync(definitionId);
 
         _mockDataClients.Verify(
-            x => x.Group("00000000-0000-0000-0000-000000000001:authorized"),
+            x => x.Group("00000000-0000-0000-0000-000000000001:trackers"),
             Times.Once
         );
         _mockDataGroupProxy.Verify(
@@ -571,7 +572,7 @@ public class SignalRBroadcastServiceTests
         );
 
         _mockDataClients.Verify(
-            x => x.Group($"00000000-0000-0000-0000-000000000001:user-{subject:D}"),
+            x => x.Group($"00000000-0000-0000-0000-000000000001:user-{subject:D}-messages"),
             Times.Once
         );
         _mockDataClients.Verify(
@@ -590,9 +591,9 @@ public class SignalRBroadcastServiceTests
             x => x.SendCoreAsync(
                 "notificationCreated",
                 It.Is<object[]>(args =>
-                    args.Length == 2
+                    args.Length == 3
                     && SameNotification(args[0], notification)
-                    && (string)args[1]! == subject.ToString("D")),
+                    && (string)args[1]! == subject.ToString("D") && (string)args[2]! == NotificationReadScopes.Messages),
                 default
             ),
             Times.Once
@@ -624,7 +625,7 @@ public class SignalRBroadcastServiceTests
             x => x.SendCoreAsync(
                 "notificationArchived",
                 It.Is<object[]>(args =>
-                    args.Length == 2 && (string)args[1]! == subject.ToString("D")),
+                    args.Length == 3 && (string)args[1]! == subject.ToString("D") && (string)args[2]! == NotificationReadScopes.Messages),
                 default
             ),
             Times.Once
@@ -673,9 +674,9 @@ public class SignalRBroadcastServiceTests
             x => x.SendCoreAsync(
                 "notificationUpdated",
                 It.Is<object[]>(args =>
-                    args.Length == 2
+                    args.Length == 3
                     && SameNotification(args[0], notification)
-                    && (string)args[1]! == subject.ToString("D")),
+                    && (string)args[1]! == subject.ToString("D") && (string)args[2]! == NotificationReadScopes.Messages),
                 default
             ),
             Times.Once

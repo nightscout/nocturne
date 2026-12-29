@@ -63,8 +63,16 @@ public static class StateSpanMetadataExtensions
     public const string UploadedDurationKey = "duration";
 
     /// <summary>
-    /// Metadata key for the end, in Unix milliseconds, that a suspension of the pump got because more than a day passed
-    /// with no status that said suspended.
+    /// <paramref name="metadata"/> without the length the span was uploaded with, for a span that has another length now:
+    /// v1 and v3 serve that length ahead of the span's bounds.
+    /// </summary>
+    public static Dictionary<string, object>? WithoutUploadedLength(this Dictionary<string, object>? metadata) =>
+        metadata?.Where(field => field.Key is not (UploadedDurationKey or UploadedLength.ExactKey))
+            .ToDictionary(field => field.Key, field => field.Value);
+
+    /// <summary>
+    /// Metadata key for the end, in Unix milliseconds, that a suspension of the pump got although no status says when
+    /// the pump resumed: none said suspended for more than a day, or for a while before one said delivering.
     /// </summary>
     /// <remarks>
     /// Only what ends a suspension by the pump statuses writes it (<see cref="MarkExpired"/>), with the end: the folds, their
@@ -83,6 +91,9 @@ public static class StateSpanMetadataExtensions
         if (span.EndMills is { } end)
             (span.Metadata ??= [])[ExpiredEndKey] = end;
     }
+
+    /// <summary>Takes back <see cref="MarkExpired"/>.</summary>
+    public static void UnmarkExpired(this StateSpan span) => span.Metadata?.Remove(ExpiredEndKey);
 
     /// <summary>Whether <see cref="ExpiredEndKey"/> holds the end <paramref name="span"/> has.</summary>
     public static bool EndedByExpiry(this StateSpan span) =>
@@ -121,7 +132,7 @@ public static class StateSpanMetadataExtensions
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="decimal"/>; returns <see langword="null"/>
-    /// if missing, non-finite, or unparseable. Numeric strings are parsed with
+    /// if missing, past what a decimal holds, or unparseable. Numeric strings are parsed with
     /// <see cref="CultureInfo.InvariantCulture"/>.
     /// </summary>
     public static decimal? TryReadDecimal(this IDictionary<string, object>? metadata, string key)
@@ -130,6 +141,14 @@ public static class StateSpanMetadataExtensions
         if (!metadata.TryGetValue(key, out var v) || v is null) return null;
         return CoerceDecimal(v);
     }
+
+    /// <summary>As <see cref="TryReadDecimal"/>, without its fraction; null when no <see cref="int"/> holds it.</summary>
+    public static int? TryReadInt32(this IDictionary<string, object>? metadata, string key) =>
+        metadata.TryReadInt64(key) is >= int.MinValue and <= int.MaxValue and var value ? (int)value : null;
+
+    /// <summary>As <see cref="TryReadDecimal"/>, without its fraction; null when no <see cref="long"/> holds it.</summary>
+    public static long? TryReadInt64(this IDictionary<string, object>? metadata, string key) =>
+        metadata.TryReadDecimal(key) is >= long.MinValue and <= long.MaxValue and var value ? (long)value : null;
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="double"/> with every digit it was stored with, by
@@ -233,11 +252,14 @@ public static class StateSpanMetadataExtensions
         return names;
     }
 
+    /// <summary>Just below <see cref="decimal.MaxValue"/>, so that every number up to it converts.</summary>
+    private const double LargestDecimal = 7.9e28;
+
     private static decimal? CoerceDecimal(object v) => v switch
     {
         decimal d => d,
-        double dbl when double.IsFinite(dbl) => dbl.ToDecimal(),
-        float f when float.IsFinite(f) => f.ToDecimal(),
+        double dbl when ValueLimits.IsWithin(dbl, LargestDecimal) => dbl.ToDecimal(),
+        float f when ValueLimits.IsWithin(f, LargestDecimal) => f.ToDecimal(),
         int i => i,
         long l => l,
         string s when decimal.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) => p,

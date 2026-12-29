@@ -1,3 +1,5 @@
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Tests.Shared.Infrastructure;
 using dotAPNS;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -46,7 +48,7 @@ public class LoopServiceTests
             .Setup(x => x.SendAsync(It.IsAny<ApplePush>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ApnsResponse.Successful());
 
-        _loopService = new LoopService(_mockLogger.Object, options, _mockApnsClientFactory.Object, TimeProvider.System);
+        _loopService = new LoopService(_mockLogger.Object, options, _mockApnsClientFactory.Object, new SettableTenantAccessor(), FixedOnlySite.Yes, TimeProvider.System);
     }
 
     [Parity]
@@ -84,7 +86,7 @@ public class LoopServiceTests
             _mockLogger.Object,
             invalidOptions,
             _mockApnsClientFactory.Object,
-            TimeProvider.System
+            new SettableTenantAccessor(), FixedOnlySite.Yes, TimeProvider.System
         );
 
         var data = new LoopNotificationData { EventType = "loop-completed" };

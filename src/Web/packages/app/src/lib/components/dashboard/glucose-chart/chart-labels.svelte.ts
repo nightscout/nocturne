@@ -8,7 +8,11 @@ import {
 import { labelFor } from "#lib/components/ui/enum-value.js";
 import { getDeviceEventTypeLabel } from "#lib/constants/device-event-types.svelte.js";
 import { isStringEnumMember } from "#lib/utils/type-guards.js";
-import { extendedBolusCountedWholeText } from "#lib/utils/extended-bolus-text.svelte.js";
+import {
+  basalCountedByBolusText,
+  extendedBolusCountedWholeText,
+  extendedPartInBasalText,
+} from "#lib/utils/extended-bolus-text.svelte.js";
 import { mealPeriodLabel } from "./meal-period-labels.svelte";
 
 function systemEventTypeLabel(type: `${SystemEventType}`): string {
@@ -35,18 +39,26 @@ export function chartSpanStateLabel(state: string): string {
 }
 
 /**
- * What basal time with no known rate is called. A schedule is never shared, so a public share
- * cannot say that there is none.
+ * Whether basal time with no known rate may have one that this viewer does not get. A schedule is
+ * never shared, and the last 24 hours alone can lack a temp basal that began before them.
  */
-export function noBasalScheduleLabel(shared: boolean): string {
-  return shared ? "Basal not known" : "No basal schedule";
+export function basalMayBeHidden(viewer: {
+  isShareHost?: boolean;
+  limitTo24Hours?: boolean;
+}): boolean {
+  return !!viewer.isShareHost || !!viewer.limitTo24Hours;
+}
+
+/** What basal time with no known rate is called ({@link basalMayBeHidden}). */
+export function noBasalScheduleLabel(mayBeHidden: boolean): string {
+  return mayBeHidden ? "Basal not known" : "No basal schedule";
 }
 
 /**
  * The glucose chart's words in the viewer's language. Built per call so wuchale reads them in the
  * current locale. A template that opens on a value is extracted only when marked.
  */
-export function glucoseChartLabels(shared = false): ChartLabels {
+export function glucoseChartLabels(basalHidden = false): ChartLabels {
   return {
     glucose: "Glucose",
     forecast: "Forecast",
@@ -61,6 +73,8 @@ export function glucoseChartLabels(shared = false): ChartLabels {
     tempBasal: "Temp basal",
     extendedBolus: "Extended bolus",
     extendedBolusCountedWhole: extendedBolusCountedWholeText(),
+    basalCountedByBolus: basalCountedByBolusText,
+    extendedPartInBasal: extendedPartInBasalText(),
     scheduled: "Scheduled",
     scheduledBasal: "Scheduled basal",
     suspended: "Suspended",
@@ -75,9 +89,11 @@ export function glucoseChartLabels(shared = false): ChartLabels {
     sleep: "Sleep",
     lastPumpSync: "Last pump sync",
     notReportedByPump: "Not reported by pump",
-    noBasalSchedule: noBasalScheduleLabel(shared),
+    noBasalSchedule: noBasalScheduleLabel(basalHidden),
     fingerstickBg: "Fingerstick BG",
     fluid: "Fluid",
+    note: "Note",
+    noteFrom: (author) => `Note from ${author}`,
     sensorError: "Sensor error",
     // @wc-include
     belowSensorRange: "LOW",

@@ -122,7 +122,7 @@
             <Button
               type="button"
               variant="ghost-destructive"
-              size="sm"
+              size="icon-sm"
               class="shrink-0"
               disabled={!canRemove || removingId === credential.id}
               onclick={() => onRemove(credential)}

@@ -13,7 +13,7 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 /// How full the instance database is, and how much of it each tenant uses.
 /// </summary>
 /// <remarks>
-/// Whole-database figures and other tenants' sizes are for platform administrators only: a tenant's
+/// Whole-database figures, the server's disk and other tenants' sizes are for platform administrators only: a tenant's
 /// own responses carry only its estimate (<see cref="IStoreSizeReader"/>). The result is cached
 /// for the whole platform, not per tenant: it holds sizes only.
 /// </remarks>
@@ -25,6 +25,7 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 public class DatabaseCapacityController(
     ITenantService tenants,
     IStoreSizeReader storeSize,
+    IDatabaseDisk disk,
     IOptions<DbSizeOptions> dbSize,
     IMemoryCache cache) : ControllerBase
 {
@@ -66,6 +67,7 @@ public class DatabaseCapacityController(
             totals.Count > 0 ? totals.Max() : 0,
             budget,
             (int)(database.TotalBytes * 100.0 / budget),
-            sizes);
+            sizes,
+            disk.Read() is { } space ? DatabaseDiskDto.Of(space) : null);
     }
 }

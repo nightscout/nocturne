@@ -8,10 +8,13 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Mappers;
+using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Repositories.Health;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -245,6 +248,81 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         (await owner.StepCounts.AsNoTracking().SingleAsync(s => s.SyncIdentifier == "stride")).Metric.Should().Be(250);
     }
 
+    /// <summary>
+    /// The system deleted the row the id names, and another row was stored with its sync key since. Only the unique
+    /// index of PostgreSQL shows that bringing the first back fails.
+    /// </summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ADeletedRow_StaysWhenALiveRowHasItsSyncKey(bool clamped, bool byActivity)
+    {
+        const string id = "a0000000000000000000000a";
+        var timestamp = DateTime.UtcNow.AddDays(-3);
+        var live = Guid.CreateVersion7();
+        await SeedAsync(db => db.HeartRates.AddRange(
+            new HeartRateEntity
+            {
+                Id = Guid.CreateVersion7(), Timestamp = timestamp, Bpm = 60, OriginalId = id,
+                DataSource = "watch", SyncIdentifier = "beat", DeletedAt = timestamp,
+            },
+            new HeartRateEntity
+            {
+                Id = live, Timestamp = timestamp, Bpm = 61, DataSource = "watch", SyncIdentifier = "beat",
+            }));
+        await using var scope = clamped ? ClampedScope() : UnclampedScope();
+        var sent = new HeartRate { Id = id, Timestamp = timestamp, Bpm = 90 };
+
+        var answered = await WriteAsync(scope, byActivity, sent, new HeartRate { Timestamp = timestamp, Bpm = 91 });
+
+        answered.Select(h => h.Bpm).Should().BeEquivalentTo([90, 91]);
+        if (clamped)
+            answered.Should().NotContain(h => h.SyncIdentifier == "beat", "the stored key is not the writer's to read");
+        await using var owner = await OwnerAsync();
+        var rows = await owner.HeartRates.IgnoreQueryFilters().AsNoTracking().Where(h => h.SyncIdentifier == "beat").ToListAsync();
+        rows.Select(h => (h.Bpm, h.DeletedAt is null)).Should().BeEquivalentTo([(60, false), (90, true)]);
+        rows.Single(h => h.DeletedAt is null).Id.Should().Be(live);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ADeletedRowAndANewRowOfItsSyncKey_AreNotBothLiveAfterOneBatch(bool clamped, bool byActivity)
+    {
+        const string id = "a0000000000000000000000a";
+        var timestamp = DateTime.UtcNow.AddDays(-3);
+        await SeedAsync(db => db.HeartRates.Add(new HeartRateEntity
+        {
+            Id = Guid.CreateVersion7(), Timestamp = timestamp, Bpm = 60, OriginalId = id,
+            DataSource = "watch", SyncIdentifier = "beat", DeletedAt = timestamp,
+        }));
+        await using var scope = clamped ? ClampedScope() : UnclampedScope();
+
+        var answered = await WriteAsync(
+            scope, byActivity,
+            new HeartRate { Id = id, Timestamp = timestamp, Bpm = 90 },
+            new HeartRate { Timestamp = timestamp, Bpm = 91, DataSource = "watch", SyncIdentifier = "beat" });
+
+        answered.Should().ContainSingle().Which.Bpm.Should().Be(91);
+        await using var owner = await OwnerAsync();
+        var rows = await owner.HeartRates.IgnoreQueryFilters().AsNoTracking().Where(h => h.SyncIdentifier == "beat").ToListAsync();
+        rows.Select(h => (h.Bpm, h.DeletedAt is null)).Should().BeEquivalentTo([(60, false), (91, true)]);
+    }
+
+    private static async Task<IReadOnlyList<HeartRate>> WriteAsync(AsyncServiceScope scope, bool byActivity, params HeartRate[] records)
+    {
+        if (!byActivity)
+            return await new HeartRateRepository(Factory(scope), TimeProvider.System).UpsertAsync(records);
+
+        var written = (await new ActivityRecordRepository(Factory(scope), TimeProvider.System).WriteHealthSeriesAsync(
+            [.. records.Select((record, index) => (index, record))], [])).HeartRateWrites;
+        return [.. written.Created.Concat(written.Updated).Concat(written.Unchanged).Select(w => w.Record)];
+    }
+
     [Fact]
     public async Task SleepSession_StoredBeforeTheWindow_IsReplacedInPlaceAndAnsweredAsSent()
     {
@@ -267,6 +345,55 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         var row = await read.SleepSessions.AsNoTracking().SingleAsync(s => s.OriginalId == "sleep-hidden");
         row.Id.Should().Be(storedId);
         row.CreatedAt.Should().Be(StoredCreatedAt);
+    }
+
+    [Theory]
+    [InlineData(ProfileActivationOrigin.Connector, null, true)]
+    [InlineData(ProfileActivationOrigin.Uploader, "treatment", true)]
+    [InlineData(ProfileActivationOrigin.Uploader, null, false)]
+    public async Task ProfileActivation_StoredBeforeTheWindow_IsKnownByWhoWroteIt(
+        ProfileActivationOrigin origin, string? legacyId, bool heldByAnother)
+    {
+        await SeedAsync(db => db.ProfileActivations.Add(ProfileActivationMapper.ToEntity(new ProfileActivation
+        {
+            Id = Guid.CreateVersion7(), Timestamp = DateTime.UtcNow.AddDays(-7), EndTimestamp = DateTime.UtcNow.AddDays(-6),
+            Origin = origin, LegacyId = legacyId, DataSource = "pump-cloud", SyncIdentifier = "switch-1",
+            BaseProfileName = "Weekday",
+        })));
+        await using var scope = ClampedScope();
+        var repository = new ProfileActivationRepository(
+            Factory(scope), Mock.Of<IAuditContext>(), NullLogger<ProfileActivationRepository>.Instance);
+
+        (await repository.FindBySyncIdentifierAsync("pump-cloud", "switch-1")).Should().BeNull();
+        (await repository.IsHeldByAnotherWriterAsync("pump-cloud", "switch-1")).Should().Be(heldByAnother);
+        (await repository.IsHeldByAnotherWriterAsync("pump-cloud", "switch-2")).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SleepSession_StoredBeforeTheWindowAndAddressedById_KeepsItsSourceRecordAndAnswersTheOneSent()
+    {
+        var start = DateTime.UtcNow.AddDays(-7);
+        Guid storedId;
+        await using (var unclamped = _provider.CreateAsyncScope())
+        {
+            TenantReaderData.Resolve(unclamped.ServiceProvider, _tenant);
+            var stored = Session(start, "sleep-of-a-watch", createdAt: StoredCreatedAt);
+            stored.Source = SleepSource.Oura;
+            storedId = Guid.Parse((await new SleepSessionRepository(Factory(unclamped), time: TimeProvider.System)
+                .UpsertSessionAsync(stored)).Id!);
+        }
+
+        await using var scope = ClampedScope();
+        var request = Session(start, "sent-original-id", createdAt: null);
+        request.Id = storedId.ToString();
+        request.Source = SleepSource.Manual;
+        var answered = await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(request);
+
+        answered.Source.Should().Be(SleepSource.Manual);
+        answered.OriginalId.Should().Be("sent-original-id");
+        await using var read = await OwnerAsync();
+        var row = await read.SleepSessions.AsNoTracking().SingleAsync(s => s.Id == storedId);
+        (row.Source, row.OriginalId).Should().Be((nameof(SleepSource.Oura), "sleep-of-a-watch"));
     }
 
     [Fact]
@@ -375,6 +502,76 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         rows.Should().ContainSingle().Which.Bpm.Should().Be(90);
     }
 
+    /// <summary>
+    /// The sync key names a row before the window and the id one inside it: the hidden row is written, as an unclamped
+    /// writer's would be, and the answer has nothing of what it held but its id.
+    /// </summary>
+    [Fact]
+    public async Task HeartRate_WhoseKeysNameAHiddenAndAShownRow_WritesTheHiddenOneAndAnswersAsSent()
+    {
+        const string shownId = "a0000000000000000000000a";
+        var hiddenId = Guid.CreateVersion7();
+        await SeedAsync(db => db.HeartRates.AddRange(
+            new HeartRateEntity { Id = hiddenId, Timestamp = DateTime.UtcNow.AddDays(-3), Bpm = 60, DataSource = "watch", SyncIdentifier = "beat" },
+            new HeartRateEntity { Id = Guid.CreateVersion7(), Timestamp = DateTime.UtcNow.AddHours(-1), Bpm = 61, OriginalId = shownId }));
+        await using var scope = ClampedScope();
+
+        var written = await new ActivityRecordRepository(Factory(scope), TimeProvider.System).WriteHealthSeriesAsync(
+            [(0, new HeartRate { Id = shownId, Timestamp = DateTime.UtcNow.AddHours(-1), Bpm = 90, DataSource = "watch", SyncIdentifier = "beat" })], []);
+
+        written.HeartRateWrites.Updated.Should().ContainSingle().Which.Record.Id.Should().Be(hiddenId.ToString());
+        await using var owner = await OwnerAsync();
+        (await owner.HeartRates.AsNoTracking().OrderBy(h => h.Bpm).Select(h => h.Bpm).ToListAsync()).Should().Equal(61, 90);
+    }
+
+    [Fact]
+    public async Task HeartRate_ResentByAnIdStoredBeforeTheWindow_IsNotToldWhichSourceStoredIt()
+    {
+        const string id = "a0000000000000000000000a";
+        await SeedAsync(db => db.HeartRates.Add(new HeartRateEntity
+        {
+            Id = Guid.CreateVersion7(), OriginalId = id, Timestamp = DateTime.UtcNow.AddDays(-3), Bpm = 60,
+            DataSource = "stored-source", SyncIdentifier = "stored-key",
+        }));
+        await using var scope = ClampedScope();
+        HeartRate Reading() => new() { Id = id, Timestamp = DateTime.UtcNow.AddDays(-3), Bpm = 90 };
+
+        var answered = await new HeartRateRepository(Factory(scope), TimeProvider.System).UpsertAsync([Reading()]);
+        var written = await new ActivityRecordRepository(Factory(scope), TimeProvider.System).WriteHealthSeriesAsync([(0, Reading())], []);
+
+        foreach (var record in answered.Concat(written.HeartRateWrites.Updated.Select(u => u.Record)))
+            (record.Id, record.Bpm, record.DataSource, record.SyncIdentifier).Should().Be((id, 90, null, null));
+        await using var owner = await OwnerAsync();
+        var row = await owner.HeartRates.AsNoTracking().SingleAsync();
+        (row.Bpm, row.DataSource, row.SyncIdentifier).Should().Be((90, "stored-source", "stored-key"));
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task ASleepSaveOverANightDeletedBeforeTheWindow_IsRefusedUnlessAnActivitysNightIsLiveThere(bool live, bool refused)
+    {
+        const string id = "a0000000000000000000000a";
+        var start = DateTime.UtcNow.AddDays(-7);
+        SleepSessionEntity Night(string source) => new()
+        {
+            Id = Guid.CreateVersion7(), TenantId = _tenant, OriginalId = id, Source = source, StartTime = start, EndTime = start.AddHours(8),
+            Type = "Overnight", DetectionMethod = "Auto",
+        };
+        await SeedAsync(db =>
+        {
+            var deleted = Night("Oura");
+            deleted.DeletedAt = start.AddDays(1);
+            db.SleepSessions.Add(deleted);
+            db.Entry(deleted).Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
+            if (live)
+                db.SleepSessions.Add(Night(ActivityStateSpanMapper.StoredSleepSessionSource));
+        });
+        await using var scope = ClampedScope();
+
+        (await new ActivityRecordRepository(Factory(scope), TimeProvider.System).IsSleepDeletedByUserAsync(id)).Should().Be(refused);
+    }
+
     private static DateTime Truncated(DateTime value) =>
         new(value.Ticks - value.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
 
@@ -399,10 +596,16 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
     private ValueTask<NocturneDbContext> OwnerAsync() =>
         _provider.GetRequiredService<INocturneDbContextFactory>().CreateForTenantAsync(_tenant);
 
-    private AsyncServiceScope ClampedScope()
+    private AsyncServiceScope UnclampedScope()
     {
         var scope = _provider.CreateAsyncScope();
         TenantReaderData.Resolve(scope.ServiceProvider, _tenant);
+        return scope;
+    }
+
+    private AsyncServiceScope ClampedScope()
+    {
+        var scope = UnclampedScope();
         scope.ServiceProvider.GetRequiredService<ICategoryReadContext>().ClampMemberHistory();
         return scope;
     }

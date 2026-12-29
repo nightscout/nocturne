@@ -170,12 +170,11 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
 
     private async Task<IActionResult> SetPermissionsAsync(Site s, ControllerContext request, params string[] permissions) =>
         await MemberActions(s, request).UpdateMember(
-            await MemberIdAsync(s, s.Target), new UpdateMemberRequest { DirectPermissions = [.. permissions] },
-            TestPublicAccessCache.Create(), _clock, Ct);
+            await MemberIdAsync(s, s.Target), new UpdateMemberRequest { DirectPermissions = [.. permissions] }, _clock, Ct);
 
     private Task<IActionResult> EditNightAsync(Site s, ControllerContext request, params string[] permissions) =>
         RoleActions(s, request).UpdateRole(
-            s.Night, new UpdateRoleRequest("Night", null, [.. permissions]), TestPublicAccessCache.Create(), Ct);
+            s.Night, new UpdateRoleRequest("Night", null, [.. permissions]), Ct);
 
     /// <summary>Runs <paramref name="act"/>, which a site administrator may do; what it gives, a caretaker holds too.</summary>
     private Task<IActionResult> RunAsync(Act act, Site s, ControllerContext request) => act switch
@@ -183,7 +182,7 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
         Act.ChangePermissions => SetPermissionsAsync(s, request, Scope.GlucoseRead, Scope.TreatmentsRead),
         Act.Remove => MemberActions(s, request).RemoveMember(s.Target, Ct),
         Act.EditRole => EditNightAsync(s, request, Scope.GlucoseRead, Scope.TreatmentsRead),
-        Act.DeleteRole => RoleActions(s, request).DeleteRole(s.Night, TestPublicAccessCache.Create(), Ct),
+        Act.DeleteRole => RoleActions(s, request).DeleteRole(s.Night, Ct),
         Act.ApproveRequest => RequestActions(s, request).ApproveRequest(
             s.Request, new ApproveMembershipRequestRequest([s.Viewer]), _clock, Ct),
         Act.Invite => MemberActions(s, request).CreateInvite(new CreateMemberInviteRequest { RoleIds = [s.Viewer] }, _clock),
@@ -441,14 +440,16 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
     {
         var s = await SeedAsync("access-request");
         var person = await Subjects(s.Tenant).CreateAsync(
-            new NewSubject("access-request-person", IsActive: false, ApprovalStatus: nameof(ApprovalStatus.Pending)), Ct);
+            new NewSubject(
+                "access-request-person", IsActive: false, ApprovalStatus: nameof(ApprovalStatus.Pending),
+                AccessRequestTenantId: s.Tenant), Ct);
         var request = await StartAsync(s, s.Caller);
         var controller = new AccessRequestController(
             Subjects(s.Tenant), Mock.Of<ISubjectDeletion>(),
             new AccessRequestService(
-                Subjects(s.Tenant), Members(s.Tenant), Roles(s), _clock, NullLogger<AccessRequestService>.Instance,
+                Subjects(s.Tenant), Members(s.Tenant), Mock.Of<ITenantRepository>(), Roles(s), _clock, NullLogger<AccessRequestService>.Instance,
                 TestDirectMembership.Build(Contexts(s.Tenant), _clock)),
-            SettableTenantAccessor.Resolved(s.Tenant), NullLogger<AccessRequestController>.Instance)
+            SettableTenantAccessor.Resolved(s.Tenant), Mock.Of<ITenantRepository>(), NullLogger<AccessRequestController>.Instance)
         {
             ControllerContext = request,
         };
@@ -536,7 +537,7 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
     private async Task<IActionResult> ChangeOtherAsync(Site s, ControllerContext request, Guid other, bool removes) => removes
         ? await MemberActions(s, request).RemoveMember(other, Ct)
         : await MemberActions(s, request).SetMemberRoles(
-            await MemberIdAsync(s, other), new SetMemberRolesRequest([s.Viewer]), TestPublicAccessCache.Create(), Ct);
+            await MemberIdAsync(s, other), new SetMemberRolesRequest([s.Viewer]), Ct);
 
     /// <summary>A lapse holds a member's own lock and no other, so a change the member makes must not wait for it.</summary>
     [Fact]

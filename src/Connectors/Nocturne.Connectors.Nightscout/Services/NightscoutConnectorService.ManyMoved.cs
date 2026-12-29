@@ -93,8 +93,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
             {
                 string[] left = [.. asked.Where(id => !held.Contains(id))];
                 if (left.Length > 0)
-                    await FindAsync(
-                        left, BuildCreatedAtUrl(gone.Collection, DateTime.UnixEpoch, null, left.Length * CopiesPerId) + find(left), limited);
+                    await FindAsync(left, find(left, left.Length * CopiesPerId), limited);
             }
         });
 

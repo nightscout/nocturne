@@ -48,10 +48,10 @@
   <!-- Delete confirmation bar -->
   {#if confirming}
     <div
-      class="mb-4 flex items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/15 px-4 py-3"
+      class="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/15 px-4 py-3"
     >
       <Trash2 size={16} class="shrink-0 text-destructive" />
-      <span class="text-sm">
+      <span class="min-w-0 grow basis-40 text-sm">
         Delete <strong>{food.name}</strong>?
         {#if attributionCount > 0}
           <span class="ml-1 text-muted-foreground">

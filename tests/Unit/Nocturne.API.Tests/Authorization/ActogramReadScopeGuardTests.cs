@@ -23,6 +23,7 @@ public class ActogramReadScopeGuardTests
         HeartRates = [new HeartRatePointDto { Time = 1700000000000, Bpm = 64 }],
         StepCounts = [new StepBubbleDto { Time = 1700000000000, Steps = 900 }],
         StepDayTotals = new() { ["2023-11-14"] = 900 },
+        DaysWithUntimedSteps = ["2023-11-14"],
         SleepSpans = [new ActogramSleepSpan { StartMills = 1, EndMills = 2, State = "deep" }],
         HeartRateSummary = new ActogramHeartRateSummary
         {
@@ -48,7 +49,28 @@ public class ActogramReadScopeGuardTests
         data.HeartRates.Should().BeEmpty();
         data.StepCounts.Should().BeEmpty();
         data.StepDayTotals.Should().BeEmpty();
+        data.DaysWithUntimedSteps.Should().BeEmpty();
         data.SleepSpans.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Redact_TheTargetLines_NeedTherapyBesideGlucose(bool therapy)
+    {
+        var report = OneRecordPerCategory();
+        report.Thresholds = report.Thresholds with { TargetLow = 90, TargetHigh = 140 };
+
+        var data = ActogramReadScopeGuard.Redact(
+            report, Granted([Scope.GlucoseRead, .. therapy ? new[] { Scope.TherapyRead } : []]));
+
+        data.Thresholds.Should().Be(new ChartThresholdsDto
+        {
+            Low = 70,
+            High = 180,
+            TargetLow = therapy ? 90 : null,
+            TargetHigh = therapy ? 140 : null,
+        });
     }
 
     [Fact]
@@ -58,6 +80,7 @@ public class ActogramReadScopeGuardTests
 
         data.StepCounts.Should().HaveCount(1);
         data.StepDayTotals.Should().ContainKey("2023-11-14");
+        data.DaysWithUntimedSteps.Should().Equal("2023-11-14");
         data.Glucose.Should().BeEmpty();
         data.GlucoseMax.Should().BeNull("the highest reading is a reading");
         data.HeartRates.Should().BeEmpty();

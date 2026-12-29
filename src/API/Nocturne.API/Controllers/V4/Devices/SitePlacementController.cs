@@ -115,7 +115,7 @@ public class SitePlacementController(
         SiteRun? run = null;
         if (request.TrackerInstanceId is { } instance)
         {
-            run = await placements.GetRunAsync(instance, ct);
+            run = TrackerReadAccess.Allows(HttpContext) ? await placements.GetRunAsync(instance, ct) : null;
             if (run is null || run.Kind != kind)
                 return this.BadRequestProblem("The tracker was not found, or follows no site of this kind.");
         }
@@ -125,7 +125,9 @@ public class SitePlacementController(
         if (named > 1)
             return this.BadRequestProblem("A site belongs to at most one record.");
 
-        var source = named == 1 ? await placements.GetSourceAsync(ids, ct) : null;
+        // The answer tells when the record was and where it came from, so a dose needs a reader of doses.
+        var readsSource = ids.DeviceEventId is not null || HttpContext.HasScope(Scope.TreatmentsRead);
+        var source = named == 1 && readsSource ? await placements.GetSourceAsync(ids, ct) : null;
         if (named == 1 && source is null)
             return this.BadRequestProblem("The record the site belongs to was not found.");
         if (source is not null && source.Kind != kind)

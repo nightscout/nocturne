@@ -4,7 +4,7 @@
   import OperatorToggle from "./OperatorToggle.svelte";
   import RuleBuilderRow from "./RuleBuilderRow.svelte";
   import RuleBuilderAddPicker from "./RuleBuilderAddPicker.svelte";
-  import { addGroup, addLeaf } from "./ruleTree";
+  import { addGroup, addLeaf, suggestAlertStates } from "./ruleTree";
   import ForecastOffWarning from "./ForecastOffWarning.svelte";
   import type { LeafKind } from "./factCatalog";
   import { drag } from "./dragState.svelte";
@@ -30,6 +30,10 @@
      */
     nested?: boolean;
     purpose?: RulePurpose;
+    /** This group is inside "for at least", which refuses a clear margin. */
+    underSustained?: boolean;
+    /** This group is under an odd number of NOTs. */
+    negated?: boolean;
     /** Do Not Disturb does not silence the rule. */
     alertsThroughDnd?: boolean;
   }
@@ -39,6 +43,8 @@
     availableRules = [],
     nested = false,
     purpose = "notify",
+    underSustained = false,
+    negated = false,
     alertsThroughDnd = false,
   }: Props = $props();
 
@@ -51,6 +57,12 @@
 
   function setOperator(next: "and" | "or"): void {
     if (node.composite) node.composite.operator = next;
+  }
+
+  function add(kind: LeafKind): void {
+    addLeaf(node, kind);
+    const added = node.composite?.conditions.at(-1);
+    if (added && purpose === "notify") suggestAlertStates(added, negated);
   }
 
   // Shift-hover affordance: when the user holds Shift while hovering a row,
@@ -109,6 +121,8 @@
             {availableRules}
             {shiftHeld}
             {purpose}
+            {underSustained}
+            {negated}
             {alertsThroughDnd}
           />
         </div>
@@ -137,9 +151,6 @@
       ></div>
     {/if}
 
-    <RuleBuilderAddPicker
-      onAddLeaf={(kind: LeafKind) => addLeaf(node, kind)}
-      onAddGroup={(op) => addGroup(node, op)}
-    />
+    <RuleBuilderAddPicker onAddLeaf={add} onAddGroup={(op) => addGroup(node, op)} />
   </div>
 </div>

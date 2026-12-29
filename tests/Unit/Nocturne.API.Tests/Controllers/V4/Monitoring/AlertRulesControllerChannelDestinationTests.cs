@@ -57,6 +57,7 @@ public class AlertRulesControllerChannelDestinationTests
             new SubjectRepository(new TestNocturneDbContextFactory(ctx), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new TestNocturneDbContextFactory(ctx)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
+            new DndWindowRepository(new TestNocturneDbContextFactory(ctx), TimeProvider.System),
             SettableTenantAccessor.Resolved(ctx.TenantId),
             Mock.Of<IAlertReferenceService>(),
             deliveryService ?? Mock.Of<IAlertDeliveryService>(),
@@ -65,7 +66,7 @@ public class AlertRulesControllerChannelDestinationTests
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System).AsOwner();
 
         var http = new DefaultHttpContext();
         http.Items["AuthContext"] = new AuthContext
@@ -74,7 +75,7 @@ public class AlertRulesControllerChannelDestinationTests
             SubjectId = Subject,
             TenantId = Tenant,
         };
-        http.Items[AuthContextKeys.GrantedScopes] = new HashSet<string> { grantedScope };
+        http.Items[AuthContextKeys.GrantedScopes] = new HashSet<string> { grantedScope, Scope.GlucoseRead };
         controller.ControllerContext = new ControllerContext { HttpContext = http };
 
         return (controller, ctx);
@@ -813,6 +814,7 @@ public class AlertRulesControllerChannelDestinationTests
     {
         var (controller, db) = CreateController();
         var ends = DateTime.UtcNow.AddDays(3);
+        await AddMemberAsync(db, Subject);
         ActAs(controller, Subject, ends);
 
         await controller.CreateRule(RuleWith(ChannelType.DiscordChannel, ChannelSnowflake), CancellationToken.None);
@@ -825,6 +827,7 @@ public class AlertRulesControllerChannelDestinationTests
     public async Task A_whatsapp_number_no_link_names_is_stamped_like_a_typed_in_channel_and_a_linked_one_is_not()
     {
         var (controller, db) = CreateController();
+        await AddMemberAsync(db, Subject);
         await LinkIdentityAsync(db, "whatsapp", WhatsAppWaId);
         var ends = DateTime.UtcNow.AddDays(3);
         ActAs(controller, Subject, ends);
@@ -925,6 +928,7 @@ public class AlertRulesControllerChannelDestinationTests
         var (controller, db) = CreateController();
         var sitterEnds = DateTime.UtcNow.AddDays(3);
         var other = Guid.CreateVersion7();
+        await AddMemberAsync(db, Subject);
         ActAs(controller, Subject, sitterEnds);
         var created = await controller.CreateRule(new CreateAlertRuleRequest
         {
@@ -934,6 +938,7 @@ public class AlertRulesControllerChannelDestinationTests
         }, CancellationToken.None);
         var ruleId = ((AlertRuleResponse)((CreatedAtActionResult)created.Result!).Value!).Id;
 
+        await AddMemberAsync(db, other);
         ActAs(controller, other);
         await controller.UpdateRule(ruleId, new UpdateAlertRuleRequest
         {
@@ -1116,9 +1121,11 @@ public class AlertRulesControllerChannelDestinationTests
         var (controller, db) = CreateController();
         var sitterEnds = DateTime.UtcNow.AddDays(3);
         var lasting = Guid.CreateVersion7();
+        await AddMemberAsync(db, Subject);
         ActAs(controller, Subject, sitterEnds);
         var ruleId = await CreateWithAsync(controller, Typed(ChannelType.DiscordChannel, ChannelSnowflake));
 
+        await AddMemberAsync(db, lasting);
         ActAs(controller, lasting);
         await UpdateWithAsync(controller, ruleId,
             Typed(ChannelType.DiscordChannel, ChannelSnowflake), Typed(ChannelType.DiscordChannel, ChannelSnowflake));
@@ -1134,6 +1141,7 @@ public class AlertRulesControllerChannelDestinationTests
         var (controller, db) = CreateController();
         var sitterEnds = DateTime.UtcNow.AddDays(3);
         var lasting = Guid.CreateVersion7();
+        await AddMemberAsync(db, Subject);
         ActAs(controller, Subject, sitterEnds);
         var ruleId = await CreateWithAsync(controller,
             Typed(ChannelType.DiscordChannel, ChannelSnowflake), Typed(ChannelType.DiscordChannel, ChannelSnowflake));
@@ -1145,6 +1153,7 @@ public class AlertRulesControllerChannelDestinationTests
 
         var editor = Guid.CreateVersion7();
         var editorEnds = DateTime.UtcNow.AddDays(5);
+        await AddMemberAsync(db, editor);
         ActAs(controller, editor, editorEnds);
         await UpdateWithAsync(controller, ruleId,
             Typed(ChannelType.DiscordChannel, ChannelSnowflake), Typed(ChannelType.DiscordChannel, ChannelSnowflake));

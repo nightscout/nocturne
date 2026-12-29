@@ -45,7 +45,7 @@ public class MealMatchingControllerAcceptTests
     private void ServiceReports(AcceptMatchOutcome outcome) =>
         _linker
             .Setup(s => s.LinkAsync(
-                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<decimal?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(outcome);
 
     private void VerifyNotificationLeftAlone() =>

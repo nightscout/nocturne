@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
@@ -17,6 +18,7 @@ public class CreateBasalInjectionRequestValidator : AbstractValidator<CreateBasa
     {
         RuleFor(x => x.RecordId).ChosenRecordId(x => x.SyncIdentifier);
         RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();
@@ -24,5 +26,6 @@ public class CreateBasalInjectionRequestValidator : AbstractValidator<CreateBasa
         RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);
         RuleFor(x => x.Site!).ValidSite(_ => SitePlacementKind.Injection).When(x => x.Site is not null);
         RuleFor(x => x.Notes).MaximumLength(ColumnLengths.BasalInjection.Notes);
+        RuleFor(x => x.Units).WithinLimit(ValueLimits.InsulinUnits);
     }
 }

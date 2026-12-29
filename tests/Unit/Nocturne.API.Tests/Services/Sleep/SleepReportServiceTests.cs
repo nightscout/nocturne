@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.Identity;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Services.Sleep;
 using Nocturne.Core.Contracts.Repositories;
@@ -40,8 +41,8 @@ public class SleepReportServiceTests
             _sessionRepo.Object,
             _glucoseRepo.Object,
             _patientRecord.Object,
-            new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
-            _caller,
+            new CallerWeekStart(
+                new SubjectRepository(_db.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System), _caller),
             TimeProvider.System,
             NullLogger<SleepReportService>.Instance);
     }
@@ -141,6 +142,46 @@ public class SleepReportServiceTests
             new DateTime(2026, 1, 31, 0, 0, 0, DateTimeKind.Utc));
 
         result.Nights.Should().ContainSingle().Which.HypoCount.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(-1000, 20)]
+    [InlineData(3, 1000)]
+    public async Task ASessionLeftOpen_ReadsTheGlucoseOfOneNightInAndBesideTheRange(int startsAfterDays, int endsAfterDays)
+    {
+        var from = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var to = from.AddDays(30);
+        var session = new SleepSession
+        {
+            Id = Guid.NewGuid().ToString(),
+            StartTime = from.AddDays(startsAfterDays),
+            EndTime = from.AddDays(endsAfterDays),
+            Source = SleepSource.Oura,
+        };
+        _sessionRepo
+            .Setup(r => r.GetSessionsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<SleepSessionType?>(),
+                It.IsAny<SleepSource?>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<bool>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync([session]);
+        _sessionRepo
+            .Setup(r => r.GetSessionByIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(session);
+        var read = new List<(DateTime? From, DateTime? To)>();
+        _glucoseRepo
+            .Setup(r => r.GetForAnalyticsAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
+                It.IsAny<int>(), 0, false, It.IsAny<DateTime?>(), It.IsAny<Guid?>(),
+                It.IsAny<CancellationToken>(), null, It.IsAny<GlucoseStreams>()))
+            .Callback((DateTime? f, DateTime? t, string? _, string? _, int _, int _, bool _, DateTime? _, Guid? _,
+                CancellationToken _, Guid? _, GlucoseStreams _) => read.Add((f, t)))
+            .ReturnsAsync([]);
+
+        (await _sut.GetTrendsReportAsync(from, to)).Nights.Should().ContainSingle();
+        await _sut.GetSingleNightReportAsync(Guid.NewGuid());
+
+        read.Should().HaveCount(2).And.OnlyContain(r => r.To - r.From <= SleepReportService.LongestNight);
+        read[0].From.Should().BeOnOrAfter(from - SleepReportService.LongestNight);
     }
 
     // ── GetSingleNightReportAsync ──────────────────────────────────────────

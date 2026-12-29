@@ -153,7 +153,7 @@ public class ClockFacesController : ControllerBase
     /// <param name="id">Clock face UUID</param>
     /// <param name="visible">Whether the polling page is showing on its screen. Only the face's public view
     /// sends it, so an omitted value records no heartbeat.</param>
-    /// <returns>The most recent sensor glucose reading with its change, no reading when there is none, or 404 if the clock does not exist.</returns>
+    /// <returns>The current sensor glucose reading (the newest, or the primary CGM's while it sends) with its change, no reading when there is none, or 404 if the clock does not exist.</returns>
     [HttpGet("{id:guid}/glucose")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(ClockGlucoseDto[]), 200)]
@@ -191,8 +191,10 @@ public class ClockFacesController : ControllerBase
             return [];
         }
 
-        var newest = (await _sensorGlucoseRepository.GetAsync(
-            from: null, to: DeviceClockSkew.LatestCredible(_time.GetUtcNow().UtcDateTime),
+        var now = _time.GetUtcNow().UtcDateTime;
+        var newest = await _canonicalGlucose.GetPrimaryAsync(now, HttpContext.RequestAborted)
+            ?? (await _sensorGlucoseRepository.GetAsync(
+            from: null, to: DeviceClockSkew.LatestCredible(now),
             device: null, source: null,
             limit: 1, offset: 0, descending: true, ct: HttpContext.RequestAborted,
             streams: GlucoseStreams.Canonical)).FirstOrDefault();
@@ -227,11 +229,16 @@ public class ClockFacesController : ControllerBase
     /// <summary>
     /// List all clock faces for the current user
     /// </summary>
+    /// <remarks>
+    /// A session lists the faces, and so does an app the person approved to read glucose, as the desktop app
+    /// does to show one. Another token does not.
+    /// </remarks>
     /// <returns>List of clock faces</returns>
     [HttpGet]
     [RemoteQuery]
     [Authorize]
     [ProducesResponseType(typeof(ClockFaceListItem[]), 200)]
+    [ProducesResponseType(403)]
     public async Task<ActionResult<ClockFaceListItem[]>> List()
     {
         if (HttpContext.GetSubjectIdString() is not { } userId)
@@ -239,10 +246,21 @@ public class ClockFacesController : ControllerBase
             return Ok(Array.Empty<ClockFaceListItem>());
         }
 
+        if (!MayListFaces())
+            return Forbid();
+
         var clockFaces = await _clockFaceService.GetByUserAsync(userId, HttpContext.RequestAborted);
 
         return Ok(clockFaces.ToArray());
     }
+
+    private bool MayListFaces() => HttpContext.GetAuthContext() switch
+    {
+        { AuthType: AuthType.PlatformAccess } => true,
+        { AuthType: AuthType.OAuthAccessToken, ClientId: not null } => HttpContext.HasScope(Scope.GlucoseRead),
+        { AuthType: var authType } => SessionCredentials.IsSession(authType),
+        null => false,
+    };
 
     /// <summary>
     /// The layout a new face starts from, with the current user's units and time format
@@ -272,6 +290,7 @@ public class ClockFacesController : ControllerBase
     [RequestSizeLimit(MaxBodyBytes)]
     [Authorize]
     [RequireScope(Scope.SharingManage)]
+    [RequireInteractiveSession]
     [ProducesResponseType(typeof(ClockFace), 201)]
     [ScopeDecidedBy(typeof(ClockFacesController), nameof(ReadsWithoutScope))]
     [ProducesResponseType(400)]

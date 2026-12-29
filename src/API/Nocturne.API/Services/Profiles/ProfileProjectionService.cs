@@ -254,6 +254,10 @@ public class ProfileProjectionService : IProfileProjectionService
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<ProfileDocumentDate>> GetProfileDatesAsync(CancellationToken ct = default) =>
+        _therapyRepo.GetDocumentDatesAsync(ct);
+
+    /// <inheritdoc />
     public async Task<IEnumerable<Profile>> GetStoredProfilesAsync(
         int count = 10, int skip = 0, bool descending = true, CancellationToken ct = default)
     {
@@ -436,9 +440,18 @@ public class ProfileProjectionService : IProfileProjectionService
                 .Select(p => p.Value)
                 .ToList();
 
-            var page = ordered.Count <= limit
-                ? ordered
-                : ordered.TakeWhile((p, i) => i < limit || p.SrvModified == ordered[limit - 1].SrvModified).ToList();
+            // Documents of one stamp stay together, since the cursor cannot stop between them.
+            var repeated = ProfileStoreLimits.RepeatedEntries(ordered);
+            var page = new List<Profile>();
+            foreach (var together in ordered.GroupBy(p => p.SrvModified))
+            {
+                if (page.Count > 0 && (page.Count >= limit
+                    || repeated[page.Count + together.Count() - 1] > ProfileStoreLimits.MaxRepeatedEntries))
+                    break;
+                page.AddRange(together);
+            }
+
+            ProfileStoreLimits.CheckRepeated(page);
 
             return new ModifiedSincePage<Profile>(page, page[^1].SrvModified);
         }
@@ -651,8 +664,9 @@ public class ProfileProjectionService : IProfileProjectionService
             .ToList();
         var schedules = await PageSchedulesForAsync(rows, ct);
 
+        var assembled = new Dictionary<TherapySettings, (ProfileData Data, long Modified)>(ReferenceEqualityComparer.Instance);
         return documents
-            .Select((d, i) => AssembleDocument(d, joined[i], schedules, timeline, ServedOn(d, remoteControl)))
+            .Select((d, i) => AssembleDocument(d, joined[i], schedules, timeline, ServedOn(d, remoteControl), assembled))
             .ToList();
     }
 
@@ -737,6 +751,10 @@ public class ProfileProjectionService : IProfileProjectionService
     /// <param name="schedules">The schedules of the page the rows are on, keyed by the row instance.</param>
     /// <param name="timeline">Which store each time of the document reads as its default.</param>
     /// <param name="remoteControl">The registration served with the newest document; null for any other.</param>
+    /// <param name="assembled">
+    /// The joined stores built so far, which the documents of a page share: each is the same in every document
+    /// that joins its row, and nothing changes a served store.
+    /// </param>
     /// <remarks>
     /// <para>
     /// An own store keeps the units it was stored with. A document's own rows come from one upload,
@@ -755,13 +773,10 @@ public class ProfileProjectionService : IProfileProjectionService
         IReadOnlyList<TherapySettings> joined,
         PageSchedules schedules,
         ProfileStoreTimeline timeline,
-        RemoteControlServed? remoteControl)
+        RemoteControlServed? remoteControl,
+        Dictionary<TherapySettings, (ProfileData Data, long Modified)>? assembled = null)
     {
-        var ordered = rows
-            .OrderByDescending(r => r.IsDefault)
-            .ThenByDescending(r => r.Timestamp)
-            .ThenBy(r => r.ProfileName, StringComparer.Ordinal)
-            .ToList();
+        var ordered = TherapySettings.HeadFirst(rows, r => (r.IsDefault, r.Timestamp, r.ProfileName)).ToList();
         var head = ordered[0];
 
         var store = new Dictionary<string, ProfileData>();
@@ -775,7 +790,13 @@ public class ProfileProjectionService : IProfileProjectionService
 
         foreach (var settings in joined)
         {
-            var (data, modified) = AssembleStore(settings, settings.Units ?? MgdlUnits, schedules);
+            if (assembled is null || !assembled.TryGetValue(settings, out var built))
+            {
+                built = AssembleStore(settings, settings.Units ?? MgdlUnits, schedules);
+                assembled?.Add(settings, built);
+            }
+
+            var (data, modified) = built;
             if (store.TryAdd(settings.ProfileName, data))
                 srvModified = Math.Max(srvModified, modified);
         }
@@ -792,7 +813,6 @@ public class ProfileProjectionService : IProfileProjectionService
                 ? head.StartDate
                 : IsoTimestamp.Format(head.Timestamp),
             Mills = head.Mills,
-            CreatedAt = IsoTimestamp.Format(head.CreatedAt),
             SrvModified = srvModified,
             Units = head.Units ?? MgdlUnits,
             EnteredBy = head.EnteredBy,
@@ -807,13 +827,18 @@ public class ProfileProjectionService : IProfileProjectionService
         if (!ReferenceEquals(uploader, head))
             (profile.Date, profile.NsClientId) = (null, null);
 
+        if (ProfileUploaderFields.CreatedAtOf(head.AdditionalProperties) is { } uploadedAt)
+            profile.CreatedAt = uploadedAt;
+        else
+            profile.FillCreatedAt(head.CreatedAt);
+
         if (remoteControl is null)
             return profile;
 
         if (remoteControl.Registration is { } registration
             && (!ProfileUploaderFields.CarriesRemoteControl(profile)
-                || ProfileUploaderFields.RemoteControlWrittenAt(uploader.AdditionalProperties) is not { } uploadedAt
-                || registration.ModifiedAt.ToMills() >= uploadedAt))
+                || ProfileUploaderFields.RemoteControlWrittenAt(uploader.AdditionalProperties) is not { } writtenAt
+                || registration.ModifiedAt.ToMills() >= writtenAt))
             ProfileUploaderFields.Overlay(profile, registration);
 
         if (remoteControl.ChangedAt is { } changedAt)

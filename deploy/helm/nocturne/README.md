@@ -77,9 +77,12 @@ Choose the names before the first install. To change them later, stop the API an
 ## Quickstart (external Postgres, bootstrap Job enabled)
 
 ```bash
-# 1. Create the four secrets the chart needs.
+# 1. Create the secrets the chart needs. Keep a copy of the data protection key apart from your
+#    database backups: once it is set, the API does not start without the same value.
 kubectl create secret generic nocturne-instance-key \
   --from-literal=instance-key="$(openssl rand -hex 32)"
+kubectl create secret generic nocturne-data-protection-key \
+  --from-literal=data-protection-key="$(openssl rand -hex 32)"
 
 kubectl create secret generic nocturne-db-admin \
   --from-literal=username=postgres \
@@ -98,6 +101,9 @@ baseDomain: nocturne.example.com
 
 instanceKey:
   existingSecret: nocturne-instance-key
+
+dataProtectionKey:
+  existingSecret: nocturne-data-protection-key
 
 externalDatabase:
   host: postgres.example.com
@@ -183,13 +189,14 @@ The full set of configurable values is in [`values.yaml`](./values.yaml). Highli
 |---|---|
 | `baseDomain` | Public base domain the deployment is reachable at (bare host, no scheme; HTTPS is assumed at the edge). Drives tenant subdomains, the WebAuthn RP ID, OIDC redirects, and invite links. **Required.** |
 | `instanceKey.existingSecret` | Secret containing the shared HMAC key. **Required.** |
+| `dataProtectionKey.existingSecret` | Secret with the key that encrypts the keys Nocturne stores in the database. You can add it to a running release. Without it, they are stored as they are. See [the operator guide](https://github.com/nightscout/nocturne/blob/main/docs/api-descriptions/nocturne/guides/guide-operator-usage.md#keep-the-data-protection-key-apart-from-database-backups). |
 | `externalDatabase.host` / `.port` / `.database` / `.sslMode` | Postgres connection details. |
 | `externalDatabase.{app,migrator,web}Secret.existingSecret` | Secret with each role's password under key `password` (override with `existingSecretKey`). |
 | `databaseRoles.app` / `.migrator` / `.web` | Names of the three Postgres roles. Default `nocturne_app`, `nocturne_migrator`, `nocturne_web`. See [Role names](#role-names). |
 | `bootstrap.enabled` | If true, runs `bootstrap-roles.sql` as a Helm pre-install hook against your Postgres using `bootstrap.adminSecret`. |
 | `ingress.enabled` / `.host` / `.className` / `.tls` | Single-host ingress fronting the web service. Optional `ingress.api.externalPath` exposes the API on the same host. |
 | `web.replicaCount` / `web.pdb` | Web replicas (default 1) and an optional PodDisruptionBudget (with the default `minAvailable: 1`, needs 2 or more replicas). See [Web replicas](#web-replicas). The API has no replica setting: see [Single API process](#single-api-process). |
-| `telemetry.pageCounts.enabled` | Count how often each page of the app is opened per day, summed across all tenants, with nothing about who opened it. Default `false`; update your privacy policy first. See [page counts](https://github.com/nightscout/nocturne/blob/main/docs/operations/page-counts.md). |
+| `telemetry.pageCounts.enabled` | Count how often each page of the app is opened per day, summed across all tenants, with nothing about who opened it. Unset, the server counts until an administrator opts out of usage tracking; `false` never counts; `true` keeps counting on the server after an opt-out. See [page counts](https://getnocturne.dev/docs/page-counts) and the [usage report](https://getnocturne.dev/docs/usage-report). |
 | `{api,web,bootstrap}.image.digest` | Pin the image to an immutable content digest (see "Image pinning" below). |
 
 ### Image pinning

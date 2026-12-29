@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
@@ -117,7 +118,29 @@ public class TenantAlertSettingsRepository : ITenantAlertSettingsRepository
     public virtual async Task<IReadOnlyList<RelayFallbackChannel>> GetRelayFallbackChannelsAsync(CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        var json = await db.TenantAlertSettings.AsNoTracking().Select(s => s.FallbackChannels).FirstOrDefaultAsync(ct);
+        return Parse(await db.TenantAlertSettings.AsNoTracking().Select(s => s.FallbackChannels).FirstOrDefaultAsync(ct));
+    }
+
+    /// <summary>
+    /// Stages on <paramref name="db"/>, without saving, the stop at <paramref name="end"/> of every fallback channel
+    /// <paramref name="subjectId"/> added that stops later or never (<see cref="MemberCreations.CapAsync"/>).
+    /// </summary>
+    internal static async Task CapFallbackChannelsAsync(
+        NocturneDbContext db, Guid subjectId, DateTime end, CancellationToken ct)
+    {
+        await LockRowAsync(db, ct);
+        if (await db.TenantAlertSettings.FirstOrDefaultAsync(ct) is not { } entity)
+            return;
+
+        var channels = Parse(entity.FallbackChannels);
+        if (channels.Any(Outlasts))
+            entity.FallbackChannels = JsonSerializer.Serialize(channels.Select(c => Outlasts(c) ? c with { StopsAt = end } : c));
+
+        bool Outlasts(RelayFallbackChannel c) => c.AddedBySubjectId == subjectId && !(c.StopsAt <= end);
+    }
+
+    private static IReadOnlyList<RelayFallbackChannel> Parse(string? json)
+    {
         if (string.IsNullOrEmpty(json))
             return [];
 
@@ -132,18 +155,38 @@ public class TenantAlertSettingsRepository : ITenantAlertSettingsRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task SetRelayFallbackChannelsAsync(IReadOnlyList<RelayFallbackChannel> channels, CancellationToken ct)
+    public virtual async Task ChangeRelayFallbackChannelsAsync(
+        CredentialMaker? saver,
+        Func<IReadOnlyList<RelayFallbackChannel>, CredentialMaker?, IReadOnlyList<RelayFallbackChannel>> change,
+        CancellationToken ct)
     {
-        await using var db = await _contexts.CreateAsync(ct);
-        var entity = await db.TenantAlertSettings.FirstOrDefaultAsync(ct);
-        if (entity is null)
+        await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
+        var db = unit.Context;
+        await unit.CommitAsync(async token =>
         {
-            entity = new TenantAlertSettingsEntity { TenantId = db.TenantId };
-            db.TenantAlertSettings.Add(entity);
-        }
+            var saves = saver is null ? null : await MemberCreations.LockMakerAsync(unit, saver, token);
+            await LockRowAsync(db, token);
+            var entity = await db.TenantAlertSettings.FirstOrDefaultAsync(token);
+            if (entity is null)
+            {
+                entity = new TenantAlertSettingsEntity { TenantId = db.TenantId };
+                db.TenantAlertSettings.Add(entity);
+            }
 
-        entity.FallbackChannels = JsonSerializer.Serialize(channels);
-        entity.UpdatedAt = _time.GetUtcNow().UtcDateTime;
-        await db.SaveChangesAsync(ct);
+            entity.FallbackChannels = JsonSerializer.Serialize(change(Parse(entity.FallbackChannels), saves));
+            entity.UpdatedAt = _time.GetUtcNow().UtcDateTime;
+            return await db.SaveChangesAsync(token);
+        }, detachBeforeEachAttempt: static e => e is TenantAlertSettingsEntity, ct: ct);
+    }
+
+    /// <summary>
+    /// Holds the tenant's settings row to the commit, taken before a read of the fallback channels that the same
+    /// transaction writes back, and after the membership lock.
+    /// </summary>
+    private static async Task LockRowAsync(NocturneDbContext db, CancellationToken ct)
+    {
+        if (db.Database.IsNpgsql())
+            await db.Database.ExecuteSqlAsync(
+                $"SELECT 1 FROM tenant_alert_settings WHERE tenant_id = {db.TenantId} FOR UPDATE", ct);
     }
 }

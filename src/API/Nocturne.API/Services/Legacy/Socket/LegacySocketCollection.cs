@@ -47,6 +47,10 @@ public interface ILegacySocketCollection
     /// is null, deleting a stored one.
     /// </summary>
     bool Permits(JsonObject? document, IReadOnlySet<string> writeScopes);
+
+    /// <summary><see cref="Permits"/> for a <c>dbAdd</c>, whose ids may name a stored document.</summary>
+    Task<bool> PermitsAddAsync(JsonObject document, IReadOnlySet<string> writeScopes, CancellationToken cancellationToken) =>
+        Task.FromResult(Permits(document, writeScopes));
 }
 
 /// <summary>
@@ -72,7 +76,7 @@ public interface ILegacySocketDocument
     /// </summary>
     Task<bool> ChangeAsync(JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken);
 
-    /// <summary><see cref="ILegacySocketCollection.RemoveAsync"/> of this document.</summary>
+    /// <summary>Deletes this document, which a change marked <c>isValid: false</c>, as a user delete.</summary>
     Task RemoveAsync(CancellationToken cancellationToken);
 }
 
@@ -91,9 +95,15 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     /// </summary>
     protected abstract Task<IReadOnlyList<T>> GetAsync(string id, CancellationToken cancellationToken);
 
-    /// <summary><see cref="GetAsync"/> for the id of a <c>dbAdd</c>, which mostly names nothing yet.</summary>
-    protected virtual Task<IReadOnlyList<T>> GetUploadedAsync(string id, CancellationToken cancellationToken) =>
+    /// <summary>
+    /// <see cref="GetAsync"/> for the <paramref name="id"/> <paramref name="record"/> was sent under in a <c>dbAdd</c>,
+    /// which mostly names nothing yet.
+    /// </summary>
+    protected virtual Task<IReadOnlyList<T>> GetUploadedAsync(T record, string id, CancellationToken cancellationToken) =>
         GetAsync(id, cancellationToken);
+
+    /// <summary>The id the document a client holds as <paramref name="id"/> is reached by now.</summary>
+    protected virtual Task<string> CurrentIdAsync(string id, CancellationToken cancellationToken) => Task.FromResult(id);
 
     /// <summary>The records stored for <paramref name="record"/>, or none when the domain refused it.</summary>
     protected abstract Task<IReadOnlyList<T>> CreateAsync(T record, CancellationToken cancellationToken);
@@ -102,6 +112,9 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     protected abstract Task<bool> UpdateAsync(string id, T record, CancellationToken cancellationToken);
 
     protected abstract Task DeleteAsync(string id, CancellationToken cancellationToken);
+
+    /// <summary>Deletes the document a change marked <c>isValid: false</c>, which its app took back.</summary>
+    protected virtual Task TakeBackAsync(string id, CancellationToken cancellationToken) => DeleteAsync(id, cancellationToken);
 
     protected abstract void SetId(T record, string id);
 
@@ -118,9 +131,47 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         document["_id"] is JsonValue sentId && sentId.ToString() is { Length: > 0 } id ? id : null;
 
     /// <summary>A document read as the collection's v1 endpoints read it, prepared as they prepare it.</summary>
-    protected T Read(JsonObject document) =>
-        Prepare(NightscoutJsonBody.ReadObject<T>(JsonSerializer.SerializeToElement(document))
-            ?? throw new JsonException($"A {Name} document read as null."));
+    protected T Read(JsonObject document)
+    {
+        var sent = JsonSerializer.SerializeToElement(WithTextForNumbers(document));
+        var record = NightscoutJsonBody.ReadObject<T>(sent)
+            ?? throw new JsonException($"A {Name} document read as null.");
+        KeepSent(record, sent);
+        return Prepare(record);
+    }
+
+    /// <summary>
+    /// <paramref name="document"/> with a number sent as its id or as its time in the text form the record holds, the
+    /// time as Unix milliseconds, as <see cref="NightscoutUploadBody"/> reads one. Every other value is read strictly: a
+    /// dose left out unseen would be acked as stored.
+    /// </summary>
+    private static JsonObject WithTextForNumbers(JsonObject document)
+    {
+        var read = (JsonObject)document.DeepClone();
+        if (read["_id"]?.GetValueKind() == JsonValueKind.Number)
+            read["_id"] = SentId(document);
+        foreach (var field in new[] { "created_at", "startDate" })
+        {
+            if (read[field]?.GetValueKind() == JsonValueKind.Number
+                && read[field]!.Deserialize<double>() is >= 0 and < MaxMills and var mills)
+                read[field] = IsoTimestamp.FromUnixMilliseconds((long)mills);
+        }
+        return read;
+    }
+
+    /// <summary>The end of the year 9999, the last that an ISO time of four digits names.</summary>
+    private const double MaxMills = 253402300800000;
+
+    /// <summary>Keeps what <paramref name="sent"/> holds and <paramref name="record"/> cannot. Nothing by default.</summary>
+    protected virtual void KeepSent(T record, JsonElement sent)
+    {
+    }
+
+    /// <summary>
+    /// Tells of <paramref name="sent"/>, which could not be read: a new document, or, with an <paramref name="id"/>, the
+    /// fields a change sets on the stored one it names. Nothing by default.
+    /// </summary>
+    protected virtual Task OnUnreadAsync(string? id, JsonElement sent) => Task.CompletedTask;
 
     /// <summary>The preparation the collection's v1 endpoints give a record they write.</summary>
     protected virtual T Prepare(T record) => record;
@@ -169,22 +220,35 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
 
     public string WireName(string key) => JsonMergePatch.WireName<T>(key, NightscoutJsonBody.Options);
 
-    public async Task<ILegacySocketDocument?> FindAsync(string id, CancellationToken cancellationToken) =>
-        await GetAsync(id, cancellationToken) is [var record, ..] and var stored
+    public async Task<ILegacySocketDocument?> FindAsync(string id, CancellationToken cancellationToken)
+    {
+        id = await CurrentIdAsync(id, cancellationToken);
+        return await GetAsync(id, cancellationToken) is [var record, ..] and var stored
             ? new Document(this, id, record, stored)
             : null;
+    }
 
     public async Task<IReadOnlyList<LegacySocketStored>> AddAsync(JsonObject document, CancellationToken cancellationToken)
     {
-        var record = Read(document);
+        T record;
+        try
+        {
+            record = Read(document);
+        }
+        catch (JsonException)
+        {
+            await OnUnreadAsync(id: null, JsonSerializer.SerializeToElement(document));
+            throw;
+        }
+
         if (await DeduplicateAsync(record, document, cancellationToken) is { } duplicate)
             return duplicate;
 
         if (SentId(document) is { } id)
         {
-            if ((await GetUploadedAsync(id, cancellationToken)).Count > 0)
-                return [];
             SetId(record, id);
+            if ((await GetUploadedAsync(record, await CurrentIdAsync(id, cancellationToken), cancellationToken)).Count > 0)
+                return [];
         }
         else
         {
@@ -197,15 +261,29 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
     private async Task<bool> ChangeAsync(
         string id, T record, JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken)
     {
-        Merge(record, [.. set.Select(field => field.Key)], unset, () => JsonMergePatch.ApplyInPlace(
-            record, PatchOf(set), unset: unset, options: NightscoutJsonBody.Options));
+        try
+        {
+            Merge(record, [.. set.Select(field => field.Key)], unset, () => JsonMergePatch.ApplyInPlace(
+                record, PatchOf(set), KeepSent, unset, options: NightscoutJsonBody.Options));
+        }
+        catch (JsonException)
+        {
+            await OnUnreadAsync(id, JsonSerializer.SerializeToElement(set));
+            throw;
+        }
+
         SetId(record, id);
         return await UpdateAsync(id, record, cancellationToken);
     }
 
-    public Task RemoveAsync(string id, CancellationToken cancellationToken) => DeleteAsync(id, cancellationToken);
+    public async Task RemoveAsync(string id, CancellationToken cancellationToken) =>
+        await DeleteAsync(await CurrentIdAsync(id, cancellationToken), cancellationToken);
 
     public bool Permits(JsonObject? document, IReadOnlySet<string> writeScopes) => Permits([], document, writeScopes);
+
+    public virtual Task<bool> PermitsAddAsync(
+        JsonObject document, IReadOnlySet<string> writeScopes, CancellationToken cancellationToken) =>
+        Task.FromResult(Permits(document, writeScopes));
 
     /// <summary>
     /// <see cref="ILegacySocketCollection.Permits"/> for storing <paramref name="document"/> over
@@ -246,6 +324,6 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
             JsonObject set, IReadOnlyCollection<string> unset, CancellationToken cancellationToken) =>
             collection.ChangeAsync(id, record, set, unset, cancellationToken);
 
-        public Task RemoveAsync(CancellationToken cancellationToken) => collection.DeleteAsync(id, cancellationToken);
+        public Task RemoveAsync(CancellationToken cancellationToken) => collection.TakeBackAsync(id, cancellationToken);
     }
 }

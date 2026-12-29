@@ -27,6 +27,9 @@ describe("isCrossSiteFormRequest", () => {
     "application/x-www-form-urlencoded",
     "multipart/form-data; boundary=x",
     "Text/Plain;charset=utf-8",
+    "text/ping",
+    "application/csp-report",
+    "application/reports+json",
   ])("refuses a cross-site %s DELETE to a proxied API path", (contentType) => {
     expect(
       isCrossSiteFormRequest(

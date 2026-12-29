@@ -2441,8 +2441,8 @@ public class GoogleHealthTests : IDisposable
                     : Task.FromResult(response));
             configurations.Setup(value => value.SaveConfigurationAsync(
                     "GoogleHealth", It.IsAny<JsonDocument>(), It.IsAny<string?>(),
-                    It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
-                .Callback<string, JsonDocument, string?, IReadOnlyCollection<UnreadableAddress>?, CancellationToken>((_, document, _, _, _) =>
+                    It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>()))
+                .Callback<string, JsonDocument, string?, IReadOnlyCollection<UnreadableAddress>?, IReadOnlyCollection<string>?, CancellationToken>((_, document, _, _, _, _) =>
                 {
                     if (FailConfigurationSaves) throw new NpgsqlException("configuration store unavailable");
                     Store(ConnectorEnabledKey.CarryOver(
@@ -2482,16 +2482,16 @@ public class GoogleHealthTests : IDisposable
                     (_, values, _, _, ct) => RecordSecrets(values, ct, invalidatesCaches: true))
                 .ReturnsAsync(new ConnectorSecretsSaveResult());
             configurations.Setup(value => value.SaveRuntimeSecretsAsync(
-                    "GoogleHealth", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
-                .Callback<string, Dictionary<string, string>, CancellationToken>(
-                    (_, values, ct) => RecordSecrets(values, ct, invalidatesCaches: false))
-                .Returns(Task.CompletedTask);
+                    "GoogleHealth", It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
+                .Callback<string, IReadOnlyDictionary<string, string>, Dictionary<string, string>, CancellationToken>(
+                    (_, _, values, ct) => RecordSecrets(values, ct, invalidatesCaches: false))
+                .ReturnsAsync(true);
             configurations.Setup(value => value.UpdateHealthStateAsync(
                     "GoogleHealth", It.IsAny<DateTime?>(), It.IsAny<DateTime?>(),
-                    It.IsAny<string?>(), It.IsAny<ConnectorSyncReason?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
+                    It.IsAny<string?>(), It.IsAny<ConnectorSyncReason?>(), It.IsAny<ConnectorFailedRead?>(), It.IsAny<DateTime?>(), It.IsAny<bool?>(),
                     It.IsAny<CancellationToken>()))
-                .Callback<string, DateTime?, DateTime?, string?, ConnectorSyncReason?, DateTime?, bool?, CancellationToken>(
-                    (_, attempt, success, error, reason, errorAt, healthy, _) =>
+                .Callback<string, DateTime?, DateTime?, string?, ConnectorSyncReason?, ConnectorFailedRead?, DateTime?, bool?, CancellationToken>(
+                    (_, attempt, success, error, reason, _, errorAt, healthy, _) =>
                     {
                         if (FailActivationWrite && healthy == true) throw new NpgsqlException("health store unavailable");
                         if (response is null) return;

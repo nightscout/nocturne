@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Models;
+using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -40,12 +42,13 @@ public class CompressionLowRepository : ICompressionLowRepository
         if (nightOf.HasValue)
             query = query.Where(s => s.NightOf == nightOf.Value);
 
-        var entities = await query
+        var lows = await query
             .OrderByDescending(s => s.NightOf)
             .ThenByDescending(s => s.StartMills)
+            .WithLowestSide(db)
             .ToListAsync(cancellationToken);
 
-        return entities.Select(CompressionLowMapper.ToDomainModel);
+        return lows.Select(ToDomainModel);
     }
 
     /// <summary>
@@ -59,10 +62,19 @@ public class CompressionLowRepository : ICompressionLowRepository
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entity = await db.CompressionLowSuggestions
-            .FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
+        var low = await db.CompressionLowSuggestions
+            .Where(s => s.Id == id)
+            .WithLowestSide(db)
+            .FirstOrDefaultAsync(cancellationToken);
 
-        return entity != null ? CompressionLowMapper.ToDomainModel(entity) : null;
+        return low != null ? ToDomainModel(low) : null;
+    }
+
+    private static CompressionLowSuggestion ToDomainModel(CompressionLowRead low)
+    {
+        var model = CompressionLowMapper.ToDomainModel(low.Suggestion);
+        model.LowestOutsideSensorRange = low.LowestOutsideSensorRange;
+        return model;
     }
 
     /// <summary>
@@ -95,26 +107,48 @@ public class CompressionLowRepository : ICompressionLowRepository
         await db.SaveChangesAsync(cancellationToken);
     }
 
-    /// <summary>
-    /// Update an existing suggestion
-    /// </summary>
-    /// <param name="suggestion">The suggestion with updated data.</param>
-    /// <param name="cancellationToken">The cancellation token.</param>
-    /// <returns>The updated suggestion, or null if not found.</returns>
-    public async Task<CompressionLowSuggestion?> UpdateAsync(
+    /// <inheritdoc />
+    public async Task<bool> TryReviewAsync(
         CompressionLowSuggestion suggestion,
         CancellationToken cancellationToken = default)
     {
         await using var db = await _contexts.CreateAsync(cancellationToken);
-        var entity = await db.CompressionLowSuggestions
-            .FirstOrDefaultAsync(s => s.Id == suggestion.Id, cancellationToken);
+        return await StoreReviewAsync(
+            db.CompressionLowSuggestions.Where(s => s.Status == "Pending"), suggestion, cancellationToken);
+    }
 
-        if (entity == null)
-            return null;
+    /// <inheritdoc />
+    public async Task<bool> CompleteAcceptanceAsync(
+        CompressionLowSuggestion suggestion,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await StoreReviewAsync(
+            db.CompressionLowSuggestions.Where(s => s.Status == "Accepted" && s.StateSpanId == null),
+            suggestion, cancellationToken);
+    }
 
-        CompressionLowMapper.UpdateEntity(entity, suggestion);
-        await db.SaveChangesAsync(cancellationToken);
-        return CompressionLowMapper.ToDomainModel(entity);
+    private static async Task<bool> StoreReviewAsync(
+        IQueryable<CompressionLowSuggestionEntity> reviewable,
+        CompressionLowSuggestion suggestion,
+        CancellationToken cancellationToken)
+    {
+        var status = suggestion.Status.ToString();
+        return await reviewable
+            .Where(s => s.Id == suggestion.Id)
+            .ExecuteUpdateAsync(set => set
+                .SetProperty(s => s.Status, status)
+                .SetProperty(s => s.ReviewedAt, suggestion.ReviewedAt)
+                .SetProperty(s => s.StateSpanId, suggestion.StateSpanId), cancellationToken) == 1;
+    }
+
+    /// <inheritdoc />
+    public async Task SetDataSourceAsync(Guid id, string dataSource, CancellationToken cancellationToken = default)
+    {
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        await db.CompressionLowSuggestions
+            .Where(s => s.Id == id)
+            .ExecuteUpdateAsync(set => set.SetProperty(s => s.DataSource, dataSource), cancellationToken);
     }
 
     /// <summary>

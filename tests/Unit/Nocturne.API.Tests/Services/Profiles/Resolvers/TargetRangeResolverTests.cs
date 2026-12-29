@@ -58,7 +58,7 @@ public class TargetRangeResolverTests : IDisposable
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(new[] { schedule });
 
-        var result = await _sut.GetLowBGTargetAsync(NoonMills);
+        var result = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.Low;
 
         result.Should().Be(90.0);
     }
@@ -70,7 +70,7 @@ public class TargetRangeResolverTests : IDisposable
         _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
             .ReturnsAsync(new[] { schedule });
 
-        var result = await _sut.GetHighBGTargetAsync(NoonMills);
+        var result = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.High;
 
         result.Should().Be(130.0);
     }
@@ -83,7 +83,7 @@ public class TargetRangeResolverTests : IDisposable
         _repo.Setup(r => r.GetByProfileNameAsync("Night", default))
             .ReturnsAsync(new[] { schedule });
 
-        var (low, high) = await _sut.GetBGTargetRangeAsync(NoonMills);
+        var (low, high) = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value;
 
         low.Should().Be(90.0);
         high.Should().Be(130.0);
@@ -100,24 +100,11 @@ public class TargetRangeResolverTests : IDisposable
             .ReturnsAsync(new[] { schedule });
         _activeProfileResolver.SetupActive(adjustment: new CircadianAdjustment(200, 0));
 
-        var low = await _sut.GetLowBGTargetAsync(NoonMills);
-        var high = await _sut.GetHighBGTargetAsync(NoonMills);
+        var low = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.Low;
+        var high = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.High;
 
         low.Should().Be(80.0);
         high.Should().Be(120.0);
-    }
-
-    [Fact]
-    public async Task ReturnsDefaultsWhenNoScheduleExists()
-    {
-        _repo.Setup(r => r.GetByProfileNameAsync("Default", default))
-            .ReturnsAsync(Array.Empty<TargetRangeSchedule>());
-
-        var low = await _sut.GetLowBGTargetAsync(NoonMills);
-        var high = await _sut.GetHighBGTargetAsync(NoonMills);
-
-        low.Should().Be(70.0);
-        high.Should().Be(180.0);
     }
 
     [Fact]
@@ -136,7 +123,6 @@ public class TargetRangeResolverTests : IDisposable
             .ReturnsAsync(new[] { MakeSchedule() });
 
         (await _sut.FindBGTargetRangeAsync(NoonMills)).Should().BeNull();
-        (await _sut.GetBGTargetRangeAsync(NoonMills)).Should().Be((70.0, 180.0));
     }
 
     [Fact]
@@ -156,7 +142,7 @@ public class TargetRangeResolverTests : IDisposable
         _repo.Setup(r => r.GetByProfileNameAsync("Night", default))
             .ReturnsAsync(new[] { schedule });
 
-        var result = await _sut.GetLowBGTargetAsync(NoonMills);
+        var result = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.Low;
 
         result.Should().Be(100.0);
     }
@@ -181,13 +167,13 @@ public class TargetRangeResolverTests : IDisposable
         double late;
         if (earlyLookupFirst)
         {
-            early = await _sut.GetLowBGTargetAsync(beforeEdit);
-            late = await _sut.GetLowBGTargetAsync(NoonMills);
+            early = (await _sut.FindBGTargetRangeAsync(beforeEdit))!.Value.Low;
+            late = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.Low;
         }
         else
         {
-            late = await _sut.GetLowBGTargetAsync(NoonMills);
-            early = await _sut.GetLowBGTargetAsync(beforeEdit);
+            late = (await _sut.FindBGTargetRangeAsync(NoonMills))!.Value.Low;
+            early = (await _sut.FindBGTargetRangeAsync(beforeEdit))!.Value.Low;
         }
 
         early.Should().Be(80.0);
@@ -299,7 +285,6 @@ public class TargetRangeResolverTests : IDisposable
 
         (await _sut.FindBGTargetEntryAsync(NoonMills)).Should().BeNull();
         (await _sut.FindBGTargetRangeAsync(NoonMills)).Should().BeNull();
-        (await _sut.GetBGTargetRangeAsync(NoonMills)).Should().Be((70.0, 180.0));
     }
 
     [Theory]

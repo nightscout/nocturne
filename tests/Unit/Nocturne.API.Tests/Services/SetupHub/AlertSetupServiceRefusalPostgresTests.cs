@@ -61,7 +61,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
 
     private async Task<(AlertSetupService Service, Guid Tenant)> CreateAsync(
         Mock<IAlertDeliveryService>? delivery = null, TestRelayGate? relay = null, RuleScopeClass scope = RuleScopeClass.Undirected,
-        IExcursionTracker? excursions = null)
+        IExcursionTracker? excursions = null, RuleAlertsOn on = RuleAlertsOn.None)
     {
         var tenant = Guid.NewGuid();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
@@ -75,6 +75,9 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         classifier
             .Setup(c => c.Classify(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
             .Returns(scope);
+        classifier
+            .Setup(c => c.AlertsOn(It.IsAny<AlertConditionType>(), It.IsAny<string>()))
+            .Returns(on);
         var service = new AlertSetupService(
             contexts,
             new TenantRepository(contexts),
@@ -88,7 +91,8 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
             Rearms.Unannounced(),
             new AlertRuleRetirement(excursions ?? Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             TimeProvider.System,
-            relay ?? TestRelayGate.Off);
+            relay ?? TestRelayGate.Off,
+            AlertDeliveryChecks.Over(contexts, relay));
         return (service, tenant);
     }
 
@@ -108,16 +112,19 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         var twice = Request(null, new StarterAlertRuleRequest { Kind = StarterAlertKind.Low, IsEnabled = true, Threshold = 70 },
             new StarterAlertRuleRequest { Kind = StarterAlertKind.Low, IsEnabled = true, Threshold = 80 });
 
-        await Refused<InputRefusedException>(() => service.SaveAsync(Caller, null, twice, CancellationToken.None), "Each starter rule may be given once.");
+        await Refused<InputRefusedException>(() => service.SaveAsync(new(Caller, null, ReadAsMember: false), twice, CancellationToken.None), "Each starter rule may be given once.");
     }
 
-    [Fact]
-    public async Task ASaveThatLeavesUrgentLowsOnlyOnTheRelay_IsRefused()
+    [Theory]
+    [InlineData(RuleScopeClass.Low, RuleAlertsOn.None)]
+    [InlineData(RuleScopeClass.Undirected, RuleAlertsOn.Low)]
+    public async Task ASaveThatLeavesUrgentLowsOnlyOnTheRelay_IsRefused(RuleScopeClass scope, RuleAlertsOn on)
     {
-        var (service, _) = await CreateAsync(relay: TestRelayGate.Carrying(ChannelType.TelegramDm), scope: RuleScopeClass.Low);
+        var (service, _) = await CreateAsync(
+            relay: TestRelayGate.Carrying(ChannelType.TelegramDm), scope: scope, on: on);
 
         await Refused<InputRefusedException>(
-            () => service.SaveAsync(Caller, null, Request(Telegram), CancellationToken.None),
+            () => service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(Telegram), CancellationToken.None),
             RelayChannelRequirements.NonRelayFirstDetail);
     }
 
@@ -130,7 +137,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
             patient = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Patient");
         var request = Request([.. Telegram, new() { ChannelType = ChannelType.InApp }]);
 
-        var saved = await service.SaveAsync(patient, null, request, CancellationToken.None);
+        var saved = await service.SaveAsync(new(patient, null, ReadAsMember: false), request, CancellationToken.None);
 
         saved.Saved.Should().BeTrue();
         saved.RelayRequirement.Should().Be(RelayChannelRequirement.NonRelayFirst);
@@ -146,14 +153,14 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         await using (var db = Context(tenant))
             patient = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Patient");
         List<CreateAlertRuleChannelRequest> inApp = [new() { ChannelType = ChannelType.InApp }];
-        await service.SaveAsync(patient, null, Request(inApp), CancellationToken.None);
+        await service.SaveAsync(new(patient, null, ReadAsMember: false), Request(inApp), CancellationToken.None);
         excursions.VerifyNoOtherCalls();
         await using var read = Context(tenant);
         var enabled = await read.AlertRules.Where(r => r.IsEnabled).Select(r => r.Id).ToListAsync();
 
         StarterAlertRuleRequest[] highOff =
             [.. AllKinds().Where(r => r.Kind != StarterAlertKind.High), new() { Kind = StarterAlertKind.High, IsEnabled = false, Threshold = 250 }];
-        await service.SaveAsync(patient, null, Request(inApp, highOff), CancellationToken.None);
+        await service.SaveAsync(new(patient, null, ReadAsMember: false), Request(inApp, highOff), CancellationToken.None);
 
         var turnedOff = (await read.AlertRules.Where(r => !r.IsEnabled).Select(r => r.Id).ToListAsync()).Intersect(enabled)
             .Should().ContainSingle().Subject;
@@ -167,7 +174,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         var (service, _) = await CreateAsync();
 
         await Refused<InputRefusedException>(
-            () => service.SaveAsync(Caller, null, Request([]), CancellationToken.None), "Choose where alerts go.");
+            () => service.SaveAsync(new(Caller, null, ReadAsMember: false), Request([]), CancellationToken.None), "Choose where alerts go.");
     }
 
     [Theory]
@@ -178,7 +185,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         var (service, _) = await CreateAsync();
         var request = Request([new() { ChannelType = type, Destination = "x" }]);
 
-        await Refused<InputRefusedException>(() => service.SaveAsync(Caller, null, request, CancellationToken.None), text);
+        await Refused<InputRefusedException>(() => service.SaveAsync(new(Caller, null, ReadAsMember: false), request, CancellationToken.None), text);
     }
 
     [Fact]
@@ -188,7 +195,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         var request = Request([new() { ChannelType = ChannelType.InApp, Destination = Guid.NewGuid().ToString() }]);
 
         await Refused<InputRefusedException>(
-            () => service.SaveAsync(Caller, null, request, CancellationToken.None), "An in-app alert set up here goes to you.");
+            () => service.SaveAsync(new(Caller, null, ReadAsMember: false), request, CancellationToken.None), "An in-app alert set up here goes to you.");
     }
 
     [Fact]
@@ -198,7 +205,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         var request = Request(Telegram, new StarterAlertRuleRequest { Kind = StarterAlertKind.Low, IsEnabled = true });
 
         await Refused<InputRefusedException>(
-            () => service.SaveAsync(Caller, null, request, CancellationToken.None), "The * alert needs a threshold.");
+            () => service.SaveAsync(new(Caller, null, ReadAsMember: false), request, CancellationToken.None), "The * alert needs a threshold.");
     }
 
     [Fact]
@@ -208,7 +215,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         var request = Request(Telegram, new StarterAlertRuleRequest { Kind = StarterAlertKind.Low, IsEnabled = true, Threshold = 5 });
 
         await Refused<InputRefusedException>(
-            () => service.SaveAsync(Caller, null, request, CancellationToken.None), "The * alert's threshold must be between * and *.");
+            () => service.SaveAsync(new(Caller, null, ReadAsMember: false), request, CancellationToken.None), "The * alert's threshold must be between * and *.");
     }
 
     [Fact]
@@ -218,10 +225,10 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         await RelationshipAsync(tenant, "Helper");
         const string text = "The person this is handed over to chooses where alerts go.";
 
-        await Refused<ConflictRefusedException>(() => service.SaveAsync(Caller, null, Request(Telegram), CancellationToken.None), text);
+        await Refused<ConflictRefusedException>(() => service.SaveAsync(new(Caller, null, ReadAsMember: false), Request(Telegram), CancellationToken.None), text);
         await Refused<ConflictRefusedException>(() => service.SendTestAsync(Caller, CancellationToken.None), text);
         await Refused<ConflictRefusedException>(
-            () => service.ConfirmReceivedAsync(Caller, Guid.NewGuid(), false, CancellationToken.None), text);
+            () => service.ConfirmReceivedAsync(Caller, Guid.NewGuid(), null, false, CancellationToken.None), text);
     }
 
     [Fact]
@@ -259,12 +266,58 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
     public async Task ATestThatReachedNothing_CannotBeConfirmed()
     {
         var (service, tenant) = await CreateAsync();
-        await service.SaveAsync(Caller, null, Request(Telegram), CancellationToken.None);
+        await using var members = Context(tenant);
+        var caller = await TestDatabaseSeeder.SeedMemberAsync(members, tenant, name: "Owner");
+        await service.SaveAsync(new(caller, null, ReadAsMember: false), Request(null), CancellationToken.None);
         var test = await SeedTestAsync(tenant, deliveredTo: null);
 
         await Refused<ConflictRefusedException>(
-            () => service.ConfirmReceivedAsync(Caller, test, true, CancellationToken.None),
-            "This test did not reach every place alerts now go. Send another.");
+            () => service.ConfirmReceivedAsync(caller, test, null, true, CancellationToken.None),
+            "This test did not reach a place where alerts now go. Send another.");
+    }
+
+    /// <summary>Each starter rule holds its own copy of a channel, and the refusal names it once.</summary>
+    [Fact]
+    public async Task ATestThatReachedNothing_NamesEachChannelThatDoesNotSend()
+    {
+        var gate = TestRelayGate.Carrying(ChannelType.SlackChannel);
+        gate.Health = TestRelayGate.PlanEnded;
+        var (service, tenant) = await CreateAsync(relay: gate);
+        const string address = "https://receiver.example.invalid/hook";
+        List<CreateAlertRuleChannelRequest> channels =
+        [
+            .. Telegram,
+            new() { ChannelType = ChannelType.Webhook, Destination = address, DestinationLabel = "Family" },
+            new() { ChannelType = ChannelType.SlackChannel, Destination = "C0123456789" },
+        ];
+        await service.SaveAsync(new(Caller, DateTime.UtcNow.AddDays(1), ReadAsMember: false), Request(channels), CancellationToken.None);
+        await using (var db = Context(tenant))
+            await db.AlertRuleChannels.Where(c => c.ChannelType == ChannelType.Webhook)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.StopsAt, DateTime.UtcNow.AddDays(-1)));
+        var test = await SeedTestAsync(tenant, deliveredTo: null);
+
+        await Refused<ConflictRefusedException>(
+            () => service.ConfirmReceivedAsync(Caller, test, null, true, CancellationToken.None),
+            "This test did not reach a place where alerts now go. Telegram has no recipient: replace it or remove it. "
+            + "Webhook (Family) has stopped: keep it or remove it. "
+            + "Nocturne Relay does not send to Slack now: wait until it does, or remove the channel. Then send another.");
+    }
+
+    [Fact]
+    public async Task ATestThatReachedNothing_DoesNotNameAMemberChannelThatNoTestGoesTo()
+    {
+        var (service, tenant) = await CreateAsync();
+        await using var db = Context(tenant);
+        var caller = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Owner");
+        var partner = await TestDatabaseSeeder.SeedMemberAsync(db, tenant, name: "Partner");
+        await service.SaveAsync(new(caller, null, ReadAsMember: false), Request(null), CancellationToken.None);
+        await service.SetUrgentLowRecipientAsync(caller, partner, true, CancellationToken.None);
+        await db.TenantMembers.Where(m => m.SubjectId == partner).ExecuteDeleteAsync();
+        var test = await SeedTestAsync(tenant, deliveredTo: null);
+
+        await Refused<ConflictRefusedException>(
+            () => service.ConfirmReceivedAsync(caller, test, null, true, CancellationToken.None),
+            "This test did not reach a place where alerts now go. Send another.");
     }
 
     [Fact]
@@ -273,16 +326,16 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
         var (service, tenant) = await CreateAsync();
         await using var members = Context(tenant);
         var caller = await TestDatabaseSeeder.SeedMemberAsync(members, tenant, name: "Owner");
-        await service.SaveAsync(caller, null, Request(null), CancellationToken.None);
+        await service.SaveAsync(new(caller, null, ReadAsMember: false), Request(null), CancellationToken.None);
         var test = await SeedTestAsync(tenant, deliveredTo: (ChannelType.InApp, caller.ToString()));
 
         await Refused<ConflictRefusedException>(
-            () => service.ConfirmReceivedAsync(caller, test, false, CancellationToken.None),
+            () => service.ConfirmReceivedAsync(caller, test, null, false, CancellationToken.None),
             "Alerts on this device show only while Nocturne is open, which needs acknowledging.");
 
         await RelationshipAsync(tenant, "Caregiver");
         await Refused<ConflictRefusedException>(
-            () => service.ConfirmReceivedAsync(caller, test, true, CancellationToken.None),
+            () => service.ConfirmReceivedAsync(caller, test, null, true, CancellationToken.None),
             "A caregiver's alerts need a destination that works while Nocturne is closed.");
     }
 
@@ -309,7 +362,7 @@ public class AlertSetupServiceRefusalPostgresTests(AlertSetupServiceRefusalPostg
                 Id = Guid.CreateVersion7(),
                 TenantId = tenant,
                 AlertInstanceId = instance.Id,
-                AlertRuleChannelId = low.Channels.Single().Id,
+                AlertRuleChannelId = low.Channels.First().Id,
                 ChannelType = sent.Type,
                 Destination = sent.Destination,
                 Status = "delivered",

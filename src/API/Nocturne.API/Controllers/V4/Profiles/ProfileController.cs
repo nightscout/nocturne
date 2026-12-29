@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
@@ -193,7 +194,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
             ActionTime = await settingsResolver.GetActionTimeAsync(now, ct: ct),
             Origins = (await _origins.ReadAllAsync(ct)).Values.OrderBy(o => o.ProfileName, StringComparer.Ordinal).ToList(),
             Standings = await _deletionService.GetStandingsAsync(ct),
-            TherapySettings = therapySettings,
+            TherapySettings = PushTargetReadGuard.Redact(therapySettings, HttpContext),
             BasalSchedules = basalSchedules,
             CarbRatioSchedules = carbRatioSchedules,
             SensitivitySchedules = sensitivitySchedules,
@@ -351,6 +352,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     public async Task<ActionResult> DeleteProfileByName(string profileName, CancellationToken ct = default)
     {
         var result = await _deletionService.DeleteByProfileNameAsync(profileName, ct);
+        var shownName = ProfileDisplayName.Of(profileName);
 
         return result.Refusal switch
         {
@@ -358,22 +360,22 @@ public class ProfileController : ControllerBase, IWriteScopedController
             ProfileDeletionRefusal.OnlyProfile => Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Cannot delete the only profile",
-                detail: $"'{profileName}' is the only therapy profile. "
+                detail: $"'{shownName}' is the only therapy profile. "
                     + "Add or sync another profile before deleting this one."),
             ProfileDeletionRefusal.DefaultProfile => Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Cannot delete the default profile",
-                detail: $"'{profileName}' is the default profile. "
+                detail: $"'{shownName}' is the default profile. "
                     + "Make another profile the default first, then delete this one."),
             ProfileDeletionRefusal.DefaultLater => Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Cannot delete the next default profile",
-                detail: $"'{profileName}' becomes the default profile at {result.DefaultFrom:yyyy-MM-dd HH:mm} UTC. "
+                detail: $"'{shownName}' becomes the default profile at {result.DefaultFrom:yyyy-MM-dd HH:mm} UTC. "
                     + "Make another profile the default first, then delete this one."),
             ProfileDeletionRefusal.DefaultPlanned => Problem(
                 statusCode: StatusCodes.Status409Conflict,
                 title: "Cannot delete a planned default profile",
-                detail: $"A profile upload with a later start date has '{profileName}' as its default. "
+                detail: $"A profile upload with a later start date has '{shownName}' as its default. "
                     + $"The profile cannot be deleted before {result.DefaultUntil:yyyy-MM-dd HH:mm} UTC."),
             _ => NoContent(),
         };
@@ -517,13 +519,14 @@ public class ProfileController : ControllerBase, IWriteScopedController
         limit = Math.Clamp(limit, 1, 1000);
         offset = Math.Max(0, offset);
 
-        var data = await _projectionService.GetProfilesAsync(count: limit, skip: offset, ct: ct);
+        var data = (await _projectionService.GetProfilesAsync(count: limit, skip: offset, ct: ct)).ToList();
+        ProfileStoreLimits.CheckRepeated(data);
         var total = (int)await _projectionService.CountProfilesAsync(ct: ct);
 
         return Ok(
             new PaginatedResponse<Profile>
             {
-                Data = data,
+                Data = PushTargetReadGuard.Redact(data, HttpContext),
                 Pagination = new(limit, offset, total),
             }
         );
@@ -583,7 +586,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
             includeTotal,
             () => _therapyRepo.CountAsync(from, to, device, source, ct)
         );
-        return Ok(new PaginatedResponse<TherapySettings> { Data = data, Pagination = pagination });
+        return Ok(new PaginatedResponse<TherapySettings> { Data = PushTargetReadGuard.Redact(data, HttpContext), Pagination = pagination });
     }
 
     /// <summary>
@@ -598,7 +601,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     )
     {
         var data = await _therapyRepo.GetByProfileNameAsync(profileName, ct);
-        return Ok(data);
+        return Ok(PushTargetReadGuard.Redact(data, HttpContext));
     }
 
     /// <summary>
@@ -614,7 +617,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     )
     {
         var result = await _therapyRepo.GetByIdAsync(id, ct);
-        return result is null ? NotFound() : Ok(result);
+        return result is null ? NotFound() : Ok(PushTargetReadGuard.Redact(result, HttpContext));
     }
 
     /// <summary>
@@ -636,6 +639,7 @@ public class ProfileController : ControllerBase, IWriteScopedController
     )
     {
         RefusePersonsEdit(model, null);
+        ProfileStoreLimits.CheckRoomFor(await _therapyRepo.GetStoreIndexAsync(ct), model);
         var makeDefault = model.IsDefault;
         model.IsDefault = false;
         var created = await _therapyRepo.CreateAsync(model, WriteOrigin.Live, ct);
@@ -669,6 +673,8 @@ public class ProfileController : ControllerBase, IWriteScopedController
     {
         var stored = await _therapyRepo.GetByIdAsync(id, ct);
         RefusePersonsEditOf(model, stored);
+        if (stored is not null)
+            ProfileStoreLimits.CheckRoomFor(await _therapyRepo.GetStoreIndexAsync(ct), model, stored);
         model.DocumentDefaultProfile = stored?.DocumentDefaultProfile;
         var move = stored is null ? null : await _moves.BeforeWriteAsync(stored, model.Timestamp, ct);
         TherapySettings updated;

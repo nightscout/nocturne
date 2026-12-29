@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Text;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 
 namespace Nocturne.Connectors.Glooko.Utilities;
@@ -49,7 +50,7 @@ internal static class GlookoHttpHelper
         if (bytes.Length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B)
         {
             using var compressed = new MemoryStream(bytes);
-            using var gzip = new GZipStream(compressed, CompressionMode.Decompress);
+            using var gzip = new BoundedStream(new GZipStream(compressed, CompressionMode.Decompress), new AnswerLimit());
             using var decompressed = new MemoryStream();
             await gzip.CopyToAsync(decompressed, cancellationToken);
             return Encoding.UTF8.GetString(decompressed.ToArray());

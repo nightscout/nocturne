@@ -100,7 +100,7 @@ class SignalRClient {
       logger.info("SignalR DataHub connection established");
 
       await this.authenticateWithDataHub();
-      this.messageHandler.handleRelayState(await this.subscribeToStorageCollections());
+      const relayed = await this.subscribeToStorageCollections();
 
       if (this.alarmHubUrl) {
         this.alarmConnection = this.buildConnection(this.alarmHubUrl);
@@ -130,6 +130,9 @@ class SignalRClient {
         await this.subscribeToConfigHub();
       }
 
+      // Last, since a hub that fails takes the data hub down with it: each retry would otherwise
+      // report a relay that comes and goes, and have every client read again.
+      if (this.dataConnection?.state === "Connected") this.messageHandler.handleRelayState(relayed);
       this.reconnectAttempts = 0;
     } catch (error) {
       logger.error("Failed to connect to SignalR hub:", error);
@@ -239,20 +242,29 @@ class SignalRClient {
 
     // Handle in-app notification events. The relayed copy names the recipient as a second
     // argument because the payload itself has no user id.
-    this.dataConnection.on(HubEvent.NotificationCreated, (data: unknown, subjectId?: string) => {
-      logger.debug("Received notificationCreated from SignalR:", data);
-      this.messageHandler.handleNotificationCreated(data, subjectId);
-    });
+    this.dataConnection.on(
+      HubEvent.NotificationCreated,
+      (data: unknown, subjectId?: string, kind?: string) => {
+        logger.debug("Received notificationCreated from SignalR:", data);
+        this.messageHandler.handleNotificationCreated(data, subjectId, kind);
+      }
+    );
 
-    this.dataConnection.on(HubEvent.NotificationArchived, (data: unknown, subjectId?: string) => {
-      logger.debug("Received notificationArchived from SignalR:", data);
-      this.messageHandler.handleNotificationArchived(data, subjectId);
-    });
+    this.dataConnection.on(
+      HubEvent.NotificationArchived,
+      (data: unknown, subjectId?: string, kind?: string) => {
+        logger.debug("Received notificationArchived from SignalR:", data);
+        this.messageHandler.handleNotificationArchived(data, subjectId, kind);
+      }
+    );
 
-    this.dataConnection.on(HubEvent.NotificationUpdated, (data: unknown, subjectId?: string) => {
-      logger.debug("Received notificationUpdated from SignalR:", data);
-      this.messageHandler.handleNotificationUpdated(data, subjectId);
-    });
+    this.dataConnection.on(
+      HubEvent.NotificationUpdated,
+      (data: unknown, subjectId?: string, kind?: string) => {
+        logger.debug("Received notificationUpdated from SignalR:", data);
+        this.messageHandler.handleNotificationUpdated(data, subjectId, kind);
+      }
+    );
 
     this.dataConnection.on(HubEvent.TrackerUpdate, (data: unknown) => {
       logger.debug("Received trackerUpdate from SignalR:", data);

@@ -59,7 +59,24 @@ public class SleepSessionRepository : ISleepSessionRepository
     public async Task<IEnumerable<SleepSession>> GetSessionsAsync(
         DateTime? from = null, DateTime? to = null, SleepSessionType? type = null, SleepSource? source = null,
         int limit = 100, int offset = 0, bool descending = true, bool includeStages = false,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        from is not { } start || to is not { } end
+            ? await ReadSessionsAsync(from, to, type, source, limit, offset, descending, includeStages, cancellationToken)
+            : await HistoryReadWindow.BetweenChangesAsync(
+                this, ("sessions", type, source, limit, offset, descending, includeStages), [start, end],
+                async (first, last) =>
+                {
+                    await using var lease = await OpenAsync(cancellationToken);
+                    var sessions = await BuildFilteredQuery(lease.Context, first, last, type, source)
+                        .Select(e => new { e.StartTime, e.EndTime })
+                        .ToListAsync(cancellationToken);
+                    return [.. sessions.SelectMany(s => new[] { s.StartTime, s.EndTime })];
+                },
+                () => ReadSessionsAsync(start, end, type, source, limit, offset, descending, includeStages, cancellationToken));
+
+    private async Task<List<SleepSession>> ReadSessionsAsync(
+        DateTime? from, DateTime? to, SleepSessionType? type, SleepSource? source,
+        int limit, int offset, bool descending, bool includeStages, CancellationToken cancellationToken)
     {
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
@@ -70,7 +87,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             ? query.OrderByDescending(e => e.StartTime)
             : query.OrderBy(e => e.StartTime);
         var entities = await query.Skip(offset).Take(limit).ToListAsync(cancellationToken);
-        return entities.Select(e => SleepSessionMapper.ToDomainModel(e, includeChildren: includeStages));
+        return [.. entities.Select(e => SleepSessionMapper.ToDomainModel(e, includeChildren: includeStages))];
     }
 
     /// <inheritdoc />
@@ -82,6 +99,15 @@ public class SleepSessionRepository : ISleepSessionRepository
         var ctx = lease.Context;
         var query = BuildFilteredQuery(ctx, from, to, type, source);
         return await query.CountAsync(cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> CountSessionsStartingInAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default)
+    {
+        await using var lease = await OpenAsync(cancellationToken);
+        return await BuildFilteredQuery(lease.Context, null, null, null, null)
+            .InWindow(e => e.StartTime, from, to)
+            .CountAsync(cancellationToken);
     }
 
     /// <inheritdoc />
@@ -169,7 +195,7 @@ public class SleepSessionRepository : ISleepSessionRepository
         var upserted = await ctx.ExecuteInTransactionAsync(async token =>
         {
             var entity = SleepSessionMapper.ToEntity(session, ctx.TenantId);
-            var sentCreatedAt = entity.CreatedAt;
+            var sent = (entity.CreatedAt, session.Source, session.OriginalId);
             var hidden = false;
 
             // Dedup by Source + OriginalId first: a re-sync of the same source record replaces
@@ -236,7 +262,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             await ctx.SaveChangesAsync(token);
             var answer = SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
             if (hidden)
-                answer.CreatedAt = sentCreatedAt;
+                (answer.CreatedAt, answer.Source, answer.OriginalId) = sent;
             return answer;
         }, ct: cancellationToken);
         await lease.WroteAsync(_changes, typeof(SleepSession));
@@ -437,6 +463,7 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
+        await ctx.ClaimHiddenDeletesAsync(FromSourceApp(ctx, source, sourceApp), auditContext, scope, cancellationToken);
         return await AnnouncedAsync(lease, _changes, await ctx.AuditedSoftDeleteAsync(
             FromSourceApp(ctx, source, sourceApp), auditContext, scope, ct: cancellationToken));
     }
@@ -447,6 +474,7 @@ public class SleepSessionRepository : ISleepSessionRepository
     {
         await using var lease = await OpenAsync(cancellationToken);
         var ctx = lease.Context;
+        await ctx.ClaimHiddenDeletesAsync(FromDataSource(ctx, dataSource), auditContext, scope, cancellationToken);
         return await AnnouncedAsync(lease, _changes, await ctx.AuditedSoftDeleteAsync(
             FromDataSource(ctx, dataSource), auditContext, scope, ct: cancellationToken));
     }

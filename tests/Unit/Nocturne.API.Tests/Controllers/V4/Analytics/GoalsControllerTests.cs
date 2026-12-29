@@ -256,6 +256,7 @@ public class GoalsControllerTests
     [InlineData(GoalChange.PredecessorReplaced, GoalsController.PredecessorReplacedCode)]
     [InlineData(GoalChange.PredecessorProposed, GoalsController.PredecessorProposedCode)]
     [InlineData(GoalChange.WrongState, GoalsController.WrongStateCode)]
+    [InlineData(GoalChange.TooManyProposals, GoalsController.TooManyProposalsCode)]
     public async Task Each_conflict_of_the_store_is_a_409_with_its_code(GoalChange change, string code)
     {
         IsMember(owner: true);

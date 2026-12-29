@@ -64,6 +64,40 @@ public class DeviceStatusPredictionServiceTests
     [Theory]
     [InlineData(AidAlgorithm.OpenAps)]
     [InlineData(AidAlgorithm.Loop)]
+    public async Task ACurveWithAValueThatCannotBeGlucose_IsNoForecast(AidAlgorithm algorithm)
+    {
+        var snapshot = Snapshot(algorithm, iob: 1, cob: 2, bg: 120, eventualBg: 130);
+        snapshot.PredictedDefaultJson = "[100.0,1e300,110.0]";
+
+        var read = () => ServiceFor(snapshot).GetPredictionsAsync();
+
+        await read.Should().ThrowAsync<NoForecastToGiveException>();
+    }
+
+    [Fact]
+    public async Task ADefaultCurveThatCannotBeGlucose_IsNotReplacedByAnother()
+    {
+        var snapshot = Snapshot(AidAlgorithm.OpenAps, iob: 1, cob: 2, bg: 120, eventualBg: 130);
+        snapshot.PredictedDefaultJson = "[100.0,1e300]";
+        snapshot.PredictedIobJson = "[100.0,95.0]";
+
+        var read = () => ServiceFor(snapshot).GetPredictionsAsync();
+
+        await read.Should().ThrowAsync<NoForecastToGiveException>();
+    }
+
+    [Fact]
+    public async Task ACurveThatFallsBelowZero_IsAForecast()
+    {
+        var snapshot = Snapshot(AidAlgorithm.Loop, iob: 1, cob: 2, bg: 120, eventualBg: 130);
+        snapshot.PredictedDefaultJson = "[60.0,10.0,-45.0]";
+
+        (await ServiceFor(snapshot).GetPredictionsAsync()).Predictions.Default.Should().Equal(60, 10, -45);
+    }
+
+    [Theory]
+    [InlineData(AidAlgorithm.OpenAps)]
+    [InlineData(AidAlgorithm.Loop)]
     public async Task RecordedZeroScalars_StayZero(AidAlgorithm algorithm)
     {
         var service = ServiceFor(Snapshot(algorithm, iob: 0, cob: 0, bg: 0, eventualBg: 0));
@@ -179,7 +213,7 @@ public class DeviceStatusPredictionServiceTests
         var asked = replay ? Now.AddDays(-3) : Now;
         var repository = new Mock<IApsSnapshotRepository>(MockBehavior.Strict);
         repository
-            .Setup(r => r.GetAsync(asked.AddMinutes(-30), replay ? asked : null, null, null, 1, 0, true, It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetAsync(asked.AddMinutes(-30), replay ? asked : asked.AddMinutes(5), null, null, 1, 0, true, It.IsAny<CancellationToken>()))
             .ReturnsAsync(new[] { Snapshot(AidAlgorithm.Loop, 1, 2, null, null) });
         var service = new DeviceStatusPredictionService(
             repository.Object, Mock.Of<IEntryService>(), new FakeTimeProvider(new DateTimeOffset(Now)), NullLogger<DeviceStatusPredictionService>.Instance);
