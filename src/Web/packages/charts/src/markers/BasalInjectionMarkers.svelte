@@ -6,7 +6,7 @@
   import { markerKey } from "../keys.js";
 
   interface Props {
-    onMarkerClick?: (treatmentId: string) => void;
+    onMarkerClick?: (recordId: string) => void;
   }
 
   let { onMarkerClick }: Props = $props();

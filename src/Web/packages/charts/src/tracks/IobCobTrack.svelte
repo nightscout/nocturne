@@ -25,7 +25,7 @@
 
   interface Props {
     carbRatio?: number;
-    onMarkerClick?: (treatmentId: string) => void;
+    onMarkerClick?: (recordId: string) => void;
     onPointClick?: (time: Date) => void;
     /**
      * "nightscout" draws each entry as cgm-remote-monitor does: a carb/insulin pie on the reading
@@ -67,7 +67,7 @@
   const effectiveOnPointClick = $derived(
     onPointClick ?? ((time: Date) => ctx.inspection?.inspectFromTrack(time))
   );
-  const effectiveOnMarkerClick = $derived(onMarkerClick ?? ((_treatmentId: string) => {}));
+  const effectiveOnMarkerClick = $derived(onMarkerClick ?? ((_recordId: string) => {}));
 
   // ---- Label declutter ----
   // Which markers get their text at this zoom. Only the markers inside the
@@ -215,7 +215,7 @@
             insulin={marker.insulin ?? 0}
             isOverride={marker.isOverride ?? false}
             bolusType={marker.bolusType}
-            treatmentId={marker.treatmentId ?? ""}
+            recordId={marker.recordId ?? ""}
             onMarkerClick={effectiveOnMarkerClick}
             shape="bubble"
             bubble={entry.bubble}
@@ -235,7 +235,7 @@
             {yPos}
             carbs={marker.carbs ?? 0}
             label={null}
-            treatmentId={marker.treatmentId ?? ""}
+            recordId={marker.recordId ?? ""}
             onMarkerClick={effectiveOnMarkerClick}
             shape="bubble"
             bubble={entry.bubble}
@@ -306,7 +306,7 @@
           insulin={marker.insulin ?? 0}
           isOverride={marker.isOverride ?? false}
           bolusType={marker.bolusType}
-          treatmentId={marker.treatmentId ?? ""}
+          recordId={marker.recordId ?? ""}
           onMarkerClick={effectiveOnMarkerClick}
           showLabel={bolusLabelVisible.has(marker)}
           printed={ctx.printing}
@@ -325,7 +325,7 @@
           {yPos}
           carbs={marker.carbs ?? 0}
           label={mealLabelVisible.has(marker) ? (carbMarkerName(marker) ?? null) : null}
-          treatmentId={marker.treatmentId ?? ""}
+          recordId={marker.recordId ?? ""}
           onMarkerClick={effectiveOnMarkerClick}
           showLabel={carbLabelVisible.has(marker)}
           printed={ctx.printing}
