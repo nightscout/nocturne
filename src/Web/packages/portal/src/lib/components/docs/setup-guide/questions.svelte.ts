@@ -110,12 +110,10 @@ function pumps(): Option[] {
   }));
 }
 
-/** Where an app runs, when it is only one of the two. */
 function platformText(id: ProductId): string | undefined {
-  const { platforms } = product(id);
-  if (platforms.length !== 1) return undefined;
-  if (platforms[0] === "iOS") return "An iPhone app";
-  return platforms[0] === "Android" ? "An Android app" : undefined;
+  const phone = onlyPhone(id);
+  if (phone === undefined) return undefined;
+  return phone === "iphone" ? "An iPhone app" : "An Android app";
 }
 
 function runner(pump: PumpId, option: SystemOption): Option {
