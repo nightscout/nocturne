@@ -412,7 +412,8 @@ export function question(id: QuestionId, asker: Asker): Question {
           {
             id: "managed",
             title: "A provider runs it",
-            description: "You sign up and use it. There is no server to look after.",
+            description:
+              "You sign up, and the provider stores the data. Payment is possibly necessary.",
             icon: Cloud,
             search: "managed hosted cloud nocturne.run",
           },

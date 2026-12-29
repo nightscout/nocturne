@@ -7,7 +7,7 @@
 
   const GUIDES = [
     { href: resolve("/docs/getting-started"), title: "Quick start" },
-    { href: resolve("/docs/migrating-from-nightscout"), title: "Migrating from Nightscout" },
+    { href: resolve("docs/migrating-from-nightscout"), title: "Migrating from Nightscout" },
     { href: resolve("/docs/managed-service"), title: "Managed service providers" },
     { href: resolve("/docs/installation"), title: "Installation guide" },
     { href: resolve("docs/connecting-apps/aid-app-keys"), title: "Connect Loop, Trio or AAPS" },

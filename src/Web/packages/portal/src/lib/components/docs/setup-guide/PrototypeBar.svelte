@@ -55,7 +55,7 @@
 
 <details class="border-b border-dashed border-border text-sm text-muted-foreground print:hidden">
   <summary class="container mx-auto cursor-pointer px-4 py-2">
-    Prototype with sample content. Jump to a route or a screen
+    Prototype with sample content
   </summary>
   <div class="container mx-auto space-y-3 px-4 pb-4">
     <div class="flex flex-wrap items-center gap-2" role="group" aria-label="Route">

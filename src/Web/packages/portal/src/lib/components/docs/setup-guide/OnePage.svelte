@@ -40,7 +40,7 @@
     {#if reader.name}Nocturne setup for {reader.name}{:else}Nocturne setup{/if}
   </GuideHeading>
   <p class="mt-2 text-sm text-muted-foreground">
-    Keep the alarms of your sensor and pump on. Do not write passwords on this page.
+    Keep the alarms of the sensor and the pump on. Do not write passwords on this page.
   </p>
 
   <ol class="mt-6 list-none space-y-6 p-0 print:mt-4 print:space-y-4">
@@ -66,7 +66,9 @@
               <span class="min-w-0">
                 <span class="block">{step.title}</span>
                 <span class="block text-sm text-muted-foreground">
-                  {deviceLabel(step.device, reader)}. You see: {step.sees}
+                  {deviceLabel(step.device, reader)}{#if step.sees}
+                    . You see: {step.sees}
+                  {/if}
                 </span>
                 {#if step.command}
                   <code class="mt-1 block text-xs whitespace-pre-wrap wrap-anywhere">

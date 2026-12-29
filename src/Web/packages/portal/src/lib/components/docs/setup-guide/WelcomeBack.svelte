@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Button } from "@nocturne/ui/ui/button";
-  import ClearPlan from "./ClearPlan.svelte";
+  import DocsHero from "#lib/components/docs/DocsHero.svelte";
   import GuideHeading from "./GuideHeading.svelte";
   import SetupPicture from "./SetupPicture.svelte";
   import { deviceLabel } from "./plan.svelte.js";
@@ -19,6 +19,7 @@
 
 <div class="grid items-center gap-12 py-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-16">
   <div>
+    <DocsHero hero={{ artwork: "crescent-moon", palette: "moonlight" }} class="mb-6 w-28 sm:w-36" />
     <GuideHeading size="lead">Welcome back</GuideHeading>
     <p class="mt-4 max-w-prose text-lead text-muted-foreground">
       {#if question}
@@ -30,7 +31,7 @@
       {:else if guide.glucoseShows}
         Glucose already shows in Nocturne. You can do the rest at any time.
       {:else}
-        Your place is still here. Nothing changed while you were away.
+        Your place is still here. The next step is ready when you are.
       {/if}
     </p>
     {#if step && guide.mapped}
@@ -48,7 +49,6 @@
         </Button>
       {/if}
     </div>
-    <div class="mt-10"><ClearPlan /></div>
   </div>
   <div class="hidden lg:block"><SetupPicture status /></div>
 </div>

@@ -3,6 +3,7 @@
   import { page } from "$app/state";
   import { onMount } from "svelte";
   import ChapterDone from "./ChapterDone.svelte";
+  import ClearPlan from "./ClearPlan.svelte";
   import FrontPage from "./FrontPage.svelte";
   import { guide } from "./guide.svelte.js";
   import OnePage from "./OnePage.svelte";
@@ -47,5 +48,15 @@
     <WelcomeBack />
   {:else}
     <FrontPage />
+  {/if}
+  {#if started}
+    <div
+      class="mt-10 border-t border-border pt-4 print:hidden {screen.kind === 'step' ||
+      screen.kind === 'print'
+        ? 'mx-auto max-w-2xl'
+        : ''}"
+    >
+      <ClearPlan />
+    </div>
   {/if}
 </div>

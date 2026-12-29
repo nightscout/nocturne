@@ -5,7 +5,7 @@
   import { track } from "#lib/analytics.js";
 </script>
 
-<footer class="border-t border-border/40 bg-muted/30">
+<footer class="border-t border-border/40 bg-muted/30 print:hidden">
   <div class="container mx-auto px-4 py-12">
     <div class="grid grid-cols-1 md:grid-cols-4 gap-8">
       <!-- Brand -->

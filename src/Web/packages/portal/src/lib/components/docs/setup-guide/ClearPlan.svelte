@@ -38,5 +38,7 @@
     </div>
   </div>
 {:else}
-  <Button bind:ref={trigger} variant="subtle" size="inline" onclick={confirm}>Clear my plan</Button>
+  <Button bind:ref={trigger} variant="subtle" size="inline" class="min-h-11" onclick={confirm}>
+    Clear my plan
+  </Button>
 {/if}

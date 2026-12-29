@@ -38,6 +38,10 @@ class SetupGuide implements Asker {
   /** The person reached the map, so a changed answer goes back to it. */
   mapped = $state(false);
   started = $state(false);
+  /** The chapter that finished a moment ago. Its screen shows that one time, and not after Back. */
+  fresh: string | undefined;
+  /** The plan is new, so the map puts it together one time. */
+  assembling = false;
 
   readonly self = $derived(!this.has("who", "caregiver") && !this.has("who", "helper"));
   readonly questions = $derived(QUESTION_IDS.filter((id) => this.#applies(id)));
@@ -143,6 +147,7 @@ class SetupGuide implements Asker {
   reachMap(): void {
     if (this.mapped) return;
     this.mapped = true;
+    this.assembling = true;
     this.save();
   }
 

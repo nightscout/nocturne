@@ -58,7 +58,10 @@
     guide.finish(step);
     const following = steps.slice(place.index + 1).find((other) => !guide.done.includes(other.id));
     if (following) open({ kind: "step", id: following.id, stuck: false });
-    else open({ kind: "done", id: place.chapter.id });
+    else {
+      guide.fresh = place.chapter.id;
+      open({ kind: "done", id: place.chapter.id });
+    }
   }
 
   function back() {
@@ -79,7 +82,7 @@
   <div class="mt-6">
     {#if stuck}
       <p class="mb-2 text-muted-foreground">{step.title}</p>
-      <GuideHeading>What do you see?</GuideHeading>
+      <GuideHeading>{step.answers?.no ?? "What do you see?"}</GuideHeading>
       <div class="mt-4"><StuckHelp {step} onfixed={proceed} /></div>
     {:else}
       <p class="mb-3 flex items-center gap-2 font-medium">
@@ -106,6 +109,8 @@
 
       {#if step.picture?.kind === "path"}
         <div class="mt-6"><PathPicture picture={step.picture} /></div>
+      {:else if step.picture && !step.picture.result}
+        <Screenshot id={step.picture.id} class="my-6" />
       {/if}
 
       {#if action}
@@ -134,21 +139,27 @@
       {/if}
 
       <section class="mt-8 border-t border-border pt-6" aria-labelledby="step-sees">
-        <h2 id="step-sees" class="text-sm font-medium text-muted-foreground">What you see now</h2>
-        <p class="mt-1 text-lg">{step.sees}</p>
-        {#if step.picture?.kind === "screenshot"}
+        {#if step.answers}
+          <h2 id="step-sees" class="sr-only">Your answer</h2>
+        {:else}
+          <h2 id="step-sees" class="text-sm font-medium text-muted-foreground">
+            When it works, you see
+          </h2>
+          <p class="mt-1 text-lg">{step.sees}</p>
+        {/if}
+        {#if step.picture?.kind === "screenshot" && step.picture.result}
           <Screenshot id={step.picture.id} class="my-4" />
         {/if}
         <div class="mt-5 flex flex-wrap gap-2">
           <Button size="cta" variant={ready ? "default" : "outline"} onclick={proceed}>
-            I see this
+            {step.answers?.yes ?? "I see this"}
           </Button>
           <Button
             size="cta"
             variant="ghost-muted"
             onclick={() => open({ kind: "step", id: step.id, stuck: true })}
           >
-            It does not look like this
+            {step.answers?.no ?? "It does not look like this"}
           </Button>
         </div>
       </section>

@@ -40,6 +40,7 @@
   let searching = $state(false);
   let helping = $state(false);
   let searchField = $state<HTMLInputElement | null>(null);
+  let nameField = $state<HTMLElement | null>(null);
   let help = $state<HTMLElement | null>(null);
 
   const showsSearch = $derived(searching || current.options.length >= LONG);
@@ -78,6 +79,13 @@
       ? []
       : chosen.filter((answer) => !current.options.find(({ id }) => id === answer)?.alone);
     guide.answer(id, [...kept, option.id]);
+  }
+
+  /** The name field opens below the answers, where the buttons of a phone can cover it. */
+  async function choose(value: string) {
+    guide.answer(id, [value]);
+    await tick();
+    nameField?.scrollIntoView({ block: "nearest" });
   }
 
   function proceed() {
@@ -132,7 +140,9 @@
 <div class="grid gap-16 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
   <div class="min-w-0">
     <div class="flex items-center justify-between gap-4">
-      <p class="text-sm text-muted-foreground">Question {topic} of {guide.topics.length}</p>
+      <p class="shrink-0 text-sm text-muted-foreground">
+        Question {topic} of {guide.topics.length}
+      </p>
       <div class="lg:hidden"><PictureStrip /></div>
     </div>
     <div class="mt-3 flex gap-1" aria-hidden="true">
@@ -206,7 +216,7 @@
       {:else}
         <RadioGroup
           value={chosen[0] ?? ""}
-          onValueChange={(value) => guide.answer(id, [value])}
+          onValueChange={choose}
           aria-labelledby="guide-heading"
           class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
         >
@@ -218,7 +228,7 @@
     </div>
 
     {#if id === "who" && !guide.self}
-      <div class="mt-6 max-w-sm space-y-2">
+      <div bind:this={nameField} class="mt-6 max-w-sm scroll-mb-24 space-y-2">
         <Label for="{uid}-name">What is their first name? (optional)</Label>
         <Input
           id="{uid}-name"
@@ -236,19 +246,6 @@
         </p>
       </div>
     {/if}
-
-    <div
-      class="sticky bottom-0 -mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0"
-    >
-      <div class="flex items-center gap-2">
-        <Button size="lg" disabled={chosen.length === 0} onclick={proceed}>Continue</Button>
-        <Button size="lg" variant="ghost-muted" onclick={leaveOpen}>Skip</Button>
-        <Button size="lg" variant="ghost-muted" class="ml-auto" onclick={back}>
-          <ArrowLeft aria-hidden="true" />
-          Back
-        </Button>
-      </div>
-    </div>
 
     <div class="mt-3 flex flex-wrap gap-x-6 gap-y-2">
       <Button
@@ -280,6 +277,19 @@
           </Button>
         </div>
       {/if}
+    </div>
+
+    <div
+      class="sticky bottom-0 -mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0"
+    >
+      <div class="flex items-center gap-2">
+        <Button size="lg" disabled={chosen.length === 0} onclick={proceed}>Continue</Button>
+        <Button size="lg" variant="ghost-muted" onclick={leaveOpen}>Skip</Button>
+        <Button size="lg" variant="ghost-muted" class="ml-auto" onclick={back}>
+          <ArrowLeft aria-hidden="true" />
+          Back
+        </Button>
+      </div>
     </div>
   </div>
 

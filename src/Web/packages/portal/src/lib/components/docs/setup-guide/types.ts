@@ -47,10 +47,11 @@ export interface Question {
 }
 
 /** Whose hands a step needs, so the steps on one device can stay together. */
-export type Device = "here" | "wearer" | "follower" | "bedside" | "server";
+export type Device = "here" | "wearer" | "viewer" | "follower" | "bedside" | "server";
 
 export type Picture =
-  | { kind: "screenshot"; id: string }
+  /** `result` is a picture of what the person sees afterwards, not of where to do the step. */
+  | { kind: "screenshot"; id: string; result?: boolean }
   /** A drawing of the way to a setting in an app that Nocturne has no picture of. */
   | { kind: "path"; app: string; path: string[]; fields?: { label: string; value: string }[] };
 
@@ -68,6 +69,10 @@ export interface Step {
   /** The main button: a screen of the person's Nocturne, or a page on another site. */
   action?: { label: string; path: string } | { label: string; href: string };
   sees: string;
+  /** A question instead of a result: the labels of the two buttons below it. */
+  answers?: { yes: string; no: string };
+  /** What is still true when this step goes wrong. Only for a step that changes a working setup. */
+  calm?: string;
   fixes: { problem: string; fix: string }[];
   community: CommunityId;
 }
@@ -75,7 +80,7 @@ export interface Step {
 export interface Chapter {
   id: string;
   title: string;
-  /** What is true when the chapter is finished. */
+  /** What is true when the chapter is finished; the heading of the screen that says so. */
   result: string;
   needs: string[];
   steps: Step[];

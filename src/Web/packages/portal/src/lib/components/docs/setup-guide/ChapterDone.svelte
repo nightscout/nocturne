@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { Button } from "@nocturne/ui/ui/button";
+  import DocsHero from "#lib/components/docs/DocsHero.svelte";
   import { guide } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
   import { deviceLabel } from "./plan.svelte.js";
@@ -13,12 +15,26 @@
 
   let { chapter }: Props = $props();
 
+  // Read one time: the line draws itself for a chapter that finished now, not for one from before.
+  const lit = untrack(() =>
+    guide.fresh === chapter.id
+      ? [...chapter.connects, ...(chapter.glucose ? ["computer"] : [])]
+      : []
+  );
+  guide.fresh = undefined;
+
   const next = $derived(guide.next);
   const step = $derived(next && guide.nextStep(next));
 </script>
 
 <div class="grid gap-12 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
   <div class="min-w-0">
+    {#if chapter.glucose}
+      <DocsHero
+        hero={{ artwork: "hub-dawn-ridges", palette: "dusk" }}
+        class="mb-6 w-full max-w-56 sm:max-w-72"
+      />
+    {/if}
     <GuideHeading>{chapter.glucose ? "Glucose shows in Nocturne" : chapter.result}</GuideHeading>
     <div class="mt-4 max-w-prose space-y-2 text-lead text-muted-foreground">
       {#if chapter.glucose}
@@ -26,7 +42,7 @@
           The most important part is done. You can stop here, today or for good. The other parts add
           to it.
         </p>
-        <p>Keep the alarms of your sensor and pump on. Nocturne does not replace them.</p>
+        <p>Keep the alarms of the sensor and the pump on. Nocturne does not replace them.</p>
       {:else if next}
         <p>This part is done. To stop for now, close this page. This browser keeps your place.</p>
       {:else}
@@ -36,7 +52,7 @@
 
     {#if next && step}
       <div class="mt-8">
-        <p class="text-sm text-muted-foreground">Next, when you are ready</p>
+        <p class="text-sm text-muted-foreground">The next part can wait until you are ready</p>
         <p class="mt-1 text-lg font-medium">{next.title}</p>
         <p class="mt-1 text-sm text-muted-foreground">{deviceLabel(step.device, guide)}</p>
       </div>
@@ -54,5 +70,5 @@
       {/if}
     </div>
   </div>
-  <div><SetupPicture status /></div>
+  <div><SetupPicture status {lit} /></div>
 </div>
