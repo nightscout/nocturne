@@ -89,7 +89,16 @@ describe("a question", () => {
     const [first, second] = document.querySelectorAll<HTMLElement>("[role=radio]");
     first.focus();
     expect(guide.answers.start).toBeUndefined();
-    first.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    const arrow = (more: KeyboardEventInit = {}) =>
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, ...more })
+      );
+    for (const shortcut of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }]) {
+      arrow(shortcut);
+      expect(guide.answers.start).toBeUndefined();
+      first.focus();
+    }
+    arrow();
     expect(document.activeElement).toBe(second);
     expect(guide.answers.start).toEqual([second.dataset.value]);
   });
