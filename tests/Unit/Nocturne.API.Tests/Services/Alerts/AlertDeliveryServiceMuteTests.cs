@@ -233,7 +233,7 @@ public class AlertDeliveryServiceMuteTests
         await using var db = NewContext();
         var deliveries = await db.AlertDeliveries.ToDictionaryAsync(d => d.Destination);
         deliveries[deactivatedDiscord].Status.Should().Be("failed");
-        deliveries[deactivatedDiscord].LastError.Should().Contain("no member of this site has linked");
+        deliveries[deactivatedDiscord].LastError.Should().Contain("is not a member of this site");
         deliveries[activeDiscord].LastError.Should().BeNull();
     }
 

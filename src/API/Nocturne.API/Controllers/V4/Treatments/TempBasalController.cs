@@ -114,11 +114,16 @@ public class TempBasalController(
     {
         var written = new List<TempBasal>(requests.Count);
         HistoryClampRefusalException? refused = null;
-        foreach (var index in Enumerable.Range(0, requests.Count).OrderBy(i => requests[i].Timestamp))
+        var order = Enumerable.Range(0, requests.Count).OrderBy(i => requests[i].Timestamp).ToList();
+        for (var next = 0; next < order.Count; next++)
         {
+            var index = order[next];
             if (requests[index].IsCancel)
             {
-                written.AddRange(await CancelActiveAtAsync(requests[index].Timestamp.UtcDateTime, ct));
+                var cancels = order.Skip(next).TakeWhile(i => requests[i].IsCancel)
+                    .Select(i => requests[i].Timestamp.UtcDateTime).ToList();
+                written.AddRange(await CancelActiveAtAsync(cancels, ct));
+                next += cancels.Count - 1;
                 continue;
             }
 
@@ -239,19 +244,33 @@ public class TempBasalController(
         => deviceStamper.StampAsync([model], DeviceAttributionCategories.TempBasal, model.DataSource, ct);
 
     /// <summary>
-    /// Truncates <see cref="CurrentBasalReader.ReadRunningRecordsAsync"/> at <paramref name="at"/>, whatever their source, since all
-    /// describe one pump. Returns none when none is active (a cancel with nothing running is a no-op,
-    /// matching pump behaviour).
+    /// Truncates every temp basal that would deliver at the time of each of <paramref name="cancels"/>, whatever its
+    /// source, since all describe one pump. Returns none when none is active (a cancel with nothing running is a
+    /// no-op, matching pump behaviour). Cancels within <see cref="CancelReadSpan"/> of each other share one read,
+    /// so they are in order and no span is written between them.
     /// </summary>
-    private async Task<List<TempBasal>> CancelActiveAtAsync(DateTime at, CancellationToken ct)
+    private async Task<List<TempBasal>> CancelActiveAtAsync(IReadOnlyList<DateTime> cancels, CancellationToken ct)
     {
         var truncated = new List<TempBasal>();
-        foreach (var active in await currentBasal.ReadRunningRecordsAsync(at, ct))
+        for (var next = 0; next < cancels.Count;)
         {
-            active.EndTimestamp = at;
-            truncated.Add(await Repository.UpdateAsync(active.Id, active, WriteOrigin.Live, ct));
+            var first = cancels[next];
+            var together = cancels.Skip(next).TakeWhile(at => at - first <= CancelReadSpan).ToList();
+            next += together.Count;
+
+            var runningAt = await currentBasal.ReadRunningRecordsBetweenAsync(first, together[^1], ct);
+            foreach (var at in together)
+            {
+                foreach (var active in runningAt(at))
+                {
+                    active.EndTimestamp = at;
+                    truncated.Add(await Repository.UpdateAsync(active.Id, active, WriteOrigin.Live, ct));
+                }
+            }
         }
 
         return truncated;
     }
+
+    private static readonly TimeSpan CancelReadSpan = TimeSpan.FromDays(1);
 }

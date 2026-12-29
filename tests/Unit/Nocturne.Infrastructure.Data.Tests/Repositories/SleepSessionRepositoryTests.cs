@@ -238,6 +238,22 @@ public class SleepSessionRepositoryTests : IDisposable
         result.Should().HaveCount(1);
     }
 
+    // --- CountSessionsStartingInAsync ---
+
+    [Fact]
+    public async Task CountSessionsStartingInAsync_leaves_out_a_session_that_only_reaches_into_the_window()
+    {
+        var from = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
+        await SeedAsync(
+            CreateEntity(TenantA, from.AddHours(-2), from.AddHours(6)),
+            CreateEntity(TenantA, from, from.AddHours(8)),
+            CreateEntity(TenantA, from.AddHours(22), from.AddHours(30)));
+
+        (await _repository.CountSessionsStartingInAsync(from, from.AddHours(12))).Should().Be(1);
+        (await _repository.CountSessionsStartingInAsync(from, null)).Should().Be(2);
+        (await _repository.CountSessionsStartingInAsync(null, null)).Should().Be(3);
+    }
+
     // --- CountSessionsAsync ---
 
     [Fact]

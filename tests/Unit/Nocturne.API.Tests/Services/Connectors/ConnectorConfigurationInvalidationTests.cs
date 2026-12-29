@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
@@ -76,6 +77,8 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [new RecordingInvalidator(_invalidated), nudge],
             TimeProvider.System,
@@ -215,6 +218,19 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
 
     private async Task<bool> HeldAsync() =>
         await _configurations.GetVendorStateAsync(CanonicalName, ConnectorVendorStateKeys.SignInHold, default) is not null;
+
+    [Fact]
+    public async Task SaveRuntimeSecretsAsync_LeavesADeletedConnectorDeleted()
+    {
+        await _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse("{\"enabled\":true}"));
+        await _service.DeleteConfigurationAsync(ConnectorName);
+
+        var stored = await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" });
+
+        stored.Should().BeFalse();
+        (await _configurations.FindAsync(CanonicalName, default)).Should().BeNull();
+    }
 
     [Fact]
     public async Task SetActiveAsync_InvalidatesForTheTenant()

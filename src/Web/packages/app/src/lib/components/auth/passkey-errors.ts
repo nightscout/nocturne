@@ -6,7 +6,7 @@
  * Callers pass the error here and log the original to the console.
  */
 
-import { describeSubmitError } from "#lib/forms/submit-error.js";
+import { describeSubmitError, type ProblemCodeMessages } from "#lib/forms/submit-error.js";
 import {
   alreadyRegistered,
   blocked,
@@ -63,11 +63,13 @@ export type PasskeyCeremony = "login" | "register";
  * @param err The thrown value.
  * @param ceremony Whether the user was signing in or creating a passkey.
  * @param fallback Shown when nothing more specific applies.
+ * @param codes The sentences the caller has for the server's problem codes.
  */
 export function describePasskeyError(
   err: unknown,
   ceremony: PasskeyCeremony,
-  fallback = stepFailed()
+  fallback = stepFailed(),
+  codes?: ProblemCodeMessages
 ): string {
   if (err instanceof CeremonyOptionsError) return optionsFailed();
 
@@ -91,5 +93,5 @@ export function describePasskeyError(
   }
 
   // Errors from our own server: a 4xx message is written for the user.
-  return describeSubmitError(err, fallback);
+  return describeSubmitError(err, fallback, codes);
 }

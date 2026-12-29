@@ -49,6 +49,13 @@ public class RecoveryCodeService : IRecoveryCodeService
     /// <inheritdoc />
     public async Task<List<string>> GenerateCodesAsync(Guid subjectId)
     {
+        var (codes, hashes) = NewCodes();
+        await _codes.ReplaceAsync(subjectId, hashes, DateTime.UtcNow, CancellationToken.None);
+        return codes;
+    }
+
+    private (List<string> Codes, List<string> Hashes) NewCodes()
+    {
         var codes = new List<string>(CodeCount);
         var hashes = new List<string>(CodeCount);
 
@@ -59,16 +66,18 @@ public class RecoveryCodeService : IRecoveryCodeService
             hashes.Add(Hash(NormalizeCode(code)));
         }
 
-        await _codes.ReplaceAsync(subjectId, hashes, DateTime.UtcNow, CancellationToken.None);
-
-        return codes;
+        return (codes, hashes);
     }
 
     /// <inheritdoc />
-    public async Task<List<string>?> GenerateFirstCodesAsync(Guid subjectId) =>
-        await _codes.AnyAsync(subjectId, CancellationToken.None)
-            ? null
-            : await GenerateCodesAsync(subjectId);
+    public async Task<List<string>?> GenerateFirstCodesAsync(Guid subjectId)
+    {
+        if (await _codes.AnyAsync(subjectId, CancellationToken.None))
+            return null;
+
+        var (codes, hashes) = NewCodes();
+        return await _codes.StoreFirstAsync(subjectId, hashes, DateTime.UtcNow, CancellationToken.None) ? codes : null;
+    }
 
     /// <inheritdoc />
     public async Task<List<string>?> GenerateFirstCodesForSignInAsync(Guid subjectId, bool showsRecoveryCodes) =>

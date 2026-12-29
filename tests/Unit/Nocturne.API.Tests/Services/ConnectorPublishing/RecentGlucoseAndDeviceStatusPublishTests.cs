@@ -30,6 +30,7 @@ using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
+using Nocturne.Tests.Shared.Connectors;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -550,7 +551,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
     private static DevicePublisher DevicePublisher(IDeviceStatusService deviceStatuses, IDecomposedDeviceStatusKeys keys) =>
         new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(), new AuditContext(),
             Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-            Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), keys, TimeProvider.System, new PublishSkipTally(),
+            Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), keys, TimeProvider.System, new InMemoryConnectorStateStore(), new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
 
     private GlucosePublisher RealGlucosePublisher()

@@ -162,6 +162,23 @@ public sealed class SessionCookieExtensionsTests
         }
     }
 
+    [Theory]
+    [InlineData(".nocturne.run")]
+    [InlineData(null)]
+    public void ClearSessionCookies_deletes_the_platform_access_grant_where_it_is_written(string? domain)
+    {
+        var (response, cookies) = NewResponse();
+        var options = Options(domain);
+        options.Cookie.Domain = domain;
+
+        response.ClearSessionCookies(options);
+
+        var header = cookies().Should().ContainSingle(
+            c => c.StartsWith($"{options.Cookie.PlatformAccessName}=", StringComparison.Ordinal)).Subject;
+        header.Should().Contain("expires=Thu, 01 Jan 1970");
+        header.Contains("domain=.nocturne.run", StringComparison.OrdinalIgnoreCase).Should().Be(domain is not null);
+    }
+
     [Fact]
     public void ClearSessionCookies_deletes_host_scoped_cookies_when_not_widened()
     {

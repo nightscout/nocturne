@@ -53,10 +53,16 @@ public interface IExternalNotificationService
     /// <see cref="NotificationArchiveReason.Withdrawn"/>. The key stays used: sending it again sends
     /// nothing.
     /// </summary>
+    /// <remarks>
+    /// For an app, <paramref name="grantingSubjectId"/> is the member who granted it, and null for the operator. As
+    /// for a send, only an owner's or an administrator's app reaches the other members' notices; for anyone else's
+    /// they are not there.
+    /// </remarks>
     Task<ExternalNotificationOutcome<ExternalNotificationWithdrawResult>> WithdrawAsync(
         ExternalNotificationSender sender,
         TenantContext tenant,
         string key,
+        Guid? grantingSubjectId,
         CancellationToken ct);
 }
 
@@ -135,6 +141,7 @@ public sealed class ExternalNotificationService(
         ExternalNotificationSender sender,
         TenantContext tenant,
         string key,
+        Guid? grantingSubjectId,
         CancellationToken ct)
     {
         if (!ExternalNotificationRules.IsValidKey(key))
@@ -144,7 +151,15 @@ public sealed class ExternalNotificationService(
                 $"The key must be 1 to {ExternalNotificationRules.MaxKeyLength} letters, digits, '.', '_', ':' or '-'."));
         }
 
+        var now = clock.GetUtcNow().UtcDateTime;
         var entries = await ledger.ListAsync(sender, tenant.TenantId, key, ct);
+        if (sender.Kind == ExternalSenderKind.App && entries.Any(e => e.SubjectId != grantingSubjectId))
+        {
+            var people = await memberships.ListLivePeopleAsync(tenant.TenantId, now, ct);
+            if (!ReachesOtherMembers(people.FirstOrDefault(p => p.SubjectId == grantingSubjectId)))
+                entries = [.. entries.Where(e => e.SubjectId == grantingSubjectId)];
+        }
+
         if (entries.Count == 0)
         {
             return Refused<ExternalNotificationWithdrawResult>(new ExternalNotificationRefusal(
@@ -154,7 +169,6 @@ public sealed class ExternalNotificationService(
         await using var scope = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
         var notifications = scope.ServiceProvider.GetRequiredService<IInAppNotificationService>();
 
-        var now = clock.GetUtcNow().UtcDateTime;
         var withdrawn = 0;
         foreach (var entry in entries.Where(e => e.WithdrawnAt is null))
         {
@@ -194,8 +208,7 @@ public sealed class ExternalNotificationService(
             if (audience is null)
                 return (granter is null ? [] : [granter.SubjectId], null);
 
-            if (granter is null
-                || !TenantOwnership.HoldsAnyOf(granter.SubjectKind, granter.Roles.Select(r => r.Slug), RoleSeeds.Owner, RoleSeeds.Admin))
+            if (!ReachesOtherMembers(granter))
             {
                 return ([], new ExternalNotificationRefusal(
                     StatusCodes.Status403Forbidden,
@@ -233,6 +246,11 @@ public sealed class ExternalNotificationService(
 
         return (await subjects.GetManyAsync(recipients, ct)).ToDictionary(s => s.Id, s => s.PreferredLanguage);
     }
+
+    /// <summary>Whether an app <paramref name="granter"/> connected reaches members other than them.</summary>
+    private static bool ReachesOtherMembers(TenantMemberRecord? granter) =>
+        granter is not null
+        && TenantOwnership.HoldsAnyOf(granter.SubjectKind, granter.Roles.Select(r => r.Slug), RoleSeeds.Owner, RoleSeeds.Admin);
 
     private async Task<ExternalNotificationRecipient> CreateAsync(
         IInAppNotificationService notifications,

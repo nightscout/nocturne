@@ -377,7 +377,8 @@ public class PasskeyService : IPasskeyService
                 await _passkeys.ExistsAsync(args.CredentialId, ct),
         });
 
-        await _passkeys.RecordUseAsync(stored.Credential.Id, result.SignCount, DateTime.UtcNow, CancellationToken.None);
+        if (!await _passkeys.RecordUseAsync(stored.Credential.Id, result.SignCount, DateTime.UtcNow, CancellationToken.None))
+            throw new PasskeyRefusedException("Credential not found.");
 
         var subject = stored.Holder;
 

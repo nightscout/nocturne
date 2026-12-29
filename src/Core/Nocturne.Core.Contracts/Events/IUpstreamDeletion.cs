@@ -15,7 +15,7 @@ public interface IUpstreamDeletion<T>
     /// <summary>
     /// Runs <paramref name="delete"/> and, when it <paramref name="deleted"/> something, removes the upstream
     /// copies of the records <paramref name="ids"/> named that upstream had accepted a send of. What was sent
-    /// is read before the delete, as the live rows alone say it.
+    /// is read before the delete where the live rows alone say it, and after it where the deleted ones keep it.
     /// </summary>
     /// <param name="ids">The ids the records are deleted by: a legacy id or a row's uuid.</param>
     /// <param name="delete">The local delete, always run once.</param>

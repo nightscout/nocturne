@@ -4,7 +4,7 @@ import {
   AlertPayloadKind,
   AlertRuleSeverity,
   StateSpanCategory,
-  type ActiveExcursionResponse,
+  type ChatActiveAlert,
 } from "@nocturne/api-client";
 import type { AlertPayload, AlertRecipient } from "../types.js";
 import { formatRate, readingText, timeAgo } from "../lib/format.js";
@@ -15,6 +15,7 @@ import { CARD_TEXT, ruleNoticeText } from "../lib/alert-card-text.js";
 import { UNKNOWN_RECIPIENT, forecastOffText } from "../lib/missing-setting-text.js";
 import { describeHeldFacts } from "../lib/held-facts.js";
 import { describeMetBy } from "../lib/met-by.js";
+import { withoutMentions } from "../lib/mentions.js";
 
 /**
  * The condition kinds that fire on readings stopping, so a payload of one with no glucose value is
@@ -37,7 +38,12 @@ function openStateNotice(state: AlertPayload["openState"]) {
 }
 
 export function AlertCard(props: { payload: AlertPayload; recipient?: AlertRecipient }) {
-  const { payload, recipient = UNKNOWN_RECIPIENT } = props;
+  const { recipient = UNKNOWN_RECIPIENT } = props;
+  const payload = {
+    ...props.payload,
+    ruleName: withoutMentions(props.payload.ruleName),
+    subjectName: withoutMentions(props.payload.subjectName),
+  };
   const display = recipient.display ?? UNKNOWN_DISPLAY;
   const { unit } = display;
   if (payload.kind === AlertPayloadKind.Unevaluable) {
@@ -155,23 +161,20 @@ export function AcknowledgedCard(props: { title?: string; detail: string }) {
   );
 }
 
-function status(excursion: ActiveExcursionResponse, clock: ReaderClock): string {
+function status(excursion: ChatActiveAlert, clock: ReaderClock): string {
   if (excursion.acknowledgedAt) return "Acknowledged";
   const snoozedUntil = clockTime(excursion.snoozedUntil, clock);
   return snoozedUntil ? `Snoozed until ${snoozedUntil}` : "Firing";
 }
 
-export function ActiveAlertsCard(props: {
-  excursions: ActiveExcursionResponse[];
-  clock: ReaderClock;
-}) {
+export function ActiveAlertsCard(props: { excursions: ChatActiveAlert[]; clock: ReaderClock }) {
   return (
     <Card title="Active alerts">
       <Fields>
         {props.excursions.map((excursion) => (
           <Field
             key={excursion.id}
-            label={excursion.ruleName ?? "Alert"}
+            label={withoutMentions(excursion.ruleName ?? "Alert")}
             value={`${status(excursion, props.clock)}, started ${
               excursion.startedAt
                 ? timeAgo(new Date(excursion.startedAt).getTime())

@@ -296,7 +296,12 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
 
         Id(listed).Should().Be(Id(made));
         listed.ContainsKey("accessToken").Should().BeFalse();
-        if (caller is not "deactivated")
+        if (caller == "demo")
+        {
+            (await client.PutAsJsonAsync(Subjects, new { _id = Id(made), name = "LoopFollow" }))
+                .StatusCode.Should().Be(HttpStatusCode.Forbidden, "the demo account edits no token");
+        }
+        else if (caller is not "deactivated")
         {
             var put = await client.PutAsJsonAsync(Subjects, new { _id = Id(made), name = "LoopFollow" });
             put.StatusCode.Should().Be(HttpStatusCode.OK);

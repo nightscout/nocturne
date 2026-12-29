@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 
@@ -25,5 +26,9 @@ public class PatientInsulinValidator : AbstractValidator<PatientInsulin>
             .WithMessage(x => $"No catalog formulation has the id '{x.FormulationId}'.");
         RuleFor(x => x.Curve).MaximumLength(ColumnLengths.PatientInsulin.Curve);
         RuleFor(x => x.EndDate).NotBefore(x => x.StartDate);
+        RuleFor(x => x.StartDate).WithinCalendar();
+        RuleFor(x => x.EndDate).WithinCalendar();
+        RuleFor(x => x.Dia).WithinLimit(ValueLimits.InsulinActionHours);
+        RuleFor(x => x.Peak).WithinLimit(ValueLimits.Minutes);
     }
 }
