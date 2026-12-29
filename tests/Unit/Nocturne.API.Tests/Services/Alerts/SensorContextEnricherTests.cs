@@ -16,6 +16,7 @@ using Nocturne.API.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts.Engines;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Tests.Services.Alerts.Engines;
 using Nocturne.API.Tests.Services.Glucose;
 using Nocturne.API.Tests.TestDoubles;
@@ -515,7 +516,7 @@ public partial class SensorContextEnricherTests
     public async Task LiveIob_IsCalculatedFresh_NotServedFromTheReadersOneMinuteCache()
     {
         var cache = TestTenantCache.Create(partition: "full");
-        cache.SetLocal("iobcob:current", new IobCobReading(
+        cache.SetLocal($"iobcob:current:{ScheduleReading.Aaps}", new IobCobReading(
             new IobResult { Iob = 9.0 }, new CobResult { Cob = 90 },
             new IobCobInputs([], [], [], PumpSuspensions.None)), TimeSpan.FromMinutes(1));
         var enricher = BuildEnricher(iobCobCache: cache);
@@ -2255,7 +2256,7 @@ public partial class SensorContextEnricherTests
         var deps2 = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System,
+                TestTenantCache.Create(partition: null), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System,
                 NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object, _cobCalculator.Object, _treatmentService.Object,
             _deviceEventRepository.Object, _pumpSnapshotRepository.Object,
@@ -2471,7 +2472,7 @@ public partial class SensorContextEnricherTests
             .Setup(s => s.GetProfileSpansForRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long from, long to, CancellationToken _) => [new ProfileSpan("Default", from, to, null)]);
         var five = new DateTime(2026, 3, 22, 5, 0, 0, DateTimeKind.Utc);
-        var six = five.AddHours(1);
+        var six = five.AddHours(1).AddSeconds(-30);
         var context = BaseContext() with { LatestValue = 75m };
 
         foreach (var rule in TargetAndBucketRules())
@@ -3492,7 +3493,7 @@ public partial class SensorContextEnricherTests
                         new(0, long.MaxValue, new TherapySnapshot(4, 30, null, null, 0, null, null)),
                     }))),
                 MockBasalSegments.None().Object, _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                iobCobCache ?? TestTenantCache.Create(partition: null), reads ?? new CategoryReadContext(), _timeProvider, NullLogger<IobCobReader>.Instance),
+                iobCobCache ?? TestTenantCache.Create(partition: null), new ScheduleConvention(), reads ?? new CategoryReadContext(), _timeProvider, NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
             _treatmentService.Object,

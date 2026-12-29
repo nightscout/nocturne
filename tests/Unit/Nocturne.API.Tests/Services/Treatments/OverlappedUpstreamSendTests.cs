@@ -234,7 +234,7 @@ public sealed class OverlappedUpstreamSendTests
     public async Task A_calculation_a_dose_joins_during_its_send_is_sent_as_the_dose()
     {
         _duringTheSend = () => Overwrite(
-            new Treatment { Id = OtherRow.ToString(), RecordId = OtherRow, CalculationRecordId = Row, Insulin = 4 });
+            new Treatment { Id = OtherRow.ToString(), RecordId = OtherRow, DosePartIds = [Guid.NewGuid(), Row], Insulin = 4 });
 
         await EditAsync();
 
