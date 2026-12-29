@@ -11,7 +11,7 @@ namespace Nocturne.Core.Clinical.LoopAnalysis;
 /// (<see cref="IsFast"/>) from <see cref="CutoffFromHour"/>, since after a meal a rise is the meal's.
 /// A slower unannounced rise does not end it: the climb this rule looks for is one. A night is skipped when its
 /// window is shorter than <see cref="MinimumWindowMs"/> or its analysed readings are fewer than
-/// <see cref="MinimumReadingShare"/> of those the sensor's cadence gives it.
+/// <see cref="MinimumReadingShare"/> of those its source usually sends in that time.
 /// </summary>
 /// <remarks>
 /// The rise is the largest climb from a running minimum: from the last lowest reading before it, so
@@ -48,7 +48,6 @@ public static class EarlyMorningRiseDetector
         var found = new List<Found>();
         var nights = 0;
         var (firstDay, starts) = LocalSlotBinning.DayStarts(c.From, c.To, c.Zone);
-        var cadenceMs = c.CadenceMinutes * LocalSlotBinning.MinuteMs;
         for (var d = 0; d < starts.Length - 1; d++)
         {
             var day = firstDay.AddDays(d);
@@ -60,7 +59,7 @@ public static class EarlyMorningRiseDetector
             if (end - from < MinimumWindowMs || end > Math.Min(c.To, c.Now))
                 continue;
             var readings = c.ReadingsBetween(from, end).Where(r => c.Mask.Glucose.Contains(r.Mills)).ToList();
-            if (readings.Count < MinimumReadingShare * (end - from) / cadenceMs)
+            if (readings.Sum(r => c.IntervalMinutesFrom(r.Mills)) * LocalSlotBinning.MinuteMs < MinimumReadingShare * (end - from))
                 continue;
             nights++;
 
