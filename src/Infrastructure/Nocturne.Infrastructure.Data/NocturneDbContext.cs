@@ -1427,7 +1427,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             if (!string.Equals(stripped, value, StringComparison.Ordinal))
             {
                 property.CurrentValue = stripped;
-                if (entry.State is EntityState.Modified && string.Equals(property.OriginalValue as string, stripped, StringComparison.Ordinal))
+                if (entry.State is EntityState.Modified && property.Metadata.GetValueComparer().Equals(property.OriginalValue, stripped))
                     property.IsModified = false;
             }
         }

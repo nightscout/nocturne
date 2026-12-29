@@ -204,7 +204,7 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// </summary>
     protected virtual bool LeavesHiddenAsStored => false;
 
-    /// <summary>The properties of a row that the server settles, so a record sent again can come with another value of them.</summary>
+    /// <summary>The properties of a row that the server can settle, so a record sent again can come with another value of them.</summary>
     protected virtual IReadOnlyList<string> SettledProperties => [];
 
     /// <summary>
@@ -213,8 +213,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// out, and must not be saved after.
     /// </summary>
     /// <remarks>
-    /// For a row the history clamp hides, the answer tells the writer whether it holds what they sent. The whole record is
-    /// compared, so that they learn this only of a record they already have, and not of one field at a time.
+    /// The answer tells the writer whether the hidden row holds what they sent. The whole record is compared, so a writer
+    /// must know every other field to find out one.
     /// </remarks>
     private bool IsStoredAsSent(NocturneDbContext ctx, TEntity existing, TModel model)
     {

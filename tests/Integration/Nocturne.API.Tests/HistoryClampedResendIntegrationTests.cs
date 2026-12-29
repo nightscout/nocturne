@@ -364,6 +364,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         { "notes", "another note", HttpStatusCode.Conflict },
         { "notes", null, HttpStatusCode.Conflict },
         { "enteredBy", "another", HttpStatusCode.Conflict },
+        { "device", "another", HttpStatusCode.Conflict },
     };
 
     /// <summary>
@@ -389,7 +390,8 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             ["device"] = "a pump \0 with a character no column stores",
         };
         var requested = Switch("requested", "Requested", -60, "Weekday");
-        requested["notes"] = "the stored note";
+        const string note = "a note \0 with a character no column stores";
+        requested["notes"] = note;
         const string uploads = "/api/v4/profile/activations/uploads";
         foreach (var made in new[]
         {
@@ -428,13 +430,13 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await StoredAsync()).Should().Equal(before);
         if (expected != HttpStatusCode.OK)
         {
-            answer.Should().NotContain("the stored note").And.NotContain("Weekday");
+            answer.Should().NotContain("a note").And.NotContain("Weekday");
             return;
         }
 
         var answered = JsonNode.Parse(answer)!;
         answered["startMills"]!.GetValue<long>().Should().Be(new DateTimeOffset(now.AddHours(-60)).ToUnixTimeMilliseconds());
-        answered["notes"]!.GetValue<string>().Should().Be("the stored note", "the credential sent it");
+        answered["notes"]!.GetValue<string>().Should().Be(note, "the credential sent it");
         answered["endMills"].Should().BeNull("the credential cannot read the switch that ended this one");
     }
 
