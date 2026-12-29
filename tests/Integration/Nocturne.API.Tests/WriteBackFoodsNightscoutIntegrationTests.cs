@@ -87,7 +87,12 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
             case "renamed over v1":
                 await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/food", new JsonObject
                 {
-                    ["_id"] = food.ToString(), ["type"] = "food", ["name"] = "stew", ["portion"] = 1, ["carbs"] = 25, ["unit"] = "g",
+                    ["_id"] = food.ToString(),
+                    ["type"] = "food",
+                    ["name"] = "stew",
+                    ["portion"] = 1,
+                    ["carbs"] = 25,
+                    ["unit"] = "g",
                 });
                 break;
             case "renamed by a connector":
@@ -189,7 +194,10 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         var second = await CreateV4Async(Carbs, V4(d => d["carbs"] = 30, 10));
         JsonObject Match(string carbs) => new()
         {
-            ["foodEntryId"] = entry.Id.ToString(), ["carbIntakeId"] = carbs, ["carbs"] = 25, ["timeOffsetMinutes"] = 0,
+            ["foodEntryId"] = entry.Id.ToString(),
+            ["carbIntakeId"] = carbs,
+            ["carbs"] = 25,
+            ["timeOffsetMinutes"] = 0,
         };
         await V4Async(HttpMethod.Post, "meal-matching/accept", Match(first));
         (await FoodsUpstreamAsync()).Should().Equal("soup", null);

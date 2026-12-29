@@ -651,6 +651,28 @@ public class V4TreatmentWritesTests
         _absorbed.Should().ContainSingle().Which.Should().Equal(stayed);
     }
 
+    /// <summary>A connector can link thousands of foods to its own carbs, none of which goes upstream.</summary>
+    [Fact]
+    public async Task TheFoodOfAConnectorsOwnCarbs_WaitsForNoOtherSend()
+    {
+        var own = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 20, LegacyId = "pump-1", DataSource = "pump-connector" };
+        _connectors.Add(own.Id);
+        var hung = new TaskCompletionSource();
+        _answer = _ => hung.Task;
+        var other = SendAsync(Edited(5), _bolus);
+        var food = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { OnlySent = true };
+        food.CarbsWithFoods[own.Id] = 0;
+
+        await _sender().SendAsync(food).WaitAsync(TimeSpan.FromSeconds(30));
+
+        other.IsCompleted.Should().BeFalse();
+        hung.SetResult();
+        await other;
+        _updates.Should().ContainSingle().Which.Carbs.Should().BeNull();
+    }
+
     /// <summary>The document sent carries what the app sent again, so the app's own would count that twice.</summary>
     [Fact]
     public async Task ACorrectionByAConnector_ThatCarriesWhatTheAppSentAgain_TakesThePlaceOfItsDocument()

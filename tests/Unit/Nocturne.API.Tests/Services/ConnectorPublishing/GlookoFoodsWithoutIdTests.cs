@@ -69,7 +69,7 @@ public sealed class GlookoFoodsWithoutIdTests : IDisposable
             contexts, Mock.Of<IDuplicateLinker>(), new Nocturne.API.Services.Audit.AuditContext { IsSystem = true },
             NullLogger<CarbIntakeRepository>.Instance, _store.Changes);
 
-        _linker = new MealMatchLinker(_entries, carbs, new TreatmentFoodRepository(contexts), UnannouncedFoods.Create(), NullLogger<MealMatchLinker>.Instance);
+        _linker = new MealMatchLinker(_entries, carbs, new TreatmentFoodRepository(contexts), NullLogger<MealMatchLinker>.Instance);
 
         var publisher = new Mock<IConnectorPublisher> { DefaultValue = DefaultValue.Mock };
         publisher.SetupGet(p => p.IsAvailable).Returns(true);

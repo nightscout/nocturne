@@ -77,10 +77,37 @@ internal sealed class ServedRowChanges(
     /// <param name="write">The write.</param>
     /// <param name="ct">Cancels the first read and the write.</param>
     /// <param name="joins">The correlation id the write moves the rows to, if any.</param>
-    /// <param name="foodsChanged">Told of the carb intakes whose treatments are served with another food than before the write.</param>
-    public async Task<T> AnnounceAsync<T>(
-        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct, Guid? joins = null,
-        Action<IReadOnlyCollection<Guid>>? foodsChanged = null)
+    public Task<T> AnnounceAsync<T>(
+        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, CancellationToken ct, Guid? joins = null) =>
+        AnnounceAsync(rows, write, joins, foodsChanged: null, ct);
+
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Treatments.ITreatmentService.AnnouncingFoodsAsync{T}"/>
+    /// <param name="carbIntakeIds">The carbs.</param>
+    /// <param name="write">The write.</param>
+    /// <param name="upstream">Sends the treatments; none in tests that send none.</param>
+    /// <param name="ct">Cancels the first read and the write.</param>
+    public async Task<T> AnnounceFoodsAsync<T>(
+        Func<Task<IReadOnlyCollection<Guid>>> carbIntakeIds, Func<Task<T>> write, V4TreatmentChanges? upstream, CancellationToken ct)
+    {
+        IReadOnlyCollection<Guid> changed = [];
+        try
+        {
+            return await AnnounceAsync(
+                async () => [.. (await carbIntakeIds()).Select(id => new StoredTreatmentRow(typeof(CarbIntake), id))],
+                write, joins: null, carbs => changed = carbs, ct);
+        }
+        finally
+        {
+            // The write can fail after its commit.
+            if (upstream is not null)
+                await upstream.SendFoodsAsync(changed);
+        }
+    }
+
+    /// <remarks><paramref name="foodsChanged"/> is told of the carbs whose treatments are served with another food than before the write.</remarks>
+    private async Task<T> AnnounceAsync<T>(
+        Func<Task<IReadOnlyCollection<StoredTreatmentRow>>> rows, Func<Task<T>> write, Guid? joins,
+        Action<IReadOnlyCollection<Guid>>? foodsChanged, CancellationToken ct)
     {
         var gate = Gates.GetOrAdd(services.GetService<ITenantAccessor>()?.TenantId ?? Guid.Empty, _ => new SemaphoreSlim(1, 1));
         var entered = await gate.WaitAsync(TurnWithin, ct);
