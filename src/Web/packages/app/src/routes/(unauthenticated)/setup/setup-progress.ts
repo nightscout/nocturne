@@ -3,7 +3,8 @@ import { z } from "zod";
 const SETUP_PROGRESS_KEY = "nocturne.setup.progress";
 
 const setupProgressSchema = z.object({
-  path: z.enum(["fresh", "migration"]),
+  /** Null until the person picks one. The steps before that are the same on each path. */
+  path: z.enum(["fresh", "migration"]).nullable(),
   step: z.string(),
   furthest: z.string(),
   /** The connector chosen on the fresh path, or the connected Nightscout on the migration path. */
@@ -25,7 +26,7 @@ export type SetupProgress = z.infer<typeof setupProgressSchema>;
  * none or it does not fit them.
  */
 export function readSetupProgress(
-  steps: Record<SetupProgress["path"], readonly { id: string }[]>
+  steps: Record<NonNullable<SetupProgress["path"]>, readonly { id: string }[]>
 ): (Omit<SetupProgress, "step" | "furthest"> & { step: number; furthest: number }) | null {
   let stored: unknown;
   try {
@@ -37,7 +38,8 @@ export function readSetupProgress(
   const parsed = setupProgressSchema.safeParse(stored);
   if (!parsed.success) return null;
 
-  const position = (id: string) => steps[parsed.data.path].findIndex((step) => step.id === id);
+  const position = (id: string) =>
+    steps[parsed.data.path ?? "fresh"].findIndex((step) => step.id === id);
   const step = position(parsed.data.step);
   if (step < 0) return null;
   return { ...parsed.data, step, furthest: Math.max(step, position(parsed.data.furthest)) };

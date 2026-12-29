@@ -367,7 +367,7 @@ describe("the plan of a setup guide link", () => {
   const hold = (accepted: boolean) => {
     writePlan({
       ids: ["member-account", "public-link", "clock"],
-      acceptedBy: accepted ? "dev.subject-1" : undefined,
+      acceptedBy: accepted ? "subject-1" : undefined,
     });
     Object.assign(pageState.data, { tenantSlug: "dev", user: { subjectId: "subject-1" } });
     guidePlan.restore();

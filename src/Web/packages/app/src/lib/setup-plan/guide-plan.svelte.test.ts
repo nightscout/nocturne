@@ -9,7 +9,7 @@ const startAddress = location.pathname + location.search;
 /** Puts a link in the address without the event that a person's own navigation has. */
 const open = (address: string) => history.replaceState({ kept: true }, "", address);
 
-const ME = "dev.subject-1";
+const ME = "subject-1";
 const signIn = (subjectId?: string) => {
   page.data = subjectId ? { tenantSlug: "dev", user: { subjectId } } : {};
 };
@@ -100,8 +100,8 @@ describe("a plan in the tab", () => {
   it.each([
     ["not JSON", "{"],
     ["not a plan", "[1]"],
-    ["ids that are no list", '{"ids":"dexcom","acceptedBy":"dev.subject-1"}'],
-    ["no known id", '{"ids":["<b>x</b>",3,null],"acceptedBy":"dev.subject-1"}'],
+    ["ids that are no list", '{"ids":"dexcom","acceptedBy":"subject-1"}'],
+    ["no known id", '{"ids":["<b>x</b>",3,null],"acceptedBy":"subject-1"}'],
   ])("is no plan when the storage holds %s", (_what, stored) => {
     sessionStorage.setItem(KEY, stored);
     expect(readPlan()).toBeNull();
@@ -147,17 +147,59 @@ describe("a plan in the tab", () => {
     expect([...guidePlan.accepted]).toEqual(["dexcom"]);
   });
 
-  it("is used for a new account that the page does not know yet, which is asked again later", () => {
-    signIn();
+  it("stays in use on a site whose address names no tenant", () => {
+    page.data = { tenantSlug: null, user: { subjectId: "subject-1" } };
     writePlan({ ids: ["dexcom"] });
     guidePlan.restore();
     guidePlan.accept();
+    guidePlan.restore();
     expect([...guidePlan.accepted]).toEqual(["dexcom"]);
-    expect(guidePlan.asked).toBeNull();
 
-    signIn("subject-1");
+    page.data = { tenantSlug: null, user: { subjectId: "subject-2" } };
     guidePlan.restore();
     expect(guidePlan.accepted.size).toBe(0);
-    expect(guidePlan.asked).toEqual(["dexcom"]);
+    expect(readPlan()).toBeNull();
+  });
+
+  describe("with the yes of an account that the page does not know yet", () => {
+    beforeEach(() => {
+      signIn();
+      writePlan({ ids: ["dexcom"] });
+      guidePlan.restore();
+      guidePlan.accept();
+    });
+
+    it("is in use, and goes to that account when the page knows it", () => {
+      expect([...guidePlan.accepted]).toEqual(["dexcom"]);
+      expect(guidePlan.asked).toBeNull();
+
+      signIn("subject-1");
+      guidePlan.restore();
+
+      expect([...guidePlan.accepted]).toEqual(["dexcom"]);
+      expect(readPlan()?.acceptedBy).toBe(ME);
+    });
+
+    it("is asked about again after a load, when nobody can tell whose yes it was", () => {
+      const stored = sessionStorage.getItem(KEY)!;
+      guidePlan.discard();
+      sessionStorage.setItem(KEY, stored);
+      signIn("subject-2");
+
+      guidePlan.restore();
+
+      expect(guidePlan.accepted.size).toBe(0);
+      expect(guidePlan.asked).toEqual(["dexcom"]);
+    });
+
+    it("does not give the yes to a new link", () => {
+      open("/setup#plan=trio");
+      takePlanFromAddress();
+      signIn("subject-1");
+
+      guidePlan.restore();
+
+      expect(guidePlan.asked).toEqual(["trio"]);
+    });
   });
 });

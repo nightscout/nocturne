@@ -1150,7 +1150,7 @@ describe("the plan of a setup guide link", () => {
     expect(page.getByTestId("alerts-planned").elements()).toHaveLength(0);
     await plain.unmount();
 
-    writePlan({ ids: ["discord", "email", "sms", "dexcom"], acceptedBy: "dev.subject-1" });
+    writePlan({ ids: ["discord", "email", "sms", "dexcom"], acceptedBy: "subject-1" });
     pageState.data = {
       tenantSlug: "dev",
       user: { subjectId: "subject-1" },

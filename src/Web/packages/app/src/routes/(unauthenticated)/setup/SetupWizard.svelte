@@ -308,8 +308,7 @@
   async function restoreProgress() {
     const stored = readSetupProgress(STEPS);
     if (!stored) return;
-    // Before the path step is done, only a path that the plan does not give is a person's choice.
-    if (stored.furthest > PATH_STEP || stored.path !== path) pickedPath = stored.path;
+    pickedPath = stored.path;
     furthestStep = stored.furthest;
     sourceResult = stored.source;
     importResult = stored.importResult;
@@ -346,7 +345,7 @@
     const furthest = steps[furthestStep];
     if (!step || !furthest) return;
     writeSetupProgress({
-      path,
+      path: pickedPath,
       step: step.id,
       furthest: furthest.id,
       connector:

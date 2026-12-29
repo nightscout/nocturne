@@ -7,7 +7,7 @@ import { guidePlan } from "./guide-plan.svelte.js";
 import { readPlan, writePlan } from "./plan-storage.js";
 import PlanQuestion from "./PlanQuestion.svelte";
 
-const ME = "dev.subject-1";
+const ME = "subject-1";
 const signIn = (subjectId: string) => {
   appPage.data = { tenantSlug: "dev", user: { subjectId } };
 };

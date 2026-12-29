@@ -5,8 +5,8 @@ const PLAN_KEY = "nocturne.setup.plan";
 export interface HeldPlan {
   ids: PlanProductId[];
   /**
-   * The owner who said yes, or null when that account is so new that the page does not know it yet.
-   * Absent until somebody answers. Null is read back as absent, so such an owner is asked again.
+   * The subject of the owner who said yes, or null when that account is so new that the page does
+   * not know it yet. Absent until somebody answers.
    */
   acceptedBy?: string | null;
 }
@@ -20,9 +20,8 @@ export function readPlan(): HeldPlan | null {
     if (!stored || typeof stored !== "object" || !("ids" in stored)) return unstored;
     const ids = Array.isArray(stored.ids) ? knownPlanIds(stored.ids) : [];
     if (ids.length === 0) return null;
-    return "acceptedBy" in stored && typeof stored.acceptedBy === "string"
-      ? { ids, acceptedBy: stored.acceptedBy }
-      : { ids };
+    const acceptedBy = "acceptedBy" in stored ? stored.acceptedBy : undefined;
+    return typeof acceptedBy === "string" || acceptedBy === null ? { ids, acceptedBy } : { ids };
   } catch {
     return unstored;
   }

@@ -930,7 +930,7 @@ describe("setup after a reload", () => {
     await render(SetupPage);
 
     await expect.element(page.getByText("Step 1 of 6")).toBeVisible();
-    await expect.poll(stored).toMatchObject({ path: "fresh", step: "who", furthest: "who" });
+    await expect.poll(stored).toMatchObject({ path: null, step: "who", furthest: "who" });
   });
 
   it("forgets the progress once setup is recorded as finished, and only then", async () => {
@@ -1071,5 +1071,42 @@ describe("the plan of a setup guide link", () => {
     await render(SetupPage);
     await expect.element(page.getByTestId("plan-in-use")).toBeVisible();
     await expect.element(freshCard()).toBeChecked();
+  });
+
+  describe("over a reload", () => {
+    const signedIn = {
+      effectivePermissions: ["*"],
+      tenantSlug: null,
+      user: { subjectId: "subject-1" },
+    };
+
+    it("leaves no path behind when another link takes its place", async () => {
+      appPage.data = signedIn;
+      const first = await render(SetupPage);
+      await ask().click();
+      await skipButton().click();
+      await expect.element(migrationCard()).toBeChecked();
+      await first.unmount();
+
+      writePlan({ ids: ["dexcom"] });
+      await render(SetupPage);
+
+      await expect.element(ask()).toBeVisible();
+      await expect.element(freshCard()).toBeChecked();
+    });
+
+    it("leaves the person the path that they selected and the plan gives too", async () => {
+      appPage.data = signedIn;
+      const first = await render(SetupPage);
+      await skipButton().click();
+      await migrationCard().click();
+      await ask().click();
+      await first.unmount();
+
+      await render(SetupPage);
+      await page.getByRole("button", { name: "Remove the plan" }).click();
+
+      await expect.element(migrationCard()).toBeChecked();
+    });
   });
 });

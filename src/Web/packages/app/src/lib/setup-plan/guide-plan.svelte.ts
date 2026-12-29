@@ -5,10 +5,8 @@ import { readPlan, takePlanFromAddress, writePlan, type HeldPlan } from "./plan-
 
 const NONE: ReadonlySet<PlanProductId> = new Set();
 
-function currentMember(): string | null {
-  const { tenant, subject } = memberOwner(page.data ?? {});
-  return tenant && subject ? `${tenant}.${subject}` : null;
-}
+/** The storage of a tab belongs to one site, so the subject alone names the member. */
+const currentMember = (): string | null => memberOwner(page.data ?? {}).subject || null;
 
 class GuidePlan {
   #held = $state.raw<HeldPlan | null>(null);
@@ -31,8 +29,14 @@ class GuidePlan {
 
   /** Call it from `onMount`: the server does not know the plan, so the first render has none. */
   restore() {
-    const plan = readPlan();
+    let plan = readPlan();
     const member = currentMember();
+    if (plan?.acceptedBy === null) {
+      // Only the page that heard this yes can tell whose it was. After a load, it is asked again.
+      plan =
+        this.#held?.acceptedBy === null ? { ids: plan.ids, acceptedBy: member } : { ids: plan.ids };
+      writePlan(plan);
+    }
     if (member && plan?.acceptedBy && plan.acceptedBy !== member) this.discard();
     else this.#held = plan;
   }
