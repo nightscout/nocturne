@@ -13,11 +13,13 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Connectors;
 using Xunit;
@@ -49,6 +51,155 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         ["nutrition"] = new JsonObject { ["carbohydrate"] = new JsonObject { ["net"] = carbs, ["units"] = "grams" } },
         ["time"] = _at.AddSeconds(secondsLater).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
     };
+
+    private JsonObject Wizard(string id, double carbs = 45) => new()
+    {
+        ["id"] = id,
+        ["type"] = "wizard",
+        ["carbInput"] = carbs,
+        ["time"] = _at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
+    };
+
+    /// <summary>The foods are a minute after the wizard, too far for the store to join them with it. <c>w4</c> has 0.4 g more.</summary>
+    private Task SyncMealAsync(string ids) => SyncAsync(
+        [Bolus("b1"), .. ids.Split(' ').Select(id => id[0] == 'w' ? Wizard(id, id == "w4" ? 45.4 : 45) : Food(id, secondsLater: 60))]);
+
+    /// <summary>The sync deletes what Tidepool no longer has only when it knows since when it reads the account.</summary>
+    private async Task ConfigureAsync()
+    {
+        await using var scope = OpenScope();
+        await scope.ServiceProvider.GetRequiredService<IConnectorConfigurationRepository>()
+            .SaveConfigurationAsync("tidepool", "{}", null, "test", CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("f1 f2 f3 w1 w2")]
+    [InlineData("f1", "f1 w1", "f1 f2 w1 w2", "f1 f2 f3 w1 w2")]
+    [InlineData("f1 f2 f3", "f1 f2 f3 w1 w2")]
+    [InlineData("w1 w2", "f1 f2 w1 w2", "f1 f2 f3 w1 w2 w3")]
+    [InlineData("w1", "f2 w1", "f1 f2 w1 w2")]
+    [InlineData("f1 f2 w1", "f2 w1 w2", "w2", "f1 w2")]
+    public async Task CopiesOfAFoodAndOfTheWizardItRepeats_CountOnce(params string[] reads)
+    {
+        await ConfigureAsync();
+        foreach (var read in reads)
+        {
+            await SyncMealAsync(read);
+            await ReconcileAsync();
+            (await CarbsCountedAsync()).Should().Equal([45], $"of \"{read}\"");
+        }
+    }
+
+    /// <summary>Stores 45 g under each id, as an earlier release did beside a wizard.</summary>
+    private Task StoreAsync(string ids) => PublishAsync(store => store.Treatments.PublishCarbIntakesAsync(
+        ids.Split(' ').Select(id => new CarbIntake
+        {
+            LegacyId = $"tidepool_{id}",
+            SyncIdentifier = $"tidepool_{id}",
+            Device = DataSources.TidepoolConnector,
+            DataSource = DataSources.TidepoolConnector,
+            Carbs = 45,
+            Timestamp = _at.UtcDateTime.AddSeconds(id[0] == 'w' ? 0 : 60),
+        }),
+        DataSources.TidepoolConnector, WriteOrigin.Live));
+
+    /// <summary>The carbs a person sees at the time of a food or of the wizard.</summary>
+    private async Task<JsonNode> ShownAsync(string id) => (await GetAsync("/api/v4/nutrition/carbs"))["data"]!.AsArray()
+        .MinBy(row => Math.Abs((row!["timestamp"]!.GetValue<DateTimeOffset>() - _at).TotalSeconds - (id[0] == 'w' ? 0 : 60)))!;
+
+    /// <summary>The person changed the wizard while the food counted too, so both stay.</summary>
+    [Theory]
+    [InlineData("f1 w1 w2")]
+    [InlineData("f1 w1")]
+    public async Task AFoodThatCountedBesideAnEditedWizard_Stays(string stored)
+    {
+        using var person = await SignedInAsync();
+        await ConfigureAsync();
+        await StoreAsync(stored);
+        (await CarbsCountedAsync()).Should().Equal(45, 45);
+        var wizard = await ShownAsync("w1");
+        (await person.PutAsJsonAsync(
+            $"/api/v4/nutrition/carbs/{wizard["id"]!.GetValue<string>()}",
+            new JsonObject { ["timestamp"] = wizard["timestamp"]!.DeepClone(), ["carbs"] = 30 })).EnsureSuccessStatusCode();
+
+        foreach (var read in new[] { "f1 w1 w2", "f1 w1 w2 w4" })
+        {
+            await SyncMealAsync(read);
+            (await CarbsCountedAsync()).Should().Equal([30, 45], $"of \"{read}\"");
+        }
+    }
+
+    /// <summary>
+    /// An earlier release stored a copy of the food beside the wizard, and the person deletes either one. The other keeps
+    /// counting while Tidepool gives and drops copies.
+    /// </summary>
+    [Theory]
+    [InlineData("f2 w1", "f2", "f1 f2 w2", "f1 f2 w2")]
+    [InlineData("f2 w1", "w1", "f2 f3 w1", "f3 w1")]
+    [InlineData("f2 w1", "w1", "f3 w1", "f3 w1")]
+    [InlineData("f1 f2 w2", "w2", "f2 w2 w3", "f2 w2 w3")]
+    [InlineData("f2 w2", "w2", "f1 f2 w1 w2", "f1 w1 w2")]
+    [InlineData("f1 w1", "w1", "f1 w1 w4", "f1 w1 w4")]
+    public async Task WhatIsLeftOfAMealThatCountedTwice_Stays(string stored, string deleted, params string[] reads)
+    {
+        using var person = await SignedInAsync();
+        await ConfigureAsync();
+        await SyncAsync(Bolus("b1"));
+        await StoreAsync(stored);
+        (await CarbsCountedAsync()).Should().Equal(45, 45);
+        var shown = await ShownAsync(deleted);
+        (await person.DeleteAsync($"/api/v4/nutrition/carbs/{shown["id"]!.GetValue<string>()}")).EnsureSuccessStatusCode();
+
+        foreach (var read in reads)
+        {
+            await SyncMealAsync(read);
+            (await CarbsCountedAsync()).Should().Equal([45], $"of \"{read}\"");
+        }
+    }
+
+    [Fact]
+    public async Task AnEditedWizardThatGetsAnotherId_StandsForTheMeal()
+    {
+        using var person = await SignedInAsync();
+        await ConfigureAsync();
+        await SyncMealAsync("w1");
+        var wizard = (await GetAsync("/api/v4/nutrition/carbs"))["data"]![0]!;
+        (await person.PutAsJsonAsync(
+            $"/api/v4/nutrition/carbs/{wizard["id"]!.GetValue<string>()}",
+            new JsonObject { ["timestamp"] = wizard["timestamp"]!.DeepClone(), ["carbs"] = 30 })).EnsureSuccessStatusCode();
+
+        foreach (var read in new[] { "f1 f2 w2", "f2 w2" })
+        {
+            await SyncMealAsync(read);
+            (await CarbsCountedAsync()).Should().Equal([30], $"of \"{read}\"");
+        }
+    }
+
+    /// <summary>The first sync stores the food or the wizard that the person then edits or deletes.</summary>
+    [Theory]
+    [InlineData("f1", true)]
+    [InlineData("f1 f2", true)]
+    [InlineData("w1", true)]
+    [InlineData("f1", false)]
+    [InlineData("f1 f2", false)]
+    [InlineData("w1", false)]
+    public async Task WhatAPersonDidToACopiedMeal_Stays(string first, bool delete)
+    {
+        using var person = await SignedInAsync();
+        await ConfigureAsync();
+        await SyncMealAsync(first);
+        var carbs = (await GetAsync("/api/v4/nutrition/carbs"))["data"]!.AsArray().Should().ContainSingle().Which!;
+        var url = $"/api/v4/nutrition/carbs/{carbs["id"]!.GetValue<string>()}";
+        (delete
+            ? await person.DeleteAsync(url)
+            : await person.PutAsJsonAsync(url, new JsonObject { ["timestamp"] = carbs["timestamp"]!.DeepClone(), ["carbs"] = 30 }))
+            .EnsureSuccessStatusCode();
+
+        await SyncMealAsync("f1 f2 w1");
+        await SyncMealAsync("f1 f2 f3 w1 w2 w4");
+
+        (await CarbsCountedAsync()).Should().Equal(delete ? [] : [30]);
+    }
 
     private async Task<HttpClient> SignedInAsync()
     {
@@ -468,8 +619,9 @@ public class TidepoolCopiesIntegrationTests(ApiIntegrationTestFixture fixture, I
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var login = request.RequestUri!.AbsolutePath == "/auth/login";
-            var types = Uri.UnescapeDataString(request.RequestUri.Query);
-            var asked = new JsonArray([.. records.Where(r => types.Contains("type=" + r["type"], StringComparison.Ordinal)).Select(r => r.DeepClone())]);
+            var types = Uri.UnescapeDataString(request.RequestUri.Query).TrimStart('?').Split('&')
+                .Where(part => part.StartsWith("type=", StringComparison.Ordinal)).SelectMany(part => part[5..].Split(','));
+            var asked = new JsonArray([.. records.Where(r => types.Contains(r["type"]!.GetValue<string>())).Select(r => r.DeepClone())]);
             var answer = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(login ? """{"userid":"u1"}""" : asked.ToJsonString(), Encoding.UTF8, "application/json"),

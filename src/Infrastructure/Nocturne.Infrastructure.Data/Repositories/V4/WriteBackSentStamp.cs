@@ -49,7 +49,7 @@ internal static class WriteBackSendAcceptedQuery
         {
             foreach (var table in sources)
             {
-                if ((await table.Distinct().ToListAsync(token)).Any(KeptSend.IsOfASite))
+                if ((await table.Distinct().ToListAsync(token)).Any(DataSources.IsOfANightscoutSite))
                     return true;
             }
 
@@ -73,14 +73,8 @@ internal sealed record KeptSend(Guid Id, string? LegacyId, string? Source, strin
     /// <summary>Whether <see cref="Key"/> names a document: an empty legacy id is that of carbs sent in their bolus's.</summary>
     public bool NamesADocument => Key.Length > 0;
 
-    /// <summary>
-    /// Whether upstream held the record's document before Nocturne had the record, because the Nightscout connector pulled
-    /// it or a migration imported it.
-    /// </summary>
-    public bool HeldBefore => IsOfASite(Source);
-
-    public static bool IsOfASite(string? source) =>
-        DataSources.IsNightscoutConnector(source) || (source is not null && DataSources.NamesNoSingleUploader.Contains(source));
+    /// <summary>Whether upstream held the record's document before Nocturne had the record.</summary>
+    public bool HeldBefore => DataSources.IsOfANightscoutSite(Source);
 
     public SentDocument Document => new(Key, IsNocturnes: !HeldBefore);
 }

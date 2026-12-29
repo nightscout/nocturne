@@ -239,8 +239,7 @@
       style:--d="1800ms"
     >
       At night, your loop gave <strong>{wholePercent(work.nightLoopPercent ?? 0)}</strong> of the
-      insulin. In the day, you gave <strong>{wholePercent(work.dayYouPercent ?? 0)}</strong>. Each
-      column is one hour of the day, split by who gave the insulin.
+      insulin. In the day, you gave <strong>{wholePercent(work.dayYouPercent ?? 0)}</strong>.
     </p>
   </SlideBody>
 {/if}

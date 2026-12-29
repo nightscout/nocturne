@@ -12,8 +12,14 @@ namespace Nocturne.Infrastructure.Data.Entities;
 public class HeartRateEntity
     : ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IOriginalIdentified, IObservationTimestamped, IWriterStamped,
         IOriginSourced,
-        IUpstreamFingerprinted, IWriteBackFingerprinted
+        IUpstreamFingerprinted, IWriteBackFingerprinted, IPersonEditedEntity
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [ConcurrencyCheck]
+    [Column("edited_fields")]
+    public string[]? EditedFields { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("upstream_fingerprint")]

@@ -173,7 +173,7 @@ internal sealed class V4TreatmentWrites(
             .Where(id => !changes.Written.ContainsKey(id)).ToHashSet();
         var whole = Parts(rows, await ServedAsync(rows, ct));
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
-        var outgoing = await ToWriteAsync(OnePerKey(parts), rows, changes, ct);
+        var outgoing = await WithBesideAsync(await OnePerDocumentAsync(await ToWriteAsync(OnePerKey(parts), rows, changes, ct), ct), ct);
         var partsTakenAway = changes.Deleted.Values.Where(IsExtended).ToList();
         List<Row> takenBack = changes.AreTakenBack ? [.. changes.Deleted.Values] : [];
         var kept = changes.AreTakenBack ? await KeepReportedAsync(rows, changes, ct) : [];
@@ -210,6 +210,14 @@ internal sealed class V4TreatmentWrites(
                 .Where(gone => !gone.HeldLive && takenBack.All(r => r.Key != gone.Document.Id)).Select(gone => (stillReported[gone.Row], gone.Document)),
         ];
 
+        // First, since up to 15.0.6 the POST of what is left of a dose upserts onto a document of the same time and event
+        // type, which would then be deleted with it.
+        foreach (var (row, document) in absorbedByNone.DistinctBy(gone => gone.Document))
+        {
+            await to.DeleteUpstreamAsync(
+                new Treatment { LegacyId = document.Id, RecordId = row.Id, Mills = row.Mills, DataSource = row.DataSource }, [document], ct);
+        }
+
         // A v1 or v3 write can store new rows for a treatment upstream holds as another kind, so it looks for the document.
         var created = changes.Touched is not null
             ? []
@@ -218,12 +226,6 @@ internal sealed class V4TreatmentWrites(
             await to.OnCreatedAsync([.. created.Select(o => o.Treatment)], ct);
         foreach (var update in outgoing.Except(created))
             await to.AbsorbAsync(update.Treatment, update.Absorbs, ct);
-
-        foreach (var (row, document) in absorbedByNone.DistinctBy(gone => gone.Document))
-        {
-            await to.DeleteUpstreamAsync(
-                new Treatment { LegacyId = document.Id, RecordId = row.Id, Mills = row.Mills, DataSource = row.DataSource }, [document], ct);
-        }
 
         await KeepStoredAgainAsync(
             changes, rows, [.. outgoing.SelectMany(o => o.Absorbs).Concat(absorbedByNone.Select(gone => gone.Document)).Select(d => d.Id).Distinct()], ct);
@@ -254,13 +256,21 @@ internal sealed class V4TreatmentWrites(
 
         foreach (var table in LegacyTreatmentTables.ByServedPrecedence)
             stored.AddRange((await table.Records.GetByLegacyIdsAsync(repositories, keys, ct)).Select(V4TreatmentChanges.RowOf).OfType<Row>());
-        foreach (var key in keys.Where(key => stored.All(row => row.Key != key)))
+        stored.AddRange(await SpansUnderAsync([.. keys.Where(key => stored.All(row => row.Key != key))], ct));
+        return stored;
+    }
+
+    /// <summary>The live state spans that hold one of <paramref name="keys"/>, which no record holds, as their legacy id.</summary>
+    private async Task<IReadOnlyList<Row>> SpansUnderAsync(IReadOnlyCollection<string> keys, CancellationToken ct)
+    {
+        var spans = new List<Row>();
+        foreach (var key in keys)
         {
             if (await store.GetByIdAsync(key, ct) is { RecordId: { } id, LegacyId: { } legacyId } span && legacyId == key)
-                stored.Add(new Row(typeof(StateSpan), id, span.Mills, key, key, null, span.DataSource, span));
+                spans.Add(new Row(typeof(StateSpan), id, span.Mills, key, key, null, span.DataSource, span));
         }
 
-        return stored;
+        return spans;
     }
 
     /// <summary>
@@ -393,10 +403,57 @@ internal sealed class V4TreatmentWrites(
     [
         .. parts.GroupBy(part => part.Key!, StringComparer.Ordinal).Select(same => new Outgoing(
             same.Key,
-            Together([.. same.OrderBy(part => Precedence(part.Rows[0]))]),
+            Together([.. same.OrderBy(part => HoldsADose(part.Rows) ? 0 : 1).ThenBy(part => Precedence(part.Rows[0]))]),
             [.. same.SelectMany(part => part.Rows)],
             [.. same.SelectMany(part => part.Absorbs)])),
     ];
+
+    /// <summary>
+    /// <paramref name="outgoing"/> with each dose that goes onto another app's document of it
+    /// (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>) in place of what else would be written there: that
+    /// document is of the same dose, and the second write would take out what only the first holds.
+    /// </summary>
+    private async Task<List<Outgoing>> OnePerDocumentAsync(List<Outgoing> outgoing, CancellationToken ct)
+    {
+        if (outgoing.Count < 2)
+            return outgoing;
+
+        var one = new List<Outgoing>(outgoing);
+        foreach (var dose in outgoing)
+        {
+            if (dose.Rows.FirstOrDefault(row => row.Model == typeof(Bolus) && row.LegacyId == dose.Key) is not { } bolus
+                || await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is not { } held
+                || one.Find(other => other != dose && other.Key == held) is not { } same || !one.Contains(dose))
+                continue;
+
+            one.Remove(same);
+            one[one.IndexOf(dose)] = new Outgoing(
+                dose.Key, Together([new Part(dose.Treatment, dose.Rows), new Part(same.Treatment, same.Rows)]),
+                [.. dose.Rows.UnionBy(same.Rows, row => row.Id)], [.. dose.Absorbs, .. same.Absorbs]);
+        }
+
+        return one;
+    }
+
+    /// <summary>
+    /// <paramref name="outgoing"/> with each document of a dose that was sent as a temp basal, an exercise or another event
+    /// as that event (<see cref="ITreatmentStore.WithBesideAsync"/>).
+    /// </summary>
+    private async Task<List<Outgoing>> WithBesideAsync(List<Outgoing> outgoing, CancellationToken ct)
+    {
+        var whole = new List<Outgoing>(outgoing.Count);
+        foreach (var document in outgoing)
+        {
+            whole.Add(document.Rows.Any(row => row.LegacyId == document.Key) && HoldsADose(document.Rows)
+                ? document with { Treatment = await store.WithBesideAsync(document.Treatment, document.Key, ct) }
+                : document);
+        }
+
+        return whole;
+    }
+
+    private static bool HoldsADose(IReadOnlyList<Row> rows) =>
+        rows.Any(row => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake));
 
     private static int Precedence(Row row)
     {
@@ -511,7 +568,7 @@ internal sealed class V4TreatmentWrites(
         var heldByOthers = outgoing.Select(o => o.Key)
             .Concat(outgoing.SelectMany(o => o.Rows).Where(r => !LegacyTreatmentTables.IsPartOfDose(r.Record)).Select(r => r.Key))
             .ToHashSet(StringComparer.Ordinal);
-        foreach (var dose in outgoing.Where(HoldsADose))
+        foreach (var dose in outgoing.Where(o => HoldsADose(o.Rows)))
         {
             dose.Absorbs.UnionWith(dose.Rows
                 .Where(r => LegacyTreatmentTables.IsPartOfDose(r.Record) && sent.Contains(r.Id) && !heldByOthers.Contains(r.Key))
@@ -530,12 +587,9 @@ internal sealed class V4TreatmentWrites(
         [
             .. outgoing.Where(o => o.Rows.Any(r =>
                 changes.Written.ContainsKey(r.Id) || sent.Contains(r.Id)
-                || left.Any(l => HoldsADose(o) && r.CorrelationId == l.Group && o.Rows.All(half => half.Model != l.Model))
+                || left.Any(l => HoldsADose(o.Rows) && r.CorrelationId == l.Group && o.Rows.All(half => half.Model != l.Model))
                 || (DataSources.IsNightscoutConnector(r.DataSource) && changes.Deleted.Values.Any(d => d.Key == r.Key)))),
         ];
-
-        static bool HoldsADose(Outgoing document) =>
-            document.Rows.Any(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake));
 
         bool WasServedWithTheOtherHalf(Row row, Guid group) =>
             row.Record is IV4Record half
@@ -678,7 +732,12 @@ internal sealed class V4TreatmentWrites(
             ];
             List<string> legacyIds = [.. touched.Select(r => r.LegacyId).OfType<string>().Where(id => id.Length > 0).Where(legacyIdsRead.Add)];
             if (groups.Count == 0 && legacyIds.Count == 0)
-                return [.. rows.Values];
+            {
+                // The exercise or other span a dose was sent as goes with the dose, and alone once the last dose is deleted.
+                var left = changes.Deleted.Values.Where(r => r.Model == typeof(Bolus) || r.Model == typeof(CarbIntake)).Select(r => r.LegacyId)
+                    .OfType<string>().Where(id => id.Length > 0).Distinct(StringComparer.Ordinal).Where(id => rows.Values.All(r => r.LegacyId != id));
+                return [.. rows.Values, .. await SpansUnderAsync([.. left], ct)];
+            }
 
             if (groups.Count > 0)
             {

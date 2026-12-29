@@ -11,7 +11,7 @@ using Xunit.Abstractions;
 namespace Nocturne.API.Tests.Integration;
 
 /// <summary>
-/// A dose sent as an exercise, a fingerstick or another event is served as two treatments. Clients that follow the site
+/// A dose sent as an exercise, a fingerstick, a temp basal or another event is served as two treatments. Clients that follow the site
 /// are told of both, and write-back sends the one document that was uploaded.
 /// </summary>
 [Collection(ApiIntegrationShards.Seven)]
@@ -26,7 +26,7 @@ public class DoseSentAsAnotherEventIntegrationTests(ApiIntegrationTestFixture fi
     private BroadcastLog Log => Fixture.Services.GetRequiredService<BroadcastLog>();
 
     public static TheoryData<string> Events =>
-        ["Exercise", "Temporary Override", "Temporary Target", "Profile Switch", "BG Check", "Site Change"];
+        ["Exercise", "Temporary Override", "Temporary Target", "Profile Switch", "BG Check", "Site Change", "Temp Basal"];
 
     [Theory]
     [MemberData(nameof(Events))]
@@ -88,6 +88,7 @@ public class DoseSentAsAnotherEventIntegrationTests(ApiIntegrationTestFixture fi
         {
             case "BG Check": (treatment["glucose"], treatment["glucoseType"], treatment["units"]) = (120, "Finger", "mg/dl"); break;
             case "Temporary Target": (treatment["targetTop"], treatment["targetBottom"]) = (120, 100); break;
+            case "Temp Basal": (treatment["absolute"], treatment["rate"]) = (1.2, 1.2); break;
             case "Profile Switch": treatment["profile"] = "Day"; break;
         }
 
