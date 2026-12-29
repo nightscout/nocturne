@@ -16,7 +16,8 @@ namespace Nocturne.Connectors.Glooko.Services;
 ///     A kind the new mode does not read stays, and so do the kinds that have one id in every mode: pump modes, profiles
 ///     and their switches, and the notes, activities, weights, steps and heart rates only SSV2 reads. A type that is
 ///     turned off is not read again either, so its records stay, and the mode stores none from before the change when it
-///     is turned on later, until a person confirms that too (<see cref="TurnOn"/>). System events are the same: no delete of a source's records reaches them.
+///     is turned on later, until a person confirms that too (<see cref="TurnOn"/>). Alarms stay too:
+///     no delete of a source's records reaches them (<see cref="AlarmsNotBefore"/>).
 /// </remarks>
 public static class GlookoModeKinds
 {
@@ -91,17 +92,15 @@ public static class GlookoModeKinds
     ///     Of the kinds that <paramref name="settings"/> do not read (<see cref="NotRead"/>), those that hold records. One
     ///     that holds none is read from its start once it is turned on.
     /// </param>
-    /// <param name="alarms">The time of the newest stored alarm, or null for none.</param>
+    /// <param name="alarm">The newest stored alarm, or null for none.</param>
     public static (SourcePart Part, GlookoReadState State) Change(
         GlookoConnectorConfiguration settings, DateTime now, IReadOnlyList<string> appCarbs,
-        GlookoReadState? before, IReadOnlySet<Type> left, DateTime? alarms)
+        GlookoReadState? before, IReadOnlySet<Type> left, SystemEvent? alarm)
     {
         var mode = settings.ReadMode();
         var from = ReadAgainFrom(mode, now);
         var gone = new Dictionary<Type, KeptIds>();
-        var notBefore = new Dictionary<string, DateTime>();
-        if (alarms is { } newest)
-            notBefore[nameof(SystemEvent)] = newest.AddMilliseconds(1);
+        var notBefore = AlarmsNotBefore(mode, alarm, before);
         var notReadAgain = new List<string>();
         foreach (var (kind, kept) in ReadBy(mode, appCarbs))
         {
@@ -126,6 +125,19 @@ public static class GlookoModeKinds
             new SourcePart(from, gone),
             new GlookoReadState(
                 mode, from, notBefore, notReadAgain, [.. (before?.SplitDays ?? []).Union(split)], Importing: true));
+    }
+
+    /// <summary>
+    ///     The start of the alarms that <paramref name="mode"/> stores, as <see cref="GlookoReadState.NotBefore"/> holds it:
+    ///     after <paramref name="alarm"/>, the newest stored one, when its id is of another mode, or else where
+    ///     <paramref name="before"/> has it. V2 reads none.
+    /// </summary>
+    internal static Dictionary<string, DateTime> AlarmsNotBefore(GlookoReadMode mode, SystemEvent? alarm, GlookoReadState? before)
+    {
+        if (alarm?.OriginalId is { } id && mode is not GlookoReadMode.V2
+            && mode is GlookoReadMode.Ssv2 == id.StartsWith(PrefixesOf("alarm")[0], StringComparison.Ordinal))
+            return new() { [nameof(SystemEvent)] = alarm.Mills.ToUtcDateTime().AddMilliseconds(1) };
+        return before?.NotBefore?.TryGetValue(nameof(SystemEvent), out var at) == true ? new() { [nameof(SystemEvent)] = at } : [];
     }
 
     /// <summary>The kinds that the mode of <paramref name="settings"/> reads and that are turned off in them.</summary>

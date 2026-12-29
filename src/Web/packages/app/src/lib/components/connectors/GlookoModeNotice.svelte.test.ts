@@ -26,7 +26,6 @@ vi.mock("#lib/api/generated/glookoModes.generated.remote.js", async () => {
       remoteQuery(() => (asked ? server.wanted : server.stored)),
     confirmGlookoMode: remoteCommand((arg) => {
       server.log.push(`confirm ${(arg as { mode: string }).mode}`);
-      if (server.outcome === "changed") server.stored = { ...server.stored, importing: true };
       return Promise.resolve({ outcome: server.outcome });
     }),
   };
@@ -135,8 +134,7 @@ describe("the sync mode of Glooko", () => {
 
     await agree();
 
-    await expect.element(page.getByTestId("glooko-mode-importing")).toBeVisible();
-    expect(server.log).toEqual(["save", "confirm ssv2", "sync"]);
+    await expect.poll(() => server.log).toEqual(["save", "confirm ssv2", "sync"]);
   });
 
   it("saves nothing when the person cancels", async () => {
@@ -210,6 +208,15 @@ describe("the sync mode of Glooko", () => {
 
     await expect.element(page.getByTestId("glooko-mode-failure")).toMatchTextContent(reason);
     expect(server.log).toEqual(["confirm ssv2"]);
+  });
+
+  it("warns until the import is complete", async () => {
+    server.stored = { ...inV3, importing: true };
+    await open();
+
+    await expect
+      .element(page.getByTestId("glooko-mode-importing"))
+      .toMatchTextContent(/WARNING: .* can be too low\. .*first full sync/);
   });
 
   it("warns about a delete that stopped until the change is complete", async () => {

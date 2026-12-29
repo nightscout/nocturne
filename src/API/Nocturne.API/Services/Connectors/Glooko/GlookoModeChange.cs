@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Connectors.Core.Extensions;
@@ -265,7 +266,7 @@ internal sealed class GlookoModeChange(
             ? GlookoModeKinds.Change(
                 configuration, now, staying, state, await HeldAsync(GlookoModeKinds.NotRead(configuration), now, ct),
                 (await alarms.GetSystemEventsAsync(source: Registration.DataSourceId, count: 1, cancellationToken: ct))
-                    .FirstOrDefault()?.Mills.ToUtcDateTime())
+                    .FirstOrDefault())
             : GlookoModeKinds.TurnOn(state!, turnedOn, now, staying);
         return new Waiting(asked, otherMode, turnedOn, !whole, twice, change);
     }

@@ -16,9 +16,11 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Services;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -57,6 +59,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
     public override async Task DisposeAsync()
     {
         await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationService>().DeleteConfigurationAsync(Connector));
+        await InScopeAsync(services => services.GetRequiredService<ISystemEventRepository>().DeleteBySourceAsync(DataSources.GlookoConnector));
         await base.DisposeAsync();
     }
 
@@ -99,6 +102,8 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
             })),
             ["/api/v2/pumps/events"] = ("events", Daily(14, (at, id) => new()
             { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["type"] = "reservoir_change" })),
+            [GlookoConstants.Ssv2AlarmsPath] = ("alarms", Daily(15, (at, id) => new()
+            { ["guid"] = id, ["pump_timestamp"] = Iso(at), ["value"] = "raw_occlusion", ["alarm_severity"] = "hazard" })),
             ["/api/v3/users/summary/histories"] = ("histories", Daily(12, (at, id) => new()
             {
                 ["type"] = "meals",
@@ -137,6 +142,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
             ["bgNormal"] = Daily(7, () => new() { ["y"] = 110, ["value"] = 11000 }),
             ["cgmNormal"] = Daily(10, () => new() { ["y"] = 120, ["value"] = 12000 }),
             ["reservoirChange"] = Daily(14, () => []),
+            ["pumpAlarm"] = Daily(15, () => new() { ["name"] = "Occlusion", ["alarmSeverity"] = "hazard" }),
             ["carbAll"] = Daily(12, () => new() { ["y"] = 50, ["yOrig"] = 60 }),
             ["pumpOp5AutomaticMode"] = Daily(16, () => new() { ["duration"] = 1800 }),
         };
@@ -250,7 +256,8 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         await ConfigureAsync(mode);
         (await DescribeAsync()).NeedsConfirmation.Should().BeTrue();
         (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
-        (await DescribeAsync()).Should().BeEquivalentTo(new { InUse = mode, NeedsConfirmation = false, StoredTwice = false });
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { InUse = mode, NeedsConfirmation = false, StoredTwice = false, Importing = true });
     }
 
     /// <summary>What is stored of the account: the kind of each record and its day.</summary>
@@ -276,6 +283,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         Add("check", await db.BGChecks.Where(row => row.DeletedAt == null).Select(row => row.Timestamp).ToListAsync());
         Add("glucose", await db.SensorGlucose.Where(row => row.DeletedAt == null).Select(row => row.Timestamp).ToListAsync());
         Add("reservoir", await db.DeviceEvents.Where(row => row.DeletedAt == null).Select(row => row.Timestamp).ToListAsync());
+        Add("alarm", (await db.SystemEvents.Select(row => row.Mills).ToListAsync()).Select(at => at.ToUtcDateTime()));
         Add("food", (await db.ConnectorFoodEntries.Select(row => row.ConsumedAt).ToListAsync()).Select(at => at.UtcDateTime));
         Add("food of meal", await db.TreatmentFoods
             .Join(db.CarbIntakes.Where(row => row.DeletedAt == null), food => food.CarbIntakeId, row => row.Id, (_, row) => row.Timestamp)
@@ -304,11 +312,76 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
 
         await ChangeToAsync(after);
         await SyncAsync();
+        (await DescribeAsync()).Importing.Should().BeFalse();
         await SyncAsync();
         await SyncAsync(from: Old.AddDays(-1));
 
-        (await StoredAsync()).Where(row => !row.StartsWith("automatic", StringComparison.Ordinal)).Should().BeEquivalentTo(
-            [.. All("recent"), .. wholeHistory ? All("old") : []]);
+        var stored = await StoredAsync();
+        stored.Should().OnlyHaveUniqueItems().And.Contain("alarm recent");
+        stored.Where(row => !row.StartsWith("automatic", StringComparison.Ordinal) && !row.StartsWith("alarm", StringComparison.Ordinal))
+            .Should().BeEquivalentTo([.. All("recent"), .. wholeHistory ? All("old") : []]);
+    }
+
+    /// <summary>The oldest day that a change reads again has the records of the new mode, and the one before those of the old.</summary>
+    [Fact]
+    public async Task The_days_around_the_start_of_what_is_read_again_are_stored_once_over_two_changes()
+    {
+        var start = GlookoConnectorService.FullWalkStart(DateTime.UtcNow).Date;
+        _days.Clear();
+        _days.AddRange([start.AddDays(1), start.AddDays(2), Recent]);
+        await ConfigureAsync(GlookoReadMode.V2);
+        await SyncAsync();
+
+        foreach (var mode in new[] { GlookoReadMode.V3, GlookoReadMode.V2, GlookoReadMode.Ssv2 })
+        {
+            await ChangeToAsync(mode);
+            await SyncAsync();
+            (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain(
+                _days.Select(day => Name("pump bolus", day.AddHours(8))));
+            (await DescribeAsync()).Should().BeEquivalentTo(new { NeedsConfirmation = false, StoredTwice = false });
+        }
+    }
+
+    /// <summary>The state goes with the configuration, and the records stay.</summary>
+    [Theory]
+    [InlineData(GlookoReadMode.Ssv2, GlookoReadMode.V3)]
+    [InlineData(GlookoReadMode.V2, GlookoReadMode.V3)]
+    [InlineData(GlookoReadMode.V3, GlookoReadMode.Ssv2)]
+    public async Task A_connector_that_is_set_up_again_goes_on_in_the_mode_of_its_records(GlookoReadMode before, GlookoReadMode asked)
+    {
+        await ConfigureAsync(before);
+        await SyncAsync();
+        await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationService>().DeleteConfigurationAsync(Connector));
+
+        await ConfigureAsync(asked);
+        await SyncAsync();
+
+        (await StoredAsync()).Should().OnlyHaveUniqueItems();
+        (await DescribeAsync()).Should().BeEquivalentTo(new { Asked = asked, InUse = before, NeedsConfirmation = true });
+    }
+
+    /// <summary>Granular sync reads the settings and the modes of a pump as they are, not as they were.</summary>
+    [Fact]
+    public async Task Profiles_and_pump_modes_of_old_dates_stay_on_a_change_to_granular_sync()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync(from: Old.AddDays(-1));
+        var profile = Guid.CreateVersion7();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            db.TherapySettings.Add(new Nocturne.Infrastructure.Data.Entities.V4.TherapySettingsEntity
+            {
+                Id = profile, TenantId = Fixture.TenantId, Timestamp = Old, ProfileName = "Pump",
+                DataSource = DataSources.GlookoConnector, LegacyId = "glooko_profile_old",
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await ChangeToAsync(GlookoReadMode.Ssv2);
+
+        (await StoredAsync()).Should().Contain(["automatic old", "automatic recent"]).And.NotContain("pump bolus old");
+        await using var after = Fixture.CreateDbContext(Fixture.TenantId);
+        (await after.TherapySettings.AnyAsync(row => row.Id == profile && row.DeletedAt == null)).Should().BeTrue();
     }
 
     private async Task<int> LiveAsync(string row) => (await StoredAsync()).Count(stored => stored == row);
@@ -408,25 +481,46 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
             throw new ConnectorStoreUnavailableException("down", new TimeoutException());
     }
 
-    [Fact]
-    public async Task A_delete_that_fails_part_way_leaves_the_old_mode_in_use_and_can_be_confirmed_again()
+    [Theory]
+    [InlineData(GlookoReadMode.V3, GlookoReadMode.Ssv2)]
+    [InlineData(GlookoReadMode.Ssv2, GlookoReadMode.V3)]
+    public async Task A_delete_that_fails_part_way_leaves_the_old_mode_in_use_and_can_be_confirmed_again(
+        GlookoReadMode before, GlookoReadMode after)
     {
-        await ConfigureAsync(GlookoReadMode.V3);
+        await ConfigureAsync(before);
         await SyncAsync();
-        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await ConfigureAsync(after);
 
         _purges = [new FailingPurge()];
         (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.DeleteFailed);
         _purges = null;
 
         (await LiveAsync("pump bolus recent")).Should().Be(0);
-        (await DescribeAsync()).Should().BeEquivalentTo(new { InUse = GlookoReadMode.V3, NeedsConfirmation = true });
-        await SyncAsync(from: Recent.AddDays(-1));
-        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain("pump bolus recent").And.NotContain("pump bolus old");
+        (await DescribeAsync()).Should().BeEquivalentTo(new { InUse = before, NeedsConfirmation = true, DeleteStopped = true });
+        await SyncAsync();
+        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain("pump bolus recent", "the old mode reads again what is gone");
+        (await DescribeAsync()).Should().BeEquivalentTo(new { InUse = before, NeedsConfirmation = true, DeleteStopped = true });
 
         (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        (await DescribeAsync()).DeleteStopped.Should().BeFalse();
         await SyncAsync();
-        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain(["pump bolus recent", "pump bolus old"]);
+        (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain("pump bolus recent");
+    }
+
+    /// <summary>With nothing left stored, a change that did not end still waits.</summary>
+    [Fact]
+    public async Task A_stopped_delete_is_not_forgotten_when_it_left_no_records()
+    {
+        _days.Clear();
+        await ConfigureAsync(GlookoReadMode.V3);
+        await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationRepository>().SetVendorStateAsync(
+            Connector, ConnectorVendorStateKeys.ReadMode,
+            new GlookoReadState(GlookoReadMode.V2, DeleteStopped: true).ToJson(), CancellationToken.None));
+
+        await SyncAsync();
+
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { Asked = GlookoReadMode.V3, InUse = GlookoReadMode.V2, NeedsConfirmation = true, DeleteStopped = true });
     }
 
     [Fact]
@@ -463,6 +557,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
     [Theory]
     [InlineData(GlookoReadMode.Ssv2, GlookoReadMode.V3, "v3IncludeCgmBackfill", "glucose", SyncDataType.Glucose)]
     [InlineData(GlookoReadMode.V3, GlookoReadMode.Ssv2, "syncManualBG", "check", SyncDataType.ManualBG)]
+    [InlineData(GlookoReadMode.V3, GlookoReadMode.Ssv2, "syncDeviceEvents", "reservoir", SyncDataType.DeviceEvents)]
     [InlineData(GlookoReadMode.Ssv2, GlookoReadMode.V2, "syncFood", "food", SyncDataType.Food)]
     public async Task A_kind_that_was_off_at_the_change_stays_and_is_asked_about_when_it_is_turned_on(
         GlookoReadMode before, GlookoReadMode after, string setting, string kind, SyncDataType type)
@@ -482,7 +577,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         (await OfKindAsync()).Should().BeEquivalentTo(stored);
         var others = await LiveIdsAsync();
         (await DescribeAsync()).Should().BeEquivalentTo(
-            new { Asked = after, InUse = after, NeedsConfirmation = true, TurnedOn = new[] { type } });
+            new { Asked = after, InUse = after, NeedsConfirmation = true, TurnedOn = new[] { type }, OnlyTurnedOn = true });
 
         (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
         (await LiveIdsAsync()).Should().BeEquivalentTo(others, "the bolus is of a kind the question was not about");
@@ -494,24 +589,22 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         (await DescribeAsync()).Should().BeEquivalentTo(new { NeedsConfirmation = false, StoredTwice = false });
     }
 
-    /// <summary>What the mode in use stored itself, after the change, is no reason to ask.</summary>
-    [Theory]
-    [InlineData(1, true)]
-    [InlineData(-1, false)]
-    public async Task A_kind_that_is_turned_on_is_asked_about_only_when_it_has_records_from_before_the_change(
-        int changedDaysAfterTheRecords, bool asks)
+    /// <summary>Nothing of it can be stored twice, so its history comes without a question.</summary>
+    [Fact]
+    public async Task A_kind_that_was_off_and_empty_at_the_change_is_read_from_its_start_when_it_is_turned_on()
     {
-        _days.Remove(Old);
-        await ConfigureAsync(GlookoReadMode.V3);
+        await ConfigureAsync(GlookoReadMode.V3, settings => settings["v3IncludeCgmBackfill"] = false);
         await SyncAsync();
-        await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationRepository>().SetVendorStateAsync(
-            Connector, ConnectorVendorStateKeys.ReadMode,
-            new GlookoReadState(
-                GlookoReadMode.V3, NotBefore: new Dictionary<string, DateTime> { [nameof(BGCheck)] = Recent.AddDays(changedDaysAfterTheRecords) },
-                NotReadAgain: [nameof(BGCheck)]).ToJson(),
-            CancellationToken.None));
+        await ConfigureAsync(GlookoReadMode.Ssv2, settings => settings["syncGlucose"] = false);
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
 
-        (await DescribeAsync()).NeedsConfirmation.Should().Be(asks);
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        (await DescribeAsync()).NeedsConfirmation.Should().BeFalse();
+        await SyncAsync();
+
+        (await StoredAsync()).Where(row => row.StartsWith("glucose", StringComparison.Ordinal))
+            .Should().BeEquivalentTo(["glucose recent", "glucose old"]);
     }
 
     private async Task<List<Guid>> LiveIdsAsync()
@@ -601,9 +694,9 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain("pump bolus old");
     }
 
-    /// <summary>A pull of a document left there would store the changed dose beside the one that is read again.</summary>
+    /// <summary>A pull of a document left there would store the dose beside the one that is read again.</summary>
     [Fact]
-    public async Task A_changed_dose_that_Nightscout_holds_is_taken_back_there()
+    public async Task A_dose_that_Nightscout_holds_is_taken_back_there()
     {
         await using var nightscout = new WireRecordingServer("[]");
         await ConfigureAsync(GlookoReadMode.V3);
@@ -617,12 +710,11 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
             return true;
         });
         string key;
+        Guid row;
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
         {
-            var bolus = await db.Boluses.SingleAsync(row => row.Insulin == 4);
-            bolus.EditedFields = [nameof(Bolus.Insulin)];
-            await db.SaveChangesAsync();
-            key = bolus.LegacyId!;
+            var bolus = await db.Boluses.SingleAsync(dose => dose.Insulin == 4);
+            (key, row) = (bolus.LegacyId!, bolus.Id);
         }
 
         await InScopeAsync(async services =>
@@ -634,7 +726,8 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
 
         await ChangeToAsync(GlookoReadMode.Ssv2);
 
-        nightscout.Received.Should().Contain(request => request.StartsWith("DELETE", StringComparison.Ordinal));
+        nightscout.Received.Should().Contain(request =>
+            request.StartsWith("DELETE", StringComparison.Ordinal) && request.Contains(row.ToString(), StringComparison.Ordinal));
         await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationService>().DeleteConfigurationAsync("nightscout"));
     }
 
