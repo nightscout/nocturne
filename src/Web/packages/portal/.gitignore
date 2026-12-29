@@ -12,3 +12,5 @@ static/screenshots/
 static/alerts-engine/
 # Docs videos are copied from packages/video at build/dev time
 static/videos/
+# The HyperFrames composition that scripts/social-images draws the social cards from
+.social-images/
