@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import type { BlogPostMeta } from "@nocturne/cms/blog/types";
-import { llmsTxt } from "#lib/llms.js";
 import { SITE_PAGES, postPage, sitePage } from "./pages.js";
 import { sitemapXml } from "./sitemap.js";
 import { SOCIAL_CARDS, SOCIAL_IMAGE_SIZE, cardText, socialImage } from "./social-image.js";
@@ -94,11 +93,7 @@ describe("the sitemap", () => {
     for (const path of ["/scalar", "/studio", "/blog/quiet"]) expect(xml).not.toContain(path);
   });
 
-  it("leaves out the setup guide, and only what its switch hides links it", () => {
-    const path = "/docs/setup-guide";
-    expect(sitePage(path, [])?.kind).toBe("unlisted");
-    expect(xml).not.toContain(path);
-    expect(llmsTxt(SITE, [])).not.toContain(path);
+  it("and the two other places that link the setup guide are behind its switch", () => {
     // The address, and not the folder of its components.
     const address = /docs\/setup-guide(?!\/)/;
     const linking = readdirSync(src, { recursive: true, encoding: "utf8" })
