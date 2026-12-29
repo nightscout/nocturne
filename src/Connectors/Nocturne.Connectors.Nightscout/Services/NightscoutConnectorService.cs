@@ -356,6 +356,9 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
         }
 
+        if (activeTypes.Contains(SyncDataType.DeviceStatus))
+            await RecordAapsSettingsAsync(config, cancellationToken);
+
         return result;
     }
 

@@ -8,7 +8,7 @@ namespace Nocturne.API.Services.AidConfigurations;
 
 /// <summary>
 /// Adds the configuration an upload holds to the history: that of a device status, which the decomposer hands over,
-/// and that of the <c>aaps</c> settings document, heard of through its write.
+/// and that of the <c>aaps</c> settings document, heard of through its write or read by a connector on a followed site.
 /// </summary>
 /// <remarks>
 /// The upload is stored before this runs, so a history the database refuses is logged and the upload stands. AAPS
@@ -27,8 +27,13 @@ internal sealed class AidConfigurationRecorder(
                 .Where(change => change.RecordType == typeof(Settings))
                 .SelectMany(change => change.Created.Concat(change.Updated))
                 .Cast<Settings>()
-                .Select(document => AapsConfigurationReader.OfDocument(document, time.GetUtcNow().UtcDateTime)),
+                .Select(Read),
             ct);
+
+    public Task RecordAsync(Settings document, CancellationToken ct) => RecordAsync([Read(document)], ct);
+
+    private AidConfigurationObservation? Read(Settings document) =>
+        AapsConfigurationReader.OfDocument(document, time.GetUtcNow().UtcDateTime);
 
     public Task RecordAsync(IEnumerable<DeviceStatusExtras> statuses, CancellationToken ct) =>
         RecordAsync(statuses.Select(AapsConfigurationReader.OfStatus), ct);

@@ -1780,6 +1780,9 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             IEnumerable<DeviceEvent> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) =>
             inner.PublishDeviceEventsAsync(records, source, origin, cancellationToken);
 
+        public Task RecordAidConfigurationAsync(Settings document, CancellationToken cancellationToken = default) =>
+            inner.RecordAidConfigurationAsync(document, cancellationToken);
+
         public Task<bool> RedateDeviceEventsAsync(
             IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default) =>
             inner.RedateDeviceEventsAsync(records, source, cancellationToken);

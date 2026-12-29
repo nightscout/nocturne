@@ -206,7 +206,7 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
     },
     ApiSecret: {
       label: "API secret",
-      description: "The API_SECRET of the site",
+      description: "The API_SECRET of the site, or an access token. To show the AAPS 4 configuration, Nocturne needs an access token that can read settings.",
     },
     MaxCount: {
       label: "Max count",

@@ -43,6 +43,12 @@ public interface IDevicePublisher
         IReadOnlySet<string> ids,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Adds the configuration in <paramref name="document"/>, the <c>aaps</c> settings document of a followed site, to the
+    /// history of what the person's AID app ran. The document itself is not stored. A store that refuses it is logged.
+    /// </summary>
+    Task RecordAidConfigurationAsync(Settings document, CancellationToken cancellationToken = default);
+
     Task<bool> PublishDeviceEventsAsync(
         IEnumerable<DeviceEvent> records,
         string source,

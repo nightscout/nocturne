@@ -1,3 +1,4 @@
+using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.Realtime;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -44,6 +45,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     private readonly ITreatmentService _treatments;
     private readonly IDecomposedDeviceStatusKeys _statusKeys;
     private readonly TimeProvider _time;
+    private readonly AidConfigurationRecorder _configurations;
 
     public DevicePublisher(
         IDeviceStatusService deviceStatuses,
@@ -58,6 +60,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         IUploaderSnapshotRepository uploaderSnapshotRepository,
         ITreatmentService treatments,
         IDecomposedDeviceStatusKeys statusKeys,
+        AidConfigurationRecorder configurations,
         TimeProvider time,
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
@@ -78,6 +81,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         _uploaderSnapshotRepository = uploaderSnapshotRepository ?? throw new ArgumentNullException(nameof(uploaderSnapshotRepository));
         _treatments = treatments ?? throw new ArgumentNullException(nameof(treatments));
         _time = time ?? throw new ArgumentNullException(nameof(time));
+        _configurations = configurations ?? throw new ArgumentNullException(nameof(configurations));
         _statusKeys = statusKeys ?? throw new ArgumentNullException(nameof(statusKeys));
     }
 
@@ -445,6 +449,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                     origin, cancellationToken);
             });
     }
+
+    public Task RecordAidConfigurationAsync(Settings document, CancellationToken cancellationToken = default)
+        => _configurations.RecordAsync(document, cancellationToken);
 
     public Task<bool> RedateDeviceEventsAsync(
         IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default)

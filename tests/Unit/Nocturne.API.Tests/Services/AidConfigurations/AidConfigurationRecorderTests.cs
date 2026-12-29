@@ -39,6 +39,17 @@ public class AidConfigurationRecorderTests
     }
 
     [Fact]
+    public async Task A_document_a_connector_read_is_recorded_and_another_one_is_not()
+    {
+        await Recorder.RecordAsync(Document("1"), default);
+        var other = Document("2");
+        other.Key = "aaps_clientcontrol_key_phone";
+        await Recorder.RecordAsync(other, default);
+
+        _recorded.Select(r => (r.Configuration.Version, r.Source)).Should().Equal(("1", AidConfigurationSource.SettingsDocument));
+    }
+
+    [Fact]
     public async Task An_upload_with_no_configuration_asks_the_store_nothing()
     {
         await Recorder.RecordAsync([new DeviceStatusExtras { Extras = new() { ["app"] = "AAPS" } }], default);

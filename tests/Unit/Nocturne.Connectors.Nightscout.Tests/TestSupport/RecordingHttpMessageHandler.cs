@@ -19,6 +19,8 @@ internal sealed class RecordingHttpMessageHandler(HttpStatusCode statusCode = Ht
     /// <summary>Whether each request carried an <c>api-secret</c> header at all, empty or not.</summary>
     public List<bool> CarriedApiSecret { get; } = [];
 
+    public List<string?> AuthorizationHeaders { get; } = [];
+
     public List<string> Bodies { get; } = [];
 
     public int RequestCount => Uris.Count;
@@ -54,6 +56,7 @@ internal sealed class RecordingHttpMessageHandler(HttpStatusCode statusCode = Ht
         var carried = request.Headers.TryGetValues("api-secret", out var values);
         CarriedApiSecret.Add(carried);
         ApiSecretHeaders.Add(carried ? string.Join(",", values!) : string.Empty);
+        AuthorizationHeaders.Add(request.Headers.Authorization?.ToString());
         Bodies.Add(
             request.Content is null
                 ? string.Empty
