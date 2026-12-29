@@ -177,7 +177,7 @@ vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
   revealShareLink: () => revealShareLink(),
   rotateShareLink: (request: RotateRequest) => rotateShareLink(request),
   setShareLinkFullHistory: () => setShareLinkFullHistory(),
-  setShareLinkScope: () => setShareLinkScope(),
+  setShareLinkScope: (change: ScopeRequest) => setShareLinkScope(change),
 }));
 
 import PublicAccessCard from "./PublicAccessCard.svelte";
@@ -701,12 +701,12 @@ describe("PublicAccessCard", () => {
     await render(PublicAccessCard);
     await expect.element(browser.getByRole("switch", { name: "Food" })).toBeChecked();
 
-    await browser.getByRole("switch", { name: "Devices" }).click();
+    await browser.getByRole("switch", { name: "Treatments" }).click();
 
     await expect.element(browser.getByRole("switch", { name: "Food" })).not.toBeChecked();
-    await expect.element(browser.getByRole("switch", { name: "Devices" })).toBeChecked();
+    await expect.element(browser.getByRole("switch", { name: "Treatments" })).toBeChecked();
     expect(setShareLinkScope.mock.calls).toEqual([
-      [{ scope: "devices.read", request: { shared: true } }],
+      [{ scope: "treatments.read", request: { shared: true } }],
     ]);
   });
 
@@ -722,30 +722,30 @@ describe("PublicAccessCard", () => {
       .mockImplementationOnce(answerLater)
       .mockImplementationOnce(answerLater);
     await render(PublicAccessCard);
-    const devices = browser.getByRole("switch", { name: "Devices" });
+    const treatments = browser.getByRole("switch", { name: "Treatments" });
     const food = browser.getByRole("switch", { name: "Food" });
 
-    await devices.click();
+    await treatments.click();
     await food.click();
-    await devices.click();
+    await treatments.click();
 
     await expect.element(food).toBeChecked();
-    await expect.element(devices).not.toBeChecked();
+    await expect.element(treatments).not.toBeChecked();
     await expect.poll(() => answers.length).toBe(1);
     answers[0]();
     await expect.poll(() => answers.length).toBe(2);
-    await expect.element(devices).not.toBeChecked();
+    await expect.element(treatments).not.toBeChecked();
     answers[1]();
     await expect.poll(() => answers.length).toBe(3);
     answers[2]();
 
     await expect.poll(() => share.scopes).toEqual(["glucose.read", "food.read"]);
     await expect.element(food).toBeChecked();
-    await expect.element(devices).not.toBeChecked();
+    await expect.element(treatments).not.toBeChecked();
     expect(setShareLinkScope.mock.calls.map(([call]) => call)).toEqual([
-      { scope: "devices.read", request: { shared: true } },
+      { scope: "treatments.read", request: { shared: true } },
       { scope: "food.read", request: { shared: true } },
-      { scope: "devices.read", request: { shared: false } },
+      { scope: "treatments.read", request: { shared: false } },
     ]);
   });
 
@@ -753,10 +753,10 @@ describe("PublicAccessCard", () => {
     setShareLinkScope.mockImplementationOnce(async () => error(403, "You cannot share this."));
     await render(PublicAccessCard);
 
-    await browser.getByRole("switch", { name: "Devices" }).click();
+    await browser.getByRole("switch", { name: "Treatments" }).click();
     await browser.getByRole("switch", { name: "Food" }).click();
 
-    await expect.element(browser.getByRole("switch", { name: "Devices" })).not.toBeChecked();
+    await expect.element(browser.getByRole("switch", { name: "Treatments" })).not.toBeChecked();
     await expect.element(browser.getByRole("switch", { name: "Food" })).toBeChecked();
     await expect.poll(() => share.scopes).toEqual(["glucose.read", "food.read"]);
   });
