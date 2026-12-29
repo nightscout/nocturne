@@ -94,14 +94,17 @@ internal sealed class AlertAcknowledgementService(
         Guid tenantId, string acknowledgedBy, AcknowledgementOrigin? origin, CancellationToken ct)
     {
         await using var db = await CreateContextForAsync(tenantId, ct);
+        var screen = await AlertScreenActor.OfScopeAsync(db, ct);
+        var actor = screen ?? AlertExcursionEventLog.ActorOf(db.AuditContext);
+        acknowledgedBy = screen?.Label ?? acknowledgedBy;
         var written = await db.ExecuteInTransactionJudgedByCommitAsync(
-            token => WriteAcknowledgeAllAsync(db, tenantId, acknowledgedBy, origin, token),
+            token => WriteAcknowledgeAllAsync(db, tenantId, acknowledgedBy, actor, origin, token),
             standsWithoutCheck: w => w.Acknowledged.Count == 0,
             ct: ct);
         if (written.Answered.Count == 0)
             return [];
 
-        await RecordSeenAsync(written.Answered, AlertExcursionEventLog.ActorOf(db.AuditContext));
+        await RecordSeenAsync(written.Answered, actor);
 
         if (written.Acknowledged.Count > 0)
         {
@@ -122,7 +125,8 @@ internal sealed class AlertAcknowledgementService(
         HashSet<Guid> Answered, List<AlertExcursionEntity> Acknowledged, int InstanceCount, DateTime At);
 
     private async Task<AcknowledgeAllWrite> WriteAcknowledgeAllAsync(
-        NocturneDbContext db, Guid tenantId, string acknowledgedBy, AcknowledgementOrigin? origin, CancellationToken ct)
+        NocturneDbContext db, Guid tenantId, string acknowledgedBy, AlertActor actor, AcknowledgementOrigin? origin,
+        CancellationToken ct)
     {
         await HoldOpenExcursionsAsync(db, tenantId, excursionId: null, ct);
         var now = timeProvider.GetUtcNow().UtcDateTime;
@@ -157,7 +161,6 @@ internal sealed class AlertAcknowledgementService(
             .GroupBy(i => i.AlertExcursionId)
             .ToDictionary(g => g.Key, g => g.ToList());
 
-        var actor = AlertExcursionEventLog.ActorOf(db.AuditContext);
         var newlyAcknowledged = new List<AlertExcursionEntity>();
         foreach (var excursion in excursions)
         {
@@ -201,7 +204,7 @@ internal sealed class AlertAcknowledgementService(
         AcknowledgementOrigin? origin = null)
     {
         await using var db = await CreateContextForAsync(tenantId, ct);
-        var screen = await ScreenOfAsync(db, caller, ct);
+        var screen = await AlertScreenActor.OfGrantAsync(db, caller.GrantId, ct);
         if (screen is not null)
         {
             if (!Scope.Satisfies(caller.GrantedScopes, Scope.AlertsReadWrite))
@@ -391,27 +394,7 @@ internal sealed class AlertAcknowledgementService(
             return false;
 
         await using var db = await CreateContextForAsync(tenantId, ct);
-        return await ScreenOfAsync(db, caller, ct) is not null;
-    }
-
-    /// <summary>
-    /// The alert screen that <paramref name="caller"/>'s grant was given to, or null for any other caller. It is
-    /// the actor of what is answered there, and not its owner: anyone in the room holds its remote. It is an
-    /// <see cref="AlertActorKind.App"/> here, since an older version of Nocturne has to read the stored kind.
-    /// </summary>
-    private static async Task<AlertActor?> ScreenOfAsync(
-        NocturneDbContext db, AlertAcknowledgementAuthority caller, CancellationToken ct)
-    {
-        if (caller.GrantId is not { } grantId)
-            return null;
-
-        var devices = await db.ClientDevices.AsNoTracking()
-            .Where(d => d.GrantId == grantId)
-            .Select(d => new { d.Kind, d.Label })
-            .ToListAsync(ct);
-        return devices.Find(d => DeviceKinds.IsAlertScreen(d.Kind)) is { } screen
-            ? new AlertActor(AlertActorKind.App, grantId, screen.Label ?? "TV")
-            : null;
+        return await AlertScreenActor.OfGrantAsync(db, caller.GrantId, ct) is not null;
     }
 
     /// <remarks>

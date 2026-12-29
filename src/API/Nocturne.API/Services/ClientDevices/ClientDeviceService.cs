@@ -247,7 +247,7 @@ public class ClientDeviceService : IClientDeviceService
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DeviceActionIntent>> GetActiveIntentsAsync(
+    public async Task<IReadOnlyList<DeviceActionIntent>?> GetActiveIntentsAsync(
         Guid deviceId,
         Guid subjectId,
         bool readsAlerts = false,
@@ -266,6 +266,8 @@ public class ClientDeviceService : IClientDeviceService
 
         var deviceCaps = new HashSet<string>(device.Capabilities);
         var screen = DeviceKinds.IsAlertScreen(device.Kind);
+        if (screen && !readsAlerts)
+            return null;
 
         // EndedAt > now admits test fires: AlertDeliveryService.TestFireAsync gives a
         // device_action test excursion a short future end so it appears here for the window
@@ -279,7 +281,7 @@ public class ClientDeviceService : IClientDeviceService
             .OfCondition(includeTest: true)
             .NotEndedBy(e => e.EndedAt, now)
             .Where(e => e.AlertRule!.IsEnabled
-                && ((screen && readsAlerts) || e.AlertRule.Channels.Any(c =>
+                && (screen || e.AlertRule.Channels.Any(c =>
                     c.ChannelType == ChannelType.DeviceAction && c.Destination == device.Kind)))
             .OrderByDescending(e => e.StartedAt)
             .ToListAsync(cancellationToken);

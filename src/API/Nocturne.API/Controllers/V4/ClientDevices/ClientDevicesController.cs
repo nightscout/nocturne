@@ -161,13 +161,15 @@ public class ClientDevicesController : ControllerBase
     /// device reads on (re)connect to start anything still active and drop anything resolved. Empty
     /// for a local-engine device or one the caller does not own. Each intent carries
     /// <see cref="DeviceActionIntent.AcknowledgesForEveryone"/> so the device labels its acknowledge
-    /// action as the acknowledge endpoint will treat it.
+    /// action as the acknowledge endpoint will treat it. Returns 403 to an alert screen, such as a TV, that may
+    /// not read alerts, which would otherwise stay quiet as if all were well.
     /// </summary>
     [HttpGet("{id:guid}/active-intents")]
     [Authorize]
     [RequireScope(Scope.DeviceNotify, Scope.DeviceActuate)]
     [ProducesResponseType(typeof(List<DeviceActionIntent>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     public async Task<ActionResult<List<DeviceActionIntent>>> GetActiveIntents(
         Guid id,
         CancellationToken cancellationToken)
@@ -178,8 +180,12 @@ public class ClientDevicesController : ControllerBase
             return Unauthorized();
         }
 
-        var intents = (await _deviceService.GetActiveIntentsAsync(
-            id, subjectId.Value, Scope.Satisfies(HttpContext.GetGrantedScopes(), Scope.AlertsRead), cancellationToken)).ToList();
+        var active = await _deviceService.GetActiveIntentsAsync(
+            id, subjectId.Value, HttpContext.HasScope(Scope.AlertsRead), cancellationToken);
+        if (active is null)
+            return this.ForbiddenForScope(Scope.AlertsRead);
+
+        var intents = active.ToList();
         if (intents.Count > 0)
         {
             var forEveryone = await _acknowledgementService.AcknowledgesForEveryoneAsync(

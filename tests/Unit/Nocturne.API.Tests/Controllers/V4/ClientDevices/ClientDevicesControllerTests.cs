@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using Moq;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.ClientDevices;
 using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Alerts;
@@ -114,5 +115,20 @@ public class ClientDevicesControllerTests
         await _controller.GetActiveIntents(deviceId, CancellationToken.None);
 
         _service.Verify(s => s.GetActiveIntentsAsync(deviceId, subjectId, reads, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task GetActiveIntents_tells_an_alert_screen_which_scope_it_lacks()
+    {
+        _service
+            .Setup(s => s.GetActiveIntentsAsync(
+                It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyList<DeviceActionIntent>?)null);
+
+        var result = await _controller.GetActiveIntents(Guid.CreateVersion7(), CancellationToken.None);
+
+        var problem = result.Result.Should().BeOfType<ScopeForbiddenResult>().Which.Value.Should().BeOfType<ProblemDetails>().Subject;
+        problem.Status.Should().Be(403);
+        problem.Extensions["code"].Should().Be(ScopeForbiddenResult.MissingScopeCode);
     }
 }

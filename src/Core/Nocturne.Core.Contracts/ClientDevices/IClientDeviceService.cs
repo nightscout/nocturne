@@ -71,11 +71,12 @@ public interface IClientDeviceService
     /// <param name="deviceId">The device that asks.</param>
     /// <param name="subjectId">Who asks.</param>
     /// <param name="readsAlerts">
-    /// Whether the credential may read alerts (<see cref="Scope.AlertsRead"/>). An alert screen gets the alerts
-    /// whose rule does not name it only then.
+    /// Whether the credential may read alerts (<see cref="Scope.AlertsRead"/>). An alert screen needs it, since it
+    /// also gets the alerts whose rule does not name it.
     /// </param>
     /// <param name="cancellationToken">Cancels the read.</param>
-    Task<IReadOnlyList<DeviceActionIntent>> GetActiveIntentsAsync(
+    /// <returns>The intents, or null for an alert screen that may not read alerts.</returns>
+    Task<IReadOnlyList<DeviceActionIntent>?> GetActiveIntentsAsync(
         Guid deviceId,
         Guid subjectId,
         bool readsAlerts = false,

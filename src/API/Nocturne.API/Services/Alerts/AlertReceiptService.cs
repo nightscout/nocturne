@@ -21,16 +21,17 @@ public sealed class AlertReceiptService(
 {
     /// <summary>
     /// Records that <paramref name="actor"/> saw the excursion. Recording it twice keeps the first.
-    /// False when no open excursion has that id.
+    /// False when no open excursion has that id. A member's own alert screen counts as itself, not as the member.
     /// </summary>
     /// <param name="excursionId">The excursion seen.</param>
     /// <param name="actor">A member, a guest link, the public link, or a clock face: one with an id.</param>
     /// <param name="ct">The cancellation token.</param>
     public async Task<bool> RecordAsync(Guid excursionId, AlertActor actor, CancellationToken ct)
     {
-        var actorId = actor.Id ?? throw new ArgumentException("A receipt names its actor by id.", nameof(actor));
-
         await using var db = await contexts.CreateAsync(ct);
+        if (actor.Kind == AlertActorKind.Member)
+            actor = await AlertScreenActor.OfScopeAsync(db, ct) ?? actor;
+        var actorId = actor.Id ?? throw new ArgumentException("A receipt names its actor by id.", nameof(actor));
 
         var excursion = await db.AlertExcursions
             .AsNoTracking()
