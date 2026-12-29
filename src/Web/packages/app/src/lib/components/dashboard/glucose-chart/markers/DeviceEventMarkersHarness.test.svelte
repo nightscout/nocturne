@@ -8,9 +8,10 @@
 
   interface Props {
     markers: DeviceEventMarkerData[];
+    onMarkerClick?: (recordId: string) => void;
   }
 
-  let { markers }: Props = $props();
+  let { markers, onMarkerClick }: Props = $props();
 
   const from = new Date("2026-01-01T00:00:00Z");
   const to = new Date("2026-01-01T01:00:00Z");
@@ -54,7 +55,7 @@
     padding={{ left: 0, right: 0, top: 0, bottom: 0 }}
   >
     <Svg>
-      <DeviceEventMarkers />
+      <DeviceEventMarkers {onMarkerClick} />
     </Svg>
   </Chart>
 </div>

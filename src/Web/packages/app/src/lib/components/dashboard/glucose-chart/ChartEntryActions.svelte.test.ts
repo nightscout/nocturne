@@ -20,7 +20,7 @@ const second: EntryRecord = {
 };
 
 vi.mock("#lib/api/entries.remote.js", () => ({
-  getEntryByTreatmentId: lookup,
+  getEntryById: lookup,
 }));
 vi.mock("#lib/api/fresh-query.js", () => ({
   fresh: async <T>(value: T) => value,
@@ -51,11 +51,11 @@ describe("ChartEntryActions", () => {
         nearby = [],
       }: { prepare?: (store: RealtimeStore) => void; nearby?: EntryRecord[] } = {}
     ) {
-      let editTreatment!: (id: string) => Promise<void>;
+      let editRecord!: (id: string) => Promise<void>;
       await render(Harness, {
         props: {
           findNearby: () => nearby,
-          onready: (edit) => (editTreatment = edit),
+          onready: (edit) => (editRecord = edit),
           onstore: (store) => {
             store.boluses = held ? [bolus.data] : [];
             store.carbIntakes = held ? [carbs.data] : [];
@@ -65,8 +65,8 @@ describe("ChartEntryActions", () => {
           },
         },
       });
-      await vi.waitFor(() => expect(editTreatment).toBeDefined());
-      await editTreatment(id);
+      await vi.waitFor(() => expect(editRecord).toBeDefined());
+      await editRecord(id);
     }
 
     async function expectWholeMeal() {
@@ -92,7 +92,7 @@ describe("ChartEntryActions", () => {
       await click(id, false);
 
       await expectWholeMeal();
-      expect(lookup).toHaveBeenCalledWith({ treatmentId: id });
+      expect(lookup).toHaveBeenCalledWith({ id });
     });
 
     const served = (entry: EntryRecord) =>
@@ -138,11 +138,11 @@ describe("ChartEntryActions", () => {
     it("drops a late answer once another entry was opened", async () => {
       const { query, settle } = deferredQuery();
       lookup.mockReturnValue(query);
-      let editTreatment!: (id: string) => Promise<void>;
+      let editRecord!: (id: string) => Promise<void>;
       await render(Harness, {
         props: {
           findNearby: () => [],
-          onready: (edit) => (editTreatment = edit),
+          onready: (edit) => (editRecord = edit),
           onstore: (store) => {
             store.boluses = [{ id: "b9", insulin: 9, mills: time.getTime() }];
             store.carbIntakes = [];
@@ -150,10 +150,10 @@ describe("ChartEntryActions", () => {
           },
         },
       });
-      await vi.waitFor(() => expect(editTreatment).toBeDefined());
+      await vi.waitFor(() => expect(editRecord).toBeDefined());
 
-      const late = editTreatment("b1");
-      await editTreatment("b9");
+      const late = editRecord("b1");
+      await editRecord("b9");
       settle({ entry: bolus, correlated: [] });
       await late;
 
@@ -190,18 +190,18 @@ describe("ChartEntryActions", () => {
       bgCheckSummary: "126 mg/dL",
       close: vi.fn(),
     } as unknown as PointInspection;
-    let editTreatment!: (id: string) => Promise<void>;
+    let editRecord!: (id: string) => Promise<void>;
     await render(Harness, {
       props: {
         inspection,
         findNearby: () => [first, second],
-        onready: (edit) => (editTreatment = edit),
+        onready: (edit) => (editRecord = edit),
       },
     });
 
     await expect.element(page.getByTestId("point-bg-check")).toBeVisible();
 
-    await editTreatment("b1");
+    await editRecord("b1");
 
     await expect.element(page.getByTestId("point-bg-check")).not.toBeInTheDocument();
     await expect.element(page.getByRole("dialog")).toBeVisible();

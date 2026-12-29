@@ -1,6 +1,7 @@
 using System.Data;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.Profiles.Resolvers;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Services.WriteBack;
 using Nocturne.Core.Contracts.Audit;
@@ -27,6 +28,7 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
     private readonly ILogger<ProfileDeletionService> _logger;
     private readonly IRecordChangePublisher? _changes;
     private readonly DetachedUpstreamRemoval? _upstream;
+    private readonly ServedDocuments? _served;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ProfileDeletionService"/>.
@@ -45,6 +47,7 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
     /// <param name="logger">Logger.</param>
     /// <param name="changes">Told which profile models the committed delete wrote.</param>
     /// <param name="upstream">Removes the upstream copies of the documents the delete emptied.</param>
+    /// <param name="served">Tells the sends of the changed documents that are under way of the delete. None in tests of one write.</param>
     public ProfileDeletionService(
         INocturneDbContextFactory contextFactory,
         ProfileStoreTimelineSource stores,
@@ -53,7 +56,8 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
         TimeProvider time,
         ILogger<ProfileDeletionService> logger,
         IRecordChangePublisher? changes = null,
-        DetachedUpstreamRemoval? upstream = null
+        DetachedUpstreamRemoval? upstream = null,
+        ServedDocuments? served = null
     )
     {
         _contextFactory = contextFactory;
@@ -64,6 +68,7 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
         _logger = logger;
         _changes = changes;
         _upstream = upstream;
+        _served = served;
     }
 
     /// <inheritdoc />
@@ -88,7 +93,7 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var scope = $"profile_name={profileName}";
         List<DateTime> deletedStarts = [];
-        IReadOnlyCollection<string> emptied = [];
+        HashSet<string> documents = [];
 
         // The therapy settings go last: the projection keys on them, so while a therapy-settings row
         // survives the profile still resolves. A roll-back therefore cannot leave a name whose schedules
@@ -124,7 +129,7 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
                     + await ctx.AuditedSoftDeleteAsync(
                         ctx.TherapySettings.Where(e => e.ProfileName == profileName),
                         _auditContext, scope, ct: token);
-                emptied = await ProfileSentIds.OfEmptiedDocumentsAsync(ctx, versions.Select(r => r.DocumentId).ToHashSet(), token);
+                documents = versions.Select(r => r.DocumentId).ToHashSet();
                 return new ProfileDeletionResult(ProfileDeletionRefusal.None, deleted);
             },
             standsWithoutCheck: r => !r.Deleted,
@@ -134,8 +139,11 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
         if (!result.Deleted)
             return result;
 
+        // Noted before the sent ids are read: a first send that Nightscout accepts after the read finds the note.
+        _served?.Note(documents);
+
         // Started before anything the caller can cancel, since the delete stands.
-        var removal = _upstream?.RemoveAsync<Profile>(emptied) ?? Task.CompletedTask;
+        var removal = _upstream?.RemoveAsync<Profile>(await SentIdsOfEmptiedAsync(ctx, documents)) ?? Task.CompletedTask;
 
         await _changes.PublishWrittenAsync(
             [typeof(TherapySettings), typeof(BasalSchedule), typeof(CarbRatioSchedule),
@@ -151,6 +159,19 @@ internal sealed class ProfileDeletionService : IProfileDeletionService
 
         await removal;
         return result;
+    }
+
+    private async Task<IReadOnlyCollection<string>> SentIdsOfEmptiedAsync(NocturneDbContext ctx, IReadOnlyCollection<string> documents)
+    {
+        try
+        {
+            return await ProfileSentIds.OfEmptiedDocumentsAsync(ctx, documents, CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "Whether {Count} profile documents have a copy upstream could not be read", documents.Count);
+            return [];
+        }
     }
 
     private IReadOnlyList<ProfileStanding> StandingsOf(ProfileStoreTimeline stores)

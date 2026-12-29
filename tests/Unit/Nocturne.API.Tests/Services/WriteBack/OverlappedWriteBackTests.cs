@@ -186,6 +186,39 @@ public sealed class OverlappedWriteBackTests
         _sent.Should().Equal("delete", "edit second", "remove second");
     }
 
+    /// <summary>The removal runs in a scope of its own, which began after both the delete and the write.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_removal_that_took_a_record_stored_again_sends_it_again(bool storedBeforeTheScope)
+    {
+        _deletion.Setup(d => d.RemoveAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .Callback(() =>
+            {
+                _sent.Add("removal");
+                Interlocked.Exchange(ref _duringTheRemoval, null)?.Invoke();
+            }).Returns(Task.CompletedTask);
+        if (storedBeforeTheScope)
+            Overwrite("second");
+        else
+            _duringTheRemoval = () => Overwrite("second");
+
+        await OfARequest().RemoveAsync([Id]);
+
+        _sent.Should().Equal("removal", "edit second");
+    }
+
+    [Fact]
+    public async Task A_removal_of_a_record_that_stays_deleted_sends_nothing_after_it()
+    {
+        Delete();
+
+        await OfARequest().RemoveAsync([Id]);
+
+        _sent.Should().BeEmpty();
+        _deletion.Verify(d => d.RemoveAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Single() == Id), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
     [Fact]
     public async Task A_delete_that_deletes_nothing_is_no_change()
     {
