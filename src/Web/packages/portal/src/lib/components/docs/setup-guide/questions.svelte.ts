@@ -24,7 +24,7 @@ import {
   type Question as Asked,
   type SystemOption,
 } from "./plan.js";
-import { PUMP_ACCOUNT, SENSOR_ACCOUNT, product, type ProductId } from "./products.js";
+import { PUMP_ACCOUNT, SENSOR_ACCOUNT, product, type ProductId, onlyPhone } from "./products.js";
 import { QUESTION_IDS, type Option, type Question, type QuestionId } from "./types.js";
 
 /** What the wording and the options of a question depend on. */
