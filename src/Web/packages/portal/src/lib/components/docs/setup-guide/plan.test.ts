@@ -477,6 +477,7 @@ describe("moving the senders", () => {
     const plan = planFor({ ...NIGHTSCOUT, ...MOVED });
     expect(stepsOf(plan, "glucose")).toEqual([
       "check-nobody-uses-nightscout",
+      "check-alerts",
       "add-connector",
       "enter-account",
       "turn-on-connector",
@@ -484,6 +485,10 @@ describe("moving the senders", () => {
     ]);
     expect(productsOf(plan, "insulin")).toEqual(["glooko"]);
     expect(stepsOf(plan, "insulin")).not.toContain("check-nobody-uses-nightscout");
+    const checks = plan.chapters.flatMap(({ steps }) =>
+      steps.filter(({ kind }) => kind === "check-alerts").map(({ id }) => id)
+    );
+    expect(new Set(checks).size).toBe(2);
     // Glucose has no way of its own here, so the insulin is the first to move.
     const insulin = planFor({ ...NIGHTSCOUT, ...MOVED, sensor: "dexcom-one-plus" });
     expect(stepsOf(insulin, "insulin")[0]).toBe("check-nobody-uses-nightscout");

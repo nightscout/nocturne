@@ -121,6 +121,12 @@ describe("the plan of the answers", () => {
         expect(plan.chapters.flatMap(({ asks }) => asks)).not.toContain("sensor");
         const kinds = plan.chapters.flatMap(({ steps }) => steps.map(({ kind }) => kind));
         expect(kinds.filter((kind) => /alert-rule|test-rule|check-alerts/.test(kind))).toEqual([]);
+        // The step that opens the move away from Nightscout says it too.
+        for (const chapter of plan.chapters) {
+          if (chapter.steps.some(({ kind }) => kind === "check-nobody-uses-nightscout")) {
+            expect(chapter.limits).toContain("no-glucose-alerts");
+          }
+        }
         const off = plan.chapters.find(({ id }) => id === "turn-off-nightscout");
         if (off && off.steps.length > 0) expect(off.limits).toEqual(["no-glucose-alerts"]);
       }

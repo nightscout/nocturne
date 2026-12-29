@@ -57,7 +57,7 @@ export function stepText(kind: StepKind, product = "Nocturne"): string {
     "keep-device-alarms":
       "Keep the alarms of your CGM app, pump and loop app on. Nocturne does not replace them.",
     "check-nobody-uses-nightscout":
-      "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne, and that your alert rules in Nocturne reach you.",
+      "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne.",
     "check-every-app":
       "Make sure that each app that sent data to Nightscout shows Active in Nocturne, and that each person who follows you can open Nocturne.",
     "check-alerts": "Make sure that your alert rules in Nocturne reach you.",
