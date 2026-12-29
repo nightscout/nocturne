@@ -88,6 +88,7 @@ describe("the question about a chat app", () => {
     expect(document.querySelector("input[type=search]")).toBeNull();
     for (const name of ["Search", "Skip", "Leave it open"]) expect(control(name)).toBeUndefined();
     expect(isOff("Continue")).toBe(true);
+    expect(document.querySelector(".sticky.bottom-0")).toBeNull();
     // The part is finished, and an answer takes nothing back.
     await press("Telegram");
     expect(text()).not.toContain("This changes parts that you finished");

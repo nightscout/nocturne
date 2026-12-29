@@ -385,9 +385,12 @@
 
     <!-- With very large text the buttons need several rows, and would cover the answers. -->
     <div
-      class="sticky bottom-0 -mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 @max-[18rem]:static sm:mx-0 sm:px-0 {isLong
-        ? ''
-        : 'sm:static sm:border-0 sm:bg-transparent'}"
+      class={[
+        "-mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 sm:mx-0 sm:px-0",
+        // Over the answers, it would hide "Not now", which must be as easy to select as an app.
+        !inPart && "sticky bottom-0 @max-[18rem]:static",
+        !isLong && "sm:static sm:border-0 sm:bg-transparent",
+      ]}
     >
       <!-- The region is there before its text, so that a screen reader says the text. -->
       <div aria-live="polite">

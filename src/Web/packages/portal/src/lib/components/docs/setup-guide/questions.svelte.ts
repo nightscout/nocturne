@@ -34,7 +34,6 @@ import {
   type ProductId,
   onlyPhone,
 } from "./products.js";
-import { limitText } from "./text.svelte.js";
 import { QUESTION_IDS, type Option, type Question, type QuestionId } from "./types.js";
 
 /** What the wording and the options of a question depend on. */
@@ -485,14 +484,15 @@ export function question(id: QuestionId, asker: Asker): Question {
           ...CHAT_APPS.map((id) => ({
             id,
             title: product(id).name,
-            description: product(id).limits.map(limitText).join(" ") || undefined,
+            description: product(id).limits.includes("message-window")
+              ? "An alert can fail 24 hours after your last message."
+              : undefined,
             search: wordsOf(id),
             ...lookOf(id, "alert"),
           })),
           {
             id: "not-now",
             title: "Not now",
-            description: "The alerts stay as you set them up.",
             icon: BellOff,
             alone: true,
           },
