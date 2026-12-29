@@ -470,8 +470,8 @@ public interface IStatisticsService
     /// <param name="userTimeZone">The zone that buckets the hours; null leaves them empty.</param>
     /// <param name="basalInjections">MDI basal doses.</param>
     /// <param name="extendedBolusIsBasal">
-    /// Counts all of an extended bolus delivered as a temp basal, and not only its basal part, which every other figure
-    /// of basal counts.
+    /// Counts all of an extended bolus delivered as a temp basal, and not only its basal part, which is what
+    /// <see cref="CalculateInsulinDeliveryStatistics"/> counts as basal.
     /// </param>
     BasalAnalysisResponse CalculateBasalAnalysis(
         IEnumerable<TempBasal> tempBasals,

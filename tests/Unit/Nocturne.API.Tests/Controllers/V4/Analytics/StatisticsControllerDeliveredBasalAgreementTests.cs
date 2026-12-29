@@ -320,6 +320,43 @@ public partial class StatisticsControllerTests
         }
     }
 
+    /// <summary>
+    /// A bolus of 2 U/h that the pump gives beside its basal for two hours, stored with no scheduled rate, alone over the
+    /// schedule of 1 U/h or over a temp basal of 3 U/h.
+    /// </summary>
+    [Theory]
+    [InlineData(false, 2)]
+    [InlineData(true, 6)]
+    public async Task ABolusGivenBesideTheBasal_LeavesTheBasalUnderItWhole(bool overATemp, double under)
+    {
+        var day = ExtendedDay;
+        var beside = day.Temp(8, 10, 2.0, "pump");
+        (beside.ScheduledRate, beside.ExtendedBolusRate, beside.Origin) = (null, 2.0, TempBasalOrigin.ExtendedBolus);
+        SetupPerson(day, temps: [day.Temp(-3, -2, 2.0, "pump"), beside, .. overATemp ? [day.Temp(8, 10, 3.0, "pump")] : Array.Empty<TempBasal>()]);
+        var (controller, _, statistics, time) = ReadersOfTheExtendedDay();
+
+        var recorded = await ReportFiguresAsync(day, statistics, time, therapy: false);
+        var ratios = Served(await controller.GetDailyBasalBolusRatios(day.Start, day.End)).DailyData.Single();
+
+        (recorded.TotalBasal, recorded.TotalBolus).Should().Be((under, 4));
+        (ratios.Basal, ratios.Bolus).Should().Be((22 + under, 4));
+    }
+
+    /// <summary>The schedule divides the dose for a token that may not read it, and the audit says that it was read.</summary>
+    [Theory]
+    [InlineData(null, new[] { "treatments", "profiles" })]
+    [InlineData(1.0, new[] { "treatments" })]
+    public async Task AReport_RecordsTheScheduleItDividesABolusBy(double? scheduledRate, string[] audited)
+    {
+        SetupExtendedBoluses(scheduledRate);
+        var (_, _, statistics, time) = ReadersOfTheExtendedDay();
+        var log = new ReportReadLog();
+
+        await ReportFiguresAsync(ExtendedDay, statistics, time, therapy: false, log);
+
+        log.Datasets.Should().Equal(audited);
+    }
+
     /// <summary>The rate of the extended bolus above the schedule is no basal rate, so no figure of the page shows it.</summary>
     [Fact]
     public async Task BasalAnalysis_OfAnExtendedBolus_CountsItsBasalPart()
@@ -437,7 +474,7 @@ public partial class StatisticsControllerTests
         result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<T>().Subject;
 
     private async Task<InsulinDeliveryStatistics> ReportFiguresAsync(
-        LocalDay day, IStatisticsService statistics, TimeProvider time, bool therapy = true)
+        LocalDay day, IStatisticsService statistics, TimeProvider time, bool therapy = true, ReportReadLog? log = null)
     {
         await using var services = new ServiceCollection()
             .AddSingleton(_bolusRepoMock.Object)
@@ -453,7 +490,7 @@ public partial class StatisticsControllerTests
         var request = new ReportDatasetRequest(
             new GlucoseStatisticsParameters(), ReportPanelKind.StatTiles, new DateTimeOffset(day.Start), new DateTimeOffset(day.End), false,
             new HashSet<string>([Scope.GlucoseRead, Scope.TreatmentsRead, .. therapy ? [Scope.TherapyRead] : Array.Empty<string>()]),
-            services, new ReportReadLog(), RunCache: null, Now: time.GetUtcNow());
+            services, log ?? new ReportReadLog(), RunCache: null, Now: time.GetUtcNow());
         return (await new ReportRunCache().InsulinFiguresAsync(request, CancellationToken.None))!;
     }
 
