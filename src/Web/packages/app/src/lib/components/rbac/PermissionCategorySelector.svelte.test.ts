@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
+import { scopeCategories } from "#lib/constants/scope-labels.svelte.js";
 import PermissionCategorySelector from "./PermissionCategorySelector.svelte";
+import PermissionSummary from "./PermissionSummary.svelte";
 
 const lockReason = "You cannot change a permission that you cannot give.";
 
@@ -89,5 +91,97 @@ describe("PermissionCategorySelector with refused and locked atoms", () => {
 
     await expect.element(page.getByText("Read", { exact: true })).toBeVisible();
     expect(page.getByText(lockReason).elements()).toHaveLength(0);
+  });
+});
+
+/** As the API stores a seeded role: a write permission without the read one. */
+const administrator = [
+  "glucose.readwrite",
+  "alerts.readwrite",
+  "tenant.settings",
+  "roles.manage",
+  "audit.read",
+];
+
+/** What each row shows, by its name. */
+async function shownLevels(): Promise<Record<string, string>> {
+  await expect.element(page.getByText("Blood glucose", { exact: true })).toBeVisible();
+  const names = scopeCategories()
+    .filter((cat) => cat.group !== "oauth")
+    .map((cat) => cat.label);
+  const triggers = page.getByRole("button").elements();
+  expect(triggers).toHaveLength(names.length);
+  return Object.fromEntries(names.map((name, i) => [name, triggers[i].textContent!.trim()]));
+}
+
+const row = (name: string) =>
+  page.getByRole("button").nth(
+    scopeCategories()
+      .filter((cat) => cat.group !== "oauth")
+      .findIndex((cat) => cat.label === name)
+  );
+
+describe("PermissionCategorySelector with permissions that cover others", () => {
+  it("shows the access that a role holds through another permission, and which one", async () => {
+    await render(PermissionCategorySelector, { selected: administrator });
+
+    expect(await shownLevels()).toMatchObject({
+      "Blood glucose": "Read & write",
+      "Data sources": "Read & write",
+      Alerts: "Read & write",
+      "Silence alarms": "Full access",
+      "Manage members": "No access",
+    });
+    await expect.element(page.getByText("Covered by Site settings")).toBeVisible();
+    await expect.element(page.getByText("Covered by Alerts")).toBeVisible();
+    await expect.element(row("Data sources")).toBeDisabled();
+    await expect.element(row("Site settings")).toBeEnabled();
+  });
+
+  it("shows the highest level on every row of a role with full access", async () => {
+    await render(PermissionCategorySelector, { selected: ["*"], readonly: true });
+
+    const levels = Object.values(await shownLevels());
+    expect(levels).not.toContain("No access");
+    expect((await shownLevels())["Therapy settings"]).toBe("Read & write");
+    expect((await shownLevels())["Reports"]).toBe("Read");
+  });
+
+  it("gives a covered row its own level back when the other permission is off", async () => {
+    await render(PermissionCategorySelector, { selected: ["connectors.read", "tenant.settings"] });
+    await expect.element(row("Data sources")).toBeDisabled();
+
+    await row("Site settings").click();
+    await page.getByRole("option", { name: "No access", exact: true }).click();
+
+    await expect.element(row("Data sources")).toBeEnabled();
+    await expect.element(row("Data sources")).toMatchTextContent(/^\s*Read\s*$/);
+  });
+
+  it("gives no lock reason for a row that another permission covers", async () => {
+    await render(PermissionCategorySelector, {
+      selected: ["tenant.settings"],
+      lockedAtoms: ["connectors.read", "connectors.readwrite"],
+    });
+
+    await expect.element(page.getByText("Covered by Site settings")).toBeVisible();
+    expect(page.getByText(lockReason).elements()).toHaveLength(0);
+  });
+
+  it("agrees with the summary on every row", async () => {
+    const editor = await render(PermissionCategorySelector, { selected: administrator });
+    const rows = Object.entries(await shownLevels());
+    await editor.unmount();
+
+    await render(PermissionSummary, { permissions: administrator });
+    await expect.element(page.getByText("Blood glucose", { exact: true })).toBeVisible();
+    for (const [name, level] of rows) {
+      if (level === "No access") {
+        expect(page.getByText(name, { exact: true }).elements()).toHaveLength(0);
+        continue;
+      }
+      const line = page.getByText(name, { exact: true }).element().parentElement!;
+      expect(line.textContent!.split(name).map((part) => part.trim())).toEqual(["", level]);
+    }
   });
 });
