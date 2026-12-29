@@ -260,6 +260,18 @@ export class SetupGuide {
     return undefined;
   }
 
+  /**
+   * The step to open for one that the plan does not have. A newer guide can have cut it into
+   * smaller steps, so this is what is left of the same thing, or else the next step.
+   */
+  nearest(stepId: string): PlanStep | undefined {
+    const ownerOf = (id: string) => id.split("/")[0];
+    const steps = this.plan.chapters.flatMap((chapter) => chapter.steps);
+    const own = steps.filter(({ id }) => ownerOf(id) === ownerOf(stepId));
+    const near = own.find((step) => !this.isDone(step)) ?? own.at(-1);
+    return near ?? (this.next && this.nextStep(this.next));
+  }
+
   finish(step: PlanStep): void {
     const chapter = this.find(step.id)?.chapter;
     const before = chapter && this.finished(chapter);
