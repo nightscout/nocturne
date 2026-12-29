@@ -39,6 +39,13 @@ public class AapsClientTokenIntegrationTests(ApiIntegrationTestFixture fixture, 
     private static readonly string[] FollowerScopes = [Scope.HealthRead];
     private static readonly string[] CommandScopes = [Scope.HealthRead, Scope.TherapyReadWrite, Scope.SettingsAdmin];
 
+    /// <summary>
+    /// What <c>UploaderSetupDialog.svelte</c> puts in the token of the main AAPS phone, with the switch for commands off
+    /// and on.
+    /// </summary>
+    private static readonly string[] MainPhoneScopes = [Scope.HealthReadWrite];
+    private static readonly string[] MainPhoneCommandScopes = [Scope.HealthReadWrite, Scope.SettingsAdmin];
+
     private const string Settings = "/api/v3/settings";
     private const string Offer = "aaps_clientcontrol_offer_tablet";
     private const string Hello = "aaps_clientcontrol_hello_tablet";
@@ -127,7 +134,7 @@ public class AapsClientTokenIntegrationTests(ApiIntegrationTestFixture fixture, 
     public async Task The_token_of_the_Nocturne_QR_code_pairs_with_the_PIN()
     {
         await using var tenants = await TwoTenantsAsync();
-        using var master = await SignInAsync(tenants.SlugA, await TokenAsync(tenants.SlugA, [Scope.HealthReadWrite, Scope.SettingsAdmin]));
+        using var master = await SignInAsync(tenants.SlugA, await TokenAsync(tenants.SlugA, MainPhoneCommandScopes));
         await PutAsync(master, Offer, new { offer = new { wrappedB64 = "c2VjcmV0" } });
         var token = await TokenAsync(tenants.SlugA, CommandScopes);
         using var client = await SignInAsync(tenants.SlugA, token);
@@ -144,10 +151,7 @@ public class AapsClientTokenIntegrationTests(ApiIntegrationTestFixture fixture, 
         await PutAsync(client, Hello, new { envelope = new { type = "hello" } });
         (await SendAsync(master.GetAsync($"{Settings}/{Hello}")))["result"]!["envelope"]!["type"]!.GetValue<string>().Should().Be("hello");
 
-        using var socket = Bearer(tenants.SlugA, token);
-        var admitted = await socket.GetAsync($"{Settings}?limit=1");
-        admitted.StatusCode.Should().Be(HttpStatusCode.OK);
-        admitted.Headers.Contains(ServiceNames.Headers.HistoryClamped).Should().BeFalse("the bridge refuses a limited reader");
+        await IsAdmittedToLiveSettingsAsync(tenants.SlugA, token);
 
         const string ack = "aaps_clientcontrol_ack_tablet";
         await PutAsync(master, ack, new { ack = new { counter = 1 } });
@@ -160,13 +164,33 @@ public class AapsClientTokenIntegrationTests(ApiIntegrationTestFixture fixture, 
     public async Task The_token_of_the_Nocturne_QR_code_without_commands_cannot_list_or_write_settings()
     {
         await using var tenants = await TwoTenantsAsync();
-        using var master = await SignInAsync(tenants.SlugA, await TokenAsync(tenants.SlugA, [Scope.HealthReadWrite, Scope.SettingsAdmin]));
+        using var master = await SignInAsync(tenants.SlugA, await TokenAsync(tenants.SlugA, MainPhoneCommandScopes));
         await PutAsync(master, Offer, new { offer = new { wrappedB64 = "c2VjcmV0" } });
         using var client = await SignInAsync(tenants.SlugA, await TokenAsync(tenants.SlugA, FollowerScopes));
 
         await SendAsync(client.GetAsync(Entries));
         (await client.GetAsync($"{Settings}?limit=500")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
         (await client.PutAsJsonAsync($"{Settings}/{Hello}", new { date = 1, app = "AAPS" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    /// <summary>The main phone gets a command only from the live settings; it never asks for one.</summary>
+    [Fact]
+    public async Task The_token_of_the_main_phone_gets_commands_only_with_the_choice_on()
+    {
+        await using var tenants = await TwoTenantsAsync();
+
+        await IsAdmittedToLiveSettingsAsync(tenants.SlugA, await TokenAsync(tenants.SlugA, MainPhoneCommandScopes));
+
+        using var without = Bearer(tenants.SlugA, await TokenAsync(tenants.SlugA, MainPhoneScopes));
+        (await without.GetAsync($"{Settings}?limit=1")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    private async Task IsAdmittedToLiveSettingsAsync(string slug, string token)
+    {
+        using var socket = Bearer(slug, token);
+        var admitted = await socket.GetAsync($"{Settings}?limit=1");
+        admitted.StatusCode.Should().Be(HttpStatusCode.OK);
+        admitted.Headers.Contains(ServiceNames.Headers.HistoryClamped).Should().BeFalse("the bridge refuses a limited reader");
     }
 
     /// <summary>Writes a settings document as AAPS does, whose <c>date</c> is a constant.</summary>
