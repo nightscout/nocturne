@@ -500,6 +500,7 @@ public class PumpSuspensionFoldSequenceTests
     /// <summary>A resume event that arrived before the statuses of a suspension were sent ended the one before it.</summary>
     [Theory]
     [InlineData("1 S0 | 31 R30 | 33 r32@17 | 41 s40@25 | 101 r100@85", "0-30 40-85")]
+    [InlineData("200 S0 | 201 R30 | 202 r32@17 | 203 s40@25 | 204 r100@85", "0-30 40-85")]
     [InlineData("1 S0 | 60 R62 | 61 r60 | 62 s61 | 66 s65 | 101 r100", "0-62 65-100")]
     public async Task AResumeEventBeforeASuspension_DoesNotEndIt_WhenAClockIsWrong(string arrivals, string expected) =>
         Text(Suspending(await SpansOfAsync(arrivals))).Should().Be(expected);
