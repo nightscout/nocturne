@@ -185,18 +185,25 @@ describe("buildAppNavigation", () => {
     expect(site?.children?.map((child) => child.href)).toEqual(["/settings/connectors"]);
   });
 
-  it("keeps only the pages of the person on a tenantless host", () => {
+  it("keeps only the pages of the person and of the server on a tenantless host", () => {
     const settings = buildAppNavigation({
       ...MEMBER,
       isPlatformAdmin: true,
       tenantless: true,
     }).filter((item) => item.children?.some((child) => child.href.startsWith("/settings")));
 
-    expect(settings.map((item) => item.id)).toEqual(["settings"]);
+    expect(settings.map((item) => item.id)).toEqual(["settings", "platform"]);
     expect(settings[0]!.children!.map((child) => child.href)).toEqual([
       "/settings/account",
       "/settings/appearance",
       "/settings/teams",
+    ]);
+    expect(settings[1]!.children!.map((child) => child.href)).toEqual([
+      "/settings/admin",
+      "/settings/admin/tenants",
+      "/settings/admin/invites",
+      "/settings/access-requests",
+      "/settings/admin/connector-cursors",
     ]);
   });
 

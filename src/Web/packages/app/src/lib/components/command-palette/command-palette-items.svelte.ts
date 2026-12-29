@@ -20,20 +20,14 @@ import type { Component } from "svelte";
 import Activity from "@lucide/svelte/icons/activity";
 import Apple from "@lucide/svelte/icons/apple";
 import Bell from "@lucide/svelte/icons/bell";
-import Building from "@lucide/svelte/icons/building";
-import MailPlus from "@lucide/svelte/icons/mail-plus";
 import CalendarDays from "@lucide/svelte/icons/calendar-days";
 import CirclePlus from "@lucide/svelte/icons/circle-plus";
 import Clock from "@lucide/svelte/icons/clock";
 import Cpu from "@lucide/svelte/icons/cpu";
 import Droplet from "@lucide/svelte/icons/droplet";
-import FileSearch from "@lucide/svelte/icons/file-search";
 import House from "@lucide/svelte/icons/house";
 import LifeBuoy from "@lucide/svelte/icons/life-buoy";
-import Link from "@lucide/svelte/icons/link";
-import Palette from "@lucide/svelte/icons/palette";
 import Pill from "@lucide/svelte/icons/pill";
-import Plug from "@lucide/svelte/icons/plug";
 import Plus from "@lucide/svelte/icons/plus";
 import RefreshCw from "@lucide/svelte/icons/refresh-cw";
 import Ruler from "@lucide/svelte/icons/ruler";
@@ -46,10 +40,6 @@ import Sun from "@lucide/svelte/icons/sun";
 import Target from "@lucide/svelte/icons/target";
 import Timer from "@lucide/svelte/icons/timer";
 import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
-import User from "@lucide/svelte/icons/user";
-import UserPlus from "@lucide/svelte/icons/user-plus";
-import Users from "@lucide/svelte/icons/users";
-import UsersRound from "@lucide/svelte/icons/users-round";
 import UtensilsCrossed from "@lucide/svelte/icons/utensils-crossed";
 import Wrench from "@lucide/svelte/icons/wrench";
 import ZoomIn from "@lucide/svelte/icons/zoom-in";
@@ -57,8 +47,8 @@ import type { StatusPills } from "#lib/stores/status-pills.svelte.js";
 import {
   settingsGroups,
   type CataloguedSettingsLink,
-  type PageScope,
 } from "#lib/navigation/settings-navigation.svelte.js";
+import { servedWithoutSite, type PageScope } from "#lib/navigation/page-scope.js";
 
 export type CommandPaletteGroup =
   | "stats"
@@ -403,9 +393,7 @@ function paletteSettingsEntries(): Record<string, PaletteSettingsEntry> {
 }
 
 /** The settings catalogue as palette entries. */
-function settingsItems(
-  words: Partial<Record<PaletteKeywordKey, string[]>>
-): CommandPaletteItem[] {
+function settingsItems(words: Partial<Record<PaletteKeywordKey, string[]>>): CommandPaletteItem[] {
   const entries = paletteSettingsEntries();
   return settingsGroups().flatMap((group) =>
     group.links.flatMap((link: CataloguedSettingsLink): CommandPaletteItem[] => {
@@ -717,7 +705,7 @@ export function paletteItemsFor(
   stats: PaletteStatValues = {}
 ): CommandPaletteItem[] {
   const all = [...paletteItems(words, stats), ...reportItems(viewer)];
-  return tenantless ? all.filter((item) => (item.pageScope ?? "site") !== "site") : all;
+  return tenantless ? all.filter((item) => servedWithoutSite(item.pageScope)) : all;
 }
 
 /**

@@ -152,6 +152,49 @@ public sealed class TenantlessDashboardPathsTests
         TenantResolutionMiddleware.IsTenantlessAllowed(path, method).Should().BeTrue();
 
     [Theory]
+    // Every request of the server's pages (Administration, All tenants, Invite people, Access requests and
+    // Connector cursors) and of their dialogs.
+    [InlineData("/api/v4/admin/access-requests", "GET")]
+    [InlineData("/api/v4/admin/access-requests/0195f0a0-0000-7000-8000-000000000001/roles", "GET")]
+    [InlineData("/api/v4/admin/access-requests/0195f0a0-0000-7000-8000-000000000001/approve", "POST")]
+    [InlineData("/api/v4/admin/access-requests/0195f0a0-0000-7000-8000-000000000001/deny", "POST")]
+    [InlineData("/api/v4/admin/connectors/0195f0a0-0000-7000-8000-000000000001", "GET")]
+    [InlineData("/api/v4/admin/connectors/0195f0a0-0000-7000-8000-000000000001/reset-cursors", "POST")]
+    [InlineData("/api/v4/admin/connectors/jobs/0195f0a0-0000-7000-8000-000000000001", "GET")]
+    [InlineData("/api/v4/admin/connectors/jobs/0195f0a0-0000-7000-8000-000000000001/cancel", "POST")]
+    [InlineData("/api/v4/admin/database-capacity", "GET")]
+    [InlineData("/api/v4/admin/jobs", "GET")]
+    [InlineData("/api/v4/admin/oidc-providers", "GET")]
+    [InlineData("/api/v4/admin/oidc-providers", "POST")]
+    [InlineData("/api/v4/admin/oidc-providers/config-managed", "GET")]
+    [InlineData("/api/v4/admin/oidc-providers/test", "POST")]
+    [InlineData("/api/v4/admin/oidc-providers/0195f0a0-0000-7000-8000-000000000001", "PUT")]
+    [InlineData("/api/v4/admin/oidc-providers/0195f0a0-0000-7000-8000-000000000001", "DELETE")]
+    [InlineData("/api/v4/admin/oidc-providers/0195f0a0-0000-7000-8000-000000000001/enable", "POST")]
+    [InlineData("/api/v4/admin/subjects/0195f0a0-0000-7000-8000-000000000001/platform-admin", "PUT")]
+    [InlineData("/api/v4/admin/tenants", "GET")]
+    [InlineData("/api/v4/admin/tenants", "POST")]
+    [InlineData("/api/v4/admin/tenants/0195f0a0-0000-7000-8000-000000000001", "PUT")]
+    [InlineData("/api/v4/me/tenants/validate-slug", "GET")]
+    [InlineData("/api/v4/admin/tenant-invites", "POST")]
+    [InlineData("/api/v4/admin/platform-settings", "GET")]
+    [InlineData("/api/v4/admin/relay", "GET")]
+    public void Every_request_of_the_server_pages_is_served_without_a_tenant_and_never_as_the_sole_one(string path, string method)
+    {
+        TenantResolutionMiddleware.IsTenantlessAllowed(path, method).Should().BeTrue();
+        TenantResolutionMiddleware.IsSoleTenantAtApex(path, method).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData("/api/v4/roles", "GET")]
+    [InlineData("/api/v4/admin/jobs", "POST")]
+    [InlineData("/api/v4/admin/database-capacity", "POST")]
+    [InlineData("/api/v4/admin/subjects/0195f0a0-0000-7000-8000-000000000001/platform-admin", "GET")]
+    [InlineData("/api/v4/admin/deduplication", "GET")]
+    public void Nothing_else_of_the_administration_is_served_without_a_tenant(string path, string method) =>
+        TenantResolutionMiddleware.IsTenantlessAllowed(path, method).Should().BeFalse();
+
+    [Theory]
     [InlineData("/api/v4/me/teams", "PUT")]
     [InlineData("/api/v4/me/teams/anything", "PATCH")]
     [InlineData("/api/v4/me/teamsx", "GET")]

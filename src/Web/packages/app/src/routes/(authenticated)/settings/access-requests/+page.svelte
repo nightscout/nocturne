@@ -23,7 +23,7 @@
     </div>
     <div>
       <h1 class="text-2xl font-bold tracking-tight">Access requests</h1>
-      <p class="text-muted-foreground">People who ask for access to a site on this server.</p>
+      <p class="text-muted-foreground">Requests for access to the sites on this server.</p>
     </div>
   </div>
 
@@ -38,7 +38,7 @@
       art="people-group"
       variant="card"
       title="No pending access requests"
-      body="When someone asks for access to a site, the request shows here."
+      body="A new request for access to a site shows here."
     />
   {:else}
     <div class="space-y-4">

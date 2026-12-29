@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { settingsGroups, visibleSettingsGroups, type SettingsViewer } from "./settings-navigation.svelte";
+import {
+  settingsGroups,
+  visibleSettingsGroups,
+  type SettingsViewer,
+} from "./settings-navigation.svelte";
 
 const OWNER: SettingsViewer = { grantedScopes: ["*"], isPlatformAdmin: false };
 

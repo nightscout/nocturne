@@ -3,10 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, vi } from "vitest";
 import { overlayFocused } from "#lib/test-utils/overlay-focus.js";
 import OidcProviderDialog from "./OidcProviderDialog.svelte";
-import {
-  OidcProviderType,
-  type OidcProviderResponse,
-} from "@nocturne/api-client";
+import { OidcProviderType, type OidcProviderResponse } from "@nocturne/api-client";
 
 function make_provider(overrides: Partial<OidcProviderResponse> = {}): OidcProviderResponse {
   return {
@@ -23,7 +20,6 @@ function make_provider(overrides: Partial<OidcProviderResponse> = {}): OidcProvi
     ...overrides,
   };
 }
-
 
 function default_props(overrides: Record<string, unknown> = {}) {
   return {

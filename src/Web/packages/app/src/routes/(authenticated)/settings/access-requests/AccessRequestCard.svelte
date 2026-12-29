@@ -111,7 +111,7 @@
           <span class="truncate">{request.name ?? "Unknown"}</span>
         </Card.Title>
         {#if request.siteId}
-          <Card.Description>Asked for the site {request.siteName}</Card.Description>
+          <Card.Description>Request for the site {request.siteName}</Card.Description>
         {/if}
         {#if request.message}
           <Card.Description>{request.message}</Card.Description>

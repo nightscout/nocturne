@@ -13,10 +13,7 @@
   import Check from "@lucide/svelte/icons/check";
   import Globe from "@lucide/svelte/icons/globe";
   import { OidcProviderType } from "#lib/api/index.js";
-  import type {
-    OidcProviderResponse,
-    OidcProviderTestResult,
-  } from "#lib/api/index.js";
+  import type { OidcProviderResponse, OidcProviderTestResult } from "#lib/api/index.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { APPLE_PRESET } from "./oidc-provider-presets.js";
   import { providerErrorCodes } from "./provider-action.svelte";

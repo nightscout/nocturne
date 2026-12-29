@@ -4599,9 +4599,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnName("created_at")
                         .HasDefaultValueSql("CURRENT_TIMESTAMP");
 
-                    b.PrimitiveCollection<string>("DefaultRoles")
+                    b.Property<string>("DefaultRoles")
                         .IsRequired()
+                        .ValueGeneratedOnAdd()
                         .HasColumnType("jsonb")
+                        .HasDefaultValue("[]")
                         .HasColumnName("default_roles");
 
                     b.Property<DateTime?>("DiscoveryCachedAt")

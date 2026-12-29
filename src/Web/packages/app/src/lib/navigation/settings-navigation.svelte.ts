@@ -27,14 +27,7 @@ import UserPlus from "@lucide/svelte/icons/user-plus";
 import Users from "@lucide/svelte/icons/users";
 import UsersRound from "@lucide/svelte/icons/users-round";
 import { satisfiesScope } from "#lib/authorization/scopes.js";
-
-/**
- * What a page reads and writes: the signed-in person's own data, one site's (a tenant's), or the
- * whole server's. A tenantless host (the apex, or a reserved dashboard slug) serves every page but
- * the site ones, so each endpoint a person or server page calls has to be admitted in
- * TenantResolutionMiddleware.TenantlessAllowedPaths, and the page never falls back on the open site.
- */
-export type PageScope = "person" | "site" | "server";
+import { servedWithoutSite, type PageScope } from "#lib/navigation/page-scope.js";
 
 /** One settings destination. */
 export type SettingsLink = {
@@ -232,7 +225,7 @@ export function settingsGroups(tenantless = false): SettingsGroup[] {
         },
         {
           title: "Access requests",
-          description: "People who ask to join this server.",
+          description: "People who request access to a site on this server.",
           href: "/settings/access-requests",
           pageScope: "server",
           icon: UserPlus,
@@ -282,7 +275,7 @@ export function visibleSettingsGroups(viewer: SettingsViewer): SettingsGroup[] {
       ...group,
       links: group.links.filter(
         (link) =>
-          !(viewer.tenantless && link.pageScope === "site") &&
+          (!viewer.tenantless || servedWithoutSite(link.pageScope)) &&
           !(link.needsTeamReads && viewer.canReadTeams === false) &&
           (!link.anyScope ||
             link.anyScope.some((scope) => satisfiesScope(viewer.grantedScopes, scope)))
@@ -295,6 +288,6 @@ export function visibleSettingsGroups(viewer: SettingsViewer): SettingsGroup[] {
 export function tenantlessSettingsHrefs(): string[] {
   return settingsGroups()
     .flatMap((group) => group.links)
-    .filter((link) => link.pageScope !== "site")
+    .filter((link) => servedWithoutSite(link.pageScope))
     .map((link) => link.href);
 }
