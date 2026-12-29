@@ -19,7 +19,7 @@ public class DevTenantSeedResourceTests
         var api = builder.AddContainer("api", "api-image").WithHttpEndpoint(name: "http");
         var seed = builder.AddDevTenantSeed("dev-seed", api, sampleDataDays: 30);
 
-        // Bound and never listening: nobody else can take the port, and the seed fails to connect.
+        // Bound and never listening: the system gives the port to nobody else, and the seed fails to connect.
         using var silent = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
         silent.Bind(new IPEndPoint(IPAddress.Loopback, 0));
         var endpoint = api.Resource.Annotations.OfType<EndpointAnnotation>().Single();
