@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Events;
+using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -456,9 +457,13 @@ public static class AuditedBulkDeleteExtensions
             reopened?.UnionWith(released.Keys);
         }
 
-        var repoint = recordType is { } type && duplicates == DuplicateDelete.PromoteSurvivor
+        IReadOnlyCollection<Guid> replaced = recordType is not { } type ? []
+            : duplicates == DuplicateDelete.PromoteSurvivor ? ids
+            : type == RecordType.StateSpan ? await DuplicateGroupPrimaries.BesideLiveMatesAsync(context, type, written, ct)
+            : [];
+        var repoint = replaced.Count > 0
             ? await DuplicateGroupPrimaries.RepointAwayFromAsync(
-                context, type, ids, deletedAt.AddMilliseconds(groupCount), ct)
+                context, recordType!.Value, replaced, deletedAt.AddMilliseconds(groupCount), ct)
             : GroupRepoint.None;
         // Stryker disable once Conditional : the true variant runs the call for another type, which finds no reading among its ids and returns none, and on PostgreSQL differs only in the walk a wide delete or restore requests, which no SQLite test sees; the false variant is killed by the glucose delete and restore tests
         var streamPromoted = typeof(T) == typeof(SensorGlucoseEntity)

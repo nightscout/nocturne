@@ -505,7 +505,9 @@ public sealed class TreatmentRecordAnnouncerTests : IDisposable
         await new Scope(this).Spans.UpsertStateSpanAsync(Span(StateSpanCategory.Override), WriteOrigin.Live);
         await HoldsWhatReadsServeAsync(1);
 
-        await new Scope(this).Spans.BulkUpsertAsync([Span(category)], WriteOrigin.Live);
+        // Only a pull writes a record of another kind over a held id.
+        using (NightscoutPull.Begin())
+            await new Scope(this).Spans.BulkUpsertAsync([Span(category)], WriteOrigin.Live);
 
         await HoldsWhatReadsServeAsync(served);
     }

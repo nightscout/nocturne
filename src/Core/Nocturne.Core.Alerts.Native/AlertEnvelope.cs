@@ -117,7 +117,7 @@ public sealed record RustRenotify
     [JsonPropertyName("interval_minutes")]
     public required int IntervalMinutes { get; init; }
 
-    public List<RustEscalationStep>? Steps { get; init; }
+    public List<RustEscalationStep?>? Steps { get; init; }
 }
 
 /// <summary>From the <c>after</c>th interval repeat on, the excursion is at <c>level</c>.</summary>

@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
 
@@ -27,6 +28,7 @@ public class UpsertBolusCalculationRequestValidator : AbstractValidator<UpsertBo
     public UpsertBolusCalculationRequestValidator()
     {
         RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();
@@ -38,5 +40,17 @@ public class UpsertBolusCalculationRequestValidator : AbstractValidator<UpsertBo
             .WithMessage("InsulinRecommendation must be >= 0");
         RuleFor(x => x.CalculationType).IsInEnum().When(x => x.CalculationType is not null);
         RuleFor(x => x.BloodGlucoseInputSource).MaximumLength(ColumnLengths.BolusCalculation.BloodGlucoseInputSource).When(x => x.BloodGlucoseInputSource is not null);
+        RuleFor(x => x.BloodGlucoseInput).WithinLimit(ValueLimits.GlucoseMgdl);
+        RuleFor(x => x.CarbInput).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.CarbRatio).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.InsulinOnBoard).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.InsulinRecommendation).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.InsulinRecommendationForCarbs).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.InsulinRecommendationForCorrection).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.InsulinProgrammed).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.EnteredInsulin).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.SplitNow).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.SplitExt).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.PreBolus).WithinLimit(ValueLimits.InsulinUnits);
     }
 }

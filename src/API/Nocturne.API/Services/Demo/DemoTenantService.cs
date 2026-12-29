@@ -636,7 +636,8 @@ public sealed class DemoTenantService : IDemoPersonaReader
     /// <summary>
     /// Deletes the tenant's <c>tenants</c> row and re-inserts it with the same id, slug and share token
     /// (<see cref="SnapshotTenant"/>), letting the database's cascade from <c>tenants</c> clear every tenant-scoped
-    /// table, then clears the tenant cache of it.
+    /// table, then clears the tenant cache of it. A tenant whose deletion has begun is left alone, since the new row would
+    /// not carry the mark.
     /// </summary>
     /// <remarks>
     /// The cascade keeps the wipe exhaustive without a hand-maintained table list to drift (guarded by
@@ -652,7 +653,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
             await unit.CommitAsync(async token =>
             {
                 unit.EvictAtEnd(() => _publicAccessCache.Evict(tenantId));
-                if (await TenantRowWrites.ReadToReplaceAsync(unit, tenants, _tenantRows, tenantId, token) is not { } current)
+                if (await TenantRowWrites.ReadToReplaceAsync(unit, tenants, _tenantRows, tenantId, token) is not { DeletionStartedAt: null } current)
                     return;
                 await tenants.DeleteAsync(tenantId, token);
                 await unit.Context.SaveChangesAsync(token);

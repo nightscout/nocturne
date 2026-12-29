@@ -41,7 +41,11 @@ public sealed record NewTotpCredential(
     string? Label,
     DateTime CreatedAt,
     long? LastUsedStep,
-    DateTime? LastUsedAt);
+    DateTime? LastUsedAt)
+{
+    /// <summary>The id the credential is stored under.</summary>
+    public Guid Id { get; init; } = Guid.CreateVersion7();
+}
 
 /// <summary>What verifying a code needs of a TOTP credential: the secret in clear and the last step consumed.</summary>
 public sealed record TotpCredentialSecret(Guid Id, byte[] SecretKey, long? LastUsedStep);

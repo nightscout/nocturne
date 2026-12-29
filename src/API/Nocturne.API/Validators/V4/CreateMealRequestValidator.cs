@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
 
@@ -28,6 +29,7 @@ public class CreateMealRequestValidator : AbstractValidator<CreateMealRequest>
     public CreateMealRequestValidator()
     {
         RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();
@@ -48,5 +50,11 @@ public class CreateMealRequestValidator : AbstractValidator<CreateMealRequest>
             .Must(id => id != Guid.Empty)
             .When(x => x.CorrelationId.HasValue)
             .WithMessage("CorrelationId must be a non-empty GUID when supplied.");
+        RuleFor(x => x.Insulin).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.ImmediateInsulin).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.Carbs).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.Duration).WithinLimit(ValueLimits.Minutes);
+        RuleFor(x => x.CarbTime).WithinLimit(ValueLimits.Minutes);
+        RuleFor(x => x.AbsorptionTime).WithinLimit(ValueLimits.AbsorptionMinutes);
     }
 }

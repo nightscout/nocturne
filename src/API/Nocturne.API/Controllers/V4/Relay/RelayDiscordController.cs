@@ -1,10 +1,12 @@
 using System.ComponentModel.DataAnnotations;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Extensions;
+using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Multitenancy;
 
@@ -26,7 +28,8 @@ public class RelayDiscordController(
     IRelayDiscordStore store,
     RelayDiscordLinks links,
     RelayChat chat,
-    ITenantAccessor tenants) : ControllerBase
+    ITenantAccessor tenants,
+    IOptions<BaseDomainOptions> baseDomain) : ControllerBase
 {
     /// <summary>The path the relay returns a person to, on a site of this instance.</summary>
     public const string FinalizePath = "/auth/bot/discord/finalize";
@@ -126,13 +129,14 @@ public class RelayDiscordController(
     private static bool IsState(string? state) =>
         state is { Length: > 0 and <= RelayDiscordLinks.MaxStateLength } && state.All(c => c is > ' ' and <= '~');
 
-    private static bool IsReturnTo(string? returnTo) =>
+    private bool IsReturnTo(string? returnTo) =>
         Uri.TryCreate(returnTo, UriKind.Absolute, out var uri)
         && uri.Scheme == Uri.UriSchemeHttps
         && uri.AbsolutePath == FinalizePath
         && string.IsNullOrEmpty(uri.Query)
         && string.IsNullOrEmpty(uri.Fragment)
-        && string.IsNullOrEmpty(uri.UserInfo);
+        && string.IsNullOrEmpty(uri.UserInfo)
+        && baseDomain.Value.Covers(uri);
 }
 
 public sealed class RelayDiscordStatus
@@ -159,7 +163,7 @@ public sealed class RelayDiscordAuthorizeBody
     [Required]
     public string Purpose { get; set; } = string.Empty;
 
-    /// <summary>The finalize page on the member's site.</summary>
+    /// <summary>The finalize page on the member's site, a host of this instance.</summary>
     [Required]
     public string ReturnTo { get; set; } = string.Empty;
 

@@ -71,6 +71,7 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
     private AccessRequestService Requests(Site s) => new(
         Subjects(s.Tenant),
         Members(s.Tenant),
+        new TenantRepository(Contexts(s.Tenant, s.Owner)),
         Mock.Of<ITenantRoleService>(r => r.ValidateRoleGrantAsync(
                 It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())
             == Task.FromResult(RoleGrantValidation.Valid)),
@@ -91,7 +92,7 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
             await Subjects(tenant).CreateAsync(new NewSubject($"{slug}-owner"), Ct),
             await Subjects(tenant).CreateAsync(
                 pending
-                    ? new NewSubject($"{slug}-person", IsActive: false, ApprovalStatus: nameof(ApprovalStatus.Pending))
+                    ? new NewSubject($"{slug}-person", IsActive: false, ApprovalStatus: nameof(ApprovalStatus.Pending), AccessRequestTenantId: tenant)
                     : new NewSubject($"{slug}-person"),
                 Ct),
             await RoleAsync(RoleSeeds.Viewer), await RoleAsync(RoleSeeds.Caretaker), await RoleAsync(RoleSeeds.Admin));
@@ -159,6 +160,20 @@ public class DirectMembershipPostgresTests(DirectMembershipPostgresTests.Databas
         direct.DirectPermissions.Should().BeNullOrEmpty();
         direct.LimitTo24Hours.Should().BeFalse();
         direct.AccessEndsAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_join_whose_commit_landed_without_an_answer_is_reported_as_joined()
+    {
+        var s = await SeedAsync("lost-answer", Held.Nothing);
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+        var lossy = new SuppliedContextFactory(() => TestContexts.Context(
+            database.AppConnectionString, s.Tenant, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d))));
+
+        (await JoinAsync(TestDirectMembership.Build(lossy, new FakeTimeProvider(Now)), s)).Should().Be(DirectJoin.Joined);
+
+        fault.Fired.Should().BeTrue();
+        ShouldBeOnlyTheNewAccess(await PersonAsync(s), s);
     }
 
     [Theory]

@@ -168,7 +168,7 @@ internal class EntryReadService : IEntryStore
     {
         var (matching, truncated) = await FindFilteredFetch.MatchWindowAsync(
             limit => QueryByTypeAsync(type, from, to, source, excludeDemo, limit, 0, descending, sort, find.ReadsDeleted, ct),
-            find.Matches, (long)count + skip, MaxFilterFetch);
+            find.Matches, (long)count + skip, MaxFilterFetch, ct);
 
         if (truncated)
             _logger.LogWarning(

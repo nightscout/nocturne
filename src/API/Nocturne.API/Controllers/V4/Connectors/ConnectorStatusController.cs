@@ -56,7 +56,7 @@ public class ConnectorStatusController : ControllerBase
     {
         _logger.LogDebug("Fetching connector statuses");
         var statuses = await _healthService.GetConnectorStatusesAsync(cancellationToken);
-        return Ok(statuses);
+        return Ok(statuses.Select(status => ConnectorStateReadScopeGuard.Redact(status, HttpContext)).ToList());
     }
 
     /// <summary>

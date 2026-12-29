@@ -308,4 +308,30 @@ public class StateSpanMetadataExtensionsTests
         new StateSpan { State = "Custom", Metadata = metadata }.GivenName.Should().Be(expected);
         new StateSpan().GivenName.Should().BeNull();
     }
+
+    [Fact]
+    public void TryReadInt32_and_TryReadInt64_return_null_for_a_number_they_cannot_hold()
+    {
+        var metadata = new Dictionary<string, object> { ["offset"] = 60.9m, ["wide"] = 5_000_000_000m, ["huge"] = decimal.MaxValue };
+
+        metadata.TryReadInt32("offset").Should().Be(60);
+        metadata.TryReadInt32("wide").Should().BeNull();
+        metadata.TryReadInt64("wide").Should().Be(5_000_000_000);
+        metadata.TryReadInt64("huge").Should().BeNull();
+        metadata.TryReadInt64("missing").Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(1e300)]
+    [InlineData(-1e300)]
+    [InlineData(8e28)]
+    [InlineData(double.NaN)]
+    public void TryReadDecimal_returns_null_for_a_number_no_decimal_holds(double number)
+    {
+        var metadata = new Dictionary<string, object> { ["multiplier"] = number, ["single"] = (float)number };
+
+        metadata.TryReadDecimal("multiplier").Should().BeNull();
+        metadata.TryReadDecimal("single").Should().BeNull();
+        metadata.OverrideScaleFactor().Should().Be(1m);
+    }
 }

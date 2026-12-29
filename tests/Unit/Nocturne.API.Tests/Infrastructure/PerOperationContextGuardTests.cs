@@ -52,6 +52,8 @@ public class PerOperationContextGuardTests
         "src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs: ServedRowChanges.ReadAsync",
         // Where the visible history starts, so that no value is calculated without doses the clamp hides.
         "src/Core/Nocturne.Core.Contracts/Multitenancy/ICategoryReadContext.cs: CategoryReadContextExtensions.HistoryVisibleFrom",
+        // A write reaches a profile switch the clamp hides, so a clamped caller's is looked for past it.
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReachesAProfileSwitchAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/ReaderCachePartition.cs: ReaderCachePartition.Current",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReadContext.cs: TenantReadContext.HistoryClamped",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReader.cs: TenantReader.Of",
