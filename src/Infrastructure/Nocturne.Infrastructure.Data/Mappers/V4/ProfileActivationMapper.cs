@@ -14,11 +14,11 @@ public static class ProfileActivationMapper
         return entity;
     }
 
-    public static ProfileActivation ToDomainModel(ProfileActivationEntity entity) => ToDomainModel(entity, historyClamped: false);
+    public static ProfileActivation ToDomainModel(ProfileActivationEntity entity) => ToDomainModelFor(entity, historyClamped: false);
 
     /// <param name="entity">The stored activation.</param>
     /// <param name="historyClamped">Whether its reader is limited to recent history (<see cref="WithheldSpanSources"/>).</param>
-    public static ProfileActivation ToDomainModel(ProfileActivationEntity entity, bool historyClamped) =>
+    public static ProfileActivation ToDomainModelFor(ProfileActivationEntity entity, bool historyClamped) =>
         new ProfileActivation
         {
             SourceWithheld = historyClamped && entity.ReopenedIntoWindow,

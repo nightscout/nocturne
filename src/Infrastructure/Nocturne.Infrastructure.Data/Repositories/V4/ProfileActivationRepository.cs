@@ -36,7 +36,7 @@ public class ProfileActivationRepository
     protected override ProfileActivationEntity ToEntity(ProfileActivation model) => ProfileActivationMapper.ToEntity(model);
 
     protected override ProfileActivation ToDomain(ProfileActivationEntity entity) =>
-        ProfileActivationMapper.ToDomainModel(entity, _reader is { IsHistoryClamped: true });
+        ProfileActivationMapper.ToDomainModelFor(entity, _reader is { IsHistoryClamped: true });
 
     protected override DateTime? RecencyOf(ProfileActivationEntity row) => row.EndTimestamp;
 

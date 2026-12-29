@@ -1102,7 +1102,7 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     }
 
     private FetchedRecord Fetched(NocturneDbContext context, ProfileActivationEntity entity) =>
-        new(this, ProfileActivationMapper.ToDomainModel(entity, context.HistoryClamped), entity.Id, entity.SysCreatedAt, entity.SysUpdatedAt,
+        new(this, ProfileActivationMapper.ToDomainModelFor(entity, context.HistoryClamped), entity.Id, entity.SysCreatedAt, entity.SysUpdatedAt,
             entity.DeletedAt is not null);
 
     private const int LatestSwitchPageSize = 50;
