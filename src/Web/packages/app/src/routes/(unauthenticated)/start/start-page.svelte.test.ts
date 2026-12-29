@@ -215,9 +215,6 @@ describe("invite start page", () => {
       .element(browserPage.getByText("Your site is ready.", { exact: false }))
       .toBeVisible();
     await expect
-      .element(browserPage.getByText("open its link again from the guide", { exact: false }))
-      .toBeVisible();
-    await expect
       .element(browserPage.getByText("https://sam-taylor.example.org", { exact: true }))
       .toBeVisible();
     await expect

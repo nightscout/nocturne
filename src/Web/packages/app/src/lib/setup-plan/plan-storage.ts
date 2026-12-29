@@ -1,6 +1,7 @@
 import { knownPlanIds, readPlanFragment, type PlanProductId } from "#lib/constants/setup-plan.js";
 
-const PLAN_KEY = "nocturne.setup.plan";
+/** app.html reads it too, before the first paint. */
+export const PLAN_KEY = "nocturne.setup.plan";
 
 export interface HeldPlan {
   ids: PlanProductId[];

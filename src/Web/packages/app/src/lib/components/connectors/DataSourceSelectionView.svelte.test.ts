@@ -131,4 +131,17 @@ describe("DataSourceSelectionView", () => {
     expect(props.onSelectConnector).not.toHaveBeenCalled();
     expect(props.onSelectUploader).not.toHaveBeenCalled();
   });
+
+  it("does not call a planned app connected when a connector copied its readings", async () => {
+    const copied = { sourceType: "xdrip", connectorId: "nightscout" };
+    await render(DataSourceSelectionView, {
+      ...props,
+      connectors: [],
+      uploaderApps: [xdrip],
+      dataSources: [copied],
+      planned: new Set(["xdrip"]),
+    });
+    await expect.element(page.getByRole("button", { name: /xDrip/ })).toBeVisible();
+    expect(page.getByText("Connected", { exact: true }).elements()).toHaveLength(0);
+  });
 });

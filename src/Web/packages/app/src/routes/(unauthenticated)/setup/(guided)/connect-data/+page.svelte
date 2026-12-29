@@ -1,5 +1,7 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { goto } from "$app/navigation";
+  import { page } from "$app/state";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { resolve } from "$app/paths";
   import {
@@ -9,6 +11,7 @@
     getServicesOverview,
   } from "#lib/api/generated/services.generated.remote.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
+  import { CONNECTOR_SOURCES } from "@nocturne/api-client/data-sources";
   import type {
     UploaderApp,
     UploaderSetupResponse,
@@ -58,6 +61,16 @@
     selectedConnectorId = null;
     viewState = "selection";
   }
+
+  /** The source that a link of the plan asked for. It is not in the address. */
+  onMount(async () => {
+    const wanted = page.state.connectSource;
+    if (CONNECTOR_SOURCES.some(({ id }) => id === wanted)) selectConnector({ id: String(wanted) });
+    else if (wanted && !handedOff) {
+      const app = (await uploaderAppsQuery)?.find(({ id }) => id === wanted);
+      if (app && viewState === "selection") await selectApp(app);
+    }
+  });
 
   // The item is done at the first reading, which the hub checks; a saved source is not yet one.
   const backToHub = () => goto(resolve("setup"));

@@ -1,27 +1,34 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, type Snippet } from "svelte";
   import ListChecks from "@lucide/svelte/icons/list-checks";
-  import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
-  import type { PlanProductId } from "#lib/constants/setup-plan.js";
   import { guidePlan } from "./guide-plan.svelte.js";
-  import { marksInSetup, planProductName, type PlanStage } from "./plan-meaning.svelte.js";
+  import type { PlanStage } from "./plan-meaning.svelte.js";
+  import { planParts } from "./plan-marks.js";
+  import PlanProducts from "./PlanProducts.svelte";
 
   interface Props {
     stage: PlanStage;
     /** The viewer owns the site. Nobody else is asked, or sees that there is a plan. */
     owner: boolean;
+    /** The connected sources, where the page has them without a request of its own. */
+    connected?: ReadonlySet<string>;
+    /** What is left of a plan in use. */
+    inUse: Snippet;
+    /** The page itself. The question takes its place, so an answer moves nothing under a finger. */
+    children: Snippet;
   }
 
-  const { stage, owner }: Props = $props();
+  const { stage, owner, connected = new Set(), inUse, children }: Props = $props();
 
-  onMount(() => guidePlan.restore());
+  onMount(() => {
+    guidePlan.restore();
+    delete document.documentElement.dataset.planAsks;
+  });
 
   const asked = $derived(owner ? guidePlan.asked : null);
-  const inUse = $derived(owner && [...guidePlan.accepted].some((id) => marksInSetup(id, stage)));
-  const marked = $derived((asked ?? []).filter((id) => marksInSetup(id, stage)));
-  const later = $derived((asked ?? []).filter((id) => !marksInSetup(id, stage)));
+  const parts = $derived(planParts(asked ?? [], stage, connected));
 
   let status = $state<HTMLElement>();
   let answer = $state<"used" | "not-used" | null>(null);
@@ -44,16 +51,6 @@
   }
 </script>
 
-{#snippet products(ids: PlanProductId[])}
-  <dd class="mt-1.5">
-    <ul class="flex flex-wrap gap-1.5">
-      {#each ids as id (id)}
-        <li><Badge variant="secondary">{planProductName(id)}</Badge></li>
-      {/each}
-    </ul>
-  </dd>
-{/snippet}
-
 {#if asked}
   <Card.Root size="flush" class="@container" data-testid="plan-question">
     <section class="flex flex-col gap-4 p-5 @xl:p-6" aria-labelledby="plan-question-title">
@@ -61,42 +58,43 @@
         <ListChecks class="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
         <div class="flex flex-col gap-1">
           <h2 id="plan-question-title" class="text-lg font-semibold">
-            {#if marked.length > 0}
+            {#if parts.marked.length > 0}
               Use the plan from your link?
             {:else}
               This setup has no step for your plan
             {/if}
           </h2>
           <p class="text-sm text-muted-foreground">
-            {#if marked.length > 0}
-              You opened a link with a plan from the setup guide. Use it only if the plan is yours.
-            {:else}
-              You opened a link with a plan from the setup guide. Go back to the guide for these.
+            You opened a link with a plan from the setup guide.
+            {#if parts.marked.length > 0}
+              Use it only if the plan is yours.
             {/if}
           </p>
         </div>
       </div>
-      <dl class="flex flex-col gap-3 text-sm">
-        {#if marked.length > 0}
-          <div>
-            <dt class="text-muted-foreground">Nocturne marks these in the setup</dt>
-            {@render products(marked)}
+      <div class="flex flex-col gap-3 text-sm">
+        {#if parts.marked.length > 0}
+          <div class="flex flex-col gap-1.5">
+            <p class="text-muted-foreground">Nocturne marks these in the setup.</p>
+            <PlanProducts ids={parts.marked} />
           </div>
         {/if}
-        {#if later.length > 0}
-          <div>
-            <dt class="text-muted-foreground">
-              {#if marked.length > 0}
-                This setup has no step for these
-              {:else}
-                In the plan
-              {/if}
-            </dt>
-            {@render products(later)}
+        {#if parts.connected.length > 0}
+          <div class="flex flex-col gap-1.5">
+            <p class="text-muted-foreground">These are connected already.</p>
+            <PlanProducts ids={parts.connected} />
           </div>
         {/if}
-      </dl>
-      {#if marked.length > 0}
+        {#if parts.guide.length > 0}
+          <div class="flex flex-col gap-1.5">
+            <p class="text-muted-foreground">
+              This setup has no step for these. Do these from the guide.
+            </p>
+            <PlanProducts ids={parts.guide} />
+          </div>
+        {/if}
+      </div>
+      {#if parts.marked.length > 0}
         <p class="text-sm text-muted-foreground">
           The plan connects nothing and shares nothing. It does not change your units, therapy
           settings or alerts.
@@ -110,15 +108,24 @@
       {/if}
     </section>
   </Card.Root>
-{:else if inUse}
-  <div class="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid="plan-in-use">
-    <p bind:this={status} tabindex="-1" class="text-muted-foreground outline-none">
-      Your plan from the setup guide is marked in this setup.
-    </p>
+{:else if owner && guidePlan.accepted.size > 0}
+  <div class="mb-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm" data-testid="plan-in-use">
+    <div
+      bind:this={status}
+      tabindex="-1"
+      role="group"
+      aria-label="Your plan"
+      class="text-muted-foreground outline-none"
+    >
+      {@render inUse()}
+    </div>
     <Button variant="link-underlined" size="inline" onclick={decline}>Remove the plan</Button>
   </div>
 {:else if answer === "not-used"}
-  <p bind:this={status} tabindex="-1" class="text-sm text-muted-foreground outline-none">
+  <p bind:this={status} tabindex="-1" class="mb-6 text-sm text-muted-foreground outline-none">
     Nocturne does not use the plan.
   </p>
 {/if}
+<div class:hidden={asked} data-plan-rest={owner || undefined}>
+  {@render children()}
+</div>

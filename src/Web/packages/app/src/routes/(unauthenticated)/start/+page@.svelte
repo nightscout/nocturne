@@ -7,7 +7,6 @@
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
-  import ListChecks from "@lucide/svelte/icons/list-checks";
   import Bookmark from "@lucide/svelte/icons/bookmark";
   import Check from "@lucide/svelte/icons/check";
   import Fingerprint from "@lucide/svelte/icons/fingerprint";
@@ -593,11 +592,6 @@
                     <li class="flex gap-2.5">
                       <Smartphone class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />Use this
                       address, not {baseDomain}, in your apps.
-                    </li>
-                    <li class="flex gap-2.5">
-                      <ListChecks class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />If you
-                      made a plan with the setup guide, open its link again from the guide when you
-                      are on your new site. A plan does not move to a new site.
                     </li>
                   </ul>
                 </div>

@@ -4,7 +4,7 @@ import { PLAN_PRODUCT_IDS } from "#lib/constants/setup-plan.js";
 import { SET_UP_ELSEWHERE } from "#lib/components/connectors/set-up-elsewhere.js";
 import { CHANNEL_META } from "#lib/components/alerts/channelMeta.js";
 import { ChannelType } from "#lib/api/index.js";
-import { PLAN_MEANING, marksInSetup, planProductName } from "./plan-meaning.svelte.js";
+import { PLAN_MEANING, planProductName } from "./plan-meaning.svelte.js";
 
 describe("what a product of a plan stands for", () => {
   it("is said for each product, and for nothing else", () => {
@@ -38,11 +38,5 @@ describe("what a product of a plan stands for", () => {
 
     for (const name of names) expect(name).toBeTruthy();
     expect(new Set(names).size).toBe(names.length);
-  });
-
-  it("offers the move from Nightscout only in the first run", () => {
-    expect(marksInSetup("nightscout", "core")).toBe(true);
-    expect(marksInSetup("nightscout", "hub")).toBe(false);
-    expect(marksInSetup("clock", "core")).toBe(false);
   });
 });

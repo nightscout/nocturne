@@ -14,6 +14,7 @@
   import Apple from "@lucide/svelte/icons/apple";
   import { EmptyState } from "#lib/components/shared/index.js";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
+  import { connectedSources } from "#lib/setup-plan/plan-marks.js";
   import { SET_UP_ELSEWHERE } from "./set-up-elsewhere.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
 
@@ -49,6 +50,7 @@
   }: Props = $props();
 
   const isPlanned = (id: string | undefined) => planned.has(id ?? "");
+  const connected = $derived(connectedSources(connectors, dataSources));
 
   function plannedFirst<T extends { id?: string }>(items: T[]): T[] {
     return [
@@ -102,6 +104,8 @@
 
   function isDetected(appId: string | undefined): boolean {
     if (!appId) return false;
+    // Else a planned app looks done as soon as a connector copies readings that it once made.
+    if (isPlanned(appId)) return connected.has(appId.toLowerCase());
     return dataSources.some((ds) => ds.sourceType?.toLowerCase() === appId.toLowerCase());
   }
 

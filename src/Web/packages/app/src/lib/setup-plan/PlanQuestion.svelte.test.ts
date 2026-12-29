@@ -1,3 +1,4 @@
+import { createRawSnippet } from "svelte";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { page as appPage } from "$app/state";
@@ -12,6 +13,8 @@ const signIn = (subjectId: string) => {
   appPage.data = { tenantSlug: "dev", user: { subjectId } };
 };
 const question = () => page.getByTestId("plan-question");
+const text = (words: string) => createRawSnippet(() => ({ render: () => `<p>${words}</p>` }));
+const parts = { inUse: text("What is left"), children: text("The page") };
 const listed = (title: string) =>
   [...question().getByText(title).element().parentElement!.querySelectorAll("li")].map((item) =>
     collapsed(item.textContent)
@@ -32,27 +35,32 @@ afterEach(() => {
 describe("PlanQuestion", () => {
   it("asks the owner, names what it marks and what has no step, and uses nothing before the yes", async () => {
     const request = vi.spyOn(window, "fetch");
-    await render(PlanQuestion, { stage: "core", owner: true });
+    await render(PlanQuestion, { stage: "core", owner: true, ...parts });
 
     await expect
       .element(question().getByRole("heading", { name: "Use the plan from your link?" }))
       .toBeVisible();
-    expect(listed("Nocturne marks these in the setup")).toEqual([
+    expect(listed("Nocturne marks these in the setup.")).toEqual([
       "Dexcom",
       "Nightscout",
       "Discord",
     ]);
-    expect(listed("This setup has no step for these")).toEqual(["A clock"]);
+    expect(listed("This setup has no step for these. Do these from the guide.")).toEqual([
+      "A clock",
+    ]);
     expect(guidePlan.accepted.size).toBe(0);
     expect(readPlan()?.acceptedBy).toBeUndefined();
     expect(request).not.toHaveBeenCalled();
   });
 
   it("puts the move from Nightscout with what has no step once the first run is over", async () => {
-    await render(PlanQuestion, { stage: "hub", owner: true });
+    await render(PlanQuestion, { stage: "hub", owner: true, ...parts });
 
     await expect.element(question()).toBeVisible();
-    expect(listed("This setup has no step for these")).toEqual(["Nightscout", "A clock"]);
+    expect(listed("This setup has no step for these. Do these from the guide.")).toEqual([
+      "Nightscout",
+      "A clock",
+    ]);
   });
 
   it.each([
@@ -62,20 +70,20 @@ describe("PlanQuestion", () => {
     "shows nothing to a person who does not own the site when a plan %s",
     async (_, acceptedBy) => {
       writePlan({ ids: ["dexcom"], acceptedBy });
-      const { container } = await render(PlanQuestion, { stage: "core", owner: false });
+      const { container } = await render(PlanQuestion, { stage: "core", owner: false, ...parts });
 
-      expect(container.textContent?.trim()).toBe("");
+      expect(collapsed(container.textContent)).toBe("The page");
     }
   );
 
   it("uses the plan after the yes, without a request, and puts the focus on what it did", async () => {
     const request = vi.spyOn(window, "fetch");
-    await render(PlanQuestion, { stage: "core", owner: true });
+    await render(PlanQuestion, { stage: "core", owner: true, ...parts });
 
     await page.getByRole("button", { name: "Use this plan" }).click();
 
     await expect.element(question()).not.toBeInTheDocument();
-    await expect.element(inUse().getByText(/Your plan from the setup guide/)).toHaveFocus();
+    await expect.element(inUse().getByRole("group", { name: "Your plan" })).toHaveFocus();
     expect(guidePlan.accepted.has("dexcom")).toBe(true);
     expect(readPlan()?.acceptedBy).toBe(ME);
     expect(request).not.toHaveBeenCalled();
@@ -86,7 +94,7 @@ describe("PlanQuestion", () => {
     ["the removal", ME, "Remove the plan"],
   ])("forgets the plan after %s", async (_, acceptedBy, button) => {
     writePlan({ ids: ["dexcom"], acceptedBy });
-    await render(PlanQuestion, { stage: "core", owner: true });
+    await render(PlanQuestion, { stage: "core", owner: true, ...parts });
 
     await page.getByRole("button", { name: button }).click();
 
@@ -100,23 +108,43 @@ describe("PlanQuestion", () => {
     ["only the move from Nightscout, after the first run", ["nightscout"], "hub"],
   ] as const)("asks nothing of a plan with %s, and says why", async (_, ids, stage) => {
     writePlan({ ids: [...ids] });
-    await render(PlanQuestion, { stage, owner: true });
+    await render(PlanQuestion, { stage, owner: true, ...parts });
 
     await expect
       .element(question().getByRole("heading", { name: "This setup has no step for your plan" }))
       .toBeVisible();
-    expect(listed("In the plan")).toHaveLength(ids.length);
+    expect(listed("This setup has no step for these. Do these from the guide.")).toHaveLength(
+      ids.length
+    );
     expect(page.getByRole("button", { name: "Use this plan" }).elements()).toHaveLength(0);
 
     await page.getByRole("button", { name: "Close" }).click();
     expect(readPlan()).toBeNull();
   });
 
-  it("does not say that a plan is marked where nothing of it is", async () => {
-    writePlan({ ids: ["nightscout"], acceptedBy: ME });
-    const { container } = await render(PlanQuestion, { stage: "hub", owner: true });
+  it("takes the place of the page until the answer, and gives the page back as it was", async () => {
+    document.documentElement.dataset.planAsks = "";
+    await render(PlanQuestion, { stage: "core", owner: true, ...parts });
 
-    expect([...guidePlan.accepted]).toEqual(["nightscout"]);
-    expect(container.textContent?.trim()).toBe("");
+    await expect.element(question()).toBeVisible();
+    await expect.element(page.getByText("The page")).not.toBeVisible();
+    expect(document.documentElement.dataset.planAsks).toBeUndefined();
+
+    await page.getByRole("button", { name: "Use this plan" }).click();
+    await expect.element(page.getByText("The page")).toBeVisible();
+    await expect.element(inUse().getByText("What is left")).toBeVisible();
+  });
+
+  it("puts what the page knows to be connected apart from the marks", async () => {
+    await render(PlanQuestion, {
+      stage: "core",
+      owner: true,
+      connected: new Set(["dexcom"]),
+      ...parts,
+    });
+
+    await expect.element(question()).toBeVisible();
+    expect(listed("These are connected already.")).toEqual(["Dexcom"]);
+    expect(listed("Nocturne marks these in the setup.")).toEqual(["Nightscout", "Discord"]);
   });
 });

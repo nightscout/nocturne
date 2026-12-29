@@ -85,6 +85,8 @@ import { goto } from "$app/navigation";
 import { MigrationJobState } from "#lib/api/index.js";
 import { page as appPage } from "$app/state";
 import { registerCodesOnScreen } from "#lib/components/auth/unsaved-sign-in.js";
+import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+import type { PlanProductId } from "#lib/constants/setup-plan.js";
 import { writePlan } from "#lib/setup-plan/plan-storage.js";
 import SetupPage from "./SetupWizard.svelte";
 import SetupRoute from "./+page@.svelte";
@@ -963,6 +965,12 @@ describe("setup after a reload", () => {
 
 describe("the plan of a setup guide link", () => {
   const ask = () => page.getByRole("button", { name: "Use this plan" });
+  const line = () => page.getByRole("group", { name: "Your plan" });
+  /** A link that the person opens in the tab while the setup runs. */
+  const openLink = (...ids: PlanProductId[]) => {
+    writePlan({ ids });
+    guidePlan.restore();
+  };
 
   beforeEach(() => {
     writePlan({ ids: ["nightscout", "dexcom"] });
@@ -982,10 +990,14 @@ describe("the plan of a setup guide link", () => {
   });
 
   it("chooses nothing before the yes", async () => {
+    writePlan(null);
     await renderAtPath();
-
+    openLink("nightscout");
     await expect.element(ask()).toBeVisible();
-    await expect.element(migrationCard()).not.toBeChecked();
+    await expect.element(freshCard()).not.toBeInTheDocument();
+
+    await page.getByRole("button", { name: "Do not use it" }).click();
+    await expect.element(freshCard()).toBeChecked();
   });
 
   it("leaves the path of a plan without Nightscout", async () => {
@@ -998,13 +1010,15 @@ describe("the plan of a setup guide link", () => {
   });
 
   it("does not change a path that the person already took", async () => {
+    writePlan(null);
     await renderAtPath();
     await skipToDataSource();
     await expect.element(sendingCopy()).toBeVisible();
 
+    openLink("nightscout");
     await ask().click();
 
-    await expect.element(page.getByTestId("plan-in-use")).toBeVisible();
+    await expect.element(line()).toMatchTextContent("In your plan: Nightscout, in step 2.");
     await expect.element(sendingCopy()).toBeVisible();
     await expect.element(page.getByText("Step 4 of 6")).toBeVisible();
   });
@@ -1059,10 +1073,12 @@ describe("the plan of a setup guide link", () => {
       tenantSlug: "dev",
       user: { subjectId: "subject-1" },
     };
+    writePlan(null);
     const first = await render(SetupPage);
     await skipButton().click();
     await migrationCard().click();
     await freshCard().click();
+    openLink("nightscout", "dexcom");
     await ask().click();
     await expect.element(page.getByTestId("plan-in-use")).toBeVisible();
     await expect.element(freshCard()).toBeChecked();
@@ -1071,6 +1087,44 @@ describe("the plan of a setup guide link", () => {
     await render(SetupPage);
     await expect.element(page.getByTestId("plan-in-use")).toBeVisible();
     await expect.element(freshCard()).toBeChecked();
+  });
+
+  it("shows the Nightscout path first and marks it, and names the step of the next mark", async () => {
+    await render(SetupPage);
+    await ask().click();
+    await expect.element(line()).toMatchTextContent("In your plan: Nightscout, in step 2.");
+    await skipButton().click();
+
+    await expect.element(line()).toMatchTextContent("In your plan: Nightscout, in this step.");
+    const cards = page.getByRole("radio").elements();
+    expect(cards[0]).toBe(migrationCard().element());
+    await expect.element(migrationCard()).toMatchTextContent(/In your plan/);
+    await expect.element(freshCard()).not.toMatchTextContent(/In your plan/);
+  });
+
+  it("names a second source after the first one is connected, and an app after Nightscout", async () => {
+    writePlan({ ids: ["dexcom", "glooko"] });
+    const first = await render(SetupPage);
+    await ask().click();
+    await expect.element(line()).toMatchTextContent("Dexcom and Glooko, in step 4.");
+    await skipButton().click();
+    await skipToDataSource();
+    await page.getByRole("button", { name: "Stub: choose dexcom" }).click();
+    await page.getByRole("button", { name: "Stub: connector saved" }).click();
+    await expect
+      .element(line())
+      .toMatchTextContent("In your plan: Glooko, in the setup list after these steps.");
+    await first.unmount();
+
+    sessionStorage.clear();
+    writePlan({ ids: ["nightscout", "loop"] });
+    await render(SetupPage);
+    await ask().click();
+    await skipButton().click();
+    await continueButton().click();
+    await expect
+      .element(line())
+      .toMatchTextContent("In your plan: Loop, in the setup list after these steps.");
   });
 
   describe("over a reload", () => {
@@ -1091,15 +1145,17 @@ describe("the plan of a setup guide link", () => {
       writePlan({ ids: ["dexcom"] });
       await render(SetupPage);
 
-      await expect.element(ask()).toBeVisible();
+      await ask().click();
       await expect.element(freshCard()).toBeChecked();
     });
 
     it("leaves the person the path that they selected and the plan gives too", async () => {
       appPage.data = signedIn;
+      writePlan(null);
       const first = await render(SetupPage);
       await skipButton().click();
       await migrationCard().click();
+      openLink("nightscout");
       await ask().click();
       await first.unmount();
 

@@ -90,12 +90,6 @@ export const PLAN_MEANING: Readonly<Record<PlanProductId, PlanMeaning>> = {
 /** The part of setup a plan is asked about in: the first run, or the list that follows it. */
 export type PlanStage = "core" | "hub";
 
-/** The first run has no sharing and no alerts, but the list after it has, and keeps the plan. */
-export function marksInSetup(id: PlanProductId, stage: PlanStage): boolean {
-  const { kind } = PLAN_MEANING[id];
-  return kind !== "later" && (kind !== "migration" || stage === "core");
-}
-
 const SOURCE_NAMES: ReadonlyMap<string, string> = new Map(
   [...CONNECTOR_SOURCES, ...UPLOADER_SOURCES].map(({ id, name }) => [id, name])
 );
