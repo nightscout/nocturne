@@ -93,8 +93,11 @@
     onRemove,
   }: Props = $props();
 
-  /** The person confirmed a removal in the dialog that is open, so a refusal is of that. */
+  let removalOpen = $state(false);
+  /** The last thing the person asked for here is the removal, not a save, so `problem` is of that. */
   let removalAsked = $state(false);
+  /** The dialog says the reason while it is open, and the card does after that. */
+  const dialogSaysProblem = $derived(removalOpen && removalAsked);
 
   const historyLabel = $derived(
     member.name ? `View history for ${member.name}` : "View history for this member"
@@ -242,6 +245,7 @@
   }
 
   function handleSave() {
+    removalAsked = false;
     onSave({
       roleIds: areRolesDirty ? editingRoleIds : undefined,
       permissions: arePermissionsDirty ? editingPermissions : undefined,
@@ -393,10 +397,10 @@
         {/if}
         {#if canManage && !isSelf && !outlastsCaller && !accessFromTeamOnly}
           <ConfirmDialog
+            bind:open={removalOpen}
             title="Remove member"
             confirmLabel="Remove"
             busy={isRemoving}
-            onOpenChange={() => (removalAsked = false)}
             onConfirm={() => {
               removalAsked = true;
               onRemove();
@@ -426,13 +430,17 @@
                 Remove this member from the tenant? They will lose access to all tenant data.
               {/if}
             {/snippet}
-            <FormError issues={removalAsked ? problem : null} focusOnShow />
+            <FormError issues={dialogSaysProblem ? problem : null} focusOnShow />
           </ConfirmDialog>
         {/if}
       </div>
     </div>
     <!-- The person can be in the editor of another member, whose focus this must not take. -->
-    <FormError issues={problem} focusOnShow={isExpanded} class="mt-2" />
+    <FormError
+      issues={dialogSaysProblem ? null : problem}
+      focusOnShow={isExpanded && !removalAsked}
+      class="mt-2"
+    />
   </Card.Header>
 
   {#if isExpanded && canEdit && isSelf}

@@ -1383,11 +1383,15 @@ describe("one row that is busy", () => {
     await expect.element(row("Alex").getByRole("alert")).toHaveFocus();
   });
 
-  it("says in the dialog why a removal is refused, and keeps the reason on the member", async () => {
+  it.each([
+    ["closed", false],
+    ["open", true],
+  ])("says once why a removal is refused, with the editor %s", async (_editor, editing) => {
     const removing = held();
     mocks.removeMember.mockReturnValue(removing.call);
     await render(MembersPage);
     const dialog = browserPage.getByRole("alertdialog");
+    if (editing) await row("Alex").getByRole("button", { name: "Edit" }).click();
     await removeOf("Alex").click();
     await dialog.getByRole("button", { name: "Remove" }).click();
     await expect.element(dialog.getByRole("button", { name: "Remove" })).toBeDisabled();
@@ -1397,12 +1401,22 @@ describe("one row that is busy", () => {
     const reason = "Failed to remove member. Try again.";
     await expect.element(dialog.getByRole("alert")).toMatchTextContent(reason);
     await expect.element(dialog.getByRole("alert")).toHaveFocus();
+    expect(document.querySelectorAll('[role="alert"]')).toHaveLength(1);
     await dialog.getByRole("button", { name: "Cancel" }).click();
     await expect.element(removeOf("Alex")).toHaveFocus();
     await expect.element(row("Alex").getByRole("alert")).toMatchTextContent(reason);
     expect(spins("Alex")).toBe(false);
+  });
+
+  it("does not show the reason of a refused save in the removal dialog", async () => {
+    mocks.updateMember.mockRejectedValue(new Error("no answer"));
+    await render(MembersPage);
+    await save("Alex");
+    await expect.element(row("Alex").getByRole("alert")).toHaveFocus();
 
     await removeOf("Alex").click();
+
+    const dialog = browserPage.getByRole("alertdialog");
     await expect.element(dialog).toBeVisible();
     expect(dialog.getByRole("alert").elements()).toHaveLength(0);
   });
