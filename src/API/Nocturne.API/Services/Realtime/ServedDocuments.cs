@@ -103,22 +103,25 @@ internal sealed class ServedDocuments(
     public bool IsDeletedUpstream(string id, long? since) => writes.IsDeletedUpstream(KeyOf(id), since);
 
     /// <summary>
-    /// <paramref name="answered"/> as it is stored, for the events of its write. A writer whose history clamp hides the
-    /// record is answered only what they sent of it: told of that, clients and upstream would lose what the record kept.
-    /// No clamped credential receives the events.
+    /// <paramref name="answered"/> for the events of their write, with those <paramref name="leftOut"/> picks as they are
+    /// stored. A writer whose history clamp hides a record is answered only what they sent of it: told of that, clients and
+    /// upstream would lose what the record kept. No clamped credential receives the events.
     /// </summary>
-    public async Task<T> AsStoredAsync<T>(T answered) where T : class
+    /// <param name="answered">What the write answered.</param>
+    /// <param name="leftOut">Whether a document may keep something the writer left out.</param>
+    public async Task<IReadOnlyList<T>> AsStoredAsync<T>(IReadOnlyList<T> answered, Func<T, bool> leftOut) where T : class
     {
-        if (!writer.IsHistoryClamped || IdOf(answered) is not { } id)
+        if (!writer.IsHistoryClamped || !answered.Any(leftOut))
             return answered;
 
         try
         {
-            return (await ReadAsync(typeof(T), [id])).GetValueOrDefault(id) as T ?? answered;
+            var stored = await ReadAsync(typeof(T), answered.Where(leftOut).Select(IdOf).OfType<string>().Distinct(StringComparer.Ordinal));
+            return [.. answered.Select(item => IdOf(item) is { } id && stored.GetValueOrDefault(id) is T now ? now : item)];
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
-            logger.LogWarning(ex, "A document a clamped writer changed could not be read before it is sent");
+            logger.LogWarning(ex, "{Count} documents a clamped writer changed could not be read before they are sent", answered.Count);
             return answered;
         }
     }

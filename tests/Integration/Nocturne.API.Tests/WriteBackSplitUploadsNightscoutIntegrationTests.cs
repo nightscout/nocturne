@@ -50,6 +50,10 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         { TempBasal, "carbs deleted, then notes over v3", TempBasal, 2, 0 },
         { TempBasal, "both doses deleted", TempBasal, 0, 0 },
         { TempBasal, "event deleted", TreatmentTypes.MealBolus, 2, 24 },
+        { TempBasal, "event deleted, then sent again", TreatmentTypes.MealBolus, 3, 30 },
+        { TempBasal, "event deleted, then sent again without carbs", TreatmentTypes.CorrectionBolus, 2, 0 },
+        { TreatmentTypes.BgCheck, "event deleted, then sent again without carbs", TreatmentTypes.CorrectionBolus, 2, 0 },
+        { TreatmentTypes.Exercise, "event deleted, then sent again without carbs", TreatmentTypes.CorrectionBolus, 2, 0 },
         { TempBasal, "deleted", null, 0, 0 },
         { TreatmentTypes.BgCheck, "bolus over v4", TreatmentTypes.BgCheck, 3, 24 },
         { TreatmentTypes.BgCheck, "event over v4", TreatmentTypes.BgCheck, 2, 24 },
@@ -384,6 +388,14 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
             case "taken back":
                 await SendAsync(
                     AuthenticatedClient, HttpMethod.Post, "/api/v1/treatments", new JsonArray(And(SentWithDose(eventType, 2, 24), d => d["isValid"] = false)));
+                break;
+            case "event deleted, then sent again":
+                await ChangeUploadWithDoseAsync(eventType, "event deleted");
+                await UploadWithDoseAsync(eventType, 3, 30);
+                break;
+            case "event deleted, then sent again without carbs":
+                await ChangeUploadWithDoseAsync(eventType, "event deleted");
+                await UploadWithDoseAsync(eventType, 2, null);
                 break;
             case "event deleted": await DeleteAsync($"/api/v4/{await EventRouteAsync()}"); break;
             case "deleted": await DeleteAsync($"/api/v1/treatments/{(string)(await ServedEventAsync())["_id"]!}"); break;

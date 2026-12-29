@@ -522,6 +522,49 @@ public class PercentTempBasalIntegrationTests : ApiIntegrationTestBase
         }
     }
 
+    /// <summary>
+    /// Two versions of an upload in one request are stored as if they were sent one after the other, so the first says that
+    /// the insulin is a dose.
+    /// </summary>
+    [Fact]
+    public async Task ADoseSentTwiceInOneRequest_IsStillADose()
+    {
+        var createdAt = At(DaysAgo(0.2));
+        Dictionary<string, object> Upload(double insulin) => new()
+        {
+            ["_id"] = ObjectIdFor("two versions"),
+            ["eventType"] = "Temp Basal",
+            ["created_at"] = createdAt,
+            ["duration"] = 30,
+            ["insulin"] = insulin,
+        };
+
+        await PostAsync("/api/v1/treatments", new[] { new Dictionary<string, object>(Upload(2)) { ["carbs"] = 24 }, Upload(3), Upload(4) });
+
+        (await StoredAtAsync(createdAt)).Rate.Should().BeNull();
+        (await StoredBolusesAsync(createdAt)).Should().Equal(4);
+    }
+
+    /// <summary>A bolus that never had an event beside it says nothing of a temp basal sent under its id.</summary>
+    [Fact]
+    public async Task ABolusSentAgainAsATempBasal_IsWhatThatDelivered()
+    {
+        var createdAt = At(DaysAgo(0.2));
+        Dictionary<string, object> Upload(string eventType) => new()
+        {
+            ["_id"] = ObjectIdFor("retyped"),
+            ["eventType"] = eventType,
+            ["created_at"] = createdAt,
+            ["insulin"] = 2,
+        };
+        await PostAsync("/api/v1/treatments", Upload("Correction Bolus"));
+
+        await PostAsync("/api/v1/treatments", new Dictionary<string, object>(Upload("Temp Basal")) { ["duration"] = 30 });
+
+        (await StoredAtAsync(createdAt)).Rate.Should().Be(4);
+        (await StoredBolusesAsync(createdAt)).Should().BeEmpty();
+    }
+
     /// <summary>Only a person's delete says that insulin was a dose to leave out, not the app's own upload without it.</summary>
     [Fact]
     public async Task ADoseTheAppTookBack_SaysNothingOfInsulinItSendsLater()

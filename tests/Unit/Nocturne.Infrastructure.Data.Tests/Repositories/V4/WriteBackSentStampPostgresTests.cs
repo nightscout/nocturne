@@ -684,8 +684,10 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         BolusCalculationEntity Calculation(string? sent) =>
             new() { Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, DataSource = "pump-connector", WriteBackSentFingerprint = sent };
         var (calculation, sentCalculation, grantedCalculation) = (Calculation(null), Calculation(Sent), Calculation(null));
+        var editedCalculation = Calculation(null);
+        editedCalculation.EditedFields = [nameof(BolusCalculationEntity.CarbRatio)];
         var granted = Of("granted");
-        await StoreAsync([own, refused, .. others, carbs, calculation, sentCalculation, grantedCalculation, granted]);
+        await StoreAsync([own, refused, .. others, carbs, calculation, sentCalculation, grantedCalculation, editedCalculation, granted]);
         await using (var db = await Contexts().CreateAsync())
         {
             await db.Boluses.Where(b => b.Id == granted.Id).ExecuteUpdateAsync(u => u.SetProperty(b => b.WriterGrantId, Guid.CreateVersion7()));
@@ -694,7 +696,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         }
 
         var answered = await new DecomposedTreatmentKeys(Contexts(), _time)
-            .GetConnectorsOwnRowsAsync([own.Id, refused.Id, carbs.Id, calculation.Id, sentCalculation.Id, grantedCalculation.Id, granted.Id, .. others.Select(o => o.Id)]);
+            .GetConnectorsOwnRowsAsync([own.Id, refused.Id, carbs.Id, calculation.Id, sentCalculation.Id, grantedCalculation.Id, editedCalculation.Id, granted.Id, .. others.Select(o => o.Id)]);
 
         answered.Should().BeEquivalentTo([own.Id, refused.Id, carbs.Id, calculation.Id]);
     }

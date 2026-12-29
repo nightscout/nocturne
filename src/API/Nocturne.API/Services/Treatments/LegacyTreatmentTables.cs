@@ -338,6 +338,10 @@ internal abstract class LegacyKeyedRecords
     /// <summary>The record <paramref name="key"/> names in this table, or none.</summary>
     internal abstract Task<IV4Record?> FindAsync(LegacyTreatmentRepositories repositories, LegacyRecordKey key, CancellationToken ct);
 
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetHeldLegacyIdsAsync"/>
+    internal abstract Task<HeldLegacyIds> GetHeldLegacyIdsAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> legacyIds, CancellationToken ct);
+
     /// <summary>The deleted records this table holds under <paramref name="id"/>.</summary>
     internal abstract Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(
         LegacyTreatmentRepositories repositories, string id, CancellationToken ct);
@@ -388,6 +392,10 @@ internal sealed class LegacyKeyedRecords<TRecord>(
         await key.FindInAsync(repository(repositories), ct) is { } record && (served?.Invoke(record) ?? true)
             ? record
             : null;
+
+    internal override Task<HeldLegacyIds> GetHeldLegacyIdsAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> legacyIds, CancellationToken ct) =>
+        repository(repositories).GetHeldLegacyIdsAsync(legacyIds, ct);
 
     internal override Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(
         LegacyTreatmentRepositories repositories, string id, CancellationToken ct) =>
