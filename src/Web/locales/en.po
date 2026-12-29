@@ -177,7 +177,7 @@ msgstr "<0/> Authorization denied. The device will not be granted access."
 #: src/lib/components/oauth/DeviceCodeApproval.svelte
 #: src/routes/(authenticated)/oauth/consent/+page.svelte
 #: src/routes/(authenticated)/oauth/device/+page.svelte
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "<0/> Deny"
 msgstr "<0/> Deny"
 
@@ -186,7 +186,7 @@ msgstr "<0/> Deny"
 #: src/lib/components/oauth/DeviceCodeApproval.svelte
 #: src/routes/(authenticated)/oauth/consent/+page.svelte
 #: src/routes/(authenticated)/oauth/device/+page.svelte
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "<0/> Approve"
 msgstr "<0/> Approve"
 
@@ -442,8 +442,8 @@ msgstr "Nocturne"
 #: src/routes/(authenticated)/reports/battery/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
 #: src/routes/(authenticated)/reports/treatments/+page.svelte
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 #: src/routes/(authenticated)/settings/migration/+page.svelte
@@ -960,8 +960,9 @@ msgstr "Comma or space separated"
 #~ msgid "Default Roles"
 #~ msgstr "Default Roles"
 
-#~ msgid "Comma-separated roles assigned to new users from this provider"
-#~ msgstr "Comma-separated roles assigned to new users from this provider"
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Comma-separated roles assigned to new users from this provider"
+msgstr "Comma-separated roles assigned to new users from this provider"
 
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/admin/OidcProviderDialog.svelte
@@ -1068,7 +1069,7 @@ msgstr "Additional information about this user"
 #: src/lib/components/layout/UserMenu.svelte
 #: src/lib/components/members/CreateInviteCard.svelte
 #: src/lib/components/members/MemberCard.svelte
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Roles"
 msgstr "Roles"
 
@@ -1810,6 +1811,7 @@ msgstr "TIR"
 
 #: src/lib/components/alerts/alert-labels.svelte.ts
 #: src/lib/components/calendar/CalendarHeader.svelte
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/dashboard/glucose-chart/dialogs/GlucoseInspectionDialog.svelte
 #: src/lib/components/reports/loop-analysis/LoopAnalysisFilterFields.svelte
@@ -4087,7 +4089,6 @@ msgstr "Basal"
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/support/IssueCreatorDialog.svelte
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
 msgid "Site"
 msgstr "Site"
 
@@ -4266,6 +4267,7 @@ msgstr "Settings"
 msgid "Setup"
 msgstr "Setup"
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/layout/UserMenu.svelte
 #: src/lib/components/rbac/permission-categories.svelte.ts
 #: src/lib/components/settings/TokenScopeSelector.svelte
@@ -4279,6 +4281,7 @@ msgstr "Account"
 #~ msgid "Patient Record"
 #~ msgstr "Patient Record"
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "Appearance"
@@ -4583,12 +4586,12 @@ msgstr "Invite link created. Share it with the new member."
 #: src/lib/components/members/CreateInviteCard.svelte
 #: src/lib/components/members/MemberCard.svelte
 #: src/lib/components/settings/ApiTokenCreateDialog.svelte
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Only last 24 hours"
 msgstr "Only last 24 hours"
 
 #: src/lib/components/members/CreateInviteCard.svelte
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Restrict access to only the most recent 24 hours of data."
 msgstr "Restrict access to only the most recent 24 hours of data."
 
@@ -5262,6 +5265,7 @@ msgstr "Treatments"
 msgid "Identity"
 msgstr "Identity"
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/rbac/permission-categories.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/admin/+page.svelte
@@ -5283,6 +5287,7 @@ msgstr "Administration"
 #~ msgid "Manage Sharing"
 #~ msgstr "Manage Sharing"
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/rbac/permission-categories.svelte.ts
 msgid "Audit"
 msgstr "Audit"
@@ -11457,14 +11462,14 @@ msgstr "... and {0} more records"
 #~ msgid "Delete {0} Record{1}"
 #~ msgstr "Delete {0} Record{1}"
 
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Access request approved."
 msgstr "Access request approved."
 
 #~ msgid "Failed to approve request. Please try again."
 #~ msgstr "Failed to approve request. Please try again."
 
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Access request denied."
 msgstr "Access request denied."
 
@@ -11477,14 +11482,15 @@ msgstr "Access request denied."
 #~ msgid "Access Requests"
 #~ msgstr "Access Requests"
 
-#~ msgid "Review and manage pending requests to access your data"
-#~ msgstr "Review and manage pending requests to access your data"
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
+msgid "Review and manage pending requests to access your data"
+msgstr "Review and manage pending requests to access your data"
 
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Deny access request"
 msgstr "Deny access request"
 
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "Deny"
 msgstr "Deny"
 
@@ -13185,7 +13191,6 @@ msgid "Entries"
 msgstr "Entries"
 
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmProfiles.svelte
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/migration/CollectionLanes.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
@@ -14585,6 +14590,7 @@ msgid "Alarms"
 msgstr "Alarms"
 
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/notifications/InstanceKeyChanged.svelte
 msgid "Connectors"
 msgstr "Connectors"
@@ -16774,8 +16780,10 @@ msgstr "{0}U basal"
 #~ msgid "No pending access requests. When someone requests access to your data, they will appear here."
 #~ msgstr "No pending access requests. When someone requests access to your data, they will appear here."
 
-#~ msgid "Deny the access request from {0}? They will not be granted access to your data."
-#~ msgstr "Deny the access request from {0}? They will not be granted access to your data."
+#. 0: request.name
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
+msgid "Deny the access request from {0}? They will not be granted access to your data."
+msgstr "Deny the access request from {0}? They will not be granted access to your data."
 
 #: src/routes/(authenticated)/reports/year-overview/+page.svelte
 msgid "There is no data to display yet. Connect a data source in your settings to get started."
@@ -17466,13 +17474,11 @@ msgid "<0/> Loading tenants..."
 msgstr "<0/> Loading tenants..."
 
 #: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
-#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Select a tenant"
 msgstr "Select a tenant"
 
 #: src/lib/components/admin/JobsTabContent.svelte
 #: src/routes/(authenticated)/settings/admin/connector-cursors/+page.svelte
-#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Tenant"
 msgstr "Tenant"
 
@@ -18109,6 +18115,7 @@ msgstr "Oura"
 #~ msgid "MS Teams"
 #~ msgstr "MS Teams"
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/people/teams/[teamId]/+layout.svelte
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
@@ -22066,6 +22073,7 @@ msgstr "Not reported by pump"
 #~ msgid "{0} ({1} days)"
 #~ msgstr "{0} ({1} days)"
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/reports/print/ReportPrintHeader.svelte
 msgid "Patient"
 msgstr "Patient"
@@ -29889,6 +29897,7 @@ msgstr "{0} · {1}g/day · {2}g avg/entry"
 #~ msgid "Insulin and carbs"
 #~ msgstr "Insulin and carbs"
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
@@ -32114,6 +32123,7 @@ msgstr "Patient record"
 msgid "Connectors & apps"
 msgstr "Connectors & apps"
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/members/+page.svelte
 msgid "Sharing & privacy"
@@ -32551,8 +32561,9 @@ msgstr "My provider"
 msgid "Client secret"
 msgstr "Client secret"
 
-#~ msgid "Default roles"
-#~ msgstr "Default roles"
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "Default roles"
+msgstr "Default roles"
 
 #: src/lib/components/admin/OidcProviderDialog.svelte
 msgid "Button color"
@@ -33276,7 +33287,7 @@ msgid "Create invite link"
 msgstr "Create invite link"
 
 #: src/lib/components/members/CreateInviteCard.svelte
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 msgid "<0/> Direct permissions (optional)"
 msgstr "<0/> Direct permissions (optional)"
 
@@ -34681,12 +34692,12 @@ msgstr "Configure data sources"
 #~ msgid "Active access - Nocturne"
 #~ msgstr "Active access - Nocturne"
 
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 #: src/routes/(authenticated)/settings/members/+page.svelte
 msgid "Failed to approve request. Try again."
 msgstr "Failed to approve request. Try again."
 
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
 #: src/routes/(authenticated)/settings/members/+page.svelte
 msgid "Failed to deny request. Try again."
 msgstr "Failed to deny request. Try again."
@@ -34695,6 +34706,7 @@ msgstr "Failed to deny request. Try again."
 msgid "Access requests - Settings - Nocturne"
 msgstr "Access requests - Settings - Nocturne"
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/access-requests/+page.svelte
 #: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
@@ -36982,8 +36994,9 @@ msgstr "No lab results added yet"
 msgid "No pending access requests"
 msgstr "No pending access requests"
 
-#~ msgid "When someone requests access to your data, they will appear here."
-#~ msgstr "When someone requests access to your data, they will appear here."
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
+msgid "When someone requests access to your data, they will appear here."
+msgstr "When someone requests access to your data, they will appear here."
 
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
 msgid "<0/> Illustrations"
@@ -37504,6 +37517,7 @@ msgstr "Settings for this site and the person it monitors."
 msgid "Do the guided setup checklist again."
 msgstr "Do the guided setup checklist again."
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/site/+page.svelte
 msgid "Site details"
@@ -37536,6 +37550,7 @@ msgstr "Settings for every site on this Nocturne server."
 msgid "Identity providers and chat platform settings."
 msgstr "Identity providers and chat platform settings."
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
@@ -37546,8 +37561,9 @@ msgstr "All tenants"
 msgid "All sites on this server, and platform administrators."
 msgstr "All sites on this server, and platform administrators."
 
-#~ msgid "People who ask to join this server."
-#~ msgstr "People who ask to join this server."
+#: src/lib/navigation/settings-navigation.svelte.ts
+msgid "People who ask to join this server."
+msgstr "People who ask to join this server."
 
 #: src/lib/navigation/settings-navigation.svelte.ts
 msgid "Connector cursors"
@@ -37693,8 +37709,10 @@ msgstr "Address"
 msgid "Could not save the tenant. Try again."
 msgstr "Could not save the tenant. Try again."
 
-#~ msgid "Could not find the tenant that you are viewing."
-#~ msgstr "Could not find the tenant that you are viewing."
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+msgid "Could not find the tenant that you are viewing."
+msgstr "Could not find the tenant that you are viewing."
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Could not load the members of this tenant."
@@ -37708,8 +37726,9 @@ msgstr "All tenants - Platform - Nocturne"
 msgid "All tenants on this Nocturne instance"
 msgstr "All tenants on this Nocturne instance"
 
-#~ msgid "Change the name or the status of a tenant. An inactive tenant refuses all requests."
-#~ msgstr "Change the name or the status of a tenant. An inactive tenant refuses all requests."
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+msgid "Change the name or the status of a tenant. An inactive tenant refuses all requests."
+msgstr "Change the name or the status of a tenant. An inactive tenant refuses all requests."
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "Could not load the tenants."
@@ -37728,11 +37747,13 @@ msgstr "Viewing"
 msgid "<0/> <1/> Created {0}"
 msgstr "<0/> <1/> Created {0}"
 
-#~ msgid "A platform administrator can manage all tenants on this instance. This list shows the members of the tenant that you are viewing. To see the members of a different tenant, switch to that tenant."
-#~ msgstr "A platform administrator can manage all tenants on this instance. This list shows the members of the tenant that you are viewing. To see the members of a different tenant, switch to that tenant."
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+msgid "A platform administrator can manage all tenants on this instance. This list shows the members of the tenant that you are viewing. To see the members of a different tenant, switch to that tenant."
+msgstr "A platform administrator can manage all tenants on this instance. This list shows the members of the tenant that you are viewing. To see the members of a different tenant, switch to that tenant."
 
-#~ msgid "Members of <0/> (<1/>)"
-#~ msgstr "Members of <0/> (<1/>)"
+#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+msgid "Members of <0/> (<1/>)"
+msgstr "Members of <0/> (<1/>)"
 
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
 msgid "This tenant has no members."
@@ -38118,6 +38139,7 @@ msgstr "This chart shows the recent readings. Drag the chart to see earlier read
 msgid "BasalInjections"
 msgstr "BasalInjections"
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/settings/admin/invites/+page.svelte
 msgid "Invite people"
@@ -48456,11 +48478,9 @@ msgstr "utilities"
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "notifications"
 msgstr "notifications"
 
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 msgid "messages"
 msgstr "messages"
@@ -65147,8 +65167,9 @@ msgstr "{0}d <0><0/></0>"
 #~ msgid "The repository was not made from the correct template. Make a new repository from the template."
 #~ msgstr "The repository was not made from the correct template. Make a new repository from the template."
 
-#~ msgid "Deny the access request from this user? They will not be granted access to your data."
-#~ msgstr "Deny the access request from this user? They will not be granted access to your data."
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
+msgid "Deny the access request from this user? They will not be granted access to your data."
+msgstr "Deny the access request from this user? They will not be granted access to your data."
 
 #: src/lib/components/dashboard/first-reading/FirstReadingEmptyState.svelte
 msgid "Waiting for the first sync from your connector"
@@ -66630,6 +66651,7 @@ msgstr "Below the range of the sensor"
 msgid "Above the range of the sensor"
 msgstr "Above the range of the sensor"
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/navigation/settings-navigation.svelte.ts
 #: src/routes/(authenticated)/alerts/+page.svelte
 #: src/routes/(authenticated)/settings/integrations/chat/+page.svelte
@@ -71500,14 +71522,18 @@ msgstr "Do this as soon as Nocturne runs. The first person who opens the address
 msgid "Any app can say that it is <0/>. Nocturne cannot check this. Only approve if you built or installed {0} yourself, and you started this sign-in from it."
 msgstr "Any app can say that it is <0/>. Nocturne cannot check this. Only approve if you built or installed {0} yourself, and you started this sign-in from it."
 
-#~ msgid "Site: {0}"
-#~ msgstr "Site: {0}"
+#. 0: request.siteName
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
+msgid "Site: {0}"
+msgstr "Site: {0}"
 
-#~ msgid "This request was made on a different site. To approve it, open that site."
-#~ msgstr "This request was made on a different site. To approve it, open that site."
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
+msgid "This request was made on a different site. To approve it, open that site."
+msgstr "This request was made on a different site. To approve it, open that site."
 
-#~ msgid "Nocturne does not know the site of this request, so you cannot approve it. Deny it, and tell the person to request access again."
-#~ msgstr "Nocturne does not know the site of this request, so you cannot approve it. Deny it, and tell the person to request access again."
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
+msgid "Nocturne does not know the site of this request, so you cannot approve it. Deny it, and tell the person to request access again."
+msgstr "Nocturne does not know the site of this request, so you cannot approve it. Deny it, and tell the person to request access again."
 
 #: src/routes/(authenticated)/settings/support/+page.svelte
 msgid "You cannot send a report in the demo."
@@ -71516,114 +71542,3 @@ msgstr "You cannot send a report in the demo."
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "You cannot submit translations in the demo."
 msgstr "You cannot submit translations in the demo."
-
-#: src/lib/navigation/settings-navigation.svelte.ts
-msgid "Your sign-in, your display, and your teams."
-msgstr "Your sign-in, your display, and your teams."
-
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "connector cursors"
-msgstr "connector cursors"
-
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "sync again"
-msgstr "sync again"
-
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "reset"
-msgstr "reset"
-
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "bell"
-msgstr "bell"
-
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "setup"
-msgstr "setup"
-
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "checklist"
-msgstr "checklist"
-
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "guide"
-msgstr "guide"
-
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "Notification settings"
-msgstr "Notification settings"
-
-#: src/lib/components/command-palette/command-palette-items.svelte.ts
-msgid "Data quality settings"
-msgstr "Data quality settings"
-
-#: src/routes/(authenticated)/settings/+page.svelte
-msgid "Manage your account and how Nocturne works for you."
-msgstr "Manage your account and how Nocturne works for you."
-
-#~ msgid "People who ask for access to a site on this server."
-#~ msgstr "People who ask for access to a site on this server."
-
-#~ msgid "When someone asks for access to a site, the request shows here."
-#~ msgstr "When someone asks for access to a site, the request shows here."
-
-#~ msgid "Asked for the site {0}"
-#~ msgstr "Asked for the site {0}"
-
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
-msgid "Could not load the sites. Reload the page to try again."
-msgstr "Could not load the sites. Reload the page to try again."
-
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
-msgid "Select a site"
-msgstr "Select a site"
-
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
-msgid "Nocturne does not know the site of this request, or the site is gone. Select the site that the person gets access to."
-msgstr "Nocturne does not know the site of this request, or the site is gone. Select the site that the person gets access to."
-
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
-msgid "Could not load the roles of the site. Reload the page to try again."
-msgstr "Could not load the roles of the site. Reload the page to try again."
-
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
-msgid "You do not have your own access to this site, so you can give access to its data only. For a role that manages the site, an owner must approve the request on the site."
-msgstr "You do not have your own access to this site, so you can give access to its data only. For a role that manages the site, an owner must approve the request on the site."
-
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
-msgid "You can see the last 24 hours only, so you cannot give more history than that."
-msgstr "You can see the last 24 hours only, so you cannot give more history than that."
-
-#. 0: request.name
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
-msgid "Deny the access request from {0}? They do not get access to the site, and Nocturne deletes their account."
-msgstr "Deny the access request from {0}? They do not get access to the site, and Nocturne deletes their account."
-
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
-msgid "Deny this access request? The person does not get access to the site, and Nocturne deletes their account."
-msgstr "Deny this access request? The person does not get access to the site, and Nocturne deletes their account."
-
-#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
-msgid "Change the name or the status of a tenant that you own. An inactive tenant refuses all requests."
-msgstr "Change the name or the status of a tenant that you own. An inactive tenant refuses all requests."
-
-#: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
-msgid "A platform administrator can manage all tenants on this instance. Select a tenant to see its members. The list has only the tenants that you own, because only an owner can see the members."
-msgstr "A platform administrator can manage all tenants on this instance. Select a tenant to see its members. The list has only the tenants that you own, because only an owner can see the members."
-
-#: src/lib/navigation/settings-navigation.svelte.ts
-msgid "People who request access to a site on this server."
-msgstr "People who request access to a site on this server."
-
-#: src/routes/(authenticated)/settings/access-requests/+page.svelte
-msgid "Requests for access to the sites on this server."
-msgstr "Requests for access to the sites on this server."
-
-#: src/routes/(authenticated)/settings/access-requests/+page.svelte
-msgid "A new request for access to a site shows here."
-msgstr "A new request for access to a site shows here."
-
-#. 0: request.siteName
-#: src/routes/(authenticated)/settings/access-requests/AccessRequestCard.svelte
-msgid "Request for the site {0}"
-msgstr "Request for the site {0}"
