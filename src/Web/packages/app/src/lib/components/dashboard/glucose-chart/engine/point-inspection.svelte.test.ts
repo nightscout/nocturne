@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { untrack } from "svelte";
 import { glucoseUnits, type GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import {
@@ -223,11 +223,11 @@ describe("createPointInspection invalid reading", () => {
 });
 
 describe("createPointInspection dialog choice", () => {
-  function inspect_glucose_only(alwaysPick?: () => boolean): PointInspection {
+  function inspect_glucose_only(offersMore?: (time: Date) => boolean): PointInspection {
     let inspection!: PointInspection;
     cleanups.push(
       $effect.root(() => {
-        inspection = createPointInspection(no_context_finders, series_data, undefined, alwaysPick);
+        inspection = createPointInspection(no_context_finders, series_data, undefined, offersMore);
       })
     );
     inspection.inspect(new Date("2026-01-01T12:00:00Z"), { sgv: 120, color: "green" });
@@ -239,57 +239,10 @@ describe("createPointInspection dialog choice", () => {
   });
 
   it("opens the picker there when the picker offers more than inspection", () => {
-    expect(inspect_glucose_only(() => true).activeDialog).toBe("picker");
-  });
-});
+    const offers_more = vi.fn(() => true);
 
-describe("createPointInspection nearby BG check", () => {
-  const check = { time: new Date("2026-01-01T12:02:00Z"), glucose: 140 };
-
-  function inspect_with_check(
-    units?: () => GlucoseUnits | undefined,
-    near = true
-  ): PointInspection {
-    let inspection!: PointInspection;
-    const finders = {
-      ...no_context_finders,
-      findNearbyBgCheck: () => (near ? check : undefined),
-    };
-    cleanups.push(
-      $effect.root(() => {
-        inspection = createPointInspection(finders, series_data, units);
-      })
-    );
-    inspection.inspect(new Date("2026-01-01T12:00:00Z"), {
-      sgv: 120,
-      color: "green",
-    });
-    return inspection;
-  }
-
-  it("gathers the check and opens the picker, which has nothing else to offer there", () => {
-    const inspection = inspect_with_check();
-
-    expect(inspection.context?.nearbyBgCheck).toEqual({
-      glucose: 140,
-      glucoseType: undefined,
-    });
-    expect(inspection.activeDialog).toBe("picker");
-  });
-
-  it("writes the reading in the units it is given, not the viewer's", () => {
-    glucoseUnits.current = "mg/dl";
-    const inspection = inspect_with_check(() => "mmol");
-
-    expect(untrack(() => inspection.bgCheckSummary)).toBe("7.8 mmol/L");
-  });
-
-  it("has no summary, and opens the glucose view, where no check is near", () => {
-    const inspection = inspect_with_check(undefined, false);
-
-    expect(inspection.context?.nearbyBgCheck).toBeUndefined();
-    expect(untrack(() => inspection.bgCheckSummary)).toBeNull();
-    expect(inspection.activeDialog).toBe("glucose");
+    expect(inspect_glucose_only(offers_more).activeDialog).toBe("picker");
+    expect(offers_more).toHaveBeenCalledWith(new Date("2026-01-01T12:00:00Z"));
   });
 });
 

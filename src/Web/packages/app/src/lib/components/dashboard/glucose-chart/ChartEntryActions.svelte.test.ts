@@ -241,7 +241,6 @@ describe("ChartEntryActions", () => {
         timestamp: new Date(mills),
         activeDialog: "picker",
         pickerOptions: [],
-        bgCheckSummary: null,
         close: vi.fn(),
       }) as unknown as PointInspection;
 
@@ -384,12 +383,15 @@ describe("ChartEntryActions", () => {
       await expect.element(page.getByText(failure)).toBeVisible();
     });
 
-    it("reads none for the dialog of a point that offers no entries", async () => {
+    it("lists them in the dialog of a point to a person who may only read, with no way to log one", async () => {
       pageState.data = { effectivePermissions: ["treatments.read"] };
+      readEntries.mockReturnValue(remoteQuery(() => [clicked, beside]));
       await mount(pickerAt());
 
-      await expect.element(page.getByRole("dialog")).toBeVisible();
-      expect(readEntries).not.toHaveBeenCalled();
+      await vi.waitFor(() => expect(rows()).toEqual(["1.50", "2.50", "45"]));
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText("Select an entry.", { exact: true })).toBeVisible();
+      expect(dialog.getByRole("button", { name: "Log event" }).elements()).toHaveLength(0);
     });
   });
 
@@ -400,6 +402,7 @@ describe("ChartEntryActions", () => {
       kind: "deviceEvent",
       data: { id: "d1", eventType: DeviceEventType.SiteChange, ...at },
     };
+    const fingerstick = { kind: "bgCheck" as const, data: { id: "f1", mgdl: 126, ...at } };
 
     async function openRecord(id: string, permissions: string[], nearby: EntryRecord[] = []) {
       pageState.data = { effectivePermissions: permissions };
@@ -411,7 +414,6 @@ describe("ChartEntryActions", () => {
             timestamp: null,
             activeDialog: null,
             pickerOptions: [],
-            bgCheckSummary: null,
             inspectEntry,
             close: vi.fn(),
           } as unknown as PointInspection,
@@ -422,6 +424,7 @@ describe("ChartEntryActions", () => {
             store.carbIntakes = [];
             store.basalInjections = [];
             store.deviceEvents = [site.data as DeviceEvent];
+            store.bgChecks = [fingerstick.data];
           },
         },
       });
@@ -434,6 +437,7 @@ describe("ChartEntryActions", () => {
       ["b1", "a read-only member", ["treatments.read", "devices.read"], bolus],
       ["d1", "a person who may change only doses", ["treatments.readwrite"], site],
       ["b1", "a person who may change only devices", ["devices.readwrite"], bolus],
+      ["f1", "a person who may change only doses", ["treatments.readwrite"], fingerstick],
     ])("opens the details of %s, and no form, for %s", async (id, _who, permissions, entry) => {
       const inspectEntry = await openRecord(id, permissions);
 
@@ -458,29 +462,30 @@ describe("ChartEntryActions", () => {
     });
   });
 
-  it("leaves the fingerstick reading out of the list a marker click opens", async () => {
-    const inspection = {
-      timestamp: time,
-      activeDialog: "picker",
-      pickerOptions: [],
-      bgCheckSummary: "126 mg/dL",
-      close: vi.fn(),
-    } as unknown as PointInspection;
-    readEntries.mockReturnValue(remoteQuery(() => [first, second]));
-    let openRecord!: (id: string) => Promise<void>;
+  it("lists what is near the marker, and not what is near the start of its meal", async () => {
+    const meal: EntryRecord = {
+      kind: "carbs",
+      data: { id: "c1", carbs: 45, mills: time.getTime() },
+    };
+    const eatenAt = new Date(time.getTime() + 60 * 60 * 1000);
+    let openRecord!: (id: string, time: Date) => Promise<void>;
     await render(Harness, {
       props: {
-        inspection,
-        findNearby: () => [first, second].map(refTo),
+        findNearby: (at) => [refTo(at.getTime() === eatenAt.getTime() ? second : first)],
         onready: (open) => (openRecord = open),
+        onstore: (store) => {
+          store.boluses = [first.data, second.data];
+          store.carbIntakes = [meal.data];
+        },
       },
     });
+    await vi.waitFor(() => expect(openRecord).toBeDefined());
 
-    await expect.element(page.getByTestId("point-bg-check")).toBeVisible();
+    await openRecord("c1", eatenAt);
 
-    await openRecord("b1");
-
-    await expect.element(page.getByTestId("point-bg-check")).not.toBeInTheDocument();
-    await expect.element(page.getByRole("dialog")).toBeVisible();
+    const dialog = page.getByRole("dialog");
+    await expect.element(dialog.getByRole("button", { name: /45g/ })).toBeVisible();
+    await expect.element(dialog.getByRole("button", { name: /2\.00U/ })).toBeVisible();
+    expect(dialog.getByRole("listitem").elements()).toHaveLength(2);
   });
 });

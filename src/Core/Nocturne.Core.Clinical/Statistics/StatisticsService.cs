@@ -3784,25 +3784,27 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var missingReadings = 0;
         double streamSpanMinutes = 0;
 
-        // A gap is owed against the cadence of the stream it falls in, told apart as
-        // CalculateCgmActivePercent tells streams apart.
-        foreach (var stream in entries.GroupBy(CanonicalGlucoseStream.StreamKey, StringComparer.Ordinal))
+        // A gap is owed against the interval of the stream it falls in, as CalculateCgmActivePercent reads both.
+        var sentEvery = GlucoseCoverage.IntervalMinutes([.. entries]);
+        foreach (var stream in entries.Select((reading, i) => (Reading: reading, SentEvery: sentEvery[i]))
+                     .GroupBy(r => CanonicalGlucoseStream.StreamKey(r.Reading), StringComparer.Ordinal))
         {
             var readings = stream.ToList();
-            var intervals = GlucoseCadence.ReadingIntervals(readings);
-            var cadence = GlucoseCadence.SeriesCadenceMinutes(intervals);
+            var intervals = GlucoseCadence.ReadingIntervals([.. readings.Select(r => r.Reading)]);
 
             streamSpanMinutes += intervals.Sum();
 
             for (int i = 0; i < intervals.Length; i++)
             {
+                // Where the interval changes, the next reading of the slower side is not late.
+                var cadence = Math.Max(readings[i].SentEvery, readings[i + 1].SentEvery);
                 if (intervals[i] <= cadence * GapCadences)
                     continue;
 
                 gaps.Add(new DataGap
                 {
-                    Start = readings[i].Mills,
-                    End = readings[i + 1].Mills,
+                    Start = readings[i].Reading.Mills,
+                    End = readings[i + 1].Reading.Mills,
                     Duration = intervals[i],
                 });
 
