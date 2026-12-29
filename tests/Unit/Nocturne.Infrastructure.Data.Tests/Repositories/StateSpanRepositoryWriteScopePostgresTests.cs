@@ -237,7 +237,7 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         {
             await using var seed = Context(tenant);
             var row = await seed.StateSpans.SingleAsync(s => s.Id == id);
-            (row.Source, row.EditedFields) = (DataSources.TandemConnector, [nameof(StateSpan.Category)]);
+            (row.Source, row.EditedFields) = (DataSources.GlookoConnector, [nameof(StateSpan.Category)]);
             await seed.SaveChangesAsync();
         }
 
