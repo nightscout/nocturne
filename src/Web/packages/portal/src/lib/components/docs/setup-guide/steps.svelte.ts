@@ -471,6 +471,7 @@ const testFixes = (): Fix[] => [
   },
 ];
 
+const RESTART = () => "After you save the values in Nocturne, restart the Nocturne web service.";
 const isChat = (id: string) => CHAT_APPS.some((app) => app === id);
 
 const OPEN_INTEGRATIONS = () =>
@@ -1037,7 +1038,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     title: "Add a second way to get urgent alerts",
     body: [
       `${name}, its bot or Nocturne Relay can stop. An urgent low must then reach you in another way, so add that way first.`,
-      "In Alerts, open the alert for the urgent low. Select “Add channel”, add one of the two below, and save.",
+      "In Alerts, open the alert for the urgent low. Select “Add channel”, add one of the two below, and save. Then select “Send a test alert”.",
       "In-app does not count, because it wakes nobody. It shows only while Nocturne is open.",
       `With Nocturne Relay, you cannot add ${name} to an urgent low before this.`,
     ],
@@ -1058,7 +1059,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
     action: { label: "Open Alerts", path: "/alerts" },
-    sees: `Email, or a chat app that is not ${name}, in the alert for the urgent low.`,
+    sees: `Email, or a chat app that is not ${name}, with the test alert in it.`,
     fixes: [
       {
         problem: "Email says “Unavailable”",
@@ -1100,8 +1101,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       ...(id === "discord"
         ? [
             {
-              problem: "Nocturne asks for a channel that does not use Nocturne Relay",
-              fix: "An urgent low needs a channel without the relay first, such as email. Add that one, and then add Discord.",
+              problem: "Nocturne tells me to add a channel without the relay first",
+              fix: "This is necessary for an urgent low. Add email or your own bot in another chat app, and then add Discord.",
             },
           ]
         : []),
@@ -1153,7 +1154,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         ...(id === "whatsapp"
           ? ["Also set up the alert template of the guide. Without it, an alert can fail at night."]
           : []),
-        ...(isAlert ? ["After you save the values, restart the Nocturne web service."] : []),
+        ...(isAlert && !relay ? [RESTART()] : []),
       ],
       device: "server",
       ...(relay
@@ -1163,6 +1164,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
                 title: "Your own bot",
                 body: [
                   `You make an app at ${name} and enter its details in Nocturne.`,
+                  RESTART(),
                   "Your server sends the alerts itself.",
                 ],
                 action: own,
@@ -1186,7 +1188,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           ? [
               {
                 problem: `${name} says “Unavailable”`,
-                fix: `Look at ${name} in the integrations. Each value from its guide must be there, and the switch must be on. Then restart the Nocturne web service.${relay ? " With Nocturne Relay, the page must say “Connected”." : ""}`,
+                fix: `Look at ${name} in the integrations. Each value from its guide must be there, and the switch must be on. Then restart the Nocturne web service.${relay ? " With Nocturne Relay in place of your own bot, the page must say “Connected”." : ""}`,
                 action: OPEN_INTEGRATIONS(),
               },
               {
