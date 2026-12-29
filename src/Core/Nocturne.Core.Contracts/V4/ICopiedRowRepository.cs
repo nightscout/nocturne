@@ -11,12 +11,13 @@ public enum CopiedRowKind
     StepCount,
     DeviceStatus,
     Food,
+    ProfileActivation,
 }
 
 /// <summary>A live row a connector copied.</summary>
 /// <param name="Id">The id of the row here.</param>
 /// <param name="Key">The key the connector stored it under.</param>
-/// <param name="At">Its time: the start of a span or a night, and for a food, which has none, when it was stored.</param>
+/// <param name="At">Its time: the start of a span, a night or a profile switch, and for a food, which has none, when it was stored.</param>
 /// <param name="EditedByPerson">Whether it can hold a person's edit.</param>
 /// <param name="SyncIdentifier">The sync identifier it is found by too, where it has one.</param>
 /// <param name="Category">The category of a state span.</param>
@@ -42,8 +43,8 @@ public interface ICopiedRowRepository
         CopiedRowKind kind, string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default);
 
     /// <summary>
-    /// The state spans or nights of <paramref name="source"/> from <paramref name="from"/> to <paramref name="to"/> that a
-    /// person edited or deleted. A span is given with the time and category it was copied with.
+    /// The state spans, nights or profile switches of <paramref name="source"/> from <paramref name="from"/> to
+    /// <paramref name="to"/> that a person edited or deleted. A span is given with the time and category it was copied with.
     /// </summary>
     /// <inheritdoc cref="GetAsync" path="/param"/>
     Task<IReadOnlyList<CopiedRow>> GetChangedByPersonAsync(

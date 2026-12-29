@@ -1,8 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
-  import { findNearbyEntries } from "./engine/nearby-entries";
-  import type { EntryRecord } from "#lib/constants/entry-categories.js";
+  import { findNearbyEntries, type EntryRef } from "./engine/nearby-entries";
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
@@ -30,6 +29,7 @@
     createLegendState,
     forecastFor,
     plotPadding,
+    type MarkerClick,
   } from "@nocturne/charts";
   import PredictionSettings from "../PredictionSettings.svelte";
   import MiniOverviewChart from "../MiniOverviewChart.svelte";
@@ -45,7 +45,7 @@
   import { chartTimeHref } from "./day-in-review";
   import { basalMayBeHidden, glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
-  import { canLogEvents } from "#lib/components/entries/can-log-events.js";
+  import { canLogEvents, canWriteEntryKind } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { chartFormat } from "#lib/utils/formatting.js";
   import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
@@ -205,9 +205,11 @@
       cobMissingSettings: () => engine.cobMissingSettings,
       cobData: () => engine.cobData,
       basalData: () => engine.basalData,
+      bolusMarkers: () => engine.bolusMarkers,
+      carbMarkers: () => engine.carbMarkers,
     },
     () => glucoseUnits,
-    canLogEvents,
+    (time) => canLogEvents() || findAllNearbyEntries(time).length > 0,
     () => basalMayBeHidden(page.data)
   );
 
@@ -273,25 +275,48 @@
   // ===== ENTRY EDIT / MARKER CLICK =====
   let entryActions = $state<ReturnType<typeof ChartEntryActions>>();
 
-  function findAllNearbyEntries(time: Date): EntryRecord[] {
+  function findAllNearbyEntries(time: Date): EntryRef[] {
     return findNearbyEntries(
       [
-        ...engine.bolusMarkers,
-        ...engine.carbMarkers,
-        ...engine.deviceEventMarkers,
-        ...engine.basalInjectionMarkers.map(({ id, time: at }) => ({ recordId: id, time: at })),
-        ...engine.notes
-          .filter((note) => note.standsAlone)
-          .map(({ id, time: at }) => ({ recordId: id, time: at })),
+        ["bolus", engine.bolusMarkers],
+        ["carbs", engine.carbMarkers],
+        ["bgCheck", engine.bgCheckMarkers],
+        ["deviceEvent", engine.deviceEventMarkers],
+        [
+          "basalInjection",
+          engine.basalInjectionMarkers.map(({ id, time: at }) => ({ recordId: id, time: at })),
+        ],
+        [
+          "note",
+          engine.notes
+            .filter((note) => note.standsAlone)
+            .map(({ id, time: at }) => ({ recordId: id, time: at })),
+        ],
       ],
-      time,
-      (id) => realtimeStore.findEntryById(id)
+      time
     );
   }
 
-  function handleMarkerClick(recordId: string) {
-    void entryActions?.editRecord(recordId);
-  }
+  const handleMarkerClick: MarkerClick = (recordId, time) => {
+    void entryActions?.openRecord(recordId, time);
+  };
+
+  const hasTreatmentContext = $derived(
+    inspection.entry != null ||
+      inspection.context?.nearbyBolus != null ||
+      inspection.context?.nearbyCarbs != null
+  );
+
+  /** The marker whose record Edit in the treatment details opens, when the person may change it. */
+  const editableMarker = $derived.by(() => {
+    const { nearbyBolus, nearbyCarbs } = inspection.context ?? {};
+    const [kind, marker] = nearbyBolus?.recordId
+      ? (["bolus", nearbyBolus] as const)
+      : (["carbs", nearbyCarbs] as const);
+    return marker?.recordId && canWriteEntryKind(kind)
+      ? { recordId: marker.recordId, time: marker.time }
+      : undefined;
+  });
 
   function closeAllInspections() {
     inspection.close();
@@ -493,9 +518,7 @@
       profileName={inspection.context.profileName}
       activityStates={inspection.context.activityStates}
       hasDeliveryContext={inspection.context.basalOrigin != null}
-      hasTreatmentContext={
-        inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
-      }
+      {hasTreatmentContext}
       onClose={closeAllInspections}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
       onNavigateTreatment={() => inspection.navigateTo("treatment")}
@@ -523,9 +546,7 @@
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       hasGlucoseContext={true}
-      hasTreatmentContext={
-        inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
-      }
+      {hasTreatmentContext}
       onClose={closeAllInspections}
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateTreatment={() => inspection.navigateTo("treatment")}
@@ -537,6 +558,8 @@
       {glucoseUnits}
       bind:open={treatmentInspectionDialog.open}
       timestamp={inspection.timestamp}
+      entry={inspection.entry?.entry}
+      correlatedRecords={inspection.entry?.correlated}
       bolusInsulin={inspection.context.nearbyBolus?.insulin}
       bolusType={inspection.context.nearbyBolus?.bolusType}
       bolusDataSource={inspection.context.nearbyBolus?.dataSource}
@@ -558,12 +581,15 @@
       onClose={closeAllInspections}
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
-      onEditEntry={() => {
-        const recordId =
-          inspection.context?.nearbyBolus?.recordId ?? inspection.context?.nearbyCarbs?.recordId;
-        closeAllInspections();
-        if (recordId) handleMarkerClick(recordId);
-      }}
+      onEditEntry={
+        editableMarker
+          ? () => {
+              const { recordId, time } = editableMarker;
+              closeAllInspections();
+              handleMarkerClick(recordId, time);
+            }
+          : undefined
+      }
     />
   {/if}
 {/if}

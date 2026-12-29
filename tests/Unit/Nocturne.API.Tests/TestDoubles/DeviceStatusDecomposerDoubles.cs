@@ -1,7 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
@@ -45,9 +44,7 @@ internal static class DeviceStatusDecomposerDoubles
             devices ?? new UnresolvedDevices(),
             audit ?? new AuditContext(),
             closedLoop ?? Mock.Of<ILoopClosedLoopStamper>(),
-            new AidConfigurationRecorder(
-                configurations ?? Mock.Of<IAidConfigurationRepository>(), time ?? TimeProvider.System,
-                NullLogger<AidConfigurationRecorder>.Instance),
+            AidConfigurationDoubles.Recorder(configurations, time),
             new PumpModeFolder(pump, stateSpans, deviceEvents ?? NoDeviceEvents()),
             treatments ?? Mock.Of<ITreatmentService>(),
             time ?? TimeProvider.System,

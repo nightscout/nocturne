@@ -1529,7 +1529,7 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         {
             var minute = isFlat
                 ? 0
-                : ScheduleEntryTime.SecondsOfDay(reading.Mills, tenantTimeZone) / 60;
+                : ScheduleShift.SecondOfDayAt(reading.Mills, tenantTimeZone, 0) / 60;
             return rangeByMinute[minute] ??= ScheduleResolution
                 .FindRangeAtTime(scheduleEntries, minute * 60)!
                 .Value;
@@ -3202,7 +3202,8 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         DateTime endDate,
         long untilMills,
         TimeZoneInfo? userTimeZone = null,
-        IEnumerable<BasalInjection>? basalInjections = null
+        IEnumerable<BasalInjection>? basalInjections = null,
+        bool extendedBolusIsBasal = false
     )
     {
         var tempBasalList = DeliveredWithin(tempBasals, suspensions, startDate, untilMills);
@@ -3221,6 +3222,9 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         // Each bucket holds (rate, durationMs) pairs for weighted percentile calculation.
         var hourlyRates = new List<(double Rate, long WeightMs)>[24];
         for (int h = 0; h < 24; h++) hourlyRates[h] = new();
+
+        if (!extendedBolusIsBasal)
+            tempBasalList = [.. tempBasalList.Select(BasalPartOf)];
 
         foreach (var segment in ConcurrentRates(tempBasalList, injectionPieces))
         {
@@ -3309,6 +3313,17 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
             StartDate = startDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             EndDate = endDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
         };
+    }
+
+    /// <summary><paramref name="piece"/> at the rate of its basal alone (<see cref="DeliveredPieceSplit"/>).</summary>
+    private static TempBasal BasalPartOf(TempBasal piece)
+    {
+        var split = DeliveredPieceSplit.Of(piece);
+        if (split.Bolus <= 0)
+            return piece;
+        var basal = piece.WithSpan(piece.StartMills, piece.EndMills!.Value);
+        basal.Rate = split.Basal / ((piece.EndMills!.Value - piece.StartMills) / (double)LocalSlotBinning.HourMs);
+        return basal;
     }
 
     /// <summary>
@@ -3784,25 +3799,27 @@ public partial class StatisticsService(TimeProvider timeProvider) : IStatisticsS
         var missingReadings = 0;
         double streamSpanMinutes = 0;
 
-        // A gap is owed against the cadence of the stream it falls in, told apart as
-        // CalculateCgmActivePercent tells streams apart.
-        foreach (var stream in entries.GroupBy(CanonicalGlucoseStream.StreamKey, StringComparer.Ordinal))
+        // A gap is owed against the interval of the stream it falls in, as CalculateCgmActivePercent reads both.
+        var sentEvery = GlucoseCoverage.IntervalMinutes([.. entries]);
+        foreach (var stream in entries.Select((reading, i) => (Reading: reading, SentEvery: sentEvery[i]))
+                     .GroupBy(r => CanonicalGlucoseStream.StreamKey(r.Reading), StringComparer.Ordinal))
         {
             var readings = stream.ToList();
-            var intervals = GlucoseCadence.ReadingIntervals(readings);
-            var cadence = GlucoseCadence.SeriesCadenceMinutes(intervals);
+            var intervals = GlucoseCadence.ReadingIntervals([.. readings.Select(r => r.Reading)]);
 
             streamSpanMinutes += intervals.Sum();
 
             for (int i = 0; i < intervals.Length; i++)
             {
+                // Where the interval changes, the next reading of the slower side is not late.
+                var cadence = Math.Max(readings[i].SentEvery, readings[i + 1].SentEvery);
                 if (intervals[i] <= cadence * GapCadences)
                     continue;
 
                 gaps.Add(new DataGap
                 {
-                    Start = readings[i].Mills,
-                    End = readings[i + 1].Mills,
+                    Start = readings[i].Reading.Mills,
+                    End = readings[i + 1].Reading.Mills,
                     Duration = intervals[i],
                 });
 

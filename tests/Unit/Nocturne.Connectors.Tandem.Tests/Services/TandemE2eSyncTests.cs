@@ -2383,6 +2383,8 @@ public partial class TandemE2eSyncTests
 
         public Task<bool> RedateBGChecksAsync(IEnumerable<BGCheck> records, string source, CancellationToken ct = default) =>
             FailRedates ? Task.FromResult(false) : Record(RedatedBGChecks, records);
+        public Task<bool> RecordAidConfigurationAsync(Settings document, string source, CancellationToken ct = default) => Task.FromResult(true);
+
         public Task<bool> RedateDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, CancellationToken ct = default) =>
             FailRedates ? Task.FromResult(false) : Record(RedatedDeviceEvents, records);
         public List<PumpSnapshot> RedatedPumpSnapshots { get; } = [];
@@ -2557,7 +2559,7 @@ public partial class TandemE2eSyncTests
             Record(SystemEvents, systemEvents);
         public Task<bool> PublishNotesAsync(IEnumerable<Note> records, string source, WriteOrigin origin, CancellationToken ct = default) =>
             Task.FromResult(true);
-        public Task<MirroredRows?> MirrorPatientDevicesAsync(IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, IReadOnlyCollection<Guid> unfinished, string source, CancellationToken ct = default) =>
+        public Task<MirroredRows?> MirrorPatientDevicesAsync(IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, string source, CancellationToken ct = default) =>
             Task.FromResult<MirroredRows?>(MirroredRows.None);
         public Task<MirroredRows?> MirrorPatientInsulinsAsync(IReadOnlyList<PatientInsulin> insulins, IReadOnlyCollection<Guid> copiedBefore, string source, CancellationToken ct = default) =>
             Task.FromResult<MirroredRows?>(MirroredRows.None);

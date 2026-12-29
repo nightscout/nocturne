@@ -9,6 +9,7 @@
     BolusMarkerData,
     CarbMarkerData,
     GlucosePoint,
+    MarkerClick,
     SeriesPoint,
   } from "@nocturne/charts";
 
@@ -22,7 +23,7 @@
     minIob?: number;
     maxIob?: number;
     maxCob?: number;
-    onMarkerClick?: (recordId: string) => void;
+    onMarkerClick?: MarkerClick;
   }
 
   let {

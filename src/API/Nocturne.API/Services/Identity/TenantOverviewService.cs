@@ -293,7 +293,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         return new BuiltItem(new TenantOverviewItem(
             tenant.Id, tenant.Slug, tenant.DisplayName,
             fallbackLastReadingAt, Latest: null, fallbackStatus,
-            _classifier.Defaults, ActiveAlertCount: null, HighestActiveSeverity: null,
+            _classifier.Defaults.Thresholds, ActiveAlertCount: null, HighestActiveSeverity: null,
             RecentReadings: [], Therapy: null, Devices: null, Trackers: null,
             Attention: BuildAttention(
                 fallbackStatus, latest: null, fallbackLastReadingAt,
@@ -682,7 +682,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         OnBoardFigures? OnBoard,
         TenantOverviewDevices? Devices,
         PumpSnapshot? Pump,
-        TenantOverviewThresholds Thresholds,
+        GlucoseStatusBounds Bounds,
         IReadOnlyList<Goal>? Goals,
         DateOnly? Today,
         decimal? GlucoseRate,
@@ -796,7 +796,7 @@ public partial class TenantOverviewService : ITenantOverviewService
                 pump is null ? null : ChartDataService.PumpContactMills(pump).ToUtcDateTime());
         }
 
-        var thresholds = await _classifier.ResolveThresholdsAsync(
+        var bounds = await _classifier.ResolveThresholdsAsync(
             await services.GetRequiredService<IAlertRepository>().GetEnabledRulesAsync(ct),
             access.Profile ? services.GetRequiredService<ITargetRangeResolver>() : null,
             nowUtc,
@@ -814,7 +814,7 @@ public partial class TenantOverviewService : ITenantOverviewService
             : await CurrentGlucoseChange.ForAsync(latest, canonical, _logger, ct);
         return new PersonReads(
             nowUtc, latest, lastUsable, recent, activeAlertCount, highestSeverity, activeAlertNames, trackers, activeTrackers, therapy, onBoard, devices, pump,
-            thresholds, goals?.All,
+            bounds, goals?.All,
             goals is { Dated: true } ? GoalJudge.TodayIn(goals.Zone, new DateTimeOffset(nowUtc)) : null, glucoseRate, glucoseChange);
     }
 
@@ -838,7 +838,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         var lastReadingAt = access.HistoryClamped ? null : tenant.LastReadingAt;
 
         var status = _classifier.Classify(
-            latest?.Mgdl, latest?.Timestamp, lastReadingAt, reads.Thresholds, reads.NowUtc);
+            latest?.Mgdl, latest?.Timestamp, lastReadingAt, reads.Bounds, reads.NowUtc);
 
         var attention = BuildAttention(
             status, reading, lastReadingAt, reads.ActiveAlertCount, reads.HighestSeverity, reads.Trackers, reads.NowUtc,
@@ -860,7 +860,7 @@ public partial class TenantOverviewService : ITenantOverviewService
         return new BuiltItem(new TenantOverviewItem(
             tenant.Id, tenant.Slug, tenant.DisplayName,
             latest?.Timestamp ?? lastReadingAt,
-            reading, status, reads.Thresholds,
+            reading, status, reads.Bounds.Thresholds,
             reads.ActiveAlertCount, reads.HighestSeverity,
             ThinToBuckets(reads.Recent),
             reads.Therapy, reads.Devices, reads.Trackers,

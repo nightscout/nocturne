@@ -3,23 +3,26 @@
 var Clay = require('@rebble/clay');
 
 var clayConfig = require('./config');
-var Feeder = require('./feeder').Feeder;
+var configMessages = require('./config-messages');
+var configPage = require('./config-page');
+var feeding = require('./feeder');
 var http = require('./http');
 var NocturneClient = require('./nocturne').NocturneClient;
 var Outbox = require('./outbox');
+var settings = require('./settings');
 var store = require('./store');
 var wire = require('./wire');
 
 var Key = wire.Key;
 
 // The settings are the phone's own: nothing on the watch reads them, so Clay sends none.
-var clay = new Clay(clayConfig, null, { autoHandleEvents: false });
+var clay = new Clay(clayConfig, configPage, { autoHandleEvents: false });
 
 var outbox = new Outbox(function (message, onSuccess, onFailure) {
   Pebble.sendAppMessage(message, onSuccess, onFailure);
 });
 
-var feeder = new Feeder({
+var feeder = new feeding.Feeder({
   client: new NocturneClient(http.request, store),
   outbox: outbox,
   store: store
@@ -49,7 +52,20 @@ Pebble.addEventListener('appmessage', function (e) {
 });
 
 Pebble.addEventListener('showConfiguration', function () {
+  clay.meta.userData = {
+    Phase: feeding.Phase,
+    MessageType: configMessages.MessageType,
+    serverKey: settings.SettingKey.ServerUrl,
+    buttonId: settings.ItemId.SignInButton,
+    statusId: settings.ItemId.SignInStatus,
+    status: feeder.signInStatus()
+  };
   Pebble.openURL(clay.generateUrl());
+});
+
+// From the open settings page.
+Pebble.addEventListener('configmessage', function (e) {
+  e.respond(configMessages.answer(feeder, e.data));
 });
 
 Pebble.addEventListener('webviewclosed', function (e) {
