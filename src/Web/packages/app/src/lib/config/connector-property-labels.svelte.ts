@@ -361,7 +361,7 @@ function connectorPropertyLabels(
         PatientId: {
           label: "Patient ID (optional)",
           description:
-            "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want.",
+            "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want. That person can give you the username.",
         },
       };
     case "mylife":
