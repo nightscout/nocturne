@@ -39,7 +39,10 @@
       <span class="px-0.5 text-xs text-muted-foreground">+{nodes.length - FITS + 1}</span>
     {/if}
     {#each newest(nodes) as node (`${node.id} ${node.title}`)}
-      <span class="block" in:travel><NodeTile {node} size="sm" /></span>
+      <!-- The place is there before its logo arrives, so the row has no gap. -->
+      <span class="block rounded-lg bg-muted">
+        <span class="block" in:travel><NodeTile {node} size="sm" /></span>
+      </span>
     {/each}
   </span>
 {/snippet}

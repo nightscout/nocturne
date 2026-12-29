@@ -163,13 +163,7 @@ function readyChapter(input: PlanInput, source: Source): Chapter {
     result: server ? `${own.result} The server is ready too.` : own.result,
     needs: [
       ...own.needs,
-      ...(server
-        ? [
-            "A server that you can run commands on as root",
-            "A domain name, or a free one from DuckDNS",
-            "For a server at home: access to your router",
-          ]
-        : []),
+      ...(server ? [...serverNeeds(input), "A domain name, or a free one from DuckDNS"] : []),
     ],
     minutes: server ? [20, 40] : [5, 10],
     readies:
@@ -177,6 +171,22 @@ function readyChapter(input: PlanInput, source: Source): Chapter {
     connects: [],
     steps: [...own.steps, ...(server ? serverReadySteps(input) : [])],
   };
+}
+
+function serverNeeds(input: PlanInput): string[] {
+  const [server] = selected(input, "server");
+  if (server?.id === "oracle") return ["Time to create a free server at Oracle Cloud"];
+  return [
+    server === undefined || server.id === "linux"
+      ? "A server that you can run commands on as root"
+      : `Access to ${server.title}`,
+    "For a server at home: access to your router",
+  ];
+}
+
+/** Without a phone, the first step puts the app on one. */
+function phoneForSensor(app: string, input: PlanInput): string {
+  return input.has("phone", "none") ? `A phone that can have ${app}` : phoneWith(app, input);
 }
 
 function phoneWith(app: string, input: PlanInput): string {
@@ -236,19 +246,19 @@ function sourceReady(
     case "dexcom":
       return {
         result: "Share is on, and you have the Dexcom user name and password beside you.",
-        needs: [phoneWith("the Dexcom app", input), "The Dexcom user name and password"],
+        needs: [phoneForSensor("the Dexcom app", input), "The Dexcom user name and password"],
         steps: [...dexcomPhoneSteps(input), accountStep("dexcom", "Dexcom")],
       };
     case "libre":
       return {
         result: "Libre shares the readings, and you have the LibreLinkUp account beside you.",
-        needs: [phoneWith("the Libre app", input), "A second email address for LibreLinkUp"],
+        needs: [phoneForSensor("the Libre app", input), "A second email address for LibreLinkUp"],
         steps: [...librePhoneSteps(input)],
       };
     case "eversense":
       return {
         result: "You have an Eversense NOW account that shows the glucose.",
-        needs: [phoneWith("the Eversense app", input), "An Eversense NOW account"],
+        needs: [phoneForSensor("the Eversense app", input), "An Eversense NOW account"],
         steps: [
           {
             id: "eversense-now",
@@ -518,13 +528,15 @@ function setupSteps(input: PlanInput, source: Source): Step[] {
       units,
       {
         asks: "Bringing your history across",
-        answer: "Wait here, or close the page. The import continues on the server.",
+        answer:
+          "Keep the Nocturne page open until the dashboard opens. Older data then continues on the server.",
       },
     ],
     none: [...start, units, { asks: "Connect a data source", answer: "“Skip for now”" }, end],
   }[source.kind];
   const body = [
     "Your new site starts with some questions. Nocturne asks some of this again, because the guide does not send your answers.",
+    "Keep this page open too, and go back to it for each answer. You can also print it.",
   ];
   const sees = {
     cloud:
@@ -539,6 +551,8 @@ function setupSteps(input: PlanInput, source: Source): Step[] {
     title: "Go through the setup in Nocturne",
     body,
     device: "here",
+    // A hosted site gets its address in this part, so the button is there only on a later visit.
+    action: docsSite.host ? { label: "Open my site", path: "/" } : undefined,
     asked: list,
     sees,
     calm: "Nothing is lost. Your site keeps the answers that you already saved.",
@@ -1183,15 +1197,7 @@ function sensorChapter(input: PlanInput): Chapter {
       id: "glucose",
       title: "Connect Dexcom",
       result: "Glucose shows in Nocturne.",
-      needs: [
-        voice(
-          input,
-          "Your iPhone or Android phone with the Dexcom app",
-          `${input.name}'s phone with the Dexcom app`,
-          "Their phone with the Dexcom app"
-        ),
-        "The Dexcom user name and password",
-      ],
+      needs: [phoneForSensor("the Dexcom app", input), "The Dexcom user name and password"],
       minutes: [5, 10],
       glucose: true,
       connects: ["glucose"],
@@ -1235,7 +1241,7 @@ function sensorChapter(input: PlanInput): Chapter {
       id: "glucose",
       title: "Connect FreeStyle Libre",
       result: "Glucose shows in Nocturne.",
-      needs: ["The phone with the Libre app", "A LibreLinkUp account"],
+      needs: [phoneForSensor("the Libre app", input), "A LibreLinkUp account"],
       minutes: [10, 15],
       glucose: true,
       connects: ["glucose"],
@@ -1705,6 +1711,7 @@ function alertsChapter(input: PlanInput): Chapter {
           : [
               "Nocturne can send an alert to an app, for example Telegram, or to your email.",
               "Below “Where alerts go”, select “Send somewhere else”. An alert in the browser shows only while Nocturne is open.",
+              "At the end, select “Send a test alert”. When it arrives, tell Nocturne on the same page.",
               "Keep the alarms of the sensor and the pump on. Nocturne does not replace them.",
             ],
         device: "here",

@@ -36,10 +36,13 @@
   </div>
   <section
     aria-labelledby="finished-setup"
-    class="min-w-0 overflow-hidden rounded-xl border border-border bg-card"
+    class="min-w-0 overflow-hidden rounded-xl border border-border bg-background"
   >
-    <DocsHero hero={{ artwork: "distant-mountains", palette: "moonlight" }} class="w-full" />
-    <h2 id="finished-setup" class="px-6 pt-6 text-xl font-semibold wrap-anywhere">
+    <!-- The painting is empty below the water, so its frame ends there. -->
+    <div class="aspect-5/2 overflow-hidden">
+      <DocsHero hero={{ artwork: "distant-mountains", palette: "moonlight" }} class="w-full" />
+    </div>
+    <h2 id="finished-setup" class="px-6 pt-4 text-xl font-semibold wrap-anywhere">
       {#if guide.self}
         Your Nocturne
       {:else if guide.name}

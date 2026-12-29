@@ -2,6 +2,7 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Laptop from "@lucide/svelte/icons/laptop";
+  import Printer from "@lucide/svelte/icons/printer";
   import Server from "@lucide/svelte/icons/server";
   import Smartphone from "@lucide/svelte/icons/smartphone";
   import { untrack } from "svelte";
@@ -159,6 +160,15 @@
             </li>
           {/each}
         </ol>
+        <Button
+          variant="subtle"
+          size="inline"
+          class="mt-3 min-h-11"
+          onclick={() => open({ kind: "print" })}
+        >
+          <Printer aria-hidden="true" />
+          One page to print
+        </Button>
       {/if}
 
       {#if asksAddress}

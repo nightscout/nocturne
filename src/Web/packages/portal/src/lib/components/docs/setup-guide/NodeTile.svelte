@@ -22,7 +22,11 @@
     className
   )}
 >
-  {#if node.logo}
+  {#if node.logo === "nocturne.png"}
+    <!-- The logo has no transparency, so each theme gets the file with its own background. -->
+    <img src="/logos/nocturne-light.png" alt="" class="size-full object-cover dark:hidden" />
+    <img src="/logos/nocturne.png" alt="" class="hidden size-full object-cover dark:block" />
+  {:else if node.logo}
     <img src="/logos/{node.logo}" alt="" class="size-full object-cover" />
   {:else if node.icon}
     <node.icon class="size-5" />
