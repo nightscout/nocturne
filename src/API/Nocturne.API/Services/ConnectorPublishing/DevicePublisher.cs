@@ -44,7 +44,6 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     private readonly ITreatmentService _treatments;
     private readonly IDecomposedDeviceStatusKeys _statusKeys;
     private readonly TimeProvider _time;
-    private readonly IConnectorStateStore _connectorState;
 
     public DevicePublisher(
         IDeviceStatusService deviceStatuses,
@@ -60,7 +59,6 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         ITreatmentService treatments,
         IDecomposedDeviceStatusKeys statusKeys,
         TimeProvider time,
-        IConnectorStateStore connectorState,
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
         IDocumentProcessingService processing,
@@ -80,21 +78,13 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         _uploaderSnapshotRepository = uploaderSnapshotRepository ?? throw new ArgumentNullException(nameof(uploaderSnapshotRepository));
         _treatments = treatments ?? throw new ArgumentNullException(nameof(treatments));
         _time = time ?? throw new ArgumentNullException(nameof(time));
-        _connectorState = connectorState ?? throw new ArgumentNullException(nameof(connectorState));
         _statusKeys = statusKeys ?? throw new ArgumentNullException(nameof(statusKeys));
     }
-
-    /// <summary>The vendor state key of the stored devices whose records were not all given to them.</summary>
-    internal const string UnfinishedDevicesKey = "unfinishedDevices";
 
     /// <remarks>
     /// A device a person deleted stays deleted. A stored one keeps what the connector has no value for
     /// (<see cref="WithStoredValues"/>). A connector can send its devices after the records they explain, so a new or
-    /// changed one is given those (<see cref="IPatientDeviceHistory.ExplainAsync"/>). Once a device is stored, the next
-    /// publish sees no change in it, so those devices are listed under <see cref="UnfinishedDevicesKey"/> before the
-    /// first is stored. The publish fails while one is left, so the connector sends them again, and the next one goes
-    /// through the listed ones as if they were new. A device that is neither new nor changed is not listed: its old
-    /// records stay as they are.
+    /// changed one is given those (<see cref="IPatientDeviceHistory.ExplainWrittenAsync"/>).
     /// </remarks>
     public async Task<bool> PublishPatientDevicesAsync(
         IEnumerable<PatientDevice> devices,
@@ -113,12 +103,6 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             var skippedDeleted = 0;
             using (PushSystemAudit())
             {
-                var unfinished = await UnfinishedDevicesAsync(source, cancellationToken);
-                var listed = unfinished.Union(await ToExplainAsync(list, cancellationToken)).ToList();
-                if (listed.Count > unfinished.Count)
-                    await ListUnfinishedDevicesAsync(source, listed, cancellationToken);
-
-                List<(PatientDevice? Previous, PatientDevice Current)> written = [];
                 foreach (var device in list)
                 {
                     // Upsert on the connector's deterministic Id so re-syncs update the same row.
@@ -126,35 +110,17 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                     if (existing is null && await _patientDeviceRepository.IsDeletedAsync(device.Id, cancellationToken))
                         skippedDeleted++;
                     else
-                        await WriteRefusingAsync(device, source, async () => written.Add((
-                            unfinished.Contains(device.Id) ? null : existing,
-                            existing is null
-                                ? await _patientDeviceRepository.CreateAsync(device, origin, cancellationToken)
-                                : await _patientDeviceRepository.UpdateAsync(
-                                    device.Id, WithStoredValues(device, existing), origin, cancellationToken))));
+                        await WriteRefusingAsync(device, source, () => existing is null
+                            ? _patientDeviceRepository.CreateAsync(device, origin, cancellationToken)
+                            : _patientDeviceRepository.UpdateAsync(
+                                device.Id, WithStoredValues(device, existing), origin, cancellationToken));
                 }
 
-                foreach (var id in unfinished.Except(list.Select(device => device.Id)))
-                {
-                    if (await _patientDeviceRepository.GetByIdAsync(id, cancellationToken) is { } earlier)
-                        written.Add((null, earlier));
-                }
-
-                // Nothing of a refused or deleted one was stored, so there is nothing to finish.
-                var stored = listed.Intersect(written.Select(device => device.Current.Id)).ToList();
-                if (stored.Count < listed.Count)
-                    await ListUnfinishedDevicesAsync(source, stored, cancellationToken);
-
-                Logger.LogSkippedDeleted(nameof(PatientDevice), skippedDeleted);
-                RecordSkippedDeleted(skippedDeleted);
-
-                var left = await UnexplainedAsync(written, source, cancellationToken);
-                if (left.Count != stored.Count)
-                    await ListUnfinishedDevicesAsync(source, left, cancellationToken);
-                if (left.Count > 0)
-                    return false;
+                await _patientDeviceHistory.ExplainWrittenAsync([.. list.Select(device => device.Id)], cancellationToken);
             }
 
+            Logger.LogSkippedDeleted(nameof(PatientDevice), skippedDeleted);
+            RecordSkippedDeleted(skippedDeleted);
             Logger.LogDebug("Published {Count} PatientDevice records for {Source}", list.Count, source);
             return true;
         }
@@ -164,30 +130,6 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             return false;
         }
     }
-
-    /// <summary>The ids of <paramref name="sent"/> whose publish changes which records a device explains.</summary>
-    private async Task<List<Guid>> ToExplainAsync(IEnumerable<PatientDevice> sent, CancellationToken ct)
-    {
-        var ids = new List<Guid>();
-        foreach (var device in sent)
-        {
-            if (await _patientDeviceRepository.GetByIdAsync(device.Id, ct) is { } stored
-                    ? PatientDeviceHistory.ChangesWhatItExplains(stored, WithStoredValues(device, stored))
-                    : !await _patientDeviceRepository.IsDeletedAsync(device.Id, ct))
-                ids.Add(device.Id);
-        }
-
-        return ids;
-    }
-
-    private async Task<HashSet<Guid>> UnfinishedDevicesAsync(string source, CancellationToken ct) =>
-        await _connectorState.VendorAsync(source, UnfinishedDevicesKey, ct) is JsonArray ids
-            ? [.. ids.Select(id => Guid.TryParse(id?.ToString(), out var parsed) ? parsed : Guid.Empty).Where(id => id != Guid.Empty)]
-            : [];
-
-    private Task ListUnfinishedDevicesAsync(string source, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
-        _connectorState.SetVendorAsync(
-            source, UnfinishedDevicesKey, ids.Count == 0 ? null : JsonSerializer.SerializeToNode(ids), ct);
 
     /// <summary>
     /// <paramref name="sent"/> with the value of <paramref name="stored"/> in every field the connector has none for.
@@ -215,14 +157,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     };
 
     /// <inheritdoc />
-    /// <remarks>
-    /// The rows are stored before the records they explain are given to them, so a publish that fails between the two
-    /// leaves nothing for the next one to compare: a device it names as new or as unfinished is gone through again.
-    /// </remarks>
     public async Task<MirroredRows?> MirrorPatientDevicesAsync(
         IReadOnlyList<PatientDevice> devices,
         IReadOnlyCollection<Guid> copiedBefore,
-        IReadOnlyCollection<Guid> unfinished,
         string source,
         CancellationToken cancellationToken = default)
     {
@@ -233,7 +170,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             {
                 var mirrored = await _patientDeviceRepository.MirrorAsync(devices, copiedBefore, cancellationToken);
                 RecordSkippedDeleted(mirrored.SkippedDeleted);
-                foreach (var copy in mirrored.Written.Select(written => written.Current).Where(copy => copy.DeviceId is null))
+                foreach (var copy in mirrored.Written.Where(copy => copy.DeviceId is null))
                 {
                     if (await _patientDeviceHistory.ResolveDeviceIdAsync(copy, LastUsed(copy), cancellationToken) is not { } deviceId)
                         continue;
@@ -244,11 +181,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                 // After the updates above, which write the rank a copy was sent with.
                 await _primaryCgm.KeepFirstAsync(WriteOrigin.Backfill, cancellationToken);
 
-                await ExplainAsync(
-                    mirrored.Written.Select(written => (
-                        copiedBefore.Contains(written.SourceId) && !unfinished.Contains(written.SourceId) ? written.Previous : null,
-                        written.Current)),
-                    cancellationToken);
+                await _patientDeviceHistory.ExplainWrittenAsync([.. mirrored.Written.Select(copy => copy.Id)], cancellationToken);
                 return mirrored.Rows;
             }
         }
@@ -257,42 +190,6 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             LogPublishFailure(ex, devices, source);
             return null;
         }
-    }
-
-    /// <summary>
-    /// Gives each written device the records it explains. Called once all are stored: a record that two of them could
-    /// have sent is given to neither.
-    /// </summary>
-    private async Task ExplainAsync(IEnumerable<(PatientDevice? Previous, PatientDevice Current)> written, CancellationToken ct)
-    {
-        foreach (var (previous, current) in written)
-            await _patientDeviceHistory.ExplainAsync(previous, current, ct);
-    }
-
-    /// <summary>
-    /// <see cref="ExplainAsync"/>, where one device that fails does not keep the ones after it from their records.
-    /// </summary>
-    /// <returns>The ids of those that are not finished.</returns>
-    private async Task<IReadOnlyCollection<Guid>> UnexplainedAsync(
-        IEnumerable<(PatientDevice? Previous, PatientDevice Current)> written, string source, CancellationToken ct)
-    {
-        var left = new HashSet<Guid>();
-        foreach (var (previous, current) in written)
-        {
-            try
-            {
-                if (await _patientDeviceHistory.ExplainAsync(previous, current, ct))
-                    continue;
-            }
-            catch (Exception ex) when (StoreFailure.Is(ex))
-            {
-                Logger.LogError(ex, "Failed to give device {DeviceId} from {Source} its records", current.Id, source);
-            }
-
-            left.Add(current.Id);
-        }
-
-        return left;
     }
 
     /// <inheritdoc />

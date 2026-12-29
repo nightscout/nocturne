@@ -1,17 +1,24 @@
-import type { EntryRecord } from "#lib/constants/entry-categories.js";
+import type { EntryCategoryId } from "#lib/constants/entry-categories.js";
 import { uniqueBy } from "#lib/utils/collections.js";
 import { TREATMENT_PROXIMITY_MS } from "@nocturne/charts/core";
 
-/** The entries behind the markers within the treatment proximity of `time`, one per entry id. */
+/** The record behind a marker. */
+export interface EntryRef {
+  kind: EntryCategoryId;
+  id: string;
+}
+
+type Marker = { time: Date; recordId?: string | null };
+
+/** The records behind the markers within the treatment proximity of `time`, each once. */
 export function findNearbyEntries(
-  markers: readonly { time: Date; recordId?: string | null }[],
-  time: Date,
-  findEntry: (recordId: string) => EntryRecord | undefined
-): EntryRecord[] {
-  const at = time.getTime();
-  const entries = markers
-    .filter((m) => Math.abs(m.time.getTime() - at) < TREATMENT_PROXIMITY_MS)
-    .map((m) => findEntry(m.recordId ?? ""))
-    .filter((e) => e !== undefined);
-  return uniqueBy(entries, (e) => e.data.id);
+  markers: readonly (readonly [EntryCategoryId, readonly Marker[]])[],
+  time: Date
+): EntryRef[] {
+  const near = (marker: Marker) =>
+    Math.abs(marker.time.getTime() - time.getTime()) < TREATMENT_PROXIMITY_MS;
+  const refs = markers.flatMap(([kind, ofKind]) =>
+    ofKind.filter(near).flatMap(({ recordId }) => (recordId ? [{ kind, id: recordId }] : []))
+  );
+  return uniqueBy(refs, ({ id }) => id);
 }

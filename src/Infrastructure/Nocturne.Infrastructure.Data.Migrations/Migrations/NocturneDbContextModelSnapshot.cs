@@ -11838,6 +11838,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<DateTime?>("UnexplainedSince")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("unexplained_since");
+
                     b.HasKey("Id");
 
                     b.HasIndex("DeviceId");
