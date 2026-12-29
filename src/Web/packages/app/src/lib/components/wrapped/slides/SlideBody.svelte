@@ -1,4 +1,7 @@
-<!-- A slide's text and chart, stacked from the top of the stage. -->
+<!--
+  A slide's text and chart, stacked from the top of the stage. On a phone held sideways the chart
+  (`.plot`, round with `data-square`) or a list (`data-aside`) stands beside the text.
+-->
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { cn } from "#lib/utils/index.js";
@@ -29,10 +32,10 @@
       justify-content: safe center;
       gap: 8px;
     }
-    .slide-body:has(> :global(:is(.plot, .aside:not(:empty)))) {
+    .slide-body:has(> :global(:is(.plot, [data-aside]:not(:empty)))) {
       padding-right: 51%;
     }
-    .slide-body > :global(:is(.plot, .aside)) {
+    .slide-body > :global(:is(.plot, [data-aside])) {
       position: absolute;
       inset: 34px 24px 36px 53%;
       width: auto;
@@ -45,7 +48,7 @@
       aspect-ratio: 1;
       margin-inline: auto;
     }
-    .slide-body > :global(.aside) {
+    .slide-body > :global([data-aside]) {
       inset-block: 0 10px;
       height: fit-content;
     }

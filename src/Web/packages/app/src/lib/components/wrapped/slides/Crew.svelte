@@ -37,7 +37,7 @@
       <em>{plural(total, ["# person", "# people"])}</em> followed along this year.
     </p>
     {#if people.length > 0}
-      <ul class="people aside" class:many={people.length > 4}>
+      <ul class="people" data-aside class:many={people.length > 4}>
         {#each people as person, i (i)}
           <li class="wrapped-bloom" style:--d="{400 + i * 200}ms">
             <span class="face" aria-hidden="true">
@@ -99,7 +99,7 @@
         {deviceKindLabel(headliner.kind)}
       </p>
     {/if}
-    <ul class="acts aside">
+    <ul class="acts" data-aside>
       {#each devices.slice(1) as device, i (i)}
         <li class="wrapped-rise" style:--d="{900 + i * 180}ms">
           <span>{device.name}</span>
