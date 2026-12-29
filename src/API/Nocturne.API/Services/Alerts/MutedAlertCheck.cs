@@ -7,14 +7,15 @@ using Nocturne.Infrastructure.Data;
 namespace Nocturne.API.Services.Alerts;
 
 /// <summary>
-/// Sends, once, each open alert that Do Not Disturb kept from being sent, when no scope covers its
+/// Sends, once, each open alert with a send that Do Not Disturb holds back, when no scope covers its
 /// rule any more, nobody has answered it and its condition still holds on a recent reading
 /// (docs/alerts/engine-semantics.md §7).
 /// </summary>
 /// <remarks>
-/// The alert was never sent, so this is its opening's dispatch and not a re-notification: the write
-/// that clears the mark holds the opening owed (<see cref="IAlertRepository.OweMutedOpeningAsync"/>),
-/// and <see cref="IExcursionOpenedHandler"/> sends it, so the sweep finishes a run that dies between.
+/// For an alert that was never sent this is its opening's dispatch, and for one held back at the end of
+/// a snooze, a silence or an acknowledgement it is the send due then. The write that clears the mark
+/// holds the opening owed (<see cref="IAlertRepository.OweMutedOpeningAsync"/>), and
+/// <see cref="IExcursionOpenedHandler"/> sends it, so the sweep finishes a run that dies between.
 /// An alert whose condition does not hold now, or is unknown, stays muted and is asked about again by
 /// the next sweep. A rule comes after the rules that supersede it, so an alert sent here silences the
 /// lower one before that is sent too.
@@ -86,7 +87,7 @@ internal sealed class MutedAlertCheck(
                 continue;
 
             logger.LogInformation(
-                "Do Not Disturb no longer covers rule {RuleName}, whose alert instance {InstanceId} it kept from being sent; sending it",
+                "Do Not Disturb no longer covers rule {RuleName}, whose alert instance {InstanceId} it held back; sending it",
                 rule.Name, alert.InstanceId);
             await openedHandler.HandleOpenedAsync(
                 rule, alert.ExcursionId, now, context, tenantAccessor.TenantId, late: true, metBy: [], callerCloses: false, ct);

@@ -66,6 +66,13 @@ instanceKey:
   existingSecretKey: instance-key
   value: ""                    # literal — only for quick local trials; prefer existingSecret
 
+# Key that encrypts the keys Nocturne stores in the database (DATA_PROTECTION_KEY). Without it they
+# are stored as they are. Set it on a running release at any time; once it is set, the API does not
+# start without the same value, so keep a copy apart from the database backups.
+dataProtectionKey:
+  existingSecret: ""           # name of a Secret containing key `data-protection-key`
+  existingSecretKey: data-protection-key
+
 # Postgres connection details. Bring-your-own only in v0.
 # Three roles are required (see https://github.com/nightscout/nocturne/blob/main/docs/postgres/bootstrap-roles.sql);
 # the chart's bootstrap Job (below) creates them for you.
@@ -227,12 +234,13 @@ observability:
       enabled: false
 
 # Aggregate page counts: how often each page of the app is opened per UTC day, summed across
-# every tenant, with no tenant, user, IP or user agent stored. Off by default; update your privacy
-# policy before turning it on. Sets the API's Telemetry:PageCounts:Enabled and the web app's
-# PUBLIC_PAGE_COUNTS_ENABLED together. See docs/operations/page-counts.md.
+# every tenant, with no tenant, user, IP or user agent stored. Unset, the server counts until an
+# administrator opts out of usage tracking on the platform admin page. false never counts; true keeps
+# counting on this server after an opt-out. Sets the API's Telemetry:PageCounts:Enabled and the web
+# app's PUBLIC_PAGE_COUNTS_ENABLED together. See https://getnocturne.dev/docs/page-counts.
 telemetry:
   pageCounts:
-    enabled: false
+    enabled:
 
 demo:
   enabled: false

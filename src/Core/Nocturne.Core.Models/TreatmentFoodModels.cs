@@ -44,6 +44,13 @@ public class TreatmentFood
     [JsonPropertyName("note")]
     public string? Note { get; set; }
 
+    [JsonIgnore]
+    public DateTime CreatedAt { get; set; }
+
+    /// <summary>Whether the line is as it was inserted.</summary>
+    [JsonIgnore]
+    public bool IsUnedited { get; set; }
+
     /// <summary>Denormalized food name from the <see cref="Food"/> record.</summary>
     [JsonPropertyName("foodName")]
     public string? FoodName { get; set; }
@@ -142,10 +149,34 @@ public class TreatmentFoodBreakdown
     [JsonPropertyName("attributedCarbs")]
     public decimal AttributedCarbs { get; set; }
 
-    /// <summary>Carbs not yet attributed to specific foods (grams).</summary>
+    /// <summary>Carbs not yet attributed to specific foods (grams), or null when the intake's own carbs are unknown.</summary>
     [JsonPropertyName("unspecifiedCarbs")]
-    public decimal UnspecifiedCarbs { get; set; }
+    public decimal? UnspecifiedCarbs { get; set; }
+
+    /// <summary>How many more grams the foods have than the carb intake, as after an edit of its carbs; 0 when they fit.</summary>
+    [JsonPropertyName("excessCarbs")]
+    public decimal ExcessCarbs { get; set; }
 }
 
 /// <summary>The catalog food a food attribution line points at: its id and the carbs in one portion.</summary>
 public sealed record CatalogFoodPortion(Guid Id, double CarbsPerPortion);
+
+/// <summary>
+/// What a person gives for a food entry of a carb intake. <paramref name="FoodId"/> is the id or the legacy id of a
+/// catalog food. No <paramref name="InputMode"/> means <see cref="CarbIntakeFoodInputMode.Carbs"/> when carbs are given
+/// and portions are not, else <see cref="CarbIntakeFoodInputMode.Portions"/>. No <paramref name="Note"/> keeps the note
+/// of the entry, and an empty one removes it.
+/// </summary>
+public sealed record CarbIntakeFoodValues(
+    string? FoodId = null,
+    decimal? Portions = null,
+    decimal? Carbs = null,
+    int? TimeOffsetMinutes = null,
+    string? Note = null,
+    CarbIntakeFoodInputMode? InputMode = null);
+
+public enum CarbIntakeFoodInputMode
+{
+    Portions,
+    Carbs,
+}

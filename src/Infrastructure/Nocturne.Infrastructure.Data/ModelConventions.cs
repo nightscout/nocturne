@@ -290,22 +290,31 @@ internal static class ModelConventions
     private static readonly ValueConverter<string[], string> EditedFieldsConverter =
         new(names => string.Join(',', names), names => names.Split(',', StringSplitOptions.RemoveEmptyEntries));
 
-    private static readonly ValueComparer<string[]> EditedFieldsComparer = new(
-        (left, right) => (left ?? Array.Empty<string>()).SequenceEqual(right ?? Array.Empty<string>()),
-        names => names.Aggregate(0, (hash, name) => HashCode.Combine(hash, name)),
-        names => names.ToArray());
+    private static readonly ValueConverter<Guid[], string> StayedCopyIdsConverter =
+        new(ids => string.Join(',', ids), ids => ids.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToArray());
 
     /// <summary>
-    /// Stores <see cref="IPersonEditedEntity.EditedFields"/> as one text. The insert by arrays
-    /// (<see cref="ArrayInsertExtensions"/>) sends an array for each column, so it cannot write an array column.
+    /// Stores <see cref="IPersonEditedEntity.EditedFields"/> and <see cref="IKeepsStayedCopies.StayedCopyIds"/> as one text
+    /// each. The insert by arrays (<see cref="ArrayInsertExtensions"/>) sends an array for each column, so it cannot write
+    /// an array column.
     /// </summary>
-    internal static void ConfigureEditedFields(ModelBuilder modelBuilder)
+    internal static void ConfigureListsStoredAsText(ModelBuilder modelBuilder)
     {
-        foreach (var edited in modelBuilder.Model.GetEntityTypes()
-                     .Where(e => typeof(IPersonEditedEntity).IsAssignableFrom(e.ClrType)).ToList())
+        StoreAsText<IPersonEditedEntity, string>(modelBuilder, nameof(IPersonEditedEntity.EditedFields), EditedFieldsConverter);
+        StoreAsText<IKeepsStayedCopies, Guid>(modelBuilder, nameof(IKeepsStayedCopies.StayedCopyIds), StayedCopyIdsConverter);
+    }
+
+    private static void StoreAsText<TRow, TItem>(ModelBuilder modelBuilder, string property, ValueConverter<TItem[], string> converter)
+        where TItem : notnull
+    {
+        var comparer = new ValueComparer<TItem[]>(
+            (left, right) => (left ?? Array.Empty<TItem>()).SequenceEqual(right ?? Array.Empty<TItem>()),
+            items => items.Aggregate(0, (hash, item) => HashCode.Combine(hash, item)),
+            items => items.ToArray());
+        foreach (var entity in modelBuilder.Model.GetEntityTypes().Where(e => typeof(TRow).IsAssignableFrom(e.ClrType)).ToList())
         {
-            modelBuilder.Entity(edited.ClrType).Property<string[]>(nameof(IPersonEditedEntity.EditedFields))
-                .HasConversion(EditedFieldsConverter, EditedFieldsComparer)
+            modelBuilder.Entity(entity.ClrType).Property<TItem[]>(property)
+                .HasConversion(converter, comparer)
                 .HasColumnType("text")
                 .IsRequired(false);
         }

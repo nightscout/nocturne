@@ -79,6 +79,23 @@ public class GlookoFoodWithoutCarbsTests
         IdOf(null, 30).Should().Be(IdOf(20, 30));
     }
 
+    /// <summary>The key of a meal with no guid holds its carbs, which the graph can give when the total is missing.</summary>
+    [Fact]
+    public void A_food_of_a_meal_with_no_guid_names_the_id_it_had_before_the_graph_gave_the_carbs()
+    {
+        var histories = JsonSerializer.Deserialize<GlookoV3HistoriesResponse>(
+            """{"histories":[{"type":"meals","item":{"timestamp":"2026-01-10T08:00:00Z","foods":[{"name":"Jam"}]}}]}""")!;
+        var graph = JsonSerializer.Deserialize<GlookoV3GraphResponse>(
+            $$$"""{"series":{"carbAll":[{"x":{{{DateTimeOffset.Parse("2026-01-10T08:00:00Z").ToUnixTimeSeconds()}}},"yOrig":40}]}}""")!;
+
+        var before = _mapper.MapV3HistoryMealsToConnectorEntries(histories).Single();
+        var now = _mapper.MapV3HistoryMealsToConnectorEntries(histories, graphData: graph).Single();
+
+        before.Entry.UnmeasuredEntryIds.Should().BeEmpty();
+        now.Entry.ExternalEntryId.Should().NotBe(before.Entry.ExternalEntryId);
+        now.Entry.UnmeasuredEntryIds.Should().Equal(before.Entry.ExternalEntryId);
+    }
+
     [Theory]
     [InlineData("not a time")]
     [InlineData("")]
@@ -124,6 +141,21 @@ public class GlookoFoodWithoutCarbsTests
         (jam.Protein, jam.Fat, jam.Energy, jam.Food!.Name, jam.Food.Carbs).Should().Be((null, 0m, null, "Jam", null));
         _mapper.MapBatchData(batch).carbs.Should().ContainSingle()
             .Which.Should().Match<CarbIntake>(c => c.Carbs == 30 && c.LegacyId == imports[3].CarbIntakeLegacyId);
+    }
+
+    [Fact]
+    public void A_live_v2_food_is_left_out_only_when_its_time_cannot_be_read()
+    {
+        var batch = JsonSerializer.Deserialize<GlookoBatchData>(
+            """
+            {"foods":[
+              {"timestamp":"2026-06-20T12:00:00.000Z","guid":"no-carbs","name":"Jam"},
+              {"timestamp":"someday","guid":"no-time","name":"Tea","carbs":5},
+              {"timestamp":"someday","guid":"deleted","name":"Tea","carbs":5,"softDeleted":true}]}
+            """)!;
+
+        _mapper.MapFoodsToConnectorEntries(batch).Should().ContainSingle().Which.Entry.ExternalEntryId.Should().Be("no-carbs");
+        _mapper.FoodRecords(batch).Where(f => f.IsUnread).Select(f => f.Key).Should().Equal("food:no-time");
     }
 
     private IReadOnlyList<ConnectorFoodEntryImport> Guidless(params (string Name, double? Carbs)[] foods) =>

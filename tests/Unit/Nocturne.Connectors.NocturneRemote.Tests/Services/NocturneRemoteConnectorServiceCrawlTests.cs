@@ -146,6 +146,45 @@ public class NocturneRemoteConnectorServiceCrawlTests
     }
 
     /// <summary>
+    /// A heart rate of the same run moves the activity point past the activity whose request failed, so the run
+    /// records that activity as owed. With nothing stored before, it owes all of it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SyncDataAsync_WhenTheActivityRequestFails_OwesTheActivityFromItsPoint(bool storedBefore)
+    {
+        var stored = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var config = NewConfig();
+        config.SyncHeartRate = true;
+        config.SyncActivity = true;
+        var fixture = new ServiceFixture(
+            new RemoteFakeHandler().Break(NocturneRemoteConstants.Activity, HttpStatusCode.InternalServerError), config,
+            latestActivity: storedBefore ? stored : null);
+
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        if (storedBefore)
+            fixture.Marks.Should().Contain("Activity.GapFrom", stored.AddMinutes(-5)).And.ContainKey("Activity.GapTo");
+        else
+            fixture.Marks.Should().ContainKey("Activity");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheActivityRequestSucceeds_OwesNoActivity()
+    {
+        var config = NewConfig();
+        config.SyncHeartRate = true;
+        config.SyncActivity = true;
+        var fixture = new ServiceFixture(
+            new RemoteFakeHandler(), config, latestActivity: new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+
+        await fixture.Service.SyncDataAsync(fixture.Config, CancellationToken.None);
+
+        fixture.Marks.Keys.Should().NotContain(key => key.StartsWith("Activity.Gap") || key == "Activity");
+    }
+
+    /// <summary>
     /// The same swallow by a different route: a 200 whose envelope carries no page is a fetch that
     /// failed, not a range that ran out. A range that ran out answers an empty array.
     /// </summary>
@@ -934,6 +973,26 @@ public class NocturneRemoteConnectorServiceCrawlTests
         var profile = fixture.PublishedProfiles.Should().ContainSingle().Subject;
         profile.Id.Should().Be("remote-doc");
         profile.Store.Keys.Should().BeEquivalentTo("Weekday", "Weekend", "Sick");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_PublishesProfilesPageByPage()
+    {
+        var handler = new RemoteFakeHandler()
+            .Serve(NocturneRemoteConstants.ProfileRecords,
+                RemoteFakeHandler.Json("""
+                    {"data":[{"_id":"a","mills":1767225600000,"store":{"Default":{"dia":4}}},
+                             {"_id":"b","mills":1767225500000,"store":{"Default":{"dia":4}}}],
+                     "pagination":{"limit":2,"offset":0,"total":4}}
+                    """),
+                RemoteFakeHandler.Status(HttpStatusCode.BadRequest));
+        var fixture = new ServiceFixture(handler);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Profiles] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        fixture.PublishedProfiles.Select(profile => profile.Id).Should().Equal("a", "b");
     }
 
     [Fact]
@@ -2165,6 +2224,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                     : latestGlucose);
 
             var device = new Mock<IDevicePublisher>();
+            device.SetReturnsDefault(Task.FromResult<MirroredRows?>(MirroredRows.None));
             device
                 .Setup(p => p.GetLatestDeviceStatusTimestampAsync(It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(latestDeviceStatus);
@@ -2180,6 +2240,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 .ReturnsAsync(true);
 
             var treatments = new Mock<ITreatmentPublisher>();
+            treatments.SetReturnsDefault(Task.FromResult<MirroredRows?>(MirroredRows.None));
             treatments
                 .Setup(p => p.GetMovedTreatmentPointAsync(SyncDataType.Boluses, It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(movedBolus);
@@ -2400,6 +2461,11 @@ public class NocturneRemoteConnectorServiceCrawlTests
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var path = request.RequestUri!.AbsolutePath;
+
+            // A remote from before the lists of every source, which NocturneRemoteFollowsRowDeletesTests covers.
+            if (path.EndsWith("/all-sources", StringComparison.Ordinal))
+                return Task.FromResult(Status(HttpStatusCode.NotFound));
+
             Requests.Add(request.RequestUri.ToString());
             OnRequest?.Invoke(request.RequestUri.ToString());
             Tokens.Add(request.Headers.TryGetValues("Authorization", out var authorization)
@@ -2428,6 +2494,7 @@ public class NocturneRemoteConnectorServiceCrawlTests
                 path == V1DeviceStatus || path == NocturneRemoteConstants.Foods
                     || path == NocturneRemoteConstants.ProfileActivations
                     || path == NocturneRemoteConstants.HeartRate
+                    || path is NocturneRemoteConstants.PatientInsulins or NocturneRemoteConstants.PatientDevices
                     ? Json("[]")
                     : GlucosePage(total: 0));
         }

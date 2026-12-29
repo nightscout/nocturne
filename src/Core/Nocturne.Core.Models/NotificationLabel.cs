@@ -54,6 +54,9 @@ public enum NotificationLabel
     [EnumMember(Value = "relay_restored"), JsonStringEnumMemberName("relay_restored")]
     RelayRestored,
 
+    [EnumMember(Value = "fallback_failed"), JsonStringEnumMemberName("fallback_failed")]
+    FallbackFailed,
+
     [EnumMember(Value = "relay_discord_not_linked"), JsonStringEnumMemberName("relay_discord_not_linked")]
     RelayDiscordNotLinked,
 
@@ -68,6 +71,12 @@ public enum NotificationLabel
 
     [EnumMember(Value = "mylife_cloud_ending_subtitle"), JsonStringEnumMemberName("mylife_cloud_ending_subtitle")]
     MyLifeCloudEndingSubtitle,
+
+    [EnumMember(Value = "finger_sticks_only"), JsonStringEnumMemberName("finger_sticks_only")]
+    FingerSticksOnly,
+
+    [EnumMember(Value = "finger_sticks_only_subtitle"), JsonStringEnumMemberName("finger_sticks_only_subtitle")]
+    FingerSticksOnlySubtitle,
 
     [EnumMember(Value = "open_alerts"), JsonStringEnumMemberName("open_alerts")]
     OpenAlerts,
@@ -174,6 +183,18 @@ public enum NotificationLabel
 
     [EnumMember(Value = "rejected_uploads_subtitle"), JsonStringEnumMemberName("rejected_uploads_subtitle")]
     RejectedUploadsSubtitle,
+
+    [EnumMember(Value = "doses_unread"), JsonStringEnumMemberName("doses_unread")]
+    DosesUnread,
+
+    [EnumMember(Value = "doses_unread_subtitle"), JsonStringEnumMemberName("doses_unread_subtitle")]
+    DosesUnreadSubtitle,
+
+    [EnumMember(Value = "basal_program_unread"), JsonStringEnumMemberName("basal_program_unread")]
+    BasalProgramUnread,
+
+    [EnumMember(Value = "basal_program_unread_subtitle"), JsonStringEnumMemberName("basal_program_unread_subtitle")]
+    BasalProgramUnreadSubtitle,
 
     [EnumMember(Value = "raw_mmol_profile_values"), JsonStringEnumMemberName("raw_mmol_profile_values")]
     RawMmolProfileValues,

@@ -45,6 +45,31 @@ public class TwiistConnectorServiceTests
     }
 
     [Theory]
+    [InlineData("", ConnectorSyncReason.OtherPersonListed)]
+    [InlineData(PwdId, null)]
+    public async Task SyncDataAsync_WhenTheAccountFollowsAnotherPerson_ReadsNothingUnlessTheSettingsNameThem(
+        string patientId, ConnectorSyncReason? expected)
+    {
+        var store = new InMemoryConnectorStateStore();
+        store.Vendor[FollowedPerson.VendorStateKey] =
+            JsonSerializer.SerializeToNode(new FollowedPerson(new ListedPerson("someone-else", "Ann"), null))!;
+        var fixture = new ServiceFixture(
+            responses: new()
+            {
+                [TwiistConstants.OverviewsPath] = Json(new List<TwiistOverview> { new() { PwdId = PwdId, PwdNickname = "Pat" } }),
+                ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() }),
+            },
+            patientId: patientId,
+            publisher: new StoringConnectorPublisher(store));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(expected);
+        fixture.RequestedPaths.Any(p => p.Contains("/package")).Should().Be(expected is null);
+    }
+
+    [Theory]
     [InlineData("[]", ConnectorSyncReason.TwiistFollowsNobody, "not following anyone")]
     [InlineData("null", ConnectorSyncReason.TwiistFollowsNobody, "not following anyone")]
     [InlineData("""[{"pwdId":null,"pwdNickname":"Sam"}]""", ConnectorSyncReason.FetchFailed, "no shared patient id")]
@@ -86,8 +111,45 @@ public class TwiistConnectorServiceTests
         result.Reason.Should().Be(expected);
     }
 
+    /// <summary>Which of the two to read is unknown, also when Twiist gives the id of only one.</summary>
     [Fact]
-    public async Task SyncDataAsync_MultipleFollowedPatients_ReportsUnhealthyWithNames()
+    public async Task SyncDataAsync_ASecondPersonHasNoId_ReadsNobody()
+    {
+        var fixture = new ServiceFixture(responses: new()
+        {
+            [TwiistConstants.OverviewsPath] = Json(new List<TwiistOverview>
+            {
+                new() { PwdId = PwdId, PwdNickname = "Pat" }, new() { PwdNickname = "Sam" },
+            }),
+            ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() })
+        });
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.TwiistFollowsSeveral);
+        fixture.RequestedPaths.Should().NotContain(p => p.Contains("/package"));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_TheOnePersonIsListedTwice_ReadsThatPerson()
+    {
+        var pat = new TwiistOverview { PwdId = PwdId, PwdNickname = "Pat" };
+        var fixture = new ServiceFixture(responses: new()
+        {
+            [TwiistConstants.OverviewsPath] = Json(new List<TwiistOverview> { pat, pat }),
+            ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() })
+        });
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        fixture.RequestedPaths.Should().Contain(p => p.Contains($"/pwd/{PwdId}/package"));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_MultipleFollowedPatients_ReportsUnhealthyWithTheirNumber()
     {
         var overviews = new List<TwiistOverview>
         {
@@ -104,19 +166,19 @@ public class TwiistConnectorServiceTests
 
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
-            .Which.Should().Contain("Pat").And.Contain("Sam");
+            .Which.Should().Contain("2 people").And.NotContain("Pat").And.NotContain("Sam");
         result.Reason.Should().Be(ConnectorSyncReason.TwiistFollowsSeveral);
     }
 
     [Fact]
-    public async Task SyncDataAsync_ReadsTheVendorsListOfFollowedPeople_AndPassesOverOneWithoutAnId()
+    public async Task SyncDataAsync_ReadsTheVendorsListOfFollowedPeople()
     {
         var fixture = new ServiceFixture(responses: new()
         {
             [TwiistConstants.OverviewsPath] = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    $$"""[{"pwdId":null,"pwdNickname":"Sam"},{"pwdId":"{{PwdId.ToUpperInvariant()}}","pwdNickname":"Pat"}]""",
+                    $$"""[{"pwdId":"{{PwdId.ToUpperInvariant()}}","pwdNickname":"Pat"}]""",
                     Encoding.UTF8, "application/json")
             },
             ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() })
@@ -322,6 +384,36 @@ public class TwiistConnectorServiceTests
         store.Stored.Values.OfType<CarbIntake>().Select(meal => meal.Carbs).Should().BeEquivalentTo([15.0, 30.0]);
     }
 
+    [Fact]
+    public async Task SyncDataAsync_ABolusWithNoAmountStandsUntilASyncReadsIt()
+    {
+        var at = new DateTime(2026, 6, 16, 22, 35, 0, DateTimeKind.Utc);
+        var store = new StoringConnectorPublisher();
+        async Task<SyncResult> SyncAsync(decimal? units, SyncDataType type)
+        {
+            var package = new TwiistPackage
+            {
+                PwdId = PwdId,
+                Status = new TwiistStatus
+                {
+                    InsulinHistory = [new() { Identifier = "dose-1", DoseType = "Bolus", StartDate = at, EndDate = at.AddMinutes(2), Value = units }],
+                },
+            };
+            var fixture = new ServiceFixture(responses: new() { ["/package"] = Json(package) }, patientId: PwdId, publisher: store);
+            return await fixture.Service.SyncDataAsync(new SyncRequest { DataTypes = [type] }, fixture.Config, CancellationToken.None);
+        }
+
+        (await SyncAsync(null, SyncDataType.Boluses)).DosesUnreadable.Should().Be(1);
+        var standing = store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        (standing.Kind, standing.Key, standing.At).Should().Be((UnreadRecordKind.Insulin, "bolus:dose-1", at));
+
+        await SyncAsync(0, SyncDataType.CarbIntake);
+        store.Unread.Standing.Should().ContainSingle("a sync without boluses reads none");
+
+        await SyncAsync(0, SyncDataType.Boluses);
+        store.Unread.Standing.Should().BeEmpty();
+    }
+
     private static readonly DateTime Day = new(2026, 6, 16, 0, 0, 0, DateTimeKind.Utc);
 
     private static TwiistMeal? Meal(double hour, int? grams, double? addedHour = null) =>
@@ -473,11 +565,47 @@ public class TwiistConnectorServiceTests
     public async Task SyncDataAsync_ADoseThatCannotBeRead_IsNotTakenForDeleted(TwiistInsulinDose? unreadable) =>
         (await BolusesAfterAsync([Dose(8, "b"), unreadable, Dose(18, "d")])).Should().Contain("c");
 
-    /// <summary>A dose with no identifier is known by its time alone, which does not say that another amount is the same one.</summary>
+    private static TwiistInsulinDose Unnamed(double hour, decimal? units, int seconds = 0) =>
+        new() { StartDate = Day.AddHours(hour), EndDate = Day.AddHours(hour).AddSeconds(seconds), DoseType = "Bolus", Value = units };
+
+    private static async Task<IEnumerable<(double Hour, double Units)>> UnnamedBolusesAfterAsync(params TwiistInsulinDose?[][] packages)
+    {
+        var store = new StoringConnectorPublisher();
+        foreach (var doses in packages)
+            await SyncHistoryAsync(store, [], doses);
+        return store.Stored.Values.OfType<Bolus>().Select(bolus => ((bolus.Timestamp - Day).TotalHours, bolus.Insulin)).Order();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_TwoBolusesOfOneStartWithoutIdentifier_AreBothStored_InAnyOrder() =>
+        (await UnnamedBolusesAfterAsync(
+                [Unnamed(8, 1), Unnamed(12, 4, 9)],
+                [Unnamed(8, 1), Unnamed(12, 4, 9), Unnamed(12, 2, 3)],
+                [Unnamed(8, 1), Unnamed(12, 2, 3), Unnamed(12, 4, 9)]))
+            .Should().Equal((8, 1), (12, 2), (12, 4));
+
+    [Fact]
+    public async Task SyncDataAsync_OneOfTwoBolusesOfOneStartDeleted_LeavesTheOther() =>
+        (await UnnamedBolusesAfterAsync(
+                [Unnamed(8, 1), Unnamed(12, 4), Unnamed(12, 2, 3), Unnamed(18, 1)],
+                [Unnamed(8, 1), Unnamed(12, 2, 3), Unnamed(18, 1)]))
+            .Should().Equal((8, 1), (12, 2), (18, 1));
+
+    /// <summary>Any stored bolus of its start time can be the one that gives no amount.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0)]
+    public async Task SyncDataAsync_ABolusWithoutIdentifierOrAmount_IsNotTakenForDeleted(int? units) =>
+        (await UnnamedBolusesAfterAsync(
+                [Unnamed(8, 1), Unnamed(12, 4), Unnamed(12, 2, 3), Unnamed(18, 1)],
+                [Unnamed(8, 1), Unnamed(12, 2, 3), Unnamed(12, units, 9), Unnamed(18, 1)]))
+            .Should().Equal((8, 1), (12, 2), (12, 4), (18, 1));
+
+    /// <summary>A dose with no identifier that now gives nothing can be another one of its start time.</summary>
     [Theory]
     [InlineData("dose-1", 2, 2.0)]
     [InlineData("dose-1", 0, null)]
-    [InlineData(null, 2, 5.0)]
+    [InlineData(null, 2, 2.0)]
     [InlineData(null, 0, 5.0)]
     public async Task SyncDataAsync_ADoseAndAMealWithALaterAmount_AreCorrected(string? identifier, int later, double? insulin)
     {

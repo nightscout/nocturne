@@ -30,6 +30,9 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 [DenyNoAccountViewer]
 public class AlertCustomSoundsController : ControllerBase
 {
+    /// <summary>The most sounds a site keeps.</summary>
+    internal const int MaxSounds = 100;
+
     private readonly INocturneDbContextFactory _contextFactory;
     private readonly ILogger<AlertCustomSoundsController> _logger;
     private readonly TimeProvider _time;
@@ -70,11 +73,14 @@ public class AlertCustomSoundsController : ControllerBase
 
         await using var db = await _contextFactory.CreateAsync(ct);
 
+        if (await db.AlertCustomSounds.CountAsync(ct) >= MaxSounds)
+            return this.BadRequestProblem($"A site keeps at most {MaxSounds} sounds. Delete one first.");
+
         var entity = new AlertCustomSoundEntity
         {
             Id = Guid.CreateVersion7(),
             TenantId = db.TenantId,
-            Name = file.FileName,
+            Name = SoundName(file.FileName),
             MimeType = mimeType,
             Data = data,
             FileSize = data.Length,
@@ -94,6 +100,20 @@ public class AlertCustomSoundsController : ControllerBase
         };
 
         return StatusCode(StatusCodes.Status201Created, response);
+    }
+
+    /// <summary>The file name as the column can hold it: cut at its length, with the extension kept.</summary>
+    internal static string SoundName(string fileName)
+    {
+        var name = fileName.Replace("\0", "");
+        if (name.Length <= AlertCustomSoundEntity.MaxNameLength)
+            return name;
+
+        var extension = Path.GetExtension(name);
+        if (extension.Length > 8)
+            extension = "";
+        var stem = name[..(AlertCustomSoundEntity.MaxNameLength - extension.Length)];
+        return (char.IsHighSurrogate(stem[^1]) ? stem[..^1] : stem) + extension;
     }
 
     /// <summary>

@@ -36,12 +36,20 @@ internal sealed record StorageDocumentEvent(
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool BeyondClockSkew { get; init; }
 
+    /// <summary>
+    /// The bridge does not send the event to v3 <c>/storage</c> clients (<see cref="Treatment.WithheldFromLoops"/>), and
+    /// strips the field, <c>WITHHELD_FROM_V3_FIELD</c> in its <c>legacy-delta.ts</c>. Absent from the wire when false.
+    /// </summary>
+    [JsonPropertyName("withheldFromV3")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool WithheldFromV3 { get; init; }
+
     private static readonly ConditionalWeakTable<JsonSerializerOptions, JsonSerializerOptions> OmittingNulls = [];
 
     /// <summary>
     /// The event with its document serialized as the hub sends payloads, less every <c>null</c>
-    /// property, and with the Loop target ranges as arrays
-    /// (<see cref="LoopTargetRangeArrayConverter.ServeAsArrays"/>). A property that declares its own
+    /// property and every food amount nobody sent (<see cref="FoodAmounts.OmitUnstated"/>), and with the Loop
+    /// target ranges as arrays (<see cref="LoopTargetRangeArrayConverter.ServeAsArrays"/>). A property that declares its own
     /// <see cref="JsonIgnoreCondition"/> keeps it.
     /// </summary>
     /// <param name="payloadOptions">
@@ -55,7 +63,8 @@ internal sealed record StorageDocumentEvent(
             {
                 DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
                 TypeInfoResolver = (payload.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver())
-                    .WithAddedModifier(LoopTargetRangeArrayConverter.ServeAsArrays),
+                    .WithAddedModifier(LoopTargetRangeArrayConverter.ServeAsArrays)
+                    .WithAddedModifier(FoodAmounts.OmitUnstated),
             }
         );
 

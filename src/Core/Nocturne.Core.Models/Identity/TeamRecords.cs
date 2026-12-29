@@ -278,6 +278,9 @@ public enum TeamInviteRefusal
     StaffEndPassed,
 
     AlreadyMember,
+
+    /// <summary>Somebody else took the person out of the team after the invite was made. It still works for others.</summary>
+    RemovedSince,
 }
 
 /// <summary>

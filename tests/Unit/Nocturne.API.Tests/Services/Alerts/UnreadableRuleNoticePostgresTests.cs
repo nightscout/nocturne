@@ -611,11 +611,11 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
             Channels = [new CreateAlertRuleChannelRequest { ChannelType = ChannelType.TelegramDm, Destination = "864203571" }],
         };
         var caller = Guid.NewGuid();
-        await setup.SaveAsync(caller, null, request, CancellationToken.None);
+        await setup.SaveAsync(new(caller, null, ReadAsMember: false), request, CancellationToken.None);
         var low = (await harness.Rules.GetStarterRulesAsync(CancellationToken.None))[StarterAlertKind.Low].Rule.Id;
         await UpdateRuleAsync(harness.Tenant, low, "severity = @value", "normal");
 
-        await setup.SaveAsync(caller, null, request, CancellationToken.None);
+        await setup.SaveAsync(new(caller, null, ReadAsMember: false), request, CancellationToken.None);
 
         var stored = await StoredValuesAsync(harness.Tenant, low);
         (stored.Severity, stored.ReviewReason).Should().Be(("critical", AlertRuleReviewReasons.SeverityUnrecognized));

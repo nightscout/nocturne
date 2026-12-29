@@ -7,6 +7,7 @@ using Moq;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.API.Tests.Services.Connectors;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V4.Connectors;
@@ -60,7 +61,7 @@ public class ConfigurationControllerRefusalQuoteTests
     {
         using var body = JsonDocument.Parse("{}");
 
-        var result = await _controller.SaveConfiguration(new string('c', 500), body, CancellationToken.None);
+        var result = await _controller.SaveConfiguration(new string('c', 500), body, approvedOrigins: null, CancellationToken.None);
 
         var problem = Problem(result.Result.Should().BeOfType<ObjectResult>().Subject);
         problem.Detail.Should().Be($"'{Cut}' is not a connector");
@@ -70,7 +71,7 @@ public class ConfigurationControllerRefusalQuoteTests
     [Fact]
     public async Task DeletingALongUnknownConnector_IsQuotedCutToTheBoundInTheNotFound()
     {
-        var result = await _controller.DeleteConfiguration(new string('c', 500), CancellationToken.None);
+        var result = await _controller.DeleteConfiguration(new string('c', 500), NoUnreadRecords.Instance, CancellationToken.None);
 
         var problem = Problem(result.Should().BeOfType<ObjectResult>().Subject);
         problem.Detail.Should().Be($"No configuration found for connector '{Cut}'");

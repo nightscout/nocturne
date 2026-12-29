@@ -141,6 +141,9 @@ public partial class GitHubContentService(
         return sb.ToString();
     }
 
+    /// <summary>The label that starts the build of a contributed page in <c>portal-pages.yml</c>.</summary>
+    internal const string BuildLabel = "build-page";
+
     internal static string BuildPrBody(ContentContributionRequest request, bool created)
     {
         var sb = new StringBuilder();
@@ -151,6 +154,8 @@ public partial class GitHubContentService(
             + (string.IsNullOrWhiteSpace(request.Contributor.GitHubUsername)
                 ? ""
                 : $" (@{GitHubPrClient.SanitizeMetadata(request.Contributor.GitHubUsername)})"));
+        sb.AppendLine();
+        sb.AppendLine($"The page is not built yet. Read it, scripts included, then set the label `{BuildLabel}` to build it.");
 
         if (!string.IsNullOrWhiteSpace(request.Note))
         {

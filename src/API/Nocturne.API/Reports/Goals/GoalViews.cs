@@ -254,6 +254,8 @@ internal static class GoalViews
     {
         if (a is not { } value)
             return null;
+        if (!ValueLimits.IsWithin(value, ValueLimits.Unscaled) || !ValueLimits.IsWithin(b, ValueLimits.Unscaled))
+            return value - b;
         var places = Math.Min(Math.Max(PlacesOf(value), PlacesOf(b)), 15);
         return ScaledRounding.Round(value - b, places);
     }

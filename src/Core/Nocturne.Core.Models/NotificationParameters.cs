@@ -31,4 +31,18 @@ public static class NotificationParameters
 
     /// <summary>The member whose API key it is, for <see cref="NotificationLabel.ApiKeyInRecordsMemberSubtitle"/>.</summary>
     public const string MemberName = "memberName";
+
+    /// <summary>The brand name of the connector, for a <see cref="InAppNotificationType.ConnectorInsulinUnread"/> notice.</summary>
+    public const string ConnectorName = "connectorName";
+
+    /// <summary>The number of doses left out, for <see cref="NotificationLabel.DosesUnread"/>.</summary>
+    public const string UnreadCount = "unreadCount";
+
+    /// <summary>The program left out, for <see cref="NotificationLabel.BasalProgramUnreadSubtitle"/>.</summary>
+    public const string BasalProgramName = "basalProgramName";
+
+    /// <summary>
+    /// Whether an earlier version of the program stays in use, for <see cref="NotificationLabel.BasalProgramUnreadSubtitle"/>.
+    /// </summary>
+    public const string KeepsEarlierVersion = "keepsEarlierVersion";
 }

@@ -148,9 +148,8 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         var dia = schedules is not null
             ? await _therapySettings.GetDIAAsync(anchorMills, ct: ct)
             : await _therapySettings.GetDIAAsync(anchorMills, profileName, ct);
-        var carbsHr = schedules is { CarbsHr: > 0 }
-            ? schedules.CarbsHr
-            : await _therapySettings.GetCarbAbsorptionRateAsync(anchorMills, profileName, ct);
+        var carbsHr = TherapySettingsResolver.SetCarbsHr(schedules?.CarbsHr)
+            ?? await _therapySettings.GetCarbAbsorptionRateAsync(anchorMills, profileName, ct);
         var timezoneId = ActiveSchedule.TimezoneAt(
             await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct),
             schedules?.Timezone,
@@ -161,6 +160,8 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         var carbRatio = await ActiveSchedule.EntriesAsync(
             anchorDt, profileName, schedules, _carbRatioRepo, _versions, s => s.Entries, s => s.CarbRatio, ct);
 
+        var takesNoInsulin = carbRatio?.Any(e => e.Value > 0) != true && await _therapySettings.TakesNoInsulinAsync(ct);
+
         return new TherapySnapshot(
             dia: dia,
             carbsPerHour: carbsHr,
@@ -168,7 +169,8 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
             ccpPercentage: ccp?.Percentage,
             ccpTimeshiftMs: ccp?.TimeshiftMs ?? 0,
             sensitivityEntries: sens,
-            carbRatioEntries: carbRatio
+            carbRatioEntries: carbRatio,
+            takesNoInsulin: takesNoInsulin
         );
     }
 

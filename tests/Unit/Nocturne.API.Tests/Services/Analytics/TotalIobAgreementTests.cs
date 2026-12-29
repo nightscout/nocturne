@@ -305,7 +305,7 @@ public class TotalIobAgreementTests
             ]);
         var treatments = new Mock<ITreatmentService>();
         treatments
-            .Setup(t => t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .Setup(t => t.GetDosesByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(
             [
                 new Treatment { EventType = TreatmentTypes.CorrectionBolus, Insulin = 0.5, Mills = ReadingMills - 30 * Minute },
@@ -426,7 +426,7 @@ public class TotalIobAgreementTests
     {
         var basalSeries = new Mock<IBasalSeriesBuilder>();
         basalSeries
-            .Setup(b => b.BuildAsync(It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
+            .Setup(b => b.BuildAsync(It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(), It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         var stage = new IobCobComputeStage(
             _calculator, new Mock<ICobCalculator>(MockBehavior.Strict).Object, basalSeries.Object,
@@ -502,7 +502,7 @@ public class TotalIobAgreementTests
         var service = new WidgetSummaryService(
             entries.Object, Mock.Of<ICanonicalGlucoseService>(), Mock.Of<Nocturne.API.Services.Glucose.IPrimaryCgm>(), Reader(now), InsulinDeliveryReaders.Over(),
             CurrentBasalReaders.Over(InsulinDeliveryReaders.Over(), _aps.Object), trackers.Object, Mock.Of<IEngineAlarmRelay>(),
-            Mock.Of<IGlucoseStatusClassifier>(), Mock.Of<IAlertRepository>(),
+            Mock.Of<IGlucoseStatusClassifier>(), Mock.Of<IAlertRepository>(), Mock.Of<ITargetRangeResolver>(),
             Mock.Of<ICategoryReadContext>(),
             TimeProvider.System, NullLogger<WidgetSummaryService>.Instance);
 
@@ -822,8 +822,8 @@ public class TotalIobAgreementTests
         entries.Setup(e => e.QueryEntriesAsync(It.IsAny<EntryQuery>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         var reader = Reader(ReadingMills);
         var controller = new RetrospectiveController(
-            entries.Object, TempBasals(ReadingMills), Boluses(ReadingMills), _segments, MockStateSpans.Empty().Object, reader, reader,
-            TimeProvider.System, NullLogger<RetrospectiveController>.Instance);
+            entries.Object, TempBasals(ReadingMills), Boluses(ReadingMills), Mock.Of<IPumpSnapshotRepository>(), _segments, MockStateSpans.Empty().Object, reader, reader,
+            new CategoryReadContext(), TimeProvider.System, NullLogger<RetrospectiveController>.Instance);
         var http = new DefaultHttpContext();
         http.Items["GrantedScopes"] = new HashSet<string> { Scope.GlucoseRead, Scope.TreatmentsRead };
         controller.ControllerContext = new ControllerContext { HttpContext = http };

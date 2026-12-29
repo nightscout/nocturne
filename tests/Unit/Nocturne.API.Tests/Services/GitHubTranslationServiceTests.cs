@@ -182,9 +182,24 @@ public class GitHubTranslationServiceTests : IDisposable
 
         body.Should().Contain("**Contributor:** Jane Doe (@janedoe)");
         body.Should().Contain("**Messages updated:** 2");
-        body.Should().Contain("`Gone message` (context: page-title)");
+        body.Should().Contain("`Gone message` (context: `page-title`)");
         body.Should().Contain("## Contributor note");
         NoteFence(body).Body.Should().Be("Reviewed against the app UI");
+    }
+
+    [Fact]
+    public void PrBody_Renders_The_Context_As_Code()
+    {
+        var body = GitHubTranslationService.BuildPrBody(
+            Request(),
+            new PoEditResult
+            {
+                Text = "",
+                Applied = 0,
+                Unmatched = [new TranslationUnmatchedEntry { MsgId = "Gone", Context = "` cc @nightscout [x](//y.example)\n# z" }],
+            });
+
+        body.Should().Contain(@"- `Gone` (context: ` cc @nightscout [x](//y.example)\n# z`)");
     }
 
     [Fact]

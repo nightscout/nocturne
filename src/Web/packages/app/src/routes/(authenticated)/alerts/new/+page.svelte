@@ -23,11 +23,8 @@
   import { oppositeCondition } from "#lib/components/alerts/oppositeCondition.js";
   import ReplayPanel from "#lib/components/alerts/ReplayPanel.svelte";
   import {
-    buildBody,
     buildCreateBody,
-    ensureCompositeRoot,
     freshnessIssue,
-    nodeFromApi,
     parseRule,
     stripEditorFields,
     toReplayRule,
@@ -53,6 +50,7 @@
     type TemplateId,
   } from "#lib/components/alerts/wizard/templates.svelte.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import { ruleRefusalCodes } from "#lib/components/alerts/ruleRefusal.svelte.js";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -257,7 +255,7 @@
     } catch (e) {
       error =
         conditionIssuesMessage(e, settingOptionsQuery.current) ??
-        describeSubmitError(e, "Could not create the alert. Try again.");
+        describeSubmitError(e, "Could not create the alert. Try again.", ruleRefusalCodes(e));
     } finally {
       saving = false;
     }
@@ -284,13 +282,6 @@
       draftId,
       settingOptionsQuery.current?.defaultGlucoseFreshnessMinutes
     );
-  }
-
-  /** The alert's tree as the replay's rule list reads it: with an id on each condition. */
-  function replayTree(): ConditionNode | undefined {
-    const body = buildBody(rule());
-    const node = nodeFromApi(body.conditionType, body.conditionParams);
-    return node ? ensureCompositeRoot(node) : undefined;
   }
 
   function openReplay(day: Date): void {
@@ -470,7 +461,7 @@
         initialCustomDate={replayDay}
         rule={replayRule}
         editingRuleId={draftId}
-        editingTree={replayTree()}
+        editingTree={condition ?? undefined}
         availableRules={rulesQuery.current ?? []}
       />
     </div>

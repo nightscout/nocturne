@@ -17,4 +17,7 @@ public interface IAidConfigurationRepository
     /// </summary>
     Task<IReadOnlyList<AidConfigurationPeriod>> GetOverlappingAsync(
         DateTime from, DateTime to, int limit, CancellationToken ct = default);
+
+    /// <summary>Whether the history holds a period of any time.</summary>
+    Task<bool> AnyAsync(CancellationToken ct = default);
 }

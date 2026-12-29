@@ -1076,6 +1076,27 @@ public partial class StatisticsControllerTests
         hours.Where(h => h.Hour < firstHourWithheld || h.Hour > lastHourWithheld).Should().OnlyContain(h => h.Basal == 1);
     }
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task GetHourlyInsulinDelivery_CarriesTheProfileRate_OnlyWithTheTherapyScope(bool therapy, double rate)
+    {
+        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        SetupEmptyTreatments();
+        SetupProfileOf(1.0, start);
+        MockStateSpans.Hold(_stateSpanRepoMock);
+        var controller = CreateController(statisticsService: new StatisticsService(TimeProvider.System));
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        controller.HttpContext.SetGrantedScopes(Scope.Normalize(
+            [Scope.ReportsRead, .. therapy ? new[] { Scope.TherapyRead } : []]));
+
+        var result = await controller.GetHourlyInsulinDelivery(start, start.AddDays(1));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<HourlyInsulinDeliveryResponse>().Subject
+            .Hours.Should().OnlyContain(h => h.ProfileBasalRate == rate && h.Basal == 1);
+    }
+
     [Fact]
     public async Task GetHourlyInsulinDelivery_WithNoTempBasals_CountsNoScheduledBasalWhileThePumpIsSuspended()
     {
@@ -3455,7 +3476,7 @@ public partial class StatisticsControllerTests
     private async Task<(AidSystemMetrics Report, DeviceSegmentInput Segment, CgmDeviceWindow CgmWindow)> ReadDeviceWindows(
         string? zoneId, DateOnly first, DateOnly last)
     {
-        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        var start = new DateTime(2026, 2, 1, 0, 0, 0, DateTimeKind.Utc);
         _therapySettingsResolverMock
             .Setup(r => r.GetTimezoneAsync(null, It.IsAny<CancellationToken>()))
             .ReturnsAsync(zoneId);
@@ -3506,7 +3527,7 @@ public partial class StatisticsControllerTests
                 It.IsAny<IReadOnlyCollection<CgmDeviceWindow>?>()))
             .Callback((IEnumerable<SensorGlucose> _, DateTime? _, DateTime? _, IReadOnlyCollection<CgmDeviceWindow>? given) => cgmWindows = given);
 
-        var result = await CreateController().GetAidSystemMetrics(start, start.AddDays(60), CancellationToken.None);
+        var result = await CreateController().GetAidSystemMetrics(start, start.AddDays(90), CancellationToken.None);
 
         var report = result.Result.Should().BeOfType<OkObjectResult>().Subject.Value.Should().BeOfType<AidSystemMetrics>().Subject;
         return (report, segments!.Single(), cgmWindows!.Single());

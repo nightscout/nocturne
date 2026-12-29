@@ -90,7 +90,7 @@ public class LegacyReadReportingTests : IDisposable
             new TempBasal { StartTimestamp = At, Rate = 0.8, DataSource = "pump", LegacyId = "gone" }, WriteOrigin.Live);
         _written.Models.Clear();
 
-        (await repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", At, At, new HashSet<string>())).Should().Be(1);
+        (await repository.SoftDeleteAbsentBySourceAndDateRangeAsync("pump", At, At, new HashSet<string>(), At, WriteOrigin.Live)).Should().Be(1);
 
         _written.Models.Should().Equal(typeof(TempBasal));
     }

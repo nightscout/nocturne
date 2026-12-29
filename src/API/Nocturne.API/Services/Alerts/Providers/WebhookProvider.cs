@@ -3,6 +3,7 @@ using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Alerts.Providers;
@@ -46,21 +47,28 @@ internal sealed class WebhookProvider(
     public async Task SendAsync(string destination, string? encryptedSecret, AlertPayload payload, Guid? readerId, CancellationToken ct)
     {
         var payloadJson = JsonSerializer.Serialize(payload with { GlucoseText = await GlucoseTextAsync(payload, readerId, ct) });
+        await SendAsync(destination, encryptedSecret, payloadJson, $"instance {payload.InstanceId}", ct);
+    }
 
-        // Destination may contain multiple URLs separated by commas
-        var urls = destination.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    /// <summary>Posts a relay notice as an alert is posted, signed with the channel's secret when it has one.</summary>
+    public Task SendAsync(string destination, string? encryptedSecret, RelayNoticeMessage notice, CancellationToken ct) =>
+        SendAsync(destination, encryptedSecret, JsonSerializer.Serialize(notice), $"relay notice {notice.Id}", ct);
+
+    private async Task SendAsync(string destination, string? encryptedSecret, string payloadJson, string what, CancellationToken ct)
+    {
+        var urls = UrlsOf(destination);
 
         var failures = await webhookSender.SendAsync(urls, payloadJson, Decrypt(encryptedSecret), ct);
 
         if (failures.Count > 0)
         {
-            logger.LogWarning("Webhook delivery failed for {FailCount}/{Total} URLs for instance {InstanceId}",
-                failures.Count, urls.Length, payload.InstanceId);
+            logger.LogWarning("Webhook delivery failed for {FailCount}/{Total} URLs for {What}",
+                failures.Count, urls.Length, what);
             throw new InvalidOperationException($"Webhook delivery failed for {failures.Count} of {urls.Length} URLs");
         }
 
-        logger.LogDebug("Webhook alert sent to {UrlCount} URLs for instance {InstanceId}",
-            urls.Length, payload.InstanceId);
+        logger.LogDebug("Webhook sent to {UrlCount} URLs for {What}",
+            urls.Length, what);
     }
 
     private async Task<string?> GlucoseTextAsync(AlertPayload payload, Guid? readerId, CancellationToken ct)
@@ -84,6 +92,10 @@ internal sealed class WebhookProvider(
         }
         return GlucoseUnits.ToText(mgdl, mmol ? GlucoseUnit.Mmol : GlucoseUnit.MgDl);
     }
+
+    /// <summary>The URLs a destination names, separated by commas.</summary>
+    public static string[] UrlsOf(string destination) =>
+        destination.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     // A channel that carries a secret has a receiver that verifies signatures, so an
     // undecryptable secret fails the delivery rather than falling back to an unsigned POST the

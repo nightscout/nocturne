@@ -130,6 +130,23 @@ public class ActivityControllerScopeTests
             Times.Once);
     }
 
+    [Fact]
+    public async Task GetActivities_AsksThePageForNoCategoryTheCallerLacks()
+    {
+        var (controller, service) = BuildRead(grantedScopes: [Scope.HeartRateRead]);
+        StubPage(service, []);
+        StubCounts(service);
+
+        await controller.GetActivities();
+
+        service.Verify(
+            s => s.GetShownActivitiesAsync(
+                It.Is<IReadOnlySet<string>>(asked => asked.SetEquals(new[] { Scope.HeartRateRead })),
+                It.IsAny<int>(), It.IsAny<int>(),
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+    }
+
     /// <summary>
     /// The total counts categories, not the page, so a page carrying nothing the caller may see
     /// must still report the records waiting on later pages — otherwise a client paging while
@@ -205,7 +222,7 @@ public class ActivityControllerScopeTests
 
     private static void StubPage(Mock<IActivityService> service, IEnumerable<Activity> page) =>
         service.Setup(s => s.GetShownActivitiesAsync(
-                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlySet<string>>(), It.IsAny<int>(), It.IsAny<int>(), It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(page);
 
     /// <summary>

@@ -174,6 +174,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             _alarms.Object,
             Mock.Of<IGlucoseStatusClassifier>(),
             Mock.Of<IAlertRepository>(),
+            Mock.Of<ITargetRangeResolver>(),
             Mock.Of<ICategoryReadContext>(c => c.IsShare == isShare),
             time,
             NullLogger<WidgetSummaryService>.Instance);
@@ -471,7 +472,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
 
         summary.IobKnown.Should().BeFalse();
         summary.IobDetail.Should().BeNull();
-        summary.NoInsulinActionTime.Should().BeFalse();
+        summary.IobMissingSettings.Should().BeNull();
         summary.CobKnown.Should().BeFalse();
         summary.CobDetail.Should().BeNull();
         summary.CobMissingSettings.Should().BeNull();

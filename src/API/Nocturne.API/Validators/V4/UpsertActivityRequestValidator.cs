@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
 
@@ -18,5 +19,10 @@ public class UpsertActivityRequestValidator : AbstractValidator<UpsertActivityRe
         RuleFor(x => x.EnteredBy).MaximumLength(RecordColumnLengths.HealthSampleLabel);
         RuleFor(x => x.Duration).GreaterThanOrEqualTo(0).When(x => x.Duration is not null)
             .WithMessage("Duration must be >= 0");
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
+        RuleFor(x => x.Duration).WithinLimit(ValueLimits.Minutes);
+        RuleFor(x => x.Mills).WithinCalendar();
+        RuleFor(x => x.Distance).WithinLimit(ValueLimits.Unscaled);
+        RuleFor(x => x.Energy).WithinLimit(ValueLimits.Unscaled);
     }
 }

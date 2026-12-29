@@ -2,7 +2,7 @@
 # gateway. The init script exports what this reads:
 #   NOCTURNE_HTTPS     the option, which picks the file of https/ that serves the domain
 #   BASE_DOMAIN        the domain
-#   TRUSTED_PROXIES    whose client address headers are believed
+#   TRUSTED_PROXIES    whose X-Forwarded-For is believed
 #   NOCTURNE_CERTFILE  and NOCTURNE_KEYFILE, for certificate_files
 # routes.caddy and tls-ask.caddy are generated from the compose bundle.
 {
@@ -13,7 +13,7 @@
 	servers {
 		trusted_proxies static {$TRUSTED_PROXIES}
 		trusted_proxies_strict
-		client_ip_headers CF-Connecting-IP X-Forwarded-For
+		client_ip_headers X-Forwarded-For
 	}
 }
 

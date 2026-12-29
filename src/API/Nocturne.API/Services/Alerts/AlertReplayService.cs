@@ -45,15 +45,16 @@ internal sealed class AlertReplayService(
     private static readonly TimeSpan SampleInterval = TimeSpan.FromMinutes(5);
 
     public Task<AlertReplayResult> ReplayAsync(
-        DateOnly? localDate, string? timezone, DateTime? fromUtc, DateTime? toUtc, CancellationToken ct)
-        => ReplayInternalAsync(localDate, timezone, fromUtc, toUtc, ruleOverride: null, ct);
+        DateOnly? localDate, string? timezone, DateTime? fromUtc, DateTime? toUtc,
+        IReadOnlyCollection<Guid> excludedRuleIds, CancellationToken ct)
+        => ReplayInternalAsync(localDate, timezone, fromUtc, toUtc, ruleOverride: null, excludedRuleIds, ct);
 
     public Task<AlertReplayResult> ReplayDryRunAsync(
         DateOnly? localDate, string? timezone, DateTime? fromUtc, DateTime? toUtc,
-        ReplayRuleOverride ruleOverride, CancellationToken ct)
+        ReplayRuleOverride ruleOverride, IReadOnlyCollection<Guid> excludedRuleIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(ruleOverride);
-        return ReplayInternalAsync(localDate, timezone, fromUtc, toUtc, ruleOverride, ct);
+        return ReplayInternalAsync(localDate, timezone, fromUtc, toUtc, ruleOverride, excludedRuleIds, ct);
     }
 
     /// <summary>
@@ -188,6 +189,7 @@ internal sealed class AlertReplayService(
         DateTime? fromUtc,
         DateTime? toUtc,
         ReplayRuleOverride? ruleOverride,
+        IReadOnlyCollection<Guid> excludedRuleIds,
         CancellationToken ct)
     {
         // Window validation is pure input checking, so it runs before tenant resolution and any
@@ -210,6 +212,8 @@ internal sealed class AlertReplayService(
         var rules = ruleOverride is null
             ? stored
             : Layer(stored, await OverrideSnapshotAsync(ruleOverride, tenantId, ct));
+        if (excludedRuleIds.Count > 0)
+            rules = [.. rules.ExceptBy(excludedRuleIds, r => r.Id)];
         rules = await WithoutUnusedAutoResolveAsync(rules, ct);
         if (rules.Count == 0)
         {
@@ -222,7 +226,8 @@ internal sealed class AlertReplayService(
             captureFacts: true, ct);
 
         var run = await replayEngine.ReplayAsync(
-            new AlertReplayInput(rules, series.Ticks, Until: windowEnd, UndeliveredRuleIds: await UndeliveredAsync(rules, ct)), ct);
+            new AlertReplayInput(
+                rules, series.Ticks, IncludeNodes: true, Until: windowEnd, UndeliveredRuleIds: await UndeliveredAsync(rules, ct)), ct);
 
         var byId = rules.ToDictionary(r => r.Id);
         var ends = Excursions(run.Events).ToDictionary(x => x.Opening, x => x.EndedAt, ReferenceEqualityComparer.Instance);
@@ -246,7 +251,7 @@ internal sealed class AlertReplayService(
 
         return new AlertReplayResult(windowStart, windowEnd, events)
         {
-            LeafTransitionsByRule = run.LeafTransitions.ToDictionary(l => l.RuleId, l => l.Leaves),
+            TruthsByRule = run.NodeTransitions!.ToDictionary(l => l.RuleId, l => l.Nodes),
             FactTimelines = factTimelines,
         };
     }
@@ -348,7 +353,7 @@ internal sealed class AlertReplayService(
         var sensorReports = await enricher.ReadSensorReportsAsync(rules, windowStart, windowEnd, ct);
 
         // Per-tick fact snapshots (site age, IOB, temp basal rate, etc.). Keyed by snake_case
-        // fact name; same compression as the leaf log — emit baseline + on rounded-value flip.
+        // fact name; same compression as the truth log — emit baseline + on rounded-value flip.
         // The previous-value map stores the rounded value to keep the change-detection cheap
         // and stable against floating-point jitter.
         var factPrev = new Dictionary<string, decimal>();
@@ -912,6 +917,8 @@ internal sealed class AlertReplayService(
         // still produces a usable window.
         if (fromUtc is { } from && toUtc is { } to)
         {
+            RequireInRange(DateOnly.FromDateTime(from));
+            RequireInRange(DateOnly.FromDateTime(to));
             var start = DateTime.SpecifyKind(from, DateTimeKind.Utc);
             var end = DateTime.SpecifyKind(to, DateTimeKind.Utc);
             return start <= end ? (start, end) : (end, start);
@@ -923,6 +930,7 @@ internal sealed class AlertReplayService(
             return (now.AddHours(-24), now);
         }
 
+        RequireInRange(localDate.Value);
         var tz = TimeZoneHelper.GetTimeZoneInfoFromId(timezone);
 
         var localStart = localDate.Value.ToDateTime(TimeOnly.MinValue);
@@ -930,6 +938,12 @@ internal sealed class AlertReplayService(
         var startUtc = TimeZoneHelper.ConvertTimeToUtc(DateTime.SpecifyKind(localStart, DateTimeKind.Unspecified), tz);
         var endUtc = TimeZoneHelper.ConvertTimeToUtc(DateTime.SpecifyKind(localEnd, DateTimeKind.Unspecified), tz);
         return (startUtc, endUtc);
+    }
+
+    private static void RequireInRange(DateOnly day)
+    {
+        if (day < ReplayWindowOutOfRangeException.Earliest || day > ReplayWindowOutOfRangeException.Latest)
+            throw new ReplayWindowOutOfRangeException();
     }
 
     /// <summary>

@@ -75,9 +75,11 @@ public static class NotificationDestinations
             (InAppNotificationType.MealMatchingSuggestedMatch, NotificationActionId.Review) => NotificationDestination.MealMatchReview,
             (InAppNotificationType.GlucoseCompressionLowReview, NotificationActionId.Review) => NotificationDestination.CompressionLows,
             (InAppNotificationType.DataRejectedUploads, NotificationActionId.Review) => NotificationDestination.RejectedUploads,
+            (InAppNotificationType.ConnectorInsulinUnread, NotificationActionId.OpenConnectors) => NotificationDestination.Connectors,
             (InAppNotificationType.ProfileRawMmolValues, NotificationActionId.Review) => NotificationDestination.TherapyProfile,
             (InAppNotificationType.ApiKeyRotation or InAppNotificationType.ApiKeyStoredInRecords, NotificationActionId.ManageKeys) => NotificationDestination.ApiKeys,
-            (InAppNotificationType.ConnectorSourceEnding, NotificationActionId.OpenConnectors) => NotificationDestination.Connector,
+            (InAppNotificationType.ConnectorSourceEnding or InAppNotificationType.ConnectorFingerSticksOnly, NotificationActionId.OpenConnectors)
+                => NotificationDestination.Connector,
             (InAppNotificationType.AlertChannelNotSending, NotificationActionId.OpenRule) => NotificationDestination.AlertRule,
             (InAppNotificationType.TeamStaffWaiting or InAppNotificationType.TeamStaffJoined, NotificationActionId.OpenTeam)
                 => NotificationDestination.Team,

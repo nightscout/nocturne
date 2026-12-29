@@ -1,0 +1,326 @@
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using FluentAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Models;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Nocturne.API.Tests.Integration;
+
+/// <summary>What a client of the classic socket is acked is what v1 reads then serve, by the id it was acked.</summary>
+[Collection(ApiIntegrationShards.Seven)]
+[Trait("Category", "Integration")]
+public class ClassicSocketWriteIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
+    : ApiIntegrationTestBase(fixture, output)
+{
+    private readonly DateTimeOffset _at = DateTimeOffset.UtcNow.AddMinutes(-20);
+
+    private string At => _at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+    private async Task<JsonNode> SendAsync(string socketEvent, JsonObject message)
+    {
+        using var response = await AuthenticatedClient.PostAsJsonAsync("/api/v4/legacy-socket", new JsonObject
+        {
+            ["event"] = socketEvent,
+            ["message"] = message,
+            ["authorized"] = true,
+        });
+        var body = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue(body);
+        return JsonNode.Parse(body)!;
+    }
+
+    private Task<JsonNode> AddAsync(string collection, JsonObject data) =>
+        SendAsync("dbAdd", new JsonObject { ["collection"] = collection, ["data"] = data.DeepClone() });
+
+    private async Task<string?> UpdateAsync(string collection, string id, string data) =>
+        (await SendAsync("dbUpdate", new JsonObject
+        {
+            ["collection"] = collection,
+            ["_id"] = id,
+            ["data"] = JsonNode.Parse(data),
+        }))["result"]?.GetValue<string>();
+
+    private async Task<string?> RemoveAsync(string collection, string id) =>
+        (await SendAsync("dbRemove", new JsonObject { ["collection"] = collection, ["_id"] = id }))["result"]?.GetValue<string>();
+
+    private async Task<JsonArray> StoredAsync(string collection) =>
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v1/{collection}.json?count=50"))!.AsArray();
+
+    private static JsonObject Store() => JsonNode.Parse(
+        """{"Day":{"dia":5,"units":"mg/dl","basal":[{"time":"00:00","value":0.8}]}}""")!.AsObject();
+
+    private static readonly string[] EventTypes =
+    [
+        "Note", "Exercise", "Site Change", "Sensor Start", "Announcement", "Question", "BG Check", "Carb Correction",
+        "Correction Bolus", "Temp Basal", "Temporary Target", "Temporary Override", "Profile Switch", "My Own Type",
+    ];
+
+    /// <summary>
+    /// Every type changed to the one after it, and to the one half the list on, so each kind of record is left for a
+    /// record and for a span.
+    /// </summary>
+    public static TheoryData<string, string> Changes()
+    {
+        var data = new TheoryData<string, string>();
+        for (var i = 0; i < EventTypes.Length; i++)
+        {
+            foreach (var step in new[] { 1, EventTypes.Length / 2 })
+                data.Add(EventTypes[i], EventTypes[(i + step) % EventTypes.Length]);
+        }
+        return data;
+    }
+
+    private JsonObject Treatment(string eventType)
+    {
+        var data = new JsonObject { ["eventType"] = eventType, ["created_at"] = At, ["notes"] = "first" };
+        switch (eventType)
+        {
+            case "BG Check": data["glucose"] = 100; data["glucoseType"] = "Finger"; data["units"] = "mg/dl"; break;
+            case "Carb Correction": data["carbs"] = 10; break;
+            case "Correction Bolus": data["insulin"] = 1; break;
+            case "Temp Basal": data["absolute"] = 1; data["duration"] = 30; break;
+            case "Temporary Target": data["targetTop"] = 120; data["targetBottom"] = 100; data["duration"] = 30; break;
+            case "Temporary Override" or "Exercise": data["duration"] = 30; break;
+            case "Profile Switch": data["profile"] = "Day"; data["duration"] = 0; break;
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(Changes))]
+    public async Task ATreatment_IsEditedAndRemovedByTheIdItWasAcked_AfterItsEventTypeChanged(string from, string to)
+    {
+        var id = (await AddAsync("treatments", Treatment(from)))[0]!["_id"]!.GetValue<string>();
+
+        (await UpdateAsync("treatments", id, $$"""{"eventType":"{{to}}"}""")).Should().Be("success");
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["eventType"]!.GetValue<string>().Should().Be(to);
+
+        (await UpdateAsync("treatments", id, """{"notes":"second"}""")).Should().Be("success");
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["notes"]?.GetValue<string>().Should().Be("second");
+
+        (await RemoveAsync("treatments", id)).Should().Be("success");
+        (await StoredAsync("treatments")).Should().BeEmpty();
+    }
+
+    /// <summary>A client holds a treatment by the id it is served under, which is that of its stored record.</summary>
+    [Theory]
+    [InlineData("Note", "Exercise")]
+    [InlineData("Exercise", "Site Change")]
+    [InlineData("Site Change", "Note")]
+    public async Task AChangeOfTheEventType_TellsClientsToDropTheTreatmentAndHoldTheNewOne(string from, string to)
+    {
+        var id = (await AddAsync("treatments", Treatment(from)))[0]!["_id"]!.GetValue<string>();
+        var log = Fixture.Services.GetRequiredService<BroadcastLog>();
+        log.Clear();
+
+        await UpdateAsync("treatments", id, $$"""{"eventType":"{{to}}"}""");
+
+        var now = (await StoredAsync("treatments")).Should().ContainSingle().Which!["_id"]!.GetValue<string>();
+        log.DeletedTreatments.Select(MongoObjectId.Coerce).Should().Equal(id);
+        log.CreatedTreatments.Select(MongoObjectId.Coerce).Should().Equal([now], "a client passes over an update of an id it does not hold");
+    }
+
+    /// <summary>
+    /// An insulin or carb type under the id of a temp basal is refused, so that no bolus is stored beside the insulin
+    /// the temp basal gave.
+    /// </summary>
+    [Fact]
+    public async Task ATempBasal_StaysOneWhenItsEventTypeIsChangedToABolus()
+    {
+        var id = (await AddAsync("treatments", Treatment("Temp Basal")))[0]!["_id"]!.GetValue<string>();
+
+        await UpdateAsync("treatments", id, """{"eventType":"Correction Bolus"}""");
+
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["eventType"]!.GetValue<string>().Should().Be("Temp Basal");
+    }
+
+    [Fact]
+    public async Task ATreatment_AddedAgainByTheIdItWasAcked_IsStoredOnceAfterItsEventTypeChanged()
+    {
+        var id = (await AddAsync("treatments", Treatment("Note")))[0]!["_id"]!.GetValue<string>();
+        await UpdateAsync("treatments", id, """{"eventType":"Exercise"}""");
+        var again = Treatment("Exercise");
+        again["_id"] = id;
+        // At another time, so that only the id says which treatment it is.
+        again["created_at"] = _at.AddMinutes(-3).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+
+        (await AddAsync("treatments", again)).AsArray().Should().BeEmpty("Nightscout refuses an id it holds");
+
+        (await StoredAsync("treatments")).Should().ContainSingle();
+    }
+
+    /// <summary>A v3 client is told the old id is deleted, and may repeat that delete.</summary>
+    [Fact]
+    public async Task AV3DeleteOfTheOldId_LeavesTheTreatmentWhoseEventTypeChanged()
+    {
+        var id = (await AddAsync("treatments", Treatment("Note")))[0]!["_id"]!.GetValue<string>();
+        await UpdateAsync("treatments", id, """{"eventType":"Exercise"}""");
+
+        using var response = await AuthenticatedClient.DeleteAsync($"/api/v3/treatments/{id}");
+
+        (await StoredAsync("treatments")).Should().ContainSingle();
+    }
+
+    /// <summary>
+    /// The carbs of a meal hold the legacy id of its bolus, so their own id must not reach it once an edit took them.
+    /// </summary>
+    [Fact]
+    public async Task TheIdOfCarbsTheirMealLost_DoesNotRemoveTheBolus()
+    {
+        var meal = Treatment("Correction Bolus");
+        meal["eventType"] = "Meal Bolus";
+        meal["carbs"] = 10;
+        meal["_id"] = MongoObjectId.NewObjectId();
+        await AddAsync("treatments", meal);
+        var carbs = await CarbsAsync();
+        await UpdateAsync("treatments", meal["_id"]!.GetValue<string>(), """{"carbs":null}""");
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v4/nutrition/carbs?limit=10"))!["data"]!
+            .AsArray().Should().BeEmpty();
+
+        await RemoveAsync("treatments", MongoObjectId.FromGuid(carbs));
+
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["insulin"]!.GetValue<double>().Should().Be(1);
+    }
+
+    private async Task<Guid> CarbsAsync() =>
+        JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v4/nutrition/carbs?limit=10"))!["data"]!
+            .AsArray().Should().ContainSingle().Which!["id"]!.GetValue<Guid>();
+
+    [Fact]
+    public async Task ADoseThatIsNoNumber_IsNotAckedAsStored()
+    {
+        var bolus = Treatment("Correction Bolus");
+        bolus["insulin"] = "abc";
+
+        (await AddAsync("treatments", bolus)).AsArray().Should().BeEmpty();
+        (await StoredAsync("treatments")).Should().BeEmpty();
+    }
+
+    /// <summary>The carbs share the upload id of the bolus, which their own id must not reach once a person deleted them.</summary>
+    [Fact]
+    public async Task TheIdOfCarbsAPersonDeleted_DoesNotRemoveTheBolusOfTheirMeal()
+    {
+        var meal = Treatment("Correction Bolus");
+        meal["eventType"] = "Meal Bolus";
+        meal["carbs"] = 10;
+        await AddAsync("treatments", meal);
+        var carbs = await CarbsAsync();
+        using var deleted = await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{carbs}");
+        deleted.IsSuccessStatusCode.Should().BeTrue();
+
+        await RemoveAsync("treatments", MongoObjectId.FromGuid(carbs));
+
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["insulin"]!.GetValue<double>().Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData("""{"uploader":{"battery":50}}""")]
+    [InlineData("""{"uploaderBattery":50}""")]
+    [InlineData("""{"uploader":{"battery":50},"uploaderBattery":50}""")]
+    [InlineData("""{"uploader":"phone"}""")]
+    [InlineData("""{"pump":{"reservoir":50}}""")]
+    public async Task AStatus_ServesTheBatteryItWasEditedTo(string shape)
+    {
+        var data = JsonNode.Parse(shape)!.AsObject();
+        data["device"] = "phone";
+        data["created_at"] = At;
+        var id = (await AddAsync("devicestatus", data))[0]!["_id"]!.GetValue<string>();
+
+        (await UpdateAsync("devicestatus", id, """{"uploaderBattery":12}""")).Should().Be("success");
+
+        var stored = (await StoredAsync("devicestatus")).Should().ContainSingle().Subject!;
+        (stored["_id"]!.GetValue<string>(), stored["uploaderBattery"]?.GetValue<int>()).Should().Be((id, 12));
+        JsonNode.DeepEquals(stored["uploader"], data["uploader"]).Should().BeTrue(stored.ToJsonString());
+    }
+
+    [Theory]
+    [InlineData("""{"$set":{"notes":"q"}}""")]
+    [InlineData("""{"$set":{"notes":"q"},"notes":"w"}""")]
+    [InlineData("""{"$inc":{"carbs":1}}""")]
+    public async Task AnUpdateWithAnOperatorKey_IsRefusedWhole(string data)
+    {
+        var id = (await AddAsync("treatments", Treatment("Note")))[0]!["_id"]!.GetValue<string>();
+
+        (await UpdateAsync("treatments", id, data)).Should().Be("Unable to process update");
+
+        (await StoredAsync("treatments")).Should().ContainSingle().Which!["notes"]!.GetValue<string>().Should().Be("first");
+    }
+
+    [Theory]
+    [InlineData("treatments", "notes")]
+    [InlineData("entries", "device")]
+    [InlineData("devicestatus", "device")]
+    [InlineData("activity", "notes")]
+    [InlineData("food", "name")]
+    [InlineData("profile", "defaultProfile")]
+    public async Task AnAdd_AcksTheTextItStored(string collection, string field)
+    {
+        var data = new JsonObject
+        {
+            ["created_at"] = At,
+            ["date"] = _at.ToUnixTimeMilliseconds(),
+            ["type"] = collection == "entries" ? "sgv" : "food",
+            ["sgv"] = 120,
+            ["eventType"] = "Note",
+            ["startDate"] = At,
+            ["carbs"] = 1,
+        };
+        if (collection == "profile")
+            data["store"] = Store();
+        data["custom"] = new JsonObject { ["deep"] = "<script>x</script><b>hi</b>" };
+        data[field] = "<script>x</script><b>hi</b>";
+
+        var acked = (await AddAsync(collection, data)).AsArray().Should().ContainSingle().Subject!;
+
+        acked[field]!.GetValue<string>().Should().Be("<b>hi</b>");
+        acked["custom"]!["deep"]!.GetValue<string>().Should().Be("<b>hi</b>");
+        (await StoredAsync(collection)).Should().ContainSingle().Which![field]!.GetValue<string>().Should().Be("<b>hi</b>");
+    }
+
+    [Theory]
+    [InlineData("treatments")]
+    [InlineData("entries")]
+    [InlineData("devicestatus")]
+    [InlineData("activity")]
+    [InlineData("food")]
+    [InlineData("profile")]
+    public async Task ANumberAsIdOrTime_IsStored(string collection)
+    {
+        JsonObject Data() => new()
+        {
+            ["store"] = Store(),
+            ["uploaderBattery"] = 50,
+            ["type"] = collection == "entries" ? "sgv" : "food",
+            ["sgv"] = 120,
+            ["date"] = _at.ToUnixTimeMilliseconds(),
+            ["eventType"] = "Note",
+            ["notes"] = "n",
+            ["device"] = "d",
+            ["name"] = "f",
+            ["defaultProfile"] = "Day",
+            ["startDate"] = At,
+        };
+
+        var byId = Data();
+        byId["_id"] = 12345;
+        byId["created_at"] = At;
+        (await AddAsync(collection, byId)).AsArray().Should().ContainSingle($"{collection} by a number _id");
+        var byTime = Data();
+        byTime["startDate"] = _at.AddMinutes(-7).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
+        byTime["date"] = _at.AddMinutes(-7).ToUnixTimeMilliseconds();
+        byTime["created_at"] = _at.AddMinutes(-7).ToUnixTimeMilliseconds();
+        (await AddAsync(collection, byTime)).AsArray().Should().ContainSingle($"{collection} by a number created_at");
+        if (collection is "treatments" or "devicestatus" or "activity")
+        {
+            (await StoredAsync(collection)).Select(stored => stored!["created_at"]!.GetValue<string>())
+                .Should().BeEquivalentTo(At, _at.AddMinutes(-7).ToString("yyyy-MM-ddTHH:mm:ss.fffZ"));
+        }
+
+        (await UpdateAsync(collection, "12345", """{"custom":"x"}""")).Should().Be("success");
+        await RemoveAsync(collection, "12345");
+        (await StoredAsync(collection)).Should().ContainSingle("the number names the first");
+    }
+}

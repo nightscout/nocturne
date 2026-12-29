@@ -14,7 +14,18 @@ import {
 } from "@nocturne/charts/core";
 import { PumpModeState } from "#lib/api/index.js";
 import { pumpModeLabel } from "#lib/components/alerts/alert-labels.svelte.js";
-import { glucoseChartLabels } from "./chart-labels.svelte";
+import { basalMayBeHidden, glucoseChartLabels } from "./chart-labels.svelte";
+
+describe("basal time with no known rate", () => {
+  it.each([
+    [{}, "No basal schedule"],
+    [{ isShareHost: false, limitTo24Hours: false }, "No basal schedule"],
+    [{ isShareHost: true }, "Basal not known"],
+    [{ limitTo24Hours: true }, "Basal not known"],
+  ])("does not deny a schedule to a viewer who may lack some of the basal: %o", (viewer, label) => {
+    expect(glucoseChartLabels(basalMayBeHidden(viewer)).noBasalSchedule).toBe(label);
+  });
+});
 
 describe("the names of the chart's enum values", () => {
   const labels = glucoseChartLabels();

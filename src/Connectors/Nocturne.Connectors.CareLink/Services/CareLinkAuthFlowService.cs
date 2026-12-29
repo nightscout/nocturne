@@ -67,7 +67,7 @@ public partial class CareLinkAuthFlowService : IDisposable
         var state = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant();
 
         var authorizeUrl = BuildAuthorizeUrl(baseUrl, ssoConfig, codeChallenge, state);
-        _logger.LogDebug("Requesting authorize URL: {Url}", authorizeUrl);
+        _logger.LogDebug("Requesting the authorize page of {Url}", baseUrl);
 
         var authorizeResult = await FollowRedirectsToForm(authorizeUrl, ct);
         if (authorizeResult == null)

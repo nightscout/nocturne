@@ -44,11 +44,17 @@ public static class TidepoolConstants
     /// <summary>The resume-state key the last look-back read of <paramref name="type"/> that was started is kept under.</summary>
     public static string LookBackAttemptStamp(SyncDataType type) => $"lookback-attempt:{type}";
 
-    /// <summary><see cref="LookBackReadStamp"/> of the sensor glucose, whose finger sticks have the stamp of the type.</summary>
+    /// <summary><see cref="LookBackReadStamp"/> of the sensor glucose.</summary>
     public const string SensorLookBackReadStamp = "lookback-read:sensor";
 
     /// <summary><see cref="LookBackAttemptStamp"/> of the sensor glucose.</summary>
     public const string SensorLookBackAttemptStamp = "lookback-attempt:sensor";
+
+    /// <summary>The resume-state key of when every finger stick of the account was read (<c>SyncFingerSticksAsync</c>).</summary>
+    public const string FingerStickHistoryReadStamp = "finger-stick-history-read";
+
+    /// <summary>The resume-state key of when that read was last started.</summary>
+    public const string FingerStickHistoryAttemptStamp = "finger-stick-history-attempt";
 
     public static class Servers
     {
@@ -59,6 +65,16 @@ public static class TidepoolConstants
     public static class Headers
     {
         public const string SessionToken = "x-tidepool-session-token";
+    }
+
+    /// <summary>How a <see cref="DataTypes.Smbg"/> record came about. A meter's own reading has none.</summary>
+    public static class FingerStickSubTypes
+    {
+        /// <summary>A pump's copy of what a meter sent it.</summary>
+        public const string Linked = "linked";
+
+        /// <summary>A scan of a sensor.</summary>
+        public const string Scanned = "scanned";
     }
 
     public static class DataTypes

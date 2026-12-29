@@ -4,11 +4,11 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Health.GoogleHealth;
-using Nocturne.API.Services.Relay;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Connectors.GoogleHealth.Configurations;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services;
@@ -43,6 +43,9 @@ public class PlatformCredentials
 
 public class PlatformSettingsService
 {
+    /// <summary>Saves of one category run one at a time, so each merges over the fields the one before it stored.</summary>
+    private const int SaveLockClass = 0x4E50_5345;
+
     private readonly INocturneDbContextFactory _contexts;
     private readonly ISecretEncryptionService _encryption;
     private readonly IOptions<BaseDomainOptions> _baseDomain;
@@ -218,7 +221,8 @@ public class PlatformSettingsService
     }
 
     /// <summary>
-    /// Returns all decrypted platform credentials for bot initialization, excluding Google Health.
+    /// Returns all decrypted platform credentials for bot initialization, excluding Google Health and the
+    /// switches that keep a row of their own.
     /// Only callable via instance-key auth (server-to-server).
     /// </summary>
     public async Task<List<PlatformCredentials>> GetAllDecryptedAsync()
@@ -227,8 +231,9 @@ public class PlatformSettingsService
         if (!_encryption.IsConfigured)
             return [];
 
+        var categories = CategorySchemas.Keys.Where(c => c != GoogleHealthPlatformSettings.Category).ToArray();
         var entities = await db.PlatformSettings.AsNoTracking()
-            .Where(e => e.Category != GoogleHealthPlatformSettings.Category && e.Category != RelaySignInSwitch.Category)
+            .Where(e => categories.Contains(e.Category))
             .ToListAsync();
         var results = new List<PlatformCredentials>();
         foreach (var entity in entities)
@@ -251,17 +256,28 @@ public class PlatformSettingsService
     public async Task<(bool Success, Dictionary<string, string>? Errors)> UpsertAsync(
         string category, bool enabled, Dictionary<string, string> fields)
     {
-        await using var db = await _contexts.CreateAsync();
         if (!IsValidCategory(category))
             return (false, new() { ["category"] = "Unknown category" });
 
         if (!_encryption.IsConfigured)
             throw new SecretEncryptionNotConfiguredException();
 
+        await using var db = await _contexts.CreateAsync();
+        return await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                await db.LockForTransactionAsync(SaveLockClass, category, token);
+                return await SaveOverStoredAsync(db, category, enabled, fields, token);
+            });
+    }
+
+    private async Task<(bool Success, Dictionary<string, string>? Errors)> SaveOverStoredAsync(
+        NocturneDbContext db, string category, bool enabled, Dictionary<string, string> fields, CancellationToken ct)
+    {
         var schema = CategorySchemas[category];
 
         var entity = await db.PlatformSettings
-            .FirstOrDefaultAsync(e => e.Category == category);
+            .FirstOrDefaultAsync(e => e.Category == category, ct);
 
         var merged = entity is null
             ? new Dictionary<string, string>()
@@ -327,7 +343,7 @@ public class PlatformSettingsService
             entity.ConfiguredFields = configuredFields;
         }
 
-        await db.SaveChangesAsync();
+        await db.SaveChangesAsync(ct);
         return (true, null);
     }
 

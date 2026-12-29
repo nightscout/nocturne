@@ -3,6 +3,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
 
@@ -11,8 +12,14 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.BasalInjection.
 /// </summary>
 [Table("basal_injections")]
-public class BasalInjectionEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity
+public class BasalInjectionEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IPersonEditedEntity, IPartlyMarkedEdits
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [ConcurrencyCheck]
+    [Column("edited_fields")]
+    public string[]? EditedFields { get; set; }
+
     /// <summary>
     /// Unique identifier for synchronization across platforms and devices.
     /// </summary>

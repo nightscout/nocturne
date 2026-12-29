@@ -101,10 +101,27 @@ public class TidepoolSessionTests
     }
 
     [Theory]
+    [InlineData("other@example.com")]
+    [InlineData("Other Name")]
+    [InlineData("0123456789a")]
+    public async Task AUserIdSettingThatNamesNobody_ReadsNothingAndSaysSo(string configured)
+    {
+        var tidepool = new FakeTidepool();
+        var (service, config) = Build(tidepool, Config(configured));
+
+        var result = await GlucoseSync(service, config);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.PatientNotFound);
+        tidepool.DataPaths.Should().BeEmpty();
+    }
+
+    [Theory]
     [InlineData("person@example.com")]
-    [InlineData("Person Name")]
-    [InlineData("person")]
-    public async Task AUserIdSettingThatIsNotATidepoolId_IsIgnored(string configured)
+    [InlineData(" Person@Example.com ")]
+    [InlineData("second@example.com")]
+    [InlineData("person-name")]
+    public async Task AUserIdSettingThatIsAnOwnName_ReadsTheSignedInAccount(string configured)
     {
         var tidepool = new FakeTidepool();
         var (service, config) = Build(tidepool, Config(configured));
@@ -125,6 +142,21 @@ public class TidepoolSessionTests
 
         result.Success.Should().BeTrue(string.Join("; ", result.Errors));
         tidepool.DataPaths.Should().OnlyContain(p => p == $"/data/{SharedUserId}");
+    }
+
+    /// <summary>A sign-in that ends after the settings are saved leaves a session of the old ones in the cache.</summary>
+    [Fact]
+    public async Task ASessionOfAnotherUserIdSetting_IsNotUsed()
+    {
+        var tidepool = new FakeTidepool { Readable = [AccountUserId, SharedUserId] };
+        var (service, config) = Build(tidepool, Config());
+        await GlucoseSync(service, config);
+        tidepool.DataPaths.Clear();
+
+        var result = await GlucoseSync(service, Config(SharedUserId));
+
+        result.Success.Should().BeTrue(string.Join("; ", result.Errors));
+        tidepool.DataPaths.Should().NotBeEmpty().And.OnlyContain(p => p == $"/data/{SharedUserId}");
     }
 
     private static TidepoolConnectorConfiguration Config(string userId = "") => new()
@@ -165,7 +197,8 @@ public class TidepoolSessionTests
         /// <summary>The user ids a live session may read.</summary>
         internal string[] Readable { get; init; } = [AccountUserId];
 
-        internal string LoginBody { get; init; } = $$"""{"userid":"{{AccountUserId}}"}""";
+        internal string LoginBody { get; init; } =
+            $$"""{"userid":"{{AccountUserId}}","username":"person-name","emails":["second@example.com"]}""";
 
         internal int Logins { get; private set; }
         internal List<string> DataPaths { get; } = [];

@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Treatments;
 using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
@@ -12,6 +13,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -37,6 +39,7 @@ public class DataSourceService : IDataSourceService
     private readonly ISourceOwnedDataReader _sourceData;
     private readonly ISourceOwnedDataPurge _sourcePurge;
     private readonly IDemoDataPurge _demoPurge;
+    private readonly ITreatmentService _treatments;
     private readonly IConnectorConfigurationRepository _configurations;
     private readonly ISensorGlucoseRepository _sensorGlucose;
     private readonly IMeterGlucoseRepository _meterGlucose;
@@ -48,6 +51,8 @@ public class DataSourceService : IDataSourceService
     private readonly ProfileActivationWriter _profileActivationWriter;
     private readonly IEnumerable<IConnectorPurgeGuard> _purgeGuards;
     private readonly IEnumerable<IConnectorDataPurge> _dataPurges;
+    private readonly TenantRunGuard _runGuard;
+    private readonly ITenantAccessor _tenant;
     private readonly TimeProvider _time;
     private readonly ILogger<DataSourceService> _logger;
 
@@ -55,6 +60,7 @@ public class DataSourceService : IDataSourceService
         ISourceOwnedDataReader sourceData,
         ISourceOwnedDataPurge sourcePurge,
         IDemoDataPurge demoPurge,
+        ITreatmentService treatments,
         IConnectorConfigurationRepository configurations,
         ISensorGlucoseRepository sensorGlucose,
         IMeterGlucoseRepository meterGlucose,
@@ -66,12 +72,15 @@ public class DataSourceService : IDataSourceService
         ProfileActivationWriter profileActivationWriter,
         IEnumerable<IConnectorPurgeGuard> purgeGuards,
         IEnumerable<IConnectorDataPurge> dataPurges,
+        TenantRunGuard runGuard,
+        ITenantAccessor tenant,
         TimeProvider time,
         ILogger<DataSourceService> logger
     )
     {
         _sourceData = sourceData ?? throw new ArgumentNullException(nameof(sourceData));
         _sourcePurge = sourcePurge ?? throw new ArgumentNullException(nameof(sourcePurge));
+        _treatments = treatments ?? throw new ArgumentNullException(nameof(treatments));
         _demoPurge = demoPurge ?? throw new ArgumentNullException(nameof(demoPurge));
         _configurations = configurations ?? throw new ArgumentNullException(nameof(configurations));
         _profileActivationWriter = profileActivationWriter;
@@ -84,6 +93,8 @@ public class DataSourceService : IDataSourceService
         _connectorConfiguration = connectorConfiguration;
         _purgeGuards = purgeGuards;
         _dataPurges = dataPurges;
+        _runGuard = runGuard;
+        _tenant = tenant;
         _time = time;
         _logger = logger;
     }
@@ -827,6 +838,16 @@ public class DataSourceService : IDataSourceService
         CancellationToken cancellationToken
     )
     {
+        // One at a time: the first of two would enable the connector while the second still deletes.
+        using var lease = _runGuard.TryAcquire(_tenant.TenantId, PurgeRun(metadata.ConnectorName));
+        if (lease is null)
+        {
+            return DataSourceDeleteResult.Failed(
+                configurationName,
+                DataSourceDeleteError.SyncRunning,
+                $"A delete of the data of connector {configurationName} is running");
+        }
+
         var deviceId = metadata.DataSourceId;
         Dictionary<string, long> deletedCounts;
         var guard = _purgeGuards.FirstOrDefault(g =>
@@ -842,7 +863,7 @@ public class DataSourceService : IDataSourceService
                     $"A sync of connector {configurationName} is running");
             }
 
-            deletedCounts = await DeleteConnectorSourceDataAsync(metadata, allowReimport, cancellationToken);
+            deletedCounts = await DeleteConnectorSourceDataAsync(metadata, allowReimport);
         }
         else
         {
@@ -854,13 +875,14 @@ public class DataSourceService : IDataSourceService
             await _connectorConfiguration.SetActiveAsync(
                 configurationName, isActive: false, _auditContext.SubjectName, cancellationToken);
 
-            deletedCounts = await DeleteConnectorSourceDataAsync(metadata, allowReimport, cancellationToken);
+            deletedCounts = await DeleteConnectorSourceDataAsync(metadata, allowReimport);
 
-            // With nothing of the source left stored, the connector's next sync imports its
-            // history from the start.
+            // With nothing of the source left stored, the connector's next sync imports its history
+            // from the start. After a purge that failed partway it would resume at the newest record
+            // that is left, so the connector stays off.
             if (reEnable)
                 await _connectorConfiguration.SetActiveAsync(
-                    configurationName, isActive: true, _auditContext.SubjectName, cancellationToken);
+                    configurationName, isActive: true, _auditContext.SubjectName, CancellationToken.None);
         }
 
         _logger.LogInformation(
@@ -887,30 +909,36 @@ public class DataSourceService : IDataSourceService
     /// answer the re-import with only what changed since. A purge that keeps the data out clears
     /// what the connector's registration declares
     /// (<see cref="ConnectorRegistrationAttribute.KeptOutPurgeClears"/>).
+    /// <para>
+    /// It takes no cancellation token, so that a request that ends does not leave the data half deleted.
+    /// </para>
     /// </remarks>
     private async Task<Dictionary<string, long>> DeleteConnectorSourceDataAsync(
         ConnectorMetadataService.ConnectorDisplayInfo metadata,
-        bool allowReimport,
-        CancellationToken cancellationToken
+        bool allowReimport
     )
     {
-        var stamps = (await _configurations.GetResumeStateAsync(metadata.ConnectorName, cancellationToken))
+        var stamps = (await _configurations.GetResumeStateAsync(metadata.ConnectorName, CancellationToken.None))
             .Where(stamp => stamp.Key is ConnectorReimport.FromStamp or ConnectorReimport.KeptOutFromStamp)
             .ToDictionary(stamp => stamp.Key, stamp => (DateTime?)stamp.Value);
         await _configurations.ClearStateAsync(
-            metadata.ConnectorName, PurgeClears(metadata, allowReimport), cancellationToken);
+            metadata.ConnectorName, PurgeClears(metadata, allowReimport), CancellationToken.None);
         if (stamps.Count > 0)
-            await _configurations.SetResumeStateAsync(metadata.ConnectorName, stamps, cancellationToken);
+            await _configurations.SetResumeStateAsync(metadata.ConnectorName, stamps, CancellationToken.None);
 
-        var deletedCounts = await DeleteAllAsync(RecordSelector.ForSource(metadata.DataSourceId), allowReimport, cancellationToken);
+        var deletedCounts = await DeleteAllAsync(
+            RecordSelector.ForSource(metadata.DataSourceId), allowReimport, CancellationToken.None);
         foreach (var purge in PurgesOf(metadata))
         {
-            foreach (var (type, count) in await purge.PurgeAsync(allowReimport, _auditContext, cancellationToken))
+            foreach (var (type, count) in await purge.PurgeAsync(allowReimport, _auditContext, CancellationToken.None))
                 deletedCounts[type] = deletedCounts.GetValueOrDefault(type) + count;
         }
 
         return deletedCounts;
     }
+
+    /// <summary>The run a purge of the connector's data holds.</summary>
+    internal static string PurgeRun(string connectorName) => $"purge:{connectorName}";
 
     internal static ConnectorStateSlots PurgeClears(ConnectorMetadataService.ConnectorDisplayInfo metadata, bool allowReimport) =>
         allowReimport ? ConnectorStateSlots.Resume | ConnectorStateSlots.Vendor : metadata.KeptOutPurgeClears;
@@ -948,7 +976,12 @@ public class DataSourceService : IDataSourceService
         Add(nameof(SyncDataType.Glucose), sensorGlucoseDeleted);
         Add(nameof(SyncDataType.ManualBG), meterGlucoseDeleted);
         Add(nameof(SyncDataType.Calibrations), calibrationsDeleted);
-        var purged = await _sourcePurge.SoftDeleteAsync(selector, cancellationToken);
+        var purged = await _treatments.AnnouncingPurgeAsync(
+            _time.GetUtcNow().UtcDateTime,
+            (since, now) => _sourcePurge.CurrentTreatmentRowsAsync(selector, since, now, cancellationToken),
+            () => _sourcePurge.SoftDeleteAsync(selector, cancellationToken),
+            result => _sourceData.TreatmentDataTypes.Append(SourceDataTypes.StateSpans).Sum(type => result.DeletedCounts.GetValueOrDefault(type)),
+            cancellationToken);
         foreach (var (type, deleted) in purged.DeletedCounts)
             Add(type, deleted);
         await _remoteControl.PurgeAsync(selector, cancellationToken);

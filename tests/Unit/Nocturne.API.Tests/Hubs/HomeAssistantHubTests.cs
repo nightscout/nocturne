@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Extensions;
 using Nocturne.API.Hubs;
+using Nocturne.API.Middleware;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.API.Tests.Services.Alerts;
@@ -56,8 +57,10 @@ public class HomeAssistantHubTests
         string connectionId = "conn-1",
         IAlertAcknowledgementService? acknowledgementService = null,
         Guid? subjectId = null,
-        ClaimsPrincipal? user = null)
+        ClaimsPrincipal? user = null,
+        string? holds = null)
     {
+        subjectId ??= Guid.NewGuid();
         var httpContext = new DefaultHttpContext
         {
             RequestServices = new ServiceCollection()
@@ -70,10 +73,15 @@ public class HomeAssistantHubTests
         {
             IsAuthenticated = true,
             AuthType = AuthType.OAuthAccessToken,
-            SubjectId = subjectId ?? Guid.NewGuid(),
+            SubjectId = subjectId,
             ClientId = clientId,
         });
         httpContext.SetGrantedScopes(Scope.Normalize(grantedScopes));
+        if (holds is not null)
+        {
+            new RequestMembership(subjectId.Value, Tenant, new MembershipFacts(
+                Guid.NewGuid(), new TenantMemberAccess(new HashSet<string> { holds }, false, null), null, null)).StoreOn(httpContext);
+        }
 
         var features = new FeatureCollection();
         features.Set<IHttpContextFeature>(new TestHttpContextFeature { HttpContext = httpContext });
@@ -195,7 +203,7 @@ public class HomeAssistantHubTests
     {
         var own = await SeedFailedDeliveryAsync("kitchen-ha");
         var other = await SeedFailedDeliveryAsync("garage-ha");
-        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+        var connection = Connect("kitchen-ha", [Scope.AlertsReadWrite]);
 
         await connection.Hub.Subscribe("kitchen-ha");
 
@@ -212,7 +220,7 @@ public class HomeAssistantHubTests
         var noLongerOwed = await SeedFailedDeliveryAsync("kitchen-ha", lastError: AlertDeliveryService.NoLongerOwed(0));
         var stopped = await SeedFailedDeliveryAsync("kitchen-ha",
             lastError: "Stopped at 2026-12-01T00:00:00.0000000Z: the access of the member who added this channel has ended");
-        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+        var connection = Connect("kitchen-ha", [Scope.AlertsReadWrite]);
 
         await connection.Hub.Subscribe("kitchen-ha");
 
@@ -230,7 +238,7 @@ public class HomeAssistantHubTests
             excursion.AcknowledgedAt = DateTime.UtcNow.AddMinutes(-1);
             excursion.AcknowledgedBy = "Member";
         });
-        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+        var connection = Connect("kitchen-ha", [Scope.AlertsReadWrite]);
 
         await connection.Hub.Subscribe("kitchen-ha");
 
@@ -246,7 +254,7 @@ public class HomeAssistantHubTests
             excursion.AcknowledgedAt = excursion.StartedAt.AddMinutes(-1);
             excursion.AcknowledgedBy = "Member";
         });
-        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+        var connection = Connect("kitchen-ha", [Scope.AlertsReadWrite]);
 
         await connection.Hub.Subscribe("kitchen-ha");
 
@@ -261,7 +269,7 @@ public class HomeAssistantHubTests
             excursion.AcknowledgedAt = DateTime.UtcNow.AddMinutes(-1);
             excursion.AcknowledgedBy = ExcursionOpenedHandler.AutoAcknowledgedBy;
         });
-        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+        var connection = Connect("kitchen-ha", [Scope.AlertsReadWrite]);
 
         await connection.Hub.Subscribe("kitchen-ha");
 
@@ -297,7 +305,7 @@ public class HomeAssistantHubTests
         var opening = await SeedFailedDeliveryAsync("kitchen-ha");
         await SeedRepeatAsync(opening, level: 1, "failed");
         await SeedRepeatAsync(opening, level: 2, "failed");
-        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+        var connection = Connect("kitchen-ha", [Scope.AlertsReadWrite]);
 
         await connection.Hub.Subscribe("kitchen-ha");
         await connection.Hub.Subscribe("kitchen-ha");
@@ -313,7 +321,7 @@ public class HomeAssistantHubTests
     {
         var opening = await SeedFailedDeliveryAsync("kitchen-ha");
         await SeedRepeatAsync(opening, level: 1, status);
-        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+        var connection = Connect("kitchen-ha", [Scope.AlertsReadWrite]);
 
         await connection.Hub.Subscribe("kitchen-ha");
 
@@ -326,7 +334,7 @@ public class HomeAssistantHubTests
     {
         var opening = await SeedFailedDeliveryAsync("kitchen-ha");
         await SeedRepeatAsync(opening, level: 1, "delivered");
-        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+        var connection = Connect("kitchen-ha", [Scope.AlertsReadWrite]);
 
         await connection.Hub.Subscribe("kitchen-ha");
 
@@ -377,7 +385,7 @@ public class HomeAssistantHubTests
     public async Task A_send_that_found_the_instance_not_connected_is_replayed_when_it_subscribes()
     {
         await SendToKitchenAsync(Mock.Of<IHubContext<HomeAssistantHub>>());
-        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+        var connection = Connect("kitchen-ha", [Scope.AlertsReadWrite]);
 
         await connection.Hub.Subscribe("kitchen-ha");
 
@@ -397,7 +405,7 @@ public class HomeAssistantHubTests
         _connections.Add(Tenant, "kitchen-ha", "dropped-connection");
         await SendToKitchenAsync(hub.Object);
         _connections.Remove(Tenant, "kitchen-ha", "dropped-connection");
-        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+        var connection = Connect("kitchen-ha", [Scope.AlertsReadWrite]);
 
         await connection.Hub.Subscribe("kitchen-ha");
 
@@ -420,7 +428,7 @@ public class HomeAssistantHubTests
             excursion.EndedAt = DateTime.UtcNow.AddMinutes(-1);
             instance.ResolvedAt = excursion.EndedAt;
         });
-        var connection = Connect("kitchen-ha", [Scope.AlertsRead]);
+        var connection = Connect("kitchen-ha", [Scope.AlertsReadWrite]);
 
         await connection.Hub.Subscribe("kitchen-ha");
 
@@ -430,10 +438,37 @@ public class HomeAssistantHubTests
     }
 
     [Fact]
+    public async Task A_token_that_only_reads_alerts_stands_for_the_instance_when_its_holder_writes_them()
+    {
+        await SeedFailedDeliveryAsync("kitchen-ha");
+        var connection = Connect("kitchen-ha", [Scope.AlertsRead], holds: Scope.FullAccess);
+
+        await connection.Hub.Subscribe("kitchen-ha");
+
+        connection.SentToCaller.Should().ContainSingle();
+        _connections.IsConnected(Tenant, "kitchen-ha").Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task A_member_who_only_reads_alerts_listens_live_and_settles_no_delivery()
+    {
+        await SeedFailedDeliveryAsync("kitchen-ha");
+        var connection = Connect("kitchen-ha", [Scope.AlertsRead], holds: Scope.AlertsRead);
+
+        await connection.Hub.Subscribe("kitchen-ha");
+
+        connection.JoinedGroups.Should().Contain([Group("ha:kitchen-ha"), Group("ha-alerts")]);
+        connection.SentToCaller.Should().BeEmpty();
+        _connections.IsConnected(Tenant, "kitchen-ha").Should().BeFalse();
+        await using var db = await _contexts.CreateDbContextAsync();
+        (await db.AlertDeliveries.SingleAsync()).Status.Should().Be("failed");
+    }
+
+    [Fact]
     public async Task An_instance_is_connected_only_while_one_of_its_connections_lives()
     {
-        var first = Connect("kitchen-ha", [Scope.AlertsRead], connectionId: "conn-1");
-        var second = Connect("kitchen-ha", [Scope.AlertsRead], connectionId: "conn-2");
+        var first = Connect("kitchen-ha", [Scope.AlertsReadWrite], connectionId: "conn-1");
+        var second = Connect("kitchen-ha", [Scope.AlertsReadWrite], connectionId: "conn-2");
 
         await first.Hub.Subscribe("kitchen-ha");
         await first.Hub.Subscribe("kitchen-ha");

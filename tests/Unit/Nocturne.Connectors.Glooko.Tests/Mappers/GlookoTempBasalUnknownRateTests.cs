@@ -148,4 +148,87 @@ public class GlookoTempBasalUnknownRateTests
         mapped.Spans.Should().HaveCount(2).And.OnlyContain(span => span.Rate == null && span.EndTimestamp == null);
         mapped.LeftOutIds.Should().BeEmpty();
     }
+
+    [Theory]
+    [MemberData(nameof(Feeds))]
+    public void A_record_counts_as_read_once_its_rate_is_known_or_another_covers_its_start(string feed, TempBasalOrigin _)
+    {
+        var unknown = Map(At(feed, 0, rate: "\"0,8\"", duration: null)).Records.Should().ContainSingle().Subject;
+        (unknown.IsUnread, unknown.At).Should().Be((true, Start));
+        unknown.Key.Should().NotContain("0,8");
+
+        Map(At(feed, 0, rate: "0", duration: null)).Records.Should().ContainSingle()
+            .Which.Should().Be(unknown with { IsUnread = false });
+        var covered = Map(At(feed, 0, rate: null, duration: null), At(IsV2(feed) ? "suspendBasals" : "suspendBasal", 0, null, 3600));
+        covered.Records.Should().HaveCount(2).And.OnlyContain(record => !record.IsUnread);
+        covered.Records.Should().Contain(record => record.Key == unknown.Key);
+    }
+
+    [Theory]
+    [InlineData("null", false)]
+    [InlineData("\"\"", false)]
+    [InlineData("\"0,8\"", true)]
+    [InlineData("\"NaN\"", true)]
+    [InlineData("-1", true)]
+    [InlineData("[]", true)]
+    public void Only_a_rate_that_was_sent_is_unread(string rate, bool isUnread)
+    {
+        foreach (var feed in new[] { "temporaryBasal", "scheduledBasal", "temporaryBasals", "scheduledBasals" })
+        {
+            var mapped = Map(At(feed, 0, rate, 3600));
+
+            mapped.Spans.Should().ContainSingle().Which.Rate.Should().BeNull();
+            mapped.Records.Should().ContainSingle().Which.IsUnread.Should().Be(isUnread, feed);
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(Feeds))]
+    public void A_rate_that_cannot_be_read_beside_a_known_one_of_the_same_record_is_not_unread(string feed, TempBasalOrigin _) =>
+        Map(At(feed, 0, "\"0,8\"", null), At(feed, 0, "0.8", 3600))
+            .Records.Should().NotBeEmpty().And.OnlyContain(record => !record.IsUnread);
+
+    [Theory]
+    [InlineData("\"timestamp\":\"2026-12-03T10:00:00Z\"")]
+    [InlineData("\"timestamp\":\"someday\",\"softDeleted\":true")]
+    public void A_record_with_no_time_counts_as_read_once_its_guid_has_one_or_is_deleted(string later)
+    {
+        static GlookoTempBasals Sent(string fields) =>
+            Map(("temporaryBasals", $"{{\"guid\":\"a\",{fields},\"rate\":1,\"duration\":3600}}"));
+
+        var untimed = Sent("\"timestamp\":\"someday\"").Records.Should().ContainSingle().Subject;
+
+        untimed.IsUnread.Should().BeTrue();
+        Sent(later).Records.Should().Contain(untimed with { IsUnread = false }).And.OnlyContain(record => !record.IsUnread);
+    }
+
+    [Fact]
+    public void A_deleted_record_with_a_rate_that_could_not_be_read_counts_as_read()
+    {
+        var unread = Map(At("temporaryBasals", 0, "\"0,8\"", 3600)).Records.Should().ContainSingle().Subject;
+
+        Map(("temporaryBasals", $"{{\"timestamp\":\"{Start:s}Z\",\"rate\":\"0,8\",\"softDeleted\":true}}"))
+            .Records.Should().ContainSingle().Which.Should().Be(unread with { At = null, IsUnread = false });
+    }
+
+    [Fact]
+    public void A_temp_basal_sent_as_a_percentage_alone_is_not_unread() =>
+        Map(("temporaryBasals", $"{{\"timestamp\":\"{Start:s}Z\",\"duration\":1800,\"percent\":50,\"tempBasalType\":\"percent\"}}"))
+            .Records.Should().ContainSingle().Which.IsUnread.Should().BeFalse();
+
+    [Theory]
+    [InlineData("temporaryBasals", "\"someday\"")]
+    [InlineData("scheduledBasals", "\"someday\"")]
+    [InlineData("suspendBasals", "\"someday\"")]
+    [InlineData("temporaryBasals", "null")]
+    public void A_record_with_no_time_that_can_be_read_is_unread(string feed, string time)
+    {
+        var mapped = Map((feed, $"{{\"timestamp\":{time},\"rate\":1,\"duration\":3600}}"), At(feed, 0, "1", 3600));
+
+        mapped.Spans.Should().ContainSingle();
+        var untimed = mapped.Records.Should().ContainSingle(record => record.IsUnread).Subject;
+        untimed.At.Should().BeNull();
+        untimed.Key.Should().NotContain("someday");
+        mapped.Records.Should().ContainSingle(record => !record.IsUnread);
+    }
 }

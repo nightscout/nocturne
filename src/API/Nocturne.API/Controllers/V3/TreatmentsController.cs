@@ -10,6 +10,7 @@ using Nocturne.API.Helpers;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Models;
 
 namespace Nocturne.API.Controllers.V3;
@@ -31,14 +32,17 @@ namespace Nocturne.API.Controllers.V3;
 public class TreatmentsController : BaseV3Controller<Treatment>
 {
     private readonly ITreatmentService _treatmentService;
+    private readonly IRejectedUploadRecorder? _rejected;
 
     public TreatmentsController(
         IDocumentProcessingService documentProcessingService,
         ITreatmentService treatmentService,
-        ILogger<TreatmentsController> logger
+        ILogger<TreatmentsController> logger,
+        IRejectedUploadRecorder? rejected = null
     )
         : base(documentProcessingService, logger)
     {
+        _rejected = rejected;
         _treatmentService = treatmentService;
     }
 
@@ -68,9 +72,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         var parameters = ParseV3QueryParameters();
 
         // Convert V3 filter criteria (field$op=value) to MongoDB-style JSON query
-        var findQuery =
-            ConvertFilterCriteriaToFindQuery(parameters.FilterCriteria)
-            ?? ConvertV3FilterToV1Find(parameters.Filter);
+        var findQuery = FindOf(parameters);
 
         var treatments = await _treatmentService.QueryTreatmentsAsync(
             new TreatmentQuery
@@ -151,6 +153,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [V3UploadDate]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
+    [ScopeDecidedBy(typeof(ProfileSwitchWriteScopeGuard))]
     [NightscoutEndpoint("/api/v3/treatments")]
     [ProducesResponseType(typeof(V3CreateResponse), 201)]
     [ProducesResponseType(typeof(V3CreateResponse), 200)]
@@ -158,6 +161,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ProducesResponseType(500)]
     [ErrorEnvelope]
     [BufferRequestBody]
+    [KeepsUnreadDoses]
     public async Task<ActionResult> CreateTreatment(
         [FromBody] Treatment treatment,
         CancellationToken cancellationToken = default
@@ -171,8 +175,17 @@ public class TreatmentsController : BaseV3Controller<Treatment>
         }
 
         var sent = await SentBodyAsync(cancellationToken);
+        UnreadDoseFields.KeepSent(treatment, sent);
         treatment.Id = NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id;
         var existingTreatment = await FindStoredAsync(treatment, cancellationToken);
+        var processedTreatment = _documentProcessingService.ProcessTreatment(treatment);
+
+        var missingScope = await ProfileSwitchWriteScopeGuard.FindMissingScopeAsync(
+            HttpContext, _treatmentService, [processedTreatment], existingTreatment?.Id is { } found ? [found] : [],
+            create: existingTreatment is null, cancellationToken);
+        if (missingScope is not null)
+            return this.ForbiddenForScope(missingScope);
+
         if (existingTreatment is null && treatment.Id is { Length: > 0 } named
             && (await IsErasedAsync(V3Collection.Treatments, named, cancellationToken)
                 || (treatment.IsValid != false && await _treatmentService.IsTreatmentDeletedByUserAsync(named, cancellationToken))))
@@ -202,7 +215,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             try
             {
                 replaced = await _treatmentService.ReplaceTreatmentAsync(
-                    target, _documentProcessingService.ProcessTreatment(treatment), cancellationToken);
+                    target, processedTreatment, cancellationToken);
             }
             catch (TreatmentRefusedException ex)
             {
@@ -218,9 +231,6 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
             treatment.Id = target;
         }
-
-        // Process the treatment
-        var processedTreatment = _documentProcessingService.ProcessTreatment(treatment);
 
         // Route through TreatmentService which handles StateSpan creation for temp basals
         var created = await _treatmentService.CreateTreatmentsAsync(
@@ -250,11 +260,14 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [HttpPost("bulk")]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
+    [ScopeDecidedBy(typeof(ProfileSwitchWriteScopeGuard))]
     [NightscoutEndpoint("/api/v3/treatments/bulk")]
     [ProducesResponseType(typeof(Treatment[]), 201)]
     [ProducesResponseType(typeof(V3ErrorResponse), 400)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
+    [BufferRequestBody]
+    [KeepsUnreadDoses]
     public async Task<ActionResult<Treatment[]>> CreateTreatments(
         [FromBody] Treatment[] treatments,
         CancellationToken cancellationToken = default
@@ -284,18 +297,33 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             );
         }
 
+        foreach (var (treatment, sent) in treatments.Zip((await SentBodyAsync(cancellationToken)).EnumerateArray()))
+            UnreadDoseFields.KeepSent(treatment, sent);
+
         // Process all treatments
         var processedTreatments = treatments
             .Select(treatment => _documentProcessingService.ProcessTreatment(treatment))
             .ToList();
 
+        var missingScope = await ProfileSwitchWriteScopeGuard.FindMissingScopeAsync(
+            HttpContext, _treatmentService, processedTreatments, [], create: true, cancellationToken);
+        IReadOnlySet<Treatment> refused = new HashSet<Treatment>();
+        if (missingScope is not null)
+        {
+            refused = await ProfileSwitchWriteScopeGuard.RefusedAsync(_treatmentService, processedTreatments, cancellationToken);
+            if (refused.Count == processedTreatments.Count)
+                return this.ForbiddenForScope(missingScope);
+        }
+
         // Save to database
         var createdTreatments = await _treatmentService.CreateTreatmentsAsync(
-            processedTreatments,
+            processedTreatments.Where(t => !refused.Contains(t)).ToList(),
             cancellationToken: cancellationToken
         );
 
-        var createdArray = TreatmentEcho.InSubmittedOrder(createdTreatments);
+        await RefusedSwitches.KeepAsync(_rejected, _logger, processedTreatments, refused);
+        var createdArray = RefusedSwitches.InSubmittedOrder(
+            TreatmentEcho.InSubmittedOrder(createdTreatments), processedTreatments, refused);
         _logger.LogDebug(
             "Successfully created {Count} V3 treatments via bulk operation",
             createdTreatments.Count
@@ -320,7 +348,9 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [V3UploadDate]
     [Authorize]
     [BufferRequestBody]
+    [KeepsUnreadDoses]
     [RequireScope(Scope.TreatmentsReadWrite)]
+    [ScopeDecidedBy(typeof(ProfileSwitchWriteScopeGuard))]
     [NightscoutEndpoint("/api/v3/treatments/:id")]
     [ProducesResponseType(200)]
     [ProducesResponseType(412)]
@@ -348,8 +378,18 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             if (EmptyBodyRefusal(sent) is { } empty)
                 return empty;
 
+            UnreadDoseFields.KeepSent(treatment, sent);
+            var routeId = id;
             id = await ReplacedTreatmentId.OfAsync(
-                _treatmentService, id, NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id, cancellationToken);
+                _treatmentService, routeId, NightscoutJsonBody.IdentifierOf(sent) ?? treatment.Id, cancellationToken);
+            treatment.Id = id;
+            var processedTreatment = _documentProcessingService.ProcessTreatment(treatment);
+
+            var missingScope = await ProfileSwitchWriteScopeGuard.FindMissingScopeAsync(
+                HttpContext, _treatmentService, [processedTreatment], [routeId, id], create: false, cancellationToken);
+            if (missingScope is not null)
+                return this.ForbiddenForScope(missingScope);
+
             var stored = await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken);
             if (stored is not null)
                 stored = await UploadBesideDoseAsync(stored, treatment.EventType, cancellationToken) ?? stored;
@@ -361,12 +401,6 @@ public class TreatmentsController : BaseV3Controller<Treatment>
                         V3Collection.Treatments, sent, ToV3Document(stored, stored.Id), id, replace: true)
                     ?? UndatedReplaceRefusal(sent)) is { } answer)
                 return answer;
-
-            // Ensure the ID matches
-            treatment.Id = id;
-
-            // Process the treatment
-            var processedTreatment = _documentProcessingService.ProcessTreatment(treatment);
 
             // Update in database
             var updatedTreatment = await _treatmentService.UpdateTreatmentAsync(
@@ -401,18 +435,25 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [HttpDelete("{id}")]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
+    [ScopeDecidedBy(typeof(ProfileSwitchWriteScopeGuard))]
     [NightscoutEndpoint("/api/v3/treatments/:id")]
     [ProducesResponseType(200)]
     [ProducesResponseType(typeof(V3ErrorResponse), 404)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
-    public Task<ActionResult> DeleteTreatment(
+    public async Task<ActionResult> DeleteTreatment(
         string id,
         [FromQuery] string? permanent,
         [FromServices] ITombstoneStore tombstones,
         CancellationToken cancellationToken = default
-    ) =>
-        V3DeleteAsync(
+    )
+    {
+        var missingScope = await ProfileSwitchWriteScopeGuard.FindMissingScopeAsync(
+            HttpContext, _treatmentService, [], [id], create: false, cancellationToken);
+        if (missingScope is not null)
+            return this.ForbiddenForScope(missingScope);
+
+        return await V3DeleteAsync(
             tombstones,
             V3Collection.Treatments,
             permanent,
@@ -421,6 +462,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             "Treatment not found",
             $"No treatment found with ID: {id}",
             cancellationToken);
+    }
 
     /// <summary>
     /// Get treatments modified since a given timestamp (for AAPS incremental sync).
@@ -439,10 +481,31 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [ErrorEnvelope]
     public Task<ActionResult> GetTreatmentHistory(
         long lastModified,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxLimit,
         CancellationToken cancellationToken = default
-    )
-        =>
+    ) => HistoryAsync(lastModified, limit, cancellationToken);
+
+    /// <summary>
+    /// Get treatments written or deleted at or after the time in the <c>Last-Modified</c> request header, cut to the
+    /// whole second. The answer is that of the form with the time in the path.
+    /// </summary>
+    /// <param name="limit">Maximum number of treatments to return (1-1000, default 1000).</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <response code="200">Changes at or after the given time.</response>
+    /// <response code="400">The header is missing or holds no time.</response>
+    [HttpGet("history")]
+    [NightscoutEndpoint("/api/v3/treatments/history")]
+    [ProducesResponseType(typeof(object), 200)]
+    [ProducesResponseType(typeof(V3ErrorResponse), 400)]
+    [ProducesResponseType(500)]
+    [RequireScope(Scope.TreatmentsRead)]
+    [ErrorEnvelope]
+    public Task<ActionResult> GetTreatmentHistorySinceHeader(
+        [FromQuery] int limit = MaxLimit,
+        CancellationToken cancellationToken = default
+    ) => HistoryAsync(lastModified: null, limit, cancellationToken);
+
+    private Task<ActionResult> HistoryAsync(long? lastModified, int limit, CancellationToken cancellationToken) =>
         CreateV3ClockHistoryResponseAsync(
             "treatment",
             lastModified,
@@ -473,6 +536,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     [HttpPatch("{id}")]
     [Authorize]
     [RequireScope(Scope.TreatmentsReadWrite)]
+    [ScopeDecidedBy(typeof(ProfileSwitchWriteScopeGuard))]
     [NightscoutEndpoint("/api/v3/treatments/:id")]
     [ProducesResponseType(200)]
     [ProducesResponseType(412)]
@@ -493,7 +557,18 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             return empty;
 
         if (await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken) is not { } stored)
+        {
+            await _treatmentService.EditHeldFoodLogAsync(id, treatment: null, patchData, cancellationToken);
             return await TreatmentMissingAsync(id, cancellationToken);
+        }
+
+        var missingScope = await ProfileSwitchWriteScopeGuard.FindMissingScopeAsync(
+            HttpContext, _treatmentService, _treatmentService.Patched(stored, patchData) is { } patched ? [patched] : [], [id], create: false, cancellationToken);
+        if (missingScope is not null)
+            return this.ForbiddenForScope(missingScope);
+
+        if (patchData.ValueKind == JsonValueKind.Object && patchData.TryGetProperty("eventType", out var sentType) && sentType.ValueKind == JsonValueKind.String)
+            stored = await UploadBesideDoseAsync(stored, sentType.GetString(), cancellationToken) ?? stored;
 
         if (UnwrittenUpdateAnswer(
                 V3Collection.Treatments, patchData, ToV3Document(stored, stored.Id), id, replace: false) is { } answer)
@@ -554,7 +629,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             return await FindUploadAsync(treatment.Id, treatment.EventType, ct);
 
         // A time and an event type name no treatment to delete (V1 TreatmentsController.ReplaceSameEventAsync).
-        if (treatment.IsValid == false || treatment.Mills <= 0)
+        if (treatment.IsValid == false || treatment.Mills <= 0 || !RepresentableInstant.Holds(treatment.Mills))
             return null;
 
         var typed = treatment.ShallowCopy();
@@ -578,7 +653,11 @@ public class TreatmentsController : BaseV3Controller<Treatment>
     {
         if (await IsErasedAsync(V3Collection.Treatments, id, ct)
             || (await _treatmentService.GetTreatmentTombstonesAsync(id, ct)).Count > 0)
+        {
+            if (UndatedReplaceRefusal(sent) is null)
+                await _treatmentService.EditHeldFoodLogAsync(id, treatment, patchData: default, ct);
             return await TreatmentMissingAsync(id, ct);
+        }
 
         if (UndatedReplaceRefusal(sent) is { } undated)
             return undated;

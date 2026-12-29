@@ -110,14 +110,16 @@ public class ActivityController : ControllerBase
             _timeProvider.GetUtcNow(),
             windowUnfiltered: true);
 
+        var categories = ActivityReadScopeGuard.GrantedCategories(HttpContext);
         var activities = LegacyReadSort.Of(Request, "activity").Descending
             ? await _activityService.GetActivitiesAsync(
+                categories,
                 find: find,
                 count: pageCount,
                 skip: skip,
                 cancellationToken: cancellationToken
             )
-            : await _activityService.GetOldestActivitiesAsync(find, pageCount, skip, cancellationToken);
+            : await _activityService.GetOldestActivitiesAsync(categories, find, pageCount, skip, cancellationToken);
 
         var activitiesList = ActivityReadScopeGuard.Filter(
             activities, _activityDecomposer, HttpContext.GetGrantedScopes());

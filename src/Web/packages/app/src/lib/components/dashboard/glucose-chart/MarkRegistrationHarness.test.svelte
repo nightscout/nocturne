@@ -67,6 +67,7 @@
       rate: 0.5 + (i % 4) * 0.25,
       scheduledRate: undefined,
       extendedBolusRate: undefined,
+      countedByBolus: undefined,
       origin: BasalDeliveryOrigin.Inferred,
       fillColor: ChartColor.InsulinTempBasal,
       strokeColor: ChartColor.InsulinTempBasal,

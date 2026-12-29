@@ -135,6 +135,28 @@ fn a_child_listed_first_runs_after_its_parent_and_sees_its_fire_on_the_same_tick
 }
 
 #[test]
+fn a_chain_of_rules_of_any_length_runs_parents_first() {
+    const LENGTH: u128 = 5_000;
+    let mut rules: Vec<Rule> = (2..=LENGTH)
+        .rev()
+        .map(|n| rule(n, ConditionKind::AlertState, firing_of(n - 1)))
+        .collect();
+    rules.push(rule(1, ConditionKind::Threshold, below(70)));
+
+    let ordered_on_a_small_stack = std::thread::Builder::new()
+        .stack_size(256 * 1024)
+        .spawn(move || {
+            replay(&rules, [reading(0, 60)], ReplayOptions::default())
+                .unwrap()
+                .order
+        })
+        .unwrap();
+
+    let parents_first: Vec<Uuid> = (1..=LENGTH).map(id).collect();
+    assert_eq!(ordered_on_a_small_stack.join().unwrap(), parents_first);
+}
+
+#[test]
 fn a_cycle_keeps_the_given_order() {
     let rules = [
         rule(1, ConditionKind::AlertState, firing_of(2)),
@@ -627,6 +649,115 @@ fn the_leaf_log_records_the_first_observation_and_every_flip() {
                 { "leaf_id": 1, "points": [{ "at_ms": ms(0), "value": true }] }
             ]
         }])
+    );
+}
+
+/// The points of `rule`'s node `node`: minutes, and the truth from then on.
+fn node_points(
+    rules: &[Rule],
+    ticks: Vec<ReplayTick>,
+    rule: u128,
+    node: usize,
+) -> Vec<(i64, Truth)> {
+    let options = ReplayOptions {
+        include_nodes: true,
+        until: Some(t(60)),
+        ..ReplayOptions::default()
+    };
+    let out = replay(rules, ticks, options).unwrap();
+    let logs = out.node_transitions.unwrap();
+    let log = logs.iter().find(|log| log.rule_id == id(rule)).unwrap();
+    log.nodes[node]
+        .iter()
+        .map(|p| ((p.at - t(0)).num_minutes(), p.value))
+        .collect()
+}
+
+#[test]
+fn the_node_log_holds_containers_and_leaves_in_pre_order() {
+    let body = json!({
+        "operator": "or",
+        "conditions": [
+            { "type": "not", "not": { "child": { "type": "threshold", "threshold": below(70) } } },
+            { "type": "threshold", "threshold": below(50) }
+        ]
+    });
+    let rules = [rule(1, ConditionKind::Composite, body)];
+    let ticks = [reading(0, 100), reading(5, 60)];
+    let options = ReplayOptions {
+        include_nodes: true,
+        ..ReplayOptions::default()
+    };
+
+    let ms = |m| t(m).timestamp_millis();
+    let flips =
+        |from: bool| json!([{ "at_ms": ms(0), "value": from }, { "at_ms": ms(5), "value": !from }]);
+    let out = replay(&rules, ticks.clone(), options).unwrap().to_json();
+    assert_eq!(
+        out["node_transitions"],
+        json!([{ "rule_id": id(1).to_string(), "nodes": [
+            { "node_id": 0, "points": flips(true) },
+            { "node_id": 1, "points": flips(true) },
+            { "node_id": 2, "points": flips(false) },
+            { "node_id": 3, "points": [{ "at_ms": ms(0), "value": false }] }
+        ]}])
+    );
+
+    let without = replay(&rules, ticks, ReplayOptions::default())
+        .unwrap()
+        .to_json();
+    assert!(without.get("node_transitions").is_none());
+    assert_eq!(without["leaf_transitions"], out["leaf_transitions"]);
+}
+
+/// Below 70 from minute 0, with no reading from minute 5 to 40: nothing
+/// evaluates the rule at minute 15.
+#[test]
+fn a_sustained_node_turns_true_at_an_evaluation_and_not_in_a_gap() {
+    let low = json!({ "minutes": 15, "child": { "type": "threshold", "threshold": below(70) } });
+    let rules = [rule(1, ConditionKind::Sustained, low)];
+    let gap = |back| {
+        vec![
+            reading(0, 65),
+            reading(5, 65),
+            sample(20, 5, 65),
+            reading(40, back),
+        ]
+    };
+
+    assert_eq!(node_points(&rules, gap(80), 1, 0), vec![(0, Truth::False)]);
+    assert_eq!(
+        node_points(&rules, gap(65), 1, 0),
+        vec![(0, Truth::False), (40, Truth::True)]
+    );
+}
+
+#[test]
+fn a_not_of_an_unknown_fact_is_unknown_in_the_node_log() {
+    let body = json!({ "child": { "type": "iob", "iob": { "operator": ">=", "value": 1 } } });
+    let rules = [rule(1, ConditionKind::Not, body)];
+
+    assert_eq!(
+        node_points(&rules, vec![reading(0, 100)], 1, 0),
+        vec![(0, Truth::Unknown)]
+    );
+}
+
+/// The other alert opens at minute 25, so "not firing" has broken its run.
+#[test]
+fn a_sustained_not_of_another_alert_starts_over_when_that_alert_opens() {
+    let quiet = json!({ "minutes": 15, "child": { "type": "not", "not": { "child": {
+        "type": "alert_state", "alert_state": firing_of(1)
+    } } } });
+    let rules = [
+        rule(1, ConditionKind::Threshold, below(70)),
+        rule(2, ConditionKind::Sustained, quiet),
+    ];
+    let ticks = (0..=6).map(|i| reading(i * 5, if i < 5 { 100 } else { 60 }));
+
+    assert_eq!(
+        node_points(&rules, ticks.collect(), 2, 0),
+        vec![(0, Truth::False), (15, Truth::True), (25, Truth::False)]
     );
 }
 

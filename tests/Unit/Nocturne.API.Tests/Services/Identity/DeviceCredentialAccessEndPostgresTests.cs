@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Data.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -113,6 +114,8 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),
             new FakeTimeProvider(at),
@@ -161,7 +164,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             Mock.Of<ICategoryReadContext>(),
             new FakeTimeProvider(Now));
 
-        var created = await service.CreateSubjectAsync(new LegacySubject { Name = "Camp uploader", Roles = ["readable"] }, maker);
+        var created = await service.CreateSubjectAsync(new LegacySubject { Name = "Camp uploader", Roles = ["readable"] }, maker, hashedSecret: null);
         return (Guid.Parse(created.Id!), created.AccessToken!);
     }
 
@@ -482,7 +485,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
     private async Task RemoveAsync(Seeded seeded)
     {
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(seeded.Contexts, seeded.Tenant);
-        var (outcome, _) = await unit.CommitAsync(ct =>
+        var outcome = await unit.CommitAsync(ct =>
             MembershipRemovals.StageAsync(unit, Revocation(Sessions()), seeded.Tenant, seeded.Maker, Now.UtcDateTime, ct));
         outcome.Should().Be(OwnerGuardedChange.Changed);
     }
@@ -1228,8 +1231,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var removal = DbUnitOfWork.Own(Context(seeded.Tenant));
         await removal.Context.Database.BeginTransactionAsync();
         (await MembershipRemovals.StageAsync(
-                removal, Revocation(Sessions()), seeded.Tenant, seeded.Maker, Now.UtcDateTime, CancellationToken.None))
-            .Outcome.Should().Be(OwnerGuardedChange.Changed);
+                removal, Revocation(Sessions()), seeded.Tenant, seeded.Maker, Now.UtcDateTime, CancellationToken.None)).Should().Be(OwnerGuardedChange.Changed);
         return removal;
     }
 
@@ -1304,7 +1306,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var sessions = Sessions();
         var grants = new OAuthGrantRepository(seeded.Contexts);
         var created = await new GuestLinkService(
-                seeded.Contexts, grants, sessions, Revocation(sessions), new FakeTimeProvider(Now), NullLogger<GuestLinkService>.Instance)
+                seeded.Contexts, grants, new TenantMembershipRepository(seeded.Contexts, AccountLinkRoutes.Off), sessions, Revocation(sessions), new FakeTimeProvider(Now), NullLogger<GuestLinkService>.Instance)
             .CreateGuestLinkAsync(
                 seeded.Maker, creator, "Camp nurse", "https://example.test",
                 ResolvedScopes(RoleSeeds.Caretaker));

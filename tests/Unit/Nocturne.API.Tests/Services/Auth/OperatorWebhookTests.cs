@@ -1,11 +1,11 @@
 using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Auth;
+using Nocturne.Tests.Shared.Connectors;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.Auth;
@@ -142,51 +142,16 @@ public class OperatorWebhookTests
     [MemberData(nameof(Clients))]
     public async Task EveryOperatorWebhookClient_DoesNotFollowARedirect(string name)
     {
-        var port = FreePort();
-        using var listener = new HttpListener();
-        listener.Prefixes.Add($"http://127.0.0.1:{port}/");
-        listener.Start();
-        var requests = 0;
-        var serving = Task.Run(async () =>
-        {
-            while (listener.IsListening)
-            {
-                HttpListenerContext context;
-                try
-                {
-                    context = await listener.GetContextAsync();
-                }
-                catch (Exception ex) when (ex is HttpListenerException or ObjectDisposedException)
-                {
-                    return;
-                }
-
-                Interlocked.Increment(ref requests);
-                context.Response.StatusCode = 302;
-                context.Response.RedirectLocation = $"http://127.0.0.1:{port}/elsewhere";
-                context.Response.Close();
-            }
-        });
+        await using var server = new WireRecordingServer(redirectTo: "/elsewhere");
         var config = new ConfigurationBuilder().Build();
         using var provider = new ServiceCollection().AddAuthenticationAndIdentity(config).BuildServiceProvider();
         var client = provider.GetRequiredService<IHttpClientFactory>().CreateClient(name);
         client.Timeout = TimeSpan.FromMinutes(2);
 
-        var result = await OperatorWebhook.PostAsync(client, $"http://127.0.0.1:{port}/hook", new { slug = "a" }, CancellationToken.None);
+        var result = await OperatorWebhook.PostAsync(client, $"{server.Url}/hook", new { slug = "a" }, CancellationToken.None);
 
-        listener.Stop();
-        await serving;
         result.Outcome.Should().Be(OperatorWebhookOutcome.Refused);
         result.StatusCode.Should().Be(302);
-        requests.Should().Be(1);
-    }
-
-    private static int FreePort()
-    {
-        var probe = new TcpListener(IPAddress.Loopback, 0);
-        probe.Start();
-        var port = ((IPEndPoint)probe.LocalEndpoint).Port;
-        probe.Stop();
-        return port;
+        server.Received.Should().ContainSingle();
     }
 }
