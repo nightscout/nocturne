@@ -149,9 +149,9 @@ public class TreatmentFoodBreakdown
     [JsonPropertyName("attributedCarbs")]
     public decimal AttributedCarbs { get; set; }
 
-    /// <summary>Carbs not yet attributed to specific foods (grams).</summary>
+    /// <summary>Carbs not yet attributed to specific foods (grams), or null when the intake's own carbs are unknown.</summary>
     [JsonPropertyName("unspecifiedCarbs")]
-    public decimal UnspecifiedCarbs { get; set; }
+    public decimal? UnspecifiedCarbs { get; set; }
 
     /// <summary>How many more grams the foods have than the carb intake, as after an edit of its carbs; 0 when they fit.</summary>
     [JsonPropertyName("excessCarbs")]

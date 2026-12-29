@@ -12,6 +12,8 @@ public class AccountBoundRefreshTokenTests
     [Theory]
     [InlineData("a@example.com", "token", "a@example.com", "token")]
     [InlineData("A@Example.com", "token", "a@example.com", "token")]
+    [InlineData("a@example.com", "token", "a@example.com ", "token")]
+    [InlineData(" a@example.com", "token", "a@example.com", "token")]
     [InlineData("b@example.com", "token", "a@example.com", null)]
     [InlineData("a@example.com", "token", null, null)]
     [InlineData("a@example.com", "token", "", null)]

@@ -321,7 +321,7 @@ class Program
         var trustedProxies = builder.AddParameter("trusted-proxies", "127.0.0.1/32")
             .WithPublishMetadata(
                 "Trusted proxy ranges",
-                "Space-separated CIDRs of a CDN in front of this deployment, e.g. Cloudflare's published ranges. Decides whose CF-Connecting-IP header is believed; leave as-is unless a CDN is present, and never set it empty.",
+                "Space-separated CIDRs of a CDN in front of this deployment, e.g. Cloudflare's published ranges. Decides whose X-Forwarded-For header is believed; leave as-is unless a CDN is present, and never set it empty.",
                 defaultValue: "127.0.0.1/32");
 
         // Sources allowed to frame the signed-in app. Empty forbids framing it; share links and

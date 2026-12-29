@@ -51,7 +51,7 @@ public class AddDemoTenantKindsFixture : IAsyncLifetime
         return tenant;
     }
 
-    private static async Task MigrateAsync(string connectionString, string? target = null)
+    internal static async Task MigrateAsync(string connectionString, string? target = null)
     {
         var options = TestContexts.MigrationsOptions(connectionString);
         await using var context = new NocturneDbContext(options);
@@ -109,6 +109,25 @@ public class AddDemoTenantKindsTests(AddDemoTenantKindsFixture fixture) : IClass
             SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
              WHERE c.relname = 'ix_tenant_demo_config_clinic_team_id' AND i.indisvalid
             """)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_run_that_stopped_before_its_history_row_is_finished_by_the_next()
+    {
+        var again = await SharedPostgres.CreateDatabaseAtMigrationAsync(
+            AddDemoTenantKindsFixture.PriorMigration, "add_demo_tenant_kinds_again");
+        await AddDemoTenantKindsFixture.MigrateAsync(again.MigratorConnectionString, "20261128042040_AddDemoTenantKinds");
+        await NpgsqlTestCommands.ExecuteAsync(again.MigratorConnectionString, """
+            DELETE FROM "__EFMigrationsHistory" WHERE "MigrationId" = '20261128042040_AddDemoTenantKinds'
+            """);
+
+        await AddDemoTenantKindsFixture.MigrateAsync(again.MigratorConnectionString, "20261128042040_AddDemoTenantKinds");
+
+        (await NpgsqlTestCommands.ScalarAsync<long>(again.MigratorConnectionString, """
+            SELECT count(*) FROM pg_constraint
+             WHERE conrelid = 'tenant_demo_config'::regclass
+               AND conname IN ('ck_tenant_demo_config_kind', 'FK_tenant_demo_config_teams_clinic_team_id')
+            """)).Should().Be(2);
     }
 
     [Fact]

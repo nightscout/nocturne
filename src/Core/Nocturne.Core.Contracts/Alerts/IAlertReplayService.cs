@@ -121,6 +121,18 @@ public sealed class ReplayWindowTooLargeException : InputRefusedException
 }
 
 /// <summary>
+/// Thrown when a replay request's window is not between <see cref="Earliest"/> and <see cref="Latest"/>, the
+/// days a reading can have with room for the time zone and for the time a rule reads back.
+/// </summary>
+public sealed class ReplayWindowOutOfRangeException()
+    : InputRefusedException(FormattableString.Invariant($"A replay window is between {Earliest:yyyy-MM-dd} and {Latest:yyyy-MM-dd}."))
+{
+    public static readonly DateOnly Earliest = new(1970, 1, 1);
+
+    public static readonly DateOnly Latest = new(9998, 12, 31);
+}
+
+/// <summary>
 /// Thrown when a rule changes more often between two replay ticks than the engine steps
 /// (docs/alerts/engine-semantics.md §8, the bound): the replay fails rather than return a result
 /// cut short.

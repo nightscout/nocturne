@@ -81,12 +81,20 @@ public class TwiistConnectorService
 
         try
         {
-            var (pwdId, reason, resolveError) = await ResolvePatientIdAsync(config, session, cancellationToken);
+            var (pwdId, name, reason, resolveError) = await ResolvePatientIdAsync(config, session, cancellationToken);
             if (pwdId == null)
             {
                 result.Success = false;
                 result.Reason = reason;
                 result.Errors.Add(resolveError!);
+                return result;
+            }
+
+            if (await KeepPersonAsync(
+                    new ListedPerson(pwdId.Trim(), name),
+                    named: !string.IsNullOrWhiteSpace(config.PatientId), cancellationToken) is { } other)
+            {
+                RecordFetchFailure(result, "The Twiist account now follows a different person", other);
                 return result;
             }
 
@@ -237,39 +245,34 @@ public class TwiistConnectorService
     /// otherwise auto-discovers it from the follower overviews endpoint. When no
     /// single patient can be determined, returns the reason the web app words and the detail for the log.
     /// </summary>
-    private async Task<(string? PwdId, ConnectorSyncReason? Reason, string? Error)> ResolvePatientIdAsync(
+    private async Task<(string? PwdId, string? Name, ConnectorSyncReason? Reason, string? Error)> ResolvePatientIdAsync(
         TwiistConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
     {
         if (!string.IsNullOrWhiteSpace(config.PatientId))
-            return (config.PatientId, null, null);
+            return (config.PatientId, null, null, null);
 
         var overviews = await FetchOverviewsAsync(config, session, cancellationToken);
 
         if (overviews == null)
-            return (null, RequestFailure.Reason,
+            return (null, null, RequestFailure.Reason,
                 "Could not reach Twiist. Nocturne will try again at the next sync.");
 
         if (overviews.Count == 0)
-            return (null, ConnectorSyncReason.TwiistFollowsNobody,
+            return (null, null, ConnectorSyncReason.TwiistFollowsNobody,
                 "Connected to Twiist, but this account is not following anyone. In the Twiist app, " +
                 "share data with this account (or sign in with the account the data is shared with), then sync again.");
 
-        var withId = overviews.Where(o => !string.IsNullOrWhiteSpace(o.PwdId)).ToList();
+        var (person, _) = LinkedPerson.Choose(overviews, named: null, o => o.PwdId);
+        if (person is null)
+            return (null, null, ConnectorSyncReason.TwiistFollowsSeveral,
+                $"This Twiist account follows {overviews.Count} people. Following more than one person isn't supported yet.");
 
-        if (withId.Count == 1)
-        {
-            _logger.LogInformation("[{Source}] Auto-discovered Twiist patient from overviews", ConnectorSource);
-            return (withId[0].PwdId, null, null);
-        }
-
-        if (withId.Count == 0)
-            return (null, ConnectorSyncReason.FetchFailed,
+        if (string.IsNullOrWhiteSpace(person.PwdId))
+            return (null, null, ConnectorSyncReason.FetchFailed,
                 "Connected to Twiist, but no shared patient id was returned. Confirm data sharing is active in the Twiist app, then sync again.");
 
-        // More than one followed patient: we can't pick automatically.
-        var names = string.Join(", ", withId.Select(o => o.PwdNickname ?? o.PwdId));
-        return (null, ConnectorSyncReason.TwiistFollowsSeveral,
-            $"This Twiist account follows multiple people ({names}). Following more than one person isn't supported yet.");
+        _logger.LogInformation("[{Source}] Auto-discovered Twiist patient from overviews", ConnectorSource);
+        return (person.PwdId, person.PwdNickname, null, null);
     }
 
     private async Task<List<TwiistOverview>?> FetchOverviewsAsync(

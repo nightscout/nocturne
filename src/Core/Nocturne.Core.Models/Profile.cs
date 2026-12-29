@@ -241,6 +241,24 @@ public class Profile
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
 
     /// <summary>
+    /// This document without the fields that name the phone a remote command goes to. The fields no property
+    /// names are left out whole, since any of them can hold a token (Trio's <c>watchDeviceToken</c>).
+    /// </summary>
+    public Profile WithoutPushTarget()
+    {
+        if (this is { LoopSettings: null, DeviceToken: null, BundleIdentifier: null, TeamId: null, ExtensionData: null })
+            return this;
+
+        var copy = (Profile)MemberwiseClone();
+        copy.LoopSettings = LoopSettings?.WithoutPushTarget();
+        copy.DeviceToken = null;
+        copy.BundleIdentifier = null;
+        copy.TeamId = null;
+        copy.ExtensionData = null;
+        return copy;
+    }
+
+    /// <summary>
     /// Whether this profile is managed by an external service (e.g. Glooko)
     /// </summary>
     [NocturneOnly]

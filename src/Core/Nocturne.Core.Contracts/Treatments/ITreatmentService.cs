@@ -167,6 +167,26 @@ public interface ITreatmentService
         Treatment treatment, bool upload, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The treatment <see cref="PatchTreatmentAsync"/> would write for <paramref name="patchData"/> over
+    /// <paramref name="stored"/>, which stays as it is; or null when the patch cannot be merged, which the write refuses.
+    /// </summary>
+    Treatment? Patched(Treatment stored, JsonElement patchData);
+
+    /// <summary>
+    /// Whether writing <paramref name="written"/>, or a write or a delete under one of <paramref name="ids"/>,
+    /// reaches a stored profile switch, one the caller's history clamp hides included.
+    /// </summary>
+    /// <param name="written">The treatments to write, as prepared for the write; none for a delete.</param>
+    /// <param name="ids">The ids the client named beside those the treatments carry.</param>
+    /// <param name="create">
+    /// Whether they are the ids of a create, which reaches a stored treatment by its own id or the one reads serve
+    /// it under. An edit or a delete also reaches it by the ObjectId its id hashes to, a scan no upload may cost.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the read.</param>
+    Task<bool> ReachesAProfileSwitchAsync(
+        IReadOnlyCollection<Treatment> written, IReadOnlyCollection<string> ids, bool create, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Get treatments modified after <paramref name="lastModifiedMills"/>, including StateSpan-derived temp basals.
     /// Used by the v3 incremental sync endpoint.
     /// </summary>
