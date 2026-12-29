@@ -1,6 +1,8 @@
+using System.Data.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -135,8 +137,8 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     private static async Task<IActionResult> RunAsync(Act act, ShareLinkController request) => (act switch
     {
         Act.Rotate => await request.RotateShareLink(ct: Ct),
-        Act.Replace => await request.RotateShareLink(replace: true, Ct),
-        Act.TurnOn => await request.RotateShareLink(replace: false, Ct),
+        Act.Replace => await request.RotateShareLink(replace: true, ct: Ct),
+        Act.TurnOn => await request.RotateShareLink(replace: false, ct: Ct),
         Act.TurnOff => await request.DisableShareLink(Ct),
         Act.SetScopes => await request.SetShareLinkScopes(new SetShareScopesRequest([Scope.GlucoseRead, Scope.TreatmentsRead]), Ct),
         Act.GiveFullHistory => await request.SetShareLinkFullHistory(new SetShareFullHistoryRequest(true), Ct),
@@ -267,6 +269,59 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
         (await Tokens(s).ResolveWithoutRecordingAccessAsync(FirstToken, Ct)).Should().BeNull();
         (await Tokens(s).ResolveWithoutRecordingAccessAsync(SecondToken, Ct) is not null).Should().Be(rotates);
         await Shares(s).DisableAsync(s.Tenant);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task A_change_of_the_site_evicts_the_link_or_address_it_replaced_not_the_one_it_found_when_it_started(
+        bool renamed, bool deletes)
+    {
+        var s = await SeedAsync("site");
+        var address = $"moved-{s.Tenant:N}"[..20];
+        var key = renamed
+            ? TenantResolutionMiddleware.TenantCacheKey(address) : $"share-token:{CredentialHash.ShareToken(FirstToken)}";
+        var cached = new WhenCommitting(() => _cache.Set(key, new TenantContext(s.Tenant, address, "Cached", true, false)));
+        var changing = new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, s.Tenant, [cached]));
+
+        await QueueAsync(
+            s, holder => holder.LockTenantOwnersAsync(s.Tenant, Ct),
+            async () =>
+            {
+                if (renamed)
+                    (await TestTenantService.Build(Contexts(s.Tenant)).ChangeSlugAsync(s.Tenant, address)).IsValid.Should().BeTrue();
+                else
+                    await Shares(s, mints: FirstToken).RotateAsync(s.Tenant);
+            },
+            async () =>
+            {
+                var service = TestTenantService.Build(changing, cache: _cache);
+                if (deletes)
+                    await service.DeleteAsync(s.Tenant);
+                else
+                    await service.UpdateAsync(s.Tenant, "Site", isActive: false);
+                return true;
+            });
+
+        cached.Ran.Should().BeTrue();
+        _cache.TryGetValue(key, out _).Should().BeFalse();
+        if (!deletes)
+            await Shares(s).DisableAsync(s.Tenant);
+    }
+
+    private sealed class WhenCommitting(Action act) : DbTransactionInterceptor
+    {
+        public bool Ran { get; private set; }
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            Ran = true;
+            act();
+            return ValueTask.FromResult(result);
+        }
     }
 
     [Theory]
@@ -476,6 +531,64 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
         member.EffectivePermissions().Should().BeEmpty();
         (await PublicAuditAsync(s)).Should().BeEquivalentTo(
             audited.Append(AuthAuditEventType.RoleRemoved), "turning off takes the one category away, and the refusal adds no row");
+    }
+
+    /// <summary>Two tabs show the same link, and both replace it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_caller_does_not_replace_a_link_they_have_not_read(bool atOnce)
+    {
+        var s = await SeedAsync("named");
+        var shown = (await Shares(s).GetAsync(s.Tenant, Ct)).LinkCreatedAt;
+        shown.Should().NotBeNull();
+        var firstRequest = await StartAsync(s);
+        var secondRequest = await StartAsync(s);
+        IActionResult? first = null;
+        Func<Task> replaceFirst = async () => first = (await firstRequest.RotateShareLink(true, shown, Ct)).Result;
+        Func<Task<IActionResult>> replaceSecond = async () => (await secondRequest.RotateShareLink(true, shown, Ct)).Result!;
+
+        IActionResult second;
+        if (atOnce)
+        {
+            second = await QueueAsync(s, s.Public, replaceFirst, replaceSecond);
+        }
+        else
+        {
+            await replaceFirst();
+            second = await replaceSecond();
+        }
+
+        var sent = LinkOf(first!);
+        ShareLinkControllerTests.ShouldSayTheLinkWasReplaced(second);
+        (await Tokens(s).ResolveByTokenAsync(TokenOf(sent))).Should().NotBeNull();
+
+        var again = LinkOf((await (await StartAsync(s)).RotateShareLink(true, sent.LinkCreatedAt, Ct)).Result!);
+        (await Tokens(s).ResolveByTokenAsync(TokenOf(sent))).Should().BeNull();
+        (await Tokens(s).ResolveByTokenAsync(TokenOf(again))).Should().NotBeNull();
+    }
+
+    /// <summary>The commit lands and reports failure, so the second run finds a link made at another time: its own.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_caller_whose_replacement_ran_again_gets_a_link_unless_another_replaced_theirs(bool replacedMeanwhile)
+    {
+        var s = await SeedAsync("named-again");
+        var shown = (await Shares(s).GetAsync(s.Tenant, Ct)).LinkCreatedAt;
+        ShareLinkDto? theirs = null;
+        var fault = new FirstTransactionFault(TransactionFault.AfterCommit, async () =>
+        {
+            if (replacedMeanwhile)
+                theirs = await Shares(s).RotateAsync(s.Tenant);
+        });
+
+        var result = (await (await StartAsync(s, fault)).RotateShareLink(true, shown, Ct)).Result!;
+
+        fault.Fired.Should().BeTrue();
+        if (replacedMeanwhile)
+            ShareLinkControllerTests.ShouldSayTheLinkWasReplaced(result);
+        (await Tokens(s).ResolveByTokenAsync(TokenOf(theirs ?? LinkOf(result)))).Should().NotBeNull();
     }
 
     [Fact]

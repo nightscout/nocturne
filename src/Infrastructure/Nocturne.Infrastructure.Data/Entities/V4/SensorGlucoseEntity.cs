@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
@@ -11,10 +12,16 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.SensorGlucose
 /// </summary>
 [Table(TableName)]
-public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IDuplicateFlagged, IWriteBackSent, IUpstreamFingerprinted, IMovedRow
+public class SensorGlucoseEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IDuplicateFlagged, IWriteBackSent, IUpstreamFingerprinted, IMovedRow, IPersonEditedEntity, IPartlyMarkedEdits
 {
     /// <summary>The table's name, as a <see cref="Nocturne.Core.Models.StoredTombstone"/> names it.</summary>
     public const string TableName = "sensor_glucose";
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [ConcurrencyCheck]
+    [Column("edited_fields")]
+    public string[]? EditedFields { get; set; }
 
     /// <inheritdoc />
     [AuditIgnored]

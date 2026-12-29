@@ -77,12 +77,11 @@ While readings are missing, glucose rules cannot alert at all. That is why
 every setup that relies on alerts also needs a **Signal loss** rule (see
 [Conditions](/docs/alerts/conditions#signal-loss)).
 
-<Callout type="info" title="The simulator and Replay fill gaps with the last reading">
+<Callout type="info" title="The simulator and Replay do the same in a gap">
 
-  This simulator, and **Replay** in the app, check every 5 minutes whether or
-  not a reading arrived, reusing the last reading through a gap. Around a gap,
-  a sustained glucose rule can therefore alert earlier in a replay than it
-  would have at the time.
+  This simulator, and **Replay** in the app, also check a glucose rule only when a
+  reading arrives. A sustained glucose rule therefore does not become true in a
+  gap, and it alerts in a replay when it would have at the time.
 
 </Callout>
 

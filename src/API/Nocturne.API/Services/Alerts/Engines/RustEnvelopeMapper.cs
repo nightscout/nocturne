@@ -81,13 +81,14 @@ internal static class RustEnvelopeMapper
         };
     }
 
+    /// <summary>A null step stays null, which the engine refuses.</summary>
     public static RustRenotify? BuildRenotify(AlertRenotify? renotify) =>
         renotify is null
             ? null
             : new RustRenotify
             {
                 IntervalMinutes = renotify.IntervalMinutes,
-                Steps = [.. renotify.Steps.Select(s => new RustEscalationStep(s.After, s.Level))],
+                Steps = [.. renotify.Steps.Select(s => s is null ? null : new RustEscalationStep(s.After, s.Level))],
             };
 
     public static RustSupersession? BuildSupersession(AlertSupersession? supersession) =>
@@ -118,7 +119,7 @@ internal static class RustEnvelopeMapper
                 AwaitingRearm = state.AwaitingRearm,
                 HeldSince = Utc(state.HeldSince),
                 RenotifyFrom = Utc(state.RenotifyFrom),
-                AcknowledgedAt = Utc(state.Answer?.At),
+                AcknowledgedAt = Utc(state.Answer?.GivenAt ?? state.Answer?.At),
                 WatchedUntil = Utc(state.Answer?.WatchedUntil),
                 SnoozedUntil = Utc(state.Answer?.SnoozedUntil),
                 SilencedSince = Utc(state.Answer?.SilencedSince),
@@ -248,7 +249,6 @@ internal static class RustEnvelopeMapper
             GlucoseSeries = ctx.GlucoseSeries.Count == 0
                 ? null
                 : ctx.GlucoseSeries.Select(p => new WireSeriesPoint(Utc(p.At)!.Value, p.Mgdl)).ToList(),
-            ActiveAlertsUnknown = ctx.ActiveAlertsUnknown ? true : null,
             ActiveAlerts = ctx.ActiveAlerts.Count == 0
                 ? null
                 : ctx.ActiveAlerts
@@ -256,6 +256,7 @@ internal static class RustEnvelopeMapper
                         kv.Key, kv.Value.State, Utc(kv.Value.TriggeredAt)!.Value, Utc(kv.Value.AcknowledgedAt),
                         Utc(kv.Value.UnacknowledgedSince), Utc(kv.Value.DeliveredAt)))
                     .ToList(),
+            ActiveAlertsUnknown = ctx.ActiveAlertsUnknown ? true : null,
             LastApsCycleAt = Utc(ctx.LastApsCycleAt),
             LastApsEnactedAt = Utc(ctx.LastApsEnactedAt),
             PumpBatteryPercent = ctx.PumpBatteryPercent,
@@ -290,8 +291,10 @@ internal static class RustEnvelopeMapper
             TargetHigh = ctx.TargetHigh,
             TargetRangeHoldsUntil = Utc(ctx.TargetRangeHoldsUntil),
             LastCarbAt = Utc(ctx.LastCarbAt),
+            LastCarbUnknown = ctx.LastCarbUnknown ? true : null,
             LastFluidAt = Utc(ctx.LastFluidAt),
             LastBolusAt = Utc(ctx.LastBolusAt),
+            LastBolusUnknown = ctx.LastBolusUnknown ? true : null,
             TenantTimeZoneId = ctx.TenantTimeZoneId is { Length: > 0 } tenantZone
                 ? TimeZoneHelper.ToIanaIdIfWindows(tenantZone)
                 : ctx.TenantTimeZoneId,
@@ -316,13 +319,13 @@ internal static class RustEnvelopeMapper
             OverrunStateSpans = ctx.OverrunStateSpans.Count == 0
                 ? null
                 : ctx.OverrunStateSpans.Select(k => new WireStateSpanKey(WireEnum(k.Category), k.State)).ToList(),
-            ActiveTrackersUnknown = ctx.ActiveTrackersUnknown ? true : null,
             ActiveTrackers = ctx.ActiveTrackers.Count == 0
                 ? null
                 : ctx.ActiveTrackers
                     .Select(kv => new WireTrackerReference(
                         kv.Key, Utc(kv.Value.ReferenceAt)!.Value, Utc(kv.Value.RecordedAt), kv.Value.IsScheduled))
                     .ToList(),
+            ActiveTrackersUnknown = ctx.ActiveTrackersUnknown ? true : null,
             SleepSessionActive = ctx.SleepSessionActive,
             SleepSessionUnknown = ctx.SleepSessionUnknown ? true : null,
             SensorState = ctx.SensorState is { } sensor
@@ -500,8 +503,10 @@ internal static class RustEnvelopeMapper
         [JsonPropertyName("target_high")] public decimal? TargetHigh { get; init; }
         [JsonPropertyName("target_range_holds_until")] public DateTime? TargetRangeHoldsUntil { get; init; }
         [JsonPropertyName("last_carb_at")] public DateTime? LastCarbAt { get; init; }
+        [JsonPropertyName("last_carb_unknown")] public bool? LastCarbUnknown { get; init; }
         [JsonPropertyName("last_fluid_at")] public DateTime? LastFluidAt { get; init; }
         [JsonPropertyName("last_bolus_at")] public DateTime? LastBolusAt { get; init; }
+        [JsonPropertyName("last_bolus_unknown")] public bool? LastBolusUnknown { get; init; }
         [JsonPropertyName("tenant_time_zone_id")] public string? TenantTimeZoneId { get; init; }
         [JsonPropertyName("active_pump_modes")] public List<WirePumpMode>? ActivePumpModes { get; init; }
         [JsonPropertyName("active_pump_modes_unknown")] public bool? ActivePumpModesUnknown { get; init; }

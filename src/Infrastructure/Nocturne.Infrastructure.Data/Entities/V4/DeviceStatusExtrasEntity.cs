@@ -10,8 +10,13 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.DeviceStatusExtras
 /// </summary>
 [Table("device_status_extras")]
-public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified
+public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified, IWriteBackSentId
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_id")]
+    public string? WriteBackSentId { get; set; }
+
     /// <summary>
     /// The unique identifier of the tenant this record belongs to.
     /// </summary>

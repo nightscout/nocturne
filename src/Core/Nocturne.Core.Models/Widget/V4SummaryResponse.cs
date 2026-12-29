@@ -9,11 +9,26 @@ namespace Nocturne.Core.Models.Widget;
 public class V4SummaryResponse
 {
     /// <summary>
-    /// Current (most recent) glucose reading, however old it is. Null when there is none, and when the most recent
-    /// one has no value.
+    /// Current glucose reading: the newest one, however old it is, or the primary CGM's while
+    /// <see cref="CurrentHoldsUntilMills"/> is set. Null when there is none, and when the newest one has no value.
     /// </summary>
     [JsonPropertyName("current")]
     public V4GlucoseReading? Current { get; set; }
+
+    /// <summary>
+    /// Set while a CGM is named the primary and sends: <see cref="Current"/> is that CGM's reading, and stays the current
+    /// one until it sends another or until this time, although another CGM may have a newer reading. In milliseconds
+    /// since Unix epoch.
+    /// </summary>
+    [JsonPropertyName("currentHoldsUntilMills")]
+    public long? CurrentHoldsUntilMills { get; set; }
+
+    /// <summary>
+    /// What needs a person's eye about the primary CGM: it sends no usable readings, or it ended and another CGM is in
+    /// use. Null otherwise, when the read failed, on a public share, and when the caller may not read glucose.
+    /// </summary>
+    [JsonPropertyName("primaryCgm")]
+    public V4PrimaryCgmNotice? PrimaryCgm { get; set; }
 
     /// <summary>
     /// Historical glucose readings for trend display.
@@ -37,11 +52,12 @@ public class V4SummaryResponse
     public bool IobKnown { get; set; }
 
     /// <summary>
-    /// Whether <see cref="IobKnown"/> is false because no insulin action time is set (no insulin, or
-    /// one with no action time) while insulin with no curve of its own is on board.
+    /// When <see cref="IobKnown"/> is false because the calculation lacked settings, every one it
+    /// lacked; null when IOB is known, no insulin stood in the window, the calculation failed, or older insulin
+    /// that the reader may not see could still act.
     /// </summary>
-    [JsonPropertyName("noInsulinActionTime")]
-    public bool NoInsulinActionTime { get; set; }
+    [JsonPropertyName("iobMissingSettings")]
+    public IReadOnlyList<MissingTherapySetting>? IobMissingSettings { get; set; }
 
     /// <summary>
     /// Current carbs on board in grams. 0 when <see cref="CobKnown"/> is false.
@@ -59,7 +75,8 @@ public class V4SummaryResponse
 
     /// <summary>
     /// When <see cref="CobKnown"/> is false because the calculation lacked settings, every one it
-    /// lacked; null when COB is known, no carbs stood in the window or the calculation failed.
+    /// lacked; null when COB is known, no carbs stood in the window, the calculation failed, or older insulin
+    /// or carbs that the reader may not see could still act.
     /// </summary>
     [JsonPropertyName("cobMissingSettings")]
     public IReadOnlyList<MissingTherapySetting>? CobMissingSettings { get; set; }
@@ -131,7 +148,8 @@ public class V4SummaryResponse
     /// <summary>
     /// The bounds <see cref="Current"/>'s <see cref="V4GlucoseReading.Status"/> was classified
     /// against: the tenant's enabled threshold alert rules over the configured defaults, or the
-    /// defaults alone on a public share. Null when there is no current reading, the thresholds
+    /// defaults alone on a public share. A rule whose limit is the profile's target takes part only for a
+    /// caller who may read the therapy profile. Null when there is no current reading, the thresholds
     /// could not be read, or the caller may not read glucose.
     /// </summary>
     [JsonPropertyName("thresholds")]

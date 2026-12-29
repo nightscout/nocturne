@@ -72,9 +72,8 @@ public class PumpSnapshot : V4RecordBase, IPatientDeviceLinked
 
     /// <summary>
     /// Canonical closed-loop operating mode (a <see cref="PumpModeState"/> name such as
-    /// "Automatic" or "Manual"), when the source reports it. Drives
-    /// <see cref="StateSpanCategory.PumpMode"/> Automatic/Manual span transitions. Null for sources
-    /// that report no mode signal.
+    /// "Automatic" or "Manual"), when the source reports it. Read before <see cref="PumpStatus"/>, which
+    /// holds the running mode of AAPS (<see cref="PumpModeReport"/>).
     /// </summary>
     public string? PumpMode { get; set; }
 

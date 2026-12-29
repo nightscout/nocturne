@@ -100,10 +100,10 @@ public class AlertChannelStatesRelayTests
             null, true, null, null, [discord]);
         IReadOnlyList<RustValidationIssue> noIssues = [];
 
-        LowCoverage.Covers(rule, noIssues, await StatesAsync(relay, discord)).Should().BeTrue();
+        LowCoverage.Covers(rule, noIssues, await StatesAsync(relay, discord), Mock.Of<IRuleScopeClassifier>()).Should().BeTrue();
 
         relay.Health = TestRelayGate.PlanEnded;
-        LowCoverage.Covers(rule, noIssues, await StatesAsync(relay, discord)).Should().BeFalse();
+        LowCoverage.Covers(rule, noIssues, await StatesAsync(relay, discord), Mock.Of<IRuleScopeClassifier>()).Should().BeFalse();
     }
 
     [Fact]

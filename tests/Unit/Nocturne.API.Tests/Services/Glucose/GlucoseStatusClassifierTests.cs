@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.V4;
@@ -25,30 +26,103 @@ public class GlucoseStatusClassifierTests
         new(Guid.NewGuid(), Guid.NewGuid(), "rule", type, conditionParams, severity, "{}", 0, false, null);
 
     [Fact]
-    public void ResolveThresholds_noRules_returnsTheConfiguredDefaults()
+    public async Task ResolveThresholds_noRules_returnsTheConfiguredDefaults()
     {
         var classifier = NewClassifier();
 
-        var resolved = classifier.ResolveThresholds([]);
+        var resolved = await ResolveAsync(classifier, targets: null);
 
         resolved.Should().Be(classifier.Defaults);
         resolved.Should().Be(Defaults, "the fixture's defaults mirror the configured constants");
     }
 
     [Fact]
-    public void ResolveThresholds_readsOnlyThresholdRulesAndSkipsOnesItCannotParse()
+    public async Task ResolveThresholds_readsOnlyThresholdRulesAndSkipsOnesItCannotParse()
     {
-        var resolved = NewClassifier().ResolveThresholds(
-        [
+        var resolved = await ResolveAsync(NewClassifier(), targets: null,
             Rule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value":65}""", AlertRuleSeverity.Warning),
             Rule(AlertConditionType.Threshold, """{"schema_version":2,"operator":">","value":220}""", AlertRuleSeverity.Warning),
             Rule(AlertConditionType.Threshold, "not json", AlertRuleSeverity.Critical),
             Rule(AlertConditionType.Threshold, """{"schema_version":2,"value":300}""", AlertRuleSeverity.Critical),
             Rule(AlertConditionType.Threshold, """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""", AlertRuleSeverity.Critical),
-            Rule(AlertConditionType.RateOfChange, """{"schema_version":2,"operator":"<=","value":-2}""", AlertRuleSeverity.Critical),
-        ]);
+            Rule(AlertConditionType.RateOfChange, """{"schema_version":2,"operator":"<=","value":-2}""", AlertRuleSeverity.Critical));
 
         resolved.Should().Be(new TenantOverviewThresholds(55, 65, 220, 260));
+    }
+
+    private static Task<TenantOverviewThresholds> ResolveAsync(
+        GlucoseStatusClassifier classifier, ITargetRangeResolver? targets, params AlertRuleSnapshot[] rules) =>
+        classifier.ResolveThresholdsAsync(rules, targets, Now, CancellationToken.None);
+
+    private static Mock<ITargetRangeResolver> Targets((double Low, double High)? target)
+    {
+        var targets = new Mock<ITargetRangeResolver>(MockBehavior.Strict);
+        targets.Setup(t => t.FindBGTargetRangeAsync(new DateTimeOffset(Now).ToUnixTimeMilliseconds(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(target);
+        return targets;
+    }
+
+    private static AlertRuleSnapshot Threshold(string op, string limit, AlertRuleSeverity severity = AlertRuleSeverity.Warning) =>
+        Rule(AlertConditionType.Threshold, $$"""{"schema_version":2,"operator":"{{op}}",{{limit}}}""", severity);
+
+    private const string TargetLow = "\"value_from\":{\"fact\":\"target_low\"}";
+    private const string TargetHigh = "\"value_from\":{\"fact\":\"target_high\"}";
+
+    [Fact]
+    public async Task ResolveThresholds_aTargetRuleAlone_takesTheTargetInEffect()
+    {
+        (await ResolveAsync(NewClassifier(), Targets((95, 140)).Object, Threshold("<", TargetLow)))
+            .Should().Be(Defaults with { Low = 95 });
+        (await ResolveAsync(NewClassifier(), Targets((95, 140)).Object, Threshold(">", TargetHigh)))
+            .Should().Be(Defaults with { High = 140 });
+    }
+
+    [Fact]
+    public async Task ResolveThresholds_addsTheOffsetOfATargetRule()
+    {
+        var resolved = await ResolveAsync(NewClassifier(), Targets((95, 140)).Object,
+            Threshold("<", """ "value_from":{"fact":"target_low","offset":-30} """, AlertRuleSeverity.Critical),
+            Threshold(">", """ "value_from":{"fact":"target_high","offset":100.5} """, AlertRuleSeverity.Critical));
+
+        resolved.Should().Be(Defaults with { UrgentLow = 65, UrgentHigh = 240.5 });
+    }
+
+    [Theory]
+    [InlineData(85, 95)]
+    [InlineData(100, 100)]
+    public async Task ResolveThresholds_aTargetRuleBesideANumber_mostConservativeWins(int number, double low)
+    {
+        var targets = Targets((95, 140));
+
+        var resolved = await ResolveAsync(NewClassifier(), targets.Object,
+            Threshold("<", $"\"value\":{number}"), Threshold("<", TargetLow), Threshold(">", TargetHigh));
+
+        resolved.Should().Be(Defaults with { Low = low, High = 140 });
+        targets.Verify(
+            t => t.FindBGTargetRangeAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ResolveThresholds_withoutATarget_leavesOutTheTargetRuleOnly()
+    {
+        var failing = new Mock<ITargetRangeResolver>();
+        failing.Setup(t => t.FindBGTargetRangeAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("boom"));
+
+        foreach (var targets in new[] { null, Targets(null).Object, failing.Object })
+        {
+            (await ResolveAsync(NewClassifier(), targets, Threshold("<", TargetLow), Threshold(">", "\"value\":220")))
+                .Should().Be(Defaults with { High = 220 });
+        }
+    }
+
+    [Fact]
+    public async Task ResolveThresholds_withoutATargetRule_readsNoTarget()
+    {
+        var targets = new Mock<ITargetRangeResolver>(MockBehavior.Strict);
+
+        (await ResolveAsync(NewClassifier(), targets.Object, Threshold("<", "\"value\":65")))
+            .Should().Be(Defaults with { Low = 65 });
     }
 
     [Fact]

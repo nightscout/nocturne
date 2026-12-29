@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -11,11 +12,19 @@ namespace Nocturne.API.Services.Identity;
 public class AccessRequestService(
     ISubjectRepository subjects,
     ITenantMembershipRepository members,
+    ITenantRepository tenants,
     ITenantRoleService tenantRoleService,
     TimeProvider time,
     ILogger<AccessRequestService> logger,
     DirectMembership directMembership) : IAccessRequestService
 {
+    /// <inheritdoc />
+    public async Task<bool> IsMadeOnAsync(SubjectRecord requester, Guid tenantId, CancellationToken ct = default) =>
+        requester.AccessRequestTenantId is { } madeOn
+            ? madeOn == tenantId
+            : await members.FindLatestRequestAsync(tenantId, requester.Id, ct) is not null
+                || await InstanceStanding.IsOnlyTenantAsync(tenants, tenantId, ct);
+
     /// <inheritdoc />
     public async Task<ApproveAccessRequestResult> ApproveAsync(
         Guid subjectId,
@@ -41,6 +50,14 @@ public class AccessRequestService(
             await subjects.UpdateAsync(subjectId, SubjectEdit.AccessApproved, ct);
             LogApproved(subjectId, roleIds.Count);
             return new ApproveAccessRequestResult(ApproveAccessRequestOutcome.Approved);
+        }
+
+        if (!await IsMadeOnAsync(subject, tenant, ct))
+        {
+            return new ApproveAccessRequestResult(
+                subject.AccessRequestTenantId is null
+                    ? ApproveAccessRequestOutcome.SiteUnknown
+                    : ApproveAccessRequestOutcome.MadeElsewhere);
         }
 
         var roleGrant = await tenantRoleService.ValidateRoleGrantAsync(tenant, roleIds, granterScopes, ct);
@@ -83,13 +100,14 @@ public class AccessRequestService(
                 },
                 async (writers, token) =>
                 {
-                    if (await writers.Members.FindLatestRequestAsync(tenant, subjectId, token) is { Status: MembershipRequestRecord.Pending } request)
-                    {
-                        await writers.Members.DecideRequestAsync(
-                            tenant, request.Id,
-                            new MembershipRequestDecision(MembershipRequestRecord.Approved, decidedBySubjectId, time.GetUtcNow().UtcDateTime, roleIds),
-                            token);
-                    }
+                    // A requester still pending has no decided request, so one is a decision made meanwhile.
+                    if (await writers.Members.FindLatestRequestAsync(tenant, subjectId, token) is { } request
+                        && (request.Status != MembershipRequestRecord.Pending
+                            || !await writers.Members.DecideRequestAsync(
+                                tenant, request.Id,
+                                new MembershipRequestDecision(MembershipRequestRecord.Approved, decidedBySubjectId, time.GetUtcNow().UtcDateTime, roleIds),
+                                token)))
+                        throw new RefusedCommitException<ApproveAccessRequestOutcome>(ApproveAccessRequestOutcome.NotFound);
                 },
                 caller,
                 ct));

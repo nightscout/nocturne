@@ -97,6 +97,8 @@ public class TenantCreationInviteController(
     {
         if (HttpContext.GetSubjectId() is not { } subjectId)
             return Unauthorized();
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
 
         // Whoever creates the site owns it, and an owner keeps a way in that outlasts the relay.
         if ((await subjects.GetRelayPasskeyStandingAsync(subjectId)).SignsInOnlyThroughRelay)

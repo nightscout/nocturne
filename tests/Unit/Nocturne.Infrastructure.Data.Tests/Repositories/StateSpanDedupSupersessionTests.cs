@@ -4,7 +4,9 @@ using Microsoft.EntityFrameworkCore.Query;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services.Deduplication;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
@@ -121,6 +123,38 @@ public class StateSpanDedupSupersessionTests : IDisposable
         (await _repository.GetStateSpansAsync(category: StateSpanCategory.PumpMode))
             .Should().ContainSingle();
         await TheOneOpenSpanAsync(StateSpanCategory.PumpMode, PumpModeState.Automatic.ToString());
+    }
+
+    /// <summary>A copy edited into another category is a record of its own: neither delete takes the other.</summary>
+    [Theory]
+    [InlineData("target-a", "target-b", false)]
+    [InlineData("target-b", "target-a", false)]
+    [InlineData("target-a", "target-b", true)]
+    [InlineData("target-b", "target-a", true)]
+    public async Task ACopyMovedToAnotherCategory_OutlivesADeleteOfItsOldGroup(string moved, string deleted, bool bulk)
+    {
+        await UpsertInOrderAsync([
+            Preset(StateSpanCategory.TemporaryTarget, "target-a", 0, "Exercise"),
+            Preset(StateSpanCategory.TemporaryTarget, "target-b", 5, "Exercise")]);
+        (await _repository.GetStateSpansAsync(category: StateSpanCategory.TemporaryTarget)).Should().ContainSingle();
+        await _repository.UpdateStateSpanAsync(
+            moved, Preset(StateSpanCategory.Override, moved, 0, "Exercise"), WriteOrigin.Live);
+
+        if (bulk)
+        {
+            (await _context.AuditedSoftDeleteAsync(
+                    _context.StateSpans.Where(s => s.LegacyId == deleted), auditContext: null, "reclassified", DuplicateDelete.EveryCopy))
+                .Should().Be(1);
+        }
+        else
+        {
+            (await _repository.DeleteStateSpanAsync(deleted, WriteOrigin.Live)).Should().ContainSingle()
+                .Which.Category.Should().Be(StateSpanCategory.TemporaryTarget);
+        }
+
+        (await _repository.GetStateSpansAsync(category: StateSpanCategory.Override)).Should().ContainSingle()
+            .Which.OriginalId.Should().Be(moved);
+        (await _repository.GetStateSpansAsync(category: StateSpanCategory.TemporaryTarget)).Should().BeEmpty();
     }
 
     [Theory]
@@ -392,6 +426,25 @@ public class StateSpanDedupSupersessionTests : IDisposable
         deleted.Select(s => s.OriginalId).Should().BeEquivalentTo(["suspend-a", "suspend-b"]);
         (await _context.StateSpans.AsNoTracking().Where(s => s.DeletedAt == null).Select(s => s.LegacyId).ToListAsync())
             .Should().BeEquivalentTo(["treatment-1", "devicestatus-1"]);
+    }
+
+    [Fact]
+    public async Task DeletingATemporaryTarget_ReopensTheOneItsEarlierCopyEnded()
+    {
+        var running = Preset(StateSpanCategory.TemporaryTarget, "running", -3600, "Eating soon");
+        var relayed = Preset(StateSpanCategory.TemporaryTarget, "relayed", 0, "Exercise");
+        relayed.Source = DataSources.TidepoolConnector;
+        var own = Preset(StateSpanCategory.TemporaryTarget, "own", 10, "Exercise");
+        own.Source = DataSources.AndroidAps;
+        await UpsertInOrderAsync([running, relayed, own]);
+        var rows = await _context.StateSpans.AsNoTracking().ToDictionaryAsync(s => s.LegacyId!);
+        rows["running"].SupersededById.Should().Be(rows["relayed"].Id);
+
+        await _repository.DeleteStateSpanAsync("own", WriteOrigin.Live);
+
+        var left = await _context.StateSpans.AsNoTracking().Where(s => s.DeletedAt == null).ToListAsync();
+        var open = left.Should().ContainSingle().Subject;
+        (open.LegacyId, open.EndTimestamp, open.SupersededById).Should().Be(("running", (DateTime?)null, (Guid?)null));
     }
 
     [Fact]

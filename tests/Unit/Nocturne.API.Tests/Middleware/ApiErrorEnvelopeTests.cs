@@ -364,7 +364,7 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
                     .Setup(s => s.GenerateJwtFromAccessTokenAsync(It.IsAny<string>()))
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
                 authorization
-                    .Setup(s => s.GetAllSubjectsAsync())
+                    .Setup(s => s.GetAllSubjectsAsync(It.IsAny<SubjectTokenCeiling?>()))
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
                 authorization
                     .Setup(s => s.GetAllRolesAsync())
@@ -374,11 +374,7 @@ public class ApiErrorEnvelopeTests : IClassFixture<ApiErrorEnvelopeTests.Throwin
                 var iobCobReader = new Mock<IIobCobReader>();
                 iobCobReader
                     .Setup(s =>
-                        s.ReadTotalAsync(
-                            It.IsAny<long>(),
-                            It.IsAny<bool>(),
-                            It.IsAny<CancellationToken>()
-                        )
+                        s.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())
                     )
                     .ThrowsAsync(new InvalidOperationException(BoomMessage));
                 services.AddSingleton(iobCobReader.Object);

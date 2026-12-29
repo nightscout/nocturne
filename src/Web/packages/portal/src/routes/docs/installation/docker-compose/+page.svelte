@@ -245,6 +245,29 @@
       exist, Compose reports an error instead of silently starting PostgreSQL in a newly created
       directory. A path that exists but contains no database is still a new database.
     </p>
+    <p class="text-muted-foreground mb-4">
+      When you update, download the override together with
+      <code class={CODE}>docker-compose.yaml</code>. An old override with a new main file reports
+      the free space of Docker's own disk.
+    </p>
+    <p class="text-muted-foreground mb-4">
+      To let platform administrators see the free space of this disk, create an empty directory on
+      the same disk, but not in the PostgreSQL data directory. Then add its path to
+      <code class={CODE}>.env</code>. The API reads only the free space there, and it has no access
+      to the database files. See
+      <a
+        href="{resolve('docs/configuration')}#free-disk-space"
+        class="text-primary hover:underline"
+      >
+        Free disk space
+      </a>.
+    </p>
+    <CodeBlock
+      code={
+        "sudo mkdir -p /srv/nocturne/disk-probe\n\n# .env\nPOSTGRES_DISK_PROBE_PATH=/srv/nocturne/disk-probe"
+      }
+      class="mb-4"
+    />
     <Callout type="warning" title="Changing the path does not move your database">
       <p>
         A new or empty directory initializes a separate, empty PostgreSQL database. For an existing

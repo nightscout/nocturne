@@ -38,6 +38,7 @@ const {
   convertToDisplayUnits,
   convertFromDisplayUnits,
   formatGlucoseDelta,
+  formatMediumDay,
   displayGlucoseText,
   glucoseTooltipText,
   percentFigure,
@@ -74,7 +75,6 @@ const {
   formatWeekdayDate,
   formatDateTime,
   formatDateDetailed,
-  formatDateForInput,
   formatDateTimeCompact,
   relativeAge,
   relativeTime,
@@ -337,6 +337,11 @@ describe("Glucose conversion", () => {
   });
 
   describe("formatGlucoseRange", () => {
+    it("writes a single target as one value", () => {
+      expect(formatGlucoseRange(110, 110, "mg/dl")).toBe("110 mg/dL");
+      expect(formatGlucoseRange(110, 110, "mmol")).toBe("6.1 mmol/L");
+    });
+
     it("formats range in mg/dL", () => {
       expect(formatGlucoseRange(70, 180, "mg/dl")).toBe("70–180 mg/dL");
     });
@@ -543,17 +548,6 @@ describe("Date formatting", () => {
     it("formats a valid date with full details", () => {
       const result = formatDateDetailed("2025-06-15T10:30:00Z");
       expect(result).not.toBe("Unknown");
-    });
-  });
-
-  describe("formatDateForInput", () => {
-    it("returns empty string for undefined", () => {
-      expect(formatDateForInput(undefined)).toBe("");
-    });
-
-    it("formats for datetime-local input", () => {
-      const result = formatDateForInput("2025-06-15T10:30:00Z");
-      expect(result).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/);
     });
   });
 
@@ -912,4 +906,19 @@ describe("shared relative time (@nocturne/ui)", () => {
       new Date(at).toLocaleDateString("de-DE")
     );
   });
+});
+
+describe("formatMediumDay", () => {
+  it.each(["Pacific/Pago_Pago", "America/Los_Angeles", "Europe/Berlin", "Pacific/Kiritimati"])(
+    "is the written day in %s",
+    (zone) => {
+      vi.stubEnv("TZ", zone);
+      try {
+        expect(formatMediumDay("2026-12-10")).toBe("Dec 10, 2026");
+        expect(formatMediumDay("2027-01-01T00:00:00")).toBe("Jan 1, 2027");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+  );
 });

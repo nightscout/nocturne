@@ -313,6 +313,9 @@
               "value": true
             }
           ],
+          "held_back_by": [
+            "00000000-0000-0000-0000-0000000000b1"
+          ],
           "transition": "hysteresis_started",
           "tracker": {
             "state": "hysteresis",
@@ -347,6 +350,9 @@
               "leaf_id": 1,
               "value": true
             }
+          ],
+          "held_back_by": [
+            "00000000-0000-0000-0000-0000000000b1"
           ],
           "transition": "hysteresis_started",
           "tracker": {

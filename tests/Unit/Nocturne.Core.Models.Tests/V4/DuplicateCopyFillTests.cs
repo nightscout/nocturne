@@ -45,10 +45,12 @@ public class DuplicateCopyFillTests
             Rate = 1.2,
             OriginEvidence = TempBasalOriginEvidence.Reported,
             ScheduledRate = 0.8,
+            ExtendedBolusRate = 0.4,
         }]);
 
         primary.EndTimestamp.Should().BeNull("the device's own temp basal is still running");
         primary.OriginEvidence.Should().BeNull("how the copy's origin was decided says nothing of the primary's");
+        primary.ExtendedBolusRate.Should().BeNull("a temp basal does not become a bolus by its copy");
         primary.ScheduledRate.Should().Be(0.8, "a field the upload left out is still filled");
     }
 

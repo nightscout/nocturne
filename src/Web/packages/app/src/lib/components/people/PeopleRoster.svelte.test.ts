@@ -339,7 +339,8 @@ describe("a person's row", () => {
 
       await expect.element(row().getByTestId("reading-age")).toMatchTextContent(/20\s*m/);
     } finally {
-      readServerClock(Date.now(), Date.now());
+      const reset = Date.now();
+      readServerClock(reset, reset);
     }
   });
 
@@ -440,8 +441,11 @@ describe("a person's row", () => {
     expect(row().getByRole("img", { name: "stable" }).elements()).toHaveLength(0);
   });
 
-  it("shows a lock and no badge when the alert count is null", async () => {
-    await renderOne({ activeAlertCount: undefined });
+  it.each([
+    ["null, as the API sends it", null as unknown as undefined],
+    ["absent", undefined],
+  ])("shows a lock and no badge when the alert count is %s", async (_name, activeAlertCount) => {
+    await renderOne({ activeAlertCount });
 
     await expect.element(row().getByTitle(noAccessTitle)).toBeVisible();
     expect(row().getByTestId("alert-badge").elements()).toHaveLength(0);

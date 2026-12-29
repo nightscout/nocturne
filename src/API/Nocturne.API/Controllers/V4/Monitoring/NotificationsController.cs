@@ -31,6 +31,10 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 /// <see cref="NotificationActionAccess"/>, the rule <see cref="ExecuteAction"/> admits by.
 /// </para>
 /// <para>
+/// <see cref="GetNotifications"/> leaves out each notification whose kind the credential does not read
+/// (<see cref="NotificationReadScopes"/>).
+/// </para>
+/// <para>
 /// <see cref="MarkAsRead"/>, <see cref="MarkAllAsRead"/> and <see cref="DismissNotification"/>
 /// carry no scope gate. They write only the caller's own bookkeeping — <c>read_at</c>, and the
 /// archive flags — on a row the service confines to the caller's subject, and they change no alert
@@ -147,8 +151,11 @@ public class NotificationsController : ControllerBase
             HttpContext.RequestAborted
         );
 
+        var kinds = NotificationReadScopes.KindsReadBy(HttpContext.GetGrantedScopes());
         return Ok(await _actionAccess.ServeAsync(
-            HttpContext.GetAlertAcknowledgementAuthority(), notifications, HttpContext.RequestAborted));
+            HttpContext.GetAlertAcknowledgementAuthority(),
+            [.. notifications.Where(n => kinds.Contains(NotificationReadScopes.KindOf(n.Type)))],
+            HttpContext.RequestAborted));
     }
 
     /// <summary>

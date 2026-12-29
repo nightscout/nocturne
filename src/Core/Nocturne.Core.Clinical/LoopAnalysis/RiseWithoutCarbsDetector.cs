@@ -43,8 +43,9 @@ public static class RiseWithoutCarbsDetector
 
             var doses = c.DosesOf(rise);
             var occurrence = c.Occurrence(rise);
-            occurrence.StartGlucose = c.Nearest(rise, EventEpisode.ReadingToleranceMs) is { } start ? SlotSummary.Round(start.Mgdl) : null;
-            occurrence.Peak = SlotSummary.Round(peak.Mgdl);
+            if (c.Nearest(rise, EventEpisode.ReadingToleranceMs) is { } start)
+                occurrence.SetStart(start);
+            occurrence.SetPeak(peak);
             occurrence.AutomaticBolusUnits = SlotSummary.Round(doses.AutomaticUnits);
             if (doses.Bolus is { } bolus)
             {

@@ -8,6 +8,7 @@ import {
   unwrapChild,
   rowLeafKind,
   rowLeafNode,
+  rowWrappers,
   eyebrow,
   suggestAlertStates,
   waitsOnFiring,
@@ -132,6 +133,27 @@ describe("rowLeafKind / rowLeafNode", () => {
     };
     expect(rowLeafKind(wrapped)).toBe("trend");
     expect(rowLeafNode(wrapped)).toBe(inner);
+  });
+
+  it("walks past the wrappers in any order and number", () => {
+    const leaf = defaultPayload("trend");
+    const group = defaultPayload("composite");
+    for (const inner of [leaf, group]) {
+      const not = (child: ConditionNode): ConditionNode => ({ type: "not", not: { child } });
+      const lasting = (child: ConditionNode): ConditionNode => ({
+        type: "sustained",
+        sustained: { minutes: 5, child },
+      });
+      const wrapped = lasting(not(not(lasting(inner))));
+      expect(rowLeafNode(wrapped)).toBe(inner);
+      expect(rowWrappers(wrapped).map((w) => w.type)).toEqual([
+        "sustained",
+        "not",
+        "not",
+        "sustained",
+      ]);
+    }
+    expect(rowWrappers(leaf)).toEqual([]);
   });
 
   it("returns null for a composite", () => {

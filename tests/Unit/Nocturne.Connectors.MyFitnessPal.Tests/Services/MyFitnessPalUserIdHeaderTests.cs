@@ -1,6 +1,9 @@
+using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.MyFitnessPal.Configurations;
@@ -56,10 +59,7 @@ public class MyFitnessPalUserIdHeaderTests
 
         result.Success.Should().BeTrue();
         source.UserIdsSent.Should().NotBeEmpty().And.OnlyContain(sent => sent == "67890");
-        fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
-            It.IsAny<string>(),
-            It.Is<Dictionary<string, string>>(saved => saved["userId"] == "67890"),
-            It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Secrets.Saved.Should().ContainSingle().Which.Should().Contain("userId", "67890");
     }
 
     [Theory]
@@ -163,38 +163,122 @@ public class MyFitnessPalUserIdHeaderTests
         source.UserIdsSent.Should().NotBeEmpty().And.OnlyContain(sent => sent == "67890");
     }
 
-    private static void ShouldHaveStored(MyFitnessPalClockTests.Fixture fixture, string refreshToken, string userId) =>
-        fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
-            It.IsAny<string>(),
-            It.Is<Dictionary<string, string>>(saved => saved["refreshToken"] == refreshToken && saved["userId"] == userId),
-            It.IsAny<CancellationToken>()), Times.Once);
+    [Theory]
+    [InlineData(MyFitnessPalConstants.Endpoints.GraphQl)]
+    [InlineData(MyFitnessPalConstants.Endpoints.Diary)]
+    public async Task EachHost_IsSentTheTokenTheAccountAndTheClient(string path)
+    {
+        var source = new RecordingSource(TokenFor("67890"));
+        var fixture = new MyFitnessPalClockTests.Fixture(Clock, [], source: source);
 
-    /// <summary>MyFitnessPal with one token answer, keeping the path and <c>mfp-user-id</c> of each request it receives.</summary>
+        await fixture.Service.SyncDataAsync(FoodRequest(), fixture.Config, CancellationToken.None);
+
+        var headers = source.Sent.Should().ContainSingle(sent => sent.Path == path).Which.Headers;
+        headers.Should().Contain(new Dictionary<string, string>
+        {
+            ["Authorization"] = "Bearer token",
+            [MyFitnessPalConstants.Headers.UserId] = "67890",
+            [MyFitnessPalConstants.Headers.ClientId] = MyFitnessPalConstants.ClientId,
+        });
+        using var client = JsonDocument.Parse(Convert.FromBase64String(headers[MyFitnessPalConstants.Headers.ClientMetadata]));
+        client.RootElement.GetProperty("device-id").GetString().Should().NotBeNullOrEmpty();
+        client.RootElement.GetProperty("app-version").GetString().Should().Be(MyFitnessPalConstants.AppVersion);
+    }
+
+    [Fact]
+    public async Task TheDiaryRequest_CarriesItsQuery()
+    {
+        var source = new RecordingSource(TokenFor("67890"));
+        var fixture = new MyFitnessPalClockTests.Fixture(Clock, [], source: source);
+
+        await fixture.Service.SyncDataAsync(FoodRequest(), fixture.Config, CancellationToken.None);
+
+        using var body = JsonDocument.Parse(
+            source.Sent.Should().ContainSingle(sent => sent.Path == MyFitnessPalConstants.Endpoints.GraphQl).Which.Body);
+        body.RootElement.GetProperty("operationName").GetString()
+            .Should().Be(MyFitnessPalConstants.SyncFoodDiaryEntriesOperationName);
+        body.RootElement.GetProperty("query").GetString().Should().Be(MyFitnessPalConstants.SyncFoodDiaryEntriesDocument);
+        body.RootElement.GetProperty("variables").GetProperty("input").GetProperty("syncResources")
+            .GetProperty("foodDiaryEntrySyncResource").GetProperty("paginationInput").GetProperty("last").GetInt32()
+            .Should().Be(MyFitnessPalConstants.PageSize);
+    }
+
+    /// <summary>
+    /// The stored refresh token and user ID outlive a change of username, and would go on reading the
+    /// old account's diary.
+    /// </summary>
+    [Theory]
+    [InlineData("old@example.com", "other@example.com", false)]
+    [InlineData("old@example.com", " Old@Example.com", true)]
+    [InlineData(null, "other@example.com", true)]
+    public async Task StoredRefreshToken_IsUsedOnlyForTheUsernameBesideIt(
+        string? storedFor, string username, bool isUsed)
+    {
+        var source = new RecordingSource(TokenForNoAccount);
+        var fixture = new MyFitnessPalClockTests.Fixture(Clock, [("lunch", "2026-07-18")], source: source);
+        var stored = new Dictionary<string, string> { ["refreshToken"] = "stored-refresh", ["userId"] = "12345" };
+        if (storedFor is not null)
+            stored["refreshTokenUsername"] = storedFor;
+        fixture.Secrets.Current = stored;
+        var config = fixture.Secrets.ReadInto(new MyFitnessPalConnectorConfiguration
+        {
+            Username = username,
+            RefreshToken = "stored-refresh",
+            RefreshTokenUsername = storedFor,
+            UserId = "12345",
+        });
+
+        var result = await fixture.Service.SyncDataAsync(FoodRequest(), config, CancellationToken.None);
+
+        result.Success.Should().Be(isUsed);
+        if (isUsed)
+        {
+            fixture.Secrets.Current.Should().Contain("refreshToken", "refresh")
+                .And.Contain("refreshTokenUsername", username);
+            return;
+        }
+
+        result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
+        source.Paths.Should().BeEmpty();
+        fixture.Secrets.Saved.Should().BeEmpty();
+    }
+
+    private static void ShouldHaveStored(MyFitnessPalClockTests.Fixture fixture, string refreshToken, string userId) =>
+        fixture.Secrets.Saved.Should().ContainSingle().Which.Should()
+            .Contain("refreshToken", refreshToken).And.Contain("userId", userId);
+
+    /// <summary>MyFitnessPal with one token answer, keeping the path, headers and body of each request it receives.</summary>
     private sealed class RecordingSource(params string[] tokenBodies) : DelegatingHandler(
         new MyFitnessPalClockTests.DiaryHandler([("lunch", "2026-07-18")]))
     {
         private int _tokenRequests;
 
-        public List<string> Paths { get; } = [];
+        public List<(string Path, Dictionary<string, string> Headers, string Body)> Sent { get; } = [];
 
-        public List<string> UserIdsSent { get; } = [];
+        public IEnumerable<string> Paths => Sent.Select(sent => sent.Path);
+
+        public IEnumerable<string> UserIdsSent => Sent
+            .Where(sent => sent.Headers.ContainsKey(MyFitnessPalConstants.Headers.UserId))
+            .Select(sent => sent.Headers[MyFitnessPalConstants.Headers.UserId]);
 
         /// <summary>Each token request gets the next of the token answers, and the last one from then on.</summary>
-        protected override Task<HttpResponseMessage> SendAsync(
+        protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
-            Paths.Add(request.RequestUri!.AbsolutePath);
-            if (request.Headers.NonValidated.TryGetValues(MyFitnessPalConstants.Headers.UserId, out var sent))
-                UserIdsSent.Add(sent.ToString());
+            var path = request.RequestUri!.AbsolutePath;
+            Sent.Add((
+                path,
+                request.Headers.NonValidated.ToDictionary(h => h.Key, h => h.Value.ToString(), StringComparer.OrdinalIgnoreCase),
+                request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken)));
 
-            if (request.RequestUri.AbsolutePath != MyFitnessPalConstants.Endpoints.Token)
-                return base.SendAsync(request, cancellationToken);
+            if (path != MyFitnessPalConstants.Endpoints.Token)
+                return await base.SendAsync(request, cancellationToken);
 
             var body = tokenBodies[Math.Min(_tokenRequests++, tokenBodies.Length - 1)];
-            return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK)
+            return new HttpResponseMessage(System.Net.HttpStatusCode.OK)
             {
-                Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json"),
-            });
+                Content = new StringContent(body, Encoding.UTF8, "application/json"),
+            };
         }
     }
 }

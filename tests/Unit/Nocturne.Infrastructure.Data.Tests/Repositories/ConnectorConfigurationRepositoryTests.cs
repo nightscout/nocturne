@@ -138,6 +138,29 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ReplacingSecretsWritesOnlyOverTheSecretsThatWereRead()
+    {
+        Seed("nightscout");
+        var stored = Row("nightscout");
+
+        (await Configurations().ReplaceSecretsAsync(
+            "nightscout", """{"password":"other"}""", """{"password":"p"}""", "sync", CancellationToken.None)).Should().BeFalse();
+        (await Configurations().ReplaceSecretsAsync(
+            "glooko", "{}", """{"password":"p"}""", "sync", CancellationToken.None)).Should().BeFalse();
+        Row("nightscout").SecretsJson.Should().Be(stored.SecretsJson);
+
+        _time.Advance(TimeSpan.FromHours(1));
+        (await Configurations().ReplaceSecretsAsync(
+            "Nightscout", stored.SecretsJson, """{"password":"p"}""", "sync", CancellationToken.None)).Should().BeTrue();
+
+        var replaced = Row("nightscout");
+        replaced.SecretsJson.Should().Be("""{"password":"p"}""");
+        replaced.ConfigurationJson.Should().Be(stored.ConfigurationJson);
+        replaced.ModifiedBy.Should().Be("sync");
+        replaced.LastModified.Should().Be(Now.AddHours(1));
+    }
+
+    [Fact]
     public async Task SavingSecretsCreatesTheRowWithAnEmptyConfigurationAndLaterKeepsTheConfiguration()
     {
         var created = await Configurations().SaveSecretsAsync("glooko", """{"password":"p"}""", null, CancellationToken.None);
@@ -279,6 +302,38 @@ public class ConnectorConfigurationRepositoryTests : IDisposable
         Row("dexcom").ConfigurationJson.Should().Be("""{"url":"https://example.com"}""");
         (await Configurations().RecordHealthAsync("libre", new ConnectorHealthUpdate(IsHealthy: true), CancellationToken.None))
             .Should().BeNull();
+    }
+
+    [Fact]
+    public async Task TheFailedReadIsWrittenAndClearedWithTheReason()
+    {
+        Seed("gluroo");
+        var read = new ConnectorFailedRead(ConnectorRead.Profiles, 400);
+
+        async Task<ConnectorFailedRead?> After(ConnectorHealthUpdate update)
+        {
+            await Configurations().RecordHealthAsync("gluroo", update, CancellationToken.None);
+            return (await Configurations().FindAsync("gluroo", CancellationToken.None))!.LastErrorRead;
+        }
+
+        var failed = new ConnectorHealthUpdate(LastErrorReason: ConnectorSyncReason.FetchFailed, LastErrorRead: read, IsHealthy: false);
+        (await After(failed)).Should().Be(read);
+        (await After(new(LastSyncAttempt: DateTime.UtcNow))).Should().Be(read, "a write without a reason keeps the error");
+        (await After(new(LastErrorReason: ConnectorSyncReason.SourceUnreachable, LastErrorRead: new(ConnectorRead.Glucose))))
+            .Should().Be(new ConnectorFailedRead(ConnectorRead.Glucose), "a read without an answer keeps no earlier number");
+        (await After(new(LastErrorReason: ConnectorSyncReason.SignInUnavailable))).Should().BeNull();
+
+        await After(failed);
+        await using (var older = _db.CreateContext(_tenant))
+        {
+            var row = await older.ConnectorConfigurations.SingleAsync(c => c.ConnectorName == "gluroo");
+            row.LastErrorReason = ConnectorSyncReason.SignInSecretRefused;
+            await older.SaveChangesAsync();
+        }
+
+        (await Configurations().FindAsync("gluroo", CancellationToken.None))!.LastErrorRead
+            .Should().BeNull("an older version writes the reason alone");
+        (await After(new(ClearLastErrorReason: true, IsHealthy: true))).Should().BeNull();
     }
 
     [Fact]

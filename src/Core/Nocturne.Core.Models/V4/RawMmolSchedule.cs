@@ -17,6 +17,9 @@ public class RawMmolSchedule
     /// <summary>The profile the schedule belongs to.</summary>
     public string ProfileName { get; set; } = string.Empty;
 
+    /// <inheritdoc cref="ProfileDisplayName.Of"/>
+    public string DisplayName => ProfileDisplayName.Of(ProfileName);
+
     /// <summary>When the schedule takes effect.</summary>
     public DateTime Timestamp { get; set; }
 

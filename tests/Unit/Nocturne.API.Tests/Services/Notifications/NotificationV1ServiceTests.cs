@@ -1,9 +1,11 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -41,6 +43,7 @@ public class NotificationV1ServiceTests
             SettableTenantAccessor.Resolved(tenantId),
             _snoozes,
             _notifications,
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
             time ?? TimeProvider.System
         );
 
@@ -199,6 +202,23 @@ public class NotificationV1ServiceTests
 
         Assert.Empty(result.Message.Notifies);
         Assert.Equal(0, result.Message.NotifyCount);
+    }
+
+    [Theory]
+    [InlineData("<script>run()</script>", "None")]
+    [InlineData("Site <img src=x onerror=run()> down", "Site <img src=\"x\"> down")]
+    [InlineData("BG < 70 & falling", "BG < 70 & falling")]
+    public async Task AddAdminNotificationAsync_KeepsTheTextsAsNightscoutCleansThem(string sent, string kept)
+    {
+        _mockAuthorizationService.Setup(a => a.CheckPermissionAsync("admin", "*:*:admin")).ReturnsAsync(true);
+
+        await CreateService(TenantA).AddAdminNotificationAsync(
+            new AdminNotification { Title = sent, Message = sent }, CancellationToken.None);
+
+        var stored = Assert.Single(
+            (await CreateService(TenantA).GetAdminNotifiesAsync("admin", CancellationToken.None)).Message.Notifies);
+        Assert.Equal(kept, stored.Title);
+        Assert.Equal(kept, stored.Message);
     }
 
     [Fact]

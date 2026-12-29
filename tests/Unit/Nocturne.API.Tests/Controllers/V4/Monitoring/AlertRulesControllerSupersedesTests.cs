@@ -72,6 +72,7 @@ public class AlertRulesControllerSupersedesTests
             new SubjectRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new TestNocturneDbContextFactory(db)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(db), TimeProvider.System),
+            new DndWindowRepository(new TestNocturneDbContextFactory(db), TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),
             references,
             Mock.Of<IAlertDeliveryService>(),
@@ -81,7 +82,7 @@ public class AlertRulesControllerSupersedesTests
             Rearms.Unannounced(),
             new AlertRuleRetirement(
                 Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System).AsOwner();
     }
 
     private static async Task<List<AlertRuleResponse>> List(AlertRulesController controller)

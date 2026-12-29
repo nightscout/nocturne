@@ -1,13 +1,29 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { noBasalScheduleLabel } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
+  import {
+    basalMayBeHidden,
+    noBasalScheduleLabel,
+  } from "#lib/components/dashboard/glucose-chart/chart-labels.svelte.js";
   import { Chart, Svg, Axis, Circle, Path, Pattern, Rect, Tooltip } from "layerchart";
   import { scaleTime, scaleLinear } from "d3-scale";
   import { timeScale } from "#lib/components/charts/scale-guards.js";
   import { getActogramData } from "#lib/api/actogram.remote.js";
   import { getBasalSeries } from "#lib/api/generated/chartDatas.generated.remote.js";
-  import { bgLabel, formatLocale, toDate, bgText } from "#lib/utils/formatting.js";
-  import { basalLayers, resolveChartColor } from "@nocturne/charts/core";
+  import {
+    bgLabel,
+    formatInsulinDisplay,
+    formatLocale,
+    toDate,
+    bgText,
+  } from "#lib/utils/formatting.js";
+  import { basalCountedByBolusText } from "#lib/utils/extended-bolus-text.svelte.js";
+  import { shownGlucoseWithUnit } from "#lib/utils/shown-glucose.svelte.js";
+  import {
+    BasalDeliveryOrigin,
+    basalLayers,
+    drawnBasal,
+    resolveChartColor,
+  } from "@nocturne/charts/core";
   import { glucoseAxisMax, paddedAxisMax } from "@nocturne/charts/core";
   import {
     laneForStage,
@@ -17,8 +33,11 @@
   } from "#lib/utils/sleep-stages.js";
   import { sleepLaneLabel } from "#lib/utils/sleep-stage-labels.svelte.js";
   import { patternClass } from "@nocturne/charts/core";
-  import { BasalDeliveryOrigin } from "#lib/api/index.js";
-  import type { SleepStageInterval, SleepDawnPhenomenon } from "#lib/api/index.js";
+  import type {
+    CountedByBolusDto,
+    SleepStageInterval,
+    SleepDawnPhenomenon,
+  } from "#lib/api/index.js";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
 
   interface Props {
@@ -67,7 +86,8 @@
     if (basalQuery.error) return [];
     return (basalQuery.current?.points ?? [])
       .filter((p) => p.timestamp != null && p.timestamp < basalUntil.getTime())
-      .toSorted((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0));
+      .toSorted((a, b) => (a.timestamp ?? 0) - (b.timestamp ?? 0))
+      .map(drawnBasal);
   });
   // A gap beside no rate above 0 still needs a lane to be drawn on.
   const maxBasalRate = $derived.by(() => {
@@ -210,13 +230,14 @@
 
   interface TooltipData {
     time: Date;
-    glucose: { sgv: number; color: string } | null;
+    glucose: { text: string; color: string } | null;
     stageLane: SleepLane | null;
     basalRate: number | null;
     /** The time has a basal lane but no known rate. */
     basalUnknown: boolean;
     scheduledBasalRate: number | null;
     extendedBolusRate: number | null;
+    countedByBolus: CountedByBolusDto | null;
   }
 
   function nearestGlucose(at: number): TooltipData["glucose"] {
@@ -230,7 +251,7 @@
       }
     }
     if (!best || bestDist > GLUCOSE_STALENESS_MS) return null;
-    return { sgv: best.sgv, color: best.color };
+    return { text: shownGlucoseWithUnit(best.sgv, best.outsideSensorRange), color: best.color };
   }
 
   function stageAt(at: number): SleepLane | null {
@@ -243,8 +264,11 @@
     unknown: boolean;
     scheduled: number | null;
     extendedBolus: number | null;
+    countedByBolus: CountedByBolusDto | null;
   } {
-    if (!hasBasal) return { rate: null, unknown: false, scheduled: null, extendedBolus: null };
+    let countedByBolus: CountedByBolusDto | null = null;
+    if (!hasBasal)
+      return { rate: null, unknown: false, scheduled: null, extendedBolus: null, countedByBolus };
     let rate: number | null = null;
     let unknown = false;
     let scheduled: number | null = null;
@@ -255,8 +279,9 @@
       unknown = rate === null;
       scheduled = p.scheduledRate ?? null;
       extendedBolus = p.extendedBolusRate ?? null;
+      countedByBolus = p.countedByBolus ?? null;
     }
-    return { rate, unknown, scheduled, extendedBolus };
+    return { rate, unknown, scheduled, extendedBolus, countedByBolus };
   }
 
   function tooltipDataAt(time: Date): TooltipData {
@@ -270,6 +295,7 @@
       basalUnknown: basal.unknown,
       scheduledBasalRate: basal.scheduled,
       extendedBolusRate: basal.extendedBolus,
+      countedByBolus: basal.countedByBolus,
     };
   }
 </script>
@@ -483,8 +509,7 @@
                     <div class="size-2 rounded-full bg-(--dot)" style:--dot={d.glucose.color}></div>
                     <span class="text-muted-foreground">Glucose</span>
                     <span class="ml-auto pl-3 font-medium tabular-nums">
-                      {bgText(d.glucose.sgv)}
-                      {bgLabel()}
+                      {d.glucose.text}
                     </span>
                   </div>
                 {/if}
@@ -504,6 +529,14 @@
                     </span>
                   </div>
                 {/if}
+                {#if d.countedByBolus}
+                  <div class="max-w-56 text-muted-foreground">
+                    {basalCountedByBolusText(
+                      formatInsulinDisplay(d.countedByBolus.insulin ?? 0),
+                      timeFormatter.format(new Date(d.countedByBolus.time ?? 0))
+                    )}
+                  </div>
+                {/if}
                 {#if d.basalRate != null && d.extendedBolusRate == null}
                   <div class="flex items-center gap-1.5">
                     <div class="size-2 rounded-full bg-insulin-basal"></div>
@@ -518,7 +551,7 @@
                     <div class="size-2 rounded-full bg-insulin-basal-unknown"></div>
                     <span class="text-muted-foreground">Basal</span>
                     <span class="ml-auto pl-3 font-medium">
-                      {noBasalScheduleLabel(!!page.data.isShareHost)}
+                      {noBasalScheduleLabel(basalMayBeHidden(page.data))}
                     </span>
                   </div>
                 {/if}

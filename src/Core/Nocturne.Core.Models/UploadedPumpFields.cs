@@ -27,11 +27,24 @@ public static class UploadedPumpFields
     {
         treatment.BolusType = KeptField.String(record, Type);
         RestoreIdentity(treatment, record);
-        treatment.PumpId = (treatment.PumpType is not null || treatment.PumpSerial is not null)
-            && long.TryParse(pumpRecordId, out var pumpId)
-                ? pumpId
-                : null;
+        treatment.PumpId = ServedPumpId(record, pumpRecordId);
     }
+
+    /// <summary>
+    /// The pump record id of a record after <paramref name="edit"/>. An edit without a <c>pumpId</c> takes the id away
+    /// only when the record was served with one. A connector's record is not, and the connector tells the pump events
+    /// it holds by that id.
+    /// </summary>
+    public static string? RecordIdAfterEdit(
+        Treatment edit, IReadOnlyDictionary<string, object?>? storedRecord, string? storedPumpRecordId) =>
+        edit.PumpId?.ToString()
+        ?? (ServedPumpId(storedRecord, storedPumpRecordId) is null ? storedPumpRecordId : null);
+
+    private static long? ServedPumpId(IReadOnlyDictionary<string, object?>? record, string? pumpRecordId) =>
+        (KeptField.String(record, PumpType) is not null || KeptField.String(record, PumpSerial) is not null)
+        && long.TryParse(pumpRecordId, out var pumpId)
+            ? pumpId
+            : null;
 
     /// <summary>
     /// Keeps <c>isValid</c>, <c>pumpType</c>, <c>pumpSerial</c>, <c>endId</c> and the <c>pumpId</c>, with no
@@ -59,8 +72,8 @@ public static class UploadedPumpFields
     public static void RestoreFromMetadata(Treatment treatment, IDictionary<string, object>? metadata)
     {
         RestoreIdentity(treatment, KeptField.OfMetadata(metadata));
-        treatment.PumpId = (long?)metadata.TryReadDecimal(PumpId);
-        treatment.EndId = (long?)metadata.TryReadDecimal(EndId);
+        treatment.PumpId = metadata.TryReadInt64(PumpId);
+        treatment.EndId = metadata.TryReadInt64(EndId);
     }
 
     private static Dictionary<string, object?>? KeepIdentity(Dictionary<string, object?>? record, Treatment treatment)

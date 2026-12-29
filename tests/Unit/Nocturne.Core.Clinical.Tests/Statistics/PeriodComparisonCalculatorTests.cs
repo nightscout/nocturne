@@ -230,6 +230,27 @@ public class PeriodComparisonCalculatorTests
     }
 
     [Fact]
+    public void AVariabilityFigureWithoutAValueInOnePeriod_HasNoChange()
+    {
+        var comparison = Compare(
+            Period(a =>
+            {
+                a.GlycemicVariability!.MeanAmplitudeGlycemicExcursions = 80;
+                a.GlycemicVariability.ContinuousOverlappingNetGlycemicAction = 40;
+            }),
+            Period());
+
+        foreach (var key in new[] { PeriodComparisonMetric.Mage, PeriodComparisonMetric.Conga })
+        {
+            var metric = Metric(comparison, key);
+            metric.ValueA.Should().NotBeNull();
+            metric.ValueB.Should().BeNull();
+            metric.Delta.Should().BeNull();
+            metric.PercentChange.Should().BeNull();
+        }
+    }
+
+    [Fact]
     public void Icr_IsServedAtTwoDecimalsSoAUnitConversionOnTheClientKeepsItsDisplayedDigits()
     {
         var comparison = Compare(

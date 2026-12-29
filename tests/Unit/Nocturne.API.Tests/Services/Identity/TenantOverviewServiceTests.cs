@@ -383,6 +383,38 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
         reason.MinutesSinceReading.Should().BeInRange(179, 181);
     }
 
+    [Theory]
+    [InlineData(true, 95, GlucoseStatus.Low)]
+    [InlineData(false, 80, GlucoseStatus.InRange)]
+    public async Task GetOverview_aRuleBelowTheTarget_readsThatPersonsTargetForAReaderOfTheProfile(
+        bool readsProfile, double low, GlucoseStatus status)
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        // Every other scope is held, so only the therapy profile's opens the target.
+        List<string> scopes = [Scope.GlucoseRead, Scope.AlertsRead, Scope.TreatmentsRead, Scope.DevicesRead, Scope.ReportsRead];
+        if (readsProfile)
+            scopes.Add(Scope.TherapyRead);
+        var person = SeedMembership(options, subjectId, "person", scopes);
+        var other = SeedMembership(options, subjectId, "other", scopes);
+        const string belowTarget = """{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""";
+        SeedActiveExcursion(options, person, AlertRuleSeverity.Warning, belowTarget);
+        SeedActiveExcursion(options, other, AlertRuleSeverity.Warning, belowTarget);
+
+        var fakes = new Fakes();
+        fakes.Data[person] = new TenantData { Target = (95, 140) };
+        fakes.Data[other] = new TenantData { Target = (72, 140) };
+        var latest = new SensorGlucose { Mgdl = 90, Timestamp = DateTime.UtcNow.AddMinutes(-2) };
+
+        var tenants = (await NewService(options, latest, fakes: fakes)
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty)).Tenants;
+
+        var item = tenants.Single(t => t.TenantId == person);
+        item.Thresholds.Should().Be(Defaults with { Low = low });
+        item.Status.Should().Be(status);
+        tenants.Single(t => t.TenantId == other).Thresholds.Low.Should().Be(readsProfile ? 72 : Defaults.Low);
+    }
+
     [Fact]
     public async Task GetOverview_malformedThresholdRule_isSkippedAndReadingPreserved()
     {
@@ -491,6 +523,7 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
         services.AddScoped<ICategoryReadContext>(_ => new Nocturne.Infrastructure.Data.Services.CategoryReadContext());
         services.AddScoped<ITenantAccessor>(_ => new SettableTenantAccessor());
         services.AddScoped<IAlertRepository>(sp => new AlertRepository(sp.GetRequiredService<INocturneDbContextFactory>()));
+        services.AddScoped(_ => Mock.Of<ITargetRangeResolver>());
         services.AddScoped(sp =>
         {
             var category = sp.GetRequiredService<ICategoryReadContext>();
@@ -710,7 +743,9 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
         {
             Pump = new PumpSnapshot
             {
-                Reservoir = 87.5, BatteryPercent = 60, Timestamp = uploadedAt,
+                Reservoir = 87.5,
+                BatteryPercent = 60,
+                Timestamp = uploadedAt,
                 Clock = pumpReadAt.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'"),
             },
         };
@@ -847,11 +882,16 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
     {
         var latest = new SensorGlucose
         {
-            Id = Guid.NewGuid(), Mgdl = 120, Delta = 40, Timestamp = DateTime.UtcNow.AddMinutes(-1),
+            Id = Guid.NewGuid(),
+            Mgdl = 120,
+            Delta = 40,
+            Timestamp = DateTime.UtcNow.AddMinutes(-1),
         };
         var before = new SensorGlucose
         {
-            Id = Guid.NewGuid(), Mgdl = 113, Timestamp = latest.Timestamp.AddMinutes(-5),
+            Id = Guid.NewGuid(),
+            Mgdl = 113,
+            Timestamp = latest.Timestamp.AddMinutes(-5),
         };
 
         (await OverviewOf(latest, before)).Latest!.Delta.Should().Be(7);
@@ -1129,6 +1169,7 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
         public IobCobReading? OnBoard { get; init; }
         public PumpSnapshot? Pump { get; init; }
         public TrackerInstance[]? Trackers { get; init; }
+        public (double Low, double High)? Target { get; init; }
     }
 
     /// <summary>
@@ -1171,6 +1212,14 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
             services.AddScoped(sp =>
             {
                 var accessor = sp.GetRequiredService<ITenantAccessor>();
+                var targets = new Mock<ITargetRangeResolver>();
+                targets.Setup(t => t.FindBGTargetRangeAsync(It.IsAny<long>(), null, It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(() => For(accessor.TenantId).Target);
+                return targets.Object;
+            });
+            services.AddScoped(sp =>
+            {
+                var accessor = sp.GetRequiredService<ITenantAccessor>();
                 var canonical = new Mock<ICanonicalGlucoseService>();
                 canonical.Setup(s => s.GetLatestTrustedAsync(It.IsAny<CancellationToken>()))
                     .Returns((CancellationToken ct) =>
@@ -1181,7 +1230,12 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
                             : Task.FromResult(For(accessor.TenantId).Latest ?? latest);
                     });
                 canonical.Setup(s => s.GetLatestUsableAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-                    .Returns(() => Task.FromResult(For(accessor.TenantId).LatestUsable));
+                    .Returns((DateTime _, DateTime notAfter, CancellationToken _) =>
+                    {
+                        var data = For(accessor.TenantId);
+                        var newest = data.Recent is [var first, ..] ? first : data.Latest ?? latest;
+                        return Task.FromResult(newest?.Timestamp == notAfter ? data.LatestUsable : null);
+                    });
                 canonical.Setup(s => s.GetRecentAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
                     .Returns((DateTime since, CancellationToken ct) =>
                     {

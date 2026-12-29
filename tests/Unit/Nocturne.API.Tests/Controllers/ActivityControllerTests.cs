@@ -101,7 +101,7 @@ public class ActivityControllerTests
 
         _mockActivityService
             .Setup(x =>
-                x.GetActivitiesAsync(It.IsAny<string?>(), LegacyReadLimits.MaxMergedCount, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>())
+                x.GetActivitiesAsync(It.IsAny<IReadOnlySet<string>>(), It.IsAny<string?>(), LegacyReadLimits.MaxMergedCount, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(expectedActivities);
 
@@ -121,7 +121,7 @@ public class ActivityControllerTests
         // Arrange
         _mockActivityService
             .Setup(x =>
-                x.GetActivitiesAsync(It.IsAny<string?>(), LegacyReadLimits.MaxMergedCount, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>())
+                x.GetActivitiesAsync(It.IsAny<IReadOnlySet<string>>(), It.IsAny<string?>(), LegacyReadLimits.MaxMergedCount, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>())
             )
             .ReturnsAsync(new List<Activity>());
 
@@ -147,6 +147,7 @@ public class ActivityControllerTests
         _mockActivityService
             .Setup(x =>
                 x.GetActivitiesAsync(
+                    It.IsAny<IReadOnlySet<string>>(),
                     It.IsAny<string?>(),
                     count,
                     skip,
@@ -162,6 +163,7 @@ public class ActivityControllerTests
         _mockActivityService.Verify(
             x =>
                 x.GetActivitiesAsync(
+                    It.IsAny<IReadOnlySet<string>>(),
                     It.IsAny<string?>(),
                     count,
                     skip,
@@ -242,7 +244,7 @@ public class ActivityControllerTests
         });
         GrantScopes(Scope.HeartRateRead);
         _mockActivityService
-            .Setup(x => x.GetActivitiesAsync(It.IsAny<string?>(), LegacyReadLimits.MaxMergedCount, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetActivitiesAsync(It.IsAny<IReadOnlySet<string>>(), It.IsAny<string?>(), LegacyReadLimits.MaxMergedCount, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(merged);
 
         var result = await _controller.GetActivities(cancellationToken: CancellationToken.None);
@@ -270,7 +272,7 @@ public class ActivityControllerTests
         });
         GrantScopes(Scope.TreatmentsRead);
         _mockActivityService
-            .Setup(x => x.GetActivitiesAsync(It.IsAny<string?>(), LegacyReadLimits.MaxMergedCount, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .Setup(x => x.GetActivitiesAsync(It.IsAny<IReadOnlySet<string>>(), It.IsAny<string?>(), LegacyReadLimits.MaxMergedCount, 0, It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(merged);
 
         var result = await _controller.GetActivities(cancellationToken: CancellationToken.None);
@@ -785,6 +787,7 @@ public class ActivityControllerTests
         _mockActivityService
             .Setup(x =>
                 x.GetActivitiesAsync(
+                    It.IsAny<IReadOnlySet<string>>(),
                     It.IsAny<string?>(),
                     It.IsAny<int>(),
                     It.IsAny<int>(),

@@ -20,12 +20,15 @@ public static class TreatmentFoodMapper
             FoodId = entity.FoodId,
             Portions = entity.Portions,
             Carbs = entity.Carbs,
+            CarbsUnknown = entity.CarbsUnknown,
             TimeOffsetMinutes = entity.TimeOffsetMinutes,
             Note = entity.Note,
+            CreatedAt = entity.SysCreatedAt,
+            IsUnedited = entity.SysUpdatedAt == entity.SysCreatedAt,
             FoodName = food?.Name,
-            CarbsPerPortion = food?.Carbs.ToDecimal(),
-            FatPerPortion = food?.Fat.ToDecimal(),
-            ProteinPerPortion = food?.Protein.ToDecimal(),
+            CarbsPerPortion = food?.Carbs.OrUnknown(ValueLimits.Grams)?.ToDecimal(),
+            FatPerPortion = food?.Fat.OrUnknown(ValueLimits.Grams)?.ToDecimal(),
+            ProteinPerPortion = food?.Protein.OrUnknown(ValueLimits.Grams)?.ToDecimal(),
         };
     }
 
@@ -41,6 +44,7 @@ public static class TreatmentFoodMapper
             FoodId = entry.FoodId,
             Portions = entry.Portions,
             Carbs = entry.Carbs,
+            CarbsUnknown = entry.CarbsUnknown,
             TimeOffsetMinutes = entry.TimeOffsetMinutes,
             Note = entry.Note,
         };
@@ -54,6 +58,7 @@ public static class TreatmentFoodMapper
         entity.FoodId = entry.FoodId;
         entity.Portions = entry.Portions;
         entity.Carbs = entry.Carbs;
+        entity.CarbsUnknown = entry.CarbsUnknown;
         entity.TimeOffsetMinutes = entry.TimeOffsetMinutes;
         entity.Note = entry.Note;
     }

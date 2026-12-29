@@ -154,8 +154,8 @@
           {:else}
             <span class="text-lg font-semibold text-muted-foreground">—</span>
             <span class="text-xs text-muted-foreground">
-              {data?.noInsulinActionTime
-                ? missingSettingLabels(["insulin_action_time"])
+              {data?.iobMissingSettings?.length
+                ? missingSettingLabels(data.iobMissingSettings)
                 : "No data"}
             </span>
           {/if}

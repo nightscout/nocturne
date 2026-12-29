@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 
 namespace Nocturne.API.Services;
@@ -17,6 +18,19 @@ public class GitHubIssueOptions
     /// anonymous endpoint that files issues and commits screenshots on its operator's PAT.
     /// </summary>
     public bool AcceptRelayedIssues { get; set; }
+
+    /// <summary>
+    /// Tell the relay who sent a report: the name, email and site of the signed-in person, and a
+    /// contact address they typed. Off by default, because the default <see cref="RelayUrl"/> is
+    /// another operator's server. Turn it on only for a relay that keeps these out of public issues.
+    /// </summary>
+    public bool RelayReporter { get; set; }
+
+    /// <summary>
+    /// The address the form shows when a report cannot be sent, in place of a pre-filled public
+    /// GitHub issue. Used only while reporters are shared (<see cref="RelayReporter"/>).
+    /// </summary>
+    public string? SupportContactEmail { get; set; }
     public string Owner { get; set; } = GitHubApi.DefaultOwner;
     public string Repo { get; set; } = GitHubApi.DefaultRepo;
 
@@ -60,6 +74,32 @@ public class SupportConfigResponse
 {
     public SupportChannelConfig? AccountBilling { get; set; }
     public AccountPortalConfig? AccountPortal { get; set; }
+
+    /// <summary>
+    /// Whether a report sent through this server tells the support team who sent it. The form then
+    /// says so, and sends every report through this server.
+    /// </summary>
+    public bool ReporterShared { get; set; }
+
+    /// <summary>
+    /// The address to write to when a report cannot be sent. When it is set, this server gives no
+    /// pre-filled public GitHub issue.
+    /// </summary>
+    public string? SupportContactEmail { get; set; }
+}
+
+/// <summary>What a report sent by the caller now would tell the support team about them.</summary>
+public class SupportReporterResponse
+{
+    /// <summary>False when the report would name nobody. The other fields are then empty.</summary>
+    public bool Identified { get; set; }
+
+    /// <summary>The form sends this back to say whose details it showed.</summary>
+    public Guid? AccountId { get; set; }
+    public string? Name { get; set; }
+    public string? Email { get; set; }
+    public bool EmailConfirmed { get; set; }
+    public string? Site { get; set; }
 }
 
 public class SupportChannelConfig
@@ -75,11 +115,19 @@ public class AccountPortalConfig
     public string? Label { get; set; }
 }
 
-public class GitHubIssueService(
+public partial class GitHubIssueService(
     IHttpClientFactory httpClientFactory,
     IOptions<GitHubIssueOptions> options,
     ILogger<GitHubIssueService> logger)
 {
+    /// <summary>The longest issue body GitHub takes, in characters.</summary>
+    internal const int MaxBodyLength = 65_536;
+
+    /// <summary>Room for one screenshot's address in the body.</summary>
+    private const int MaxImageLineLength = 2_048;
+
+    private const int MaxFileNameLength = 60;
+
     private static readonly Dictionary<string, string> TemplateLabels = new()
     {
         ["bug"] = "bug",
@@ -91,6 +139,33 @@ public class GitHubIssueService(
     public bool HasLocalPat => !string.IsNullOrEmpty(options.Value.IssuesPat);
 
     public bool AcceptsRelay => options.Value.AcceptRelayedIssues && HasLocalPat;
+
+    /// <summary>Whether the issue of <paramref name="request"/> with its screenshots is within <see cref="MaxBodyLength"/>.</summary>
+    internal static bool Fits(CreateIssueRequest request, int imageCount) =>
+        TextLength(request) <= MaxBodyLength
+        && BuildIssueBody(request, []).Length + imageCount * MaxImageLineLength <= MaxBodyLength;
+
+    private static long TextLength(CreateIssueRequest request) =>
+        new[]
+        {
+            request.Description, request.StepsToReproduce, request.ExpectedBehavior, request.ActualBehavior,
+            request.CgmSource, request.TimeRange, request.DiagnosticInfo,
+        }.Sum(text => (long)(text?.Length ?? 0));
+
+    /// <summary>
+    /// Whether a report names its sender. Never with a local PAT: the report is then filed as a
+    /// GitHub issue from here, and nothing about the sender may be in one.
+    /// </summary>
+    public bool SharesReporter => options.Value.RelayReporter && !HasLocalPat;
+
+    /// <summary>
+    /// Where a report that could not be sent goes by email, or null when the form offers a
+    /// pre-filled public GitHub issue instead.
+    /// </summary>
+    public string? SupportContactEmail =>
+        SharesReporter && !string.IsNullOrWhiteSpace(options.Value.SupportContactEmail)
+            ? options.Value.SupportContactEmail.Trim()
+            : null;
 
     public async Task<CreateIssueResponse> CreateIssueAsync(
         CreateIssueRequest request,
@@ -189,10 +264,11 @@ public class GitHubIssueService(
             using var buffer = new MemoryStream();
             await imageContent.CopyToAsync(buffer, ct);
 
-            var path = $"screenshots/{DateTime.UtcNow.ToString("yyyy-MM", CultureInfo.InvariantCulture)}/{Guid.NewGuid():N}-{SanitizeFileName(fileName)}";
+            var safeName = SanitizeFileName(fileName);
+            var path = $"screenshots/{DateTime.UtcNow.ToString("yyyy-MM", CultureInfo.InvariantCulture)}/{Guid.NewGuid():N}-{safeName}";
             var payload = JsonSerializer.Serialize(new GitHubCreateContentRequest
             {
-                Message = $"Add support issue screenshot {fileName}",
+                Message = $"Add support issue screenshot {safeName}",
                 Content = Convert.ToBase64String(buffer.ToArray()),
                 Branch = opts.AssetsBranch,
             });
@@ -227,15 +303,24 @@ public class GitHubIssueService(
 
     /// <summary>
     /// Restricts a client-supplied file name to characters that are safe in a
-    /// repository path (the unique prefix comes from the caller's GUID).
+    /// repository path (the unique prefix comes from the caller's GUID), and to the end of a long one.
     /// </summary>
     internal static string SanitizeFileName(string fileName)
     {
         var sanitized = new string(fileName
             .Where(c => char.IsLetterOrDigit(c) || c is '.' or '-' or '_')
             .ToArray());
-        return string.IsNullOrEmpty(sanitized.Trim('.')) ? "screenshot" : sanitized;
+        if (string.IsNullOrEmpty(sanitized.Trim('.')))
+            return "screenshot";
+        return sanitized.Length > MaxFileNameLength ? sanitized[^MaxFileNameLength..] : sanitized;
     }
+
+    /// <summary>An address, or an at sign (or a reference to one) that starts a name outside one.</summary>
+    [GeneratedRegex(@"(?<address>https?://\w[\w./%~:?=&#+@-]*)|(?<![A-Za-z0-9])(?:@|&#0*64;|&#x0*40;|&commat;)(?=[A-Za-z0-9&])", RegexOptions.IgnoreCase)]
+    private static partial Regex Mention();
+
+    /// <summary><paramref name="text"/> as it was written, naming no GitHub account.</summary>
+    private static string FreeText(string text) => Mention().Replace(text, match => match.Groups["address"].Success ? match.Value : match.Value + '\u200B');
 
     internal static string BuildIssueBody(
         CreateIssueRequest request,
@@ -246,7 +331,7 @@ public class GitHubIssueService(
 
         sb.AppendLine("## Description");
         sb.AppendLine();
-        sb.AppendLine(request.Description);
+        sb.AppendLine(FreeText(request.Description));
         sb.AppendLine();
 
         if (request.Template == "bug")
@@ -255,19 +340,19 @@ public class GitHubIssueService(
             {
                 sb.AppendLine("## Steps to Reproduce");
                 sb.AppendLine();
-                sb.AppendLine(request.StepsToReproduce);
+                sb.AppendLine(FreeText(request.StepsToReproduce));
                 sb.AppendLine();
             }
 
             if (!string.IsNullOrWhiteSpace(request.ExpectedBehavior))
             {
-                sb.AppendLine($"**Expected:** {request.ExpectedBehavior}");
+                sb.AppendLine($"**Expected:** {FreeText(request.ExpectedBehavior)}");
                 sb.AppendLine();
             }
 
             if (!string.IsNullOrWhiteSpace(request.ActualBehavior))
             {
-                sb.AppendLine($"**Actual:** {request.ActualBehavior}");
+                sb.AppendLine($"**Actual:** {FreeText(request.ActualBehavior)}");
                 sb.AppendLine();
             }
         }
@@ -275,9 +360,9 @@ public class GitHubIssueService(
         if (request.Template == "data-issue")
         {
             if (!string.IsNullOrWhiteSpace(request.CgmSource))
-                sb.AppendLine($"**CGM Source:** {request.CgmSource}");
+                sb.AppendLine($"**CGM Source:** {FreeText(request.CgmSource)}");
             if (!string.IsNullOrWhiteSpace(request.TimeRange))
-                sb.AppendLine($"**Time Range:** {request.TimeRange}");
+                sb.AppendLine($"**Time Range:** {FreeText(request.TimeRange)}");
             sb.AppendLine();
         }
 

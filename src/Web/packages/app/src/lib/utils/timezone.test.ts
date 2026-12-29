@@ -1,5 +1,11 @@
-import { describe, it, expect } from "vitest";
-import { localDayStart, localDayEnd, getLocalDayBoundariesUtc } from "./timezone";
+import { afterEach, describe, it, expect, vi } from "vitest";
+import {
+  localDayStart,
+  localDayEnd,
+  getLocalDayBoundariesUtc,
+  isToday,
+  keepSameClock,
+} from "./timezone";
 
 describe("localDayStart", () => {
   it("returns local midnight, not UTC midnight", () => {
@@ -105,5 +111,51 @@ describe("getLocalDayBoundariesUtc", () => {
     for (const date of ["2026-03-29", "2026-10-25"]) {
       expectDayBoundaries(date, "Europe/Berlin");
     }
+  });
+});
+
+describe("keepSameClock", () => {
+  const winter = new Date("2026-01-10T12:00:00Z");
+
+  it("holds for two names of one zone, and for neighbors that change their clocks together", () => {
+    expect(keepSameClock("Asia/Calcutta", "Asia/Kolkata", winter)).toBe(true);
+    expect(keepSameClock("Europe/Berlin", "Europe/Paris", winter)).toBe(true);
+  });
+
+  it("does not hold for zones that only read the same in winter", () => {
+    expect(keepSameClock("Europe/London", "UTC", winter)).toBe(false);
+  });
+
+  it("does not hold for zones that change their clocks two days apart", () => {
+    expect(keepSameClock("Asia/Jerusalem", "Europe/Athens", winter)).toBe(false);
+  });
+
+  it("does not hold for a zone the runtime does not know", () => {
+    expect(keepSameClock("Europe/Berlin", "Etc/Unknown", winter)).toBe(false);
+  });
+});
+
+describe("isToday", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("goes by the date in the zone given", () => {
+    vi.useFakeTimers({
+      toFake: ["Date"],
+      now: Date.parse("2026-03-14T20:00:00Z"),
+    });
+    const morning = new Date("2026-03-14T10:00:00Z");
+
+    expect(isToday(morning, "UTC")).toBe(true);
+    // Kathmandu is on 15 March already, and the morning was on the 14th.
+    expect(isToday(morning, "Asia/Kathmandu")).toBe(false);
+  });
+
+  it("goes by the viewer's date when no zone is given", () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 2, 14, 12) });
+
+    expect(isToday(new Date(2026, 2, 14, 0, 1))).toBe(true);
+    expect(isToday(new Date(2026, 2, 13, 23, 59))).toBe(false);
   });
 });

@@ -47,14 +47,10 @@ public partial class TenantRoleService(
         Guid tenantId, DateTime? callerEnd, bool callerLimited, CancellationToken ct = default)
     {
         var all = await members.ListMembersAsync(tenantId, ct);
-        var heldByPublic = all
-            .Where(m => m.IsPublicSubject())
-            .SelectMany(m => m.Roles.Select(r => r.RoleId))
-            .ToHashSet();
         var heldByTeam = await teams.ListRolesHeldByTeamsAsync(tenantId, ct);
 
         if (callerEnd is null && !callerLimited)
-            return new RoleHolders([], [], heldByPublic, heldByTeam);
+            return new RoleHolders([], [], heldByTeam);
 
         var readers = new List<TenantMemberRecord>();
         if (callerLimited)
@@ -70,7 +66,6 @@ public partial class TenantRoleService(
                 .SelectMany(m => m.Roles.Select(r => r.RoleId))
                 .ToHashSet(),
             live.Where(i => MembershipLiveness.Outlasts(callerEnd, i.AccessEndsAt)).SelectMany(i => i.RoleIds).ToHashSet(),
-            heldByPublic,
             heldByTeam)
         {
             HeldWithFullHistory = readers.Where(m => m.HeldAccess.ReadsFullHistory)
@@ -178,20 +173,20 @@ public partial class TenantRoleService(
         if (role.Slug == RoleSeeds.Owner)
             return DeleteRoleResult.OwnerProtected;
 
-        if (role.MemberCount > 0)
+        try
         {
-            var affected = (await members.ListMembersAsync(tenantId, ct))
-                .Where(m => m.Roles.Any(r => r.RoleId == roleId));
-            if (affected.Any(m => !m.EffectivePermissions(excludingRoleId: roleId).Any()))
-                return DeleteRoleResult.LeavesMembersWithNone;
+            return await members.DeleteRoleAsync(tenantId, roleId, caller, time.GetUtcNow().UtcDateTime, ct) switch
+            {
+                RoleChangeOutcome.Changed => DeleteRoleResult.Deleted,
+                RoleChangeOutcome.HeldByTeam => DeleteRoleResult.HeldByTeam,
+                RoleChangeOutcome.LeavesMembersWithNone => DeleteRoleResult.LeavesMembersWithNone,
+                _ => DeleteRoleResult.NotFound,
+            };
         }
-
-        return await members.DeleteRoleAsync(tenantId, roleId, caller, time.GetUtcNow().UtcDateTime, ct) switch
+        finally
         {
-            RoleChangeOutcome.Changed => DeleteRoleResult.Deleted,
-            RoleChangeOutcome.HeldByTeam => DeleteRoleResult.HeldByTeam,
-            _ => DeleteRoleResult.NotFound,
-        };
+            grantRevocation.EvictPublicAccess(tenantId);
+        }
     }
 
     /// <summary>Seeds the tenant's default roles, skipping slugs that already exist.</summary>

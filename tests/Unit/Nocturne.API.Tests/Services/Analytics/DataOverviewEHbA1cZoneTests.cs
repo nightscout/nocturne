@@ -45,7 +45,7 @@ public class DataOverviewEHbA1cZoneTests : IDisposable
                 return context;
             });
         _service = new DataOverviewService(
-            factory.Object,
+            DataOverviewReaders.Over(factory.Object),
             new TenantClockResolver(
                 _settings.Object, new CategoryReadContext(), new ShareClockDouble(_settings.Object),
                 NullLogger<TenantClockResolver>.Instance),
@@ -198,5 +198,79 @@ public class DataOverviewEHbA1cZoneTests : IDisposable
 
         before.Should().Be("2024-03-11");
         after.Should().Be("2024-03-11");
+    }
+
+    private async Task SeedSourcesAsync(params string[] sources)
+    {
+        ProfileZoneIs("UTC");
+        await using var context = TestDbContextFactory.CreateInMemoryContext(_dbName);
+        foreach (var source in sources)
+        {
+            for (var i = 0; i < 30; i++)
+            {
+                context.SensorGlucose.Add(new SensorGlucoseEntity
+                {
+                    Id = Guid.NewGuid(),
+                    TenantId = TenantId,
+                    Timestamp = new DateTime(2024, 3, 10, 12, 0, 0, DateTimeKind.Utc).AddSeconds(i),
+                    Mgdl = 120,
+                    DataSource = source,
+                });
+            }
+        }
+
+        await context.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task ASourceTheSiteDoesNotHave_LeavesNothingInTheCache()
+    {
+        await SeedSourcesAsync("dexcom");
+        await _service.GetEHbA1cTimelineAsync(2024, ["dexcom"]);
+        var held = _local.Count;
+
+        for (var i = 0; i < 20; i++)
+            (await _service.GetEHbA1cTimelineAsync(2024, [$"source-{i}"])).Points.Should().BeEmpty();
+        await _service.GetEHbA1cTimelineAsync(2024, ["dexcom", "source-0"]);
+
+        _local.Count.Should().Be(held);
+    }
+
+    [Fact]
+    public async Task OneSourceNamedMoreThanOnce_SharesOneEntry()
+    {
+        await SeedSourcesAsync("dexcom");
+        await _service.GetEHbA1cTimelineAsync(2024, ["dexcom"]);
+        var held = _local.Count;
+
+        await _service.GetEHbA1cTimelineAsync(2024, ["dexcom", "dexcom"]);
+
+        _local.Count.Should().Be(held);
+    }
+
+    [Fact]
+    public async Task ASelection_SharesOneEntryInAnyOrder()
+    {
+        await SeedSourcesAsync("a", "b");
+        await _service.GetEHbA1cTimelineAsync(2024, ["a", "b"]);
+        var held = _local.Count;
+
+        await _service.GetEHbA1cTimelineAsync(2024, ["b", "a"]);
+
+        _local.Count.Should().Be(held);
+    }
+
+    [Theory]
+    [InlineData("all")]
+    [InlineData("a,b")]
+    public async Task ASourcesName_NeverReadsTheEntryOfAnotherSelection(string name)
+    {
+        await SeedSourcesAsync("a", "b", name);
+
+        var one = await _service.GetEHbA1cTimelineAsync(2024, [name]);
+        var both = await _service.GetEHbA1cTimelineAsync(2024, ["a", "b"]);
+        var every = await _service.GetEHbA1cTimelineAsync(2024);
+
+        new[] { one, both, every }.Select(t => t.SensorReadingCount).Should().Equal(30, 60, 90);
     }
 }

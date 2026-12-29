@@ -1,3 +1,4 @@
+using Nocturne.Core.Contracts.Health;
 using Nocturne.Infrastructure.Data.Repositories.Health;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -49,6 +50,27 @@ public class HealthSeriesRepositoryUpdateTests : IDisposable
 
         updated!.Bpm.Should().Be(72);
         updated.Type.Should().Be("hr-bpm");
+    }
+
+    [Fact]
+    public async Task A_count_takes_the_records_of_the_window_with_both_ends()
+    {
+        await using (var db = _db.CreateContext(_tenant))
+        {
+            db.HeartRates.AddRange(Enumerable.Range(0, 5).Select(i => new HeartRateEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = _tenant,
+                Timestamp = At.AddMinutes(i),
+                Bpm = 60,
+            }));
+            await db.SaveChangesAsync();
+        }
+
+        var repository = new HeartRateRepository(_db.CreateContext(_tenant).AsFactory(), TimeProvider.System);
+
+        (await repository.CountInWindowAsync(At.AddMinutes(1), At.AddMinutes(3), HiddenSourceSpans.None)).Should().Be(3);
+        (await repository.CountInWindowAsync(null, null, HiddenSourceSpans.None)).Should().Be(5);
     }
 
     [Fact]

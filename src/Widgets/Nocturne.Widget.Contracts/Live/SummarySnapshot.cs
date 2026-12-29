@@ -67,7 +67,8 @@ public sealed class SummarySnapshot
         return summary;
     }
 
-    private long ServerNowMills => Summary.ServerMills + (long)Age.TotalMilliseconds;
+    /// <summary>The time now by the server's clock, in milliseconds since the Unix epoch.</summary>
+    internal long ServerNowMills => Summary.ServerMills + (long)Age.TotalMilliseconds;
 
     /// <summary>
     /// How old a reading of this summary is now, in milliseconds: the age the server's clock gives it plus

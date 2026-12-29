@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data;
 
@@ -13,6 +14,7 @@ namespace Nocturne.API.Services.Legacy.Socket;
 /// </summary>
 public sealed class LegacySocketWriteService(
     IEnumerable<ILegacySocketCollection> collections,
+    IDocumentProcessingService processing,
     TimeProvider timeProvider,
     ILogger<LegacySocketWriteService> logger)
 {
@@ -50,7 +52,7 @@ public sealed class LegacySocketWriteService(
             LegacySocketEvent.DbAdd => await AddAsync(
                 collection, message.GetProperty("data"), permissions, cancellationToken),
             LegacySocketEvent.DbUpdate => await SetAsync(
-                collection, id!, Object(message.GetProperty("data")), permissions, cancellationToken),
+                collection, id!, Purified(message.GetProperty("data")), permissions, cancellationToken),
             LegacySocketEvent.DbUpdateUnset => await UnsetAsync(
                 collection, id!, message.GetProperty("data"), permissions, cancellationToken),
             _ => await RemoveAsync(collection, id!, permissions, cancellationToken),
@@ -59,8 +61,8 @@ public sealed class LegacySocketWriteService(
 
     /// <summary>
     /// Stores each document in turn, with upstream's defaults, and answers the stored documents. A
-    /// document that cannot be stored adds nothing to the answer. A document the credential may not
-    /// store refuses the whole message before any is stored, as the v1 POST refuses the whole batch.
+    /// document that cannot be stored adds nothing to the answer, and neither does one the credential may
+    /// not store. A message with no other document is refused, as the v1 POST refuses such a batch.
     /// </summary>
     private async Task<JsonNode> AddAsync(
         ILegacySocketCollection collection,
@@ -68,13 +70,19 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
-        var documents = LegacySocketConditions.Documents(data).Select(Object).ToList();
-        foreach (var document in documents)
+        var documents = new List<JsonObject>();
+        var refused = false;
+        foreach (var document in LegacySocketConditions.Documents(data).Select(Purified))
         {
             ApplyDefaults(collection.Name, document);
-            if (!Permits(collection.Name, () => collection.Permits(document, permissions.WriteScopes)))
-                return Result(NotPermitted);
+            if (await PermitsAsync(collection.Name, () => collection.PermitsAddAsync(document, permissions.WriteScopes, cancellationToken)))
+                documents.Add(document);
+            else
+                refused = true;
         }
+
+        if (refused && documents.Count == 0)
+            return Result(NotPermitted);
 
         var answer = new JsonArray();
         foreach (var document in documents)
@@ -112,13 +120,16 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
-        var fields = new JsonObject();
-        foreach (var (path, value) in data)
-        {
-            var resolved = Resolve(collection, path);
-            fields.Remove(resolved);
-            fields[resolved] = value?.DeepClone();
-        }
+        if (!data.All(field => LegacySocketUpdate.IsPath(field.Key)))
+            return Task.FromResult<JsonNode>(Result(UnableToUpdate));
+
+        var named = new HashSet<string>(StringComparer.Ordinal);
+        var fields = new JsonObject(data
+            .Select(field => (Path: Resolve(collection, field.Key), field.Value))
+            .Reverse()
+            .Where(field => named.Add(field.Path))
+            .Reverse()
+            .Select(field => KeyValuePair.Create(field.Path, field.Value?.DeepClone())));
         return UpdateAsync(
             collection, id, fields.Select(field => field.Key).ToList(),
             stored => LegacySocketUpdate.Set(stored, fields), permissions, cancellationToken);
@@ -132,6 +143,9 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
+        if (!data.EnumerateObject().All(field => LegacySocketUpdate.IsPath(field.Name)))
+            return Task.FromResult<JsonNode>(Result(UnableToUpdate));
+
         var paths = data.EnumerateObject().Select(field => Resolve(collection, field.Name)).Distinct(StringComparer.Ordinal)
             .Where(name => !LegacySocketUpdate.ServerFields.Contains(name)).ToList();
         return UpdateAsync(
@@ -169,7 +183,7 @@ public sealed class LegacySocketWriteService(
             return Result(UnableToUpdate);
 
         var removes = stored["isValid"]?.GetValueKind() == JsonValueKind.False;
-        if (!Permits(collection.Name, () => found.Permits(removes ? null : stored, permissions.WriteScopes)))
+        if (!await PermitsAsync(collection.Name, () => Task.FromResult(found.Permits(removes ? null : stored, permissions.WriteScopes))))
             return Result(NotPermitted);
 
         try
@@ -203,7 +217,11 @@ public sealed class LegacySocketWriteService(
         LegacySocketPermissions permissions,
         CancellationToken cancellationToken)
     {
-        if (!Permits(collection.Name, () => collection.Permits(null, permissions.WriteScopes)))
+        if (!await PermitsAsync(collection.Name, () => Task.FromResult(collection.Permits(null, permissions.WriteScopes))))
+            return Result(NotPermitted);
+
+        if (await collection.FindAsync(id, cancellationToken) is { } found
+            && !await PermitsAsync(collection.Name, () => Task.FromResult(found.Permits(null, permissions.WriteScopes))))
             return Result(NotPermitted);
 
         await collection.RemoveAsync(id, cancellationToken);
@@ -214,11 +232,11 @@ public sealed class LegacySocketWriteService(
     /// The collection's <paramref name="check"/> (<see cref="ILegacySocketCollection.Permits"/>). A document
     /// it cannot read is let through, since the write reads it the same way and stores nothing.
     /// </summary>
-    private bool Permits(string collection, Func<bool> check)
+    private async Task<bool> PermitsAsync(string collection, Func<Task<bool>> check)
     {
         try
         {
-            if (check())
+            if (await check())
                 return true;
         }
         catch (JsonException ex)
@@ -231,12 +249,17 @@ public sealed class LegacySocketWriteService(
         return false;
     }
 
-    /// <summary>Upstream's <c>prepareDbAddDocument</c>: a treatment's event type, and every document's time.</summary>
+    /// <summary>
+    /// Upstream's <c>prepareDbAddDocument</c>: a treatment's event type, and every document's time, which a profile
+    /// gets from its collection, marked as the server's (<see cref="Profile.FillCreatedAt"/>).
+    /// </summary>
     private void ApplyDefaults(string collection, JsonObject document)
     {
         if (collection == LegacySocketConditions.Treatments && !document.ContainsKey("eventType"))
             document["eventType"] = "<none>";
-        if (!document.ContainsKey("created_at"))
+        // The time of the add would hide a date the write refuses.
+        if (collection != LegacySocketConditions.Profile && !document.ContainsKey("created_at")
+            && (document["date"] is not { } date || RepresentableInstant.OutOfRange(JsonSerializer.SerializeToElement(date)) is null))
             document["created_at"] = IsoTimestamp.Format(timeProvider.GetUtcNow().UtcDateTime);
     }
 
@@ -256,11 +279,22 @@ public sealed class LegacySocketWriteService(
             if (stored.TryGetPropertyValue(field, out var value))
                 echo[field] = value?.DeepClone();
         }
+        if (!echo.ContainsKey("created_at") && stored.TryGetPropertyValue("created_at", out var filled))
+            echo["created_at"] = filled?.DeepClone();
         return echo;
     }
 
-    private static JsonObject Object(JsonElement element) =>
-        JsonObject.Create(element) ?? throw new JsonException("A classic socket document was not an object.");
+    /// <summary>
+    /// The document with its text sanitized, as upstream does before it reads or stores any of it: what is
+    /// acked is then what is stored.
+    /// </summary>
+    private JsonObject Purified(JsonElement element)
+    {
+        var document = JsonObject.Create(element)
+            ?? throw new JsonException("A classic socket document was not an object.");
+        processing.PurifyDocument(document);
+        return document;
+    }
 
     private static JsonObject Result(string result) => new() { ["result"] = result };
 }

@@ -59,7 +59,7 @@ public class OAuthTokenRepositoryTests : IDisposable
     public async Task AnAuthorizationCodeIsClaimedOnce()
     {
         var repo = Repository();
-        await repo.StoreAuthorizationCodeAsync(Code("code"), CancellationToken.None);
+        await repo.StoreAuthorizationCodeAsync(Code("code"), Now, CancellationToken.None);
 
         (await repo.TryClaimAuthorizationCodeAsync("code", Now, CancellationToken.None)).Should().BeTrue();
         (await repo.TryClaimAuthorizationCodeAsync("code", Now, CancellationToken.None)).Should().BeFalse();
@@ -70,14 +70,40 @@ public class OAuthTokenRepositoryTests : IDisposable
     }
 
     [Fact]
+    public async Task ANewerAuthorizationCodeEndsTheUnusedOnesBeforeIt()
+    {
+        var repo = Repository();
+        await repo.StoreAuthorizationCodeAsync(Code("first"), Now, CancellationToken.None);
+
+        await repo.StoreAuthorizationCodeAsync(Code("second"), Now, CancellationToken.None);
+
+        (await repo.TryClaimAuthorizationCodeAsync("first", Now, CancellationToken.None)).Should().BeFalse();
+        (await repo.TryClaimAuthorizationCodeAsync("second", Now, CancellationToken.None)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task AnExpiredOrUnknownAuthorizationCodeCannotBeClaimed()
     {
         var repo = Repository();
-        await repo.StoreAuthorizationCodeAsync(Code("stale", expiresAt: Now.AddMinutes(-1)), CancellationToken.None);
+        await repo.StoreAuthorizationCodeAsync(Code("stale", expiresAt: Now.AddMinutes(-1)), Now, CancellationToken.None);
 
         (await repo.TryClaimAuthorizationCodeAsync("stale", Now, CancellationToken.None)).Should().BeFalse();
         (await repo.TryClaimAuthorizationCodeAsync("missing", Now, CancellationToken.None)).Should().BeFalse();
         (await repo.FindAuthorizationCodeAsync("stale", CancellationToken.None))!.RedeemedAt.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AnEndedAuthorizationCodeIsKeptAndCannotBeClaimed()
+    {
+        var repo = Repository();
+        await repo.StoreAuthorizationCodeAsync(Code("code"), Now, CancellationToken.None);
+
+        await repo.ExpireAuthorizationCodeAsync("code", Now, CancellationToken.None);
+
+        (await repo.TryClaimAuthorizationCodeAsync("code", Now, CancellationToken.None)).Should().BeFalse();
+        var stored = await repo.FindAuthorizationCodeAsync("code", CancellationToken.None);
+        stored!.ExpiresAt.Should().Be(Now);
+        stored.RedeemedAt.Should().BeNull();
     }
 
     private static readonly RefreshReuseGrace Grace = new(TimeSpan.FromSeconds(10), Redemptions: 1);
@@ -392,8 +418,8 @@ public class OAuthTokenRepositoryTests : IDisposable
     public async Task DeletingExpiredCodesIsPinnedToTheTenantGiven()
     {
         var cutoff = Now.AddHours(-1);
-        await Repository().StoreAuthorizationCodeAsync(Code("old", expiresAt: cutoff.AddMinutes(-1)), CancellationToken.None);
-        await Repository().StoreAuthorizationCodeAsync(Code("live"), CancellationToken.None);
+        await Repository().StoreAuthorizationCodeAsync(Code("old", expiresAt: cutoff.AddMinutes(-1)), Now, CancellationToken.None);
+        await Repository().StoreAuthorizationCodeAsync(Code("live"), Now, CancellationToken.None);
         await Repository().StoreDeviceCodeAsync(
             new NewDeviceCode("app", "old-device", "BCDFGHJK", ["glucose.read"], cutoff.AddMinutes(-1), 5), CancellationToken.None);
         await Repository(_otherTenant).StoreDeviceCodeAsync(

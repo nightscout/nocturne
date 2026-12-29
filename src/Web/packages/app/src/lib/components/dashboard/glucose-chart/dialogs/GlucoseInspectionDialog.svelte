@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { missingSettingLabels } from "#lib/utils/missing-therapy-setting.svelte.js";
   import type { GlucoseThresholds, MissingTherapySetting } from "@nocturne/charts/core";
   import * as Dialog from "#lib/components/ui/dialog/index.js";
@@ -7,11 +8,13 @@
   import {
     bgDelta,
     bgLabel,
+    formatInsulinDisplay,
     formatList,
-    formatLocale,
+    formatShortDate,
     time,
     bgText,
   } from "#lib/utils/formatting.js";
+  import { basalCountedByBolusText } from "#lib/utils/extended-bolus-text.svelte.js";
   import { rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
   import { glucoseTextColor } from "#lib/utils/glucose-status.js";
@@ -48,12 +51,14 @@
     /** Null while the person's are not known. */
     thresholds: GlucoseThresholds | null;
     iob?: number;
-    noInsulinActionTime?: boolean;
+    iobMissingSettings?: readonly MissingTherapySetting[];
     cob?: number;
     cobMissingSettings?: readonly MissingTherapySetting[];
     basalRate?: number;
     scheduledBasalRate?: number;
     basalOrigin?: BasalDeliveryOrigin;
+    /** The bolus that is the same insulin as the extended bolus in the basal. */
+    basalCountedByBolus?: { insulin: number; time: Date };
     pumpMode?: string;
     overrideState?: string;
     profileName?: string;
@@ -79,12 +84,13 @@
     glucoseData,
     thresholds,
     iob,
-    noInsulinActionTime = false,
+    iobMissingSettings = [],
     cob,
     cobMissingSettings = [],
     basalRate,
     scheduledBasalRate,
     basalOrigin,
+    basalCountedByBolus,
     pumpMode,
     overrideState,
     profileName,
@@ -96,6 +102,8 @@
     onNavigateTreatment,
     glucoseUnits,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   const side = $derived(rangeSideOf(outsideSensorRange));
   const sourceDisplayName = $derived(getDataSourceDisplayName(dataSource));
@@ -176,12 +184,9 @@
         {/if}
       </Dialog.Title>
       <Dialog.Description>
-        {time(timestamp, { seconds: true })}
+        {time(timestamp, { seconds: true, timeZone: zone.current })}
         &mdash;
-        {timestamp.toLocaleDateString(formatLocale(), {
-          month: "short",
-          day: "numeric",
-        })}
+        {formatShortDate(timestamp, false, zone.current)}
       </Dialog.Description>
     </Dialog.Header>
 
@@ -201,9 +206,9 @@
       {#if iob != null}
         <span class="text-muted-foreground">IOB</span>
         <span class="font-medium">{iob.toFixed(1)} U</span>
-      {:else if noInsulinActionTime}
+      {:else if iobMissingSettings.length > 0}
         <span class="text-muted-foreground">IOB</span>
-        <span class="font-medium">{missingSettingLabels(["insulin_action_time"])}</span>
+        <span class="font-medium">{missingSettingLabels(iobMissingSettings)}</span>
       {/if}
 
       {#if cob != null && cob > 0}
@@ -219,6 +224,14 @@
       {#if basalDisplay}
         <span class="text-muted-foreground">Basal</span>
         <span class="font-medium">{basalDisplay}</span>
+        {#if basalCountedByBolus}
+          <span class="col-span-full text-xs text-muted-foreground">
+            {basalCountedByBolusText(
+              formatInsulinDisplay(basalCountedByBolus.insulin),
+              time(basalCountedByBolus.time, { timeZone: zone.current })
+            )}
+          </span>
+        {/if}
       {/if}
 
       {#if pumpMode}

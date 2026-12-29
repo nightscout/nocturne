@@ -196,7 +196,7 @@ public class ConnectorSyncExecutorTests
         result.Success.Should().BeTrue();
         stored.Rows.Should().BeEmpty();
         health.Verify(h => h.UpdateHealthStateAsync(
-            "AcmePump", null, null, string.Empty, null, DateTime.MinValue, true, It.IsAny<CancellationToken>()), Times.Once);
+            "AcmePump", null, null, string.Empty, null, It.IsAny<ConnectorFailedRead?>(), DateTime.MinValue, true, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -277,6 +277,32 @@ public class ConnectorSyncExecutorTests
         await stored.Open().StartIfRefusedAsync(
             new AcmeConfiguration(), ConnectorSyncReason.SignInCredentialsRefused, earlier: null);
         return stored;
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASync_HoldsThePrivateAddressPermit_WhereItsAddressesAreApproved(bool approved)
+    {
+        var config = new AcmeConfiguration();
+        if (approved)
+            config.ApproveOrigins(["http://192.168.1.20:1337"]);
+        IReadOnlyCollection<string>? during = null;
+        using var provider = new ServiceCollection()
+            .AddSingleton<IConnectorConfigurationLoader<AcmeConfiguration>>(new AcmeLoader(config))
+            .AddSingleton(new ScriptedService(() =>
+            {
+                during = Nocturne.Infrastructure.Outbound.PrivateAddressPermit.Origins;
+                return new SyncResult { Success = true };
+            }))
+            .AddSingleton(new StoredSignInHolds().Open())
+            .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System))
+            .BuildServiceProvider();
+
+        await new ConnectorSyncExecutor<ScriptedService, AcmeConfiguration>()
+            .ExecuteSyncAsync(provider, new SyncRequest(), CancellationToken.None);
+
+        during.Should().Equal(approved ? ["http://192.168.1.20:1337"] : []);
     }
 
     private static async Task<SyncResult> ManualSyncOfAsync(

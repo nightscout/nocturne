@@ -1,19 +1,19 @@
 using System.Runtime.ExceptionServices;
 using Nocturne.Core.Contracts.Jobs;
-using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Infrastructure.Data;
 
 namespace Nocturne.API.Services.Monitoring;
 
 /// <summary>
-/// Synthesises managed alert rules for a tenant's tracker notification thresholds that have none:
-/// thresholds created before the tracker→alert-rule unification, and thresholds whose rule was
-/// deleted (the FK is SET NULL, so a lost rule shows up here as an unlinked threshold and heals).
+/// Syncs the managed alert rules of a tenant's trackers that do not match them
+/// (<see cref="ITrackerAlertRuleSyncService.GetDefinitionsOutOfStepAsync"/>).
+/// It also deletes the managed rules whose definition is gone, which no person can delete
+/// (<see cref="ITrackerAlertRuleSyncService.GetDeletedDefinitionsWithRulesAsync"/>).
 /// </summary>
 /// <remarks>
-/// The trackers controller syncs on every definition write, so a daily pass only finds what a lost
-/// rule left. A definition that fails is logged and the rest are still synced; the run then fails
-/// with the first error, so the ledger retries it.
+/// A definition and its rules are saved together, so a daily pass only finds what a lost rule left, or a
+/// save or delete from before that stopped halfway. A definition that fails is logged and the rest are
+/// still handled; the run then fails with the first error, so the ledger retries it.
 /// </remarks>
 /// <seealso cref="TrackerAlertRuleSyncService"/>
 [WriteBackEffect(WriteBackEffect.TouchesNoSentRow, "Writes only the alert rules of trackers. The guard reads the device events the tracker repository looks up as written, hence the declaration.")]
@@ -31,25 +31,29 @@ internal sealed class TrackerAlertRuleBackfillJob(ILogger<TrackerAlertRuleBackfi
     {
         var tenantId = run.RequiredTenant.TenantId;
 
-        var definitionIds = await run.Services.GetRequiredService<ITrackerRepository>()
-            .GetDefinitionsWithUnlinkedThresholdsAsync(ct);
-
         var sync = run.Services.GetRequiredService<ITrackerAlertRuleSyncService>();
+        var definitionIds = await sync.GetDefinitionsOutOfStepAsync(ct);
         var failures = new List<Exception>();
-        foreach (var definitionId in definitionIds)
+        async Task ForEachAsync(IReadOnlyList<Guid> ids, Func<Guid, CancellationToken, Task> work)
         {
-            try
+            foreach (var definitionId in ids)
             {
-                await sync.SyncDefinitionAsync(definitionId, ct);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                failures.Add(ex);
-                logger.LogError(ex,
-                    "Error backfilling managed alert rules for tracker definition {DefinitionId} on tenant {TenantId}",
-                    definitionId, tenantId);
+                try
+                {
+                    await work(definitionId, ct);
+                }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    failures.Add(ex);
+                    logger.LogError(ex,
+                        "Error backfilling managed alert rules for tracker definition {DefinitionId} on tenant {TenantId}",
+                        definitionId, tenantId);
+                }
             }
         }
+
+        await ForEachAsync(definitionIds, sync.SyncDefinitionAsync);
+        await ForEachAsync(await sync.GetDeletedDefinitionsWithRulesAsync(ct), sync.DeleteRulesForDefinitionAsync);
 
         if (failures.Count > 0)
             ExceptionDispatchInfo.Throw(failures[0]);

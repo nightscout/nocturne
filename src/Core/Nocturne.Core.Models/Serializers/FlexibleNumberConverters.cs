@@ -95,6 +95,26 @@ internal static class FlexibleNumberReader
         }
     }
 
+    /// <summary>
+    /// <see cref="ReadLong"/> for a time in Unix milliseconds. A number past the range of Int64 reads as its end, a time
+    /// no date can hold (<see cref="RepresentableInstant"/>): reported missing, the record would be dated now.
+    /// </summary>
+    public static long? ReadMills(ref Utf8JsonReader reader)
+    {
+        var value = reader;
+        if (ReadLong(ref reader) is { } mills)
+            return mills;
+
+        var number = value.TokenType switch
+        {
+            JsonTokenType.Number when value.TryGetDouble(out var sent) => sent,
+            JsonTokenType.String when double.TryParse(
+                value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var sent) => sent,
+            _ => double.NaN,
+        };
+        return double.IsNaN(number) ? null : number > 0 ? long.MaxValue : long.MinValue;
+    }
+
     public static double? ReadDouble(ref Utf8JsonReader reader)
     {
         switch (reader.TokenType)
@@ -274,6 +294,26 @@ public class FlexibleNullableLongConverter : JsonConverter<long?>
     }
 }
 
+/// <summary><see cref="FlexibleLongConverter"/> for a time in Unix milliseconds, which keeps one too large to hold as such.</summary>
+public class FlexibleMillsConverter : FlexibleLongConverter
+{
+    public override long Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options
+    ) => FlexibleNumberReader.ReadMills(ref reader) ?? 0;
+}
+
+/// <summary><see cref="FlexibleNullableLongConverter"/> for a time, as <see cref="FlexibleMillsConverter"/>.</summary>
+public class FlexibleNullableMillsConverter : FlexibleNullableLongConverter
+{
+    public override long? Read(
+        ref Utf8JsonReader reader,
+        Type typeToConvert,
+        JsonSerializerOptions options
+    ) => FlexibleNumberReader.ReadMills(ref reader);
+}
+
 /// <summary>
 /// JSON converter that handles flexible double serialization for Nightscout compatibility.
 /// Nightscout may send numeric values as either numbers or strings depending on the context.
@@ -291,7 +331,7 @@ public class FlexibleDoubleConverter : JsonConverter<double>
 
     public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options)
     {
-        writer.WriteNumberValue(value);
+        FiniteDoubleConverter.WriteFinite(writer, value);
     }
 }
 
@@ -312,7 +352,7 @@ public class FlexibleNullableDoubleConverter : JsonConverter<double?>
     {
         if (value.HasValue)
         {
-            writer.WriteNumberValue(value.Value);
+            FiniteDoubleConverter.WriteFinite(writer, value.Value);
         }
         else
         {
@@ -360,7 +400,7 @@ public class RoundedNullableDoubleConverter : JsonConverter<double?>
     {
         if (value.HasValue)
         {
-            writer.WriteNumberValue(Math.Round(value.Value));
+            FiniteDoubleConverter.WriteFinite(writer, Math.Round(value.Value));
         }
         else
         {

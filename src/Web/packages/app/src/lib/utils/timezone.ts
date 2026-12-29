@@ -1,3 +1,6 @@
+import { fromAbsolute } from "@internationalized/date";
+import { isTimeZone } from "./date-range.js";
+
 /**
  * First instant of a `YYYY-MM-DD` date in the browser's local time.
  *
@@ -22,6 +25,16 @@ export function localDayEnd(dateStr: string): Date {
 }
 
 /**
+ * The offset of `timeZone` at an instant, or of the browser's zone when absent, in minutes east of
+ * UTC, as a v4 `utcOffset` is.
+ */
+export function utcOffsetAt(mills: number, timeZone?: string): number {
+  return timeZone === undefined
+    ? -new Date(mills).getTimezoneOffset()
+    : fromAbsolute(mills, timeZone).offset / 60_000;
+}
+
+/**
  * Offset of `timeZone` at an instant, in ms (positive east of UTC), derived via formatToParts so no
  * locale-dependent string parsing is involved.
  */
@@ -43,9 +56,27 @@ function tzOffsetMs(timeZone: string, at: Date): number {
   );
 }
 
+/**
+ * Whether clocks in two zones read the same on each day of the year `at` is in, as those of one
+ * zone under two names or of two neighbors do. Never so for a zone this runtime does not know, as a
+ * browser can name its own.
+ */
+export function keepSameClock(a: string, b: string, at: Date = new Date()): boolean {
+  if (a === b) return true;
+  if (!isTimeZone(a) || !isTimeZone(b)) return false;
+  return Array.from({ length: 366 }, (_, day) => Date.UTC(at.getUTCFullYear(), 0, 1 + day)).every(
+    (start) => fromAbsolute(start, a).offset === fromAbsolute(start, b).offset
+  );
+}
+
 /** Local calendar date (`YYYY-MM-DD`) of an instant in `timeZone`. */
-function tzDateStr(timeZone: string, at: Date): string {
+function tzDateStr(timeZone: string | undefined, at: Date): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone }).format(at);
+}
+
+/** Whether an instant is on the current day of `timeZone`, or of the viewer when absent. */
+export function isToday(at: Date, timeZone?: string): boolean {
+  return tzDateStr(timeZone, at) === tzDateStr(timeZone, new Date());
 }
 
 /**
