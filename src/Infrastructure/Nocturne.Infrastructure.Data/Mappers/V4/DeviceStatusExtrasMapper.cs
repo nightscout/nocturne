@@ -56,8 +56,7 @@ public static class DeviceStatusExtrasMapper
     }
 
     /// <summary>
-    /// Update existing entity with data from domain model. The data source is provenance and stays
-    /// (<see cref="Extensions.StoredDataSourceExtensions"/>).
+    /// Update existing entity with data from domain model
     /// </summary>
     /// <param name="entity">The database entity to update.</param>
     /// <param name="model">The domain model containing updated data.</param>
@@ -66,6 +65,7 @@ public static class DeviceStatusExtrasMapper
         entity.CorrelationId = model.CorrelationId;
         entity.Timestamp = model.Timestamp;
         entity.Device = model.Device;
+        entity.DataSource = model.DataSource;
         entity.UtcOffset = model.UtcOffset;
         entity.ExtrasJson = model.Extras is { Count: > 0 }
             ? JsonSerializer.Serialize(model.Extras)
