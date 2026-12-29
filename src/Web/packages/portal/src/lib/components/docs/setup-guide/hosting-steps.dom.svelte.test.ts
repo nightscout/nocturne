@@ -170,6 +170,66 @@ describe.each(INSTALL_PLACE_IDS)("an own site on %s", (place) => {
   });
 });
 
+/** Words that only the correct section has, for each step with an own domain. */
+const OWN_TEXT: Record<string, Record<string, string>> = {
+  linux: {
+    "check-server": "must use systemd",
+    "point-domain": "Create two A records",
+    "connect-to-server": "ssh root@",
+    "install-server": "bash install.sh",
+  },
+  "oracle-cloud": {
+    "create-oracle-account": "becomes your home region",
+    "keep-free": "it judges idle for seven days",
+    "open-cloud-shell": "select the terminal icon",
+    "run-installer": "oracle-cloud-install.sh",
+    "install-server": "Create two A records",
+  },
+  proxmox: {
+    "check-server": "Proxmox VE 8.1 or newer",
+    "run-installer": "proxmox-install.sh",
+    "install-server": "make a DHCP reservation",
+  },
+  portainer: {
+    "check-server": "A running Portainer instance",
+    "make-keys": "Download nocturne-keys",
+    "add-template": "templates.json",
+    "install-server": "Fill in the configuration form",
+  },
+  "home-assistant": {
+    "check-server": "approximately 1.5 GB of memory",
+    "add-repository": "nocturne#home-assistant",
+    "set-options": "select lets_encrypt",
+    "open-ports": "forward ports 80 and 443",
+    "install-server": "instance-key.txt",
+  },
+};
+
+it.each(Object.entries(OWN_TEXT))(
+  "shows the correct text on each step of %s",
+  async (place, own) => {
+    guide.answer("server", [place]);
+    docsSite.set("example.com");
+    const kinds = installKinds().map(({ kind }) => kind);
+    expect(kinds).toEqual(["get-domain", ...Object.keys(own)]);
+    for (const kind of kinds.slice(1)) {
+      await showStep(kind);
+      const shown = document.querySelector("article")!.textContent!.replace(/\s+/g, " ");
+      expect(shown, kind).toContain(own[kind]);
+    }
+  }
+);
+
+it("keeps the details that a step does not need, closed", async () => {
+  guide.answer("server", ["home-assistant"]);
+  docsSite.set("example.com");
+  await showStep("set-options");
+  const more = all("article details").find((el) => el.textContent!.startsWith("More about this"))!;
+  expect(more.hasAttribute("open")).toBe(false);
+  expect(more.textContent).toContain("A reverse proxy");
+  expect(more.textContent).toContain("certificate_files");
+});
+
 it("puts the Oracle account in a step of its own, before anything on the server", () => {
   guide.answer("server", ["oracle-cloud"]);
   const kinds = installKinds().map(({ kind }) => kind);

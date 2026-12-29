@@ -318,7 +318,7 @@ const WORDS: Readonly<Record<InstallStepKind, (guide: SharedGuideId, section: st
     title: "Open the ports of your router",
     body: ["Nocturne must be reachable from the internet, so your router sends two ports to it."],
     device: "computer",
-    sees: "Ports 80 and 443 in the settings of your router, with the address of Home Assistant.",
+    sees: "Ports 80 and 443 in the settings of your router, with the address of Home Assistant. A domain that is not from DuckDNS also has its two records.",
     fixes: [
       {
         problem: "I do not find this setting",
