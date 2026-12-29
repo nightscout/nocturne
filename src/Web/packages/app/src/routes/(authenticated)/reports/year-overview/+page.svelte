@@ -119,12 +119,14 @@
     boundaries: `${HeatmapMetric}Boundaries`;
     low: `${HeatmapMetric}LowColor`;
     high: `${HeatmapMetric}HighColor`;
+    range: `${HeatmapMetric}ColorRange`;
   };
   const scaleKeys = $derived<ScaleKeys>({
     band: `${selectedMetric}Band`,
     boundaries: `${selectedMetric}Boundaries`,
     low: `${selectedMetric}LowColor`,
     high: `${selectedMetric}HighColor`,
+    range: `${selectedMetric}ColorRange`,
   });
   /**
    * The retired shape applied its bands and dimming only in advanced mode. A blob saved with
@@ -177,7 +179,8 @@
           colorPreferences.avgGlucoseBand,
           colorPreferences.avgGlucoseBoundaries,
           dim,
-          scaleEnds
+          scaleEnds,
+          colorPreferences.avgGlucoseColorRange
         )
       : intensityScale(
           METRIC_CSS_VARS[selectedMetric],
@@ -186,7 +189,8 @@
           colorPreferences[scaleKeys.band],
           colorPreferences[scaleKeys.boundaries],
           dim,
-          scaleEnds
+          scaleEnds,
+          colorPreferences[scaleKeys.range]
         )
   );
 
@@ -204,15 +208,40 @@
       if (boundaries) next[`${value}Boundaries`] = boundaries;
       if (low) next[`${value}LowColor`] = low;
       if (high) next[`${value}HighColor`] = high;
+      const range = colorPreferences[`${value}ColorRange`];
+      if (range) next[`${value}ColorRange`] = range;
     }
     change(next);
     yearOverviewColors.current = next;
   }
 
+  /** Without data, a saved window or range, the axis is a placeholder, and nothing set on it holds. */
+  const scaleEditable = $derived(
+    Number.isFinite(scaleLimits[1]) ||
+      metricMax > 0 ||
+      !!colorPreferences[scaleKeys.range] ||
+      !!colorPreferences[scaleKeys.band]
+  );
+
+  /**
+   * A dose or carb ramp without a saved range spans the window (see `intensityScale`), so the first
+   * move of the window pins the range where it is and the colors stay put.
+   */
   function setScaleWindow(focusWindow: ColorFocusRange | null) {
+    if (!scaleEditable) return;
     saveColorPreferences((next) => {
+      if (selectedMetric !== "avgGlucose" && !next[scaleKeys.range])
+        next[scaleKeys.range] = [...scale.domain];
       if (focusWindow) next[scaleKeys.band] = [...focusWindow];
       else delete next[scaleKeys.band];
+    });
+  }
+
+  function setScaleRange(range: ColorFocusRange | null) {
+    if (!scaleEditable) return;
+    saveColorPreferences((next) => {
+      if (range) next[scaleKeys.range] = [...range];
+      else delete next[scaleKeys.range];
     });
   }
 
@@ -241,6 +270,7 @@
   function resetScale() {
     saveColorPreferences((next) => {
       delete next[scaleKeys.band];
+      delete next[scaleKeys.range];
       delete next[scaleKeys.boundaries];
       delete next[scaleKeys.low];
       delete next[scaleKeys.high];
@@ -653,7 +683,9 @@
       unit={METRIC_UNITS[selectedMetric]}
       {scale}
       limits={scaleLimits}
+      editable={scaleEditable}
       onWindowChange={setScaleWindow}
+      onRangeChange={setScaleRange}
       onBoundariesChange={setScaleBoundaries}
       onEndsChange={setScaleEnds}
       onDimChange={setDim}
