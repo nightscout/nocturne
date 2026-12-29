@@ -469,7 +469,7 @@ public class PropertiesService : IPropertiesService
     /// </summary>
     private void SetDirectionProperties(Dictionary<string, object> properties, DData ddata, long now)
     {
-        var currentEntry = ddata.Sgvs?.Where(s => s.Mills <= now).MaxBy(s => s.Mills);
+        var currentEntry = ddata.Sgvs?.Where(s => s.Mills <= now + DeviceClockSkew.ToleranceMs).MaxBy(s => s.Mills);
         if (currentEntry == null || !BwpSandbox.IsCurrent(currentEntry, now))
             return;
 
