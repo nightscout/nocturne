@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Infrastructure;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.CareLink.Configurations;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Services;
@@ -139,6 +140,8 @@ public class RuntimeSecretsPostgresTests(RuntimeSecretsPostgresTests.Database da
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [],
             TimeProvider.System,

@@ -279,6 +279,32 @@ public class ConnectorSyncExecutorTests
         return stored;
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASync_HoldsThePrivateAddressPermit_WhereItsAddressesAreApproved(bool approved)
+    {
+        var config = new AcmeConfiguration();
+        if (approved)
+            config.ApproveOrigins(["http://192.168.1.20:1337"]);
+        IReadOnlyCollection<string>? during = null;
+        using var provider = new ServiceCollection()
+            .AddSingleton<IConnectorConfigurationLoader<AcmeConfiguration>>(new AcmeLoader(config))
+            .AddSingleton(new ScriptedService(() =>
+            {
+                during = Nocturne.Infrastructure.Outbound.PrivateAddressPermit.Origins;
+                return new SyncResult { Success = true };
+            }))
+            .AddSingleton(new StoredSignInHolds().Open())
+            .AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System))
+            .BuildServiceProvider();
+
+        await new ConnectorSyncExecutor<ScriptedService, AcmeConfiguration>()
+            .ExecuteSyncAsync(provider, new SyncRequest(), CancellationToken.None);
+
+        during.Should().Equal(approved ? ["http://192.168.1.20:1337"] : []);
+    }
+
     private static async Task<SyncResult> ManualSyncOfAsync(
         StoredSignInHolds stored,
         Mock<IConnectorConfigurationService> health,

@@ -37,6 +37,9 @@ public interface ISleepSessionRepository
         SleepSource? source = null,
         CancellationToken cancellationToken = default);
 
+    /// <summary>The number of sessions that start in <c>[from, to]</c>, a null bound being none.</summary>
+    Task<int> CountSessionsStartingInAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Whether any session overlaps <c>[from, to)</c>: starts before <paramref name="to"/> and ends at or after
     /// <paramref name="from"/>. Reads one row at most.
@@ -121,7 +124,7 @@ public interface ISleepSessionRepository
     /// <summary>
     /// Soft-deletes the live sessions of <paramref name="ids"/> that <paramref name="sourceApp"/>
     /// recorded through <paramref name="source"/>, as a system delete that a later sync may re-create.
-    /// Returns the number deleted.
+    /// One a person changed stays, as <see cref="IHealthSeriesRepository{T}.RetireAsync"/> says. Returns the number deleted.
     /// </summary>
     Task<int> RetireAsync(
         SleepSource source, string sourceApp, IReadOnlyCollection<Guid> ids, DateTime deletedAt,

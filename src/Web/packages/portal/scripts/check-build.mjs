@@ -1,6 +1,7 @@
 // Fails the deploy when the prerendered site has no copy: a build whose
 // translations compile to empty strings still succeeds and prerenders blank
-// headings. Run after `pnpm run build`, before uploading the artifact. Pass a
+// headings. It also fails when a page in the sitemap was not built, or its head lacks what search
+// engines and link previews read. Run after `pnpm run build`, before uploading the artifact. Pass a
 // build directory as the first argument (defaults to `build`).
 
 import { readFileSync, existsSync } from "node:fs";
@@ -71,6 +72,72 @@ for (const page of PAGES) {
   } else {
     console.log(`ok   ${page}  ${result.chars} chars`);
   }
+}
+
+/** The value of the first match of `pattern` in the page's head. */
+function inHead(html, pattern) {
+  return html.slice(0, html.indexOf("</head>")).match(pattern)?.[1];
+}
+
+/** What is wrong with the head of the page at `url`, or an empty list. */
+function headProblems(url, html, titles) {
+  const problems = [];
+  const title = inHead(html, /<title>([^<]+)<\/title>/);
+  if (!title) problems.push("no title");
+  else if (titles.has(title)) problems.push(`the title of ${titles.get(title)}`);
+  titles.set(title, url);
+  if ((html.match(/<title>/g) ?? []).length > 1) problems.push("two titles");
+
+  if (inHead(html, /<link rel="canonical" href="([^"]+)"/) !== url) problems.push("canonical");
+  if (inHead(html, /<meta property="og:url" content="([^"]+)"/) !== url) problems.push("og:url");
+  if (!inHead(html, /<meta name="description" content="([^"]+)"/)) problems.push("description");
+  if (!inHead(html, /<meta name="twitter:card" content="([^"]+)"/)) problems.push("twitter:card");
+  if (inHead(html, /<meta name="robots" content="([^"]+)"/)) problems.push("robots");
+
+  const image = inHead(html, /<meta property="og:image" content="([^"]+)"/);
+  const isOwnImage = image?.startsWith(new URL("/", url).href);
+  if (!image) problems.push("no og:image");
+  else if (isOwnImage && !existsSync(resolve(buildDir, new URL(image).pathname.slice(1)))) {
+    problems.push(`og:image ${image} is not in the build`);
+  }
+
+  const data = inHead(html, /<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  const { pathname } = new URL(url);
+  const needsData = pathname === "/" || pathname === "/docs" || pathname.startsWith("/docs/");
+  if (needsData && !data) problems.push("no JSON-LD");
+  if (data) JSON.parse(data);
+  return problems;
+}
+
+const sitemap = resolve(buildDir, "sitemap.xml");
+const urls = existsSync(sitemap)
+  ? [...readFileSync(sitemap, "utf8").matchAll(/<loc>([^<]+)<\/loc>/g)].map(([, url]) => url)
+  : [];
+const titles = new Map();
+let badPages = 0;
+
+for (const url of urls) {
+  const path = pagePath(`${new URL(url).pathname.slice(1) || "index"}.html`);
+  const problems = path ? headProblems(url, readFileSync(path, "utf8"), titles) : ["not built"];
+  if (problems.length === 0) continue;
+  console.log(`FAIL ${url}  ${problems.join(", ")}`);
+  badPages++;
+}
+if (urls.length === 0) console.log("FAIL sitemap.xml  missing or empty");
+else if (badPages === 0) console.log(`ok   sitemap.xml  ${urls.length} pages`);
+if (urls.length === 0 || badPages > 0) failed = true;
+
+if (!existsSync(resolve(buildDir, "robots.txt"))) {
+  console.log("FAIL robots.txt  not found");
+  failed = true;
+}
+const notFound = pagePath("404.html");
+if (
+  !notFound ||
+  !readFileSync(notFound, "utf8").includes('<meta name="robots" content="noindex"')
+) {
+  console.log("FAIL 404.html  not found, or not marked noindex");
+  failed = true;
 }
 
 process.exit(failed ? 1 : 0);

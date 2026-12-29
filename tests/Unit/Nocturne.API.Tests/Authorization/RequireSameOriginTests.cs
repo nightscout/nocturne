@@ -7,6 +7,8 @@ using Microsoft.AspNetCore.Mvc.Filters;
 using Microsoft.AspNetCore.Routing;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.Authentication;
+using Nocturne.API.Controllers.V1;
+using Nocturne.Core.Models.Authorization;
 using Xunit;
 
 namespace Nocturne.API.Tests.Authorization;
@@ -71,9 +73,53 @@ public class RequireSameOriginTests
     public void A_caller_that_is_no_browser_is_admitted() => Refused(null, null).Should().BeFalse();
 
     [Theory]
+    [InlineData(AuthType.SessionCookie, true)]
+    [InlineData(AuthType.RemoteSession, true)]
+    [InlineData(AuthType.Guest, true)]
+    [InlineData(AuthType.PlatformAccess, true)]
+    [InlineData(AuthType.ApiKey, false)]
+    [InlineData(AuthType.DirectGrant, false)]
+    [InlineData(AuthType.OAuthAccessToken, false)]
+    [InlineData(AuthType.LegacyJwt, false)]
+    [InlineData(AuthType.InstanceKey, false)]
+    public void An_alarm_is_acknowledged_from_another_site_only_with_a_credential_of_the_callers_own(
+        AuthType authType, bool refused)
+    {
+        var http = new DefaultHttpContext();
+        http.Request.Scheme = "https";
+        http.Request.Host = new HostString("erik." + BaseDomain);
+        http.Request.Headers["Sec-Fetch-Site"] = "cross-site";
+        http.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, AuthType = authType };
+        var context = new AuthorizationFilterContext(new ActionContext(http, new RouteData(), new ActionDescriptor()), []);
+        var filter = typeof(NotificationsController).GetMethod(nameof(NotificationsController.AckNotification))!
+            .GetCustomAttribute<RequireSameOriginAttribute>()!;
+
+        filter.OnAuthorization(context);
+        (context.Result is ForbidResult).Should().Be(refused);
+
+        context.Result = null;
+        http.Request.Headers["Sec-Fetch-Site"] = "same-origin";
+        filter.OnAuthorization(context);
+        context.Result.Should().BeNull();
+
+        http.Request.Headers["Sec-Fetch-Dest"] = "empty";
+        filter.OnAuthorization(context);
+        context.Result.Should().BeNull();
+
+        http.Request.Headers["Sec-Fetch-Dest"] = "image";
+        filter.OnAuthorization(context);
+        (context.Result is ForbidResult).Should().Be(refused, "a picture on a page asks for nothing on the person's behalf");
+    }
+
+    [Theory]
     [InlineData(nameof(PendingIdentityLinkController.Add))]
     [InlineData(nameof(PendingIdentityLinkController.Decline))]
     public void An_answer_to_an_offered_identity_is_taken_from_its_own_host_only(string action) =>
         typeof(PendingIdentityLinkController).GetMethod(action)!
+            .GetCustomAttribute<RequireSameOriginAttribute>().Should().NotBeNull();
+
+    [Fact]
+    public void Linking_an_identity_is_started_from_its_own_host_only() =>
+        typeof(OidcController).GetMethod(nameof(OidcController.Link))!
             .GetCustomAttribute<RequireSameOriginAttribute>().Should().NotBeNull();
 }

@@ -44,6 +44,11 @@ public static class LegacyFindQueryString
     public static bool IsUnreadableQueryString(string? find) =>
         find is not null && CarriesFindKeys(find) && FindQuery.Parse(find).IsEmpty;
 
+    public static bool HasTwoFilters(IQueryCollection query) =>
+        query.Count is 2 or 3 && query.All(pair => pair.Value.Count == 1)
+        && query.Keys.Count(key => key.StartsWith("find[", StringComparison.Ordinal)) == 2
+        && (query.Count == 2 || query.ContainsKey("token") || query.ContainsKey("secret") || query.ContainsKey("access_token"));
+
     /// <summary>
     /// <paramref name="find"/> with <paramref name="type"/> as its <c>find[type]</c>. Nightscout's
     /// <c>prepReqModel</c> replaces <c>find.type</c> wholesale with the path model, operators included. A JSON
@@ -72,7 +77,8 @@ public static class LegacyFindQueryString
 
     /// <summary>
     /// The parameters as the <c>qs</c> library nests them in Nightscout's <c>req.query</c>:
-    /// <c>find[sgv][$gte]=1</c> is <c>{ find: { sgv: { $gte: "1" } } }</c>.
+    /// <c>find[sgv][$gte]=1</c> is <c>{ find: { sgv: { $gte: "1" } } }</c>. As in <c>qs</c>, the segments of a key
+    /// past the deepest level stay one name, <c>[x][y]</c>.
     /// </summary>
     public static Dictionary<string, object> ToObject(IEnumerable<KeyValuePair<string, StringValues>> parameters)
     {
@@ -109,9 +115,14 @@ public static class LegacyFindQueryString
         if (bracket == 0 || FindQuery.SplitFindKey("find" + key[bracket..]) is not { } segments)
             return false;
 
-        path.AddRange(segments);
+        path.AddRange(segments.Take(MaxNestedSegments));
+        if (segments.Count > MaxNestedSegments)
+            path.Add(string.Concat(segments.Skip(MaxNestedSegments).Select(s => $"[{s}]")));
         return true;
     }
+
+    /// <summary>The bracketed segments of a key that nest: twice what <c>qs</c> nests, and as deep as a JSON find goes.</summary>
+    private const int MaxNestedSegments = 10;
 
     private const int MaxQsArrayIndex = 20;
 

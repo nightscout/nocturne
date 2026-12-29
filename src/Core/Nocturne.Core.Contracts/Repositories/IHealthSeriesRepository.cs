@@ -65,7 +65,7 @@ public interface IHealthSeriesRepository<T>
     /// <summary>
     /// Soft-deletes the live records of <paramref name="ids"/> that <paramref name="source"/> wrote, as
     /// a system delete that a later sync may re-create. They are deleted at <paramref name="deletedAt"/>, or now when it
-    /// is null. Returns the number deleted.
+    /// is null. One a person changed stays: its source may name it under the time it had before. Returns the number deleted.
     /// </summary>
     Task<int> RetireAsync(
         string source, IReadOnlyCollection<Guid> ids, DateTime? deletedAt, CancellationToken ct = default);
@@ -96,6 +96,9 @@ public interface IObservedHealthSeriesRepository<T> : IHealthSeriesRepository<T>
 
     /// <summary>Whether any record observed in <c>[from, to)</c> is not in <paramref name="hidden"/>. Reads one row at most.</summary>
     Task<bool> AnyObservedInAsync(DateTime from, DateTime to, HiddenSourceSpans hidden, CancellationToken ct = default);
+
+    /// <summary>The number of records observed in <c>[from, to]</c> that are not in <paramref name="hidden"/>, a <see langword="null"/> bound being none.</summary>
+    Task<int> CountInWindowAsync(DateTime? from, DateTime? to, HiddenSourceSpans hidden, CancellationToken ct = default);
 
     /// <summary>
     /// Records observed in <c>[from, to)</c> that are not in <paramref name="hidden"/>, oldest first. A

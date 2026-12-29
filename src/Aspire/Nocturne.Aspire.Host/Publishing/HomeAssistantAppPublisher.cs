@@ -710,7 +710,7 @@ internal static class HomeAssistantApp
                 throw new InvalidOperationException($"[home-assistant-app] The gateway routes to {address}, which the app does not run.");
             var suffix = removeHeaders.Count == 0 ? "" : "_" + string.Join("_", removeHeaders.Select(header => header.Replace("X-", "", StringComparison.Ordinal).Replace('-', '_')));
             var snippet = "to_" + service.Replace('-', '_') + suffix;
-            var blocks = new StringBuilder("reverse_proxy ").Append(Loopback).Append(':').Append(ports.App).Append(" {\n\t\theader_up X-Forwarded-For {http.request.client_ip}\n");
+            var blocks = new StringBuilder("reverse_proxy ").Append(Loopback).Append(':').Append(ports.App).Append(" {\n\t\theader_up X-Forwarded-For {client_ip}\n");
             foreach (var header in removeHeaders)
                 blocks.Append("\t\theader_up -").Append(header).Append('\n');
             blocks.Append("\t}\n");

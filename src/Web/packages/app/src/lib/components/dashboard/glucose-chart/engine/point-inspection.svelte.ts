@@ -1,5 +1,7 @@
 import {
   BasalDeliveryOrigin,
+  type BolusMarkerData,
+  type CarbMarkerData,
   type ChartBasalPoint,
   type SeriesFinders,
   type InspectedGlucose,
@@ -7,6 +9,7 @@ import {
   type MealPeriod,
   type MissingTherapySetting,
 } from "@nocturne/charts";
+import type { EntryGroup } from "#lib/components/entries/entry-group.svelte.js";
 import { noBasalScheduleLabel } from "../chart-labels.svelte.js";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import { bgLabel, formatCarbDisplay, formatInsulinDisplay, bgText } from "#lib/utils/formatting.js";
@@ -37,7 +40,7 @@ export interface InspectionContext {
   nearbyBolus?: {
     insulin?: number;
     bolusType?: string;
-    treatmentId?: string;
+    recordId?: string;
     dataSource?: string;
     extendedPartInBasal?: boolean;
   };
@@ -45,7 +48,7 @@ export interface InspectionContext {
     carbs?: number;
     label?: string;
     mealPeriod?: MealPeriod;
-    treatmentId?: string;
+    recordId?: string;
     dataSource?: string;
   };
   nearbyBgCheck?: {
@@ -68,6 +71,8 @@ export interface PointInspection {
   /** The reading inspected; null while an inspected time has none near it. */
   readonly glucosePoint: InspectedGlucose | null;
   readonly context: InspectionContext | null;
+  /** The entry whose details are open, when the person chose one rather than a time. */
+  readonly entry: EntryGroup | null;
   readonly activeDialog: InspectionDialog;
   readonly pickerOptions: InspectionPickerOption[];
   /**
@@ -77,6 +82,8 @@ export interface PointInspection {
   readonly bgCheckSummary: string | null;
   inspect(time: Date, glucosePoint: InspectedGlucose, dataSource?: string): void;
   inspectFromTrack(time: Date): void;
+  /** Opens the details of one entry, recorded at `time`. */
+  inspectEntry(group: EntryGroup, time: Date): void;
   selectDialog(type: "glucose" | "delivery" | "treatment"): void;
   navigateTo(type: "glucose" | "delivery" | "treatment"): void;
   close(): void;
@@ -89,7 +96,27 @@ export interface InspectionSeriesData {
   cobData: () => SeriesPoint[];
   cobMissingSettings: () => readonly MissingTherapySetting[];
   basalData: () => ChartBasalPoint[];
+  bolusMarkers: () => readonly BolusMarkerData[];
+  carbMarkers: () => readonly CarbMarkerData[];
 }
+
+const bolusContext = (marker: BolusMarkerData | undefined): InspectionContext["nearbyBolus"] =>
+  marker && {
+    insulin: marker.insulin,
+    bolusType: marker.bolusType,
+    recordId: marker.recordId,
+    dataSource: marker.dataSource,
+    extendedPartInBasal: marker.extendedPartInBasal,
+  };
+
+const carbsContext = (marker: CarbMarkerData | undefined): InspectionContext["nearbyCarbs"] =>
+  marker && {
+    carbs: marker.carbs,
+    label: marker.label,
+    mealPeriod: marker.mealPeriod,
+    recordId: marker.recordId,
+    dataSource: marker.dataSource,
+  };
 
 // ===== Factory =====
 
@@ -108,6 +135,7 @@ export function createPointInspection(
   let timestamp = $state<Date | null>(null);
   let glucosePoint = $state<InspectedGlucose | null>(null);
   let context = $state<InspectionContext | null>(null);
+  let entry = $state<EntryGroup | null>(null);
   let activeDialog = $state<InspectionDialog>(null);
 
   function readingPreview(point: InspectedGlucose): string {
@@ -175,6 +203,7 @@ export function createPointInspection(
     readingTime: Date = time
   ): void {
     timestamp = time;
+    entry = null;
     glucosePoint = point && measuredMgdl(point.sgv) !== null ? point : null;
 
     const basal = finders.findBasalValue(seriesData.basalData(), time);
@@ -205,24 +234,8 @@ export function createPointInspection(
       profileName: profile?.state,
       activityStates: activities?.map((a) => a.state ?? "").filter(Boolean),
       isStaleBasal: isStale,
-      nearbyBolus: nearbyBol
-        ? {
-            insulin: nearbyBol.insulin,
-            bolusType: nearbyBol.bolusType,
-            treatmentId: nearbyBol.treatmentId,
-            dataSource: nearbyBol.dataSource,
-            extendedPartInBasal: nearbyBol.extendedPartInBasal,
-          }
-        : undefined,
-      nearbyCarbs: nearbyCarb
-        ? {
-            carbs: nearbyCarb.carbs,
-            label: nearbyCarb.label,
-            mealPeriod: nearbyCarb.mealPeriod,
-            treatmentId: nearbyCarb.treatmentId,
-            dataSource: nearbyCarb.dataSource,
-          }
-        : undefined,
+      nearbyBolus: bolusContext(nearbyBol),
+      nearbyCarbs: carbsContext(nearbyCarb),
       nearbyBgCheck: nearbyCheck ? { glucose: nearbyCheck.glucose } : undefined,
       // A delta from an invalid reading measures the sensor's error, and one from or to a reading past the
       // sensor's range measures its stand-in: neither is a change in glucose.
@@ -268,6 +281,20 @@ export function createPointInspection(
     gatherContext(time, point, nearest?.dataSource, nearest?.time);
   }
 
+  function inspectEntry(group: EntryGroup, time: Date): void {
+    const { id } = group.entry.data;
+    inspectFromTrack(time);
+    entry = group;
+    // The nearest dose can be another one than the entry.
+    const isEntry = (marker: { recordId?: string }) => id != null && marker.recordId === id;
+    context = {
+      ...context!,
+      nearbyBolus: bolusContext(seriesData.bolusMarkers().find(isEntry)),
+      nearbyCarbs: carbsContext(seriesData.carbMarkers().find(isEntry)),
+    };
+    activeDialog = "treatment";
+  }
+
   function selectDialog(type: "glucose" | "delivery" | "treatment"): void {
     activeDialog = type;
   }
@@ -281,6 +308,7 @@ export function createPointInspection(
     timestamp = null;
     glucosePoint = null;
     context = null;
+    entry = null;
   }
 
   return {
@@ -293,6 +321,9 @@ export function createPointInspection(
     get context() {
       return context;
     },
+    get entry() {
+      return entry;
+    },
     get activeDialog() {
       return activeDialog;
     },
@@ -304,6 +335,7 @@ export function createPointInspection(
     },
     inspect,
     inspectFromTrack,
+    inspectEntry,
     selectDialog,
     navigateTo,
     close,

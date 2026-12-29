@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Foods;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -48,7 +49,8 @@ internal sealed class CopiedRecords(
     IDocumentProcessingService processing,
     ILogger<CopiedRecords> logger,
     TreatmentTelling? telling = null,
-    ServedDocuments? served = null)
+    ServedDocuments? served = null,
+    ServedFoodNames? foodNames = null)
     : ConnectorPublisherBase(auditContext, skips, tenantAccessor, processing, logger, telling: telling), ICopiedRecords
 {
     private readonly object[] _repositories =
@@ -154,8 +156,14 @@ internal sealed class CopiedRecords(
 
         IReadOnlyList<CopiedRow> deleted;
         using (PushSystemAudit())
-            deleted = await copiedRows.DeleteUneditedAsync(
-                kind, source, keys, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
+        {
+            var auditedSince = await auditHorizon.CompleteSinceAsync(cancellationToken);
+            Task<IReadOnlyList<CopiedRow>> DeleteStoredAsync() =>
+                copiedRows.DeleteUneditedAsync(kind, source, keys, auditedSince, cancellationToken);
+            deleted = kind == CopiedRowKind.Food && foodNames is not null
+                ? await foodNames.AnnouncingFoodsAsync(DeleteStoredAsync, cancellationToken)
+                : await DeleteStoredAsync();
+        }
 
         if (kind == CopiedRowKind.Food)
             served?.Note(deleted.Select(row => named.GetValueOrDefault(row.Key)?.Id ?? row.Key));
