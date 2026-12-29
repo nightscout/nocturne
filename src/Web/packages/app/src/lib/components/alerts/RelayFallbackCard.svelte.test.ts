@@ -125,7 +125,7 @@ describe("RelayFallbackCard", () => {
         emailFallback,
       ],
     };
-    await render(RelayFallbackCard, { canEdit: false });
+    await render(RelayFallbackCard, { canEdit: false, used: true });
 
     const rows = page.getByTestId("relay-fallback-channel");
     await expect.element(rows.nth(1)).toMatchTextContent(text);
@@ -134,7 +134,7 @@ describe("RelayFallbackCard", () => {
 
   it("marks a kind that the server cannot send before it is added", async () => {
     statuses = emailReports(ChannelUnavailableReason.AdapterNotConfigured);
-    await render(RelayFallbackCard, { canEdit: true });
+    await render(RelayFallbackCard, { canEdit: true, used: true });
 
     await expect
       .element(page.getByRole("button", { name: "Email" }))
@@ -154,7 +154,7 @@ describe("RelayFallbackCard", () => {
   ])("warns of no fallback channel while %s", async (_when, query) => {
     statuses = query();
     fallback = { ...fallback, channels: [emailFallback] };
-    await render(RelayFallbackCard, { canEdit: true });
+    await render(RelayFallbackCard, { canEdit: true, used: true });
 
     await expect.element(page.getByTestId("relay-fallback-channel")).toBeVisible();
     expect(page.getByTestId("relay-fallback-unavailable").elements()).toHaveLength(0);
