@@ -100,6 +100,12 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             if (existing != null)
             {
                 var hidden = (await HiddenAsync(ctx, [existing], ct)).Count > 0;
+                if (hidden && LeavesHiddenAsStored)
+                {
+                    RefuseMoveIntoWindow(ctx, entity);
+                    return new SyncUpsert<TModel>(AsSent(entity, existing), Created: false, LeftAsStored: true);
+                }
+
                 var before = ToDomain(existing);
                 WriteSyncUpsert(existing, model, hidden);
                 if (hidden)
@@ -190,6 +196,12 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             await UpdateAsync(model.Id, model, origin, CancellationToken.None);
         return await CompleteCreateAsync(model.Id, before, changed, origin, CancellationToken.None);
     }
+
+    /// <summary>
+    /// Whether <see cref="UpsertAsync"/> leaves a row of <see cref="V4RepositoryBase{TModel,TEntity}.HiddenAsync"/> as stored
+    /// and answers with what was sent.
+    /// </summary>
+    protected virtual bool LeavesHiddenAsStored => false;
 
     /// <summary>
     /// Writes a create onto the stored row its sync key matched, on both the single and the batch

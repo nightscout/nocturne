@@ -1660,6 +1660,29 @@ describe("markChannelsSaved", () => {
     expect(state.channels[0]).toMatchObject({ ...edits, id: "stored-1" });
   });
 
+  it.each<[string, Partial<ChannelDef>]>([
+    ["a new one", {}],
+    ["one for a new address", { hasSecret: true, storedDestination: "https://a.example" }],
+  ])("removes the stored secret when %s is cleared while the save ran", (_, was) => {
+    const sent = withChannels(added(was));
+    const state = withChannels(added({ ...was, secret: "" }));
+    markChannelsSaved(state, sent, [stopped]);
+    expect(toChannelRequest(state.channels[0]).secret).toBe("");
+  });
+
+  it("keeps the replacement of a stored secret, which can no longer be brought back", () => {
+    const was = { hasSecret: true, storedDestination: SITE };
+    const state = withChannels(added({ ...was, secret: "" }));
+    markChannelsSaved(state, withChannels(added(was)), [stopped]);
+    expect(keepsStoredSecret(state.channels[0])).toBe(true);
+  });
+
+  it("keeps a secret that another save stored in between", () => {
+    const state = withChannels(added({ secret: undefined }));
+    markChannelsSaved(state, structuredClone(state), [stopped]);
+    expect(toChannelRequest(state.channels[0]).secret).toBeUndefined();
+  });
+
   it("does not bring back a secret that was removed while the save ran", () => {
     const sent = withChannels(added({ secret: undefined, hasSecret: true }));
     const state = withChannels(added({ secret: "", hasSecret: false }));

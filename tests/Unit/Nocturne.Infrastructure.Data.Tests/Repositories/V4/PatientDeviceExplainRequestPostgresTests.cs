@@ -79,12 +79,32 @@ public class PatientDeviceExplainRequestPostgresTests() : MigratedDatabase("pati
         (await TakeRequestAsync(tenant)).Should().BeTrue("it is listed again");
 
         await devices.DeleteAsync(device.Id, WriteOrigin.Live);
-        (await TakeRequestAsync(tenant)).Should().BeFalse("it is deleted");
+        (await TakeRequestAsync(tenant)).Should().BeTrue("it was still listed");
         await devices.RestoreAsync(device.Id, WriteOrigin.Live);
         (await TakeRequestAsync(tenant)).Should().BeTrue("it is restored");
         await devices.DeleteAsync(device.Id, WriteOrigin.Live);
+        (await TakeRequestAsync(tenant)).Should().BeTrue("it was still listed");
         await devices.BulkRestoreAsync([device.Id], WriteOrigin.Live);
         (await TakeRequestAsync(tenant)).Should().BeTrue("it is restored");
+    }
+
+    [Fact]
+    public async Task ADeletedPumpThatWasFinished_RequestsNothing_AndACgmDoes()
+    {
+        var tenant = await SeedTenantAsync();
+        var devices = Devices(tenant);
+        var cgm = Pump(serial: "SN-2");
+        cgm.DeviceCategory = DeviceCategory.CGM;
+        foreach (var (sent, requested) in new[] { (Pump(), false), (cgm, true) })
+        {
+            var device = await devices.CreateAsync(sent, WriteOrigin.Live);
+            await devices.MarkExplainedAsync((await devices.GetUnexplainedAsync()).Single(d => d.Device.Id == device.Id));
+            await TakeRequestAsync(tenant);
+
+            await devices.DeleteAsync(device.Id, WriteOrigin.Live);
+
+            (await TakeRequestAsync(tenant)).Should().Be(requested);
+        }
     }
 
     [Fact]

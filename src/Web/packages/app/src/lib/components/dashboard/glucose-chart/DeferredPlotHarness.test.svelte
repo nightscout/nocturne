@@ -27,7 +27,7 @@
       isOffset?: boolean;
     }[];
     deviceEventMarkers?: DeviceEventMarkerDto[];
-    bgCheckMarkers?: { time: number; glucose: number }[];
+    bgCheckMarkers?: { time: number; glucose: number; recordId?: string }[];
     bolusMarkers?: {
       time: number;
       insulin: number;

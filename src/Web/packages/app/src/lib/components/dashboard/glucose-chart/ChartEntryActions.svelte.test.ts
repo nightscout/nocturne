@@ -241,7 +241,6 @@ describe("ChartEntryActions", () => {
         timestamp: new Date(mills),
         activeDialog: "picker",
         pickerOptions: [],
-        bgCheckSummary: null,
         close: vi.fn(),
       }) as unknown as PointInspection;
 
@@ -403,6 +402,7 @@ describe("ChartEntryActions", () => {
       kind: "deviceEvent",
       data: { id: "d1", eventType: DeviceEventType.SiteChange, ...at },
     };
+    const fingerstick = { kind: "bgCheck" as const, data: { id: "f1", mgdl: 126, ...at } };
 
     async function openRecord(id: string, permissions: string[], nearby: EntryRecord[] = []) {
       pageState.data = { effectivePermissions: permissions };
@@ -414,7 +414,6 @@ describe("ChartEntryActions", () => {
             timestamp: null,
             activeDialog: null,
             pickerOptions: [],
-            bgCheckSummary: null,
             inspectEntry,
             close: vi.fn(),
           } as unknown as PointInspection,
@@ -425,6 +424,7 @@ describe("ChartEntryActions", () => {
             store.carbIntakes = [];
             store.basalInjections = [];
             store.deviceEvents = [site.data as DeviceEvent];
+            store.bgChecks = [fingerstick.data];
           },
         },
       });
@@ -437,6 +437,7 @@ describe("ChartEntryActions", () => {
       ["b1", "a read-only member", ["treatments.read", "devices.read"], bolus],
       ["d1", "a person who may change only doses", ["treatments.readwrite"], site],
       ["b1", "a person who may change only devices", ["devices.readwrite"], bolus],
+      ["f1", "a person who may change only doses", ["treatments.readwrite"], fingerstick],
     ])("opens the details of %s, and no form, for %s", async (id, _who, permissions, entry) => {
       const inspectEntry = await openRecord(id, permissions);
 
@@ -486,31 +487,5 @@ describe("ChartEntryActions", () => {
     await expect.element(dialog.getByRole("button", { name: /45g/ })).toBeVisible();
     await expect.element(dialog.getByRole("button", { name: /2\.00U/ })).toBeVisible();
     expect(dialog.getByRole("listitem").elements()).toHaveLength(2);
-  });
-
-  it("leaves the fingerstick reading out of the list a marker click opens", async () => {
-    const inspection = {
-      timestamp: time,
-      activeDialog: "picker",
-      pickerOptions: [],
-      bgCheckSummary: "126 mg/dL",
-      close: vi.fn(),
-    } as unknown as PointInspection;
-    readEntries.mockReturnValue(remoteQuery(() => [first, second]));
-    let openRecord!: (id: string) => Promise<void>;
-    await render(Harness, {
-      props: {
-        inspection,
-        findNearby: () => [first, second].map(refTo),
-        onready: (open) => (openRecord = open),
-      },
-    });
-
-    await expect.element(page.getByTestId("point-bg-check")).toBeVisible();
-
-    await openRecord("b1");
-
-    await expect.element(page.getByTestId("point-bg-check")).not.toBeInTheDocument();
-    await expect.element(page.getByRole("dialog")).toBeVisible();
   });
 });

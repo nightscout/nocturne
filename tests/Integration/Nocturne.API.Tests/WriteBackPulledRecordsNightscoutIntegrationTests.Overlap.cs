@@ -2,6 +2,7 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.WriteBack;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Nightscout.Services.WriteBack;
@@ -103,19 +104,20 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
                 return deleted;
             }, deleted => deleted > 0);
         }
+    }
 
-        async Task<int> DeleteRowsAsync()
-        {
-            await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-            var at = DateTime.UtcNow;
-            return await db.SensorGlucose.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
-                + await db.MeterGlucose.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
-                + await db.Calibrations.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
-                + await db.StateSpans.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
-                + await db.HeartRates.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
-                + await db.StepCounts.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
-                + await db.SleepSessions.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at));
-        }
+    /// <summary>Deletes every entry and activity, by no person.</summary>
+    private async Task<int> DeleteRowsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var at = DateTime.UtcNow;
+        return await db.SensorGlucose.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
+            + await db.MeterGlucose.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
+            + await db.Calibrations.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
+            + await db.StateSpans.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
+            + await db.HeartRates.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
+            + await db.StepCounts.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at))
+            + await db.SleepSessions.ExecuteUpdateAsync(u => u.SetProperty(e => e.DeletedAt, at));
     }
 
     public static TheoryData<string, bool> KeyedOverlapped
@@ -214,21 +216,78 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await UpstreamAsync(kind)).Should().ContainSingle().Which["defaultProfile"]!.ToString().Should().Be("Weekend");
     }
 
-    /// <summary>The document the edit wrote may be all that is left there of a record another app stored.</summary>
+    /// <summary>The same delete a moment later removes the original the edit wrote onto.</summary>
     [Theory]
-    [InlineData("sgv")]
-    [InlineData("activity")]
-    [InlineData("heart rate")]
-    [InlineData("sleep")]
+    [MemberData(nameof(PulledAndEdited))]
+    public async Task AnEditOfAPulledRecordThatAPersonsDeleteOvertakes_LeavesNothingInNightscout(string name)
+    {
+        var (kind, id) = await PullAsync(name);
+        WhileFirstWriting(() => DeleteAsync($"/api/v1/{kind.Collection}/{id}"));
+
+        await EditAsync(kind, 45);
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().BeEmpty();
+    }
+
+    /// <summary>A bulk delete leaves an original in Nightscout, whenever it runs.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEditOfAPulledReadingAndABulkDelete_LeaveADocumentInNightscout(bool overtakes)
+    {
+        var (kind, _) = await PullAsync("sgv");
+        Task DeleteInBulkAsync() =>
+            DeleteAsync($"/api/v1/entries?find[date][$gte]={_at.AddMinutes(-1).ToUnixTimeMilliseconds()}");
+        if (overtakes)
+            WhileFirstWriting(DeleteInBulkAsync);
+
+        await EditAsync(kind, 45);
+        if (!overtakes)
+            await DeleteInBulkAsync();
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().ContainSingle();
+    }
+
+    /// <summary>A source that takes its record back decides itself what Nightscout keeps of it.</summary>
+    [Theory]
+    [MemberData(nameof(PulledAndEdited))]
+    public async Task AnEditOfAPulledRecordThatTheSystemDeletesMeanwhile_LeavesADocumentInNightscout(string name)
+    {
+        var (kind, id) = await PullAsync(name);
+        await using var other = OpenScope();
+        WhileFirstWriting(async () =>
+        {
+            await DeleteRowsAsync();
+            other.ServiceProvider.GetRequiredService<ServedDocuments>().Note([id]);
+        });
+
+        await EditAsync(kind, 45);
+
+        (await StoredAsync(kind)).Should().BeEmpty();
+        (await UpstreamAsync(kind)).Should().ContainSingle();
+    }
+
+    public static TheoryData<string> PulledAndEdited =>
+        IsOldest ? ["sgv", "mbg", "activity", "heart rate", "steps", "sleep"] : ["sgv", "mbg", "cal", "activity", "heart rate", "steps", "sleep"];
+
+    private async Task<(Kind Kind, string Id)> PullAsync(string name)
+    {
+        var kind = Kinds[name];
+        await WriteUpstreamAsync(kind, kind.Document(_at, 40));
+        await SyncAsync();
+        return (kind, (string)(await StoredAsync(kind)).Single()["_id"]!);
+    }
+
+    /// <summary>A plain delete leaves the original of these too: the document the edit wrote may be all that is left there of it.</summary>
+    [Theory]
     [InlineData("device status")]
     [InlineData("food")]
     [InlineData("profile")]
     public async Task AnEditOfAPulledRecordThatADeleteOvertakes_LeavesADocumentInNightscout(string name)
     {
-        var kind = Kinds[name];
-        await WriteUpstreamAsync(kind, kind.Document(_at, 40));
-        await SyncAsync();
-        var id = (string)(await StoredAsync(kind)).Single()["_id"]!;
+        var (kind, id) = await PullAsync(name);
         WhileFirstWriting(() => DeleteAsync($"/api/v1/{kind.Collection}/{id}"));
 
         await EditAsync(kind, 45);

@@ -272,7 +272,8 @@
     white-space: nowrap;
     font-size: 12px;
     font-weight: 600;
-    transform: translateX(-50%);
+    /* As far to the left as its mark is across the chart, so it ends inside the chart at both ends. */
+    transform: translateX(calc(-1 * var(--left)));
   }
   .call.above {
     bottom: 12px;
