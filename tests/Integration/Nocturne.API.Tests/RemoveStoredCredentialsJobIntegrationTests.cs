@@ -222,15 +222,17 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
     [Fact]
     public async Task An_audit_row_erased_at_the_same_time_stays_empty()
     {
+        // The log holds the rows of earlier tests, which can fill the first page.
+        var at = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
         await ExecuteAsync(
             """
             INSERT INTO mutation_audit_log (id, tenant_id, entity_type, action, changes, created_at)
-            VALUES (gen_random_uuid(), @tenant, 'Erased', 'delete', jsonb_build_object('Text', 'erased text', 'AdditionalPropertiesJson', '{"uploadedRest":{"fields":{"token":"synthetic-token"}}}'), now())
-            """, ("tenant", Fixture.TenantId));
+            VALUES (gen_random_uuid(), @tenant, 'Erased', 'delete', jsonb_build_object('Text', 'erased text', 'AdditionalPropertiesJson', '{"uploadedRest":{"fields":{"token":"synthetic-token"}}}'), @at)
+            """, ("tenant", Fixture.TenantId), ("at", at.UtcDateTime));
         await using var scope = TenantJobScope.Open(Fixture.Services, Tenant, JobScheduler.AuditEndpointOf(RemoveStoredCredentialsJob.JobName));
         var sweep = scope.ServiceProvider.GetRequiredService<IStoredCredentialSweep>();
         var audit = sweep.TableCount - 1;
-        var page = await sweep.ReadAsync(audit, null, 500);
+        var page = await sweep.ReadAsync(audit, new StoredCredentialPosition(at, Guid.Empty), 500);
         page.Holding.Should().ContainSingle();
 
         await using var erasing = await OpenPinnedAsync();
