@@ -31,6 +31,7 @@ public class NightscoutAapsSettingsTests
     private readonly RecordingHttpMessageHandler _site;
 
     private Func<HttpResponseMessage> _status = () => Json(Granted);
+    private Func<HttpResponseMessage> _records = () => Json("[]");
     private Func<HttpResponseMessage> _settings = () => Json(Document(1));
 
     public NightscoutAapsSettingsTests() => _site = new()
@@ -39,6 +40,7 @@ public class NightscoutAapsSettingsTests
         {
             "/api/v1/status.json" => _status(),
             var path when path.StartsWith("/api/v3/", StringComparison.Ordinal) => _settings(),
+            "/api/v1/devicestatus.json" => _records(),
             _ => Json("[]"),
         },
     };
@@ -53,8 +55,8 @@ public class NightscoutAapsSettingsTests
         document.AdditionalProperties.Should().ContainSingle().Which.Value.GetString().Should().Be("{}");
 
         Asked().Should().Equal(
-            ($"/api/v1/status.json?token={AccessToken}", null, true),
-            ("/api/v3/settings/aaps?fields=app,signed,srvModified", "Bearer signed.for.reader", false));
+            ($"/api/v1/status.json?token={NightscoutConnectorService.ComputeApiSecretHash(AccessToken)}", null, true),
+            ("/api/v3/settings/aaps?fields=app,signed,srvModified,isValid", "Bearer signed.for.reader", false));
     }
 
     [Fact]
@@ -72,6 +74,8 @@ public class NightscoutAapsSettingsTests
     [InlineData("0123456789abcdef0123456789abcdef01234567")]
     [InlineData("a-longer-secret-0123456789abcdef")]
     [InlineData("nocturne-0123456789ABCDEF")]
+    [InlineData("Nocturne-0123456789abcdef")]
+    [InlineData("größe-0123456789abcdef")]
     public async Task Without_an_access_token_the_site_is_asked_nothing_and_no_secret_goes_into_a_URL(string secret)
     {
         (await SyncAsync(secret)).Success.Should().BeTrue();
@@ -80,7 +84,7 @@ public class NightscoutAapsSettingsTests
         _site.Uris.Should().NotContain(uri => uri.Query.Contains("token"));
     }
 
-    public static TheoryData<string> Refusals => new() { "no role", "status", "unauthorized", "forbidden", "broken", "page", "unreachable" };
+    public static TheoryData<string> Refusals => new() { "unknown token", "status", "unauthorized", "forbidden" };
 
     [Theory]
     [MemberData(nameof(Refusals))]
@@ -88,13 +92,10 @@ public class NightscoutAapsSettingsTests
     {
         switch (refusal)
         {
-            case "no role": _status = () => Json("""{"status":"ok","authorized":null}"""); break;
+            case "unknown token": _status = () => Json("""{"status":"ok","authorized":null}"""); break;
             case "status": _status = () => new(HttpStatusCode.Unauthorized); break;
             case "unauthorized": _settings = () => new(HttpStatusCode.Unauthorized); break;
             case "forbidden": _settings = () => new(HttpStatusCode.Forbidden); break;
-            case "broken": _settings = () => new(HttpStatusCode.InternalServerError); break;
-            case "page": _settings = () => Json("<html></html>"); break;
-            case "unreachable": _settings = () => throw new HttpRequestException("no answer"); break;
         }
 
         var result = await SyncAsync(AccessToken);
@@ -114,10 +115,74 @@ public class NightscoutAapsSettingsTests
         _store.AidConfigurations.Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task Another_token_is_tried_at_once()
+    {
+        _settings = () => new(HttpStatusCode.Forbidden);
+        await SyncAsync(AccessToken);
+        _settings = () => Json(Document(1));
+
+        await SyncAsync("other-0123456789abcdef");
+
+        _store.AidConfigurations.Should().ContainSingle();
+    }
+
+    public static TheoryData<string> Outages => new() { "broken", "page", "unreachable" };
+
+    [Theory]
+    [MemberData(nameof(Outages))]
+    public async Task An_outage_does_not_fail_the_sync_and_the_next_one_asks_again(string outage)
+    {
+        _settings = outage switch
+        {
+            "broken" => () => new(HttpStatusCode.InternalServerError),
+            "page" => () => Json("<html></html>"),
+            _ => () => throw new HttpRequestException("no answer"),
+        };
+        var result = await SyncAsync(AccessToken);
+        (result.Success, result.Reason, result.Errors.Count).Should().Be((true, null, 0));
+
+        _settings = () => Json(Document(1));
+        await SyncAsync(AccessToken);
+
+        _store.AidConfigurations.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_site_that_hangs_ends_with_the_time_of_the_read_and_is_left_alone_for_an_hour()
+    {
+        _site.Hangs = uri => uri.AbsolutePath.StartsWith("/api/v3/", StringComparison.Ordinal);
+        var run = SyncAsync(AccessToken);
+        await Eventually.UntilAsync("the read of the settings", () => Asked().Count == 2);
+        run.IsCompleted.Should().BeFalse();
+        _clock.Advance(TimeSpan.FromSeconds(10));
+
+        var result = await run;
+        (result.Success, result.Reason, result.Errors.Count).Should().Be((true, null, 0));
+
+        _site.Hangs = null;
+        await SyncAsync(AccessToken);
+        _store.AidConfigurations.Should().BeEmpty();
+        _clock.Advance(TimeSpan.FromMinutes(61));
+        await SyncAsync(AccessToken);
+        _store.AidConfigurations.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task A_sync_that_could_not_read_the_device_statuses_does_not_ask()
+    {
+        _records = () => new(HttpStatusCode.InternalServerError);
+
+        (await SyncAsync(AccessToken)).Success.Should().BeFalse();
+
+        Asked().Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.NotFound, "{}")]
     [InlineData(HttpStatusCode.Gone, "{}")]
     [InlineData(HttpStatusCode.OK, """{"status":200,"result":{"app":"AAPS"}}""")]
+    [InlineData(HttpStatusCode.OK, """{"status":200,"result":{"signed":"{}","isValid":false}}""")]
     public async Task A_site_that_holds_no_document_yet_is_asked_by_the_next_sync(HttpStatusCode status, string body)
     {
         _settings = () => Json(body, status);

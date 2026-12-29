@@ -376,7 +376,7 @@ function connectorPropertyLabels(
       return {
         ApiSecret: {
           description:
-            "The API_SECRET of the site, or an access token that the site made. The configuration of AAPS 4 is available only with an access token.",
+            "The API_SECRET of the site. Nightscout gives the configuration of AAPS 4 only to an access token. To see it, keep the API secret here and add ?token= and the access token to the URL.",
         },
       };
     case "twiist":

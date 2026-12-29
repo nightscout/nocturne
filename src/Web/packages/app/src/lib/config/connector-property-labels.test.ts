@@ -56,7 +56,7 @@ describe("getPropertyMeta", () => {
     expect(getPropertyMeta("patientId", "dexcom")).toEqual(getPropertyMeta("patientId"));
   });
 
-  it("says on the Nightscout form alone that an access token works too", () => {
+  it("says on the Nightscout form alone what an access token is for", () => {
     expect(getPropertyMeta("apiSecret", "nightscout").description).toContain("access token");
     expect(getPropertyMeta("apiSecret", "gluroo")).toEqual(getPropertyMeta("apiSecret"));
   });

@@ -10,12 +10,10 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 {
     /// <summary>
     ///     The document AAPS 4.0 keeps its configuration in, with the fields the history is read from. AAPS keeps the
-    ///     secrets of its paired clients in other settings documents, so the collection is never listed.
+    ///     secrets of its paired clients in other settings documents, so the collection is never listed. Nightscout tells
+    ///     that a document is deleted only to a read that asks for <c>isValid</c>.
     /// </summary>
-    private const string AapsSettingsPath = "/api/v3/settings/aaps?fields=app,signed,srvModified";
-
-    /// <summary>What a site that did not serve the document is remembered as, until <see cref="LookUpAgainAfter"/> after it.</summary>
-    private const string AapsSettingsRefused = "aaps settings refused";
+    private const string AapsSettingsPath = "/api/v3/settings/aaps?fields=app,signed,srvModified,isValid";
 
     /// <summary>Whether this source can hold settings documents of an app.</summary>
     protected virtual bool ServesSettings => true;
@@ -24,19 +22,26 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     ///     Adds the configuration AAPS 4.0 wrote to the site to the history. AAPS 3.4 sends it in its device statuses.
     /// </summary>
     /// <remarks>
-    ///     It is no part of what the connector imports, so a site that does not serve it changes nothing about the sync.
+    ///     It is no part of what the connector imports, so a site that does not serve it changes nothing about the sync. A
+    ///     site that refused the token is asked again after <see cref="LookUpAgainAfter"/>, or at once with another token,
+    ///     and one that was too slow after <see cref="FullReconcileEvery"/>. Any other failure is over by the next sync.
     /// </remarks>
     private async Task RecordAapsSettingsAsync(TConfig config, CancellationToken cancellationToken)
     {
-        var now = Clock.GetUtcNow().UtcDateTime;
         if (!ServesSettings || _address is not { } address || Publisher is not { IsAvailable: true } publisher
-            || NightscoutAccessToken.Of(address, config.ApiSecret) is not { } accessToken
-            || LookedUpRecently(AapsSettingsRefused, now))
+            || NightscoutAccessToken.Of(address, config.ApiSecret) is not { } accessToken)
+            return;
+
+        var now = Clock.GetUtcNow().UtcDateTime;
+        var notServed = $"aaps settings not served to {HashUtils.Sha256Hex(accessToken)}";
+        if (LookedUpRecently(notServed, now))
             return;
 
         try
         {
-            if (await FetchAapsSettingsAsync(address, accessToken, cancellationToken) is not { } document)
+            var document = await FindWithinAsync(
+                new FindAllowance(), limited => FetchAapsSettingsAsync(address, accessToken, limited), cancellationToken);
+            if (document is null)
                 return;
 
             var read = $"aaps settings {document.SrvModified}";
@@ -48,7 +53,14 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
-            _lookups.Remember(LookupSource, AapsSettingsRefused, now + LookUpAgainAfter);
+            TimeSpan? wait = ex switch
+            {
+                HttpRequestException { StatusCode: HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden } => LookUpAgainAfter,
+                TimeoutException or OperationCanceledException => FullReconcileEvery,
+                _ => null,
+            };
+            if (wait is { } time)
+                _lookups.Remember(LookupSource, notServed, now + time);
             _logger.LogInformation(ex,
                 "[{ConnectorSource}] The AAPS settings of the site could not be read; the sync goes on without them",
                 ConnectorSource);
@@ -78,7 +90,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
         }
 
         var document = Member(answer, "result");
-        return Member(document, "signed") is { } signed
+        return Member(document, "signed") is { } signed && Member(document, "isValid") is not { ValueKind: JsonValueKind.False }
             ? new Settings
             {
                 Key = "aaps",

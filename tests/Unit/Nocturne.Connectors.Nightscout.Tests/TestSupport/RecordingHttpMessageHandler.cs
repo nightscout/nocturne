@@ -33,6 +33,9 @@ internal sealed class RecordingHttpMessageHandler(HttpStatusCode statusCode = Ht
     /// </summary>
     public Func<int, Exception?>? ThrowFor { get; set; }
 
+    /// <summary>Which requests are recorded and never answered.</summary>
+    public Func<Uri, bool>? Hangs { get; set; }
+
     /// <summary>
     /// Builds the reply from the request's URI, in place of an empty one with the handler's status.
     /// </summary>
@@ -61,6 +64,9 @@ internal sealed class RecordingHttpMessageHandler(HttpStatusCode statusCode = Ht
             request.Content is null
                 ? string.Empty
                 : await request.Content.ReadAsStringAsync(cancellationToken));
+
+        if (Hangs?.Invoke(request.RequestUri!) == true)
+            await Task.Delay(Timeout.Infinite, cancellationToken);
 
         var toThrow = ThrowFor?.Invoke(Uris.Count);
         if (toThrow is not null)

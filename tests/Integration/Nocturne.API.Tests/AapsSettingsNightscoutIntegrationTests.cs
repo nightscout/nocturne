@@ -47,6 +47,24 @@ public sealed class AapsSettingsNightscoutIntegrationTests(
         await SyncAsync();
 
         (await HistoryAsync()).Should().BeEmpty();
+
+        await UseUrlAsync($"{_upstream.Url}/?token={Nightscout.AccessToken}");
+        await SyncAsync();
+
+        (await HistoryAsync()).Should().Equal(("4.0.0", _at.AddHours(-3)));
+    }
+
+    [Fact]
+    public async Task A_deleted_document_is_no_configuration()
+    {
+        await UseSecretAsync(Nightscout.AccessToken!);
+        await WriteAsync("aaps", Signed(-3, "4.0.0"));
+        using (var client = SettingsClient())
+            (await client.DeleteAsync("/api/v3/settings/aaps")).EnsureSuccessStatusCode();
+
+        await SyncAsync();
+
+        (await HistoryAsync()).Should().BeEmpty();
     }
 
     private async Task UseSecretAsync(string secret)
@@ -69,10 +87,15 @@ public sealed class AapsSettingsNightscoutIntegrationTests(
         runningConfig = new { version, pump = "Dana-i", syncedPrefs = new { active_plugin_aps = "OpenAPSSMBPlugin" } },
     });
 
+    private HttpClient SettingsClient() => new()
+    {
+        BaseAddress = new Uri(Nightscout.BaseUrl),
+        DefaultRequestHeaders = { Authorization = new AuthenticationHeaderValue("Bearer", Nightscout.JwtToken) },
+    };
+
     private async Task WriteAsync(string identifier, string signed)
     {
-        using var client = new HttpClient { BaseAddress = new Uri(Nightscout.BaseUrl) };
-        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", Nightscout.JwtToken);
+        using var client = SettingsClient();
         using var response = await client.PutAsJsonAsync($"/api/v3/settings/{identifier}", new JsonObject
         {
             ["date"] = _at.ToUnixTimeMilliseconds(),

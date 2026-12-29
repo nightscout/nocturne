@@ -312,6 +312,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     config, cancellationToken);
 
                 RecordPublishOutcome(result, SyncDataType.DeviceStatus, outcome);
+                if (outcome.Success)
+                    await RecordAapsSettingsAsync(config, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -355,9 +357,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 RecordTypeSyncError(result, ConnectorRead.Activity, ex);
             }
         }
-
-        if (activeTypes.Contains(SyncDataType.DeviceStatus))
-            await RecordAapsSettingsAsync(config, cancellationToken);
 
         return result;
     }

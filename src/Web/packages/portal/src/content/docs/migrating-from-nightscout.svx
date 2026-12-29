@@ -103,9 +103,9 @@ To also send new records from Nocturne to Nightscout, turn on **Enable write-bac
 or an app that still reads Nightscout sees the data of the apps that you moved. Write-back
 needs the API secret.
 
-If you use AAPS 4, Nightscout does not give its configuration to the API secret. Make an access token
-with the role `readable` in the admin tools of Nightscout. Then add the token to the URL in the
-connector, for example `https://yoursite.example.com/?token=nocturne-0123456789abcdef`.
+Nightscout does not give the configuration of AAPS 4 to a client that uses the API secret. To see it
+in Nocturne, make an access token with the role `readable` in the admin tools of Nightscout. Keep the
+API secret in the connector and add the token to the URL, for example `https://yoursite.example.com/?token=nocturne-0123456789abcdef`.
 
 ## Step 4: Move your apps
 

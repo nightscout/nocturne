@@ -46,7 +46,7 @@ internal static class AapsConfigurationReader
     /// <param name="receivedAt">When a document that names no <c>srvModified</c> was written.</param>
     /// <remarks>
     /// A report is dated by <c>signedAt</c>, but never later than the server took the document: a phone whose clock runs
-    /// ahead cannot have written it later. The time is then the same however often one document is read.
+    /// ahead cannot have written it later.
     /// The document's own <c>date</c> is the time it was first created, which later writes keep. The document names no
     /// insulin, so the configuration has none.
     /// </remarks>
