@@ -239,6 +239,7 @@ public class ChartDataService : IChartDataService
                 Time = b.Mills,
                 Insulin = b.Insulin,
                 TreatmentId = BolusMarkerId(b),
+                RecordId = b.Id,
                 BolusType = MapV4BolusType(b.BolusType, b.Automatic),
                 IsOverride = false,
                 DataSource = b.DataSource ?? b.Device,
@@ -261,6 +262,7 @@ public class ChartDataService : IChartDataService
                 Carbs = c.Carbs,
                 MealPeriod = GetMealPeriod(c.Mills, zone),
                 TreatmentId = c.LegacyId ?? c.Id.ToString(),
+                RecordId = c.Id,
                 IsOffset = false,
                 DataSource = c.DataSource ?? c.Device,
             })
@@ -280,6 +282,7 @@ public class ChartDataService : IChartDataService
                 EventType = e.EventType,
                 Notes = e.Notes,
                 TreatmentId = e.LegacyId ?? e.Id.ToString(),
+                RecordId = e.Id,
                 Color = ChartColorMapper.FromDeviceEvent(e.EventType),
                 Renewal = DeviceRenewals.KindOf(e.EventType),
                 IsInferred = e.IsInferred,
@@ -298,6 +301,7 @@ public class ChartDataService : IChartDataService
                 Glucose = b.Mgdl,
                 GlucoseType = b.GlucoseType?.ToString(),
                 TreatmentId = b.LegacyId ?? b.Id.ToString(),
+                RecordId = b.Id,
             })
             .ToList();
     }

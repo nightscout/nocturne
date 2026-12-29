@@ -9,6 +9,7 @@ import {
   type SeriesFinders,
 } from "@nocturne/charts";
 import { transformChartData } from "@nocturne/charts/core";
+import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { createPointInspection, type PointInspection } from "./point-inspection.svelte";
 
 const no_context_finders: SeriesFinders = {
@@ -41,6 +42,8 @@ const series_data = {
   cobMissingSettings: () => [],
   cobData: () => [],
   basalData: () => [],
+  bolusMarkers: () => [],
+  carbMarkers: () => [],
 };
 
 const cleanups: (() => void)[] = [];
@@ -616,6 +619,71 @@ describe("createPointInspection beside a loop's basal and a meal", () => {
 
     expect(context?.basalCountedByBolus).toEqual(countedByBolus);
     expect(context?.nearbyBolus?.extendedPartInBasal).toBe(true);
+  });
+
+  it("gathers the records of the bolus and the carbs there", () => {
+    const { context } = inspect_with({
+      findNearbyBolus: () => ({ time: at, insulin: 3, treatmentId: "meal", recordId: "b1" }),
+      findNearbyCarbs: () => ({ time: at, carbs: 40, treatmentId: "meal", recordId: "c1" }),
+    });
+
+    expect(context).toMatchObject({
+      nearbyBolus: { recordId: "b1" },
+      nearbyCarbs: { recordId: "c1" },
+    });
+  });
+
+  describe("opened for one entry", () => {
+    const beside = { time: at, insulin: 9, recordId: "b9" };
+    const markers = {
+      bolusMarkers: () => [beside, { time: at, insulin: 3, recordId: "b1" }],
+      carbMarkers: () => [{ time: at, carbs: 40, recordId: "c1" }],
+    };
+    function open(entry: EntryRecord) {
+      let inspection!: PointInspection;
+      cleanups.push(
+        $effect.root(() => {
+          inspection = createPointInspection(
+            {
+              ...no_context_finders,
+              findNearbyBolus: () => beside,
+              findNearbyCarbs: () => markers.carbMarkers()[0],
+              findSeriesValue: <T>() => ({ value: 1.5 }) as T,
+            },
+            { ...series_data, ...markers }
+          );
+        })
+      );
+      inspection.inspectEntry({ entry, correlated: [] }, at);
+      return inspection;
+    }
+    const mills = at.getTime();
+
+    it("has the dose of that entry, not the nearest, with what else is known at its time", () => {
+      const inspection = open({ kind: "bolus", data: { id: "b1", mills, insulin: 3 } });
+
+      expect(inspection.activeDialog).toBe("treatment");
+      expect(inspection.timestamp).toEqual(at);
+      expect(inspection.context).toMatchObject({ iob: 1.5, nearbyBolus: { insulin: 3 } });
+      expect(inspection.context?.nearbyCarbs).toBeUndefined();
+    });
+
+    it("has no dose and no carbs for an entry of another kind", () => {
+      const { context } = open({ kind: "note", data: { id: "n1", mills } });
+
+      expect(context?.nearbyBolus).toBeUndefined();
+      expect(context?.nearbyCarbs).toBeUndefined();
+    });
+
+    it("drops the entry when a time is inspected, and when it closes", () => {
+      const inspection = open({ kind: "note", data: { id: "n1", mills } });
+      inspection.inspectFromTrack(at);
+      expect(inspection.entry).toBeNull();
+
+      inspection.inspectEntry({ entry: { kind: "note", data: {} }, correlated: [] }, at);
+      inspection.close();
+      expect(inspection.entry).toBeNull();
+    });
   });
 
   it("previews a meal with its insulin and its carbs", () => {

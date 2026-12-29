@@ -100,6 +100,7 @@ using JwtOptions = Nocturne.Core.Models.Configuration.JwtOptions;
 using OidcOptions = Nocturne.Core.Models.Configuration.OidcOptions;
 using OpenTelemetry.Metrics;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Foods;
 using Nocturne.API.Services.Platform.InstanceKey;
 using Nocturne.API.Services.Platform.Releases;
 
@@ -914,6 +915,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<TreatmentTelling>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<HiddenTreatmentCopies>());
         services.AddScoped<ServedRowChanges>();
+        services.AddScoped<ServedFoodNames>();
         services.AddScoped<V4TreatmentWrites>();
         services.AddScoped<V4TreatmentChanges>();
         services.AddScoped<IRecordChangeSubscriber>(sp => sp.GetRequiredService<V4TreatmentChanges>());
@@ -1246,6 +1248,9 @@ public static class ServiceRegistrationExtensions
 
         services.AddSingleton<RecentWrites>();
         services.AddScoped<OverlappingWrites>();
+        services.AddKeyedSingleton<RecentWrites>(typeof(StoredRecordCorrections));
+        services.AddKeyedScoped(typeof(StoredRecordCorrections), (sp, key) =>
+            ActivatorUtilities.CreateInstance<OverlappingWrites>(sp, sp.GetRequiredKeyedService<RecentWrites>(key)));
         services.AddScoped<StoredRecordCorrections>();
         // Notes of their own: a large upload of entries would push the notes of treatments out.
         services.AddKeyedSingleton<RecentWrites>(typeof(ServedDocuments));
@@ -1449,6 +1454,8 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<GlucoseStreamRequestedRecomputeJob>();
         // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
         services.AddScheduledJob<GlucoseStreamRepairRecomputeJob>();
+        // Stryker disable once Statement : only ScheduledJobRegistrationTests resolves the registrations, an integration test Stryker.NET does not run
+        services.AddScheduledJob<PatientDeviceHistoryJob>();
 
         return services;
     }

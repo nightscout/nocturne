@@ -277,7 +277,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// The sub-objects and unknown top-level keys with no typed snapshot of their own, or
     /// <see langword="null"/> when the device status carries none.
     /// </summary>
-    private V4Models.DeviceStatusExtras? BuildExtras(DeviceStatus ds, Guid correlationId)
+    private V4Models.DeviceStatusExtras? BuildExtras(DeviceStatus ds, Guid correlationId, string? source)
     {
         var extras = new Dictionary<string, object?>();
 
@@ -313,6 +313,12 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         return new V4Models.DeviceStatusExtras
         {
+            // With no snapshot to hold it, the status keeps its id in that of this row. One read from a Nightscout site does
+            // not: the row names no source, so write-back would take the original for its own copy and a delete remove it.
+            // One that an edit left without a snapshot does, since its deleted snapshots name the site.
+            Id = ds.Id is { Length: > 0 } id && !HasLegacyKeyedSnapshot(ds) && !DataSources.IsOfANightscoutSite(source)
+                ? MongoObjectId.NewRowId(id)
+                : Guid.Empty,
             CorrelationId = correlationId,
             Timestamp = ResolveTimestamp(ds),
             Device = ds.Device ?? "",
@@ -370,7 +376,10 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
 
         if (anchor is null)
         {
-            return rowId is { } extrasId && await _extrasRepo.GetByIdAsync(extrasId, ct) is { } extras
+            var alone = rowId is { } extrasId ? await _extrasRepo.GetByIdAsync(extrasId, ct) : null;
+            if (alone is null && anchorId is null && MongoObjectId.TryGetUploadedIdRange(storedId, out var low, out var high))
+                alone = await _extrasRepo.GetByGuidRangeAsync(low, high, ct);
+            return alone is { } extras
                 ? new StoredGroup(
                     MongoObjectId.FromGuid(extras.Id), extras.CorrelationId, extras.Timestamp, Aps: null, Pump: null, Uploader: null)
                 {
@@ -964,7 +973,19 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         if (statuses.Count == 0)
             return into ?? new DeviceStatusDecomposition();
 
+        List<UploadedStatusExtras> alone =
+            [.. await _extrasRepo.FindUploadedAsync([.. statuses.Select(s => s.Id).OfType<string>()], ct)];
+        // What write-back sent of such a status comes back as its echo, as that of a snapshot does.
+        var sent = ReadFromNightscout ? alone.Where(a => a.SentUpstream).Select(a => a.UploadedId).ToHashSet(StringComparer.Ordinal) : [];
+        if (sent.Count > 0)
+            statuses = [.. statuses.Where(s => s.Id is not { } id || HasLegacyKeyedSnapshot(s) || !sent.Contains(id))];
+        if (statuses.Count == 0)
+            return into ?? new DeviceStatusDecomposition();
+
         var correlationIds = await GetStoredCorrelationIdsAsync(statuses.Select(s => s.Id), SnapshotTables, ct);
+        var deletedAlone = alone.Where(a => !a.Live).Select(a => a.UploadedId).Except(correlationIds.Keys).ToHashSet(StringComparer.Ordinal);
+        foreach (var held in alone.Where(a => a.Live))
+            correlationIds.TryAdd(held.UploadedId, held.CorrelationId);
         var stored = statuses
             .Where(s => s.Id is { } id && correlationIds.ContainsKey(id))
             .ToHashSet<DeviceStatus>(ReferenceEqualityComparer.Instance);
@@ -977,7 +998,15 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
         result.Begin([.. batch.Select(s => s.CorrelationId)]);
 
         using var restated = OpenRestatedScope(batch.Select(s => s.LegacyId));
-        var writing = await SettleInvalidAsync(batch, source, origin, result, ct);
+        var writing = await SettleInvalidAsync(
+            batch, [.. alone.Where(a => a.Live).Select(a => a.UploadedId)], source, origin, result, ct);
+        if (deletedAlone.Count > 0)
+        {
+            var kept = writing.Where(s => s.LegacyId is not { } id || !deletedAlone.Contains(id)).ToList();
+            result.SkippedDeleted += writing.Count - kept.Count;
+            writing = kept;
+        }
+
         return writing.Count == 0 ? result : await DecomposeAsync(writing, source, group: null, origin, result, ct);
     }
 
@@ -1045,8 +1074,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
     /// </remarks>
     /// <returns>The statuses that write as usual.</returns>
     private async Task<IReadOnlyList<BatchStatus>> SettleInvalidAsync(
-        IReadOnlyList<BatchStatus> batch, string? source, WriteOrigin origin, DeviceStatusDecomposition result,
-        CancellationToken ct)
+        IReadOnlyList<BatchStatus> batch, IReadOnlyList<string> liveAlone, string? source, WriteOrigin origin,
+        DeviceStatusDecomposition result, CancellationToken ct)
     {
         var ids = batch.Where(s => s.Status.IsValid == false).Select(s => s.LegacyId).OfType<string>()
             .Distinct(StringComparer.Ordinal).ToList();
@@ -1057,6 +1086,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
             .Concat((await _pumpRepo.GetByLegacyIdsAsync(ids, ct)).Select(r => r.LegacyId))
             .Concat((await _uploaderRepo.GetByLegacyIdsAsync(ids, ct)).Select(r => r.LegacyId))
             .OfType<string>()
+            .Concat(liveAlone)
             .ToHashSet(StringComparer.Ordinal);
 
         var indexed = batch.Select((status, index) => (Status: status, Index: index)).ToList();
@@ -1435,7 +1465,7 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 uploader.DataSource = statusSource;
         }
 
-        var extras = BuildExtras(ds, correlationId);
+        var extras = BuildExtras(ds, correlationId, source);
         return new BatchModels(
             correlationId, aps, pump, uploader, extras, extras is null ? null : ReportedSensorStates.Of(ds, extras, statusSource));
     }
@@ -1569,8 +1599,8 @@ internal class DeviceStatusDecomposer : DecomposerBase, IDeviceStatusDecomposer,
                 _sensorStateRepo, [.. sensorStates.Where(s => s.CorrelationId is { } id && groups.Contains(id))], result, origin, ct);
         }
 
-        // A group with no snapshot has no legacy-keyed row to keep its correlation id, so its re-send
-        // mints a fresh one; its extras are matched to the stored row by what they hold instead.
+        // A status sent again without its id, or stored before its row kept the id, mints a fresh correlation
+        // id; its extras are matched to the stored row by what they hold instead.
         async Task<List<V4Models.DeviceStatusExtras>> UnstoredAsync(List<V4Models.DeviceStatusExtras> extras)
         {
             var snapshotGroups = apsList.Select(a => a.CorrelationId)

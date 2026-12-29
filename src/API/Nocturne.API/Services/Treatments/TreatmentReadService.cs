@@ -190,6 +190,10 @@ internal class TreatmentReadService : ITreatmentStore
     public Task<SplitUpload?> GetSplitUploadAsync(string legacyId, CancellationToken ct = default) => _store.GetSplitUploadAsync(legacyId, ct);
 
     /// <inheritdoc />
+    public Task<Treatment> WithBesideAsync(Treatment dose, string legacyId, CancellationToken ct = default) =>
+        _store.WithBesideAsync(dose, legacyId, ct);
+
+    /// <inheritdoc />
     public Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default) => _store.GetWholeAsync(id, ct);
 
     /// <inheritdoc />
@@ -319,7 +323,7 @@ internal class TreatmentReadService : ITreatmentStore
             RecordInvalidated();
             List<Treatment> unread = [treatments[failedAt]];
             if (Wrote(decomposition.Of(failedAt)))
-                stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[failedAt]), decomposition.Of(failedAt), held.Contains(failedAt)));
+                Report(stored, new StoredTreatment.Unnamed(treatments[failedAt]), decomposition.Of(failedAt), held.Contains(failedAt));
             var storedLater = decomposition.Stored();
             for (var j = failedAt + 1; j < treatments.Count; j++)
             {
@@ -327,7 +331,7 @@ internal class TreatmentReadService : ITreatmentStore
                 if (storedLater.Contains(j))
                     unread.Add(treatments[j]);
                 if (Wrote(later))
-                    stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[j]), later, held.Contains(j)));
+                    Report(stored, new StoredTreatment.Unnamed(treatments[j]), later, held.Contains(j));
             }
             throw new TreatmentBatchFailedException(
                 new BulkWrite<Treatment>([.. results, .. unread], decomposition.SkippedDeleted) { Rejected = rejected, StoredInPart = inPart },
@@ -348,7 +352,7 @@ internal class TreatmentReadService : ITreatmentStore
                 var index = accepted[k];
                 var records = decomposition.Of(index);
                 if (Wrote(records))
-                    stored?.Add(Sourced(created[k], records, held.Contains(index)));
+                    Report(stored, created[k], records, held.Contains(index));
             }
         }
 
@@ -392,7 +396,7 @@ internal class TreatmentReadService : ITreatmentStore
                     var of = committed.Of(i);
                     written.Add(treatments[i]);
                     if (Wrote(of))
-                        stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), of, HeldBefore(treatments[i], of)));
+                        Report(stored, new StoredTreatment.Unnamed(treatments[i]), of, HeldBefore(treatments[i], of));
                 }
                 else if (failedIndex is null && !committed.StoresNothing(i))
                 {
@@ -428,14 +432,14 @@ internal class TreatmentReadService : ITreatmentStore
         {
             var created = await _store.ToCreatedAsync(wrote, CancellationToken.None);
             for (var k = 0; k < created.Count; k++)
-                stored.Add(Sourced(created[k], decomposition.Of(indices[k]), held.Contains(indices[k])));
+                Report(stored, created[k], decomposition.Of(indices[k]), held.Contains(indices[k]));
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(
                 ex, "Stored treatments {Ids} could not be read back", wrote.Select(w => w.Item1.Id));
             foreach (var i in indices)
-                stored.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), decomposition.Of(i), held.Contains(i)));
+                Report(stored, new StoredTreatment.Unnamed(treatments[i]), decomposition.Of(i), held.Contains(i));
         }
     }
 
@@ -457,6 +461,19 @@ internal class TreatmentReadService : ITreatmentStore
         }
 
         return served;
+    }
+
+    /// <summary>Adds to <paramref name="stored"/> what <paramref name="records"/> are served as: <paramref name="created"/>, and the treatment beside it.</summary>
+    private static void Report(
+        ICollection<StoredTreatment>? stored, StoredTreatment created, DecompositionResult records, bool heldBefore)
+    {
+        if (stored is null)
+            return;
+
+        var beside = LegacyTreatmentStore.BesideOf(records);
+        stored.Add(Sourced(created, records, heldBefore) with { HasBeside = beside is not null });
+        if (beside is not null)
+            stored.Add(Sourced(LegacyTreatmentStore.ToBeside(beside), beside, HeldBefore(created.Created, beside)) with { IsBeside = true });
     }
 
     /// <param name="stored">A treatment of the batch.</param>

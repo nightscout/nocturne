@@ -11,14 +11,15 @@ namespace Nocturne.API.Services.Health;
 /// <see cref="IFluidIntakeService"/> over <see cref="IObservedHealthSeriesRepository{T}"/>, broadcasting
 /// each committed write.
 /// </summary>
-public class FluidIntakeService(
+internal class FluidIntakeService(
     IObservedHealthSeriesRepository<FluidIntake> repository,
     IDocumentProcessingService documentProcessingService,
-    ISignalRBroadcastService signalRBroadcastService
+    ISignalRBroadcastService signalRBroadcastService,
+    ServedDocuments? served = null
 ) : IFluidIntakeService
 {
     private readonly HealthSeriesWriter<FluidIntake> _series =
-        new(repository, documentProcessingService, signalRBroadcastService, "fluidintake");
+        new(repository, documentProcessingService, signalRBroadcastService, "fluidintake", served: served);
 
     public async Task<IEnumerable<FluidIntake>> GetFluidIntakesAsync(
         int count = 10,

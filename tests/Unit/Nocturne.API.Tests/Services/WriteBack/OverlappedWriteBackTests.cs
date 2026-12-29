@@ -22,6 +22,7 @@ public sealed class OverlappedWriteBackTests
     private readonly Food _first = Food("first");
     private Action? _duringTheSend;
     private Action? _duringTheRemoval;
+    private string[] _taken = [];
 
     public OverlappedWriteBackTests()
     {
@@ -33,12 +34,16 @@ public sealed class OverlappedWriteBackTests
         _deletion.Setup(d => d.RemoveAcceptedAsync(It.IsAny<Food>(), It.IsAny<CancellationToken>()))
             .Callback((Food food, CancellationToken _) => _sent.Add($"remove {food.Name}")).Returns(Task.CompletedTask);
         _deletion.Setup(d => d.DeletingAsync(
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Func<Task<int>>>(), It.IsAny<Func<int, bool>>(), It.IsAny<CancellationToken>()))
-            .Returns(async (IReadOnlyCollection<string> _, Func<Task<int>> delete, Func<int, bool> deleted, CancellationToken _) =>
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<Func<Task<int>>>(), It.IsAny<Func<int, bool>>(), It.IsAny<CancellationToken>(),
+                It.IsAny<Action<IReadOnlyCollection<string>>>()))
+            .Returns(async (
+                IReadOnlyCollection<string> ids, Func<Task<int>> delete, Func<int, bool> deleted, CancellationToken _,
+                Action<IReadOnlyCollection<string>> committed) =>
             {
                 var result = await delete();
                 if (deleted(result))
                 {
+                    committed([.. ids, .. _taken]);
                     _sent.Add("delete");
                     Interlocked.Exchange(ref _duringTheRemoval, null)?.Invoke();
                 }
@@ -164,6 +169,23 @@ public sealed class OverlappedWriteBackTests
         _sent.Should().Equal("delete");
     }
 
+    /// <summary>The delete names the row, or another copy of the record, and the send names the food.</summary>
+    [Fact]
+    public async Task A_send_finds_a_delete_that_took_its_record_under_another_id()
+    {
+        const string row = "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f";
+        _taken = [Id];
+        _duringTheSend = () =>
+        {
+            _served.Served.Remove(Id);
+            OfARequest().DeletingAsync([row], () => Task.FromResult(1), count => count > 0).GetAwaiter().GetResult();
+        };
+
+        await OfARequest().OnUpdatedAsync(_first);
+
+        _sent.Should().Equal("edit first", "delete", "remove first");
+    }
+
     [Fact]
     public async Task A_delete_whose_record_is_stored_again_during_the_removal_sends_it_again()
     {
@@ -184,6 +206,39 @@ public sealed class OverlappedWriteBackTests
         await DeleteAsync(OfARequest());
 
         _sent.Should().Equal("delete", "edit second", "remove second");
+    }
+
+    /// <summary>The removal runs in a scope of its own, which began after both the delete and the write.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_removal_that_took_a_record_stored_again_sends_it_again(bool storedBeforeTheScope)
+    {
+        _deletion.Setup(d => d.RemoveAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
+            .Callback(() =>
+            {
+                _sent.Add("removal");
+                Interlocked.Exchange(ref _duringTheRemoval, null)?.Invoke();
+            }).Returns(Task.CompletedTask);
+        if (storedBeforeTheScope)
+            Overwrite("second");
+        else
+            _duringTheRemoval = () => Overwrite("second");
+
+        await OfARequest().RemoveAsync([Id]);
+
+        _sent.Should().Equal("removal", "edit second");
+    }
+
+    [Fact]
+    public async Task A_removal_of_a_record_that_stays_deleted_sends_nothing_after_it()
+    {
+        Delete();
+
+        await OfARequest().RemoveAsync([Id]);
+
+        _sent.Should().BeEmpty();
+        _deletion.Verify(d => d.RemoveAsync(It.Is<IReadOnlyCollection<string>>(ids => ids.Single() == Id), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
