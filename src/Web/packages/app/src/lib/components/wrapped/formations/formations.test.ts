@@ -46,6 +46,7 @@ import {
   countHistogram,
   countScale,
   dateMatch,
+  columnLabels,
   fineX,
   fiveInARow,
   noonMidnight,
@@ -661,6 +662,39 @@ describe("the count histogram", () => {
     expect(windowScale(year, 1, 72)).toEqual({ lo: 70, hi: 109, steps: 1 });
     expect(ticksEvery({ lo: 130, hi: 169, steps: 1 }, 10)).toEqual([130, 140, 150, 160]);
     expect(ticksEvery({ lo: 4.6, hi: 8.5, steps: 10 }, 1)).toEqual([5, 6, 7, 8]);
+  });
+
+  it("puts each label over the middle of the column that holds its value", () => {
+    const counts = Array.from({ length: 81 }, () => 20);
+    const year = { histogramFrom: 3, histogramStep: 0.1, counts };
+    const values = [2.2, 3.3, 4.4, 5.5, 6.6, 7.7, 8.8, 9.9];
+    const scale = countScale(year, 10);
+    expect(scale.fold).toBeGreaterThan(1);
+    const targets = countHistogram(
+      scale,
+      year,
+      (v) => v * 18,
+      values,
+      "readings"
+    )(ctx(makeDots(400)));
+    const columns = [...new Set(lit(targets).map((t) => t.x))].sort((a, b) => a - b);
+
+    const labels = columnLabels(scale, values);
+
+    expect(labels.map((l) => l.value)).toEqual(values.slice(1));
+    expect(columns).toHaveLength(labels.length);
+    labels.forEach((l, i) => expect(l.x * 300).toBeCloseTo(columns[i]!, 6));
+  });
+
+  it("raises every second label where they are too close for a phone", () => {
+    const scale = { lo: 50, hi: 199, steps: 1, fold: 5 };
+    expect(columnLabels(scale, [99, 111, 121, 131, 161]).map((l) => l.raised)).toEqual([
+      false,
+      false,
+      true,
+      false,
+      false,
+    ]);
   });
 
   it("lights a favourite above 11.0 mmol/L with dots in its column", () => {
