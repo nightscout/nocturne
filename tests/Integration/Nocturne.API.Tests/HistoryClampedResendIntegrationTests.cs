@@ -349,6 +349,95 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             Mills(resentMinutes is { } minutes ? resentAtHours + minutes / 60.0 : -30), "the next switch the credential reads starts there");
     }
 
+    private const string LinkedByServer = "a pump the server links the resend to, and not the stored switch";
+
+    public static TheoryData<string, object?, HttpStatusCode> ChangesToAConfirmedSwitch => new()
+    {
+        { "", null, HttpStatusCode.OK },
+        { LinkedByServer, null, HttpStatusCode.OK },
+        { "timestamp", -70, HttpStatusCode.Conflict },
+        { "timestamp", -2, HttpStatusCode.Conflict },
+        { "baseProfileName", "Weekend", HttpStatusCode.Conflict },
+        { "percentage", 120, HttpStatusCode.Conflict },
+        { "timeshiftHours", 1, HttpStatusCode.Conflict },
+        { "durationMinutes", 6000, HttpStatusCode.Conflict },
+        { "notes", "another note", HttpStatusCode.Conflict },
+        { "notes", null, HttpStatusCode.Conflict },
+        { "enteredBy", "another", HttpStatusCode.Conflict },
+    };
+
+    /// <summary>
+    /// A requested switch that ended before the window where its effective one confirmed it. The credential reads only a
+    /// later effective switch, which does not end a requested one, so the switch it sends has no end that it can see.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(ChangesToAConfirmedSwitch))]
+    public async Task A_requested_switch_a_hidden_one_confirmed_is_taken_again_only_when_nothing_in_it_changed(
+        string field, object? changed, HttpStatusCode expected)
+    {
+        var now = DateTime.UtcNow;
+        var source = $"uploader-{NewLegacyId()}";
+        JsonObject Switch(string key, string phase, int atHours, string profile) => new()
+        {
+            ["timestamp"] = Iso(now.AddHours(atHours)),
+            ["dataSource"] = source,
+            ["syncIdentifier"] = key,
+            ["phase"] = phase,
+            ["baseProfileName"] = profile,
+            ["percentage"] = 90,
+            ["enteredBy"] = "the uploader",
+            ["device"] = "a pump \0 with a character no column stores",
+        };
+        var requested = Switch("requested", "Requested", -60, "Weekday");
+        requested["notes"] = "the stored note";
+        const string uploads = "/api/v4/profile/activations/uploads";
+        foreach (var made in new[]
+        {
+            requested,
+            Switch("confirming", "Effective", -59, "Weekday"),
+            Switch("running", "Effective", -30, "Night"),
+        })
+            (await AuthenticatedClient.PostAsJsonAsync(uploads, made)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        async Task<List<string>> StoredAsync()
+        {
+            await using var conn = await TenantConnectionAsync();
+            return await conn.QueryAsync(
+                "SELECT to_jsonb(a)::text FROM profile_activations a WHERE data_source = @key ORDER BY start_timestamp",
+                reader => reader.GetString(0), ("key", source));
+        }
+        if (field == LinkedByServer)
+        {
+            var pump = new { deviceCategory = "InsulinPump", manufacturer = "Insulet", model = "Omnipod DASH", isCurrent = true };
+            (await AuthenticatedClient.PostAsJsonAsync("/api/v4/patient-record/devices", pump)).EnsureSuccessStatusCode();
+            await ExecuteAsync("UPDATE profile_activations SET patient_device_id = NULL WHERE data_source = @key", source);
+        }
+        var before = await StoredAsync();
+        before.Should().HaveCount(3);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var resent = requested.DeepClone().AsObject();
+        if (field == "timestamp")
+            resent[field] = Iso(now.AddHours((int)changed!));
+        else if (field is not "" and not LinkedByServer)
+            resent[field] = JsonSerializer.SerializeToNode(changed);
+
+        var response = await clamped.PostAsJsonAsync(uploads, resent);
+
+        var answer = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(expected, answer);
+        (await StoredAsync()).Should().Equal(before);
+        if (expected != HttpStatusCode.OK)
+        {
+            answer.Should().NotContain("the stored note").And.NotContain("Weekday");
+            return;
+        }
+
+        var answered = JsonNode.Parse(answer)!;
+        answered["startMills"]!.GetValue<long>().Should().Be(new DateTimeOffset(now.AddHours(-60)).ToUnixTimeMilliseconds());
+        answered["notes"]!.GetValue<string>().Should().Be("the stored note", "the credential sent it");
+        answered["endMills"].Should().BeNull("the credential cannot read the switch that ended this one");
+    }
+
     [Fact]
     public async Task A_profile_switch_stored_before_the_window_resent_as_a_note_is_dropped_and_the_switch_it_ended_runs_on()
     {

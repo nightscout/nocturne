@@ -102,7 +102,8 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
                 var hidden = (await HiddenAsync(ctx, [existing], ct)).Count > 0;
                 if (hidden && LeavesHiddenAsStored)
                 {
-                    RefuseMoveIntoWindow(ctx, entity);
+                    if (!IsStoredAsSent(ctx, existing, model))
+                        RefuseMoveIntoWindow(ctx, entity);
                     return new SyncUpsert<TModel>(AsSent(entity, existing), Created: false, LeftAsStored: true);
                 }
 
@@ -202,6 +203,28 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// and answers with what was sent.
     /// </summary>
     protected virtual bool LeavesHiddenAsStored => false;
+
+    /// <summary>The properties of a row that the server settles, so a record sent again can come with another value of them.</summary>
+    protected virtual IReadOnlyList<string> SettledProperties => [];
+
+    /// <summary>
+    /// Whether writing <paramref name="model"/> onto <paramref name="existing"/> would change none but its
+    /// <see cref="SettledProperties"/>, so that it stays before the window. It is mapped onto the tracked row to find
+    /// out, and must not be saved after.
+    /// </summary>
+    /// <remarks>
+    /// For a row the history clamp hides, the answer tells the writer whether it holds what they sent. The whole record is
+    /// compared, so that they learn this only of a record they already have, and not of one field at a time.
+    /// </remarks>
+    private bool IsStoredAsSent(NocturneDbContext ctx, TEntity existing, TModel model)
+    {
+        WriteSyncUpsert(existing, model, hidden: true);
+        var entry = ctx.Entry(existing);
+        ctx.CutToStored(entry);
+        foreach (var name in SettledProperties)
+            entry.Property(name).IsModified = false;
+        return NocturneDbContext.WritesNothing(entry);
+    }
 
     /// <summary>
     /// Writes a create onto the stored row its sync key matched, on both the single and the batch
