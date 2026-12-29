@@ -232,7 +232,8 @@ public static class PersonEdits
         },
     ];
 
-    /// <remarks>The recommended dose and its two parts are one field, since the parts add up to it.</remarks>
+    /// <remarks>The recommended dose and its two parts are one field, since the parts add up to it. An edit
+    /// that leaves out the whole changed a part, so the whole is made again: the stored one is a dose of the old parts.</remarks>
     private static readonly Field<BolusCalculationEntity>[] BolusCalculationFields =
     [
         Time<BolusCalculationEntity>(),
@@ -255,7 +256,10 @@ public static class PersonEdits
             (before, after) => UnlessLeftOut(before.Whole, after.Whole) || UnlessLeftOut(before.ForCorrection, after.ForCorrection)
                 || UnlessLeftOut(before.ForCarbs, after.ForCarbs),
             fill: (before, after) =>
-                (after.Whole ?? before.Whole, after.ForCorrection ?? before.ForCorrection, after.ForCarbs ?? before.ForCarbs)) with
+            {
+                var (forCorrection, forCarbs) = (after.ForCorrection ?? before.ForCorrection, after.ForCarbs ?? before.ForCarbs);
+                return (after.Whole ?? BolusCalculation.WholeRecommendation(forCarbs, forCorrection), forCorrection, forCarbs);
+            }) with
         {
             Properties =
             [

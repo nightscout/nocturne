@@ -936,6 +936,22 @@ public class PersonEditsTests : IDisposable
         calculation.EditedFields.Should().Equal("BloodGlucoseInput", "InsulinRecommendation", "SplitNow");
     }
 
+    [Theory]
+    [InlineData(1d, 4d)]
+    [InlineData(null, null)]
+    public async Task An_edit_of_one_part_of_a_recommendation_makes_the_whole_again(double? forCorrection, double? whole)
+    {
+        var sent = Calculation();
+        sent.InsulinRecommendationForCorrection = forCorrection;
+        ActAsTheConnector();
+        await WriteAsync(_calculations, Path.ByLegacyId, sent);
+
+        ActAsAPerson();
+        await WriteAsync(_calculations, Path.ById, new BolusCalculation { Timestamp = Noon, InsulinRecommendationForCarbs = 3, LegacyId = LegacyId });
+
+        Recommended(await StoredAsync(_calculations)).Should().Be((whole, forCorrection, (double?)3));
+    }
+
     [Fact]
     public async Task A_sync_that_read_the_row_before_an_edit_does_not_write_over_it()
     {
