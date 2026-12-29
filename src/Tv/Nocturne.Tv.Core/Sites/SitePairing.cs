@@ -1,5 +1,6 @@
-using System.Text.Json;
+using System.Net;
 using System.Text;
+using System.Text.Json;
 using Nocturne.Core.Models;
 
 namespace Nocturne.Tv.Core.Sites;
@@ -17,7 +18,13 @@ public enum PairingOutcome
     Connected,
     Refused,
     Expired,
+
+    /// <summary>The person who approved it may not see alerts themselves, so neither may the TV.</summary>
+    NotAllowed,
 }
+
+/// <summary>The site takes no more requests from here for a while.</summary>
+public sealed class TooManyRequestsException() : HttpRequestException("The site was asked too often.");
 
 /// <summary>
 /// Connects this TV to a site with a code that a member approves in their own browser (OAuth device flow), so
@@ -27,6 +34,9 @@ public sealed class SitePairing
 {
     private const string SoftwareId = "com.nocturne.tv";
     private const string DeviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
+
+    /// <summary>The .NET of the TV has no name for it.</summary>
+    private const HttpStatusCode TooManyRequests = (HttpStatusCode)429;
 
     private readonly HttpClient _http;
     private readonly Uri _address;
@@ -65,12 +75,12 @@ public sealed class SitePairing
                 new { client_name = "Nocturne for TV", software_id = SoftwareId, redirect_uris = Array.Empty<string>(), scope = scopes }),
             Encoding.UTF8, "application/json");
         using var registered = await http.PostAsync(new Uri(address, "/api/oauth/register"), registration, ct).ConfigureAwait(false);
-        registered.EnsureSuccessStatusCode();
+        EnsureTaken(registered);
         var client = await SiteJson.ReadAsync<ClientRegistered>(registered).ConfigureAwait(false);
 
         using var request = Form(("client_id", client.ClientId), ("scope", scopes));
         using var authorized = await http.PostAsync(new Uri(address, "/api/oauth/device"), request, ct).ConfigureAwait(false);
-        authorized.EnsureSuccessStatusCode();
+        EnsureTaken(authorized);
         var device = await SiteJson.ReadAsync<DeviceAuthorization>(authorized).ConfigureAwait(false);
         return new SitePairing(http, address, client.ClientId, device, now, wait ?? Task.Delay);
     }
@@ -80,7 +90,10 @@ public sealed class SitePairing
     /// <see cref="PairingOutcome.Connected"/>.
     /// </summary>
     /// <param name="clock">The time now.</param>
-    /// <param name="ct">Stops waiting.</param>
+    /// <param name="ct">
+    /// Stops waiting. A request that is under way is still finished, because the site may be answering it with a
+    /// link that nobody else could end.
+    /// </param>
     public async Task<(PairingOutcome Outcome, SiteLink? Link)> WaitAsync(
         Func<DateTimeOffset> clock, CancellationToken ct)
     {
@@ -92,9 +105,9 @@ public sealed class SitePairing
             try
             {
                 using var request = Form(("grant_type", DeviceGrant), ("client_id", _clientId), ("device_code", _device.DeviceCode));
-                answer = await _http.PostAsync(new Uri(_address, "/api/oauth/token"), request, ct).ConfigureAwait(false);
+                answer = await _http.PostAsync(new Uri(_address, "/api/oauth/token"), request, CancellationToken.None).ConfigureAwait(false);
             }
-            catch (Exception ex) when (IsNetworkFailure(ex, ct))
+            catch (Exception ex) when (IsNetworkFailure(ex, CancellationToken.None))
             {
                 continue;
             }
@@ -104,15 +117,19 @@ public sealed class SitePairing
                 if (answer.IsSuccessStatusCode)
                 {
                     var token = await SiteJson.ReadAsync<TokenIssued>(answer).ConfigureAwait(false);
-                    return token.RefreshToken is { } refresh
-                        ? (PairingOutcome.Connected, new SiteLink(
-                            // A name of its own for each link: the site refuses a device that belongs to someone else.
-                            Guid.NewGuid(), NameFrom(_address), _address, _clientId, refresh, Guid.NewGuid().ToString(),
-                            token.MayAcknowledge() == true))
-                        : throw new JsonException("The site gave no refresh token.");
+                    if (token.RefreshToken is not { } refresh)
+                        throw new JsonException("The site gave no refresh token.");
+                    var link = new SiteLink(
+                        // A name of its own for each link: the site refuses a device that belongs to someone else.
+                        Guid.NewGuid(), NameFrom(_address), _address, _clientId, refresh, Guid.NewGuid().ToString(),
+                        token.MayAcknowledge() == true);
+                    if (token.MayShow())
+                        return (PairingOutcome.Connected, link);
+                    await EndAsync(_http, link).ConfigureAwait(false);
+                    return (PairingOutcome.NotAllowed, null);
                 }
 
-                switch (await RefusalOf(answer).ConfigureAwait(false))
+                switch (answer.StatusCode == TooManyRequests ? "slow_down" : await RefusalOf(answer).ConfigureAwait(false))
                 {
                     case "slow_down":
                         interval += TimeSpan.FromSeconds(5);
@@ -126,6 +143,27 @@ public sealed class SitePairing
         }
 
         return (PairingOutcome.Expired, null);
+    }
+
+    /// <summary>Asks the site to end a link that the TV does not keep.</summary>
+    public static async Task EndAsync(HttpClient http, SiteLink link)
+    {
+        try
+        {
+            using var request = Form(("token", link.RefreshToken), ("token_type_hint", "refresh_token"));
+            using var answer = await http.PostAsync(new Uri(link.Address, "/api/oauth/revoke"), request).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsNetworkFailure(ex, CancellationToken.None))
+        {
+            // The TV keeps no credential. The site still lists the TV, where its owner can remove it.
+        }
+    }
+
+    private static void EnsureTaken(HttpResponseMessage answer)
+    {
+        if (answer.StatusCode == TooManyRequests)
+            throw new TooManyRequestsException();
+        answer.EnsureSuccessStatusCode();
     }
 
     internal static FormUrlEncodedContent Form(params (string Key, string Value)[] fields) =>

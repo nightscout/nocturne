@@ -22,6 +22,24 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     /// </summary>
     public static readonly TimeSpan IgnoreKeysFor = TimeSpan.FromSeconds(1);
 
+    /// <summary>
+    /// Presses of one key that follow each other faster than this can be one key that is held, on a remote that
+    /// does not tell when it is let go.
+    /// </summary>
+    public static readonly TimeSpan HeldWithin = TimeSpan.FromSeconds(1);
+
+    /// <summary>
+    /// How long a key has to be up to count as let go. Tizen can repeat a held key as a release and a press,
+    /// about 40 ms apart.
+    /// </summary>
+    public static readonly TimeSpan LetGoAfter = TimeSpan.FromMilliseconds(150);
+
+    /// <summary>How long the TV says that a site ended its link.</summary>
+    public static readonly TimeSpan EndedFor = TimeSpan.FromSeconds(60);
+
+    /// <summary>A step of the clock between two drawings that means the TV slept, or stopped the app, in between.</summary>
+    public static readonly TimeSpan SleptAfter = TimeSpan.FromSeconds(10);
+
     /// <summary>How long after the last contact with a site its alerts are marked as possibly out of date.</summary>
     public static readonly TimeSpan StaleAfter = TimeSpan.FromMinutes(2);
 
@@ -30,6 +48,11 @@ public sealed class AlertScreen(AlertScreenSettings settings)
 
     private readonly Dictionary<Guid, Person> _people = [];
     private readonly List<ScreenRequest> _requests = [];
+    private readonly List<Ended> _ended = [];
+    private readonly Dictionary<RemoteKey, DateTimeOffset> _heldUntil = [];
+    private bool _displayOn = true;
+    private DateTimeOffset? _clockBefore;
+    private DateTimeOffset _awakeSince = DateTimeOffset.MinValue;
     private AlertKey? _controlled;
     private DateTimeOffset _controlledSince;
     private CardChoice _selected;
@@ -53,8 +76,44 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     public void Unfollow(Guid person) => _people.Remove(person);
 
     /// <summary>
-    /// Takes all the alerts of <paramref name="person"/> that are active and unanswered now. One that is no
-    /// longer among them leaves the screen, wherever it was answered.
+    /// Stops following a person whose site ended the link, and says so on the screen: a TV that only went
+    /// quiet would look as if all were well.
+    /// </summary>
+    public void LinkEnded(Guid person)
+    {
+        if (!_people.TryGetValue(person, out var known))
+            return;
+        _people.Remove(person);
+        _ended.Add(new Ended { Name = known.Name });
+    }
+
+    /// <summary>
+    /// Takes note of the state of the TV, before each drawing. While the display is off nothing starts to show,
+    /// so an alert that comes then has its card and its sound when the TV is on again. What was known before
+    /// the TV was off or asleep can be hours old, so it shows only once the site says it again.
+    /// </summary>
+    /// <param name="displayOn">Whether the display is on.</param>
+    /// <param name="clock">The clock of the TV, which goes on while it sleeps, as <paramref name="now"/> may not.</param>
+    /// <param name="now">The time now.</param>
+    /// <returns>Whether the TV has just come back, so the sites have to be read at once.</returns>
+    public bool Watch(bool displayOn, DateTimeOffset clock, DateTimeOffset now)
+    {
+        var back = (displayOn && !_displayOn) || clock - _clockBefore >= SleptAfter;
+        if (_displayOn && !displayOn)
+        {
+            foreach (var tracked in _people.Values.SelectMany(p => p.Alerts.Values).Where(t => !t.Drawn))
+                (tracked.CardSince, tracked.SoundAsked) = (null, tracked.Sounded);
+        }
+
+        (_displayOn, _clockBefore) = (displayOn, clock);
+        if (back)
+            _awakeSince = now;
+        return back;
+    }
+
+    /// <summary>
+    /// Takes all the alerts of <paramref name="person"/> that are active now. One that is no longer among them
+    /// leaves the screen.
     /// </summary>
     /// <param name="person">Whose alerts they are.</param>
     /// <param name="active">All of them.</param>
@@ -66,6 +125,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
             return;
 
         followed.LastContact = now;
+        followed.AskedAt = askedAt ?? now;
         followed.Heard = true;
         var gone = followed.Alerts.Keys.Except(active.Select(a => a.Key.Alert)).ToList();
         foreach (var alert in gone)
@@ -78,13 +138,20 @@ public sealed class AlertScreen(AlertScreenSettings settings)
                 continue;
             }
 
+            // One that opens again is shown as a new one, unless someone hid it here.
+            if (tracked.Alert.Answered && !alert.Answered)
+            {
+                followed.Alerts[alert.Key.Alert] = new Tracked { Alert = alert, Hidden = tracked.Hidden };
+                continue;
+            }
+
             // An alert that got more serious starts over as the card of its new severity.
             if (alert.Severity > tracked.Alert.Severity)
                 tracked.CardSince = null;
             tracked.Alert = alert;
 
             // The site took the acknowledgement, and the alert goes on.
-            if (tracked.AcknowledgedAt < (askedAt ?? now))
+            if (!alert.Answered && tracked.AcknowledgedAt < (askedAt ?? now))
                 AcknowledgeFailed(alert.Key);
         }
     }
@@ -92,9 +159,15 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     /// <summary>What to draw now.</summary>
     public ScreenView View(DateTimeOffset now)
     {
+        if (!_displayOn)
+        {
+            Control(null, now);
+            return new ScreenView([], []);
+        }
+
         var cards = new List<(Person Person, Tracked Tracked)>();
         var pills = new List<(Person Person, Tracked Tracked)>();
-        foreach (var person in _people.Values.Where(p => now - p.LastContact < GoneAfter))
+        foreach (var person in _people.Values.Where(p => now - p.LastContact < GoneAfter && p.AskedAt >= _awakeSince))
         {
             foreach (var tracked in person.Alerts.Values.Where(t => Shows(person, t)))
             {
@@ -120,12 +193,17 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         pills.Sort(ByUrgency);
         Control(cards.Count > 0 && cards[0].Tracked.Alert.Severity == AlertSeverity.Critical ? cards[0].Tracked : null, now);
 
+        foreach (var ended in _ended)
+            ended.Since ??= now;
+        _ended.RemoveAll(e => now - e.Since >= EndedFor);
+
         return new ScreenView(
             [.. cards.Select(c => new AlertCard(
                 c.Tracked.Alert, NameOf(c.Person),
                 c.Tracked.Alert.Key == _controlled ? _selected : null,
                 c.Tracked.AcknowledgeFailed, IsStale(c.Person, now)))],
-            [.. pills.Select(p => new AlertPill(p.Tracked.Alert, NameOf(p.Person), IsStale(p.Person, now)))]);
+            [.. pills.Select(p => new AlertPill(p.Tracked.Alert, NameOf(p.Person), IsStale(p.Person, now)))])
+        { Ended = [.. _ended.Select(e => e.Name)] };
     }
 
     /// <summary>
@@ -161,8 +239,11 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     {
         if (!View(now).HoldsRemote || _controlled is not { } alert || Find(alert) is not { } tracked)
             return false;
-        if (now - _controlledSince < IgnoreKeysFor)
+        if (now - _controlledSince < IgnoreKeysFor || (_heldUntil.TryGetValue(key, out var until) && now < until))
+        {
+            _heldUntil[key] = now + HeldWithin;
             return true;
+        }
 
         switch (key)
         {
@@ -183,6 +264,16 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         }
 
         return true;
+    }
+
+    /// <summary>
+    /// Takes note that a key was let go. One that was pressed too early answers nothing for as long as it is
+    /// held: the remote repeats it, and the repeats after the first second would count.
+    /// </summary>
+    public void Release(RemoteKey key, DateTimeOffset now)
+    {
+        if (_heldUntil.TryGetValue(key, out var until) && now + LetGoAfter < until)
+            _heldUntil[key] = now + LetGoAfter;
     }
 
     /// <summary>Takes note that the site took an acknowledgement from here. The card stays away while the alert does.</summary>
@@ -221,7 +312,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     private bool Shows(Person person, Tracked tracked)
     {
         var alert = tracked.Alert;
-        if (tracked.Hidden || tracked.Acknowledging)
+        if (tracked.Hidden || tracked.Acknowledging || alert.Answered)
             return false;
         if (!alert.RequestedByRule && (alert.Severity == AlertSeverity.Info || alert.Severity < Settings.From))
             return false;
@@ -268,8 +359,15 @@ public sealed class AlertScreen(AlertScreenSettings settings)
     {
         public required string Name { get; set; }
         public required DateTimeOffset LastContact { get; set; }
+        public DateTimeOffset AskedAt { get; set; } = DateTimeOffset.MinValue;
         public bool Heard { get; set; }
         public Dictionary<Guid, Tracked> Alerts { get; } = [];
+    }
+
+    private sealed class Ended
+    {
+        public required string Name { get; init; }
+        public DateTimeOffset? Since { get; set; }
     }
 
     private sealed class Tracked

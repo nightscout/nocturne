@@ -60,7 +60,14 @@ public class AlertFollowerTests : IAsyncLifetime
     private sealed class Signal : ISiteSignal
     {
         public SemaphoreSlim Changed { get; } = new(0);
-        public Task WaitAsync(TimeSpan atMost, CancellationToken ct) => Changed.WaitAsync(ct);
+        public ConcurrentQueue<TimeSpan> Waits { get; } = [];
+        public Task WaitAsync(TimeSpan atMost, CancellationToken ct)
+        {
+            Waits.Enqueue(atMost);
+            return Changed.WaitAsync(ct);
+        }
+
+        public void Change() => Changed.Release();
         public ValueTask DisposeAsync() => default;
     }
 
@@ -118,6 +125,8 @@ public class AlertFollowerTests : IAsyncLifetime
         _signal.Changed.Release();
         SpinWait.SpinUntil(() => _signal.Changed.CurrentCount == 0, Soon).Should().BeTrue();
         View().Cards.Should().ContainSingle();
+        SpinWait.SpinUntil(() => _signal.Waits.Count == 2, Soon).Should().BeTrue();
+        _signal.Waits.Should().Equal(AlertFollower.ReadEvery, AlertFollower.ReadAgainAfter);
 
         (_site.Down, _site.Active) = (false, false);
         _signal.Changed.Release();
@@ -155,19 +164,29 @@ public class AlertFollowerTests : IAsyncLifetime
     }
 
     [Fact]
-    public void A_link_the_site_ended_is_forgotten_with_its_alerts()
+    public void A_link_the_site_ended_is_forgotten_with_its_alerts_and_the_screen_says_so()
     {
-        Guid? ended = null;
-        _follower.LinkEnded += person => ended = person;
         RunUntil(() => View().Cards.Count == 1);
 
         _site.LinkEnded = true;
         _signal.Changed.Release();
 
-        RunUntil(() => ended is not null);
-        ended.Should().Be(Link.Person);
-        _links.Removed.Should().Equal(Link.Person);
+        RunUntil(() => View().Ended.Count > 0);
+        View().Ended.Should().Equal("Alex");
+        _links.Removed.Should().NotBeEmpty().And.OnlyContain(p => p == Link.Person);
         View().Cards.Should().BeEmpty();
+        _follower.Addresses.Should().BeEmpty("it can be connected again");
+    }
+
+    [Fact]
+    public void All_sites_are_read_when_the_TV_is_back()
+    {
+        RunUntil(() => View().Cards.Count == 1);
+        _site.Active = false;
+
+        _follower.ReadNow();
+
+        RunUntil(() => View().Cards.Count == 0);
     }
 
     [Fact]

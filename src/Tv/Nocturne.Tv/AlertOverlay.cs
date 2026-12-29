@@ -2,7 +2,6 @@ using System.Globalization;
 using Nocturne.Tv.Core.Alerts;
 using Tizen.NUI;
 using Tizen.NUI.BaseComponents;
-using Tizen.System;
 
 namespace Nocturne.Tv;
 
@@ -22,11 +21,16 @@ internal sealed class AlertOverlay
     /// </summary>
     private static readonly TimeSpan DrawnAfter = TimeSpan.FromSeconds(1);
 
+    /// <summary>How long after a drawing that failed in part it is tried again.</summary>
+    private static readonly TimeSpan DrawAgainAfter = TimeSpan.FromSeconds(2);
+
     private const int Width = 760;
     private const int Height = 1000;
     private const int Edge = 40;
     private const int Gap = 20;
     private const int PillHeight = 72;
+    private const int SmallCardHeight = 132;
+    private const int SmallCardWidth = 600;
 
     private readonly Window _window;
     private readonly View _content = Look.Box(0, 0, Width, Height, Color.Transparent);
@@ -35,11 +39,13 @@ internal sealed class AlertOverlay
     private readonly HashSet<AlertKey> _placed = [];
     private bool _visible;
     private string _shown = "";
+    private DateTimeOffset? _drawAgainAt;
     private bool _holdsRemote;
 
-    /// <param name="onRemote">Takes the keys of the remote while a card holds it.</param>
-    /// <param name="onDrawn">Called with an alert once its card has been up for <see cref="DrawnAfter"/> on a display that is on.</param>
-    public AlertOverlay(Action<RemoteKey> onRemote, Action<AlertKey> onDrawn)
+    /// <param name="onPress">Takes the keys of the remote while a card holds it.</param>
+    /// <param name="onRelease">Takes the keys that were let go.</param>
+    /// <param name="onDrawn">Called with an alert once its card has been up for <see cref="DrawnAfter"/>.</param>
+    public AlertOverlay(Action<RemoteKey> onPress, Action<RemoteKey> onRelease, Action<AlertKey> onDrawn)
     {
         _onDrawn = onDrawn;
         _window = new Window("nocturne-alerts", new Rectangle(1920 - Width - Edge, Edge, Width, Height), true)
@@ -54,8 +60,8 @@ internal sealed class AlertOverlay
         _window.Add(_content);
         _window.KeyEvent += (_, e) =>
         {
-            if (Remote.KeyOf(e) is { } key)
-                onRemote(key);
+            var take = Remote.IsPress(e) ? onPress : onRelease;
+            TvApp.Guard("Alert key", () => take(Remote.KeyOf(e)));
         };
         _window.VisibilityChanged += (_, e) => _visible = e.Visibility;
         _window.Hide();
@@ -69,23 +75,29 @@ internal sealed class AlertOverlay
             HoldRemote(false);
 
         var shown = string.Join("\n", view.Cards.Select(c => $"{c} {Started(c.Alert)}").Concat(view.Pills.Select(p => p.ToString())));
-        if (shown != _shown)
+        shown += string.Join("\n", view.Ended.Select(name => $"\nEnded {name}"));
+        if (shown != _shown || now >= _drawAgainAt)
         {
-            Rebuild(view);
+            // Not at the next tick: a card that can never be drawn would make the others flicker.
+            _drawAgainAt = now + DrawAgainAfter;
             _shown = shown;
+            if (Rebuild(view))
+                _drawAgainAt = null;
         }
 
         _drawing.RemoveAll(d => !_placed.Contains(d.Alert));
         foreach (var alert in _placed.Where(a => _drawing.All(d => d.Alert != a)))
             _drawing.Add((alert, now));
-        if (_visible && Display.State != DisplayState.Off)
+        if (_visible)
         {
             foreach (var (alert, _) in _drawing.Where(d => now - d.At >= DrawnAfter))
                 _onDrawn(alert);
         }
 
-        if (!_holdsRemote && view.HoldsRemote)
-            HoldRemote(true);
+        // Nor may a card that could not be drawn take it: nobody would know why the remote does nothing.
+        var holds = view.Cards.Any(c => c.Selected is not null && _placed.Contains(c.Alert.Key));
+        if (_holdsRemote != holds)
+            HoldRemote(holds);
     }
 
     private void HoldRemote(bool hold)
@@ -96,7 +108,8 @@ internal sealed class AlertOverlay
         _holdsRemote = hold;
     }
 
-    private void Rebuild(ScreenView view)
+    /// <summary>Draws everything new. False when a part of it could not be drawn, and the rest was.</summary>
+    private bool Rebuild(ScreenView view)
     {
         while (_content.ChildCount > 0)
         {
@@ -106,6 +119,7 @@ internal sealed class AlertOverlay
         }
 
         _placed.Clear();
+        var whole = true;
         var y = 0;
         var crowded = view.Cards.Sum(c => HeightOf(c, c.Large) + Gap) - Gap > Height;
         foreach (var card in view.Cards)
@@ -114,24 +128,33 @@ internal sealed class AlertOverlay
             // A card below the edge of the screen was not shown, and must not be reported so.
             if (y + HeightOf(card, large) > Height)
                 break;
-            y = Place(large ? LargeCard(card) : SmallCard(card), y);
-            _placed.Add(card.Alert.Key);
+            whole &= TvApp.Guard("Card", () =>
+            {
+                y = Place(large ? LargeCard(card) : SmallCard(card), y);
+                _placed.Add(card.Alert.Key);
+            });
         }
 
         foreach (var pill in view.Pills)
         {
             if (y + PillHeight > Height)
                 break;
-            y = Place(Pill(pill), y);
+            whole &= TvApp.Guard("Pill", () => y = Place(Pill(pill), y));
+        }
+
+        foreach (var name in view.Ended)
+        {
+            if (y + SmallCardHeight > Height)
+                break;
+            whole &= TvApp.Guard("Notice", () => y = Place(
+                SmallCard($"No more alerts for {name}", "Open the Nocturne app to reconnect", Look.Warning, Look.Muted), y));
         }
 
         if (y == 0)
-        {
             _window.Hide();
-            return;
-        }
-
-        _window.Show();
+        else
+            _window.Show();
+        return whole;
     }
 
     private int Place(View view, int y)
@@ -141,7 +164,7 @@ internal sealed class AlertOverlay
         return y + view.Size2D.Height + Gap;
     }
 
-    private static int HeightOf(AlertCard card, bool large) => !large ? 132 : card.PersonName is null ? 290 : 350;
+    private static int HeightOf(AlertCard card, bool large) => !large ? SmallCardHeight : card.PersonName is null ? 290 : 350;
 
     private static View LargeCard(AlertCard card)
     {
@@ -169,12 +192,15 @@ internal sealed class AlertOverlay
         return view;
     }
 
-    private static View SmallCard(AlertCard card)
+    private static View SmallCard(AlertCard card) => SmallCard(
+        Heading(card.PersonName, card.Alert), Detail(card), ColorOf(card.Alert), card.Stale ? Look.Warning : Look.Muted);
+
+    private static View SmallCard(string heading, string detail, Color color, Color detailColor)
     {
-        var view = Look.Box(0, 0, 600, HeightOf(card, large: false), Look.Card, 20);
-        view.Add(Look.Box(0, 20, 8, 92, ColorOf(card.Alert)));
-        view.Add(Look.Line(Heading(card.PersonName, card.Alert), 36, 16, 540, 56, 40, Look.Text, bold: true));
-        view.Add(Look.Line(Detail(card), 36, 72, 540, 40, 28, card.Stale ? Look.Warning : Look.Muted));
+        var view = Look.Box(0, 0, SmallCardWidth, SmallCardHeight, Look.Card, 20);
+        view.Add(Look.Box(0, 20, 8, 92, color));
+        view.Add(Look.Line(heading, 36, 16, SmallCardWidth - 60, 56, 40, Look.Text, bold: true));
+        view.Add(Look.Line(detail, 36, 72, SmallCardWidth - 60, 40, 28, detailColor));
         return view;
     }
 

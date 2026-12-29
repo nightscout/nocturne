@@ -13,6 +13,7 @@ public sealed class TvStorage : ISiteLinkStore
     private readonly object _gate = new();
     private readonly string _file;
     private Stored _stored;
+    private bool _saved = true;
 
     public TvStorage(string directory)
     {
@@ -27,6 +28,26 @@ public sealed class TvStorage : ISiteLinkStore
     {
         get => new(_stored.From, _stored.Sound);
         set => Change(s => s with { From = value.From, Sound = value.Sound });
+    }
+
+    /// <summary>
+    /// Whether the file has everything. It has not when the TV is out of space: what is in memory then works on,
+    /// until the app starts again.
+    /// </summary>
+    public bool Saved
+    {
+        get
+        {
+            lock (_gate)
+                return _saved;
+        }
+    }
+
+    /// <summary>Writes what could not be written before.</summary>
+    public void SaveAgain()
+    {
+        if (!Saved)
+            Change(s => s);
     }
 
     public void Save(SiteLink link)
@@ -59,19 +80,32 @@ public sealed class TvStorage : ISiteLinkStore
         lock (_gate)
         {
             _stored = change(_stored);
-            var written = _file + ".new";
-            using (var stream = new FileStream(written, FileMode.Create, FileAccess.Write))
+            try
             {
-                var bytes = JsonSerializer.SerializeToUtf8Bytes(_stored);
-                stream.Write(bytes, 0, bytes.Length);
-                stream.Flush(flushToDisk: true);
+                Write();
+                _saved = true;
             }
-
-            if (File.Exists(_file))
-                File.Replace(written, _file, null);
-            else
-                File.Move(written, _file);
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _saved = false;
+            }
         }
+    }
+
+    private void Write()
+    {
+        var written = _file + ".new";
+        using (var stream = new FileStream(written, FileMode.Create, FileAccess.Write))
+        {
+            var bytes = JsonSerializer.SerializeToUtf8Bytes(_stored);
+            stream.Write(bytes, 0, bytes.Length);
+            stream.Flush(flushToDisk: true);
+        }
+
+        if (File.Exists(_file))
+            File.Replace(written, _file, null);
+        else
+            File.Move(written, _file);
     }
 
     private static Stored? Read(string file)

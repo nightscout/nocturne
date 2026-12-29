@@ -65,12 +65,26 @@ internal sealed record TokenIssued : IReadFromJson
 
     /// <summary>Whether the site let the TV acknowledge alerts, or null when it did not say.</summary>
     public bool? MayAcknowledge() => Scope?.Split(' ').Contains("alerts.readwrite");
+
+    /// <summary>
+    /// Whether the site lets the TV show alerts. It grants no more than the person who approved the TV may do
+    /// themselves, and with less than this the TV would stay quiet as if all were well.
+    /// </summary>
+    public bool MayShow() =>
+        Scope?.Split(' ') is not { } granted
+        || (granted.Contains("device.notify") && (granted.Contains("alerts.read") || granted.Contains("alerts.readwrite")));
 }
 
 internal sealed record OAuthRefusal : IReadFromJson
 {
     [JsonPropertyName("error")]
     public string? Error { get; init; }
+}
+
+/// <summary>What the data hub answers. A refusal comes as an answer too, not as an error.</summary>
+internal sealed record HubJoined : IReadFromJson
+{
+    public bool Success { get; init; }
 }
 
 internal sealed record DeviceRegistered : IReadFromJson

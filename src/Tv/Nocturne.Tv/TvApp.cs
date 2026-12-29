@@ -4,6 +4,7 @@ using Nocturne.Tv.Core.Alerts;
 using Nocturne.Tv.Core.Setup;
 using Nocturne.Tv.Core.Sites;
 using Tizen.NUI;
+using Tizen.System;
 using Timer = Tizen.NUI.Timer;
 
 namespace Nocturne.Tv;
@@ -18,6 +19,8 @@ internal sealed class TvApp : NUIApplication, ISetupActions
 
     private const uint TickMilliseconds = 50;
 
+    private static readonly TimeSpan SaveAgainEvery = TimeSpan.FromMinutes(1);
+
     private readonly ConcurrentQueue<Action> _posted = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
 
@@ -27,6 +30,8 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private AlertOverlay _overlay = null!;
     private SetupWindow _setup = null!;
     private Timer _tick = null!;
+    private DateTimeOffset _saveAgainAt;
+    private bool _displayOn = true;
 
     private static readonly DateTimeOffset StartedAt = DateTimeOffset.UtcNow;
     private static readonly System.Diagnostics.Stopwatch SinceStart = System.Diagnostics.Stopwatch.StartNew();
@@ -44,7 +49,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         _storage = new TvStorage(Tizen.Applications.Application.Current.DirectoryInfo.Data);
         _alerts = new AlertScreen(_storage.Settings);
         _follower = new AlertFollower(_alerts, _storage, () => Now, _posted.Enqueue);
-        _overlay = new AlertOverlay(key => _alerts.Press(key, Now), _alerts.Drawn);
+        _overlay = new AlertOverlay(key => _alerts.Press(key, Now), key => _alerts.Release(key, Now), _alerts.Drawn);
         _setup = new SetupWindow(GetDefaultWindow(), new SetupScreen(this, _posted.Enqueue));
         foreach (var link in _storage.Links)
             StartFollowing(link);
@@ -73,19 +78,61 @@ internal sealed class TvApp : NUIApplication, ISetupActions
 
     private void Tick()
     {
+        Guard("Watch", Watch);
+        while (_posted.TryDequeue(out var action))
+            Guard("Posted", action);
+        Guard("Overlay", () => _overlay.Draw(_alerts.View(Now), Now));
+        foreach (var request in _alerts.TakeRequests())
+            Guard("Request", () => Do(request));
+        Guard("Setup", _setup.Draw);
+        if (Now >= _saveAgainAt)
+        {
+            _saveAgainAt = Now + SaveAgainEvery;
+            Guard("Storage", _storage.SaveAgain);
+        }
+    }
+
+    private void Watch()
+    {
+        var on = IsDisplayOn();
+        if (on != _displayOn)
+            TizenLog(on ? "Display on" : "Display off");
+        _displayOn = on;
+        if (_alerts.Watch(on, DateTimeOffset.UtcNow, Now))
+        {
+            TizenLog("Back after a pause");
+            _follower.ReadNow();
+        }
+    }
+
+    /// <summary>A TV that does not tell counts as on: an alert kept back by mistake is worse than one on a dark screen.</summary>
+    private static bool IsDisplayOn()
+    {
         try
         {
-            while (_posted.TryDequeue(out var action))
-                action();
-            _overlay.Draw(_alerts.View(Now), Now);
-            foreach (var request in _alerts.TakeRequests())
-                Do(request);
-            _setup.Draw();
+            return Display.State != DisplayState.Off;
+        }
+        catch (Exception)
+        {
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Runs one part of the work, so that its failure does not stop the others. An exception that leaves a timer
+    /// or a key event ends the app, and with it every later alert.
+    /// </summary>
+    internal static bool Guard(string what, Action action)
+    {
+        try
+        {
+            action();
+            return true;
         }
         catch (Exception ex)
         {
-            // An exception that leaves a timer ends the app, and with it every later alert.
-            TizenLog($"Tick failed: {ex}");
+            TizenLog($"{what} failed: {ex}");
+            return false;
         }
     }
 
@@ -132,6 +179,8 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         }
     }
 
+    bool ISetupActions.Saved => _storage.Saved;
+
     bool ISetupActions.Follows(Uri address) => _follower.Addresses.Contains(address);
 
     Task<SitePairing> ISetupActions.StartPairingAsync(Uri address, bool mayAcknowledge, CancellationToken ct) =>
@@ -145,6 +194,8 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         _storage.Save(link);
         StartFollowing(link);
     }
+
+    void ISetupActions.Abandon(SiteLink link) => _ = SitePairing.EndAsync(_http, link);
 
     void ISetupActions.Rename(Guid person, string name) => _ = _follower.RenameAsync(person, name);
 

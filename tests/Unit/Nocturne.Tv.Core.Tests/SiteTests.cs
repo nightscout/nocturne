@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
@@ -140,8 +141,57 @@ public class SiteTests
             .Should().EndWith($"scope=glucose.read {scope} device.notify");
     }
 
+    [Theory]
+    [InlineData("glucose.read device.notify")]
+    [InlineData("glucose.read alerts.read")]
+    [InlineData("")]
+    public async Task A_link_that_would_show_no_alerts_is_given_back_and_not_called_connected(string scope)
+    {
+        Device_flow((HttpStatusCode.OK, new { access_token = "a", expires_in = 3600, refresh_token = "refresh-0", scope }));
+
+        var (outcome, link, _) = await PairAsync();
+
+        (outcome, link).Should().Be((PairingOutcome.NotAllowed, null));
+        _site.BodiesOf("/api/oauth/revoke").Should().ContainSingle().Which.Should().Contain("token=refresh-0");
+    }
+
     [Fact]
-    public async Task Only_unanswered_alerts_are_shown_and_an_unknown_severity_as_critical()
+    public async Task A_TV_that_may_no_longer_see_the_alerts_ends_its_link()
+    {
+        Device_flow((HttpStatusCode.OK, new { access_token = "a", expires_in = 3600, refresh_token = "r", scope = "glucose.read device.notify" }));
+
+        await FluentActions.Awaiting(() => Client().ActiveAsync(CancellationToken.None)).Should().ThrowAsync<SiteLinkEndedException>();
+    }
+
+    [Theory]
+    [InlineData("/api/oauth/register")]
+    [InlineData("/api/oauth/device")]
+    public async Task A_site_that_was_asked_too_often_is_told_from_a_wrong_address(string path)
+    {
+        Device_flow();
+        _site.Answers[path] = _ => (HttpStatusCode.TooManyRequests, null);
+
+        await FluentActions.Awaiting(() => PairAsync()).Should().ThrowAsync<TooManyRequestsException>();
+    }
+
+    [Fact]
+    public async Task A_link_that_comes_as_someone_stops_waiting_is_still_given_so_it_can_be_ended()
+    {
+        Device_flow();
+        using var stop = new CancellationTokenSource();
+        _site.Answers["/api/oauth/token"] = _ =>
+        {
+            stop.Cancel();
+            return (HttpStatusCode.OK, new { access_token = "a", expires_in = 3600, refresh_token = "refresh-0" });
+        };
+        var pairing = await SitePairing.StartAsync(
+            new HttpClient(_site), Address, false, _now, CancellationToken.None, (_, _) => Task.CompletedTask);
+
+        (await pairing.WaitAsync(() => _now, stop.Token)).Link.Should().NotBeNull();
+    }
+
+    [Fact]
+    public async Task Answered_alerts_are_told_from_open_ones_and_an_unknown_severity_is_critical()
     {
         Intents(
             Intent("opened", "warning"), Intent("acknowledged", "critical"), Intent("snoozed", "critical"),
@@ -149,7 +199,8 @@ public class SiteTests
 
         var alerts = await Client().ActiveAsync(CancellationToken.None);
 
-        alerts.Select(a => (a.Severity, a.CanAcknowledge, a.RequestedByRule)).Should().Equal(
+        alerts.Select(a => a.Answered).Should().Equal(false, true, true, true, false);
+        alerts.Where(a => !a.Answered).Select(a => (a.Severity, a.CanAcknowledge, a.RequestedByRule)).Should().Equal(
             (AlertSeverity.Warning, true, true), (AlertSeverity.Critical, false, false));
         alerts.Should().OnlyContain(a => a.Key.Person == Link.Person);
     }
@@ -257,6 +308,27 @@ public class SiteTests
 
         _site.BodiesOf($"{path}/shown").Should().Equal("""{"soundPlayed":true}""");
         _site.BodiesOf($"{path}/seen").Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task The_live_connections_are_tried_again_after_they_could_not_be_made()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        var link = Link with { Address = new Uri($"http://{listener.LocalEndpoint}") };
+        await using var signal = new SiteSignal(new SiteClient(new HttpClient(_site), link, _links, () => _now));
+
+        // Each hub has to come three times: the library can also fail in the try after the first.
+        var tries = new Dictionary<string, int>();
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        while (tries.Count < 2 || tries.Values.Any(t => t < 3))
+        {
+            using var connection = await listener.AcceptTcpClientAsync(limit.Token);
+            var path = (await new StreamReader(connection.GetStream()).ReadLineAsync(limit.Token) ?? "").Split('?')[0];
+            tries[path] = tries.GetValueOrDefault(path) + 1;
+        }
+
+        tries.Keys.Should().BeEquivalentTo("POST /hubs/data/negotiate", "POST /hubs/alerts/negotiate");
     }
 
     [Fact]

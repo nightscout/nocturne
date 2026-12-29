@@ -45,6 +45,9 @@ public sealed record AlertPill(TvAlert Alert, string? PersonName, bool Stale);
 /// <summary>All that is on the screen, the most serious first.</summary>
 public sealed record ScreenView(IReadOnlyList<AlertCard> Cards, IReadOnlyList<AlertPill> Pills)
 {
+    /// <summary>The names of the people whose alerts no longer come, because their site ended the link to this TV.</summary>
+    public IReadOnlyList<string> Ended { get; init; } = [];
+
     /// <summary>Whether a card takes the keys of the remote. They go to what is playing at any other time.</summary>
     public bool HoldsRemote => Cards.Any(c => c.Selected is not null);
 }

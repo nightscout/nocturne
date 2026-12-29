@@ -51,6 +51,10 @@ public class SetupTests : IDisposable
         public List<SiteLink> Linked { get; } = [];
         public bool? AskedToAcknowledge { get; private set; }
         public bool SiteDown { get; set; }
+        public bool Saved { get; set; } = true;
+        public HttpStatusCode? Registering { get; set; }
+        public List<SiteLink> Abandoned { get; } = [];
+        public bool AnswersAfterLeaving { get; set; }
         public string Answer { get; set; } = """{"access_token":"a","expires_in":3600,"refresh_token":"r"}""";
         public TaskCompletionSource Approved { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -66,8 +70,8 @@ public class SetupTests : IDisposable
 
         public async Task<(PairingOutcome Outcome, SiteLink? Link)> WaitForPairingAsync(SitePairing pairing, CancellationToken ct)
         {
-            await Approved.Task.WaitAsync(ct);
-            return await pairing.WaitAsync(() => DateTimeOffset.UtcNow, ct);
+            await Approved.Task.WaitAsync(AnswersAfterLeaving ? default : ct);
+            return await pairing.WaitAsync(() => DateTimeOffset.UtcNow, AnswersAfterLeaving ? default : ct);
         }
 
         public void Follow(SiteLink link)
@@ -79,6 +83,8 @@ public class SetupTests : IDisposable
         public void Rename(Guid person, string name) =>
             Followed[Followed.FindIndex(p => p.Person == person)] = new FollowedPerson(person, name, true);
 
+        public void Abandon(SiteLink link) => Abandoned.Add(link);
+
         public void Disconnect(Guid person) => Followed.RemoveAll(p => p.Person == person);
 
         private sealed class Site(Actions actions) : HttpMessageHandler
@@ -89,7 +95,7 @@ public class SetupTests : IDisposable
                     throw new HttpRequestException("No route to the site");
                 var (status, body) = request.RequestUri!.AbsolutePath switch
                 {
-                    "/api/oauth/register" => (HttpStatusCode.Created, """{"client_id":"client-1"}"""),
+                    "/api/oauth/register" => (actions.Registering ?? HttpStatusCode.Created, """{"client_id":"client-1"}"""),
                     "/api/oauth/device" => (HttpStatusCode.OK, """
                         {"device_code":"d","user_code":"ABCD-EFGH","verification_uri":"https://alex.example.test/device","expires_in":900,"interval":1}
                         """),
@@ -164,6 +170,34 @@ public class SetupTests : IDisposable
     }
 
     [Fact]
+    public void A_site_that_was_asked_too_often_says_to_wait()
+    {
+        _actions.Registering = HttpStatusCode.TooManyRequests;
+        Choose("Connect to Nocturne");
+        _setup.Enter("alex.example.test");
+        Choose("No, only hide alerts here");
+
+        RunUntil("Not connected");
+
+        _setup.View.Text.Should().StartWith("There were too many tries");
+    }
+
+    [Fact]
+    public void An_approval_by_someone_who_may_not_see_alerts_connects_nothing_and_says_why()
+    {
+        _actions.Answer = """{"access_token":"a","expires_in":3600,"refresh_token":"r","scope":"glucose.read device.notify"}""";
+        Choose("Connect to Nocturne");
+        _setup.Enter("alex.example.test");
+        Choose("No, only hide alerts here");
+        _actions.Approved.SetResult();
+
+        RunUntil("Not connected");
+
+        _setup.View.Text.Should().StartWith("The person who approved this TV may not see alerts");
+        _actions.Linked.Should().BeEmpty();
+    }
+
+    [Fact]
     public void A_refused_code_connects_nothing()
     {
         _actions.Answer = """{"error":"access_denied"}""";
@@ -192,6 +226,46 @@ public class SetupTests : IDisposable
         late?.Invoke();
         _setup.View.Title.Should().Be("Nocturne");
         _actions.Linked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_link_that_comes_after_someone_left_the_page_is_ended()
+    {
+        _actions.AnswersAfterLeaving = true;
+        Choose("Connect to Nocturne");
+        _setup.Enter("alex.example.test");
+        Choose("No, only hide alerts here");
+        RunUntil("Approve this TV");
+
+        _setup.Press(RemoteKey.Back);
+        _actions.Approved.SetResult();
+        _posted.TryTake(out var late, TimeSpan.FromSeconds(20)).Should().BeTrue();
+        late!();
+
+        _actions.Abandoned.Should().ContainSingle().Which.RefreshToken.Should().Be("r");
+        _actions.Linked.Should().BeEmpty();
+        _setup.View.Title.Should().Be("Nocturne");
+    }
+
+    [Fact]
+    public void What_could_not_be_stored_is_said_and_stored_later()
+    {
+        var storage = new TvStorage(_directory);
+        var link = LinkTo("alex");
+        var blocked = Path.Combine(_directory, "tv.json.new");
+        Directory.CreateDirectory(blocked);
+
+        storage.Save(link);
+
+        storage.Saved.Should().BeFalse();
+        storage.Links.Should().Equal(link);
+        _actions.Saved = storage.Saved;
+        _setup.View.Text.Should().StartWith("This TV could not store its connections");
+
+        Directory.Delete(blocked);
+        storage.SaveAgain();
+        storage.Saved.Should().BeTrue();
+        new TvStorage(_directory).Links.Should().Equal(link);
     }
 
     [Fact]

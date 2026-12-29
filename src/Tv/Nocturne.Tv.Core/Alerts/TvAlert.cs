@@ -11,7 +11,7 @@ public enum AlertSeverity
 /// <summary>One alert of one of the people this TV follows.</summary>
 public readonly record struct AlertKey(Guid Person, Guid Alert);
 
-/// <summary>An alert that is active and that nobody acknowledged, snoozed or silenced.</summary>
+/// <summary>An alert that is active.</summary>
 /// <param name="Key">Whose alert it is, and which.</param>
 /// <param name="RuleName">The name of the alert, as its owner wrote it.</param>
 /// <param name="Severity">How serious it is.</param>
@@ -21,13 +21,18 @@ public readonly record struct AlertKey(Guid Person, Guid Alert);
 /// Whether acknowledging it here stops it for everyone. Where it would only mute the TV owner's own phone,
 /// the TV does not offer it.
 /// </param>
+/// <param name="Answered">
+/// Whether someone acknowledged, snoozed or silenced it. It does not show then, but it can open again, and one
+/// that was hidden here has to stay so.
+/// </param>
 public sealed record TvAlert(
     AlertKey Key,
     string RuleName,
     AlertSeverity Severity,
     DateTimeOffset StartedAt,
     bool RequestedByRule,
-    bool CanAcknowledge);
+    bool CanAcknowledge,
+    bool Answered = false);
 
 /// <summary>What the person at this TV chose. It holds for everyone the TV follows.</summary>
 /// <param name="From">The least serious alert to show when its rule does not name the TV. An info alert always needs its rule to.</param>

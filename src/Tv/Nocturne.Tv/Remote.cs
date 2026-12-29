@@ -5,12 +5,11 @@ namespace Nocturne.Tv;
 
 internal static class Remote
 {
-    /// <summary>The key that was pressed, or null for a release.</summary>
-    public static RemoteKey? KeyOf(Window.KeyEventArgs e)
-    {
-        if (e.Key.State != Key.StateType.Down)
-            return null;
-        return e.Key.KeyPressedName switch
+    /// <summary>Whether a key was pressed, and not let go. One that is held is pressed again and again.</summary>
+    public static bool IsPress(Window.KeyEventArgs e) => e.Key.State == Key.StateType.Down;
+
+    public static RemoteKey KeyOf(Window.KeyEventArgs e) =>
+        e.Key.KeyPressedName switch
         {
             "Return" or "KP_Enter" or "Select" => RemoteKey.Ok,
             "XF86Back" or "Escape" => RemoteKey.Back,
@@ -20,5 +19,4 @@ internal static class Remote
             "Down" => RemoteKey.Down,
             _ => RemoteKey.Other,
         };
-    }
 }

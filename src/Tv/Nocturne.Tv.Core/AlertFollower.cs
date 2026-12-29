@@ -17,12 +17,12 @@ public sealed class AlertFollower(
     /// <summary>How often the alerts are read when no live event asks for it.</summary>
     public static readonly TimeSpan ReadEvery = TimeSpan.FromSeconds(15);
 
+    /// <summary>How soon after a read that failed the first new one follows.</summary>
+    public static readonly TimeSpan ReadAgainAfter = TimeSpan.FromSeconds(5);
+
     private const int ReportAttempts = 3;
 
     private readonly Dictionary<Guid, Followed> _followed = [];
-
-    /// <summary>Raised, on the thread that draws, with the person whose site ended its link to this TV.</summary>
-    public event Action<Guid>? LinkEnded;
 
     /// <summary>Starts following a site. Called on the thread that draws, as is every other method here.</summary>
     public void Follow(SiteClient client, ISiteSignal signal)
@@ -47,6 +47,13 @@ public sealed class AlertFollower(
     /// <summary>The addresses of the sites the TV follows.</summary>
     public IEnumerable<Uri> Addresses => _followed.Values.Select(f => f.Client.Link.Address);
 
+    /// <summary>Reads the alerts of every site now.</summary>
+    public void ReadNow()
+    {
+        foreach (var followed in _followed.Values)
+            followed.Signal.Change();
+    }
+
     /// <summary>Stops following a person and removes everything the TV keeps about them.</summary>
     public async Task DisconnectAsync(Guid person)
     {
@@ -55,9 +62,14 @@ public sealed class AlertFollower(
         if (_followed.TryGetValue(person, out var followed))
         {
             _followed.Remove(person);
-            await followed.StopAsync().ConfigureAwait(false);
-            await followed.Client.ForgetAsync().ConfigureAwait(false);
+            await EndAsync(followed).ConfigureAwait(false);
         }
+    }
+
+    private static async Task EndAsync(Followed followed)
+    {
+        await followed.StopAsync().ConfigureAwait(false);
+        await followed.Client.ForgetAsync().ConfigureAwait(false);
     }
 
     /// <summary>Carries out what the screen asked of a site. A sound is the host's to play.</summary>
@@ -84,12 +96,14 @@ public sealed class AlertFollower(
     private async Task ReadAsync(SiteClient client, ISiteSignal signal, CancellationToken ct)
     {
         var person = client.Link.Person;
+        var failures = 0;
         while (!ct.IsCancellationRequested)
         {
             try
             {
                 var askedAt = clock();
                 var alerts = await client.ActiveAsync(ct).ConfigureAwait(false);
+                failures = 0;
                 post(() =>
                 {
                     if (!ct.IsCancellationRequested)
@@ -100,21 +114,20 @@ public sealed class AlertFollower(
             {
                 post(() =>
                 {
+                    // Someone at the TV may have disconnected it in the meantime.
+                    if (!_followed.TryGetValue(person, out var ended) || ended.Client != client)
+                        return;
+                    _followed.Remove(person);
                     store.Remove(person);
-                    screen.Unfollow(person);
-                    if (_followed.TryGetValue(person, out var ended) && ended.Client == client)
-                    {
-                        _followed.Remove(person);
-                        _ = ended.StopAsync();
-                    }
-
-                    LinkEnded?.Invoke(person);
+                    screen.LinkEnded(person);
+                    _ = EndAsync(ended);
                 });
                 return;
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
                 // The screen marks what it shows as out of date once it has heard nothing for a while.
+                failures++;
             }
             catch (Exception)
             {
@@ -123,7 +136,7 @@ public sealed class AlertFollower(
 
             try
             {
-                await signal.WaitAsync(ReadEvery, ct).ConfigureAwait(false);
+                await signal.WaitAsync(failures == 1 ? ReadAgainAfter : ReadEvery, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {

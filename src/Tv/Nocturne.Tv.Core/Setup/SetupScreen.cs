@@ -29,6 +29,9 @@ public interface ISetupActions
 
     AlertScreenSettings Settings { get; set; }
 
+    /// <summary>Whether the TV has stored everything it has to know after a restart.</summary>
+    bool Saved { get; }
+
     bool Follows(Uri address);
 
     /// <summary>Asks a site for a pairing code.</summary>
@@ -39,6 +42,9 @@ public interface ISetupActions
 
     /// <summary>Stores a new link and starts following it.</summary>
     void Follow(SiteLink link);
+
+    /// <summary>Ends a link that came after someone left the page, so the site keeps no access for nobody.</summary>
+    void Abandon(SiteLink link);
 
     void Rename(Guid person, string name);
 
@@ -132,7 +138,8 @@ public sealed class SetupScreen
             () => _actions.Settings = settings with { Sound = !settings.Sound }));
         return new Page(
             "Nocturne",
-            people.Count == 0
+            !_actions.Saved ? "This TV could not store its connections. Free up space on it, or connect again after a restart."
+                : people.Count == 0
                 ? "This TV shows alerts over what is playing. Keep your phone near you: a TV can be off or muted."
                 : "Alerts show over what is playing. Press Back to return to it.",
             [.. rows]);
@@ -212,10 +219,12 @@ public sealed class SetupScreen
     private async Task PairAsync(Uri address, string entered, bool mayAcknowledge, CancellationTokenSource stop)
     {
         // Someone who left the page does not get it back, nor a link they no longer wait for.
-        void Show(Action action) => _post(() =>
+        void Show(Action action, Action? left = null) => _post(() =>
         {
             if (_pairing == stop)
                 action();
+            else
+                left?.Invoke();
         });
 
         try
@@ -236,9 +245,20 @@ public sealed class SetupScreen
                 {
                     PairingOutcome.Connected => Message("Connected", "This TV now shows alerts over what is playing."),
                     PairingOutcome.Refused => Message("Not connected", "The request was refused."),
+                    PairingOutcome.NotAllowed => Message(
+                        "Not connected", "The person who approved this TV may not see alerts. Ask someone who can to approve it."),
                     _ => Message("Not connected", "The code expired. Start again to get a new one."),
                 });
+            },
+            left: () =>
+            {
+                if (link is not null)
+                    _actions.Abandon(link);
             });
+        }
+        catch (TooManyRequestsException)
+        {
+            Show(() => Go(() => Message("Not connected", "There were too many tries. Wait a few minutes, then try again.")));
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, stop.Token))
         {

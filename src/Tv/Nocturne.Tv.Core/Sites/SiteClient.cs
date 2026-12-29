@@ -53,6 +53,8 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             answer.EnsureSuccessStatusCode();
 
             var token = await SiteJson.ReadAsync<TokenIssued>(answer).ConfigureAwait(false);
+            // Set before anything is stored: a token that came has to work also when the storage does not.
+            _access = (token.AccessToken, clock().AddSeconds(token.ExpiresIn));
             var renewed = _link with
             {
                 RefreshToken = token.RefreshToken ?? _link.RefreshToken,
@@ -64,7 +66,12 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
                 store.Save(_link);
             }
 
-            _access = (token.AccessToken, clock().AddSeconds(token.ExpiresIn));
+            if (!token.MayShow())
+            {
+                _access = null;
+                throw new SiteLinkEndedException();
+            }
+
             return token.AccessToken;
         }
         finally
@@ -107,18 +114,25 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             _renewing.Release();
         }
 
-        try
+        if (_access is { } access && _device is { } device)
         {
-            using var request = SitePairing.Form(("token", _link.RefreshToken), ("token_type_hint", "refresh_token"));
-            using var answer = await http.PostAsync(new Uri(_link.Address, "/api/oauth/revoke"), request).ConfigureAwait(false);
+            // Takes the TV off the site's list of devices, and with it all of its access.
+            using var request = new HttpRequestMessage(HttpMethod.Delete, new Uri(_link.Address, $"/api/v4/client-devices/{device.Id}"));
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access.Token);
+            try
+            {
+                using var answer = await http.SendAsync(request).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (SitePairing.IsNetworkFailure(ex, CancellationToken.None))
+            {
+                // The TV keeps no credential. The site still lists it, where its owner can remove it.
+            }
         }
-        catch (Exception ex) when (SitePairing.IsNetworkFailure(ex, CancellationToken.None))
-        {
-            // The TV keeps no credential. The site still lists the TV, where its owner can remove it.
-        }
+
+        await SitePairing.EndAsync(http, _link).ConfigureAwait(false);
     }
 
-    /// <summary>The alerts that are active now and that nobody answered.</summary>
+    /// <summary>The alerts that are active now, also the ones that someone answered.</summary>
     public async Task<IReadOnlyList<TvAlert>> ActiveAsync(CancellationToken ct)
     {
         var device = await DeviceAsync(ct).ConfigureAwait(false);
@@ -126,7 +140,7 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
             .ConfigureAwait(false);
         answer.EnsureSuccessStatusCode();
         var intents = await SiteJson.ReadAsync<List<DeviceIntent>>(answer).ConfigureAwait(false);
-        return [.. intents.Where(i => i.Intent == "opened").Select(ToAlert)];
+        return [.. intents.Select(ToAlert)];
     }
 
     public Task ReportShownAsync(Guid alert, bool soundPlayed, CancellationToken ct) =>
@@ -204,5 +218,6 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
         },
         intent.StartedAt,
         intent.RequestedByRule,
-        _link.MayAcknowledge && intent.AcknowledgesForEveryone == true);
+        _link.MayAcknowledge && intent.AcknowledgesForEveryone == true,
+        Answered: intent.Intent != "opened");
 }

@@ -1,8 +1,11 @@
 using System.Net;
+using System.Net.Http.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.ClientDevices;
 using Nocturne.Tv.Core.Sites;
 using Xunit;
 using Xunit.Abstractions;
@@ -79,7 +82,7 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         var told = signal.WaitAsync(Timeout.InfiniteTimeSpan, CancellationToken.None);
         await client.AcknowledgeAsync(excursion, CancellationToken.None);
         await told.WaitAsync(Soon);
-        (await client.ActiveAsync(CancellationToken.None)).Should().BeEmpty();
+        (await client.ActiveAsync(CancellationToken.None)).Should().OnlyContain(a => a.Answered);
     }
 
     [Fact]
@@ -92,11 +95,11 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
             .Which.CanAcknowledge.Should().BeFalse();
         await client.Invoking(c => c.AcknowledgeAsync(excursion, CancellationToken.None))
             .Should().ThrowAsync<HttpRequestException>();
-        (await client.ActiveAsync(CancellationToken.None)).Should().ContainSingle();
+        (await client.ActiveAsync(CancellationToken.None)).Should().ContainSingle().Which.Answered.Should().BeFalse();
     }
 
     [Fact]
-    public async Task A_disconnected_TV_has_no_way_back_in()
+    public async Task A_disconnected_TV_has_no_way_back_in_and_leaves_the_device_list()
     {
         var client = await ConnectAsync(mayAcknowledge: false);
         await client.ActiveAsync(CancellationToken.None);
@@ -105,25 +108,62 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
         await client.ForgetAsync();
 
         _links.Saved.Should().BeNull();
+        await using var db = Fixture.CreateDbContext(_tenantId);
+        (await db.ClientDevices.AsNoTracking().AnyAsync(d => d.InstallId == link.InstallId)).Should().BeFalse();
         var again = new SiteClient(_http, link, new Links(), () => DateTimeOffset.UtcNow);
         await again.Invoking(c => c.ActiveAsync(CancellationToken.None)).Should().ThrowAsync<SiteLinkEndedException>();
     }
 
-    /// <summary>Connects a TV with the code flow, approved by the owner in their own session.</summary>
+    [Fact]
+    public async Task A_TV_revoked_in_the_device_list_has_no_way_back_in()
+    {
+        var client = await ConnectAsync(mayAcknowledge: false);
+        await client.ActiveAsync(CancellationToken.None);
+        using var owner = AuthTestHelpers.CreateBearerClient(Fixture, _session);
+        var devices = await owner.GetFromJsonAsync<List<ClientDeviceDto>>("/api/v4/client-devices");
+
+        var revoked = await owner.DeleteAsync($"/api/v4/client-devices/{devices!.Single(d => d.Kind == DeviceKinds.Tv).Id}");
+
+        revoked.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await client.Invoking(c => c.ActiveAsync(CancellationToken.None)).Should().ThrowAsync<SiteLinkEndedException>();
+    }
+
+    [Fact]
+    public async Task A_TV_approved_by_a_member_who_may_not_see_alerts_is_not_connected()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var (viewer, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
+            conn, _tenantId, "TV Viewer", [Scope.GlucoseRead, Scope.DeviceNotify]);
+
+        var (outcome, link) = await PairAsync(await AuthTestHelpers.IssueSessionTokenAsync(Fixture, viewer), mayAcknowledge: false);
+
+        (outcome, link).Should().Be((PairingOutcome.NotAllowed, null));
+        await using var db = Fixture.CreateDbContext(_tenantId);
+        (await db.OAuthRefreshTokens.AsNoTracking().Where(t => t.Grant!.SubjectId == viewer).ToListAsync())
+            .Should().ContainSingle().Which.RevokedAt.Should().NotBeNull();
+    }
+
+    /// <summary>Connects a TV with the code flow, approved by the owner.</summary>
     private async Task<SiteClient> ConnectAsync(bool mayAcknowledge)
     {
-        using var owner = AuthTestHelpers.CreateBearerClient(Fixture, _session);
+        var (outcome, link) = await PairAsync(_session, mayAcknowledge);
+        outcome.Should().Be(PairingOutcome.Connected);
+        link!.MayAcknowledge.Should().Be(mayAcknowledge);
+        return new SiteClient(_http, link, _links, () => DateTimeOffset.UtcNow);
+    }
+
+    /// <summary>Goes through the code flow, approved by the member whose session it is.</summary>
+    private async Task<(PairingOutcome, SiteLink?)> PairAsync(string session, bool mayAcknowledge)
+    {
+        using var member = AuthTestHelpers.CreateBearerClient(Fixture, session);
         var pairing = await SitePairing.StartAsync(
             _http, Site, mayAcknowledge, DateTimeOffset.UtcNow, CancellationToken.None, (_, _) => Task.CompletedTask);
         using var approval = new FormUrlEncodedContent(
             new Dictionary<string, string> { ["user_code"] = pairing.Code.Code, ["approved"] = "true" });
-        var approved = await owner.PostAsync("/api/oauth/device-approve", approval);
+        var approved = await member.PostAsync("/api/oauth/device-approve", approval);
         approved.StatusCode.Should().Be(HttpStatusCode.OK, await approved.Content.ReadAsStringAsync());
 
-        var (outcome, link) = await pairing.WaitAsync(() => DateTimeOffset.UtcNow, CancellationToken.None);
-        outcome.Should().Be(PairingOutcome.Connected);
-        link!.MayAcknowledge.Should().Be(mayAcknowledge);
-        return new SiteClient(_http, link, _links, () => DateTimeOffset.UtcNow);
+        return await pairing.WaitAsync(() => DateTimeOffset.UtcNow, CancellationToken.None);
     }
 
     private async Task<Guid> RaiseAsync()

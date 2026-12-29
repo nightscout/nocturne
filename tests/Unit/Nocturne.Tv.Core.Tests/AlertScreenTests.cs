@@ -248,9 +248,144 @@ public class AlertScreenTests
         Press(RemoteKey.Ok).Should().BeTrue();
         CardsOf(_screen.View(_now)).Should().Equal(alert.Key);
 
-        After(0.1);
+        _screen.Release(RemoteKey.Ok, _now);
+        After(0.2);
         Press(RemoteKey.Ok);
         _screen.View(_now).Cards.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_key_held_from_the_first_second_on_answers_nothing_until_it_is_let_go(bool releasesBetweenRepeats)
+    {
+        var alert = Alert();
+        Show(alert);
+        for (var held = 0; held < 30; held++)
+        {
+            After(0.06);
+            if (releasesBetweenRepeats)
+                _screen.Release(RemoteKey.Ok, _now);
+            After(0.04);
+            Press(RemoteKey.Ok).Should().BeTrue();
+        }
+
+        CardsOf(_screen.View(_now)).Should().Equal(alert.Key);
+
+        _screen.Release(RemoteKey.Ok, _now);
+        After(0.2);
+        Press(RemoteKey.Ok);
+        _screen.View(_now).Cards.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void A_key_pressed_too_early_works_again_after_a_moment_on_a_remote_that_tells_no_release()
+    {
+        Show(Alert());
+        After(0.5);
+        Press(RemoteKey.Back);
+
+        After(1);
+        Press(RemoteKey.Back);
+
+        _screen.View(_now).Cards.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void An_alert_that_starts_while_the_display_is_off_has_its_card_and_sound_when_it_is_on_again()
+    {
+        var alert = Alert();
+        _screen.Watch(displayOn: false, _now, _now).Should().BeFalse();
+        Show(alert).Should().BeEquivalentTo(new ScreenView([], []));
+        After(300);
+        _screen.TakeRequests().Should().BeEmpty();
+
+        _screen.Watch(displayOn: true, _now, _now).Should().BeTrue();
+        After(1);
+        Show(alert).HoldsRemote.Should().BeTrue();
+        _screen.TakeRequests().Should().Equal(new PlaySound(alert.Key));
+    }
+
+    [Fact]
+    public void A_card_the_display_went_off_on_before_it_was_seen_starts_over()
+    {
+        var alert = Alert();
+        Show(alert);
+        _screen.Watch(displayOn: false, _now, _now);
+        After(300);
+        _screen.Watch(displayOn: true, _now, _now);
+
+        Show(alert).Cards.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void After_a_pause_only_what_the_site_says_since_then_shows()
+    {
+        var alert = Alert();
+        _screen.Watch(displayOn: true, _now, _now).Should().BeFalse();
+        Show(alert);
+        var askedBefore = _now;
+
+        // The TV slept for eight hours, for which its other clock stood still.
+        After(1);
+        _screen.Watch(displayOn: true, _now.AddHours(8), _now).Should().BeTrue();
+        _screen.View(_now).Should().BeEquivalentTo(new ScreenView([], []));
+        _screen.Update(Alex, [alert], _now, askedBefore);
+        _screen.View(_now).Should().BeEquivalentTo(new ScreenView([], []), "that answer can be from before");
+
+        CardsOf(Show(alert)).Should().Equal(alert.Key);
+        _screen.Watch(displayOn: true, _now.AddHours(8).AddSeconds(1), _now).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    public void An_alert_that_opens_again_after_an_answer_shows_unless_it_was_hidden_here(bool hidden, int cards)
+    {
+        var alert = Alert();
+        Show(alert);
+        After(2);
+        if (hidden)
+            Press(RemoteKey.Back);
+
+        Show(alert with { Answered = true }).Should().BeEquivalentTo(new ScreenView([], []));
+        After(600);
+
+        var view = Show(alert);
+        view.Cards.Should().HaveCount(cards).And.OnlyContain(c => !c.AcknowledgeFailed);
+    }
+
+    [Fact]
+    public void An_acknowledged_alert_that_opens_again_is_a_new_one_and_no_failure()
+    {
+        var alert = Alert();
+        Show(alert);
+        After(2);
+        Press(RemoteKey.Right);
+        Press(RemoteKey.Ok);
+        _screen.Acknowledged(alert.Key, _now);
+        After(1);
+        Show(alert with { Answered = true }).Cards.Should().BeEmpty();
+        After(600);
+
+        Show(alert).Cards.Should().ContainSingle().Which.AcknowledgeFailed.Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_site_that_ended_its_link_is_named_for_a_minute_from_when_the_display_is_on()
+    {
+        Show(Alert());
+        _screen.Watch(displayOn: false, _now, _now);
+        _screen.LinkEnded(Alex);
+        _screen.LinkEnded(Alex);
+        After(3600).Ended.Should().BeEmpty();
+
+        _screen.Watch(displayOn: true, _now, _now);
+        var view = After(1);
+        (view.Cards, view.HoldsRemote).Should().BeEquivalentTo((Array.Empty<AlertCard>(), false));
+        view.Ended.Should().Equal("Alex");
+        After(59).Ended.Should().ContainSingle();
+        After(1).Ended.Should().BeEmpty();
     }
 
     [Fact]

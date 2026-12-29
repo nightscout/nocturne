@@ -22,8 +22,8 @@ internal sealed class SetupWindow
         _window.Add(_content);
         _window.KeyEvent += (_, e) =>
         {
-            if (_open && Remote.KeyOf(e) is { } key)
-                OnRemote(key);
+            if (_open && Remote.IsPress(e))
+                TvApp.Guard("Setup key", () => OnRemote(Remote.KeyOf(e)));
         };
     }
 
