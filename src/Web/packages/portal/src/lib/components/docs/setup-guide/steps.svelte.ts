@@ -1033,7 +1033,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         ? [
             {
               problem: "I have no channel that works while Nocturne is closed",
-              fix: "A chat app is such a channel. Select one, and the plan shows how to set it up. Then come back to this step.",
+              fix: "Email is one, and the page “Email alerts” of the docs says how to set it up. A chat app is one too. Select an app, and the plan shows how to set it up before this step.",
               action: { label: "Select a chat app", question: "chat" },
             } as const,
           ]
@@ -1045,13 +1045,17 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "add-channel-without-relay": ({ product: { name } }) => ({
+  "add-channel-without-relay": ({ product: { name }, reader: { who } }) => ({
     title: "Add a second way to get urgent alerts",
     body: [
       `${name}, its bot or Nocturne Relay can stop. An urgent low must then reach you in another way, so add that way first.`,
-      "In Alerts, open the alert for the urgent low. Select “Add channel”, add one of the two below, and save. Then select “Send a test alert”.",
+      who === "caregiver"
+        ? `Set up one of the two below on your server. When you set up the alerts, add it before ${name}.`
+        : "In Alerts, open the alert for the urgent low. Select “Add channel”, add one of the two below, and save. Then select “Send a test alert”.",
       "In-app is not such a way, because it wakes nobody. It shows only while Nocturne is open.",
-      "Nocturne accepts In-app beside a channel on Nocturne Relay, so do not wait for a warning.",
+      ...(who === "caregiver"
+        ? []
+        : ["Nocturne does not warn you when In-app is the only channel beside Nocturne Relay."]),
     ],
     device: "here",
     ways: [
@@ -1069,8 +1073,16 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         action: { label: "Open the guide for bots", href: "/docs/bots" },
       },
     ],
-    action: { label: "Open Alerts", path: "/alerts" },
-    sees: `Email, or a chat app that is not ${name}, with the test alert in it.`,
+    // A caregiver has no alert yet, because its test needs this channel.
+    ...(who === "caregiver"
+      ? {
+          action: { label: "Open the alert setup", path: "/setup/alerts" } as const,
+          sees: `Email, or a chat app that is not ${name}, below “Send somewhere else” and “Add channel”, without the word “Unavailable”.`,
+        }
+      : {
+          action: { label: "Open Alerts", path: "/alerts" } as const,
+          sees: `Email, or a chat app that is not ${name}, with the test alert in it.`,
+        }),
     fixes: [
       {
         problem: "Email says “Unavailable”",
@@ -1079,7 +1091,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
       {
         problem: "I cannot set up email or another bot now",
-        fix: `Leave this part for later. The alerts continue as you tested them. Keep the alarms on the devices on.`,
+        fix: `Leave this part for later. An alert that you tested continues to work. Keep the alarms on the devices on.`,
       },
     ],
   }),

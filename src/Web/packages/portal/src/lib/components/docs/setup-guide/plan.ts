@@ -386,8 +386,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     ...stepsOf(id),
   ];
   const ofFirstAlert = firstAlert ? stepsOfAlert(firstAlert) : [];
-  // The test alert of a caregiver goes to the chat app, so its account comes first.
-  const beforeRule = (kind: StepKind) => caregiver && kind === "link-chat-account";
+  // The test alert of a caregiver goes to the chat app, so all that the app needs comes first.
+  const beforeRule = (kind: StepKind) => caregiver && kind !== "add-channel";
   const mainAlerts = alerts.filter((id) => !moreAlerts.includes(id));
   const ofMainAlerts = chapterOf("alerts", mainAlerts);
   const alertsChapter: Draft = {

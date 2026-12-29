@@ -183,6 +183,29 @@ describe("the question about a chat app", () => {
     expect(text()).toContain("This changes parts that you finished: Set up alerts.");
   });
 
+  it("does not come before the part about alerts for a caregiver", () => {
+    for (const [id, options] of Object.entries({ ...OWN, who: ["caregiver"] })) {
+      guide.answer(id as QuestionId, options);
+    }
+    guide.reachMap();
+    expect(guide.questions).not.toContain("chat");
+  });
+
+  it("gives a caregiver the second channel before the test alert that needs one", () => {
+    plan({ who: ["caregiver"] });
+    guide.answer("chat", ["discord"]);
+    expect(chapter("alerts")!.steps.map(({ kind }) => kind)).toEqual([
+      "keep-device-alarms",
+      "add-channel-without-relay",
+      "link-chat-account",
+      "make-alert-rule",
+      "add-channel",
+    ]);
+    showStep("add-channel-without-relay");
+    expect(control("Open the alert setup")).toBeDefined();
+    expect(control("Open Alerts")).toBeUndefined();
+  });
+
   it("leads a caregiver out of a test alert that needs a chat app", async () => {
     plan({ who: ["caregiver"], hosting: ["hosted"] });
     const rule = chapter("alerts")!.steps.find(({ kind }) => kind === "make-alert-rule")!;
