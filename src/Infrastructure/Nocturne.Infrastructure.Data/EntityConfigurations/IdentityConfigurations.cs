@@ -117,11 +117,7 @@ internal sealed class OidcProviderEntityConfiguration : IEntityTypeConfiguration
         entity.Property(e => e.ClientSecretUnreadable).HasDefaultValue(false);
         entity.Property(e => e.IsEnabled).HasDefaultValue(true);
         entity.Property(e => e.DisplayOrder).HasDefaultValue(0);
-
-        // Nothing here reads it. An older version that serves beside this one does, so the column stays,
-        // filled by its default, until a later release drops it.
-        entity.Property<string>("DefaultRoles")
-            .HasColumnName("default_roles").HasColumnType("jsonb").IsRequired().HasDefaultValue("[]");
+        entity.Property(e => e.DefaultRoles).HasDefaultValue("[]");
     }
 }
 

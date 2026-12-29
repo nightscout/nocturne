@@ -100,6 +100,13 @@ public class OidcProviderEntity : IEntityTimestamped
     public string ClaimMappingsJson { get; set; } = "{}";
 
     /// <summary>
+    /// Read by nothing here. An older version that serves beside this one reads it as the global roles of a new
+    /// account, so the column stays until a later release drops it, with a default an insert can leave it to.
+    /// </summary>
+    [Column("default_roles", TypeName = "jsonb")]
+    public string DefaultRoles { get; private set; } = "[]";
+
+    /// <summary>
     /// Whether this provider is enabled and available for authentication
     /// </summary>
     [Column("is_enabled")]

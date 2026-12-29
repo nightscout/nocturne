@@ -164,7 +164,7 @@ public class OidcProviderRepositoryTests : IDisposable
             "KC", "oauth2", null, "https://issuer.example", "client2", null, ["read"], "{}", ["admin"], true, 3,
             RemovesClientSecret: true), CancellationToken.None);
         (await Providers().GetAsync(id, CancellationToken.None))!.ClientSecretEncrypted.Should().BeNull();
-        (await Providers().UpdateAsync(Guid.CreateVersion7(), new OidcProviderEdit("x", "oidc", null, "i", "c", null, [], "{}", [], true, 0), CancellationToken.None))
+        (await Providers().UpdateAsync(Guid.CreateVersion7(), new OidcProviderEdit("x", "oidc", null, "i", "c", null, [], "{}", true, 0), CancellationToken.None))
             .Should().BeNull();
     }
 
@@ -173,7 +173,7 @@ public class OidcProviderRepositoryTests : IDisposable
     {
         var id = await Providers().CreateAsync(Keycloak(), CancellationToken.None);
         OidcProviderEdit Edit(byte[]? secret) => new(
-            "KC", "oidc", null, "https://issuer.example", "nocturne", secret, ["openid"], "{}", [], true, 0);
+            "KC", "oidc", null, "https://issuer.example", "nocturne", secret, ["openid"], "{}", true, 0);
 
         (await Providers().ReplaceSecretAsync(id, [1, 2, 3], [1, 2, 3], unreadable: true, CancellationToken.None)).Should().BeTrue();
         (await Providers().UpdateAsync(id, Edit(null), CancellationToken.None))!.ClientSecretUnreadable.Should().BeTrue();
@@ -202,7 +202,7 @@ public class OidcProviderRepositoryTests : IDisposable
         await Providers().ReplaceSecretAsync(id, [1, 2, 3], [1, 2, 3], unreadable: true, CancellationToken.None);
 
         await new OidcProviderRepository(new SuppliedContextFactory(() => editing)).UpdateAsync(id, new OidcProviderEdit(
-            "KC", "oidc", null, "https://issuer.example", "nocturne", [9], ["openid"], "{}", [], true, 0), CancellationToken.None);
+            "KC", "oidc", null, "https://issuer.example", "nocturne", [9], ["openid"], "{}", true, 0), CancellationToken.None);
 
         (await Providers().GetAsync(id, CancellationToken.None))!.ClientSecretUnreadable.Should().BeFalse();
     }
@@ -239,7 +239,7 @@ public class OidcProviderRepositoryTests : IDisposable
         await Providers().CacheDiscoveryDocumentAsync(id, "https://issuer.example", "{}", Now, CancellationToken.None);
 
         var edited = await Providers().UpdateAsync(id, new OidcProviderEdit(
-            "KC", "oidc", null, issuer, "nocturne", null, ["openid"], "{}", [], true, 0), CancellationToken.None);
+            "KC", "oidc", null, issuer, "nocturne", null, ["openid"], "{}", true, 0), CancellationToken.None);
 
         edited!.DiscoveryDocumentJson.Should().Be(kept ? "{}" : null);
         edited.DiscoveryCachedAt.Should().Be(kept ? Now : null);
@@ -257,7 +257,7 @@ public class OidcProviderRepositoryTests : IDisposable
         await Providers().CacheDiscoveryDocumentAsync(id, "https://issuer.example", "{}", Now, CancellationToken.None);
 
         await new OidcProviderRepository(new SuppliedContextFactory(() => editing)).UpdateAsync(id, new OidcProviderEdit(
-            "KC", "oidc", null, "https://other.example", "nocturne", null, ["openid"], "{}", [], true, 0), CancellationToken.None);
+            "KC", "oidc", null, "https://other.example", "nocturne", null, ["openid"], "{}", true, 0), CancellationToken.None);
 
         (await Providers().GetAsync(id, CancellationToken.None)).Should().BeEquivalentTo(
             new { IssuerUrl = "https://other.example", DiscoveryDocumentJson = (string?)null, DiscoveryCachedAt = (DateTime?)null });
@@ -270,7 +270,7 @@ public class OidcProviderRepositoryTests : IDisposable
         await using var keeping = _db.CreateContext(Guid.Empty);
         (await keeping.OidcProviders.SingleAsync(p => p.Id == id)).IssuerUrl.Should().Be("https://issuer.example");
         await Providers().UpdateAsync(id, new OidcProviderEdit(
-            "KC", "oidc", null, "https://other.example", "nocturne", null, ["openid"], "{}", [], true, 0), CancellationToken.None);
+            "KC", "oidc", null, "https://other.example", "nocturne", null, ["openid"], "{}", true, 0), CancellationToken.None);
 
         (await new OidcProviderRepository(new SuppliedContextFactory(() => keeping))
             .CacheDiscoveryDocumentAsync(id, "https://issuer.example", "{}", Now, CancellationToken.None)).Should().BeFalse();
