@@ -123,16 +123,37 @@ describe("PlanQuestion", () => {
   });
 
   it("takes the place of the page until the answer, and gives the page back as it was", async () => {
-    document.documentElement.dataset.planAsks = "";
+    document.documentElement.dataset.planHeld = "";
     await render(PlanQuestion, { stage: "core", owner: true, ...parts });
 
     await expect.element(question()).toBeVisible();
     await expect.element(page.getByText("The page")).not.toBeVisible();
-    expect(document.documentElement.dataset.planAsks).toBeUndefined();
+    expect(document.documentElement.dataset.planHeld).toBeUndefined();
 
     await page.getByRole("button", { name: "Use this plan" }).click();
     await expect.element(page.getByText("The page")).toBeVisible();
     await expect.element(inUse().getByText("What is left")).toBeVisible();
+  });
+
+  it("takes the focus when it comes while the person is at work, and not on a page load", async () => {
+    await render(PlanQuestion, { stage: "core", owner: true, ...parts });
+    const title = question().getByRole("heading");
+    await expect.element(title).toBeVisible();
+    await expect.element(title).not.toHaveFocus();
+
+    await page.getByRole("button", { name: "Do not use it" }).click();
+    writePlan({ ids: ["trio"] });
+    guidePlan.restore();
+
+    await expect.element(title).toHaveFocus();
+  });
+
+  it("does not say on the setup list that a source is marked, as it may be connected", async () => {
+    await render(PlanQuestion, { stage: "hub", owner: true, ...parts });
+
+    await expect.element(question()).toBeVisible();
+    expect(question().element().textContent).not.toContain("marks these");
+    expect(question().element().textContent).toContain("leaves out a source");
   });
 
   it("puts what the page knows to be connected apart from the marks", async () => {

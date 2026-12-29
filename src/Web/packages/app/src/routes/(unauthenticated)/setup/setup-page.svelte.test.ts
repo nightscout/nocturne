@@ -1103,17 +1103,24 @@ describe("the plan of a setup guide link", () => {
   });
 
   it("names a second source after the first one is connected, and an app after Nightscout", async () => {
-    writePlan({ ids: ["dexcom", "glooko"] });
+    writePlan({ ids: ["dexcom", "xdrip"] });
     const first = await render(SetupPage);
     await ask().click();
-    await expect.element(line()).toMatchTextContent("Dexcom and Glooko, in step 4.");
+    await expect.element(line()).toMatchTextContent("Dexcom and xDrip+, in step 4.");
     await skipButton().click();
     await skipToDataSource();
     await page.getByRole("button", { name: "Stub: choose dexcom" }).click();
+    await expect.element(line()).toMatchTextContent("In your plan: Dexcom, in this step.");
     await page.getByRole("button", { name: "Stub: connector saved" }).click();
     await expect
       .element(line())
-      .toMatchTextContent("In your plan: Glooko, in the setup list after these steps.");
+      .toMatchTextContent("In your plan: xDrip+, in the setup list after these steps.");
+
+    // Another source on the screen is not a saved one, and the saved one stays saved.
+    await page.getByRole("button", { name: /Connect a data source/ }).click();
+    await expect.element(line()).toMatchTextContent("In your plan: xDrip+, in this step.");
+    await page.getByRole("button", { name: "Stub: choose xdrip" }).click();
+    await expect.element(line()).toMatchTextContent("In your plan: xDrip+, in this step.");
     await first.unmount();
 
     sessionStorage.clear();
@@ -1122,6 +1129,8 @@ describe("the plan of a setup guide link", () => {
     await ask().click();
     await skipButton().click();
     await continueButton().click();
+    await expect.element(line()).toMatchTextContent("In your plan: Nightscout, in this step.");
+    await page.getByRole("button", { name: /^Stub: complete/i }).click();
     await expect
       .element(line())
       .toMatchTextContent("In your plan: Loop, in the setup list after these steps.");

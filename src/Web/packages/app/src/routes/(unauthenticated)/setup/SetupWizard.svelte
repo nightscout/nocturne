@@ -299,25 +299,28 @@
 
   const MIGRATION_CONNECTOR = "nightscout";
 
-  // A source saved here counts at once, as the list of connectors was read before it.
+  // The list of connectors was read before a source is saved here, so a save counts by itself.
+  let savedSources = $state.raw<string[]>([]);
   const connectedNow = $derived(
     new Set([
       ...connectedSources(servicesData?.availableConnectors ?? [], activeDataSources),
-      ...(sourceResult === "connector-saved" && selectedConnectorId ? [selectedConnectorId] : []),
-      ...(sourceResult === "uploader-receiving" && selectedUploader?.id
-        ? [selectedUploader.id]
-        : []),
+      ...savedSources,
       ...(nightscoutConnected ? [MIGRATION_CONNECTOR] : []),
     ])
   );
 
   const planSteps = $derived.by<PlanSteps>(() => {
-    const source = steps.findIndex((s) => s.id === "cgm");
+    const indexOf = (step: string) => {
+      const index = steps.findIndex(({ id }) => id === step);
+      return index < 0 ? null : index;
+    };
     return {
       current: stepIndex,
       path: PATH_STEP,
-      source: source < 0 ? null : source,
-      migrates: path === "migration" && stepIndex > PATH_STEP,
+      connect: indexOf("connect"),
+      source: indexOf("cgm"),
+      configuring:
+        currentStep?.id === "sync" ? (selectedConnectorId ?? selectedUploader?.id ?? null) : null,
     };
   });
 
@@ -513,11 +516,13 @@
 
   function handleConnectorSaved() {
     sourceResult = "connector-saved";
+    if (selectedConnectorId) savedSources = [...savedSources, selectedConnectorId];
     goToFinish();
   }
 
   function handleUploaderReceiving() {
     sourceResult = "uploader-receiving";
+    if (selectedUploader?.id) savedSources = [...savedSources, selectedUploader.id];
     goToFinish();
   }
 

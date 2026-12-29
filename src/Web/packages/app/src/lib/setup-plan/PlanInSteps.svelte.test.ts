@@ -27,7 +27,7 @@ describe("PlanInSteps", () => {
     guidePlan.accept();
     const { container } = await render(PlanInSteps, {
       connected: new Set<string>(),
-      steps: { current, path: 1, source: 3, migrates: false },
+      steps: { current, path: 1, connect: null, source: 3, configuring: null },
     });
 
     expect(collapsed(container.textContent)).toBe(line);

@@ -21,8 +21,8 @@
   display: none;
 }
 
-/* PlanQuestion.svelte takes the attribute off once it knows whether to ask. */
-:root[data-plan-asks] [data-plan-rest] {
+/* PlanQuestion.svelte takes the attribute off once it knows what to show for the plan. */
+:root[data-plan-held] [data-plan-rest] {
   visibility: hidden;
 }
 

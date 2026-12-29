@@ -181,24 +181,18 @@ describe("app.html's script", () => {
   });
 });
 
-describe("a plan that waits for an answer", () => {
+describe("a setup guide plan", () => {
   it.each([
     ["in the address", { hash: "#plan=dexcom" }],
     ["in the tab", { plan: '{"ids":["dexcom"]}' }],
-    [
-      "in the tab, from an account that was too new",
-      { plan: '{"ids":["dexcom"],"acceptedBy":null}' },
-    ],
   ])("keeps the setup page from showing first when it is %s", (_, device) => {
-    expect(run(device).planAsks).toBe("");
+    expect(run(device).planHeld).toBe("");
   });
 
   it.each([
     ["no plan", {}],
     ["another fragment", { hash: "#plan" }],
-    ["a plan in use", { plan: '{"ids":["dexcom"],"acceptedBy":"subject-1"}' }],
-    ["a value that is no plan", { plan: "{" }],
-  ])("is not there with %s", (_, device) => {
-    expect(run(device).planAsks).toBeUndefined();
+  ])("holds nothing back with %s", (_, device) => {
+    expect(run(device).planHeld).toBeUndefined();
   });
 });

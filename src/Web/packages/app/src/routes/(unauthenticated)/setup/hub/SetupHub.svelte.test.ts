@@ -34,11 +34,19 @@ vi.mock("#lib/api/generated/tenantSettings.generated.remote.js", () => ({
     remoteQuery(() => ({ glucoseUnits: "mmol", timezone: "Pacific/Auckland" })),
   setUnitsAndTimezone: tenant.setUnits,
 }));
-const sources = vi.hoisted(() => ({ overview: undefined as unknown, asked: vi.fn() }));
+const sources = vi.hoisted(() => ({
+  overview: undefined as unknown,
+  afterRefresh: undefined as unknown,
+  asked: vi.fn(),
+}));
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   getServicesOverview: () => {
     sources.asked();
-    return remoteQuery(() => sources.overview);
+    return remoteQuery(() => sources.overview, {
+      refresh: () => {
+        sources.overview = sources.afterRefresh ?? sources.overview;
+      },
+    });
   },
 }));
 const members = vi.hoisted(() => ({ stepDown: vi.fn(), goto: vi.fn() }));
@@ -472,6 +480,17 @@ describe("the plan of a setup guide link", () => {
       await expect
         .element(left())
         .toMatchTextContent("This setup has nothing more to do from your plan.");
+    });
+
+    it("has no link to a source that was connected after the list was last read", async () => {
+      use("glooko", "loop");
+      sources.overview = { availableConnectors: [{ id: "glooko" }] };
+      sources.afterRefresh = { availableConnectors: [{ id: "glooko", isConfigured: true }] };
+      await render(SetupHub);
+
+      await expect.element(left().getByRole("link", { name: "Connect Loop" })).toBeVisible();
+      expect(left().getByRole("link", { name: "Connect Glooko" }).elements()).toHaveLength(0);
+      sources.afterRefresh = undefined;
     });
 
     it("reads the sources only after the yes", async () => {

@@ -51,23 +51,31 @@ export type NextMark =
 
 export interface PlanSteps {
   current: number;
+  /** The step that asks for the path. */
   path: number;
-  /** The step that connects a data source. The Nightscout path has none. */
+  /** The step that connects Nightscout. Only the Nightscout path has it, and it has no source step. */
+  connect: number | null;
+  /** The step that lists the data sources. */
   source: number | null;
-  /** The person went on with the Nightscout path. */
-  migrates: boolean;
+  /** The source whose own step is on the screen. */
+  configuring: string | null;
 }
 
 export function nextMark(marked: readonly PlanProductId[], steps: PlanSteps): NextMark | null {
-  const migration = steps.migrates ? [] : ofKind(marked, "migration");
-  if (migration.length > 0 && steps.current <= steps.path)
-    return { at: "step", step: steps.path, ids: migration };
+  const { current } = steps;
+  const here = marked.filter((id) => id === steps.configuring);
+  if (here.length > 0) return { at: "step", step: current, ids: here };
+
+  const migration = ofKind(marked, "migration");
+  const move = current > steps.path && steps.connect !== null ? steps.connect : steps.path;
+  const toMove = { at: "step", step: move, ids: migration } as const;
+  if (migration.length > 0 && current <= move) return toMove;
 
   const sources = ofKind(marked, "source");
-  if (sources.length > 0 && steps.source !== null && steps.current <= steps.source)
+  if (sources.length > 0 && steps.source !== null && current <= steps.source)
     return { at: "step", step: steps.source, ids: sources };
 
   const list = ofKind(marked, "source", "audience", "alert");
   if (list.length > 0) return { at: "list", ids: list };
-  return migration.length > 0 ? { at: "step", step: steps.path, ids: migration } : null;
+  return migration.length > 0 ? toMove : null;
 }

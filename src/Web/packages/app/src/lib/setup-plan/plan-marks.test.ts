@@ -50,47 +50,60 @@ describe("the parts of a plan", () => {
 });
 
 describe("the next mark of the first run", () => {
-  const fresh = (current: number): PlanSteps => ({ current, path: 1, source: 3, migrates: false });
+  const fresh = (current: number, configuring: string | null = null): PlanSteps => ({
+    current,
+    path: 1,
+    connect: null,
+    source: 3,
+    configuring,
+  });
   const moving = (current: number): PlanSteps => ({
     current,
     path: 1,
+    connect: 2,
     source: null,
-    migrates: true,
+    configuring: null,
   });
+  const step = (index: number, ...ids: PlanProductId[]) => ({ at: "step", step: index, ids });
+  const list = (...ids: PlanProductId[]) => ({ at: "list", ids });
 
-  it.each<[string, PlanProductId[], PlanSteps, ReturnType<typeof nextMark>]>([
+  it.each<[string, PlanProductId[], PlanSteps, unknown]>([
+    ["the path before the sources", ["nightscout", "loop"], fresh(0), step(1, "nightscout")],
+    ["the sources until their step", ["glooko", "discord"], fresh(3), step(3, "glooko")],
     [
-      "the path before the sources",
-      ["nightscout", "loop"],
-      fresh(0),
-      { at: "step", step: 1, ids: ["nightscout"] },
+      "the source whose own step is open",
+      ["dexcom", "glooko"],
+      fresh(4, "dexcom"),
+      step(4, "dexcom"),
     ],
     [
-      "the sources in their step",
-      ["glooko", "discord"],
-      fresh(2),
-      { at: "step", step: 3, ids: ["glooko"] },
+      "the list, while a source of no plan has its step",
+      ["glooko"],
+      fresh(4, "tandem"),
+      list("glooko"),
     ],
+    ["the list after the source steps", ["glooko", "discord"], fresh(5), list("glooko", "discord")],
     [
-      "the setup list for a source after its step",
-      ["glooko", "discord"],
-      fresh(5),
-      { at: "list", ids: ["glooko", "discord"] },
+      "the path step while the Nightscout path is only selected",
+      ["nightscout"],
+      moving(1),
+      step(1, "nightscout"),
     ],
+    ["the step that connects Nightscout", ["nightscout", "loop"], moving(2), step(2, "nightscout")],
+    ["the list for an app once Nightscout is connected", ["loop"], moving(3), list("loop")],
     [
-      "the setup list for an app on the Nightscout path",
-      ["nightscout", "loop"],
-      moving(3),
-      { at: "list", ids: ["loop"] },
+      "the step to go back to when Nightscout was skipped",
+      ["nightscout"],
+      moving(5),
+      step(2, "nightscout"),
     ],
-    ["the setup list for sharing", ["guest-link"], fresh(0), { at: "list", ids: ["guest-link"] }],
+    ["the list for sharing", ["guest-link"], fresh(0), list("guest-link")],
     [
       "the path step for a person who went on without Nightscout",
       ["nightscout"],
       fresh(2),
-      { at: "step", step: 1, ids: ["nightscout"] },
+      step(1, "nightscout"),
     ],
-    ["nothing on the Nightscout path with only Nightscout", ["nightscout"], moving(3), null],
     ["nothing for a plan with no mark left", [], fresh(0), null],
   ])("is %s", (_, ids, steps, next) => {
     expect(nextMark(ids, steps)).toEqual(next);

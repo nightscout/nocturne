@@ -24,13 +24,21 @@
 
   onMount(() => {
     guidePlan.restore();
-    delete document.documentElement.dataset.planAsks;
+    delete document.documentElement.dataset.planHeld;
   });
 
   const asked = $derived(owner ? guidePlan.asked : null);
   const parts = $derived(planParts(asked ?? [], stage, connected));
 
   let status = $state<HTMLElement>();
+  let title = $state<HTMLElement>();
+  let shown = false;
+
+  // A link opened later, or an account just made, puts the question where the person was at work.
+  $effect(() => {
+    if (asked && shown) title?.focus();
+    shown = true;
+  });
   let answer = $state<"used" | "not-used" | null>(null);
 
   /** The button that was pressed goes away, so the focus moves to what the answer did. */
@@ -57,7 +65,12 @@
       <div class="flex items-start gap-3">
         <ListChecks class="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden="true" />
         <div class="flex flex-col gap-1">
-          <h2 id="plan-question-title" class="text-lg font-semibold">
+          <h2
+            bind:this={title}
+            id="plan-question-title"
+            tabindex="-1"
+            class="text-lg font-semibold outline-none"
+          >
             {#if parts.marked.length > 0}
               Use the plan from your link?
             {:else}
@@ -75,7 +88,13 @@
       <div class="flex flex-col gap-3 text-sm">
         {#if parts.marked.length > 0}
           <div class="flex flex-col gap-1.5">
-            <p class="text-muted-foreground">Nocturne marks these in the setup.</p>
+            <p class="text-muted-foreground">
+              {#if stage === "core"}
+                Nocturne marks these in the setup.
+              {:else}
+                Nocturne shows where to do these. It leaves out a source that is connected already.
+              {/if}
+            </p>
             <PlanProducts ids={parts.marked} />
           </div>
         {/if}

@@ -1,7 +1,9 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
-  import { SetupHubItemKey } from "#lib/api/index.js";
+  import { fresh } from "#lib/api/fresh-query.js";
+  import { SetupHubItemKey, type ServicesOverview } from "#lib/api/index.js";
   import { getServicesOverview } from "#lib/api/generated/services.generated.remote.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
@@ -16,7 +18,17 @@
   // a way in of its own.
   const connectHref = resolve("/(unauthenticated)/setup/(guided)/connect-data");
   const overviewQuery = getServicesOverview();
-  const overview = $derived(overviewQuery.current);
+  let overview = $state.raw<ServicesOverview>();
+  let failed = $state(false);
+
+  // The page that connects a source holds the same query, with the answer from before the save.
+  onMount(async () => {
+    try {
+      overview = (await fresh(overviewQuery)) ?? {};
+    } catch {
+      failed = true;
+    }
+  });
 
   const parts = $derived(
     planParts(
@@ -59,7 +71,7 @@
         {/each}
       </div>
     {/if}
-  {:else if overviewQuery.error}
+  {:else if failed}
     <div>
       We could not check which sources of your plan are connected.
       <Button variant="link-underlined" size="inline" href={connectHref}>See the sources</Button>

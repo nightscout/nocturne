@@ -62,12 +62,17 @@
     viewState = "selection";
   }
 
-  /** The source that a link of the plan asked for. It is not in the address. */
+  /**
+   * The source that a link of the plan asked for. It is not in the address. When the apps cannot be
+   * read, the list says so.
+   */
   onMount(async () => {
     const wanted = page.state.connectSource;
     if (CONNECTOR_SOURCES.some(({ id }) => id === wanted)) selectConnector({ id: String(wanted) });
     else if (wanted && !handedOff) {
-      const app = (await uploaderAppsQuery)?.find(({ id }) => id === wanted);
+      const app = (await uploaderAppsQuery.then(undefined, () => undefined))?.find(
+        ({ id }) => id === wanted
+      );
       if (app && viewState === "selection") await selectApp(app);
     }
   });
