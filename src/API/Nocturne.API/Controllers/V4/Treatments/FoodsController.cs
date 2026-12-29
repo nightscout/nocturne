@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
@@ -187,6 +188,7 @@ public class FoodsController : ControllerBase, IWriteScopedController
     /// Get current user's favorite foods.
     /// </summary>
     [HttpGet("favorites")]
+    [RequireScope(Scope.FoodRead)]
     [RemoteQuery]
     [Authorize]
     [ProducesResponseType(typeof(Food[]), StatusCodes.Status200OK)]
@@ -329,16 +331,21 @@ public class FoodsController : ControllerBase, IWriteScopedController
     /// Delete a food from the database, handling any meal attributions that reference it.
     /// </summary>
     /// <param name="foodId">The food ID to delete.</param>
-    /// <param name="attributionMode">How to handle existing attributions: "clear" (default) sets them to Other, "remove" deletes them.</param>
+    /// <param name="attributionMode">How to handle existing attributions: "clear" (default) sets them to Other, "remove" deletes them and needs treatments.readwrite.</param>
     [HttpDelete("{foodId}")]
     [RequireDeclaredWriteScope]
     [Authorize]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteFood(
         string foodId,
         [FromQuery] string attributionMode = "clear")
     {
+        if (attributionMode == "remove"
+            && !Scope.Satisfies(HttpContext.GetGrantedScopes(), Scope.TreatmentsReadWrite))
+            return this.ForbiddenForScope(Scope.TreatmentsReadWrite);
+
         var foodKey = await _foods.ResolveFoodKeyAsync(foodId, HttpContext.RequestAborted);
         if (foodKey is not { } key)
         {

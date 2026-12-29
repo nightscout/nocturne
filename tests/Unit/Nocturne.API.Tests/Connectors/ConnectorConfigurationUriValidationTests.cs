@@ -68,9 +68,9 @@ public class ConnectorConfigurationUriValidationTests
             .ReturnsAsync(JsonDocument.Parse(
                 """{"properties":{"baseUrl":{"type":"string","format":"uri"}},"required":["baseUrl"]}"""));
         configService
-            .Setup(s => s.SaveConfigurationAsync(
-                It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string>(),
-                It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.SaveConfigurationUnchangedAsync(
+                It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<StoredConnectorConfiguration?>(), It.IsAny<string>(),
+                It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StoredConnectorConfiguration(new ConnectorConfigurationResponse(), [], false));
 
         var controller = new ConfigurationController(
@@ -82,7 +82,7 @@ public class ConnectorConfigurationUriValidationTests
         var configuration = JsonDocument.Parse(
             JsonSerializer.Serialize(new Dictionary<string, string> { ["baseUrl"] = candidate }));
 
-        var result = await controller.SaveConfiguration("Nightscout", configuration, default);
+        var result = await controller.SaveConfiguration("Nightscout", configuration, approvedOrigins: null, default);
         return result.Result;
     }
 }

@@ -73,6 +73,8 @@ public class OAuthControllerConsentTests
             .ReturnsAsync("the-code");
     }
 
+    private readonly Mock<IOAuthGrantService> _grantService = new();
+
     /// <param name="approverScopes">
     /// The approver's resolved scopes on the tenant, as <c>MemberScopeMiddleware</c> leaves them.
     /// Defaults to superuser, which is the tenant owner doing the approving.
@@ -91,7 +93,7 @@ public class OAuthControllerConsentTests
 
         return new OAuthController(
             _clientService.Object,
-            Mock.Of<IOAuthGrantService>(),
+            _grantService.Object,
             _tokenService.Object,
             Mock.Of<IOAuthDeviceCodeService>(),
             Mock.Of<ISubjectService>(),
@@ -242,5 +244,46 @@ public class OAuthControllerConsentTests
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeOfType<OAuthClientInfoResponse>()
             .Which.DeletionAccess.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task Client_info_says_that_a_phone_app_of_the_directory_is_claimed_not_known(bool inDirectory, bool claimed)
+    {
+        _clientService
+            .Setup(s => s.GetClientAsync(ClientId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OAuthClientInfo
+            {
+                Id = _clientEntityId,
+                ClientId = ClientId,
+                SoftwareId = "org.nightscout.trio",
+                IsKnown = inDirectory,
+            });
+
+        var info = (await CreateController().GetClientInfo(ClientId, null)).Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<OAuthClientInfoResponse>().Subject;
+
+        info.IsKnown.Should().BeFalse();
+        info.IsClaimed.Should().Be(claimed);
+    }
+
+    [Theory]
+    [InlineData(AuthType.SessionCookie, true)]
+    [InlineData(AuthType.OAuthAccessToken, false)]
+    public async Task Client_info_reports_the_scopes_the_signed_in_person_approved(AuthType authType, bool reported)
+    {
+        var client = await _clientService.Object.GetClientAsync(ClientId);
+        _grantService
+            .Setup(s => s.GetActiveGrantAsync(client!.Id, _subjectId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OAuthGrantInfo { Scopes = [Scope.GlucoseRead] });
+        var controller = CreateController();
+        controller.HttpContext.GetAuthContext()!.AuthType = authType;
+
+        var result = await controller.GetClientInfo(ClientId, Scope.TreatmentsRead);
+
+        result.Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<OAuthClientInfoResponse>()
+            .Which.ApprovedScopes.Should().BeEquivalentTo(reported ? [Scope.GlucoseRead] : Array.Empty<string>());
     }
 }

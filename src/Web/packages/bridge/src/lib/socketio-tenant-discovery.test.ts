@@ -112,7 +112,12 @@ describe("SocketIOServer tenant discovery", () => {
   it("reports the tenant of a legacy client once the API admits its credential", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => relay })
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => relay,
+      })
     );
     const server = makeServer();
     server.onTenantAdmitted = vi.fn();
@@ -127,7 +132,12 @@ describe("SocketIOServer tenant discovery", () => {
   it("reports the tenant of a v3 subscriber once the API admits its token", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => relay })
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        headers: new Headers(),
+        json: async () => relay,
+      })
     );
     const server = makeServer();
     server.onTenantAdmitted = vi.fn();

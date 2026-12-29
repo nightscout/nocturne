@@ -88,7 +88,8 @@ public class TenantNotificationsController(
         if (resolved.Refusal is { } refusal)
             return this.ExternalNotificationProblem(refusal);
 
-        var outcome = await notifications.WithdrawAsync(resolved.Sender!, resolved.Tenant!, key, ct);
+        var outcome = await notifications.WithdrawAsync(
+            resolved.Sender!, resolved.Tenant!, key, grantingSubjectId: null, ct);
         return outcome.Refusal is { } refused ? this.ExternalNotificationProblem(refused) : Ok(outcome.Result);
     }
 

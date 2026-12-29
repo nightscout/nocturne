@@ -1,4 +1,5 @@
 import { Server as SocketIOServerClass } from "socket.io";
+import type { ForwardedSettings } from "./lib/client-address.js";
 
 export interface BridgeConfig {
   signalr: {
@@ -58,6 +59,7 @@ export interface CompleteBridgeConfig {
     transports: ("websocket" | "polling")[];
     pingTimeout: number;
     pingInterval: number;
+    forwarded: ForwardedSettings;
   };
   logging: {
     level: string;

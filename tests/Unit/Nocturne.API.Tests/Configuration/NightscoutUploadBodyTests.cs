@@ -153,6 +153,26 @@ public class NightscoutUploadBodyTests
         Read<Profile>(body).CreatedAt.Should().Be(read);
     }
 
+    [Theory]
+    [InlineData("253402300799999", 253402300799999)]
+    [InlineData("253402300800000", 253402300800000)]
+    [InlineData("\"253402300800000\"", 253402300800000)]
+    [InlineData("-62135596800001", -62135596800001)]
+    [InlineData("9223372036854775807", 9223372036854775807)]
+    public void A_number_no_date_holds_is_kept_so_that_its_record_is_refused_and_not_dated_now(string sent, long read)
+    {
+        foreach (var field in new[] { "date", "mills" })
+        {
+            var body = $$"""{"{{field}}":{{sent}},"sgv":120,"insulin":1.5}""";
+
+            Read<Treatment>(body).Mills.Should().Be(read);
+            Read<Entry>(body).Mills.Should().Be(read);
+        }
+
+        Read<Activity>($$"""{"mills":{{sent}},"heartrate":70}""").Mills.Should().Be(read);
+        Read<DeviceStatus>($$"""{"mills":{{sent}}}""").Mills.Should().Be(read);
+    }
+
     [Fact]
     public void A_number_as_event_time_dates_the_treatment() =>
         Read<Treatment>($$"""{"eventTime":{{At}}}""").Mills.Should().Be(At);
@@ -176,6 +196,10 @@ public class NightscoutUploadBodyTests
         Read<Profile>($$"""{"startDate":{{At}}}""").StartDate.Should().Be(AtText);
         FluentActions.Invoking(() => Read<Profile>("""{"store":{"Default":{"basal":"abc"}}}""")).Should().Throw<JsonException>();
     }
+
+    [Fact]
+    public void A_nul_in_a_text_is_replaced() =>
+        Read<Entry>("""{"device":"xDrip\u0000","sgv":120}""").Device.Should().Be("xDrip\uFFFD");
 
     [Fact]
     public void A_text_with_half_a_surrogate_pair_is_repaired_and_not_lost()

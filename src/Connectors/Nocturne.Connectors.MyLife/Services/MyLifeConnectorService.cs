@@ -152,6 +152,14 @@ public class MyLifeConnectorService(
                 return result;
             }
 
+            if (await KeepPersonAsync(
+                    new ListedPerson(session.PatientId, session.PatientEmail),
+                    named: !string.IsNullOrWhiteSpace(config.PatientId), cancellationToken) is { } other)
+            {
+                RecordFetchFailure(result, "The mylife account now lists a different person", other);
+                return result;
+            }
+
             var families = Families(activeTypes, config);
             var readThrough = await ReadThroughAsync(session.PatientId, cancellationToken);
             ResumeFromReadThrough(request, families, readThrough, orNewestRecord: true);
