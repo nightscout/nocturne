@@ -566,8 +566,9 @@ internal sealed class PumpSuspensionFold
                 : null;
 
     /// <summary>
-    /// The suspension of <paramref name="prior"/>, ended by <paramref name="resume"/> or at the first stored
-    /// suspension after it, whichever is sooner; none when <paramref name="resume"/> ends it at its start. Of a
+    /// The suspension of <paramref name="prior"/>, ended by <paramref name="resume"/>, by the resume event inside its run
+    /// (<see cref="ResumedRun"/>) or at the first stored suspension after it, whichever is soonest; none when one of the
+    /// resumes ends it at its start. Of a
     /// suspension a person <paramref name="corrected"/>, none is written, but the fold holds it, so it covers the
     /// suspends it would cover.
     /// </summary>
@@ -575,8 +576,11 @@ internal sealed class PumpSuspensionFold
         PumpTransition.Suspend prior, DateTime opensAt, PumpModeSpanClock.Transition resume, bool corrected)
     {
         var span = SpanOf(prior, opensAt, prior.Key, prior.Source);
-        if (PumpModeSpanClock.EndAt(span, resume, prior.Clock) is not { } end
-            || StateSpanSuccessionRule.EndsNothing(nameof(StateSpanCategory.PumpMode), opensAt, end))
+        if (PumpModeSpanClock.EndAt(span, resume, prior.Clock) is not { } end)
+            return null;
+        if (_resumedRuns.FirstOrDefault(r => r.Holds(prior.Key)) is { } run)
+            end = opensAt < run.Resume.At ? TimeBounds.Earlier(end, PumpModeSpanClock.EndAt(span, run.Resume, prior.Clock)) : opensAt;
+        if (StateSpanSuccessionRule.EndsNothing(nameof(StateSpanCategory.PumpMode), opensAt, end))
             return null;
         span.EndTimestamp = TimeBounds.Earlier(end, _ends.FirstStoredAfter(span));
         if (corrected)

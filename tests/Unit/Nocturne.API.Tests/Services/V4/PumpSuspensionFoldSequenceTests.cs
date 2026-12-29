@@ -458,6 +458,8 @@ public class PumpSuspensionFoldSequenceTests
     [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R90 | 181 R60", "0-60")]
     [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 R90", "0-60")]
     [InlineData("1 s0 | 2881 u2880 | 2882 R60", "0-60")]
+    [InlineData("70 R60 | 80 s0 s50 r65", "0-60")]
+    [InlineData("70 R60 | 310 s0 s50 r300", "0-60")]
     [InlineData("1 S0 | 11 s10 | 161 r160 | 180 R60", "0-60")]
     [InlineData("1 r-5 | 2 S0 | 3 s2 | 8 s7 | 11 R10 | 13 r12", "0-10")]
     [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 S60", "0-60 60-160")]
