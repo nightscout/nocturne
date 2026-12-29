@@ -2019,9 +2019,9 @@ internal static class LegacyTreatmentTables
     private static bool IsSameUpload(IV4Record part, IV4Record dose) =>
         part.LegacyId is { Length: > 0 } id && dose.LegacyId == id;
 
-    /// <summary>The calculation and the extended part served with each dose, by the id of the dose.</summary>
+    /// <summary>The calculation and the extended part served with each dose, and the ids of all its parts, by the id of the dose.</summary>
     private sealed record DoseParts(
-        IReadOnlyDictionary<Guid, BolusCalculation> Calculations, IReadOnlyDictionary<Guid, TempBasal> Extended);
+        IReadOnlyDictionary<Guid, BolusCalculation> Calculations, IReadOnlyDictionary<Guid, TempBasal> Extended, ILookup<Guid, Guid> Ids);
 
     /// <summary>
     /// The parts served with each dose of <paramref name="rows"/>, a deleted one with a deleted dose. A dose of
@@ -2030,20 +2030,23 @@ internal static class LegacyTreatmentTables
     private static DoseParts ByDose(IReadOnlyList<FetchedRecord> rows, IReadOnlyCollection<FetchedRecord> parts)
     {
         if (parts.Count == 0)
-            return new DoseParts(new Dictionary<Guid, BolusCalculation>(), new Dictionary<Guid, TempBasal>());
+            return new DoseParts(new Dictionary<Guid, BolusCalculation>(), new Dictionary<Guid, TempBasal>(), Array.Empty<Guid>().ToLookup(id => id));
 
         var doses = rows.Where(r => r.Record is Bolus or CarbIntake)
             .ToLookup(r => (((IV4Record)r.Record).CorrelationId, r.Deleted), r => (IV4Record)r.Record);
-        return new DoseParts(FirstOfEach<BolusCalculation>(), FirstOfEach<TempBasal>());
-
-        Dictionary<Guid, TPart> FirstOfEach<TPart>() where TPart : class, IV4Record => parts
-            .Where(p => p.Record is TPart)
-            .Select(p => (Record: (TPart)p.Record, p.Deleted))
+        var joined = parts
+            .Select(p => (Record: (IV4Record)p.Record, p.Deleted))
             .OrderBy(p => p.Record.Id)
             .Select(p => (p.Record, Dose: DoseOf(p.Record, doses[(p.Record.CorrelationId, p.Deleted)])))
             .Where(p => p.Dose is not null)
-            .GroupBy(p => p.Dose!.Id)
-            .ToDictionary(g => g.Key, g => g.First().Record);
+            .ToLookup(p => p.Dose!.Id, p => p.Record);
+        return new DoseParts(
+            FirstOfEach<BolusCalculation>(), FirstOfEach<TempBasal>(),
+            joined.SelectMany(dose => dose.Select(part => (Dose: dose.Key, part.Id))).ToLookup(part => part.Dose, part => part.Id));
+
+        Dictionary<Guid, TPart> FirstOfEach<TPart>() where TPart : class, IV4Record => joined
+            .Where(dose => dose.OfType<TPart>().Any())
+            .ToDictionary(dose => dose.Key, dose => dose.OfType<TPart>().First());
     }
 
     /// <summary>
@@ -2054,10 +2057,10 @@ internal static class LegacyTreatmentTables
     private static void WithParts(Treatment treatment, IV4Record dose, DoseParts joined)
     {
         WithCalculation(treatment, dose, joined.Calculations);
+        treatment.DosePartIds = [.. joined.Ids[dose.Id]];
         if (!joined.Extended.TryGetValue(dose.Id, out var extended))
             return;
         ExtendedBolusPart.Restore(treatment, extended);
-        treatment.ExtendedRecordId = extended.Id;
         treatment.JoinsRecords |= dose.LegacyId is null || dose.LegacyId != extended.LegacyId;
         if (!ExtendedBolusPart.IsComboBolus(treatment.EventType))
             treatment.EventType = TreatmentTypes.ComboBolus;
@@ -2078,7 +2081,6 @@ internal static class LegacyTreatmentTables
         UploadedBolusCalc.Restore(treatment, calculation.AdditionalProperties);
         UploadedRest.RestoreAnnouncement(treatment, calculation.AdditionalProperties);
         ServeCalculation(treatment, calculation);
-        treatment.CalculationRecordId = calculation.Id;
     }
 
     /// <summary>A copy of <paramref name="treatment"/> with no carbs in it.</summary>

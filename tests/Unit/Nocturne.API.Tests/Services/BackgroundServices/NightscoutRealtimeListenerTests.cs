@@ -279,6 +279,19 @@ public class NightscoutRealtimeListenerTests
             ConnectTimeout = ConnectBudget,
         };
 
+    /// <summary>A service that cuts a connect or a close short only when the test moves <paramref name="clock"/>, however loaded the machine is.</summary>
+    private static NightscoutConnectorBackgroundService NewService(
+        IServiceProvider serviceProvider, ILogger<NightscoutConnectorBackgroundService> logger, FakeTimeProvider clock) =>
+        new(
+            serviceProvider,
+            new ConnectorSyncBudget(),
+            Mock.Of<IJobLedger>(),
+            serviceProvider.GetRequiredService<ActiveTenantSnapshot>(),
+            logger, clock)
+        {
+            ConnectTimeout = TimeSpan.FromHours(1),
+        };
+
     /// <summary>
     /// A tenant with an enabled connector pointing at an unreachable instance must fall back to
     /// polling. Regression test for the reconnection-budget overflow: the resulting
@@ -355,12 +368,8 @@ public class NightscoutRealtimeListenerTests
         config.ApproveOrigins(approved);
         var held = new ConcurrentQueue<IReadOnlyCollection<string>>();
         var serviceProvider = BuildServiceProvider(db, config, network: () => new PermitRecorder(held));
-        var sut = new NightscoutConnectorBackgroundService(
-            serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(),
-            NullLogger<NightscoutConnectorBackgroundService>.Instance, TimeProvider.System)
-        {
-            ConnectTimeout = ConnectBudget,
-        };
+        var sut = NewService(
+            serviceProvider, NullLogger<NightscoutConnectorBackgroundService>.Instance, new FakeTimeProvider());
 
         await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
 
@@ -491,10 +500,7 @@ public class NightscoutRealtimeListenerTests
         var clock = new FakeTimeProvider();
         var logger = new ListLogger<NightscoutConnectorBackgroundService>();
         var serviceProvider = BuildServiceProvider(db, config);
-        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), logger, clock)
-        {
-            ConnectTimeout = TimeSpan.FromHours(1),
-        };
+        var sut = NewService(serviceProvider, logger, clock);
 
         var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
         using var accepted = await silent.AcceptTcpClientAsync().WaitAsync(Eventually.DefaultPatience);
@@ -526,10 +532,7 @@ public class NightscoutRealtimeListenerTests
 
         var clock = new FakeTimeProvider();
         var serviceProvider = BuildServiceProvider(db, config);
-        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), new ListLogger<NightscoutConnectorBackgroundService>(), clock)
-        {
-            ConnectTimeout = TimeSpan.FromHours(1),
-        };
+        var sut = NewService(serviceProvider, new ListLogger<NightscoutConnectorBackgroundService>(), clock);
 
         var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
         using var request = await FirstRequestAsync(site);
@@ -578,10 +581,7 @@ public class NightscoutRealtimeListenerTests
 
         var clock = new FakeTimeProvider();
         var serviceProvider = BuildServiceProvider(db, stored: stored);
-        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), new ListLogger<NightscoutConnectorBackgroundService>(), clock)
-        {
-            ConnectTimeout = TimeSpan.FromHours(1),
-        };
+        var sut = NewService(serviceProvider, new ListLogger<NightscoutConnectorBackgroundService>(), clock);
 
         var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
         using var request = await FirstRequestAsync(site);
@@ -633,10 +633,7 @@ public class NightscoutRealtimeListenerTests
 
         var clock = new FakeTimeProvider();
         var serviceProvider = BuildServiceProvider(db, stored: stored);
-        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), new ListLogger<NightscoutConnectorBackgroundService>(), clock)
-        {
-            ConnectTimeout = TimeSpan.FromHours(1),
-        };
+        var sut = NewService(serviceProvider, new ListLogger<NightscoutConnectorBackgroundService>(), clock);
 
         var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
         using var request = await FirstRequestAsync(site);
@@ -666,16 +663,13 @@ public class NightscoutRealtimeListenerTests
         var logger = new ListLogger<NightscoutConnectorBackgroundService>();
         var sent = new ConcurrentQueue<string>();
         var serviceProvider = BuildServiceProvider(db, config, sent);
-        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), logger, clock)
-        {
-            ConnectTimeout = TimeSpan.FromHours(1),
-        };
+        var sut = NewService(serviceProvider, logger, clock);
 
-        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
 
         try
         {
-            var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            var client = OnlyClient(sut, logger);
             client.Connected.Should().BeTrue();
             client.Options.Transport.Should().Be(TransportProtocol.Polling);
             site.WebSocketRequests.Should().Be(1);
@@ -701,12 +695,13 @@ public class NightscoutRealtimeListenerTests
         await using var app = await site.StartAsync();
         var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
         var clock = new FakeTimeProvider();
-        var sut = NewRefusedUpgradeService(db, config, clock);
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewRefusedUpgradeService(db, config, clock, logger);
 
         try
         {
             await StartAfterTheUpgradeIsRefusedAsync(sut, site);
-            var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            var client = OnlyClient(sut, logger);
             client.Connected.Should().BeTrue();
 
             var before = site.Requests.Count;
@@ -719,12 +714,12 @@ public class NightscoutRealtimeListenerTests
 
             // A connection lost this soon counts as a failed connect: the tenant is held.
             before = site.Requests.Count;
-            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
             site.Requests.Count.Should().Be(before);
             SocketClients(sut).Should().BeEmpty();
 
             clock.Advance(RealtimeReconnectBackoff.FirstDelay);
-            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
             site.Requests.Count.Should().Be(before + 1, "the hold has passed, and the refused handshake fails at once");
         }
         finally
@@ -752,7 +747,7 @@ public class NightscoutRealtimeListenerTests
         async Task<int> PassAsync()
         {
             var before = site.Requests.Count;
-            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
             return site.Requests.Count - before;
         }
 
@@ -791,7 +786,7 @@ public class NightscoutRealtimeListenerTests
         try
         {
             await StartAfterTheUpgradeIsRefusedAsync(sut, site);
-            var lost = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            var lost = OnlyClient(sut, logger);
             clock.Advance(RealtimeReconnectBackoff.StableConnection);
 
             site.Restart();
@@ -828,7 +823,7 @@ public class NightscoutRealtimeListenerTests
         try
         {
             await StartAfterTheUpgradeIsRefusedAsync(sut, site);
-            var lost = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            var lost = OnlyClient(sut, logger);
             clock.Advance(RealtimeReconnectBackoff.StableConnection);
 
             site.Restart(refuseHandshakes: true);
@@ -880,7 +875,7 @@ public class NightscoutRealtimeListenerTests
                 "the listener to be held", () => logger.Messages.Any(m => m.Contains("again before")));
 
             var before = site.Requests.Count;
-            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
             site.Requests.Count.Should().Be(before);
             SocketClients(sut).Should().BeEmpty();
         }
@@ -909,7 +904,7 @@ public class NightscoutRealtimeListenerTests
         try
         {
             await StartAfterTheUpgradeIsRefusedAsync(sut, site);
-            var current = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            var current = OnlyClient(sut, logger);
 
             for (var cut = 0; cut < 3; cut++)
             {
@@ -957,7 +952,7 @@ public class NightscoutRealtimeListenerTests
         try
         {
             await StartAfterTheUpgradeIsRefusedAsync(sut, site);
-            var first = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            var first = OnlyClient(sut, logger);
             clock.Advance(RealtimeReconnectBackoff.StableConnection);
             site.Restart();
             // Off this thread: a retry can run on the thread that moves the clock, and this one is held.
@@ -999,8 +994,8 @@ public class NightscoutRealtimeListenerTests
 
         try
         {
-            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
-            var lost = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+            var lost = OnlyClient(sut, logger);
             lost.Options.Transport.Should().Be(TransportProtocol.WebSocket);
             clock.Advance(RealtimeReconnectBackoff.StableConnection);
 
@@ -1035,8 +1030,8 @@ public class NightscoutRealtimeListenerTests
 
         try
         {
-            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
-            var lost = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
+            var lost = OnlyClient(sut, logger);
             lost.Options.Transport.Should().Be(TransportProtocol.WebSocket);
             clock.Advance(RealtimeReconnectBackoff.StableConnection);
 
@@ -1066,12 +1061,13 @@ public class NightscoutRealtimeListenerTests
         await using var app = await site.StartAsync();
         var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
         var clock = new FakeTimeProvider();
-        var sut = NewRefusedUpgradeService(db, config, clock);
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewRefusedUpgradeService(db, config, clock, logger);
 
         try
         {
             await StartAfterTheUpgradeIsRefusedAsync(sut, site);
-            var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            var client = OnlyClient(sut, logger);
             client.Connected.Should().BeTrue();
 
             var before = site.Requests.Count;
@@ -1099,7 +1095,8 @@ public class NightscoutRealtimeListenerTests
         await using var app = await site.StartAsync();
         var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
         var clock = new FakeTimeProvider();
-        var sut = NewRefusedUpgradeService(db, config, clock);
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewRefusedUpgradeService(db, config, clock, logger);
         site.HoldWebSockets();
 
         try
@@ -1107,14 +1104,14 @@ public class NightscoutRealtimeListenerTests
             var first = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
             await Eventually.UntilAsync("the WebSocket handshake to be held", () => site.WebSocketRequests > 0);
 
-            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
             first.IsCompleted.Should().BeFalse();
 
             site.ReleaseWebSockets();
             await first.WaitAsync(Eventually.DefaultPatience);
 
             site.WebSocketRequests.Should().Be(1);
-            SocketClients(sut).Values.Should().ContainSingle().Which.Connected.Should().BeTrue();
+            OnlyClient(sut, logger).Connected.Should().BeTrue();
         }
         finally
         {
@@ -1134,7 +1131,8 @@ public class NightscoutRealtimeListenerTests
         await using var app = await site.StartAsync();
         var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
         var clock = new FakeTimeProvider();
-        var sut = NewRefusedUpgradeService(db, config, clock);
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewRefusedUpgradeService(db, config, clock, logger);
 
         try
         {
@@ -1142,11 +1140,10 @@ public class NightscoutRealtimeListenerTests
             await InvokeStopRealtimeListenersAsync(sut);
             var upgradeAttempts = site.WebSocketRequests;
 
-            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None)
-                .WaitAsync(Eventually.DefaultPatience);
+            await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
 
             site.WebSocketRequests.Should().Be(upgradeAttempts);
-            var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            var client = OnlyClient(sut, logger);
             client.Connected.Should().BeTrue();
             client.Options.Transport.Should().Be(TransportProtocol.Polling);
         }
@@ -1172,7 +1169,8 @@ public class NightscoutRealtimeListenerTests
         var url = app.Urls.Single();
         var config = new NightscoutConnectorConfiguration { Enabled = true, Url = url };
         var clock = new FakeTimeProvider();
-        var sut = NewRefusedUpgradeService(db, config, clock);
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewRefusedUpgradeService(db, config, clock, logger);
 
         try
         {
@@ -1188,7 +1186,7 @@ public class NightscoutRealtimeListenerTests
             await StartAfterTheUpgradeIsRefusedAsync(sut, site, upgradeAttempts);
 
             site.WebSocketRequests.Should().BeGreaterThan(upgradeAttempts);
-            SocketClients(sut).Values.Should().ContainSingle().Which.Connected.Should().BeTrue();
+            OnlyClient(sut, logger).Connected.Should().BeTrue();
         }
         finally
         {
@@ -1208,7 +1206,8 @@ public class NightscoutRealtimeListenerTests
         await using var app = await site.StartAsync();
         var config = new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single() };
         var clock = new FakeTimeProvider();
-        var sut = NewRefusedUpgradeService(db, config, clock);
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewRefusedUpgradeService(db, config, clock, logger);
 
         try
         {
@@ -1220,7 +1219,7 @@ public class NightscoutRealtimeListenerTests
             await StartAfterTheUpgradeIsRefusedAsync(sut, site, upgradeAttempts);
 
             site.WebSocketRequests.Should().BeGreaterThan(upgradeAttempts);
-            SocketClients(sut).Values.Should().ContainSingle().Which.Connected.Should().BeTrue();
+            OnlyClient(sut, logger).Connected.Should().BeTrue();
         }
         finally
         {
@@ -1242,13 +1241,14 @@ public class NightscoutRealtimeListenerTests
 
         var sent = new ConcurrentQueue<string>();
         var serviceProvider = BuildServiceProvider(db, config, sent);
-        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), new ListLogger<NightscoutConnectorBackgroundService>(), TimeProvider.System);
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewService(serviceProvider, logger, new FakeTimeProvider());
 
-        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
 
         try
         {
-            var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            var client = OnlyClient(sut, logger);
             client.Connected.Should().BeTrue();
             client.Options.Transport.Should().Be(TransportProtocol.WebSocket);
             site.WebSocketRequests.Should().Be(1);
@@ -1338,7 +1338,11 @@ public class NightscoutRealtimeListenerTests
         listening.Site.IgnoresClose = true;
 
         listening.Config.Enabled = false;
-        await listening.PassAsync().WaitAsync(Eventually.DefaultPatience);
+        var pass = listening.PassAsync();
+        await Eventually.UntilAsync(
+            "the pass to give up on the close", () => pass.IsCompleted,
+            eachStep: () => listening.Clock.Advance(listening.Service.ConnectTimeout));
+        await pass;
 
         listening.Current.Should().BeEmpty();
         listening.First.Connected.Should().BeFalse();
@@ -1394,10 +1398,7 @@ public class NightscoutRealtimeListenerTests
 
         var clock = new FakeTimeProvider();
         var serviceProvider = BuildServiceProvider(db, config);
-        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), new ListLogger<NightscoutConnectorBackgroundService>(), clock)
-        {
-            ConnectTimeout = TimeSpan.FromHours(1),
-        };
+        var sut = NewService(serviceProvider, new ListLogger<NightscoutConnectorBackgroundService>(), clock);
 
         var start = InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
         await Eventually.UntilAsync("the site to redirect a post", () => Volatile.Read(ref redirected) > 0);
@@ -1428,17 +1429,15 @@ public class NightscoutRealtimeListenerTests
         var clock = new FakeTimeProvider();
         var serviceProvider = BuildServiceProvider(
             db, config, network: () => new LocalhostRoutes(plain.Urls.Single(), secure.Urls.Single()));
-        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), new ListLogger<NightscoutConnectorBackgroundService>(), clock)
-        {
-            ConnectTimeout = TimeSpan.FromHours(1),
-        };
+        var logger = new ListLogger<NightscoutConnectorBackgroundService>();
+        var sut = NewService(serviceProvider, logger, clock);
 
-        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
         Volatile.Read(ref refusedUpgrades).Should().Be(1);
 
         try
         {
-            var client = SocketClients(sut).Values.Should().ContainSingle().Subject;
+            var client = OnlyClient(sut, logger);
             client.Connected.Should().BeTrue();
             client.Options.Transport.Should().Be(TransportProtocol.Polling);
             overHttps.Requests.Should().Contain(line => line.StartsWith("POST /socket.io/"));
@@ -1466,12 +1465,9 @@ public class NightscoutRealtimeListenerTests
         var sent = new ConcurrentQueue<string>();
         var logger = new ListLogger<NightscoutConnectorBackgroundService>();
         var serviceProvider = BuildServiceProvider(db, config, sent, connectorClient: false);
-        var sut = new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), logger, TimeProvider.System)
-        {
-            ConnectTimeout = ConnectBudget,
-        };
+        var sut = NewService(serviceProvider, logger, new FakeTimeProvider());
 
-        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
 
         logger.Entries.Should().Contain(e =>
             e.Message.Contains("Failed to connect Socket.IO")
@@ -1732,7 +1728,14 @@ public class NightscoutRealtimeListenerTests
             .GetField("_socketClients", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
             .GetValue(sut)!;
 
-    /// <summary>A service whose one tenant has a connected listener, and the settings its next pass reads.</summary>
+    /// <summary>The one listener <paramref name="service"/> has. A failure names what the service logged, such as why a connect failed.</summary>
+    private static SocketIO OnlyClient(NightscoutConnectorBackgroundService service, ListLogger logger) =>
+        SocketClients(service).Values.Should()
+            .ContainSingle("the service logged: {0}", string.Join(" | ", logger.Described)).Subject;
+
+    /// <summary>
+    /// A service whose one tenant has a connected listener, and the settings its next pass reads.
+    /// </summary>
     private static async Task<Listening> ListeningAsync()
     {
         var site = new EngineIoSite();
@@ -1741,9 +1744,10 @@ public class NightscoutRealtimeListenerTests
         var loader = new ChangingConfigLoader(
             new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single(), ApiSecret = "a-secret-value" });
         var logger = new ListLogger<NightscoutConnectorBackgroundService>();
-        var service = NewService(BuildServiceProvider(db, loader: loader), logger);
+        var clock = new FakeTimeProvider();
+        var service = NewService(BuildServiceProvider(db, loader: loader), logger, clock);
         await InvokeStartRealtimeListenersAsync(service, CancellationToken.None);
-        return new Listening(db, site, app, service, loader, logger, SocketClients(service).Values.Should().ContainSingle().Subject);
+        return new Listening(db, site, app, service, loader, logger, clock, OnlyClient(service, logger));
     }
 
     private sealed record Listening(
@@ -1753,6 +1757,7 @@ public class NightscoutRealtimeListenerTests
         NightscoutConnectorBackgroundService Service,
         ChangingConfigLoader Loader,
         ListLogger Logger,
+        FakeTimeProvider Clock,
         SocketIO First) : IAsyncDisposable
     {
         public NightscoutConnectorConfiguration Config => Loader.Config;
@@ -1827,11 +1832,8 @@ public class NightscoutRealtimeListenerTests
         FakeTimeProvider clock,
         ListLogger<NightscoutConnectorBackgroundService>? logger = null)
     {
-        var serviceProvider = BuildServiceProvider(db, config);
-        return new NightscoutConnectorBackgroundService(serviceProvider, new ConnectorSyncBudget(), Mock.Of<IJobLedger>(), serviceProvider.GetRequiredService<ActiveTenantSnapshot>(), logger ?? new ListLogger<NightscoutConnectorBackgroundService>(), clock)
-        {
-            ConnectTimeout = TimeSpan.FromHours(1),
-        };
+        return NewService(
+            BuildServiceProvider(db, config), logger ?? new ListLogger<NightscoutConnectorBackgroundService>(), clock);
     }
 
     /// <summary>
@@ -1882,7 +1884,7 @@ public class NightscoutRealtimeListenerTests
         EngineIoSite site,
         int upgradeAttempts = 0)
     {
-        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
+        await InvokeStartRealtimeListenersAsync(sut, CancellationToken.None);
         site.WebSocketRequests.Should().BeGreaterThan(upgradeAttempts);
     }
 
@@ -1897,31 +1899,13 @@ public class NightscoutRealtimeListenerTests
         await start;
     }
 
-    /// <summary>
-    /// The first request <paramref name="site"/> gets, on a connection held open until disposed. The connect limit of
-    /// the connector client runs on the system clock, so a loaded machine can reach it after the site took the
-    /// connection: that one closes with nothing sent, and the listener dials again.
-    /// </summary>
+    /// <summary>The first request <paramref name="site"/> gets, on a connection held open until disposed.</summary>
     private static async Task<AcceptedRequest> FirstRequestAsync(System.Net.Sockets.TcpListener site)
     {
         using var patience = new CancellationTokenSource(Eventually.DefaultPatience);
-        while (true)
-        {
-            var connection = await site.AcceptTcpClientAsync(patience.Token);
-            string? line = null;
-            try
-            {
-                line = await new StreamReader(connection.GetStream()).ReadLineAsync(patience.Token);
-            }
-            finally
-            {
-                if (line is null)
-                    connection.Dispose();
-            }
-
-            if (line is not null)
-                return new AcceptedRequest(connection, line);
-        }
+        var connection = await site.AcceptTcpClientAsync(patience.Token);
+        var line = await new StreamReader(connection.GetStream()).ReadLineAsync(patience.Token);
+        return new AcceptedRequest(connection, line.Should().NotBeNull("the listener sends a request").And.Subject);
     }
 
     private sealed record AcceptedRequest(System.Net.Sockets.TcpClient Connection, string Line) : IDisposable
@@ -2044,10 +2028,11 @@ public class NightscoutRealtimeListenerTests
 
     private static Task InvokeStartRealtimeListenersAsync(
         NightscoutConnectorBackgroundService sut,
-        CancellationToken cancellationToken) => sut.StartRealtimeListenersAsync(cancellationToken);
+        CancellationToken cancellationToken) =>
+        sut.StartRealtimeListenersAsync(cancellationToken).WaitAsync(Eventually.DefaultPatience);
 
     private static Task InvokeStopRealtimeListenersAsync(NightscoutConnectorBackgroundService sut) =>
-        sut.StopRealtimeListenersAsync();
+        sut.StopRealtimeListenersAsync().WaitAsync(Eventually.DefaultPatience);
 
     /// <summary>
     /// Builds a service provider wired up for the NightscoutConnectorBackgroundService, with the
@@ -2156,6 +2141,11 @@ public class NightscoutRealtimeListenerTests
                     ["Connectors:Nightscout:Enabled"] = "true",
                 })
                 .Build());
+
+        // Its connect limit runs on the system clock, whatever clock the service has.
+        services.AddHttpClient(NightscoutConnectorInstaller.RealtimeHttpClientName)
+            .ConfigurePrimaryHttpMessageHandler((primary, _) =>
+                ((SocketsHttpHandler)primary).ConnectTimeout = Timeout.InfiniteTimeSpan);
 
         if (sent != null)
         {
