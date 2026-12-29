@@ -88,12 +88,13 @@ public class MemberInviteServiceTests : IDisposable
             Name = "Acceptor User",
         });
 
-        // An invite lives only while its maker is a member in force.
+        // An invite lives only while its maker is a member in force who may give what it gives.
         _dbContext.TenantMembers.Add(new TenantMemberEntity
         {
             Id = Guid.CreateVersion7(),
             TenantId = _tenantId,
             SubjectId = _creatorSubjectId,
+            DirectPermissions = [Scope.FullAccess],
         });
 
         // Seed a follower role for the tenant

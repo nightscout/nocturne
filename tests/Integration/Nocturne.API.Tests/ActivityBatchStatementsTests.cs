@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Sleep;
 using Nocturne.Core.Contracts.V4;
@@ -50,7 +51,7 @@ public class ActivityBatchStatementsTests(ApiIntegrationTestFixture fixture, ITe
         var recorder = new StatementRecorder();
         await using var context = TestContexts.ContextOver(conn, Fixture.TenantId, recorder);
         var decomposer = new ActivityDecomposer(
-            new ActivityRecordRepository(new TestNocturneDbContextFactory(context), TimeProvider.System), Mock.Of<IStateSpanRepository>(), Mock.Of<ISleepService>(), Mock.Of<IDecomposedActivityKeys>(), TimeProvider.System,
+            new ActivityRecordRepository(new TestNocturneDbContextFactory(context), TimeProvider.System), Mock.Of<IStateSpanRepository>(), Mock.Of<ISleepService>(), Mock.Of<IDecomposedActivityKeys>(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System,
             NullLogger<ActivityDecomposer>.Instance);
 
         if (resend)

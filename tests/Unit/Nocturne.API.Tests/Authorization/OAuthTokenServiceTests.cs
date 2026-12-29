@@ -232,7 +232,8 @@ public class OAuthTokenServiceTests : IDisposable
         Guid? clientEntityId = null,
         Guid? subjectId = null,
         DateTime? revokedAt = null,
-        bool limitTo24Hours = false)
+        bool limitTo24Hours = false,
+        string scope = "glucose.read")
     {
         var grantId = id ?? _testGrantId;
         var entity = new OAuthGrantEntity
@@ -241,7 +242,7 @@ public class OAuthTokenServiceTests : IDisposable
             Id = grantId,
             ClientEntityId = clientEntityId ?? _testClientEntityId,
             SubjectId = subjectId ?? _testSubjectId,
-            Scopes = new List<string> { "glucose.read" },
+            Scopes = new List<string> { scope },
             GrantType = "app",
             CreatedAt = DateTime.UtcNow,
             RevokedAt = revokedAt,
@@ -397,6 +398,25 @@ public class OAuthTokenServiceTests : IDisposable
         Assert.False(result.Success);
         Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.Empty(await db.OAuthGrants.AsNoTracking().ToListAsync());
+    }
+
+    [Theory]
+    [InlineData(Scope.GlucoseRead, null)]
+    [InlineData(Scope.IdentityRead, "test@example.com")]
+    public async Task ATokenNamesTheEmailAddressOnlyWithTheIdentityScope(string scope, string? email)
+    {
+        _mockJwtService.Setup(j => j.HashRefreshToken("old")).Returns("old-hash");
+        _mockJwtService.Setup(j => j.GenerateRefreshToken()).Returns(TestNewRefreshToken);
+        _mockJwtService.Setup(j => j.HashRefreshToken(TestNewRefreshToken)).Returns(TestNewRefreshTokenHash);
+        using var db = CreateDbContext();
+        await SeedClientAsync(db);
+        await SeedSubjectAsync(db);
+        await SeedRefreshTokenAsync(db, "old-hash", grantId: await SeedGrantAsync(db, scope: scope));
+
+        (await CreateService(db).RefreshAccessTokenAsync("old", TestClientId)).Success.Should().BeTrue();
+
+        _mockJwtService.Invocations.Single(i => i.Method.Name == nameof(IJwtService.GenerateAccessToken))
+            .Arguments[0].Should().BeOfType<SubjectInfo>().Which.Email.Should().Be(email);
     }
 
     [Theory]
@@ -585,6 +605,28 @@ public class OAuthTokenServiceTests : IDisposable
         Assert.False(result.Success);
         Assert.Equal(OAuthErrorCode.InvalidGrant, result.Error);
         Assert.Contains("PKCE", result.ErrorDescription, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ExchangeAuthorizationCodeAsync_AfterAnExchangeThatGaveNothing_KeepsTheGrant()
+    {
+        const string testCode = "twice-presented-code";
+        const string testCodeHash = "twice-presented-code-hash";
+        _mockJwtService.Setup(j => j.HashRefreshToken(testCode)).Returns(testCodeHash);
+        using var db = CreateDbContext();
+        await SeedClientAsync(db);
+        await SeedSubjectAsync(db);
+        await SeedAuthorizationCodeAsync(db, testCodeHash);
+        _mockGrantService.Setup(g => g.GetActiveGrantAsync(
+                _testClientEntityId, _testSubjectId, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OAuthGrantInfo { Id = _testGrantId, SubjectId = _testSubjectId });
+        var service = CreateService(db);
+
+        await service.ExchangeAuthorizationCodeAsync(testCode, "wrong-code-verifier", TestRedirectUri, TestClientId);
+        var second = await service.ExchangeAuthorizationCodeAsync(testCode, TestCodeVerifier, TestRedirectUri, TestClientId);
+
+        Assert.False(second.Success);
+        _mockGrantService.Verify(g => g.RevokeGrantAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

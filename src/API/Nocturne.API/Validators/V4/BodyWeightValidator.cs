@@ -14,11 +14,16 @@ public class BodyWeightValidator : AbstractValidator<BodyWeight>
 {
     public BodyWeightValidator()
     {
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).MaximumLength(RecordColumnLengths.HealthSampleLabel);
         RuleFor(x => x.EnteredBy).MaximumLength(RecordColumnLengths.HealthSampleLabel);
         RuleFor(x => x.DataSource).WithinProvenance();
         RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
         RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);
         RuleFor(x => x.CreatedAt).MaximumLength(ColumnLengths.BodyWeight.CreatedAt);
+        RuleFor(x => x.WeightKg).WithinLimit(ValueLimits.Unscaled);
+        RuleFor(x => x.BodyFatPercent).WithinLimit(ValueLimits.Unscaled);
+        RuleFor(x => x.LeanMassKg).WithinLimit(ValueLimits.Unscaled);
+        RuleFor(x => x.Mills).WithinCalendar();
     }
 }

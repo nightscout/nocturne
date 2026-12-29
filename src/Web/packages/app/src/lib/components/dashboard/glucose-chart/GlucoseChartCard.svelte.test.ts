@@ -14,6 +14,7 @@ vi.mock("#lib/api/predictions.remote.js", () => ({
 
 import { BasalDeliveryOrigin, Direction, MealPeriod } from "#lib/api/index.js";
 import { colorTheme, glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
+import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import Harness from "./DeferredPlotHarness.test.svelte";
 
 describe("GlucoseChartCard inspection dialogs", () => {
@@ -55,7 +56,7 @@ describe("GlucoseChartCard inspection dialogs", () => {
     const meal = { mills, correlationId: "meal" };
 
     async function clickMarker(
-      bolusMarkers: { time: number; insulin: number; treatmentId: string }[]
+      bolusMarkers: { time: number; insulin: number; treatmentId: string; recordId: string }[]
     ) {
       await render(Harness, {
         props: {
@@ -81,7 +82,7 @@ describe("GlucoseChartCard inspection dialogs", () => {
     });
 
     it("lists it beside the bolus recorded at its time", async () => {
-      await clickMarker([{ time: mills, insulin: 4, treatmentId: "b1" }]);
+      await clickMarker([{ time: mills, insulin: 4, treatmentId: "legacy", recordId: "b1" }]);
 
       const dialog = page.getByRole("dialog");
       await expect.element(dialog.getByRole("button", { name: /Long-acting/ })).toBeVisible();
@@ -547,6 +548,19 @@ describe("GlucoseChartCard details of the clicked point", () => {
       await expect.element(dialog.getByText(said)).toBeVisible();
     }
   );
+
+  it("opens the record behind a treatment from its details", async () => {
+    const dialog = await openView("Treatment", {
+      bolusMarkers: [{ time: ago(8), insulin: 5, treatmentId: "upload1", recordId: "b1" }],
+      onstore: (store: RealtimeStore) => {
+        store.boluses = [{ id: "b1", insulin: 5, mills: ago(8) }];
+      },
+    });
+
+    await dialog.getByRole("button", { name: /Edit/ }).click();
+
+    await expect.element(page.getByRole("dialog").getByLabelText("Insulin (U)")).toHaveValue(5);
+  });
 
   it("does not name a basal area that the legend hides", async () => {
     const dialog = await openView("Treatment", {

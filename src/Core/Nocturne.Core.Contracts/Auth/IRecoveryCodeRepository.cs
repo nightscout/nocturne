@@ -10,7 +10,14 @@ namespace Nocturne.Core.Contracts.Auth;
 public interface IRecoveryCodeRepository
 {
     /// <summary>Replaces every code the subject holds, live or not, with <paramref name="codeHashes"/> created at <paramref name="now"/>.</summary>
+    /// <remarks>Of two calls at once for one subject, the codes of the later one stand.</remarks>
     Task ReplaceAsync(Guid subjectId, IReadOnlyList<string> codeHashes, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// Stores <paramref name="codeHashes"/> when the subject holds no code at all, live or not; false, and
+    /// nothing stored, when they do. Of two calls at once for one subject, one stores its codes.
+    /// </summary>
+    Task<bool> StoreFirstAsync(Guid subjectId, IReadOnlyList<string> codeHashes, DateTime now, CancellationToken ct);
 
     /// <summary>The subject's live codes in id order, so a verification walks them in one fixed order.</summary>
     Task<IReadOnlyList<RecoveryCodeHash>> GetLiveAsync(Guid subjectId, CancellationToken ct);

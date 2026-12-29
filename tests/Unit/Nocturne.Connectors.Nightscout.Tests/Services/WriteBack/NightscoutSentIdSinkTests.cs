@@ -131,6 +131,29 @@ public class NightscoutSentIdSinkTests
         profiles.Requests.Should().Equal($"DELETE /api/v1/profile/{upstreamId}");
     }
 
+    /// <summary>Upstream accepts the first send of the record between the start of the delete and its commit.</summary>
+    [Fact]
+    public async Task A_delete_removes_what_upstream_accepted_before_it_was_committed()
+    {
+        HashSet<string> sent = [];
+        var (foods, statuses) = (new Mock<IWriteBackSentIds<Food>>(), new Mock<IWriteBackSentIds<DeviceStatus>>());
+        foods.Setup(s => s.GetSentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => sent.ToHashSet());
+        statuses.Setup(s => s.GetSentIdsAsync(It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>())).ReturnsAsync(() => sent.ToHashSet());
+        var upstream = new HeldUpstream { ByIdentifier = $$"""[{"_id":"{{ObjectId}}","identifier":"{{Uuid}}"}]""" };
+
+        await Foods(upstream, foods.Object).DeletingAsync([Uuid], Delete, d => d);
+        sent.Clear();
+        await Statuses(upstream, statuses.Object).DeletingAsync([Uuid], Delete, d => d);
+
+        upstream.Writes.Should().Equal($"DELETE /api/v1/food/{UuidUpstream}", $"DELETE /api/v1/devicestatus/{ObjectId}");
+
+        Task<bool> Delete()
+        {
+            sent.Add(Uuid);
+            return Task.FromResult(true);
+        }
+    }
+
     [Theory]
     [InlineData(false, true)]
     [InlineData(true, false)]

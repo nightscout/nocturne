@@ -1182,7 +1182,7 @@ internal sealed class SampleDataSeeder
                 continue;
 
             suggestion.DataSource = Nocturne.Core.Constants.DataSources.DemoService;
-            await _compressionLowRepository.UpdateAsync(suggestion, ct);
+            await _compressionLowRepository.SetDataSourceAsync(suggestion.Id, suggestion.DataSource, ct);
         }
         return detected
             .Where(suggestion => suggestion.DataSource == Nocturne.Core.Constants.DataSources.DemoService)

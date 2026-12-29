@@ -2,8 +2,8 @@
 -- =====================================================
 --
 -- This is a chart-local copy of docs/postgres/bootstrap-roles.sql, modified
--- to read the role names and passwords from psql variables (`-v migrator_role=...
--- -v migrator_password=...`) instead of fixed names and hardcoded REPLACE_ME
+-- to read the role names and passwords from psql variables (`migrator_role`,
+-- `migrator_password`, ...) instead of fixed names and hardcoded REPLACE_ME
 -- placeholders. The chart's bootstrap Job runs this against the target database
 -- with admin credentials.
 --
@@ -19,8 +19,8 @@
 
 \set ON_ERROR_STOP on
 
--- Names and passwords arrive via psql -v variables. Unlike the compose bundle
--- and docs/postgres/container-init/00-init.sh, which use :'var' directly in the
+-- Names and passwords arrive as psql variables. Unlike the compose bundle and
+-- docs/postgres/container-init/00-init.sh, which use :'var' directly in the
 -- DDL, this copy needs a DO block for idempotency (CREATE vs ALTER), and
 -- psql's :'var' substitution doesn't reach inside dollar-quoted bodies. So the
 -- values are handed over through session custom-GUCs set here, outside the

@@ -5,6 +5,8 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
+using Nocturne.API.RateLimiting;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
@@ -17,6 +19,7 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 /// request that is not saved.
 /// </summary>
 /// <seealso cref="AlertReplayReadScopeGuard"/>
+/// <seealso cref="AlertRuleScopeGuard"/>
 [ApiController]
 [Tags("Monitoring")]
 [Authorize]
@@ -37,6 +40,7 @@ public class AlertReplayController : ControllerBase
     /// otherwise replays that calendar day in <c>timezone</c> (UTC if omitted).
     /// </summary>
     [HttpPost]
+    [LimitPerPerson<AlertReplayLimiter>]
     [RemoteCommand]
     [ProducesResponseType(typeof(AlertReplayResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -54,17 +58,23 @@ public class AlertReplayController : ControllerBase
     /// "would my new/edited rule have woken me last night?" before saving.
     /// </summary>
     [HttpPost("dry-run")]
+    [LimitPerPerson<AlertReplayLimiter>]
+    [ScopeDecidedBy(typeof(AlertRuleScopeGuard))]
     [RemoteCommand]
     [ProducesResponseType(typeof(AlertReplayResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<AlertReplayResult>> ReplayDryRun(
         [FromBody] AlertReplayDryRunRequest request, CancellationToken ct)
     {
         if (Invalid(request.Rule) is { } invalid)
             return invalid;
+        var rule = ToOverride(request.Rule);
+        if (AlertRuleScopeGuard.FindMissingScope(rule, HttpContext.GetGrantedScopes()) is { } missingScope)
+            return this.ForbiddenForScope(missingScope);
 
         var result = await _replayService.ReplayDryRunAsync(
-            request.Date, request.Timezone, request.From, request.To, ToOverride(request.Rule), request.ExcludedRuleIds ?? [], ct);
+            request.Date, request.Timezone, request.From, request.To, rule, request.ExcludedRuleIds ?? [], ct);
         return Ok(AlertReplayReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
     }
 
@@ -73,21 +83,28 @@ public class AlertReplayController : ControllerBase
     /// "when would this alert last have gone off?" before the rule is saved.
     /// </summary>
     [HttpPost("dry-run/firings")]
+    [LimitPerPerson<AlertReplayLimiter>]
+    [ScopeDecidedBy(typeof(AlertRuleScopeGuard))]
     [RemoteCommand]
     [ProducesResponseType(typeof(AlertFiringSearchResult), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     public async Task<ActionResult<AlertFiringSearchResult>> FindFirings(
         [FromBody] AlertFiringSearchRequest request, CancellationToken ct)
     {
         if (Invalid(request.Rule) is { } invalid)
             return invalid;
+        var rule = ToOverride(request.Rule);
+        if (AlertRuleScopeGuard.FindMissingScope(rule, HttpContext.GetGrantedScopes()) is { } missingScope)
+            return this.ForbiddenForScope(missingScope);
 
-        return Ok(await _replayService.FindFiringsAsync(ToOverride(request.Rule), HttpContext.IsCallerHistoryClamped(), ct));
+        return Ok(await _replayService.FindFiringsAsync(rule, HttpContext.IsCallerHistoryClamped(), ct));
     }
 
     /// <summary>
     /// A 400 for an <c>on_unknown</c> naming none of <see cref="AlertRuleOnUnknown"/>, or a
-    /// glucose freshness bound outside <see cref="AlertRuleGlucoseFreshness"/>'s range, else null.
+    /// glucose freshness bound outside <see cref="AlertRuleGlucoseFreshness"/>'s range, or conditions past
+    /// <see cref="AlertRuleLimits"/>, else null.
     /// </summary>
     private ObjectResult? Invalid(ReplayRuleDefinition rule)
     {
@@ -95,6 +112,8 @@ public class AlertReplayController : ControllerBase
             return this.BadRequestProblem(AlertRuleOnUnknown.InvalidMessage);
         if (!AlertRuleGlucoseFreshness.IsValid(rule.GlucoseFreshnessMinutes))
             return this.BadRequestProblem(AlertRuleGlucoseFreshness.InvalidMessage);
+        if (AlertRuleLimits.Refusal(rule.ConditionType, rule.ConditionParams, rule.AutoResolveParams) is { } tooLarge)
+            return this.BadRequestProblem(tooLarge);
         return null;
     }
 

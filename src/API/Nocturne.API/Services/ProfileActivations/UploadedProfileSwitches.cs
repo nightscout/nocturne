@@ -78,10 +78,10 @@ public sealed class UploadedProfileSwitches
     /// </summary>
     public async Task<UploadedProfileSwitchResult> UpsertAsync(UpsertProfileActivationRequest request, CancellationToken ct)
     {
-        var stored = await _activations.FindBySyncIdentifierAsync(request.DataSource!, request.SyncIdentifier!, ct);
-        if (stored is not null && !IsUploaded(stored))
+        if (await _activations.IsHeldByAnotherWriterAsync(request.DataSource!, request.SyncIdentifier!, ct))
             return new(UploadedProfileSwitchOutcome.OwnedByAnother);
 
+        var stored = await _activations.FindBySyncIdentifierAsync(request.DataSource!, request.SyncIdentifier!, ct);
         var activation = MapToModel(request, stored);
 
         if (await PatientDeviceAttribution.ApplyAsync(activation, request.PatientDeviceId, stored?.PatientDeviceId,

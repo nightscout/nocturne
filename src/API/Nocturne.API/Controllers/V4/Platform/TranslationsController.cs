@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.Extensions.Options;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
@@ -61,6 +62,11 @@ public partial class TranslationsController(
     // headroom a signed-in editor's full-locale drafts submit does.
     internal const int MaxRelayEntries = 500;
 
+    /// <summary>Room for <see cref="MaxEntries"/> of the catalogs' longer messages with every letter escaped.</summary>
+    private const int MaxBodyBytes = 16 * 1024 * 1024;
+
+    private const int MaxRelayBodyBytes = 4 * 1024 * 1024;
+
     private const int MaxMsgIdLength = 4096;
     private const int MaxTranslationLength = 8192;
     private const int MaxPluralForms = 8;
@@ -73,6 +79,8 @@ public partial class TranslationsController(
     private static partial Regex LocalePattern();
 
     [HttpPost("contributions")]
+    [DenyDemoSubject]
+    [RequestSizeLimit(MaxBodyBytes)]
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]
     [ProducesResponseType(typeof(TranslationContributionResponse), StatusCodes.Status201Created)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -99,6 +107,7 @@ public partial class TranslationsController(
     /// </summary>
     [HttpPost("relay")]
     [AllowAnonymous]
+    [RequestSizeLimit(MaxRelayBodyBytes)]
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]
     [ApiExplorerSettings(IgnoreApi = true)]
     public async Task<ActionResult<TranslationContributionResponse>> AcceptRelayedContribution(
@@ -168,6 +177,7 @@ public partial class TranslationsController(
     // so the emitted refresh would call it with none and 400. The editor
     // refreshes its own per-locale query instance instead.
     [RemoteCommand]
+    [RequestSizeLimit(MaxBodyBytes)]
     [EnableRateLimiting(ServiceRegistrationExtensions.TranslationDraftsRateLimitPolicy)]
     [ProducesResponseType(typeof(IReadOnlyList<TranslationDraft>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -202,6 +212,7 @@ public partial class TranslationsController(
     }
 
     [HttpPost("drafts/submit")]
+    [DenyDemoSubject]
     // No Invalidates; see UpsertDrafts.
     [RemoteCommand]
     [EnableRateLimiting(ServiceRegistrationExtensions.ContributionsRateLimitPolicy)]

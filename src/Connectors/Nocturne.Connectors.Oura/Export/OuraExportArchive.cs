@@ -321,6 +321,9 @@ public sealed class OuraExportArchive : IDisposable
 
         private static readonly TimeSpan MinEpoch = TimeSpan.FromSeconds(30);
 
+        /// <summary>A series with a longer interval has at most one sample in a night.</summary>
+        private static readonly TimeSpan MaxSampleInterval = TimeSpan.FromDays(1);
+
         public static SleepPeriod? From(OuraCsvRow row)
         {
             var kind = row["type"]?.ToLowerInvariant() ?? string.Empty;
@@ -439,14 +442,15 @@ public sealed class OuraExportArchive : IDisposable
                         Timestamp(first.GetString()) is not { } start)
                         return;
 
-                    var step = TimeSpan.FromSeconds(interval.GetDouble());
-                    if (step < MinEpoch) return;
+                    var seconds = interval.GetDouble();
+                    if (seconds < MinEpoch.TotalSeconds || seconds > MaxSampleInterval.TotalSeconds) return;
 
+                    var step = TimeSpan.FromSeconds(seconds);
+                    var withinPeriod = (end - start.UtcDateTime) / step + 1;
                     var index = 0;
-                    foreach (var item in items.EnumerateArray().Take(MaxSeriesItems))
+                    foreach (var item in items.EnumerateArray().Take((int)Math.Clamp(withinPeriod, 0, MaxSeriesItems)))
                     {
                         var at = start.UtcDateTime + step * index++;
-                        if (at > end) break;
                         if (at < periodStart) continue;
                         if (item.ValueKind != JsonValueKind.Number) continue;
                         var value = item.GetDouble();

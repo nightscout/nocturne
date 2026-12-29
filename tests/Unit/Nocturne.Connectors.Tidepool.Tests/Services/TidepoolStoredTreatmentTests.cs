@@ -163,19 +163,42 @@ public class TidepoolStoredTreatmentTests
     }
 
     [Theory]
-    [InlineData("w1")]
-    [InlineData(null)]
-    public async Task OfTheCopiesOfADose_TheOneInTheGroupOfItsMealIsStoredFirst(string? wizard)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task TheCopiesOfADoseAndOfItsFood_AreInOneGroup(bool wizard)
     {
         string Copy(string id) => $$"""{ "id": "{{id}}", "time": "{{Noon}}", "normal": 5 }""";
         await SyncAsync(
-            [Copy("b3"), Copy("b1"), Copy("b2")],
-            [wizard is null ? Food(45) : Wizard("\"bolus\": \"b2\", \"carbInput\": 45")]);
+            [Copy("b3"), Copy("b1"), Copy("b2"), """{ "id": "b4", "time": "2026-03-01T12:00:00Z", "normal": 1 }"""],
+            [
+                Food(45, id: "f3"), Food(45, id: "f1"), Food(45.5, "2026-03-01T11:59:55Z", "f2"),
+                .. wizard ? [Wizard("\"bolus\": \"b2\", \"carbInput\": 30")] : (string[])[],
+            ]);
 
-        _store.Stored.Values.OfType<Bolus>().Select(b => (b.LegacyId, b.CorrelationId is not null)).Should().Equal(
-            wizard is null
-                ? [("tidepool_b1", true), ("tidepool_b3", false), ("tidepool_b2", false)]
-                : [("tidepool_b2", true), ("tidepool_b3", false), ("tidepool_b1", false)]);
+        var group = Boluses.Single(b => b.LegacyId == "tidepool_b1").CorrelationId;
+        group.Should().NotBeNull();
+        _store.Stored.Values.OfType<Bolus>().Where(b => b.CorrelationId == group).Select(b => b.LegacyId)
+            .Should().BeEquivalentTo("tidepool_b1", "tidepool_b2", "tidepool_b3");
+        _store.Stored.Values.OfType<CarbIntake>().Should().HaveCount(wizard ? 4 : 3).And.OnlyContain(c => c.CorrelationId == group);
+    }
+
+    /// <summary>The wizard is beside one copy only when the food was entered nearly five minutes before.</summary>
+    [Theory]
+    [InlineData("2026-03-01T12:01:00Z", "2026-03-01T12:01:00Z", Noon)]
+    [InlineData("2026-03-01T11:55:05Z", "2026-03-01T11:55:15Z", "2026-03-01T12:00:10Z")]
+    public async Task ACopyOfTheFoodAWizardRepeats_IsInItsGroupToo(string first, string second, string wizardTime)
+    {
+        await SyncAsync(
+            [Bolus("\"normal\": 5")],
+            [
+                Food(45, first, "f1"), Food(45, second, "f2"), Food(20, first, "f3"), Food(45, "2026-03-01T12:01:31Z", "f4"),
+                Wizard("\"bolus\": \"b1\", \"carbInput\": 45", wizardTime),
+            ]);
+
+        var group = Boluses.Single().CorrelationId;
+        var inGroup = _store.Stored.Values.OfType<CarbIntake>().ToDictionary(c => c.LegacyId!, c => c.CorrelationId == group);
+        inGroup.Where(food => food.Key is "tidepool_f1" or "tidepool_f2").Should().ContainSingle().Which.Value.Should().BeTrue();
+        inGroup["tidepool_f3"].Should().BeFalse();
     }
 
     [Fact]
