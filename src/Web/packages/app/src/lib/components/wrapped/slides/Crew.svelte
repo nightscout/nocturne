@@ -99,7 +99,7 @@
         {deviceKindLabel(headliner.kind)}
       </p>
     {/if}
-    <ul class="acts" data-aside>
+    <ul class="acts" class:many={devices.length > 5} data-aside>
       {#each devices.slice(1) as device, i (i)}
         <li class="wrapped-rise" style:--d="{900 + i * 180}ms">
           <span>{device.name}</span>
@@ -215,6 +215,15 @@
     align-items: center;
     gap: 6px;
   }
+  .acts.many {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px 14px;
+    align-items: start;
+  }
+  .acts.many li {
+    font-size: 18px;
+  }
   .acts li {
     display: flex;
     flex-direction: column;
@@ -228,7 +237,7 @@
   .since {
     margin-top: 30px;
   }
-  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     .people,
     .acts {
       gap: 12px;
@@ -242,6 +251,9 @@
     }
     .acts li {
       font-size: 20px;
+    }
+    .acts.many li {
+      font-size: 16px;
     }
     .since {
       margin-top: 14px;

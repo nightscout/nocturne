@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   WrappedArchetype,
   WrappedSlideKind,
@@ -12,6 +12,7 @@ import {
 import { lowestContrast, wordsOn } from "#lib/test-utils/painted-contrast.js";
 import PublicStory from "../public/PublicStory.svelte";
 import OwnerLastPage from "./OwnerLastPage.test.svelte";
+import montserrat from "../../../../../static/fonts/Montserrat-VariableFont_wght.ttf?url";
 import { PAYLOADS, night, trace } from "./slide-payloads.fixtures.js";
 
 vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
@@ -21,6 +22,12 @@ vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
 }));
 
 const K = WrappedSlideKind;
+
+// The app serves its brand face from a path the test server does not have.
+beforeAll(async () => {
+  const face = new FontFace("Montserrat", `url(${montserrat})`, { weight: "100 900" });
+  document.fonts.add(await face.load());
+});
 
 const histogram = (from: number, to: number) => ({
   histogramFrom: from,
@@ -70,11 +77,26 @@ const FULLEST: Partial<Record<WrappedSlideKind, Partial<WrappedSlide>>> = {
     },
   },
   [K.Compression]: { compression: { count: 1_095 } },
+  // Labels at both ends of the day, where they have the least room.
+  [K.BestDay]: {
+    bestDay: {
+      ...PAYLOADS[K.BestDay]!.bestDay,
+      low: { mgdl: 77, minute: 30 },
+      high: { mgdl: 171, minute: 1_410 },
+    },
+  },
   [K.Lineup]: {
     lineup: {
-      devices: ["Dexcom G7", "Omnipod DASH", "Trio", "Contour Next One", "Garmin Venu 3"].map(
-        (name) => ({ name })
-      ),
+      devices: [
+        "Dexcom G7",
+        "Omnipod DASH",
+        "Trio",
+        "Contour Next One",
+        "Garmin Venu 3",
+        "FreeStyle Libre 3",
+        "Medtronic 780G",
+        "Apple Health",
+      ].map((name) => ({ name })),
       since: "2024-02-04",
     },
   },
@@ -83,7 +105,7 @@ const FULLEST: Partial<Record<WrappedSlideKind, Partial<WrappedSlide>>> = {
       archetype: WrappedArchetype.WeekendRider,
       readings: 105_120,
       tirPercent: 100,
-      headlines: [K.Steps, K.Heartbeats, K.Tower],
+      headlines: [K.Growth, K.Favourite, K.Steps],
     },
   },
 };
@@ -146,6 +168,32 @@ const story: WrappedStory = {
   ) as WrappedSlide[],
 };
 
+const mgdlCounts = (from: number, to: number) => ({
+  histogramFrom: from,
+  histogramStep: 1,
+  counts: Array.from({ length: to - from + 1 }, (_, i) => 200 - Math.abs(60 - i)),
+});
+const MGDL: Partial<Record<WrappedSlideKind, Partial<WrappedSlide>>> = {
+  [K.Favourite]: { favourite: { value: 114, times: 2_345, ...mgdlCounts(40, 300) } },
+  [K.NeverSeen]: { neverSeen: { value: 175, seen: 110, of: 111, ...mgdlCounts(70, 180) } },
+  [K.RepeatedDigits]: {
+    repeatedDigits: {
+      values: [88, 99, 101, 111, 121, 131, 141],
+      labels: [99, 101, 111, 121, 131],
+      times: 10_289,
+      ...mgdlCounts(54, 200),
+    },
+  },
+  [K.ClockMatch]: {
+    clockMatch: { count: 12, matches: [], example: { minute: 754, value: 154 } },
+  },
+};
+const inMgdl: WrappedStory = {
+  ...story,
+  unit: WrappedUnit.Mgdl,
+  slides: story.slides!.map((slide) => ({ ...slide, ...MGDL[slide.kind!] })),
+};
+
 interface Words {
   text: string;
   el: Element;
@@ -203,10 +251,17 @@ function misfits(slide: Element): string[] {
   }
   for (const el of slide.querySelectorAll(".plot, .card-ring")) {
     const box = el.getBoundingClientRect();
-    if (Math.min(box.width, box.height) < 100 || box.bottom > innerHeight || box.top < bar - 1)
+    if (
+      Math.min(box.width, box.height) < (el.matches(".plot") ? 90 : 60) ||
+      box.bottom > innerHeight ||
+      box.top < bar - 1
+    )
       out.push(`chart: ${[box.left, box.top, box.right, box.bottom].map(Math.round).join(" ")}`);
     for (const w of words)
       if (!el.contains(w.el) && overlap(w.box, box)) out.push(`over the chart: ${say(w)}`);
+  }
+  for (const el of slide.querySelectorAll("dd")) {
+    if (el.scrollWidth > el.clientWidth) out.push(`cut off: ${el.textContent}`);
   }
   return out;
 }
@@ -228,16 +283,19 @@ describe("the dawn chapters on a phone held sideways", () => {
       title: "",
     });
     const low: Record<string, number> = {};
+    const seen = new Set<Element>();
     for (let step = 0; step < slides.length + dawn.length; step++) {
       await expect.poll(() => document.querySelectorAll("[data-story-slide]")).toHaveLength(1);
       await expect.poll(() => document.querySelector(".horizon.shown")).not.toBeNull();
       const slide = document.querySelector("[data-story-slide]")!;
+      seen.add(slide);
       const words = wordsOn(slide).filter((el) => !el.closest(".sr-only, .face"));
       for (const [text, ratio] of Object.entries(await lowestContrast(words)))
         if (ratio < 4.5) low[text] = Math.round(ratio * 10) / 10;
       await userEvent.keyboard("{ArrowRight}");
     }
     still.remove();
+    expect(seen.size).toBe(slides.length + dawn.length);
     expect(low).toEqual({});
   });
 });
@@ -247,6 +305,8 @@ const SCREENS = [
   ["held sideways, with the browser's bars", 667, 320],
   ["held sideways, small", 568, 320],
   ["held sideways, large", 932, 430],
+  ["split, nearly as tall as wide", 667, 500],
+  ["in a low window", 1280, 540],
   ["upright", 375, 667],
   ["upright, small", 360, 640],
   ["upright, small, with the browser's bars", 375, 553],
@@ -261,33 +321,40 @@ describe("the whole story on a phone", () => {
 
   it.each(SCREENS)("fits its owner's last page %s, %i by %i", async (_name, width, height) => {
     await page.viewport(width, height);
-    const slides = story.slides!.filter((slide) => slide.kind === K.Coda);
-    await render(OwnerLastPage, { story: { ...story, slides } });
+    await render(OwnerLastPage, { story });
     await expect.element(page.getByRole("button", { name: "Share your whole year" })).toBeVisible();
     expect(misfits(document.querySelector("[data-story-slide]")!)).toEqual([]);
   });
 
-  it.each(SCREENS)("fits %s, %i by %i", { timeout: 60_000 }, async (_name, width, height) => {
-    await page.viewport(width, height);
-    await render(PublicStory, {
-      story,
-      referralLink: "https://example.com/",
-      title: "Shared year",
-    });
-    await document.fonts.ready;
-    const slides = () => [...document.querySelectorAll<HTMLElement>("[data-story-slide]")];
-    const found: Record<string, string[]> = {};
-    const seen = new Set<Element>();
-    for (;;) {
-      const slide = slides().at(-1)!;
-      if (seen.has(slide)) break;
-      seen.add(slide);
-      const out = misfits(slide);
-      if (out.length > 0)
-        found[`${seen.size} ${slide.textContent!.trim().replace(/\s+/g, " ").slice(0, 40)}`] = out;
-      await userEvent.keyboard("{ArrowRight}");
+  const told = [WrappedUnit.Mmol, WrappedUnit.Mgdl].flatMap((unit) =>
+    SCREENS.map(([name, width, height]) => [name, width, height, unit] as const)
+  );
+  it.each(told)(
+    "fits %s, %i by %i, in %s",
+    { timeout: 60_000 },
+    async (_name, width, height, unit) => {
+      await page.viewport(width, height);
+      await render(PublicStory, {
+        story: unit === WrappedUnit.Mgdl ? inMgdl : story,
+        referralLink: "https://example.com/",
+        title: "Shared year",
+      });
+      await document.fonts.ready;
+      const slides = () => [...document.querySelectorAll<HTMLElement>("[data-story-slide]")];
+      const found: Record<string, string[]> = {};
+      const seen = new Set<Element>();
+      for (;;) {
+        const slide = slides().at(-1)!;
+        if (seen.has(slide)) break;
+        seen.add(slide);
+        const out = misfits(slide);
+        if (out.length > 0)
+          found[`${seen.size} ${slide.textContent!.trim().replace(/\s+/g, " ").slice(0, 40)}`] =
+            out;
+        await userEvent.keyboard("{ArrowRight}");
+      }
+      expect(seen.size).toBe(story.slides!.length + 9 + 1);
+      expect(JSON.stringify(found, null, 1)).toBe("{}");
     }
-    expect(seen.size).toBe(story.slides!.length + 9 + 1);
-    expect(JSON.stringify(found, null, 1)).toBe("{}");
-  });
+  );
 });

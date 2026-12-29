@@ -14,7 +14,6 @@
 </div>
 
 <style>
-  /* A dawn sky is too light behind white text without a shade under it. */
   :global([data-sky="dawn"]) .slide-body {
     text-shadow:
       0 1px 14px rgb(7 12 32 / 0.75),
@@ -26,7 +25,7 @@
       max-width: 40dvh;
     }
   }
-  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     .slide-body {
       padding-block: 4px 10px;
       justify-content: safe center;
@@ -43,10 +42,12 @@
       margin: auto 0;
     }
     .slide-body > :global(.plot[data-square]) {
-      height: calc(100% - 64px);
+      inset: 50% 24px auto 53%;
+      width: min(40%, 100dvh - 130px);
       max-width: none;
       aspect-ratio: 1;
-      margin-inline: auto;
+      margin: 0 auto;
+      translate: 0 -50%;
     }
     .slide-body > :global([data-aside]) {
       inset-block: 0 10px;

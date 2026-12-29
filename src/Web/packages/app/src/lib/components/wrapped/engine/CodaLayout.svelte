@@ -108,7 +108,7 @@
     gap: 10px;
     margin-top: 18px;
   }
-  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     .coda {
       flex-direction: row;
       align-items: stretch;

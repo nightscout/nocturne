@@ -1,6 +1,7 @@
 <!-- The owner's last page in the player, with two buttons as long as the share view's. -->
 <script lang="ts">
-  import type { WrappedSlide, WrappedStory } from "@nocturne/api-client";
+  import { WrappedSlideKind, type WrappedSlide, type WrappedStory } from "@nocturne/api-client";
+  import Share2 from "@lucide/svelte/icons/share-2";
   import { Button } from "#lib/components/ui/button/index.js";
   import StoryPlayer from "../engine/StoryPlayer.svelte";
   import type { SlideEntry } from "../engine/story.js";
@@ -10,7 +11,7 @@
 </script>
 
 <StoryPlayer
-  slides={story.slides ?? []}
+  slides={(story.slides ?? []).filter((slide) => slide.kind === WrappedSlideKind.Coda)}
   year={2026}
   dots={[]}
   days={365}
@@ -20,8 +21,10 @@
   {#snippet slide(entry: SlideEntry<WrappedSlide>)}
     <Slide {entry} {story} chapters={[]}>
       {#snippet codaActions()}
-        <Button>Share your card</Button>
-        <Button variant="secondary">Share your whole year</Button>
+        <Button><Share2 size={18} aria-hidden="true" />Share your card</Button>
+        <Button variant="secondary">
+          <Share2 size={18} aria-hidden="true" />Share your whole year
+        </Button>
       {/snippet}
     </Slide>
   {/snippet}

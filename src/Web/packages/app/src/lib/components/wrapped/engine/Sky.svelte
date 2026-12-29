@@ -148,14 +148,14 @@
     display: none;
     position: absolute;
     inset: 0;
-    background: linear-gradient(to bottom, rgb(7 12 32 / 0.25), rgb(7 12 32 / 0.7));
+    background: linear-gradient(to bottom, rgb(7 12 32 / 0.25), rgb(7 12 32 / 0.74));
     opacity: 0;
     transition: opacity 1.8s ease;
   }
   .shade.dawn {
     opacity: 1;
   }
-  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     .shade {
       display: block;
     }

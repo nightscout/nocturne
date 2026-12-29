@@ -216,7 +216,7 @@
     align-items: baseline;
     gap: 12px;
   }
-  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     /* The names of the two charts, under them. */
     .pair {
       position: absolute;

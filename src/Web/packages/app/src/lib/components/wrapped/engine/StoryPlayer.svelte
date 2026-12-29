@@ -425,7 +425,7 @@
   }
   /* A phone held sideways: the chart stands beside the words, and both are smaller. The same query
      in the slides and the pages of this folder. */
-  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     .wrapped-story {
       --text-wrapped-lead: 24px;
       --text-wrapped-body: 15px;

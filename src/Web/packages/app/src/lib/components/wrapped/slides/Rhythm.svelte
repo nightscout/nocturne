@@ -393,7 +393,7 @@
       font-size: 44px;
     }
   }
-  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     .you {
       font-size: 18px;
     }

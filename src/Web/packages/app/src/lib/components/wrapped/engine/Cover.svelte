@@ -138,7 +138,7 @@
       padding-block: 6px;
     }
   }
-  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     .cover {
       display: grid;
       grid-template: auto auto 1fr / 1fr 1fr;

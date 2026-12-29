@@ -65,7 +65,8 @@ export async function lowestContrast(els: HTMLElement[]): Promise<Record<string,
         lowest = Math.min(lowest, (light! + 0.05) / (dark! + 0.05));
       }
     }
-    out[el.textContent!.trim().slice(0, 30)] = lowest;
+    const text = el.textContent!.trim().slice(0, 30);
+    out[text] = Math.min(lowest, out[text] ?? Infinity);
   });
   return out;
 }
