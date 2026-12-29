@@ -24,7 +24,12 @@
   import { Now } from "#lib/hooks/now.svelte.js";
   import { plural } from "#lib/utils/plural.js";
   import { teamProblemMessages } from "#lib/teams/problem-messages.svelte.js";
-  import type { SeenTeamStaff, TeamGroup, TeamStaffMember, TeamSuggestableRole } from "@nocturne/api-client";
+  import type {
+    SeenTeamStaff,
+    TeamGroup,
+    TeamStaffMember,
+    TeamSuggestableRole,
+  } from "@nocturne/api-client";
 
   interface Props {
     teamId: string;

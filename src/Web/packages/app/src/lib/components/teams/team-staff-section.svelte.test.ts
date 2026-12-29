@@ -139,7 +139,10 @@ describe("TeamStaffSection", () => {
       limitTo24Hours: false,
       endsAt: "2099-03-10T10:30:00.123Z",
     };
-    const screen = await render(TeamStaffSection, props({ staff: [staffMember({ narrowing: shown })] }));
+    const screen = await render(
+      TeamStaffSection,
+      props({ staff: [staffMember({ narrowing: shown })] })
+    );
 
     await page.getByRole("button", { name: "Edit Jo" }).click();
     await screen.rerender(
