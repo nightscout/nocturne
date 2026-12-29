@@ -159,6 +159,8 @@ export function ownName(id: OwnProductId): string {
     "windows-widget": "Windows 11 widget",
     "windows-tray": "Windows tray app",
     pebble: "Pebble watchface",
+    email: "Email",
+    sms: "Twilio / SMS",
     webhook: "n8n or a webhook",
   };
   return texts[id];

@@ -329,6 +329,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       listedApps.includes(id) && !PRODUCTS.some((known) => known.id === id && known.role === "view")
   );
 
+  const followers = [...views, ...followerApps.map(ofApp)];
+
   function followersChapter(): Draft | null {
     const steps = followerApps.flatMap((followerApp) =>
       (["create-read-token", "enter-site-in-app"] as const).map((kind) =>
@@ -436,12 +438,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   ];
 
   function senderChapters(): Draft[] {
-    const nobodyLeft = nightscoutStep(
-      "check-nobody-uses-nightscout",
-      ...views,
-      ...followerApps.map(ofApp),
-      ...alerts
-    );
+    const nobodyLeft = nightscoutStep("check-nobody-uses-nightscout", ...followers, ...alerts);
     const drafts = [
       {
         ...glucoseDraft,
@@ -489,7 +486,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     return {
       id,
       steps: [
-        nightscoutStep("check-every-app", ...senders, ...devices),
+        nightscoutStep("check-every-app", ...senders, ...devices, ...followers),
         nightscoutStep("check-alerts", ...alerts),
         nightscoutStep("compare-days"),
         nightscoutStep("turn-off-nightscout-connector"),

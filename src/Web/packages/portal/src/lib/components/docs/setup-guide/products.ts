@@ -575,8 +575,7 @@ const ALERTS = [
   },
   {
     id: "email",
-    name: "Email",
-    searchTerms: ["Resend", "mail"],
+    searchTerms: ["email", "mail", "Resend"],
     platforms: [],
     role: "alert",
     needs: ["server-turned-on"],
@@ -588,7 +587,7 @@ const ALERTS = [
   },
   {
     id: "webhook",
-    searchTerms: ["automation", "IFTTT"],
+    searchTerms: ["n8n", "automation", "IFTTT"],
     platforms: [],
     role: "alert",
     needs: ["webhook-receiver"],
@@ -599,8 +598,7 @@ const ALERTS = [
   },
   {
     id: "sms",
-    name: "Twilio / SMS",
-    searchTerms: ["text message"],
+    searchTerms: ["SMS", "Twilio", "text message"],
     platforms: [],
     role: "alert",
     steps: [],

@@ -89,6 +89,13 @@ describe("a person without a site", () => {
     ]);
   });
 
+  it("says before it starts that the source is late, and what else there is", () => {
+    const answers = { sensor: "dexcom-one-plus", products: ["glooko", "tidepool"] } as const;
+    const ready = chapter(planFor({ ...NEW, ...answers }), "get-ready");
+    expect(ready.limits).toContain("late-data");
+    expect(ready.alternatives).toEqual(["tidepool"]);
+  });
+
   it("creates the site and connects one source in the first-run setup", () => {
     const answers = {
       sensor: "dexcom-g7",
@@ -450,6 +457,11 @@ describe("when to stop", () => {
 const MOVED = { sensor: "dexcom-g7", pump: "omnipod-5", system: "SmartAdjust" } as const;
 
 describe("moving the senders", () => {
+  it("asks for the pump, whose insulin can come from Nightscout today", () => {
+    const plan = planFor({ ...NIGHTSCOUT, sensor: "dexcom-g7" });
+    expect(chapter(plan, "insulin")).toMatchObject({ status: "needs-answer", asks: ["pump"] });
+  });
+
   it("first checks that nobody uses Nightscout, one time", () => {
     const plan = planFor({ ...NIGHTSCOUT, ...MOVED });
     expect(stepsOf(plan, "glucose")).toEqual([
@@ -635,12 +647,16 @@ describe("the id of a step", () => {
       shared({ ...NIGHTSCOUT, ...MOVED, ...before }, { ...NIGHTSCOUT, ...MOVED, ...after }).map(
         ({ kind }) => kind
       );
-    expect(kinds({ products: ["clock"] }, { products: ["sugarmate"] })).not.toContain(
-      "check-nobody-uses-nightscout"
-    );
+    const followers = kinds({ products: ["clock"] }, { products: ["sugarmate"] });
+    expect(followers).not.toContain("check-nobody-uses-nightscout");
+    expect(followers).not.toContain("check-every-app");
     const alerts = kinds({ products: ["email"] }, { products: ["slack"] });
     expect(alerts).not.toContain("test-rule");
     expect(alerts).not.toContain("check-alerts");
+    expect(alerts).not.toContain("check-nobody-uses-nightscout");
+    const senders = kinds({ system: "SmartAdjust" }, { system: "loop" });
+    expect(senders).toContain("stop-nightscout");
+    expect(senders).not.toContain("check-every-app");
     expect(kinds({}, { hosting: "self-hosted" })).not.toContain("open-site");
   });
 });
@@ -681,6 +697,16 @@ describe("the matrix with its later fields", () => {
       platforms: [],
       reads: ["nightscout"],
     })),
+  });
+
+  it("does not carry a check over to another follower app", () => {
+    const idsWith = (app: string) =>
+      planFor({ ...NIGHTSCOUT, ...MOVED, followerApps: [app] }, later).chapters.flatMap((c) =>
+        c.steps.map(({ id }) => id)
+      );
+    const kept = idsWith("sugarpixel").filter((id) => idsWith("xdrip").includes(id));
+    expect(kept).toContain("nightscout/stop-nightscout");
+    expect(kept.filter((id) => /check-(every-app|nobody)/.test(id))).toEqual([]);
   });
 
   it("offers the apps that read a sensor whose maker's account Nocturne cannot read", () => {

@@ -76,7 +76,9 @@ describe("the website's list of connectors", () => {
     // Webhooks and their guide exist, and the website has not caught up.
     listed.filter((c) => c.comingSoon && c.name !== "n8n").map(({ name }) => name)
   )("does not promise %s, which is coming soon", (name) => {
-    expect(found(name).map(({ support }) => support)).toEqual(["not-yet"]);
+    const aliases = CONNECTORS.find((c) => c.name === name)?.aliases ?? [];
+    const supports = [name, ...aliases].flatMap(found).map(({ support }) => support);
+    expect([...new Set(supports)]).toEqual(["not-yet"]);
   });
 });
 
