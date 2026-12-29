@@ -652,8 +652,8 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         {
             roleCeilingSlug = RoleSeeds.Caretaker,
             limitTo24Hours = true,
-            endsAt = "2099-01-01T00:00:00.0000001Z",
-            seen = new { roleCeilingSlug = RoleSeeds.Caretaker, limitTo24Hours = false, endsAt = "2099-01-01T02:00:00+02:00" },
+            endsAt = "2099-01-01T02:00:00+02:00",
+            seen = new { roleCeilingSlug = RoleSeeds.Caretaker, limitTo24Hours = false, endsAt = "2099-01-01T00:00:00.0000001Z" },
         });
 
         var narrowing = (await managerClient.GetFromJsonAsync<JsonElement>($"/api/v4/me/teams/{teamId}"))
