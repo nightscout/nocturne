@@ -387,7 +387,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// sub-kind flags and the parsed device-event type, as <see cref="ClassifyTreatment"/> reads them.
     /// <c>IsEmptyDose</c> marks a dose read from Nightscout with no insulin, carbs or other nutrition to store.
     /// <c>Keeps</c> holds the models of the doses the treatment holds unread (<see cref="Treatment.UnreadDoses"/>) and of
-    /// those its client is not served (<see cref="HiddenMealCarbsScope"/>): none is written, and a stored one is not dropped. <c>Extended</c> is the
+    /// those its client is not served (<see cref="HiddenMealCarbsScope"/>) or says nothing of (<see cref="Treatment.LeavesCarbs"/>): none is written, and a stored one is not dropped. <c>Extended</c> is the
     /// part of a Combo Bolus given over time, which the temp basal it writes is.
     /// </summary>
     internal readonly record struct TreatmentClassification(
@@ -605,7 +605,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             keeps.Add(typeof(V4Models.TempBasal));
         else if ((unread & (UnreadDoses.Insulin | UnreadDoses.Rate)) != UnreadDoses.None)
             keeps.UnionWith([typeof(V4Models.Bolus), typeof(V4Models.TempBasal)]);
-        if (unread.HasFlag(UnreadDoses.Carbs)
+        if (unread.HasFlag(UnreadDoses.Carbs) || treatment.LeavesCarbs
             || (!Writes<V4Models.CarbIntake>() && HiddenMealCarbsScope.HoldsKey(treatment.Id)))
             keeps.Add(typeof(V4Models.CarbIntake));
         writes.ExceptWith(keeps);
@@ -5368,7 +5368,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (activation is not null) models.Activations.Add((batched, activation));
         if (span is not null) models.Spans.Add((batched, span));
         if (bolus is not null && calculation is not null && id is not null) models.CalculationLinks.Add(id);
-        if (!c.Writes<V4Models.CarbIntake>() && !treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs) && isStored
+        if (!c.Writes<V4Models.CarbIntake>() && !treatment.UnreadDoses.HasFlag(UnreadDoses.Carbs) && !treatment.LeavesCarbs && isStored
             && mealCarbs.GetValueOrDefault(id!) is { Record: { } absent } && absent.LegacyId != id)
         {
             // A held food log is served to no client, so a meal sent without it does not take it out.
