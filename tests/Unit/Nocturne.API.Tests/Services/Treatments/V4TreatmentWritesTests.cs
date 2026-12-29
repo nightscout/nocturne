@@ -88,6 +88,8 @@ public class V4TreatmentWritesTests
         _store.Setup(s => s.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StoredTreatment> rows, CancellationToken _) =>
                 new TreatmentReadBack([.. rows.Select(row => _servedOtherwise.GetValueOrDefault(Guid.Parse(row.Created.Id!)) ?? ServedAs(Guid.Parse(row.Created.Id!)))], new HashSet<Guid>()));
+        _sent.Setup(s => s.GetDeletedRowsWithADocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToHashSet());
         _sent.Setup(s => s.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<SentDocument>>());
         _sent.Setup(s => s.GetSentDeletedRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
@@ -980,22 +982,24 @@ public class V4TreatmentWritesTests
 
     /// <summary>
     /// A meal went onto the document that had stayed for a pump's dose, and its app takes it back. The dose is written there
-    /// without the carbs, unless they are still reported too.
+    /// without the carbs, unless a report that has no document of its own still holds them there.
     /// </summary>
     [Theory]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, false)]
-    public async Task ADoseStillReported_IsWrittenOntoTheDocumentAMealTakenBackLeavesCarbsIn(bool wasOnIt, bool carbsStillReported, bool written)
+    [InlineData(true, null, true)]
+    [InlineData(true, CopyHeldIn.NoOther, false)]
+    [InlineData(true, CopyHeldIn.ItsOwn, true)]
+    [InlineData(false, null, false)]
+    public async Task ADoseStillReported_IsWrittenOntoTheDocumentAMealTakenBackLeavesCarbsIn(bool wasOnIt, CopyHeldIn? carbsStillIn, bool written)
     {
         var group = Guid.CreateVersion7();
         var bolus = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "loop-1", CorrelationId = group };
         var carbs = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 30, LegacyId = "loop-1", CorrelationId = group };
         var pump = new Bolus { Id = Guid.CreateVersion7(), Timestamp = At, Insulin = 2, LegacyId = "pump-1", DataSource = "pump-connector" };
         var pumpsCarbs = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 30, LegacyId = "pump-2", DataSource = "pump-connector" };
+        var carbsStillReported = carbsStillIn is not null;
         Copies([
             new TakenBackCopy(bolus.Id, "loop-1", IsSentAgain: false, pump.Id, HadDocument: true, CopyHeldIn.NoOther),
-            .. carbsStillReported ? new[] { new TakenBackCopy(carbs.Id, "loop-1", IsSentAgain: false, pumpsCarbs.Id, HadDocument: true, CopyHeldIn.NoOther) } : []]);
+            .. carbsStillReported ? new[] { new TakenBackCopy(carbs.Id, "loop-1", IsSentAgain: false, pumpsCarbs.Id, HadDocument: true, carbsStillIn!.Value) } : []]);
         _sent.Setup(s => s.GetHeldCopyKeyAsync(pump.Id, It.IsAny<CancellationToken>())).ReturnsAsync(wasOnIt ? "app-1" : null);
         _sent.Setup(s => s.GetRowsWithLiveCopiesAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(carbsStillReported ? [bolus.Id, carbs.Id] : new HashSet<Guid> { bolus.Id });

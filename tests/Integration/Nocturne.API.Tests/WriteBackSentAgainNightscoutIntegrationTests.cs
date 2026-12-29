@@ -103,18 +103,27 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     }
 
     /// <summary>The app sends the dose of the document again, which holds a meal of another app by then.</summary>
-    [Fact]
-    public async Task ADoseSentAgain_LeavesTheCarbsOfTheMealWrittenOntoItsDocument()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADoseSentAgain_LeavesTheCarbsOfTheMealWrittenOntoItsDocument(bool edited)
     {
         await LeaveADocumentForThePumpAsync();
         var id = MongoObjectId.NewObjectId();
         await UploadAsync("v1 POST", MealOfALoop(id));
+        var grams = edited ? 40 : 30;
+        if (edited)
+        {
+            var carbs = await OneV4Async(Carbs);
+            await V4Async(HttpMethod.Put, $"{Carbs}/{(string)carbs["id"]!}", And(CarbsOf(grams, Guid.Parse((string)carbs["correlationId"]!)), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+            await AssertTotalAsync(2, grams);
+        }
 
         await UploadAsync("v1 POST", Uploaded(2));
-        await AssertTotalAsync(2, 30);
+        await AssertTotalAsync(2, grams);
 
         await TakeBackAsync("v1 POST", Uploaded(2, isValid: false));
-        await AssertTotalAsync(2, 30);
+        await AssertTotalAsync(2, grams);
 
         await TakeBackAsync("v1 POST", MealOfALoop(id, isValid: false));
         await AssertTotalAsync(2, 0);
@@ -149,7 +158,10 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
         await TakeBackAsync("v1 POST", MealOfALoop(id, isValid: false));
         (await StoredAsync(Treatments)).Sum(d => DoseOf(d).Carbs).Should().Be(0);
-        (await HeldAsync()).Sum(d => d.Carbs).Should().Be(0);
+        var held = await HeldAsync();
+        held.Sum(d => d.Carbs).Should().Be(0);
+        // Nightscout holds what each of two apps sent it.
+        held.Sum(d => d.Insulin).Should().Be(sentAgain ? 4 : 2);
     }
 
     private async Task AssertTotalAsync(double insulin, double carbs)

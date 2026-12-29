@@ -392,11 +392,11 @@ internal sealed class V4TreatmentWrites(
             return;
 
         var copies = (await sentRecords.GetCopiesOfTakenBackAsync([.. halves.Select(half => half.Key).Distinct()], ct))
-            .ToLookup(copy => copy.Of, copy => copy.Row);
+            .ToLookup(copy => copy.Of);
         List<Guid> reports =
         [
-            .. halves.Where(half => halves.Any(other => other.Model != half.Model && IsLeftOf(half, other) && !copies[other.Id].Any()))
-                .SelectMany(half => copies[half.Id]).Distinct(),
+            .. halves.Where(half => halves.Any(other => other.Model != half.Model && IsLeftOf(half, other) && !HasToStayThere(other)))
+                .SelectMany(half => copies[half.Id]).Select(copy => copy.Row).Distinct(),
         ];
         var stayed = await sentRecords.GetStayedDocumentsAsync(reports, ct);
         foreach (var row in await StoredAsync(reports, ct))
@@ -407,6 +407,9 @@ internal sealed class V4TreatmentWrites(
             changes.Written[row.Id] = row;
             changes.StillReported[row.Id] = 0;
         }
+
+        // Still reported too, by a copy that no document of its own holds.
+        bool HasToStayThere(Row half) => copies[half.Id].Any(copy => copy.HeldIn != CopyHeldIn.ItsOwn);
     }
 
     private static bool IsHalf(Row row) => row.Model == typeof(Bolus) || row.Model == typeof(CarbIntake) || IsExtended(row);
@@ -767,8 +770,11 @@ internal sealed class V4TreatmentWrites(
         if (kept.Count == 0)
             return documents;
 
-        var sentDeleted = await sentRecords.GetSentDeletedRowsAsync(ids, ct);
-        // The document of a half that went without the one still reported holds nothing of that.
+        // The document of a half that went without the one still reported holds nothing of that, also when another
+        // record's had carried both.
+        var withDocument = await sentRecords.GetDeletedRowsWithADocumentAsync(ids, ct);
+        var sentDeleted = (await sentRecords.GetSentDeletedRowsAsync(ids, ct)).Where(id => withDocument.Contains(id)
+            || !takenBack.Any(half => half.Id == id && takenBack.Any(other => other.Key == half.Key && withDocument.Contains(other.Id)))).ToHashSet();
         foreach (var row in deleted.Where(r => kept.Any(half => half.Key == r.Key && (sentDeleted.Contains(half.Id) || !sentDeleted.Contains(r.Id)))))
             changes.Deleted.TryRemove(row.Id, out _);
 

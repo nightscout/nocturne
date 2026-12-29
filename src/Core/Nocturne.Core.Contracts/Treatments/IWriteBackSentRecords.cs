@@ -96,6 +96,12 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
+    /// Those of <see cref="GetSentDeletedRowsAsync"/> upstream accepted a document of, and not only one of another record
+    /// that carried the row.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetDeletedRowsWithADocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
     /// The ids among <paramref name="rowIds"/> of live boluses, carbs and bolus calculations that are a connector's as it stored them: no
     /// credential inserted them, no person changed them, and upstream accepted no send of them. A half that an edit adds
     /// to a connector's treatment takes that treatment's source, so the source alone does not tell. The Nightscout

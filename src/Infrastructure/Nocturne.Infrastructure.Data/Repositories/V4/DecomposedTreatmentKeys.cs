@@ -667,13 +667,21 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    public Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        SentDeletedRowsAsync(rowIds, _ => true, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<Guid>> GetDeletedRowsWithADocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        SentDeletedRowsAsync(rowIds, send => WriteBackFingerprint.OwnSendAccepted(send.Kept), ct);
+
+    private async Task<IReadOnlySet<Guid>> SentDeletedRowsAsync(
+        IReadOnlyCollection<Guid> rowIds, Func<KeptSend, bool> isAsked, CancellationToken ct)
     {
         if (rowIds.Count == 0)
             return new HashSet<Guid>();
 
         await using var db = await contexts.CreateAsync(ct);
-        return (await KeptSendsAsync(db, [.. rowIds], deleted: true, byPerson: null, ct)).Select(send => send.Id).ToHashSet();
+        return (await KeptSendsAsync(db, [.. rowIds], deleted: true, byPerson: null, ct)).Where(isAsked).Select(send => send.Id).ToHashSet();
     }
 
     /// <inheritdoc />
