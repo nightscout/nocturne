@@ -141,11 +141,11 @@
       class="mt-10 pt-6 border-t border-border/40 flex flex-col md:flex-row justify-between items-center gap-4"
     >
       <p class="text-sm text-muted-foreground">&copy; {new Date().getFullYear()} Nocturne.</p>
-      <div class="flex items-center gap-4">
+      <div class="flex flex-wrap items-center justify-center gap-4">
         {#if PLAUSIBLE_ENABLED}
           <a
             href={resolve("/privacy")}
-            class="text-sm text-muted-foreground transition-colors hover:text-foreground"
+            class="py-1 text-sm whitespace-nowrap text-muted-foreground transition-colors hover:text-foreground"
           >
             What this site counts
           </a>

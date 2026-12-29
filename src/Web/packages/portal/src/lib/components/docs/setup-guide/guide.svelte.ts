@@ -353,11 +353,16 @@ export class SetupGuide {
     this.pace.planned(this.reading.selections);
   }
 
-  /** Browser only. */
+  /** Browser only. Each time that the guide opens. */
   start(): void {
-    if (this.started) return;
-    docsSite.start();
+    if (!this.started) this.restore();
+    // The switch on another page can have deleted the times, also without a new load of the guide.
     this.pace.start();
+    if (this.begun && this.pace.isEmpty) this.countOn();
+  }
+
+  private restore(): void {
+    docsSite.start();
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
       const saved = readSaved(raw);
@@ -365,7 +370,6 @@ export class SetupGuide {
         this.load(saved);
         // A visit is a use, so the days start again.
         this.save();
-        if (this.pace.isEmpty) this.countOn();
       } else if (raw !== null) {
         localStorage.removeItem(STORAGE_KEY);
         this.pace.clear();

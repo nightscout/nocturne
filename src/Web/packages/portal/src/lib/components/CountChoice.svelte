@@ -23,8 +23,9 @@
 <div class="space-y-2 text-muted-foreground">
   <p>
     The Nocturne project counts visits to this site: which pages people open, how far and how long
-    they read, which links, steps and videos they use, and when they copy a command. This shows us
-    what to repair.
+    they read, which links, steps and videos they use, and when they copy a command. It also counts
+    the site that a person came from, their country or region, and the kind of device and browser.
+    This shows us what to repair.
   </p>
   <p>
     In the setup guide, it counts which parts people start and finish, when a person first sees
