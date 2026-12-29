@@ -1,4 +1,9 @@
-import { CONNECTOR_SOURCES, UPLOADER_SOURCES } from "@nocturne/api-client/data-sources";
+import {
+  CONNECTOR_SOURCES,
+  UPLOADER_SOURCES,
+  type ConnectorId,
+  type UploaderId,
+} from "@nocturne/api-client/data-sources";
 import {
   PLAN_PRODUCT_IDS,
   type PlanAlertId,
@@ -155,9 +160,11 @@ function ownName(id: PlanViewId | PlanAlertId): string {
   }
 }
 
+const isSource = (id: PlanProductId): id is ConnectorId | UploaderId => SOURCE_NAMES.has(id);
+
 /** The app's own name for a product. Nothing of the link is shown. */
 export function planProductName(id: PlanProductId): string {
-  return SOURCE_NAMES.get(id) ?? ownName(id as PlanViewId | PlanAlertId);
+  return isSource(id) ? (SOURCE_NAMES.get(id) ?? id) : ownName(id);
 }
 
 /** The products of `plan` that stand for `kind`, in the order of the list and not of the link. */

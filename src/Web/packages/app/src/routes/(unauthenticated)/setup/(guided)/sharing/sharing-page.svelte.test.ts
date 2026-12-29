@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
@@ -88,6 +88,8 @@ vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
   setShareLinkScopes: vi.fn(),
 }));
 
+import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+import { writePlan } from "#lib/setup-plan/plan-storage.js";
 import SharingPage from "./+page.svelte";
 import { words } from "#lib/test-utils/words.js";
 
@@ -358,5 +360,46 @@ describe("sharing guided page", () => {
       expect(page.getByTestId("sharing-handover").elements()).toHaveLength(0);
       expect(page.getByTestId("create-invite-card").elements()).toHaveLength(0);
     });
+  });
+});
+
+describe("the plan of a setup guide link", () => {
+  const hold = (accepted: boolean) => {
+    writePlan({ ids: ["member-account", "public-link", "clock"], accepted });
+    guidePlan.restore();
+  };
+  afterEach(() => {
+    writePlan(null);
+    guidePlan.restore();
+  });
+
+  it("selects who the plan shares with, shares nothing, and leaves the choice to the person", async () => {
+    hold(true);
+    await render(SharingPage);
+
+    await expect.element(card("family")).toHaveAttribute("aria-pressed", "true");
+    await expect.element(card("public")).toHaveAttribute("aria-pressed", "true");
+    await expect.element(card("temporary")).toHaveAttribute("aria-pressed", "false");
+    await expect.element(flow("public")).toBeVisible();
+    for (const send of [
+      commands.createInvite,
+      commands.createGuestLink,
+      commands.rotateShareLink,
+      commands.setState,
+    ])
+      expect(send).not.toHaveBeenCalled();
+
+    await card("family").click();
+    await card("public").click();
+    await expect.element(card("family")).toHaveAttribute("aria-pressed", "false");
+    await expect.element(card("public")).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("selects nothing before the owner says yes", async () => {
+    hold(false);
+    await render(SharingPage);
+
+    await expect.element(card("family")).toHaveAttribute("aria-pressed", "false");
+    await expect.element(card("public")).toHaveAttribute("aria-pressed", "false");
   });
 });

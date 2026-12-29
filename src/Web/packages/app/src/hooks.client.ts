@@ -23,10 +23,10 @@ function failedChunk(event: Event): string {
 }
 
 /**
- * Clears what the browser kept for a member who signed out, takes the plan of a setup guide link out
- * of the address ({@link watchPlanLinks}) before anything reads the address, sends a person whose command is refused
- * with 401 to sign in ({@link createRemoteSignInFetch}), and reloads the tab after a chunk fails to
- * load.
+ * Clears what the browser kept for a member who signed out, takes the plan of a setup guide link
+ * out of the address ({@link watchPlanLinks}) before anything reads the address, sends a person
+ * whose command is refused with 401 to sign in ({@link createRemoteSignInFetch}), and reloads the
+ * tab after a chunk fails to load.
  *
  * A chunk that fails to load after a deploy usually belongs to the build this tab started on, so
  * one reload fetches the current one. The tab reloads at most once per failing chunk URL per build

@@ -1,8 +1,4 @@
-import {
-  knownPlanIds,
-  readPlanFragment,
-  type PlanProductId,
-} from "#lib/constants/setup-plan.js";
+import { knownPlanIds, readPlanFragment, type PlanProductId } from "#lib/constants/setup-plan.js";
 
 const PLAN_KEY = "nocturne.setup.plan";
 
@@ -20,7 +16,9 @@ export function readPlan(): HeldPlan | null {
     const stored: unknown = JSON.parse(sessionStorage.getItem(PLAN_KEY) ?? "null");
     if (!stored || typeof stored !== "object" || !("ids" in stored)) return unstored;
     const ids = Array.isArray(stored.ids) ? knownPlanIds(stored.ids) : [];
-    return ids.length > 0 ? { ids, accepted: "accepted" in stored && stored.accepted === true } : null;
+    return ids.length > 0
+      ? { ids, accepted: "accepted" in stored && stored.accepted === true }
+      : null;
   } catch {
     return unstored;
   }
@@ -40,8 +38,8 @@ export function writePlan(plan: HeldPlan | null): void {
  * Takes a plan out of the address and holds it in this tab. A sign-in leaves the page, and with a
  * provider the site, so the plan must wait somewhere that no server, address or other tab sees.
  *
- * It runs on every page: a browser carries the fragment over a redirect, so a signed-out visitor
- * to `/setup` has it on the sign-in page, whose address goes on to the provider.
+ * It runs on every page: a browser carries the fragment over a redirect, so a signed-out visitor to
+ * `/setup` has it on the sign-in page, whose address goes on to the provider.
  *
  * @returns Whether the address had a plan
  */

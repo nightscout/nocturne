@@ -287,8 +287,7 @@
   // ── Plan of the setup guide ─────────────────────────────────────────
   // The first account of a site owns it, and its permissions come only with the next page load.
   const ownsSite = $derived(
-    !setupRequired &&
-      (accountCreated || satisfiesScope(page.data?.effectivePermissions ?? [], "*"))
+    !setupRequired && (accountCreated || satisfiesScope(page.data?.effectivePermissions ?? [], "*"))
   );
 
   /** A person who went past the path step made that choice, so the plan does not change it. */
@@ -582,7 +581,7 @@
     </div>
   {:else}
     {#if ownsSite && currentStep?.id !== "finish"}
-      <div class="mx-auto mb-6 w-full max-w-280">
+      <div class="mx-auto mb-6 w-full max-w-280 empty:hidden">
         <PlanQuestion stage="core" owner={ownsSite} onAccept={applyPlan} />
       </div>
     {/if}

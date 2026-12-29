@@ -34,10 +34,13 @@ class GuidePlan {
 
 export const guidePlan = new GuidePlan();
 
-/** Takes the plan of this page's address, and of a plan link opened in this tab later. */
+/**
+ * Takes the plan of this page's address, and of a plan link opened in this tab later. The router
+ * copies the address on `popstate`, so this must listen to the same event, and before the router.
+ */
 export function watchPlanLinks() {
   takePlanFromAddress();
-  window.addEventListener("hashchange", () => {
+  window.addEventListener("popstate", () => {
     if (takePlanFromAddress()) guidePlan.restore();
   });
 }

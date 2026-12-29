@@ -1,8 +1,3 @@
-<script lang="ts" module>
-  /** Each of these is set up on its own page, not through the credential form this view leads to. */
-  export const SET_UP_ELSEWHERE: ReadonlySet<string> = new Set(["googlehealth", "oura"]);
-</script>
-
 <script lang="ts">
   import { UploaderPlatform, UploaderCategory } from "@nocturne/api-client";
   import type { UploaderApp, DataSourceInfo, AvailableConnector } from "@nocturne/api-client";
@@ -19,6 +14,7 @@
   import Apple from "@lucide/svelte/icons/apple";
   import { EmptyState } from "#lib/components/shared/index.js";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
+  import { SET_UP_ELSEWHERE } from "./set-up-elsewhere.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
 
   interface Props {
@@ -97,7 +93,11 @@
     }
     return categoryOrder
       .filter((cat) => groups[cat]?.length)
-      .map((cat) => ({ category: cat, label: categoryLabels[cat] ?? cat, apps: plannedFirst(groups[cat]!) }));
+      .map((cat) => ({
+        category: cat,
+        label: categoryLabels[cat] ?? cat,
+        apps: plannedFirst(groups[cat]!),
+      }));
   });
 
   function isDetected(appId: string | undefined): boolean {

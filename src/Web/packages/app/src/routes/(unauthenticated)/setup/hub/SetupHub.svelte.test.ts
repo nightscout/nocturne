@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { SetupHubStatus } from "#lib/api/index.js";
 
@@ -65,6 +65,8 @@ import {
   SetupHubItemState,
   TherapyCalculation,
 } from "#lib/api/index.js";
+import { page as appPage } from "$app/state";
+import { writePlan } from "#lib/setup-plan/plan-storage.js";
 import SetupHub from "./SetupHub.svelte";
 import { words } from "#lib/test-utils/words.js";
 
@@ -371,5 +373,31 @@ describe("SetupHub", () => {
       await vi.waitFor(() => expect(members.stepDown).toHaveBeenCalled());
       await vi.waitFor(() => expect(members.goto).toHaveBeenCalledWith("/"));
     });
+  });
+});
+
+describe("the plan of a setup guide link", () => {
+  beforeEach(() => {
+    hub.status = hubWith(3);
+    writePlan({ ids: ["dexcom"], accepted: false });
+  });
+  afterEach(() => {
+    writePlan(null);
+    appPage.data = {};
+  });
+
+  it("is asked of the owner", async () => {
+    appPage.data = { effectivePermissions: ["*"] };
+    await render(SetupHub);
+
+    await expect.element(page.getByTestId("plan-question")).toBeVisible();
+  });
+
+  it("is asked of nobody else", async () => {
+    appPage.data = { effectivePermissions: ["tenant.settings"] };
+    await render(SetupHub);
+
+    await expect.element(page.getByTestId("hub-progress")).toBeVisible();
+    expect(page.getByTestId("plan-question").elements()).toHaveLength(0);
   });
 });

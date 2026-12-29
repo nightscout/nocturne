@@ -85,10 +85,7 @@
   {/snippet}
 
   <div class="mx-auto flex w-full max-w-3xl flex-col gap-6">
-    <PlanQuestion
-      stage="hub"
-      owner={satisfiesScope(page.data.effectivePermissions ?? [], "*")}
-    />
+    <PlanQuestion stage="hub" owner={satisfiesScope(page.data.effectivePermissions ?? [], "*")} />
     {#if complete && !washing}
       <Card.Root variant="success" size="sm" data-testid="hub-all-set">
         <div class="flex items-center gap-4">

@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 // Only the wizard's own navigation is under test; every step body it can reach is stood down.
@@ -85,6 +85,7 @@ import { goto } from "$app/navigation";
 import { MigrationJobState } from "#lib/api/index.js";
 import { page as appPage } from "$app/state";
 import { registerCodesOnScreen } from "#lib/components/auth/unsaved-sign-in.js";
+import { readPlan, writePlan } from "#lib/setup-plan/plan-storage.js";
 import SetupPage from "./SetupWizard.svelte";
 import SetupRoute from "./+page@.svelte";
 
@@ -957,5 +958,76 @@ describe("setup after a reload", () => {
     await page.getByRole("button", { name: "Stub: account made" }).click();
 
     await expect.element(page.getByText("Step 1 of 6")).toBeVisible();
+  });
+});
+
+describe("the plan of a setup guide link", () => {
+  const ask = () => page.getByRole("button", { name: "Use this plan" });
+
+  beforeEach(() => {
+    writePlan({ ids: ["nightscout", "dexcom"], accepted: false });
+    appPage.data = { effectivePermissions: ["*"] };
+  });
+  afterEach(() => writePlan(null));
+
+  it("chooses the Nightscout path for the owner after the yes, and saves nothing", async () => {
+    await render(SetupPage);
+    await ask().click();
+    await skipButton().click();
+
+    await expect.element(migrationCard()).toBeChecked();
+    expect(relationship.set).not.toHaveBeenCalled();
+    expect(unitsAnswer.set).not.toHaveBeenCalled();
+    expect(startFromConnector).not.toHaveBeenCalled();
+  });
+
+  it("chooses nothing before the yes", async () => {
+    await renderAtPath();
+
+    await expect.element(ask()).toBeVisible();
+    await expect.element(migrationCard()).not.toBeChecked();
+  });
+
+  it("leaves the path of a plan without Nightscout", async () => {
+    writePlan({ ids: ["dexcom"], accepted: false });
+    await render(SetupPage);
+    await ask().click();
+    await skipButton().click();
+
+    await expect.element(freshCard()).toBeChecked();
+  });
+
+  it("does not change a path that the person already took", async () => {
+    await renderAtPath();
+    await skipToDataSource();
+    await expect.element(sendingCopy()).toBeVisible();
+
+    await ask().click();
+
+    await expect.element(page.getByTestId("plan-in-use")).toBeVisible();
+    await expect.element(sendingCopy()).toBeVisible();
+    await expect.element(page.getByText("Step 4 of 6")).toBeVisible();
+  });
+
+  it("is asked of nobody but an owner", async () => {
+    appPage.data = { effectivePermissions: ["glucose.read", "tenant.settings"] };
+    await renderAtPath();
+
+    expect(ask().elements()).toHaveLength(0);
+  });
+
+  it("waits for the account of the first owner, and drops the yes of the person before", async () => {
+    appPage.data = { setupRequired: true, tenantExists: true };
+    writePlan({ ids: ["dexcom"], accepted: true });
+    await render(SetupPage);
+    expect(page.getByTestId("plan-in-use").elements()).toHaveLength(0);
+    await page.getByRole("button", { name: "Stub: attempt" }).click();
+    expect(readPlan()).toBeNull();
+
+    writePlan({ ids: ["dexcom"], accepted: false });
+    expect(ask().elements()).toHaveLength(0);
+    await page.getByRole("button", { name: "Stub: account made" }).click();
+
+    await expect.element(ask()).toBeVisible();
   });
 });

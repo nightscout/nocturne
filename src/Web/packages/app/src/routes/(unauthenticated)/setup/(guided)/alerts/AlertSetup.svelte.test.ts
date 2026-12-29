@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { AlertRuleChannelResponse, AlertSetupStatus, AlertSetupTest } from "#lib/api/index.js";
 
@@ -58,6 +58,8 @@ import {
 } from "#lib/api/index.js";
 import { page as pageState } from "$app/state";
 import { formatMediumDate } from "#lib/utils/formatting.js";
+import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+import { writePlan } from "#lib/setup-plan/plan-storage.js";
 import AlertSetup from "./AlertSetup.svelte";
 
 function status(overrides: Partial<AlertSetupStatus> = {}): AlertSetupStatus {
@@ -1112,5 +1114,51 @@ describe("alerts guided page", () => {
 
       await vi.waitFor(() => expect(lastSave().keepChannels).toBe(false));
     });
+  });
+});
+
+describe("the plan of a setup guide link", () => {
+  afterEach(() => {
+    writePlan(null);
+    guidePlan.restore();
+  });
+
+  const form = () => [
+    ...page
+      .getByRole("switch")
+      .elements()
+      .map((e) => e.getAttribute("aria-checked")),
+    ...page
+      .getByRole("spinbutton")
+      .elements()
+      .map((e) => (e as HTMLInputElement).value),
+    ...page
+      .getByRole("checkbox")
+      .elements()
+      .map((e) => e.getAttribute("aria-checked")),
+    ...page
+      .getByRole("radio")
+      .elements()
+      .map((e) => e.getAttribute("aria-checked")),
+  ];
+
+  it("is named beside where alerts go, and changes no choice, level or save", async () => {
+    const plain = await render(AlertSetup, { status: status(), voice: self });
+    await expect.element(urgentLowSwitch()).toBeVisible();
+    const before = form();
+    expect(before.length).toBeGreaterThan(6);
+    expect(page.getByTestId("alerts-planned").elements()).toHaveLength(0);
+    await plain.unmount();
+
+    writePlan({ ids: ["discord", "email", "sms", "dexcom"], accepted: true });
+    guidePlan.restore();
+    await render(AlertSetup, { status: status(), voice: self });
+
+    await expect
+      .element(page.getByTestId("alerts-planned"))
+      .toMatchTextContent(/In your plan: Discord and Email\. To add them/);
+    expect(form()).toEqual(before);
+    expect(api.save).not.toHaveBeenCalled();
+    expect(api.keep).not.toHaveBeenCalled();
   });
 });
