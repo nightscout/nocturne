@@ -349,8 +349,8 @@ public class ActivityDecomposerBatchTests : IDisposable
 
         var result = await _decomposer.DecomposeBatchAsync(activities, WriteOrigin.Backfill);
 
-        result.IsDeletedByUser(1).Should().BeTrue();
-        result.IsDeletedByUser(2).Should().BeFalse();
+        result.IsLeftOut(1).Should().BeTrue();
+        result.IsLeftOut(2).Should().BeFalse();
         result.SkippedDeleted.Should().Be(1);
         result.Wrote.Should().Equal(true, false, true, false);
         result.CreatedRecords.OfType<Activity>().Select(a => a.Type).Should().Equal("sleep", "exercise");
@@ -966,7 +966,7 @@ public class ActivityDecomposerBatchTests : IDisposable
         result.Wrote.Should().Equal(
             [true, false, true, false, true, false],
             "a new or changed record wrote; an unchanged re-send, a superseded duplicate and a user tombstone did not");
-        Enumerable.Range(0, 6).Where(result.IsDeletedByUser).Should().Equal([5]);
+        Enumerable.Range(0, 6).Where(result.IsLeftOut).Should().Equal([5]);
     }
 
     #region Helpers

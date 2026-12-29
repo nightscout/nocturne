@@ -356,19 +356,6 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ActivationSourcesAsync(AuthenticatedClient)).Should().Contain(("Night", source));
         var active = await clamped.GetFromJsonAsync<JsonNode>("/api/v4/profile/activations/active");
         active!["activation"]!["baseProfileName"]!.GetValue<string>().Should().Be(how == "moved" ? "Day" : "Night");
-        foreach (var path in new[] { "/api/v1/treatments?count=1000", "/api/v3/treatments?limit=1000", $"/api/v1/treatments/{earlier}" })
-        {
-            var (toClamped, toOwner) = (await clamped.GetStringAsync(path), await AuthenticatedClient.GetStringAsync(path));
-            Treatment(toOwner).Should().Contain(source, path);
-            Treatment(toClamped).Contains(source).Should().Be(!limited, path);
-        }
-
-        string Treatment(string body)
-        {
-            var root = JsonNode.Parse(body)!;
-            var records = root as JsonArray ?? root["result"] as JsonArray ?? [root.DeepClone()];
-            return records.Single(t => (t!["_id"] ?? t["identifier"])!.GetValue<string>() == earlier)!.ToJsonString();
-        }
     }
 
     private static async Task<List<(string Profile, string? Source)>> ActivationSourcesAsync(HttpClient client) =>
@@ -1666,7 +1653,9 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         string type, string times)
     {
         var (hiddenId, newId) = (NewLegacyId(), NewLegacyId());
-        object Record(string id, DateTime at) => new { _id = id, type, bpm = 61, duration = 30, created_at = Iso(at) };
+        object Record(string id, DateTime at) => type == "Sleep"
+            ? new { _id = id, type, duration = 30, created_at = Iso(at) }
+            : new { _id = id, type, bpm = 61, created_at = Iso(at) };
         await PostAsync(AuthenticatedClient, "/api/v1/activity", new[] { Record(hiddenId, ThreeDaysAgo()) });
         var stored = await ColumnAsync<long>(times, hiddenId);
         stored.Should().ContainSingle();

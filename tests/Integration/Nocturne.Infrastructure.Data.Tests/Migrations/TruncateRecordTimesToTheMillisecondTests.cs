@@ -137,6 +137,7 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("temp_basals", "loop_withholding", "smallint NOT NULL DEFAULT 0"),
         ("state_spans", "loop_withholding", "smallint NOT NULL DEFAULT 0"),
         ("profile_activations", "loop_withholding", "smallint NOT NULL DEFAULT 0"),
+        ("profile_activations", "reopened_into_window", "boolean NOT NULL DEFAULT false"),
         ("sensor_state_reports", "transmitter_battery_percent", "integer"),
         ("sensor_state_reports", "sensor_life_left_minutes", "integer"),
         ("pump_snapshots", "scheduled_basal_rate", "double precision"),
