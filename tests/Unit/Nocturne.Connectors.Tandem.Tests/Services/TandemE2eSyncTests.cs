@@ -2383,6 +2383,8 @@ public partial class TandemE2eSyncTests
 
         public Task<bool> RedateBGChecksAsync(IEnumerable<BGCheck> records, string source, CancellationToken ct = default) =>
             FailRedates ? Task.FromResult(false) : Record(RedatedBGChecks, records);
+        public Task<bool> RecordAidConfigurationAsync(Settings document, string source, CancellationToken ct = default) => Task.FromResult(true);
+
         public Task<bool> RedateDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, CancellationToken ct = default) =>
             FailRedates ? Task.FromResult(false) : Record(RedatedDeviceEvents, records);
         public List<PumpSnapshot> RedatedPumpSnapshots { get; } = [];
