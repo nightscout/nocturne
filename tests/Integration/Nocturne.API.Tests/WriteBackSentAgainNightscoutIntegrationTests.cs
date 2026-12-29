@@ -111,7 +111,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     public async Task AChangeOfTheCarbsOfAMealWrittenOntoADocumentThatStayed_IsHeldOnce(string change)
     {
         await LeaveADocumentForThePumpAsync();
-        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+        await UploadAsync("v1 POST", And(MealOfALoop(MongoObjectId.NewObjectId()), d => d["notes"] = "lunch"));
         await AssertTotalAsync(2, 30);
         var carbs = await OneV4Async(Carbs);
         var served = (await StoredAsync(Treatments)).Single(d => DoseOf(d).Carbs > 0);
@@ -133,7 +133,42 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
                 break;
         }
 
-        await AssertTotalAsync(2, change.EndsWith("edit", StringComparison.Ordinal) ? 40 : 0);
+        var isEdit = change.EndsWith("edit", StringComparison.Ordinal);
+        await AssertTotalAsync(2, isEdit ? 40 : 0);
+        if (isEdit)
+            (await TreatmentsUpstreamAsync()).Should().ContainSingle(d => (string?)d["notes"] == "lunch");
+    }
+
+    /// <summary>Nightscout holds more carbs of a meal in a document of their own.</summary>
+    [Fact]
+    public async Task CarbsAddedToAMealWrittenOntoADocumentThatStayed_AreHeldBesideIt()
+    {
+        await LeaveADocumentForThePumpAsync();
+        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+        var group = Guid.Parse((string)(await OneV4Async(Carbs))["correlationId"]!);
+
+        await CreateV4Async(Carbs, And(CarbsOf(5, group), d => d["timestamp"] = Iso(_at.AddSeconds(20))));
+
+        await AssertTotalAsync(2, 35);
+    }
+
+    /// <summary>
+    /// Another app's document holds the dose, which a pump reports too, and a person enters it again. Nothing had stayed, so
+    /// their bolus is no second dose, and only carbs of theirs are new.
+    /// </summary>
+    [Fact]
+    public async Task ADoseEnteredAgainBesideAPulledCopy_SendsOnlyItsCarbs()
+    {
+        await WriteUpstreamAsync(Treatments, Uploaded(2));
+        await SyncAsync();
+        await ReportFromPumpAsync(2);
+        var group = Guid.CreateVersion7();
+
+        await CreateV4Async(Boluses, And(BolusOf(2, group), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+        await AssertTotalAsync(2, 0);
+
+        await CreateV4Async(Carbs, And(CarbsOf(30, group), d => d["timestamp"] = Iso(_at.AddSeconds(7))));
+        await AssertTotalAsync(2, 30);
     }
 
     private Task EditCarbsAsync(JsonObject carbs, double grams) => V4Async(

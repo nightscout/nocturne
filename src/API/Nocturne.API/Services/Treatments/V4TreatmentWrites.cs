@@ -937,20 +937,33 @@ internal sealed class V4TreatmentWrites(
             if (whole[i] is not null || bolus.Model != typeof(Bolus) || changes.HeldElsewhere.ContainsKey(bolus.Id))
                 continue;
 
-            List<int> meal = [.. Enumerable.Range(0, rows.Count).Where(at => IsHalf(rows[at]) && IsLeftOf(bolus, rows[at]))];
-            var isSentAgain = changes.SentAgain.Contains(bolus.Key, StringComparer.OrdinalIgnoreCase);
-            var hasChanged = meal.Any(at => changes.Written.ContainsKey(rows[at].Id)) || changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(bolus, gone));
-            if (!isSentAgain && !(hasChanged && await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is not null))
+            // Another bolus of the group that reads serve has the carbs then.
+            List<int> beside = [.. Enumerable.Range(0, rows.Count).Where(at => IsLeftOf(bolus, rows[at]) && whole[at]?.Insulin is null)];
+            if (LegacyTreatmentTables.AssembleWritten([.. beside.Select(at => rows[at].Record).OfType<IV4Record>()])
+                    .Find(treatment => Carries(treatment, bolus)) is not { } document)
                 continue;
 
-            var document = LegacyTreatmentTables.AssembleWritten([.. meal.Select(at => rows[at].Record).OfType<IV4Record>()])[0];
-            if (meal.Where(at => rows[at].Model == typeof(CarbIntake)).Select(at => whole[at]).FirstOrDefault(carbs => carbs is not null) is { } carbs)
+            List<int> meal = [.. beside.Where(at => Carries(document, rows[at]))];
+            if (!changes.SentAgain.Contains(bolus.Key, StringComparer.OrdinalIgnoreCase))
+            {
+                var hasLostAHalf = changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(bolus, gone));
+                var hasChanged = hasLostAHalf || (meal.Count > 1 && meal.Any(at => changes.Written.ContainsKey(rows[at].Id)));
+                // A copy the Nightscout connector pulled holds the dose too, but nothing of the meal.
+                if (!hasChanged || !(await sentRecords.GetSentRowsAsync([bolus.Id], ct)).Contains(bolus.Id)
+                    || await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is null)
+                    continue;
+            }
+
+            if (beside.Where(at => rows[at].Id == document.CarbsRecordId).Select(at => whole[at]).FirstOrDefault() is { } carbs)
                 (document.FoodType, document.Fat, document.Protein) = (carbs.FoodType, carbs.Fat, carbs.Protein);
             foreach (var at in meal)
                 whole[at] = document;
         }
 
         return whole;
+
+        static bool Carries(Treatment treatment, Row row) =>
+            treatment.RecordId == row.Id || treatment.CarbsRecordId == row.Id || treatment.DosePartIds.Contains(row.Id);
     }
 
     private async Task<IReadOnlyList<Treatment?>> ServedAsync(IReadOnlyList<Row> rows, CancellationToken ct) =>
