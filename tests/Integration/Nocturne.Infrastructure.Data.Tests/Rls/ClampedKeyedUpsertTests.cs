@@ -397,6 +397,36 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SleepSession_StoredBeforeTheWindow_KeepsAPersonsEditAndDoesNotAnswerIt()
+    {
+        var start = DateTime.UtcNow.AddDays(-7);
+        await using (var unclamped = _provider.CreateAsyncScope())
+        {
+            TenantReaderData.Resolve(unclamped.ServiceProvider, _tenant);
+            await new SleepSessionRepository(Factory(unclamped), time: TimeProvider.System).UpsertSessionAsync(
+                Session(start, "sleep-edited", createdAt: null));
+            await using var db = await Factory(unclamped).CreateAsync();
+            var stored = await db.SleepSessions.SingleAsync(s => s.OriginalId == "sleep-edited");
+            (stored.SleepScore, stored.EditedFields) = (12, ["SleepScore", "Stages"]);
+            db.SleepStages.Add(new SleepStageEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = _tenant, SleepSessionId = stored.Id, StartTime = start, EndTime = start.AddHours(1), Stage = "Deep",
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using var scope = ClampedScope();
+        var answered = await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(
+            Session(start, "sleep-edited", createdAt: null));
+
+        (answered.SleepScore, answered.Stages).Should().BeEquivalentTo(((short?)null, new List<SleepStageInterval>()));
+        await using var read = await OwnerAsync();
+        var row = await read.SleepSessions.AsNoTracking().Include(s => s.Stages).SingleAsync(s => s.OriginalId == "sleep-edited");
+        row.SleepScore.Should().Be(12);
+        row.Stages.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task SleepSession_UserDeletedBeforeTheWindow_IsRefusedWithoutNamingTheStoredRow()
     {
         var start = DateTime.UtcNow.AddDays(-7);
