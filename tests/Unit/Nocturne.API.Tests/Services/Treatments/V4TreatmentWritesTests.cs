@@ -43,11 +43,11 @@ public class V4TreatmentWritesTests
     public V4TreatmentWritesTests() => Removes(_ => true);
 
     /// <summary>Has each deleted row that <paramref name="removed"/> picks give the document of its own key.</summary>
-    private void Removes(Func<Guid, bool> removed) =>
+    private void Removes(Func<Guid, bool> removed, bool originals = false) =>
         _sent.Setup(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, bool _, CancellationToken _) =>
             [
-                .. ids.Where(removed).Select(id => new DeletedDocument(id, new SentDocument(_keys.GetValueOrDefault(id) ?? id.ToString(), IsNocturnes: true), HeldLive: false)),
+                .. ids.Where(removed).Select(id => new DeletedDocument(id, new SentDocument(_keys.GetValueOrDefault(id) ?? id.ToString(), IsNocturnes: !originals), HeldLive: false)),
             ]);
 
     private readonly Dictionary<Guid, string> _keys = [];
@@ -225,6 +225,98 @@ public class V4TreatmentWritesTests
         _upstream.Verify(u => u.DeleteUpstreamAsync(
             It.Is<Treatment>(t => t.RecordId == _bolus.Id), It.Is<IReadOnlyCollection<SentDocument>>(keys => keys.Single().Id == key),
             It.IsAny<CancellationToken>()), Times.Exactly(named ? 1 : 0));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AMealDeletedDuringItsSend_LeavesTheOriginalALocalDeleteLeaves(bool goesUpstream)
+    {
+        _duringTheSend = () =>
+        {
+            _stored = [];
+            if (goesUpstream)
+                Writes().NoteUpstreamDelete([_bolus.Id]);
+        };
+        Removes(id => id == _bolus.Id, originals: true);
+
+        await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
+
+        _upstream.Verify(u => u.DeleteUpstreamAsync(
+            It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<SentDocument>>(), It.IsAny<CancellationToken>()), Times.Exactly(goesUpstream ? 1 : 0));
+    }
+
+    /// <summary>The carbs would count twice, in the original and in the document of their own they get.</summary>
+    [Fact]
+    public async Task WhatIsLeftOfAMealALocalDeleteTookTheBolusOf_TakesThePlaceOfItsOriginal()
+    {
+        var carbs = Carbs("phone");
+        _upstream.Setup(u => u.HoldsAnothersAsync(carbs.Id.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        _duringTheSend = () => _stored = [carbs];
+        Removes(id => id == _bolus.Id, originals: true);
+
+        await SendAsync(carbs, Edited(4));
+
+        _updates.Select(t => (t.Insulin, t.Carbs)).Should().Equal((4d, 25d), (null, 25d));
+        _absorbed[^1].Should().Equal(new SentDocument(_bolus.Id.ToString(), IsNocturnes: false));
+    }
+
+    /// <summary>The original never held the carbs, whose own is there, so nothing counts twice beside it.</summary>
+    [Fact]
+    public async Task WhatIsLeftOfAMealALocalDeleteTookTheBolusOf_LeavesAnOriginalSentWithoutIt()
+    {
+        var carbs = Carbs(DataSources.NightscoutConnector);
+        _duringTheSend = () => _stored = [carbs];
+        Removes(id => id == _bolus.Id, originals: true);
+
+        await SendAsync(carbs, Edited(4));
+
+        _updates[0].Carbs.Should().BeNull();
+        _updates.Should().HaveCount(2);
+        _absorbed.Should().AllSatisfy(absorbed => absorbed.Should().BeEmpty());
+        _upstream.Verify(u => u.DeleteUpstreamAsync(
+            It.IsAny<Treatment>(), It.IsAny<IReadOnlyCollection<SentDocument>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    /// <summary>A bulk delete took the bolus while its carbs were live, which a single delete then took from the original too.</summary>
+    [Fact]
+    public async Task AnOriginalALocalDeleteLeft_GoesOnceItsLastRowIsDeletedUpstream()
+    {
+        var carbs = Carbs("phone");
+        carbs.LegacyId = _bolus.LegacyId = "meal";
+        var heldLive = true;
+        _duringTheSend = () =>
+        {
+            _stored = [carbs];
+            _duringTheSend = () =>
+            {
+                (_stored, heldLive, _moved) = ([], false, carbs.Id);
+                Writes().NoteUpstreamDelete([carbs.Id]);
+            };
+        };
+        _sent.Setup(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, bool _, CancellationToken _) =>
+                [.. ids.Select(id => new DeletedDocument(id, new SentDocument("meal", IsNocturnes: false), heldLive))]);
+
+        await SendAsync(carbs, Edited(4));
+
+        _upstream.Verify(u => u.DeleteUpstreamAsync(
+            It.IsAny<Treatment>(), It.Is<IReadOnlyCollection<SentDocument>>(documents => documents.Single().Id == "meal"), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ADelete_TellsOverlappingSendsThatItGoesUpstream_BeforeItReadsWhatWasSent()
+    {
+        var other = Writes();
+        bool? told = null;
+        _sent.Setup(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .Callback(() => told ??= other.IsDeletedUpstream(_bolus.Id, null)).ReturnsAsync([]);
+        var changes = Collecting();
+        changes.Deleted[_bolus.Id] = V4TreatmentChanges.RowOf(_bolus)!;
+
+        await SendAsync(changes);
+
+        told.Should().BeTrue();
     }
 
     [Fact]
@@ -649,6 +741,28 @@ public class V4TreatmentWritesTests
 
         _updates.Should().ContainSingle().Which.Insulin.Should().Be(3);
         _absorbed.Should().ContainSingle().Which.Should().Equal(stayed);
+    }
+
+    /// <summary>A connector can link thousands of foods to its own carbs, none of which goes upstream.</summary>
+    [Fact]
+    public async Task TheFoodOfAConnectorsOwnCarbs_WaitsForNoOtherSend()
+    {
+        var own = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 20, LegacyId = "pump-1", DataSource = "pump-connector" };
+        _connectors.Add(own.Id);
+        var hung = new TaskCompletionSource();
+        _answer = _ => hung.Task;
+        var other = SendAsync(Edited(5), _bolus);
+        var food = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { OnlySent = true };
+        food.CarbsWithFoods[own.Id] = 0;
+
+        await _sender().SendAsync(food).WaitAsync(TimeSpan.FromSeconds(30));
+
+        other.IsCompleted.Should().BeFalse();
+        hung.SetResult();
+        await other;
+        _updates.Should().ContainSingle().Which.Carbs.Should().BeNull();
     }
 
     /// <summary>The document sent carries what the app sent again, so the app's own would count that twice.</summary>

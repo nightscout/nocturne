@@ -100,10 +100,11 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
                 versions.Add((version, key));
         }
 
-        var startedAt = (await _activations.GetRangeAsync(fromMs, toMs, ct))
-            .Select(s => s.Active.Activation)
-            .DistinctBy(a => a.Id)
-            .ToLookup(a => a.Mills);
+        var startedAt = (await _activations.GetRangeAsync(fromMs, toMs, ct)
+                .Select(s => ProfileActivationDto.From(s.Active.Activation))
+                .DistinctBy(a => a.Id)
+                .ToListAsync(ct))
+            .ToLookup(a => a.StartMills);
 
         var history = new ProfileHistory { Versions = [.. versions.Select(v => v.Version)] };
         foreach (var (before, after) in history.Versions.Zip(history.Versions.Skip(1)))
@@ -117,9 +118,7 @@ internal sealed class ProfileHistoryService : IProfileHistoryService
                 Percentage = after.Percentage,
                 PreviousTimeshiftHours = before.TimeshiftHours,
                 TimeshiftHours = after.TimeshiftHours,
-                Activation = startedAt[after.StartMills].FirstOrDefault() is { } activation
-                    ? ProfileActivationDto.From(activation)
-                    : null,
+                Activation = startedAt[after.StartMills].FirstOrDefault(),
                 Attributes =
                 [
                     .. new[]

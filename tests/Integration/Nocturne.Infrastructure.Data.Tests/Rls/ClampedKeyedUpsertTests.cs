@@ -420,13 +420,15 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
 
         await using var scope = ClampedScope();
         var sent = Session(start, "sleep-edited", createdAt: null);
-        sent.SentAsActivity = sentAsActivity;
+        (sent.SentAsActivity, sent.SentWithoutLength, sent.EndTime) = (sentAsActivity, sentAsActivity, start.AddHours(9));
         var answered = await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(sent);
 
-        (answered.SleepScore, answered.Stages).Should().BeEquivalentTo(((short?)null, new List<SleepStageInterval>()));
+        (answered.SleepScore, answered.Stages, answered.EndTime)
+            .Should().BeEquivalentTo(((short?)null, new List<SleepStageInterval>(), start.AddHours(9)));
         await using var read = await OwnerAsync();
         var row = await read.SleepSessions.AsNoTracking().Include(s => s.Stages).SingleAsync(s => s.OriginalId == "sleep-edited");
         row.SleepScore.Should().Be(12);
+        (row.EndTime - row.StartTime).Should().Be(TimeSpan.FromHours(sentAsActivity ? 8 : 9));
         row.Stages.Should().ContainSingle();
     }
 

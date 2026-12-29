@@ -2677,7 +2677,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
 
         var stored = await LoadStoredAsync(treatments.Select(t => t.Id), ct);
-        MarkDosesBeside(treatments, stored);
+        await MarkDosesBesideAsync(treatments, stored, ct);
         var classifications = treatments.Select(ClassifyTreatment).ToList();
         stored = stored with { OfAnother = HeldForAnotherRecord(treatments, classifications) };
         var storedCorrelations = stored.CorrelationIds();
@@ -3700,9 +3700,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// Marks each treatment under whose id a dose is stored beside a temp basal, a fingerstick or another event
     /// (<see cref="Treatment.HasDoseBeside"/>). Once one half of the dose was deleted, the document holds the other alone,
-    /// and an edit of it, here or at Nightscout, must not take that half for one the event type has no place for.
+    /// and an edit of it, here or at Nightscout, must not take that half for one the event type has no place for. A temp
+    /// basal is marked for a bolus that a person deleted too, whose insulin would else come back as what it delivered.
     /// </summary>
-    private static void MarkDosesBeside(IReadOnlyList<Treatment> treatments, StoredRows stored)
+    private async Task MarkDosesBesideAsync(IReadOnlyList<Treatment> treatments, StoredRows stored, CancellationToken ct)
     {
         var kinds = stored.Kinds();
         var extended = stored.Group.Where(r => r.IsExtendedBolus).Select(r => r.LegacyId).ToHashSet(StringComparer.Ordinal);
@@ -3710,10 +3711,21 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         {
             if (treatment.Id is { } id && kinds.TryGetValue(id, out var held) && held.Overlaps(DoseModels) && !extended.Contains(id)
                 && (held.Overlaps(EventModels) || stored.SpanKeys.ContainsKey(id)))
-            {
-                treatment.HasDoseBeside = true;
-                UnreadDoseFields.MarkRateBesideDose(treatment);
-            }
+                Mark(treatment);
+        }
+
+        var delivered = treatments.Where(t => t is { Id: not null, DeliveryIsFromInsulin: true }).ToLookup(t => t.Id!, StringComparer.Ordinal);
+        if (delivered.Count == 0)
+            return;
+
+        var deleted = (await _repositories.Boluses.GetHeldLegacyIdsAsync([.. delivered.Select(t => t.Key)], ct)).DeletedByUser;
+        foreach (var treatment in delivered.Where(t => deleted.Contains(t.Key)).SelectMany(t => t))
+            Mark(treatment);
+
+        static void Mark(Treatment treatment)
+        {
+            treatment.HasDoseBeside = true;
+            UnreadDoseFields.MarkRateBesideDose(treatment);
         }
     }
 
@@ -6900,7 +6912,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// classifies as a profile switch also hashes its percentage, timeshift and embedded profile, and one
     /// that carries a <c>location</c> or <c>arrow</c> hashes both, a Combo Bolus its extended part, so one stored
     /// before that part was is written again when it is read again, as is a temp basal whose rate or length was worked
-    /// out from the dose sent with it, and one with <see cref="Treatment.UnreadDoses"/>
+    /// out from the dose sent with it or from an insulin of 0, and one with <see cref="Treatment.UnreadDoses"/>
     /// hashes which, so a treatment without them keeps the fingerprint its rows were stamped with, and an unread
     /// dose is told from a removed one. The fields it only keeps are a part of their own
     /// (<see cref="KeptFieldsFingerprint"/>).
@@ -6920,7 +6932,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             fields = [.. fields, t.Location, t.Arrow];
         if (ExtendedBolusPart.Of(t) is { } extended)
             fields = [.. fields, extended.Rate, extended.DurationMs, t.EnteredInsulin];
-        if (TreatmentFallbackKey.HoldsFood(t) && (t.Rate != t.RateWithAnyInsulin || t.Duration != t.DurationWithAnyInsulin))
+        if (TreatmentTypes.IsTempBasal(t.EventType) && (TreatmentFallbackKey.HoldsFood(t) || t.Insulin is <= 0)
+            && (t.Rate != t.RateWithAnyInsulin || t.Duration != t.DurationWithAnyInsulin))
             fields = [.. fields, "dose beside"];
         if (t.UnreadDoses != UnreadDoses.None)
             fields = [.. fields, $"unread {t.UnreadDoses}"];

@@ -11,7 +11,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.DeviceStatusExtras
 /// </summary>
 [Table("device_status_extras")]
-public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified, IWriteBackSentId, IWriterStamped
+public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified, ISourcedEntity, IObservationTimestamped, IWriteBackSentId, IWriterStamped
 {
     /// <inheritdoc />
     [AuditIgnored]
@@ -50,14 +50,12 @@ public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletabl
     public DateTime Timestamp { get; set; }
 
     /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceStatusExtras.Device"/>
-    [Column("device")]
+    [Column("device", TypeName = "text")]
+    [MaxLength(RecordColumnLengths.Provenance)]
+    [FitToColumn]
     public string? Device { get; set; }
 
     /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceStatusExtras.DataSource"/>
-    /// <remarks>
-    /// Outside <see cref="ISourcedEntity"/>, whose tables are <see cref="V4RecordTables"/> and counted per source: this
-    /// row is a part of its status.
-    /// </remarks>
     [Column("data_source")]
     [MaxLength(RecordColumnLengths.Provenance)]
     public string? DataSource { get; set; }

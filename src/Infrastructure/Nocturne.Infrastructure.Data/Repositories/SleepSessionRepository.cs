@@ -262,8 +262,7 @@ public class SleepSessionRepository : ISleepSessionRepository
                     (answer.CreatedAt, answer.Source, answer.OriginalId, answer.DataSource) = sent;
                 }
 
-                // Of a deleted night only what a person changed comes back, not what its source measured.
-                await KeepEditsAsync(ctx, existing, entity, session.SentAsActivity && existing.DeletedAt is null, hidden, token);
+                await KeepEditsAsync(ctx, existing, entity, session, hidden, token);
                 if (hidden)
                     HistoryClampRefusalException.ThrowIfRefused(ctx, entity.EndTime);
                 ctx.SleepSessions.Remove(existing);
@@ -280,14 +279,14 @@ public class SleepSessionRepository : ISleepSessionRepository
 
     /// <summary>Gives <paramref name="replacement"/> what it keeps of <paramref name="stored"/>, whose place it takes (<see cref="PersonEdits"/>).</summary>
     private static async Task KeepEditsAsync(
-        NocturneDbContext ctx, SleepSessionEntity stored, SleepSessionEntity replacement, bool sentAsActivity, bool hidden,
+        NocturneDbContext ctx, SleepSessionEntity stored, SleepSessionEntity replacement, SleepSession sent, bool hidden,
         CancellationToken ct)
     {
-        if (!PersonEdits.ReadsWhole(stored, sentAsActivity, ctx.AuditContext))
+        if (!PersonEdits.ReadsWhole(stored, sent, ctx.AuditContext))
             return;
 
         var whole = hidden ? await ctx.WriteWithHistoryClampLiftedAsync(ReadAsync, ct) : await ReadAsync(ct);
-        PersonEdits.Onto(whole, replacement, sentAsActivity, ctx.AuditContext);
+        PersonEdits.Onto(whole, replacement, sent, ctx.AuditContext);
 
         // Untracked, so the save of the removed row leaves its stages and samples to the database.
         Task<SleepSessionEntity> ReadAsync(CancellationToken token) =>
@@ -370,7 +369,7 @@ public class SleepSessionRepository : ISleepSessionRepository
             entity.CreatedAt = existing.CreatedAt;
             entity.WriteBackSentFingerprint = existing.WriteBackSentFingerprint;
             (entity.DataSource, entity.UpstreamFingerprint) = (existing.DataSource, existing.UpstreamFingerprint);
-            await KeepEditsAsync(ctx, existing, entity, session.SentAsActivity, hidden: false, token);
+            await KeepEditsAsync(ctx, existing, entity, session, hidden: false, token);
             ctx.SleepSessions.Remove(existing);
             await ctx.SaveChangesAsync(token);
 

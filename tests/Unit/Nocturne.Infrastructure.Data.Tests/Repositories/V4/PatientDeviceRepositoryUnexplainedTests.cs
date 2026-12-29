@@ -57,7 +57,7 @@ public sealed class PatientDeviceRepositoryUnexplainedTests : IDisposable
         var device = await _repo.CreateAsync(Cgm(), WriteOrigin.Live);
 
         (await _repo.GetUnexplainedAsync()).Should().ContainSingle()
-            .Which.Should().BeEquivalentTo(new UnexplainedDevice(device, _clock.GetUtcNow().UtcDateTime));
+            .Which.Should().BeEquivalentTo(new UnexplainedDevice(device, _clock.GetUtcNow().UtcDateTime, IsDeleted: false));
     }
 
     public static TheoryData<string, bool> Edits => new()
@@ -121,13 +121,38 @@ public sealed class PatientDeviceRepositoryUnexplainedTests : IDisposable
     }
 
     [Fact]
-    public async Task A_deleted_device_is_not_listed()
+    public async Task A_deleted_CGM_is_listed_as_deleted_until_it_is_finished()
     {
-        var device = await _repo.CreateAsync(Cgm(), WriteOrigin.Live);
+        var device = await AddFinishedAsync();
+        _clock.Advance(TimeSpan.FromMinutes(1));
 
         await _repo.DeleteAsync(device.Id, WriteOrigin.Live);
 
-        (await _repo.GetUnexplainedAsync()).Should().BeEmpty();
+        var listed = (await _repo.GetUnexplainedAsync()).Should().ContainSingle().Subject;
+        (listed.Device.Id, listed.Since, listed.IsDeleted).Should().Be((device.Id, _clock.GetUtcNow().UtcDateTime, true));
+        await FinishAsync();
+
+        await _repo.MarkUnexplainedAsync(device.Id);
+        (await _repo.GetUnexplainedAsync()).Should().ContainSingle().Which.IsDeleted.Should().BeTrue();
+    }
+
+    /// <summary>One that is still listed can have been a CGM before, whose sensor sessions were not taken back yet.</summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_deleted_pump_is_listed_only_when_it_was(bool finished, bool listed)
+    {
+        var pump = Cgm();
+        pump.DeviceCategory = DeviceCategory.InsulinPump;
+        var device = await _repo.CreateAsync(pump, WriteOrigin.Live);
+        if (finished)
+            await FinishAsync();
+        _clock.Advance(TimeSpan.FromMinutes(1));
+
+        await _repo.DeleteAsync(device.Id, WriteOrigin.Live);
+
+        (await _repo.GetUnexplainedAsync()).Select(d => (d.IsDeleted, d.Since)).Should()
+            .Equal(listed ? [(true, _clock.GetUtcNow().UtcDateTime)] : []);
     }
 
     [Theory]
@@ -137,14 +162,14 @@ public sealed class PatientDeviceRepositoryUnexplainedTests : IDisposable
     {
         var device = await AddFinishedAsync();
         await _repo.DeleteAsync(device.Id, WriteOrigin.Live);
-        (await _repo.MarkUnexplainedAsync(device.Id)).Should().BeFalse("it is deleted");
+        await FinishAsync();
 
         if (bulk)
             await _repo.BulkRestoreAsync([device.Id], WriteOrigin.Live);
         else
             await _repo.RestoreAsync(device.Id, WriteOrigin.Live);
 
-        (await _repo.GetUnexplainedAsync()).Should().ContainSingle();
+        (await _repo.GetUnexplainedAsync()).Should().ContainSingle().Which.IsDeleted.Should().BeFalse();
     }
 
     [Fact]
@@ -152,7 +177,7 @@ public sealed class PatientDeviceRepositoryUnexplainedTests : IDisposable
     {
         var device = await AddFinishedAsync();
 
-        (await _repo.MarkUnexplainedAsync(device.Id)).Should().BeTrue();
+        await _repo.MarkUnexplainedAsync(device.Id);
 
         (await _repo.GetUnexplainedAsync()).Should().ContainSingle().Which.Since.Should().Be(_clock.GetUtcNow().UtcDateTime);
     }

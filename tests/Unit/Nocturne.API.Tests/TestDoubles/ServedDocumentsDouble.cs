@@ -70,6 +70,8 @@ internal sealed class ServedDocumentsDouble
     /// <summary>The ids of entries and statuses that are stored and that no legacy read serves.</summary>
     public HashSet<string> StoredUnserved { get; } = [];
 
+    public bool WriterIsClamped { get; set; }
+
     public int Reads { get; private set; }
 
     /// <summary>Thrown by every read, when set.</summary>
@@ -78,7 +80,8 @@ internal sealed class ServedDocumentsDouble
     /// <summary>What one request has of it.</summary>
     public ServedDocuments OfARequest() => new(
         new OverlappingWrites(_recent, SettableTenantAccessor.Resolved(), NullLogger<OverlappingWrites>.Instance),
-        _services.GetRequiredService<IServiceScopeFactory>(), SettableTenantAccessor.Resolved(), NullLogger<ServedDocuments>.Instance);
+        _services.GetRequiredService<IServiceScopeFactory>(), SettableTenantAccessor.Resolved(),
+        Mock.Of<ICategoryReadContext>(reader => reader.IsHistoryClamped == WriterIsClamped), NullLogger<ServedDocuments>.Instance);
 
     private T? Read<T>(string id) where T : class
     {

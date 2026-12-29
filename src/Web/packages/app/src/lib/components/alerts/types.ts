@@ -1266,6 +1266,15 @@ export function isStoredChannel(channel: ChannelDef): boolean {
   return channel.storedDestination === channel.destination;
 }
 
+/**
+ * Whether a save is needed to know the state of a row. A stored channel that is removed and added
+ * again sends the same request as before, but only the answer to a save says whether it has
+ * stopped.
+ */
+export function hasUnreadState(channels: ChannelDef[]): boolean {
+  return channels.some((c) => c.id === undefined);
+}
+
 /** The state of the channel as edited: none once its destination is not the stored one. */
 export function currentChannelState(channel: ChannelDef): ChannelState {
   return isStoredChannel(channel) ? channel : {};
@@ -1326,6 +1335,8 @@ export function markChannelsSaved(
       edited.metadata = row.metadata;
     if (row.fromLevel !== was.fromLevel) edited.fromLevel = row.fromLevel;
     if (row.hasSecret !== was.hasSecret) edited.hasSecret = row.hasSecret;
+    // Without an older secret behind it, the one that was typed and cleared again leaves none.
+    if (was.secret && !row.secret && !keepsStoredSecret(was)) edited.hasSecret = false;
     // A typed secret is stored now, but only for the address it was sent with.
     const secret = moved || row.secret !== was.secret ? row.secret : undefined;
     Object.assign(row, now, edited, { secret });

@@ -9,6 +9,7 @@
     "./schemas": "./src/schemas.ts",
     "./known-oauth-clients": "./src/known-oauth-clients.ts",
     "./credential-routes": "./src/credential-routes.ts",
+    "./scope-rules": "./src/scope-rules.ts",
     "./openapi.json": "./src/openapi.json"
   },
   "scripts": {
