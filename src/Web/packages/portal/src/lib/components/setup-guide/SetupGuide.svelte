@@ -1,0 +1,51 @@
+<script lang="ts">
+  import { afterNavigate } from "$app/navigation";
+  import { page } from "$app/state";
+  import { onMount } from "svelte";
+  import ChapterDone from "./ChapterDone.svelte";
+  import FrontPage from "./FrontPage.svelte";
+  import { guide } from "./guide.svelte.js";
+  import OnePage from "./OnePage.svelte";
+  import PlanMap from "./PlanMap.svelte";
+  import PrototypeBar from "./PrototypeBar.svelte";
+  import QuestionScreen from "./QuestionScreen.svelte";
+  import { screenOf } from "./screens.js";
+  import StepScreen from "./StepScreen.svelte";
+  import WelcomeBack from "./WelcomeBack.svelte";
+
+  onMount(() => guide.start());
+
+  // The build has no hash and no saved plan, so it renders the front page.
+  const screen = $derived(guide.started ? screenOf(page.url.hash) : screenOf(""));
+  const place = $derived(screen.kind === "step" ? guide.find(screen.id) : undefined);
+  const chapter = $derived(
+    screen.kind === "done" ? guide.plan.chapters.find(({ id }) => id === screen.id) : undefined
+  );
+  const started = $derived(guide.started && guide.begun);
+
+  afterNavigate(({ type }) => {
+    if (type === "enter") return;
+    window.scrollTo(0, 0);
+    document.querySelector<HTMLElement>("[data-guide-heading]")?.focus({ preventScroll: true });
+  });
+</script>
+
+<PrototypeBar />
+<!-- As tall as the window, so the site's footer does not compete with a short question. -->
+<div class="container mx-auto min-h-[calc(100svh-6rem)] max-w-5xl px-4 pb-16">
+  {#if screen.kind === "question"}
+    {#key screen.id}<QuestionScreen id={screen.id} />{/key}
+  {:else if screen.kind === "step" && place}
+    {#key `${place.step.id}${screen.stuck}`}<StepScreen {place} stuck={screen.stuck} />{/key}
+  {:else if chapter}
+    <ChapterDone {chapter} />
+  {:else if screen.kind === "print"}
+    <OnePage />
+  {:else if screen.kind !== "front"}
+    <PlanMap />
+  {:else if started}
+    <WelcomeBack />
+  {:else}
+    <FrontPage />
+  {/if}
+</div>
