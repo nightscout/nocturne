@@ -385,7 +385,7 @@ internal class TreatmentService : ITreatmentService
             return null;
 
         TreatmentClientId.DropKept(echo, TreatmentClientId.AllOf(sent));
-        // A state span is written under its key and served under its own id.
+        // The write names it by its key, which reads do not serve for a state span or for one that was refused.
         echo.Id = stored.Id;
         return echo;
     }
