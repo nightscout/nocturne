@@ -233,7 +233,7 @@ internal abstract class ConnectorPublisherBase
     /// (<see cref="ITreatmentService.SendChangedByConnectorAsync"/>), also when it failed after its commit: the next publish
     /// of them finds nothing changed.
     /// </summary>
-    private async Task<BulkWrite<TRecord>> SendingChangedAsync<TRecord>(Func<Task<BulkWrite<TRecord>>> write)
+    protected async Task<BulkWrite<TRecord>> SendingChangedAsync<TRecord>(Func<Task<BulkWrite<TRecord>>> write)
         where TRecord : class, IV4Record
     {
         BulkWrite<TRecord> written;

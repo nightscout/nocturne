@@ -346,8 +346,8 @@ internal sealed class V4TreatmentWrites(
     private async Task TakeLeftOutAsync(V4TreatmentChanges changes, CancellationToken ct)
     {
         var copies = (await sentRecords.GetCopiesOfTakenBackAsync(changes.SentAgain, ct)).ToList();
-        // What upstream never held in the document stays out of it, as a connector's own record does.
-        copies.RemoveAll(copy => !copy.IsSentAgain && !copy.HadDocument);
+        // What upstream never held stays out of it, as a connector's own record does, and what another document holds is there.
+        copies.RemoveAll(copy => !copy.IsSentAgain && !copy.WasItsOnlyDocument);
         if (copies.TrueForAll(copy => copy.IsSentAgain))
             return;
 

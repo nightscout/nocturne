@@ -319,7 +319,8 @@ public interface ITreatmentService
 
     /// <summary>
     /// Sends what a connector changed in place onto the documents Nightscout holds of it, as
-    /// <see cref="ChangingByConnectorAsync"/> does for a change that can take a record out of its duplicate group.
+    /// <see cref="ChangingByConnectorAsync"/> does. That one is for a change that takes the records out of their duplicate
+    /// groups, before which it reads what had stayed for them.
     /// </summary>
     Task SendChangedByConnectorAsync<T>(IReadOnlyCollection<T> changed) where T : class, IV4Record;
 

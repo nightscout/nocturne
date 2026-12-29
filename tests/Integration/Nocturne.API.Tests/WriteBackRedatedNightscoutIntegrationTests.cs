@@ -37,8 +37,14 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         ["temp basal"] = Of(
             "absolute", (at, v) => new TempBasal
             {
-                StartTimestamp = at, EndTimestamp = at.AddMinutes(30), Rate = v, Origin = TempBasalOrigin.Algorithm,
-                LegacyId = "reported", SyncIdentifier = "reported", DataSource = Pump, Device = Pump,
+                StartTimestamp = at,
+                EndTimestamp = at.AddMinutes(30),
+                Rate = v,
+                Origin = TempBasalOrigin.Algorithm,
+                LegacyId = "reported",
+                SyncIdentifier = "reported",
+                DataSource = Pump,
+                Device = Pump,
             },
             (p, r) => p.Treatments.PublishTempBasalsAsync(r, Pump, WriteOrigin.Live), (p, r) => p.Treatments.RedateTempBasalsAsync(r, Pump)),
         ["meter reading"] = Of(

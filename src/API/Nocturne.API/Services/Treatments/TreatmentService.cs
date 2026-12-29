@@ -1318,7 +1318,10 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
-    /// <remarks>The sink takes the documents that stayed for a record out itself, which it finds while the record is in its group.</remarks>
+    /// <remarks>
+    /// The sink itself takes out the documents that stayed for a record. It finds them by its duplicate group, and those of
+    /// a bolus or carbs that left it by the copies the row keeps.
+    /// </remarks>
     public Task SendChangedByConnectorAsync<T>(IReadOnlyCollection<T> changed) where T : class, IV4Record =>
         _meals is null || changed.Count == 0 || NightscoutPull.IsUnderWay
             ? Task.CompletedTask

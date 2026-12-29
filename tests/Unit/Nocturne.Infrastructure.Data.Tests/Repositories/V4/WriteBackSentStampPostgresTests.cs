@@ -899,8 +899,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     }
 
     /// <summary>
-    /// An app takes back a dose that two pumps still report and sends it again: under its id, as the same dose or as
-    /// another one. The document was that of the pump without one of its own.
+    /// An app takes back a dose that a pump still reports and sends it again under its id, as the same dose or as another one.
     /// </summary>
     [Theory]
     [InlineData("not sent again")]
@@ -910,18 +909,17 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     {
         var app = BolusFrom("app", "app-1");
         var pump = BolusFrom("pump", "pump-1", kept: null);
-        var withItsOwn = BolusFrom("second-pump", "second-1", kept: Sent);
         var again = BolusFrom("app", "app-1", kept: null);
-        await StoreAsync(app, pump, withItsOwn);
-        await LinkAsync("bolus", sent == "as the same dose" ? [app, pump, withItsOwn, again] : [app, pump, withItsOwn]);
+        await StoreAsync(app, pump);
+        await LinkAsync("bolus", sent == "as the same dose" ? [app, pump, again] : [app, pump]);
         await DeleteAsync(app, byPerson: false);
         if (sent != "not sent again")
             await StoreAsync(again);
 
         var copies = await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesOfTakenBackAsync(["app-1", "never-stored"]);
 
-        TakenBackCopy left = new(app.Id, "app-1", IsSentAgain: false, pump.Id, HadDocument: true);
-        copies.Should().BeEquivalentTo(sent == "as the same dose" ? [left, left with { Of = again.Id, IsSentAgain = true, HadDocument = false }] : new[] { left });
+        TakenBackCopy left = new(app.Id, "app-1", IsSentAgain: false, pump.Id, WasItsOnlyDocument: true);
+        copies.Should().BeEquivalentTo(sent == "as the same dose" ? [left, left with { Of = again.Id, IsSentAgain = true, WasItsOnlyDocument = false }] : new[] { left });
     }
 
     [Fact]
@@ -934,7 +932,7 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await DeleteAsync(app, byPerson: false);
 
         (await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesOfTakenBackAsync(["app-1"])).Should().ContainSingle()
-            .Which.HadDocument.Should().BeFalse();
+            .Which.WasItsOnlyDocument.Should().BeFalse();
     }
 
     /// <summary>Its source corrected the pump's dose, which left the group for it.</summary>
@@ -949,7 +947,29 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await LeaveAsync(pump);
 
         (await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesOfTakenBackAsync(["app-1"])).Should().Equal(
-            new TakenBackCopy(app.Id, "app-1", IsSentAgain: false, pump.Id, HadDocument: true));
+            new TakenBackCopy(app.Id, "app-1", IsSentAgain: false, pump.Id, WasItsOnlyDocument: true));
+    }
+
+    /// <summary>Another app's report of the dose has a document, so upstream still holds it, in whatever group the pump's is now.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_document_was_not_the_only_one_of_a_dose_another_copy_was_sent_of(bool left)
+    {
+        var app = BolusFrom("app", "app-1");
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        var other = BolusFrom("other-app", "other-1");
+        await StoreAsync(app, pump, other);
+        await LinkAsync("bolus", left ? [app, pump] : [app, pump, other]);
+        await DeleteAsync(app, byPerson: false);
+        if (left)
+        {
+            await LeaveAsync(pump);
+            await LinkAsync("bolus", pump, other);
+        }
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesOfTakenBackAsync(["app-1"])).Should().Equal(
+            new TakenBackCopy(app.Id, "app-1", IsSentAgain: false, pump.Id, WasItsOnlyDocument: false));
     }
 
     [Theory]

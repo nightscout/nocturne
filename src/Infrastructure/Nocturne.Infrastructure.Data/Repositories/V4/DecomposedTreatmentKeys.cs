@@ -961,27 +961,36 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             var sentAgain = await UnderAsync(deleted: false, token);
             var documents = (await KeptSendsAsync(db, [.. takenBack.Keys], deleted: true, byPerson: null, token))
                 .Where(send => !send.HeldBefore && WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
+            var left = await StayedCopies.LinksOfCopiesAsync(db, [.. documents], token);
+            // With the groups that the rows which left are in now, whose other copies can hold their dose upstream.
             List<GroupLink> links =
             [
-                .. await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [.. takenBack.Keys, .. sentAgain.Keys], token),
-                .. await StayedCopies.LinksOfCopiesAsync(db, [.. documents], token),
+                .. await DuplicateGroupPrimaries.GroupLinksAsync(
+                    db, LinkedTypes, [.. takenBack.Keys.Union(sentAgain.Keys).Union(left.Select(l => l.RecordId))], token),
+                .. left,
             ];
             var live = await LiveAmongAsync(db, links, token);
-            var pulled = links
-                .Where(l => live.Contains(l.RecordId) && string.Equals(l.DataSource, DataSources.NightscoutConnector, StringComparison.OrdinalIgnoreCase))
-                .Select(l => l.CanonicalId).ToHashSet();
+            // A link can hold its source in lower case, as DuplicateGroupServing.CopyLegacyIdAsync reads it.
+            var pulled = RowsBeside(l => string.Equals(l.DataSource, DataSources.NightscoutConnector, StringComparison.OrdinalIgnoreCase));
             var ofTheirOwn = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, token))
                 .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
+            var heldBeside = RowsBeside(l => ofTheirOwn.Contains(l.RecordId) && !sentAgain.ContainsKey(l.RecordId));
             return
             [
-                .. links.Where(l => !pulled.Contains(l.CanonicalId)).GroupBy(l => l.CanonicalId, l => l.RecordId).SelectMany(group =>
+                .. links.GroupBy(l => l.CanonicalId, l => l.RecordId).SelectMany(group =>
                     from of in @group
                     let key = takenBack.GetValueOrDefault(of) ?? sentAgain.GetValueOrDefault(of)
                     where key is not null
                     from row in @group
-                    where live.Contains(row) && !sentAgain.ContainsKey(row) && !ofTheirOwn.Contains(row)
-                    select new TakenBackCopy(of, key, sentAgain.ContainsKey(of), row, documents.Contains(of))).Distinct(),
+                    where live.Contains(row) && !sentAgain.ContainsKey(row) && !ofTheirOwn.Contains(row) && !pulled.Contains(row)
+                    select new TakenBackCopy(of, key, sentAgain.ContainsKey(of), row, documents.Contains(of) && !heldBeside.Contains(row))).Distinct(),
             ];
+
+            HashSet<Guid> RowsBeside(Func<GroupLink, bool> isHeld)
+            {
+                var groups = links.Where(l => live.Contains(l.RecordId) && isHeld(l)).Select(l => l.CanonicalId).ToHashSet();
+                return [.. links.Where(l => groups.Contains(l.CanonicalId)).Select(l => l.RecordId)];
+            }
         }
 
         async Task<Dictionary<Guid, string>> UnderAsync(bool deleted, CancellationToken token)
