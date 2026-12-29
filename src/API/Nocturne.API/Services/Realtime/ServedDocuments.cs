@@ -20,7 +20,7 @@ internal sealed record DocumentSends(
     Func<object, Task> Create, Func<object, Task> Update, Func<string, object?, Task> Delete);
 
 /// <summary>
-/// Sends entries, device statuses, activities, profiles and foods so that the last message says what reads serve,
+/// Sends the documents of the legacy collections and the health series so that the last message says what reads serve,
 /// whatever other write changed them meanwhile (<see cref="OverlappingWrites"/>).
 /// </summary>
 /// <remarks>
@@ -63,6 +63,14 @@ internal sealed class ServedDocuments(
             (true, await services.GetRequiredService<IProfileProjectionService>().GetProfileByIdAsync(id, CancellationToken.None)),
         [typeof(Food)] = async (services, id) =>
             (true, await services.GetRequiredService<IFoodRepository>().GetFoodByIdAsync(id, CancellationToken.None)),
+        [typeof(HeartRate)] = async (services, id) =>
+            (true, await services.GetRequiredService<IHeartRateService>().GetHeartRateByIdAsync(id, CancellationToken.None)),
+        [typeof(StepCount)] = async (services, id) =>
+            (true, await services.GetRequiredService<IStepCountService>().GetStepCountByIdAsync(id, CancellationToken.None)),
+        [typeof(BodyWeight)] = async (services, id) =>
+            (true, await services.GetRequiredService<IBodyWeightService>().GetBodyWeightByIdAsync(id, CancellationToken.None)),
+        [typeof(FluidIntake)] = async (services, id) =>
+            (true, await services.GetRequiredService<IFluidIntakeService>().GetFluidIntakeByIdAsync(id, CancellationToken.None)),
     };
 
     /// <summary>Whether documents of <paramref name="document"/> are corrected.</summary>
@@ -171,7 +179,7 @@ internal sealed class ServedDocuments(
     /// <param name="document">The type of the documents.</param>
     /// <param name="ids">The ids the write sent.</param>
     /// <param name="correct">Sends one document.</param>
-    /// <param name="began">As <see cref="OverlappingWrites.CorrectAsync"/> has it.</param>
+    /// <param name="began">As <see cref="OverlappingWrites.CorrectAsync"/> has it; 0 finds every note that is still kept.</param>
     public Task CorrectAsync(
         Type document, IReadOnlyCollection<string> ids, Func<string, object?, Task> correct, long? began = null)
     {

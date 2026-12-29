@@ -1,5 +1,5 @@
 import { toast } from "svelte-sonner";
-import { getEntryByTreatmentId } from "#lib/api/entries.remote.js";
+import { getEntryById } from "#lib/api/entries.remote.js";
 import { fresh } from "#lib/api/fresh-query.js";
 import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
@@ -17,14 +17,14 @@ export interface EntryGroup {
  */
 export async function loadEntryGroup(
   store: RealtimeStore,
-  entry: EntryRecord | { treatmentId: string }
+  entry: EntryRecord | { id: string }
 ): Promise<EntryGroup | null> {
   if ("kind" in entry && store.holdsGroupOf(entry)) {
     return { entry, correlated: store.findCorrelatedEntries(entry) };
   }
-  const treatmentId = "kind" in entry ? (entry.data.id ?? "") : entry.treatmentId;
+  const id = "kind" in entry ? (entry.data.id ?? "") : entry.id;
   try {
-    const found = await fresh(getEntryByTreatmentId({ treatmentId }));
+    const found = await fresh(getEntryById({ id }));
     if (found) return found;
     toast.error("Could not find this entry.");
   } catch (err) {

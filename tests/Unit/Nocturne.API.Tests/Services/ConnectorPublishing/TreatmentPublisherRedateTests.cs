@@ -2,6 +2,7 @@ using System.Data.Common;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -44,7 +45,7 @@ public class TreatmentPublisherRedateTests
             TestLegacyRepositories.Of(bolusCalculations: _calculations.Object, tempBasals: _tempBasals.Object),
             Mock.Of<IBasalInjectionRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
-            _basalRates.Object,
+            _basalRates.Object, new ScheduleConvention(),
             Mock.Of<IPatientDeviceStamper>(),
             TestAuditHorizon.NeverPurged(),
             new AuditContext(),

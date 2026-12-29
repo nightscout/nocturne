@@ -15,14 +15,19 @@ public interface IUpstreamDeletion<T>
     /// <summary>
     /// Runs <paramref name="delete"/> and, when it <paramref name="deleted"/> something, removes the upstream
     /// copies of the records <paramref name="ids"/> named that upstream had accepted a send of. What was sent
-    /// is read before the delete, as the live rows alone say it.
+    /// is read after the delete, so that it names a first send accepted before the delete was committed.
     /// </summary>
     /// <param name="ids">The ids the records are deleted by: a legacy id or a row's uuid.</param>
     /// <param name="delete">The local delete, always run once.</param>
     /// <param name="deleted">Whether the delete removed anything.</param>
     /// <param name="ct">Cancels the operation up to the delete, and nothing after it.</param>
+    /// <param name="committed">
+    /// Told of every id a send of a deleted record can name it by, copies deleted with it included, once the delete is
+    /// committed and before what was sent is read. A send accepted after that read has to find the delete by itself.
+    /// </param>
     Task<TResult> DeletingAsync<TResult>(
-        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default);
+        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default,
+        Action<IReadOnlyCollection<string>>? committed = null);
 
     /// <summary>Removes the upstream copies of records that are deleted already, by the ids upstream accepted them under.</summary>
     Task RemoveAsync(IReadOnlyCollection<string> sentIds, CancellationToken ct = default);

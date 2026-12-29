@@ -121,7 +121,7 @@ internal sealed class DeviceStatusService(
         return (storable, refused);
     }
 
-    /// <summary>A status with neither a snapshot nor an override that opens a span stores nothing under its id.</summary>
+    /// <summary>A status with neither a snapshot nor an override that opens a span stores no text of its id (<see cref="MongoObjectId.NewRowId"/>).</summary>
     private string? ReasonFor(DeviceStatus status) =>
         UnstorableText.TimeReasonFor(status)
         ?? (decomposer.HasLegacyKeyedSnapshot(status) || status.Override is { Active: true } ? UnstorableText.ReasonFor(status) : null);

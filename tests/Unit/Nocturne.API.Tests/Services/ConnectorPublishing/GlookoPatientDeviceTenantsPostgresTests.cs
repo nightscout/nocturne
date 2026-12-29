@@ -61,12 +61,12 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
     private PatientDeviceRepository Devices(Guid tenant) =>
         new(Context(tenant).AsFactory(), NullLogger<PatientDeviceRepository>.Instance, TimeProvider.System);
 
-    private async Task SyncAsync(Guid tenant, IPatientDeviceHistory? history = null, params PatientDevice[] sent)
+    private async Task SyncAsync(Guid tenant, params PatientDevice[] sent)
     {
         var publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(),
             Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IPatientDeviceStamper>(), history ?? Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(),
+            Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(),
             new AuditContext(),
             Mock.Of<IApsSnapshotRepository>(),
             Devices(tenant),
@@ -121,16 +121,17 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
         var tenant = await SeedTenantAsync();
         var refused = new PatientDevice
         {
-            Id = Guid.CreateVersion7(), DeviceCategory = DeviceCategory.CGM, Manufacturer = "Dexcom", Model = "G7",
+            Id = Guid.CreateVersion7(),
+            DeviceCategory = DeviceCategory.CGM,
+            Manufacturer = "Dexcom",
+            Model = "G7",
             SerialNumber = new string('x', 257),
         };
-        var history = new Mock<IPatientDeviceHistory>();
 
-        await SyncAsync(tenant, history.Object, refused, Sent());
+        await SyncAsync(tenant, refused, Sent());
 
         var stored = (await StoredIdsAsync(tenant)).Should().ContainSingle().Subject;
-        history.Verify(h => h.ExplainAsync(null, It.Is<PatientDevice>(d => d.Id == stored), It.IsAny<CancellationToken>()), Times.Once);
-        history.VerifyNoOtherCalls();
+        (await Devices(tenant).GetUnexplainedAsync()).Should().ContainSingle().Which.Device.Id.Should().Be(stored);
     }
 
     [Fact]
