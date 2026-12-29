@@ -413,7 +413,7 @@ export function question(id: QuestionId, asker: Asker): Question {
             id: "managed",
             title: "A provider runs it",
             description:
-              "You sign up, and the provider stores the data. Payment is possibly necessary.",
+              "You sign up, and the provider stores the data. For example, nocturne.run starts at US$5 a month.",
             icon: Cloud,
             search: "managed hosted cloud nocturne.run",
           },
@@ -427,7 +427,7 @@ export function question(id: QuestionId, asker: Asker): Question {
         ],
         help: [
           "If you do not know what a server is, a provider is the shorter way.",
-          "You can move to your own server later. Without an answer, the plan uses a provider.",
+          "Without an answer, the plan uses a provider. You see the price before you sign up, and you can move to your own server later.",
         ],
       };
     case "server":

@@ -15,7 +15,7 @@
   {id}
   data-guide-heading
   tabindex="-1"
-  class="scroll-mt-24 text-balance font-bold tracking-tight text-foreground outline-none {size ===
+  class="scroll-mt-24 text-balance wrap-anywhere font-bold tracking-tight text-foreground outline-none {size ===
   'lead'
     ? 'text-headline'
     : 'text-2xl sm:text-3xl'}"

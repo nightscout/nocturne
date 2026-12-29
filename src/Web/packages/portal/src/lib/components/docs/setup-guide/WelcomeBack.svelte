@@ -17,7 +17,9 @@
   }
 </script>
 
-<div class="grid items-center gap-12 py-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-16">
+<div
+  class="grid grid-cols-1 items-center gap-12 py-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-16"
+>
   <div>
     <DocsHero hero={{ artwork: "crescent-moon", palette: "moonlight" }} class="mb-6 w-28 sm:w-36" />
     <GuideHeading size="lead">Welcome back</GuideHeading>
@@ -26,6 +28,8 @@
         Your answers are still here. You can continue with the next question.
       {:else if !guide.mapped}
         Your answers are still here, and your plan is ready.
+      {:else if !step && !guide.complete}
+        Your plan is still here, with the parts that you left for later.
       {:else if !step}
         Your setup is complete. The plan is still here if you want to look at it.
       {:else if guide.glucoseShows}

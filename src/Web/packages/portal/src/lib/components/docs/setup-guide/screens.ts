@@ -6,6 +6,7 @@ export type Screen =
   | { kind: "front" }
   | { kind: "map" }
   | { kind: "print" }
+  | { kind: "complete" }
   | { kind: "question"; id: QuestionId }
   | { kind: "step"; id: string; stuck: boolean }
   | { kind: "done"; id: string };
@@ -15,7 +16,7 @@ export function screenOf(hash: string): Screen {
   const [name, id] = hash.replace(/^#/, "").split("/");
   const question = QUESTION_IDS.find((candidate) => candidate === name);
   if (question) return { kind: "question", id: question };
-  if (name === "map" || name === "print") return { kind: name };
+  if (name === "map" || name === "print" || name === "complete") return { kind: name };
   if ((name === "step" || name === "stuck") && id) {
     return { kind: "step", id, stuck: name === "stuck" };
   }

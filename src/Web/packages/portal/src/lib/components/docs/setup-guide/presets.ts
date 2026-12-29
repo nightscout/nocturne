@@ -6,7 +6,7 @@ export interface Preset {
   saved: SavedGuide;
 }
 
-const base = { open: [], name: "", done: [], mapped: true };
+const base = { open: [], name: "", done: [], aside: [], mapped: true };
 
 /** PROTOTYPE ONLY: the four routes of #7964, already answered. */
 export const PRESETS: Preset[] = [

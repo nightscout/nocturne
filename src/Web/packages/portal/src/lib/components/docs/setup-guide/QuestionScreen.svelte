@@ -1,7 +1,7 @@
 <script lang="ts">
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Search from "@lucide/svelte/icons/search";
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import { Button } from "@nocturne/ui/ui/button";
   import { Checkbox } from "@nocturne/ui/ui/checkbox";
   import { Input } from "@nocturne/ui/ui/input";
@@ -28,13 +28,30 @@
   /** A list this long shows its search field; a shorter one has a button for it. */
   const LONG = 5;
 
+  // A person with a plan looks at an answer or changes it, and the plan waits until they save it.
+  const editing = untrack(() => guide.mapped);
+  const answeredBefore = untrack(() => guide.answered(id));
+  let draft = $state(untrack(() => [...(guide.answers[id] ?? [])]));
+  let draftName = $state(untrack(() => guide.name));
+
   const current = $derived(question(id, guide));
   const chosen = $derived(
-    (guide.answers[id] ?? []).filter((answer) =>
+    (editing ? draft : (guide.answers[id] ?? [])).filter((answer) =>
       current.options.some((option) => option.id === answer)
     )
   );
+  const undone = $derived(editing ? guide.undoneBy(id, chosen) : []);
+  const forOther = $derived(
+    editing
+      ? id === "who" && (chosen.includes("caregiver") || chosen.includes("helper"))
+      : id === "who" && !guide.self
+  );
   const topic = $derived(guide.topics.indexOf(current.topic) + 1);
+  /** How much of this part's bar is full: a follow-up question fills the next piece of it. */
+  const share = $derived.by(() => {
+    const inPart = QUESTION_IDS.filter((other) => question(other, guide).topic === current.topic);
+    return ((inPart.indexOf(id) + 1) / inPart.length) * 100;
+  });
 
   let query = $state("");
   let searching = $state(false);
@@ -67,23 +84,32 @@
       .includes(text);
   }
 
+  function choose(options: string[]) {
+    if (editing) draft = options;
+    else guide.answer(id, options);
+  }
+
+  /** The logo on the card, which goes into the picture at the top of a phone. */
+  function rememberCard(card: Element | null | undefined) {
+    guide.travelsFrom = card?.querySelector("[data-tile]")?.getBoundingClientRect();
+  }
+
   function toggle(option: Option, on: boolean) {
     if (!on) {
-      guide.answer(
-        id,
-        chosen.filter((answer) => answer !== option.id)
-      );
+      choose(chosen.filter((answer) => answer !== option.id));
       return;
     }
+    rememberCard(document.getElementById(`${uid}-${option.id}`)?.closest("label"));
     const kept = option.alone
       ? []
       : chosen.filter((answer) => !current.options.find(({ id }) => id === answer)?.alone);
-    guide.answer(id, [...kept, option.id]);
+    choose([...kept, option.id]);
   }
 
   /** The name field opens below the answers, where the buttons of a phone can cover it. */
-  async function choose(value: string) {
-    guide.answer(id, [value]);
+  async function chooseOne(value: string) {
+    rememberCard(document.getElementById(`${uid}-card-${value}`));
+    choose([value]);
     await tick();
     nameField?.scrollIntoView({ block: "nearest" });
   }
@@ -98,10 +124,23 @@
     open({ kind: "map" });
   }
 
+  function save() {
+    guide.answer(id, chosen);
+    if (id === "who") {
+      guide.name = draftName;
+      guide.save();
+    }
+    proceed();
+  }
+
+  function keep() {
+    if (answeredBefore) open({ kind: "map" });
+    else leaveOpen();
+  }
+
   function back() {
-    const previous = guide.mapped ? null : guide.before(id);
-    if (guide.mapped) open({ kind: "map" });
-    else if (previous) open({ kind: "question", id: previous });
+    const previous = guide.before(id);
+    if (previous) open({ kind: "question", id: previous });
     else open({ kind: "front" });
   }
 
@@ -119,14 +158,16 @@
   async function toggleHelp() {
     helping = !helping;
     await tick();
-    if (helping) help?.focus();
+    if (!helping) return;
+    help?.focus({ preventScroll: true });
+    help?.scrollIntoView({ block: "nearest" });
   }
 </script>
 
 {#snippet content(option: Option)}
   <span class="flex items-center gap-3 pr-7">
     {#if option.logo || option.icon}
-      <NodeTile node={option} />
+      <span data-tile><NodeTile node={option} /></span>
     {/if}
     <span class="min-w-0">
       <span class="block font-medium text-foreground wrap-anywhere">{option.title}</span>
@@ -137,19 +178,26 @@
   </span>
 {/snippet}
 
-<div class="grid gap-16 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
+<div class="grid grid-cols-1 gap-16 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
   <div class="min-w-0">
-    <div class="flex items-center justify-between gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
       <p class="shrink-0 text-sm text-muted-foreground">
-        Question {topic} of {guide.topics.length}
+        {#if editing}Change your plan{:else}Part {topic} of {guide.topics.length}{/if}
       </p>
       <div class="lg:hidden"><PictureStrip /></div>
     </div>
-    <div class="mt-3 flex gap-1" aria-hidden="true">
-      {#each guide.topics as name, index (name)}
-        <span class="h-1 flex-1 rounded-full {index < topic ? 'bg-brand' : 'bg-muted'}"></span>
-      {/each}
-    </div>
+    {#if !editing}
+      <div class="mt-3 flex gap-1" aria-hidden="true">
+        {#each guide.topics as name, index (name)}
+          <span class="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+            <span
+              class="block h-full w-(--share) rounded-full bg-brand"
+              style:--share="{index + 1 < topic ? 100 : index + 1 === topic ? share : 0}%"
+            ></span>
+          </span>
+        {/each}
+      </div>
+    {/if}
 
     <div class="mt-8">
       <GuideHeading>{current.title}</GuideHeading>
@@ -216,25 +264,30 @@
       {:else}
         <RadioGroup
           value={chosen[0] ?? ""}
-          onValueChange={choose}
+          onValueChange={chooseOne}
           aria-labelledby="guide-heading"
           class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
         >
           {#each shown as option (option.id)}
-            <ChoiceCard value={option.id}>{@render content(option)}</ChoiceCard>
+            <ChoiceCard value={option.id} id="{uid}-card-{option.id}">
+              {@render content(option)}
+            </ChoiceCard>
           {/each}
         </RadioGroup>
       {/if}
     </div>
 
-    {#if id === "who" && !guide.self}
+    {#if forOther}
       <div bind:this={nameField} class="mt-6 max-w-sm scroll-mb-24 space-y-2">
         <Label for="{uid}-name">What is their first name? (optional)</Label>
         <Input
           id="{uid}-name"
-          value={guide.name}
+          value={editing ? draftName : guide.name}
           oninput={(event) => {
-            guide.name = event.currentTarget.value.slice(0, 40);
+            const name = event.currentTarget.value.slice(0, 40);
+            draftName = name;
+            if (editing) return;
+            guide.name = name;
             guide.save();
           }}
           maxlength={40}
@@ -265,16 +318,23 @@
         </Button>
       {/if}
     </div>
-    <div id="{uid}-help" bind:this={help} tabindex="-1" class="outline-none">
+    <div
+      id="{uid}-help"
+      bind:this={help}
+      tabindex="-1"
+      class="scroll-mb-28 outline-none sm:scroll-mb-8"
+    >
       {#if helping}
         <div class="mt-2 max-w-prose rounded-lg bg-muted/50 p-4">
           <p class="font-medium">That is fine.</p>
           {#each current.help as line (line)}
             <p class="mt-2 text-sm text-muted-foreground">{line}</p>
           {/each}
-          <Button class="mt-4" variant="outline" onclick={leaveOpen}>
-            Continue without an answer
-          </Button>
+          {#if !editing}
+            <Button class="mt-4" variant="outline" onclick={leaveOpen}>
+              Continue without an answer
+            </Button>
+          {/if}
         </div>
       {/if}
     </div>
@@ -282,14 +342,29 @@
     <div
       class="sticky bottom-0 -mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0"
     >
-      <div class="flex items-center gap-2">
-        <Button size="lg" disabled={chosen.length === 0} onclick={proceed}>Continue</Button>
-        <Button size="lg" variant="ghost-muted" onclick={leaveOpen}>Skip</Button>
-        <Button size="lg" variant="ghost-muted" class="ml-auto" onclick={back}>
-          <ArrowLeft aria-hidden="true" />
-          Back
-        </Button>
-      </div>
+      {#if undone.length > 0}
+        <p class="mb-3 max-w-prose text-sm" aria-live="polite">
+          This changes parts that you finished: {undone.map(({ title }) => title).join(", ")}. If
+          you change back later, they are finished again.
+        </p>
+      {/if}
+      {#if editing}
+        <div class="flex flex-wrap items-center gap-2">
+          <Button size="lg" disabled={chosen.length === 0} onclick={save}>Save this answer</Button>
+          <Button size="lg" variant="ghost-muted" onclick={keep}>
+            {answeredBefore ? "Keep my old answer" : "Leave it open"}
+          </Button>
+        </div>
+      {:else}
+        <div class="flex items-center gap-2">
+          <Button size="lg" disabled={chosen.length === 0} onclick={proceed}>Continue</Button>
+          <Button size="lg" variant="ghost-muted" onclick={leaveOpen}>Skip</Button>
+          <Button size="lg" variant="ghost-muted" class="ml-auto" onclick={back}>
+            <ArrowLeft aria-hidden="true" />
+            Back
+          </Button>
+        </div>
+      {/if}
     </div>
   </div>
 

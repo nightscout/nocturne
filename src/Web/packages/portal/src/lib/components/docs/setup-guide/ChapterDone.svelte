@@ -27,7 +27,7 @@
   const step = $derived(next && guide.nextStep(next));
 </script>
 
-<div class="grid gap-12 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
+<div class="grid grid-cols-1 gap-12 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
   <div class="min-w-0">
     {#if chapter.glucose}
       <DocsHero
@@ -35,18 +35,19 @@
         class="mb-6 w-full max-w-56 sm:max-w-72"
       />
     {/if}
-    <GuideHeading>{chapter.glucose ? "Glucose shows in Nocturne" : chapter.result}</GuideHeading>
+    <GuideHeading>{chapter.result}</GuideHeading>
     <div class="mt-4 max-w-prose space-y-2 text-lead text-muted-foreground">
       {#if chapter.glucose}
+        {#if chapter.note}<p>{chapter.note}</p>{/if}
         <p>
-          The most important part is done. You can stop here, today or for good. The other parts add
-          to it.
+          The most important part is done. You can stop here, today or for good.
+          {#if next}The other parts add to it.{/if}
         </p>
         <p>Keep the alarms of the sensor and the pump on. Nocturne does not replace them.</p>
       {:else if next}
         <p>This part is done. To stop for now, close this page. This browser keeps your place.</p>
       {:else}
-        <p>That was the last part. Your setup is complete.</p>
+        <p>This part is done. The parts that you left for later stay in your plan.</p>
       {/if}
     </div>
 
@@ -66,7 +67,12 @@
           My plan
         </Button>
       {:else}
-        <Button size="cta" onclick={() => open({ kind: "map" })}>Open my plan</Button>
+        <Button
+          size="cta"
+          onclick={() => open(guide.complete ? { kind: "complete" } : { kind: "map" })}
+        >
+          {guide.complete ? "Continue" : "Open my plan"}
+        </Button>
       {/if}
     </div>
   </div>

@@ -12,6 +12,7 @@ import type {
   Chapter,
   CommunityId,
   Device,
+  Fix,
   Option,
   PictureNode,
   Plan,
@@ -23,6 +24,8 @@ import type {
 export interface PlanInput extends Asker {
   answers: Partial<Record<QuestionId, string[]>>;
   answered(question: QuestionId): boolean;
+  /** The ids of the finished steps. */
+  done: string[];
 }
 
 type AidId = Exclude<CommunityId, "nocturne">;
@@ -65,83 +68,76 @@ export function deviceLabel(device: Device, input: Asker): string {
   }
 }
 
-const NO_CONNECTION = {
+const NO_CONNECTION: Fix = {
   problem: "The page does not open",
   fix: "Make sure that this device is online. Then open the page again.",
 };
-const WRONG_PASSWORD = {
+const WRONG_PASSWORD: Fix = {
   problem: "The name or the password is not accepted",
   fix: "Sign in to the app of that company with the same name and password. If that works, type them again here.",
 };
-const NO_READING_YET = {
+const NO_READING_YET: Fix = {
   problem: "There is no number yet",
   fix: "Wait 10 minutes and look again. A new reading usually comes each 5 minutes.",
 };
+const SIGN_IN_AGAIN: Fix = {
+  problem: "Nocturne wants me to sign in again",
+  fix: "That is normal on a new site. Use the account that you made when you signed up.",
+};
 
-function siteChapter(input: PlanInput): Chapter {
-  if (input.has("start", "nocturne")) {
-    return {
-      id: "site",
-      title: "Tell the guide where your site is",
-      result: "The buttons in this guide open your own Nocturne.",
-      needs: ["The address of your Nocturne site"],
-      minutes: [1, 2],
-      connects: ["nocturne"],
-      steps: [addressStep()],
-    };
+/** What gives a new site its first reading, and where Nocturne's own setup lists it. */
+interface Source {
+  /** `none` is a meter, or a sensor that the person does not know yet. */
+  kind: "cloud" | "app" | "nightscout" | "none";
+  id: string;
+  title: string;
+  /** The label in Nocturne's setup. */
+  label: string;
+}
+
+function sourceOf(input: PlanInput): Source {
+  if (input.has("start", "nightscout")) {
+    return { kind: "nightscout", id: "nightscout", title: "Nightscout", label: "Nightscout" };
   }
-  if (input.has("hosting", "self-host")) return serverChapter(input);
+  const aid = aidOf(input);
+  if (aid) {
+    const title = selected(input, "runner")[0]?.title ?? "";
+    return { kind: "app", id: aid, title, label: title };
+  }
+  const [sensor] = selected(input, "glucose");
+  if (!sensor || sensor.id === "meter") {
+    return { kind: "none", id: sensor?.id ?? "unknown", title: "", label: "" };
+  }
+  const label = sensor.id === "medtronic" ? "Medtronic CareLink" : sensor.title;
+  return { kind: "cloud", id: sensor.id, title: sensor.title, label };
+}
+
+const hostingOf = (input: PlanInput) =>
+  input.has("hosting", "self-host") ? "self-host" : "managed";
+
+/** Nocturne's own setup runs one time, so its step tells which source the site started with. */
+const setupStep = (input: PlanInput, source: string) => `site-setup:${hostingOf(input)}:${source}`;
+
+function madeWith(input: PlanInput): string[] {
+  const start = setupStep(input, "");
+  return input.done.filter((id) => id.startsWith(start)).map((id) => id.slice(start.length));
+}
+
+function existingSiteChapter(): Chapter {
   return {
     id: "site",
-    title: "Get your Nocturne site",
-    result: "You have a site of your own. It is empty for now.",
-    needs: ["An email address", "Possibly a payment method"],
-    minutes: [5, 10],
+    title: "Tell the guide where your site is",
+    result: "The buttons in this guide open your own Nocturne.",
+    needs: ["The address of your Nocturne site"],
+    minutes: [1, 2],
     connects: ["nocturne"],
-    steps: [
-      {
-        id: "site-provider",
-        title: "Choose a provider",
-        body: [
-          "A provider runs Nocturne for you and stores the glucose data. The page lists them, with a link to each one.",
-          "A provider can require payment. Look at the price before you sign up.",
-        ],
-        device: "here",
-        action: { label: "See the providers", href: "/docs/managed-service" },
-        sees: "The website of the provider, with a button to sign up.",
-        fixes: [NO_CONNECTION],
-        community: "nocturne",
-      },
-      {
-        id: "site-account",
-        title: "Sign up and name your site",
-        body: [
-          "The name becomes a part of the address. You can use any name.",
-          "Other people can see the address, so you can leave out a full name.",
-        ],
-        device: "here",
-        picture: { kind: "screenshot", id: "first-run", result: true },
-        sees: "Your new Nocturne. It is empty, and that is correct.",
-        fixes: [
-          {
-            problem: "The name is already used",
-            fix: "Add a word or a number to it, then try again.",
-          },
-          {
-            problem: "The page wants a passkey",
-            fix: "A passkey is the usual unlock of this device, for example your face or a PIN. Follow the message on the screen.",
-          },
-        ],
-        community: "nocturne",
-      },
-      addressStep(),
-    ],
+    steps: [addressStep("own")],
   };
 }
 
-function addressStep(): Step {
+function addressStep(site: string): Step {
   return {
-    id: "site-address",
+    id: `site-address:${site}`,
     title: "Enter the address of your site",
     body: ["The buttons in this guide can then open the correct page for you."],
     device: "here",
@@ -157,12 +153,699 @@ function addressStep(): Step {
   };
 }
 
+/** The preparation outside Nocturne. Nothing here needs an account, and each step can wait. */
+function readyChapter(input: PlanInput, source: Source): Chapter {
+  const server = input.has("hosting", "self-host");
+  const own = sourceReady(input, source);
+  return {
+    id: "ready",
+    title: "Get ready",
+    result: server ? `${own.result} The server is ready too.` : own.result,
+    needs: [
+      ...own.needs,
+      ...(server
+        ? [
+            "A server that you can run commands on as root",
+            "A domain name, or a free one from DuckDNS",
+            "For a server at home: access to your router",
+          ]
+        : []),
+    ],
+    minutes: server ? [20, 40] : [5, 10],
+    readies:
+      source.kind === "nightscout" ? ["nightscout"] : [source.kind === "app" ? "aid" : "glucose"],
+    connects: [],
+    steps: [...own.steps, ...(server ? serverReadySteps(input) : [])],
+  };
+}
+
+function phoneWith(app: string, input: PlanInput): string {
+  return voice(
+    input,
+    `Your phone with ${app}`,
+    `${input.name}'s phone with ${app}`,
+    `Their phone with ${app}`
+  );
+}
+
+function sourceReady(
+  input: PlanInput,
+  source: Source
+): Pick<Chapter, "result" | "needs" | "steps"> {
+  switch (source.id) {
+    case "nightscout":
+      return {
+        result: "You have the address of Nightscout, and its secret if it has one.",
+        needs: ["Access to your Nightscout site"],
+        steps: [
+          {
+            id: "ns-find",
+            title: "Copy the address of your Nightscout",
+            body: [
+              "Open Nightscout in the browser and copy the address. Nightscout stays on, and nothing changes there.",
+            ],
+            device: "here",
+            sees: "The address, in a note or in your password manager.",
+            fixes: [
+              {
+                problem: "I do not know the address",
+                fix: "Look in the app that shows your Nightscout. Its settings contain the address.",
+              },
+            ],
+            community: "nocturne",
+          },
+          {
+            id: "ns-secret",
+            title: "Find the API secret of Nightscout",
+            body: [
+              "It is the password that you chose for Nightscout. Nocturne wants it only if your site is not open to read.",
+              "Do not enter it in this guide.",
+            ],
+            device: "here",
+            sees: "The API secret, or a site that shows glucose without a password.",
+            fixes: [
+              {
+                problem: "I do not know the API secret",
+                fix: "The person or the service that runs your Nightscout can have it.",
+              },
+            ],
+            community: "nocturne",
+          },
+        ],
+      };
+    case "dexcom":
+      return {
+        result: "Share is on, and you have the Dexcom user name and password beside you.",
+        needs: [phoneWith("the Dexcom app", input), "The Dexcom user name and password"],
+        steps: [...dexcomPhoneSteps(input), accountStep("dexcom", "Dexcom")],
+      };
+    case "libre":
+      return {
+        result: "Libre shares the readings, and you have the LibreLinkUp account beside you.",
+        needs: [phoneWith("the Libre app", input), "A second email address for LibreLinkUp"],
+        steps: [...librePhoneSteps(input)],
+      };
+    case "eversense":
+      return {
+        result: "You have an Eversense NOW account that shows the glucose.",
+        needs: [phoneWith("the Eversense app", input), "An Eversense NOW account"],
+        steps: [
+          {
+            id: "eversense-now",
+            title: "Invite an Eversense NOW account",
+            body: [
+              "Eversense NOW is the app for followers. Nocturne reads the glucose as a follower.",
+              "Keep the email address and the password of that account beside you.",
+            ],
+            device: "wearer",
+            sees: "A glucose number in the Eversense NOW app.",
+            fixes: [
+              {
+                problem: "There is no number",
+                fix: "Open Eversense NOW and accept the invitation. Then wait 10 minutes.",
+              },
+            ],
+            community: "nocturne",
+          },
+        ],
+      };
+    case "loop":
+    case "trio":
+    case "aaps":
+      return {
+        result: `The phone with ${source.title} is beside you.`,
+        needs: [phoneWith(source.title, input)],
+        steps: [
+          {
+            id: `aid-phone:${source.id}`,
+            title: `Have the phone with ${source.title} beside you`,
+            body: [
+              `Nocturne makes an address and a key for ${source.title}. You enter them on that phone.`,
+              `${source.title} and the pump continue to work as they do now.`,
+            ],
+            device: "wearer",
+            sees: `A glucose number in ${source.title}.`,
+            fixes: [
+              {
+                problem: `${source.title} shows no number`,
+                fix: `Wait until ${source.title} works as usual. Its own documentation has help. Then continue here.`,
+              },
+            ],
+            community: AID_IDS.find((id) => id === source.id) ?? "nocturne",
+          },
+        ],
+      };
+    case "meter":
+      return {
+        result: "You have the last value from the meter.",
+        needs: ["The meter"],
+        steps: [
+          {
+            id: "meter-find",
+            title: "Have the meter beside you",
+            body: [
+              "You enter its last value in Nocturne later. You do not need a new measurement.",
+            ],
+            device: "here",
+            sees: "The last value, in the memory of the meter.",
+            fixes: [
+              {
+                problem: "The memory is empty",
+                fix: "That is fine. You can enter a value on a later day.",
+              },
+            ],
+            community: "nocturne",
+          },
+        ],
+      };
+    case "unknown":
+      return {
+        result: "You know the name of the sensor.",
+        needs: ["The phone or the receiver that shows the glucose"],
+        steps: [
+          {
+            id: "source-find",
+            title: "Find the name of the sensor",
+            body: [
+              "Look at the app or the receiver that shows the glucose now.",
+              "If you find the name, select it in My plan, below Change an answer. The guide then has more exact steps.",
+            ],
+            device: "wearer",
+            sees: "A name, for example Dexcom or FreeStyle Libre.",
+            fixes: [
+              {
+                problem: "I cannot find a name",
+                fix: "Look at the box of the sensor. You can also continue, because Nocturne shows a list with pictures.",
+              },
+            ],
+            community: "nocturne",
+          },
+        ],
+      };
+    default:
+      return {
+        result: `You have the ${source.label} user name and password beside you.`,
+        needs: [`The ${source.label} user name and password`],
+        steps: [accountStep(source.id, source.label)],
+      };
+  }
+}
+
+function accountStep(id: string, company: string): Step {
+  return {
+    id: `${id}-account`,
+    title: `Find the ${company} user name and password`,
+    body: [
+      "It is the account that the app of the sensor uses. Do not enter the password in this guide.",
+    ],
+    device: "here",
+    sees: "The user name and the password, on paper or in your password manager.",
+    fixes: [
+      {
+        problem: "I do not know the password",
+        fix: `The sign-in page of ${company} can send you a new one. If you change it, sign in to the app again.`,
+      },
+    ],
+    community: "nocturne",
+  };
+}
+
+/** The part that makes the site and goes through Nocturne's own setup, in one sitting. */
+function siteChapter(input: PlanInput, source: Source): Chapter {
+  const server = input.has("hosting", "self-host");
+  const connects = source.kind !== "none";
+  const account: Record<Source["kind"], string[]> = {
+    cloud: [
+      source.id === "libre"
+        ? "The LibreLinkUp email address and password"
+        : `The ${source.label} user name and password`,
+    ],
+    app: [phoneWith(source.title, input)],
+    nightscout: ["The address of Nightscout, and its API secret if it has one"],
+    none: [],
+  };
+  return {
+    id: "site",
+    title: connects ? `Create your site and connect ${source.title}` : "Create your site",
+    result: connects
+      ? `Your site is ready, and ${source.title} is connected to it.`
+      : "Your site is ready.",
+    needs: [
+      input.self
+        ? "Your own phone or computer"
+        : "Your own phone or computer, for your own sign-in",
+      ...(server ? [] : ["An email address"]),
+      ...account[source.kind],
+      ...(server ? [] : ["For a provider that charges: a payment card"]),
+    ],
+    minutes: server ? [30, 60] : [10, 20],
+    flows: true,
+    readies: ["nocturne"],
+    connects: [],
+    steps: [
+      ...(server ? serverSteps(input) : providerSteps(input)),
+      ...setupSteps(input, source),
+      ...(server ? [] : [addressStep("managed")]),
+    ],
+  };
+}
+
+function providerSteps(input: PlanInput): Step[] {
+  return [
+    {
+      id: "site-provider",
+      title: "Choose a provider",
+      body: [
+        "A provider runs Nocturne for you and stores the glucose data. The page lists them, with a link to each one.",
+        "Look at the price before you sign up. For example, nocturne.run starts at US$5 a month.",
+      ],
+      device: "here",
+      action: { label: "See the providers", href: "/docs/managed-service" },
+      sees: "The website of the provider, with a button to sign up.",
+      fixes: [NO_CONNECTION],
+      community: "nocturne",
+    },
+    {
+      id: "site-account",
+      title: "Sign up and name your site",
+      body: [
+        ...ownDevice(input),
+        "The name becomes a part of the address. Other people can see it, so you can leave out a full name.",
+      ],
+      device: "here",
+      sees: "Your new site, with the question “Who is Nocturne for?”",
+      fixes: [
+        {
+          problem: "The name is already used",
+          fix: "Add a word or a number to it, then try again.",
+        },
+        {
+          problem: "The page wants a passkey",
+          fix: "A passkey is the usual unlock of this device, for example your face or a PIN. Follow the message on the screen.",
+        },
+        {
+          problem: "I see the page of the provider, not my site",
+          fix: "Look for a button that opens your site. It has the address of the site on it.",
+        },
+      ],
+      community: "nocturne",
+    },
+  ];
+}
+
+/** The sign-in belongs to the device, so a parent does not make it on the child's phone. */
+function ownDevice(input: PlanInput): string[] {
+  return input.self
+    ? []
+    : [
+        input.name
+          ? `Use your own phone or computer, not ${input.name}'s phone. The sign-in belongs to the device that you use now.`
+          : "Use your own phone or computer, not their phone. The sign-in belongs to the device that you use now.",
+      ];
+}
+
+/** SAMPLE: the answers for the screens of Nocturne's first-run setup, in its order. */
+function setupSteps(input: PlanInput, source: Source): Step[] {
+  const moves = source.kind === "nightscout";
+  const who = input.has("who", "caregiver")
+    ? "“Someone I care for”. Add the name if you want."
+    : input.has("who", "helper")
+      ? "“I'm setting it up for someone else”"
+      : "“Me”";
+  const units = {
+    asks: "Glucose units and time",
+    answer: moves
+      ? "Nocturne fills this in from Nightscout. Make sure that the unit is the one that your app shows."
+      : "Select the unit that your meter or sensor app shows. Then check the time zone.",
+  };
+  const start = [
+    { asks: "Who is Nocturne for?", answer: who },
+    {
+      asks: "How are you arriving?",
+      answer: moves
+        ? voice(
+            input,
+            "“Migrate my Nightscout data”",
+            `“Migrate ${input.name}'s Nightscout data”`,
+            "“Migrate Nightscout data”"
+          )
+        : "“Start with a blank slate”",
+    },
+  ];
+  const end = {
+    asks: "You are in.",
+    answer: "“Continue setting up”. Nocturne then saves that this setup is finished.",
+  };
+  const list = {
+    cloud: [
+      ...start,
+      units,
+      { asks: "Connect a data source", answer: `“${source.label}”, below “Cloud services”` },
+      { asks: "Configure your connection", answer: configure(source) },
+      end,
+    ],
+    app: [
+      ...start,
+      units,
+      { asks: "Connect a data source", answer: `“${source.label}”, below “Phone apps”` },
+    ],
+    nightscout: [
+      ...start,
+      {
+        asks: "Point us at your Nightscout",
+        answer: "The address, and the API secret if Nocturne wants it. Then select “Start import”.",
+      },
+      units,
+      {
+        asks: "Bringing your history across",
+        answer: "Wait here, or close the page. The import continues on the server.",
+      },
+    ],
+    none: [...start, units, { asks: "Connect a data source", answer: "“Skip for now”" }, end],
+  }[source.kind];
+  const body = [
+    "Your new site starts with some questions. Nocturne asks some of this again, because the guide does not send your answers.",
+  ];
+  const sees = {
+    cloud:
+      "The words “You are in.” Select “Continue setting up”, then come back here. The first reading comes next.",
+    app: "“Nocturne URL” and “API key”, each with a button to copy it. Keep the page open.",
+    nightscout:
+      "The Nocturne dashboard, or the words “Your data is home.” Come back here then. Older data can still be on its way.",
+    none: "The words “You are in.” Select “Continue setting up”, then come back here.",
+  }[source.kind];
+  const setup: Step = {
+    id: setupStep(input, source.id),
+    title: "Go through the setup in Nocturne",
+    body,
+    device: "here",
+    asked: list,
+    sees,
+    calm: "Nothing is lost. Your site keeps the answers that you already saved.",
+    fixes: [],
+    stops: setupStops(source),
+    community: "nocturne",
+  };
+  if (source.kind !== "app") return [setup];
+  const aid = AID_IDS.find((id) => id === source.id) ?? "loop";
+  return [
+    setup,
+    ...aidPhoneSteps(aid, source.title, false, {
+      address: "The Nocturne URL from the setup",
+      secret: "The API key from the setup",
+    }),
+    {
+      id: `site-finish:${hostingOf(input)}:${source.id}`,
+      title: "Finish the setup in Nocturne",
+      body: [
+        `Go back to the page that you kept open. It waits for the first data from ${source.title}.`,
+        "When it says “Receiving data”, select “Continue to dashboard”. Then select “Continue setting up”.",
+      ],
+      device: "here",
+      sees: "The words “You are in.”, and then a list of more things to set up. Come back here then.",
+      fixes: [
+        {
+          problem: "It still says “Waiting for data”",
+          fix: `Open ${source.title} on the phone one time. Then wait 10 minutes.`,
+        },
+        {
+          problem: "I closed the page",
+          fix: "Open your site again. If the setup starts again, give the same answers and make a new key.",
+        },
+      ],
+      community: "nocturne",
+    },
+  ];
+}
+
+function configure(source: Source): string {
+  switch (source.id) {
+    case "dexcom":
+      return "The Dexcom user name, the password and the server, US or EU. Then select “Connect”.";
+    case "libre":
+      return "The LibreLinkUp email address, the password and the region. Then select “Connect”.";
+    case "medtronic":
+      return "Follow the steps on the screen to sign in to CareLink.";
+    default:
+      return "The user name and the password. Then select “Connect”.";
+  }
+}
+
+function setupStops(source: Source): NonNullable<Step["stops"]> {
+  const nightscout = source.kind === "nightscout";
+  const connector = {
+    label: nightscout ? "Open the Nightscout connection" : "Open Connectors & apps",
+    path: nightscout ? "/settings/connectors/nightscout" : "/settings/connectors",
+  };
+  return [
+    {
+      where: "At the account or the sign-in",
+      fixes: [
+        SIGN_IN_AGAIN,
+        {
+          problem: "I closed the page before the questions",
+          fix: "Open the address of your site again. The setup starts by itself.",
+        },
+      ],
+    },
+    {
+      where: "At the list of sources",
+      fixes: [
+        {
+          problem: source.title ? `I cannot find ${source.title}` : "I do not know what to select",
+          fix: source.title
+            ? nightscout
+              ? "Go back to “How are you arriving?” and select the answer about Nightscout data."
+              : `Look for “${source.label}”. It is below “${source.kind === "app" ? "Phone apps" : "Cloud services"}”.`
+            : "Select “Skip for now”. The next part of this guide helps you.",
+        },
+      ],
+    },
+    ...(source.kind === "none"
+      ? []
+      : [
+          {
+            where: source.kind === "app" ? "At the key" : "At the password",
+            fixes: [
+              source.kind === "app"
+                ? {
+                    problem: "I closed the page before I copied the key",
+                    fix: `Go back to the list and select ${source.title} again. Nocturne makes a new key.`,
+                  }
+                : nightscout
+                  ? {
+                      problem: "The address or the secret is not accepted",
+                      fix: "Copy the address from the browser while Nightscout is open. Then type the API secret again.",
+                    }
+                  : WRONG_PASSWORD,
+            ],
+          },
+        ]),
+    {
+      where: "I skipped a question, or I left the setup",
+      fixes: [
+        {
+          problem: "The setup opens again",
+          fix: "Continue there. If it starts at the first question, give the same answers.",
+        },
+        {
+          problem: "My site is open, and the setup is gone",
+          fix: "The setup does not open again. You can still connect the source here.",
+          action:
+            nightscout || source.kind === "none"
+              ? connector
+              : { label: "Open Connect data", path: "/setup/connect-data" },
+        },
+        ...(nightscout
+          ? [
+              {
+                problem: "I skipped the import",
+                fix: "You can start it on the page Move from Nightscout.",
+                action: { label: "Open Move from Nightscout", path: "/settings/migration" },
+              },
+            ]
+          : []),
+      ],
+    },
+    {
+      where: "At the end, but there is no reading",
+      fixes: [
+        {
+          problem: "The dashboard is empty",
+          fix: "That is usual for the first 10 minutes. Continue here. The next part waits for the reading.",
+        },
+      ],
+    },
+  ];
+}
+
+/** The only moment that the guide celebrates: someone looked at a reading in Nocturne. */
+function firstReadingChapter(input: PlanInput, source: Source): Chapter {
+  const nightscout = source.kind === "nightscout";
+  const node = nightscout ? "nightscout" : source.kind === "app" ? "aid" : "glucose";
+  const look = lookStep(source.id);
+  const steps: Record<Source["kind"], Step[]> = {
+    cloud: [look],
+    app: [look],
+    nightscout: [
+      {
+        ...look,
+        body: [
+          "Open Nocturne and Nightscout. Look at the glucose number and at the time below it.",
+          ...look.body,
+        ],
+        sees: "The same number on both sites, or numbers that are a few minutes apart.",
+      },
+    ],
+    none:
+      source.id === "meter"
+        ? meterSteps()
+        : [...pickSteps("unknown", undefined, "/setup/connect-data", "Open Connect data"), look],
+  };
+  return {
+    id: "glucose",
+    title:
+      source.kind === "none" && source.id !== "meter"
+        ? "Connect your sensor"
+        : "See the first reading",
+    result:
+      source.id === "meter"
+        ? "Your first value shows in Nocturne."
+        : nightscout
+          ? "Glucose from Nightscout shows in Nocturne."
+          : "Glucose shows in Nocturne.",
+    note: nightscout ? "Older data can still be on its way." : undefined,
+    needs: source.id === "meter" ? ["The last value from your meter"] : ["Some minutes of time"],
+    minutes: [5, 15],
+    glucose: true,
+    connects: ["nocturne", node],
+    steps: steps[source.kind],
+  };
+}
+
+function lookStep(source: string): Step {
+  return {
+    id: `glucose-look:${source}`,
+    title: "Look for the first reading",
+    body: ["The first one can need 10 minutes. You can close this page and look again later."],
+    device: "here",
+    picture: { kind: "reading" },
+    action: { label: "Open my Nocturne", path: "/" },
+    sees: "A glucose number in Nocturne, with the time of the reading.",
+    fixes: [
+      NO_READING_YET,
+      {
+        problem: "There is still no number after 30 minutes",
+        fix: "Make sure that the app of the sensor shows a number now. Then look at the connection in Nocturne.",
+        action: { label: "Open Connectors & apps", path: "/settings/connectors" },
+      },
+      {
+        problem: "Nocturne opens its setup again",
+        fix: "Go through it to the end. At “You are in.”, select “Continue setting up”.",
+      },
+    ],
+    community: "nocturne",
+  };
+}
+
 /** SAMPLE: the install script guide, cut into single steps. #7967 shares them with the guide. */
-function serverChapter(input: PlanInput): Chapter {
-  const host = docsSite.shown;
+function serverReadySteps(input: PlanInput): Step[] {
+  // @wc-ignore
+  const host = docsSite.host ?? "<your domain>";
   const other = selected(input, "server").find((option) => option.id !== "linux");
   // @wc-ignore
   const records = `${host}      A   <the IP address of your server>\n*.${host}    A   <the IP address of your server>`;
+  return [
+    ...(other
+      ? [
+          {
+            id: `server-prepare:${other.id}`,
+            title: `Prepare ${other.title}`,
+            body: [
+              "The installation guide has the steps for it. Come back here when the server runs.",
+            ],
+            device: "server",
+            action: {
+              label: "Open the installation guide",
+              // @wc-ignore
+              href: `/docs/installation/${other.id === "oracle" ? "oracle-cloud" : other.id}`,
+            },
+            sees: "A server that you can open a command line on.",
+            fixes: [NO_CONNECTION],
+            community: "nocturne",
+          } satisfies Step,
+        ]
+      : []),
+    {
+      id: "server-domain",
+      title: "Enter your domain name",
+      body: [
+        "The commands in the next steps then contain it.",
+        "If you do not have a domain, make a free one at DuckDNS first.",
+      ],
+      device: "here",
+      address: true,
+      action: { label: "Open DuckDNS", href: "https://www.duckdns.org" },
+      sees: "Your domain in the field, with no error below it.",
+      fixes: [
+        {
+          problem: "The field shows an error",
+          fix: "Enter only the domain, without https:// and without a slash at the end.",
+        },
+        {
+          problem: "I do not have a domain",
+          fix: "DuckDNS gives you one at no cost. You can also ask a person who helps you with the server.",
+        },
+      ],
+      community: "nocturne",
+    },
+    {
+      id: "server-dns",
+      title: "Point the domain at your server",
+      body: [
+        "At your domain provider, create these two A records.",
+        "If your domain is from DuckDNS, continue to the next step. The installer does this for you.",
+      ],
+      device: "here",
+      command: records,
+      commandHasDomain: true,
+      sees: "Two new records in the list of your domain provider.",
+      fixes: [
+        {
+          problem: "I do not know the IP address",
+          fix: "The page of your server provider shows it as the public IP address.",
+        },
+        {
+          problem: "My domain is at Cloudflare",
+          fix: "Turn the proxy off for both records. The cloud beside each record is then gray.",
+        },
+      ],
+      community: "nocturne",
+    },
+    {
+      id: "server-ports",
+      title: "Open ports 80 and 443",
+      body: [
+        "Browsers use these two ports to reach Nocturne.",
+        "If the server is at home, forward both ports on your router to the server.",
+      ],
+      device: "here",
+      sees: "Both ports in the list of your router or your server provider.",
+      fixes: [
+        {
+          problem: "I cannot find the setting",
+          fix: "Search for the name of your router and the words “port forwarding”.",
+        },
+      ],
+      community: "nocturne",
+    },
+  ];
+}
+
+function serverSteps(input: PlanInput): Step[] {
+  // @wc-ignore
+  const host = docsSite.host ?? "<your domain>";
+  const id = selected(input, "server")[0]?.id ?? "linux";
   // @wc-ignore
   const download =
     "curl -fsSL https://github.com/nightscout/nocturne/releases/latest/download/install.sh -o install.sh";
@@ -172,176 +855,88 @@ function serverChapter(input: PlanInput): Chapter {
     problem: "The installer stops with an error",
     fix: "Run the same command again. It continues where it stopped, and it keeps your keys.",
   };
-  const start: Step[] = other
-    ? [
+  return [
+    {
+      id: `server-download:${id}`,
+      title: "Download the installer",
+      body: ["Connect to your server. Then copy this command and run it."],
+      device: "server",
+      command: download,
+      sees: "A new line for the next command, with no error above it.",
+      fixes: [
         {
-          id: "server-prepare",
-          title: `Prepare ${other.title}`,
-          body: [
-            "The installation guide has the steps for it. Come back here when the server runs.",
-          ],
-          device: "server",
-          action: {
-            label: "Open the installation guide",
-            // @wc-ignore
-            href: `/docs/installation/${other.id === "oracle" ? "oracle-cloud" : other.id}`,
-          },
-          sees: "A server that you can open a command line on.",
-          fixes: [NO_CONNECTION],
-          community: "nocturne",
+          problem: "The server does not know curl",
+          fix: "Install the package curl on the server. Then run the command again.",
         },
-      ]
-    : [];
-  return {
-    id: "site",
-    title: "Install Nocturne on your server",
-    result: "Nocturne runs, and the site is yours. It is empty for now.",
-    needs: [
-      "A way to run commands on the server as root",
-      "A domain name, or a free one from DuckDNS",
-      "For a server at home: access to your router",
-    ],
-    minutes: [30, 60],
-    connects: ["nocturne"],
-    steps: [
-      ...start,
-      {
-        id: "server-domain",
-        title: "Enter your domain name",
-        body: [
-          "The commands in the next steps then contain it.",
-          "If you do not have a domain, make a free one at DuckDNS first.",
-        ],
-        device: "here",
-        address: true,
-        action: { label: "Open DuckDNS", href: "https://www.duckdns.org" },
-        sees: "Your domain in the field, with no error below it.",
-        fixes: [
-          {
-            problem: "The field shows an error",
-            fix: "Enter only the domain, without https:// and without a slash at the end.",
-          },
-        ],
-        community: "nocturne",
-      },
-      {
-        id: "server-dns",
-        title: "Point the domain at your server",
-        body: [
-          "At your domain provider, create these two A records.",
-          "If your domain is from DuckDNS, continue to the next step. The installer does this for you.",
-        ],
-        device: "here",
-        command: records,
-        sees: "Two new records in the list of your domain provider.",
-        fixes: [
-          {
-            problem: "I do not know the IP address",
-            fix: "The page of your server provider shows it as the public IP address.",
-          },
-          {
-            problem: "My domain is at Cloudflare",
-            fix: "Turn the proxy off for both records. The cloud beside each record is then gray.",
-          },
-        ],
-        community: "nocturne",
-      },
-      {
-        id: "server-ports",
-        title: "Open ports 80 and 443",
-        body: [
-          "Browsers use these two ports to reach Nocturne.",
-          "If the server is at home, forward both ports on your router to the server.",
-        ],
-        device: "here",
-        sees: "Both ports in the list of your router or your server provider.",
-        fixes: [
-          {
-            problem: "I cannot find the setting",
-            fix: "Search for the name of your router and the words “port forwarding”.",
-          },
-        ],
-        community: "nocturne",
-      },
-      {
-        id: "server-download",
-        title: "Download the installer",
-        body: ["Connect to your server. Then copy this command and run it."],
-        device: "server",
-        command: download,
-        sees: "A new line for the next command, with no error above it.",
-        fixes: [
-          {
-            problem: "The server does not know curl",
-            fix: "Install the package curl on the server. Then run the command again.",
-          },
-        ],
-        community: "nocturne",
-      },
-      {
-        id: "server-run",
-        title: "Run the installer",
-        body: [
-          "It installs all the parts that Nocturne needs. It can wait 10 minutes for the domain.",
-          "Stay here until it finishes. In the next step, you create your account at once.",
-        ],
-        device: "server",
-        command: run,
-        sees: "The word Done, and an instance key below it. Keep this window open.",
-        fixes: [
-          again,
-          {
-            problem: "It waits for DNS",
-            fix: "New records can need some time. The server continues to wait by itself, so you can take a break.",
-          },
-        ],
-        community: "nocturne",
-      },
-      {
-        id: "server-claim",
-        title: "Open your site now and create your account",
-        body: [
-          "Do this step before you take a break. The first person who opens a new site can create the owner account.",
-        ],
-        device: "here",
-        picture: { kind: "screenshot", id: "first-run", result: true },
-        action: { label: "Open my site", path: "/" },
-        sees: "Your new Nocturne, with you as the owner. It is empty, and that is correct.",
-        fixes: [
-          {
-            problem: "The browser shows a security warning",
-            fix: "The certificate is possibly not ready. Wait 5 minutes and open the page again.",
-          },
-          again,
-        ],
-        community: "nocturne",
-      },
-      {
-        id: "server-key",
-        title: "Save the instance key",
-        body: [
-          "Put it in your password manager. You need it if you lose access to your site.",
-          "Do not enter it in this guide.",
-        ],
-        device: "here",
-        sees: "The key in your password manager.",
-        fixes: [
-          {
-            problem: "I closed the window",
-            fix: "The key is also in the file /opt/nocturne/.env on your server.",
-          },
-        ],
-        community: "nocturne",
-      },
-    ],
-  };
+      ],
+      community: "nocturne",
+    },
+    {
+      id: `server-run:${id}`,
+      title: "Run the installer",
+      body: [
+        "It installs all the parts that Nocturne needs. It can wait 10 minutes for the domain.",
+        "Stay here until it finishes. In the next step, you create your account at once.",
+      ],
+      device: "server",
+      command: run,
+      commandHasDomain: true,
+      sees: "The word Done, and an instance key below it. Keep this window open.",
+      fixes: [
+        again,
+        {
+          problem: "It waits for DNS",
+          fix: "New records can need some time. The server continues to wait by itself, so you can take a break.",
+        },
+      ],
+      community: "nocturne",
+    },
+    {
+      id: `server-claim:${id}`,
+      title: "Open your site now and create your account",
+      body: [
+        "Do this step before you take a break. The first person who opens a new site can create the owner account.",
+        ...ownDevice(input),
+        "Nocturne first wants a name for the site. Then it makes your account.",
+      ],
+      printsWarning: true,
+      device: "here",
+      action: { label: "Open my site", path: "/" },
+      sees: "The words “Account Created”, and your recovery codes below them.",
+      fixes: [
+        {
+          problem: "The browser shows a security warning",
+          fix: "The certificate is possibly not ready. Wait 5 minutes and open the page again.",
+        },
+        again,
+      ],
+      community: "nocturne",
+    },
+    {
+      id: `server-key:${id}`,
+      title: "Save the recovery codes and the instance key",
+      body: [
+        "The recovery codes are on the page in the browser. The instance key is in the window of the server, so keep that window open until you have it.",
+        "You need them if you lose access to your site. Do not enter them in this guide.",
+      ],
+      device: "here",
+      sees: "The codes and the key in your password manager. Then select “Continue Setup” in Nocturne.",
+      fixes: [
+        {
+          problem: "I closed the window of the server",
+          fix: "The key is also in the file /opt/nocturne/.env on your server.",
+        },
+      ],
+      community: "nocturne",
+    },
+  ];
 }
 
 function nightscoutChapter(): Chapter {
   return {
     id: "side-by-side",
     title: "Copy your data from Nightscout",
-    result: "Both sites show the same glucose. Nightscout stays on, and no app changes.",
+    result: "Glucose from Nightscout shows in Nocturne.",
     needs: ["The address of your Nightscout site", "Its API secret"],
     minutes: [5, 10],
     glucose: true,
@@ -389,27 +984,13 @@ function nightscoutChapter(): Chapter {
         title: "Compare the two sites",
         body: ["Open both sites. Look at the glucose number and at the time below it."],
         device: "here",
-        picture: { kind: "screenshot", id: "dashboard-overview", result: true },
+        picture: { kind: "reading" },
         action: { label: "Open my Nocturne", path: "/" },
         sees: "The same number on both sites, or numbers that are a few minutes apart.",
         fixes: [NO_READING_YET],
         community: "nocturne",
       },
     ],
-  };
-}
-
-function lookStep(id: string): Step {
-  return {
-    id,
-    title: "Look for the first reading",
-    body: ["A new reading usually comes each 5 minutes, so it is not there at once."],
-    device: "here",
-    picture: { kind: "screenshot", id: "dashboard-overview", result: true },
-    action: { label: "Open my Nocturne", path: "/" },
-    sees: "A glucose number in Nocturne, with the time of the reading.",
-    fixes: [NO_READING_YET],
-    community: "nocturne",
   };
 }
 
@@ -434,7 +1015,7 @@ function enableStep(id: string, action: { label: string; path: string }): Step {
 /** A receiver and a reader keep the readings to themselves; only the app sends them. */
 function appStep(app: string): Step {
   return {
-    id: "glucose-app",
+    id: `glucose-app:${app}`,
     title: `Set up the ${app} app on a phone`,
     body: [
       "The receiver or reader does not send its readings over the internet. The app on a phone does.",
@@ -452,36 +1033,147 @@ function appStep(app: string): Step {
   };
 }
 
-function meterChapter(): Chapter {
-  return {
-    id: "glucose",
-    title: "Enter your first value",
-    result: "Your first value shows in Nocturne.",
-    needs: ["The last value from your meter"],
-    minutes: [2, 5],
-    glucose: true,
-    connects: ["glucose"],
-    steps: [
-      {
-        id: "meter-enter",
-        title: "Enter the last value from your meter",
-        body: [
-          "Nocturne cannot read the meter by itself, so you enter each value.",
-          "You do not need a new measurement for this step.",
-        ],
-        device: "here",
-        action: { label: "Open my Nocturne", path: "/" },
-        sees: "Your value in Nocturne, with its time.",
-        fixes: [
-          {
-            problem: "The value is not there",
-            fix: "Make sure that you saved it, and that the date and the time are correct.",
-          },
-        ],
-        community: "nocturne",
+function meterSteps(): Step[] {
+  return [
+    {
+      id: "meter-enter",
+      title: "Enter the last value from your meter",
+      body: [
+        "Nocturne cannot read the meter by itself, so you enter each value.",
+        "You do not need a new measurement for this step.",
+      ],
+      device: "here",
+      action: { label: "Open my Nocturne", path: "/" },
+      sees: "Your value in Nocturne, with its time.",
+      fixes: [
+        {
+          problem: "The value is not there",
+          fix: "Make sure that you saved it, and that the date and the time are correct.",
+        },
+      ],
+      community: "nocturne",
+    },
+  ];
+}
+
+/** What the Dexcom app needs before Nocturne can read the account, for a new and an existing site. */
+function dexcomPhoneSteps(input: PlanInput): Step[] {
+  return [
+    input.has("phone", "none")
+      ? appStep("Dexcom")
+      : {
+          id: "dexcom-open",
+          title: "Open the Dexcom app",
+          body: [
+            "Make sure that it shows a number now. The sensor and its alarms stay as they are.",
+          ],
+          device: "wearer",
+          sees: "A glucose number in the Dexcom app.",
+          fixes: [
+            {
+              problem: "The app shows no number",
+              fix: "The sensor is possibly warming up. Wait until the app shows a number. Then continue here.",
+            },
+          ],
+          community: "nocturne",
+        },
+    {
+      id: "dexcom-share",
+      title: "Turn on Share in the Dexcom app",
+      body: ["Share sends the readings to the Dexcom account. Nocturne reads them there."],
+      device: "wearer",
+      picture: { kind: "path", app: "Dexcom", path: ["Connections", "Share", "On"] },
+      sees: "The word On beside Share.",
+      fixes: [
+        {
+          problem: "Share wants a follower first",
+          fix: "Invite one person, for example yourself with a different email address. Then Share can turn on.",
+        },
+        {
+          problem: "I cannot find Share",
+          fix: "Look for Connections in the menu of the app. In some versions it is on the Profile tab.",
+        },
+      ],
+      community: "nocturne",
+    },
+  ];
+}
+
+function librePhoneSteps(input: PlanInput): Step[] {
+  return [
+    ...(input.has("phone", "none") ? [appStep("Libre")] : []),
+    {
+      id: "libre-invite",
+      title: "Invite a LibreLinkUp account",
+      body: ["LibreLinkUp is the app for followers. Nocturne reads the glucose as a follower."],
+      device: "wearer",
+      picture: {
+        kind: "path",
+        app: "LibreLink",
+        path: ["Connected apps", "LibreLinkUp", "Add connection"],
       },
-    ],
-  };
+      sees: "The name of the follower in the list.",
+      fixes: [
+        {
+          problem: "I do not have a LibreLinkUp account",
+          fix: "Install the app LibreLinkUp and create an account with a second email address.",
+        },
+      ],
+      community: "nocturne",
+    },
+    {
+      id: "libre-accept",
+      title: "Accept the invitation in LibreLinkUp",
+      body: [
+        "Sign in to the LibreLinkUp app one time. Keep its email address and password beside you.",
+        "Do not enter them in this guide.",
+      ],
+      device: "viewer",
+      sees: "A glucose number in the LibreLinkUp app.",
+      fixes: [
+        {
+          problem: "There is no invitation",
+          fix: "Go back one step. Make sure that the invitation has the same email address.",
+        },
+      ],
+      community: "nocturne",
+    },
+  ];
+}
+
+function pickSteps(id: string, name: string | undefined, path: string, label: string): Step[] {
+  const action = { label, path };
+  return [
+    {
+      id: `source-pick:${id}`,
+      title: name ? `Select ${name} in Nocturne` : "Select your sensor in Nocturne",
+      body: ["Nocturne shows a list with pictures. Select the one that you know."],
+      device: "here",
+      picture: { kind: "screenshot", id: "connect-data-source" },
+      action,
+      sees: "A page for the thing that you selected.",
+      fixes: [
+        NO_CONNECTION,
+        {
+          problem: "My sensor is not in the list",
+          fix: "Nocturne possibly cannot read it yet. The text below helps you to ask a person.",
+        },
+      ],
+      community: "nocturne",
+    },
+    {
+      id: `source-sign-in:${id}`,
+      title: "Sign in to the account of the sensor",
+      body: [
+        "Use the account that the app of the sensor uses. Type the password only into Nocturne, not into this guide.",
+      ],
+      device: "here",
+      action,
+      sees: "A message that Nocturne saved the user name and password.",
+      fixes: [WRONG_PASSWORD],
+      community: "nocturne",
+    },
+  ];
 }
 
 function sensorChapter(input: PlanInput): Chapter {
@@ -504,43 +1196,7 @@ function sensorChapter(input: PlanInput): Chapter {
       glucose: true,
       connects: ["glucose"],
       steps: [
-        input.has("phone", "none")
-          ? appStep("Dexcom")
-          : {
-              id: "dexcom-open",
-              title: "Open the Dexcom app",
-              body: [
-                "Make sure that it shows a number now. The sensor and its alarms stay as they are.",
-              ],
-              device: "wearer",
-              sees: "A glucose number in the Dexcom app.",
-              fixes: [
-                {
-                  problem: "The app shows no number",
-                  fix: "The sensor is possibly warming up. Wait until the app shows a number. Then continue here.",
-                },
-              ],
-              community: "nocturne",
-            },
-        {
-          id: "dexcom-share",
-          title: "Turn on Share in the Dexcom app",
-          body: ["Share sends the readings to the Dexcom account. Nocturne reads them there."],
-          device: "wearer",
-          picture: { kind: "path", app: "Dexcom", path: ["Connections", "Share", "On"] },
-          sees: "The word On beside Share.",
-          fixes: [
-            {
-              problem: "Share wants a follower first",
-              fix: "Invite one person, for example yourself with a different email address. Then Share can turn on.",
-            },
-            {
-              problem: "I cannot find Share",
-              fix: "Look for Connections in the menu of the app. In some versions it is on the Profile tab.",
-            },
-          ],
-          community: "nocturne",
-        },
+        ...dexcomPhoneSteps(input),
         {
           id: "dexcom-sign-in",
           title: "Sign in to Dexcom from Nocturne",
@@ -570,7 +1226,7 @@ function sensorChapter(input: PlanInput): Chapter {
           ],
           community: "nocturne",
         },
-        lookStep("glucose-look"),
+        lookStep("dexcom"),
       ],
     };
   }
@@ -584,26 +1240,7 @@ function sensorChapter(input: PlanInput): Chapter {
       glucose: true,
       connects: ["glucose"],
       steps: [
-        ...(input.has("phone", "none") ? [appStep("Libre")] : []),
-        {
-          id: "libre-invite",
-          title: "Invite a LibreLinkUp account",
-          body: ["LibreLinkUp is the app for followers. Nocturne reads the glucose as a follower."],
-          device: "wearer",
-          picture: {
-            kind: "path",
-            app: "LibreLink",
-            path: ["Connected apps", "LibreLinkUp", "Add connection"],
-          },
-          sees: "The name of the follower in the list.",
-          fixes: [
-            {
-              problem: "I do not have a LibreLinkUp account",
-              fix: "Install the app LibreLinkUp and create an account with a second email address.",
-            },
-          ],
-          community: "nocturne",
-        },
+        ...librePhoneSteps(input),
         {
           id: "libre-sign-in",
           title: "Sign in to LibreLinkUp from Nocturne",
@@ -621,13 +1258,25 @@ function sensorChapter(input: PlanInput): Chapter {
           label: "Open the Libre page",
           path: "/settings/connectors/librelinkup",
         }),
-        lookStep("glucose-look"),
+        lookStep("libre"),
       ],
     };
   }
-  if (input.has("glucose", "meter")) return meterChapter();
+  if (input.has("glucose", "meter")) {
+    return {
+      id: "glucose",
+      title: "Enter your first value",
+      result: "Your first value shows in Nocturne.",
+      needs: ["The last value from your meter"],
+      minutes: [2, 5],
+      glucose: true,
+      connects: ["glucose"],
+      steps: meterSteps(),
+    };
+  }
   const [sensor] = selected(input, "glucose");
   const name = sensor?.title;
+  const id = sensor?.id ?? "unknown";
   const connectors = { label: "Open Connectors & apps", path: "/settings/connectors" };
   return {
     id: "glucose",
@@ -638,37 +1287,9 @@ function sensorChapter(input: PlanInput): Chapter {
     glucose: true,
     connects: ["glucose"],
     steps: [
-      {
-        id: "source-pick",
-        title: name ? `Select ${name} in Nocturne` : "Select your sensor in Nocturne",
-        body: ["Nocturne shows a list with pictures. Select the one that you know."],
-        device: "here",
-        picture: { kind: "screenshot", id: "connect-data-source" },
-        action: { label: "Open Connectors & apps", path: "/settings/connectors" },
-        sees: "A page for the thing that you selected.",
-        fixes: [
-          NO_CONNECTION,
-          {
-            problem: "My sensor is not in the list",
-            fix: "Nocturne possibly cannot read it yet. The text below helps you to ask a person.",
-          },
-        ],
-        community: "nocturne",
-      },
-      {
-        id: "source-sign-in",
-        title: "Sign in to the account of the sensor",
-        body: [
-          "Use the account that the app of the sensor uses. Type the password only into Nocturne, not into this guide.",
-        ],
-        device: "here",
-        action: connectors,
-        sees: "A message that Nocturne saved the user name and password.",
-        fixes: [WRONG_PASSWORD],
-        community: "nocturne",
-      },
-      enableStep("source-enable", connectors),
-      lookStep("glucose-look"),
+      ...pickSteps(id, name, connectors.path, connectors.label),
+      enableStep(`source-enable:${id}`, connectors),
+      lookStep(id),
     ],
   };
 }
@@ -688,7 +1309,7 @@ function pumpChapter(input: PlanInput): Chapter | undefined {
     connects: ["pump"],
     steps: [
       {
-        id: "pump-sign-in",
+        id: `pump-sign-in:${pump.id}`,
         title: `Sign in to ${account} from Nocturne`,
         body: [
           glooko
@@ -704,7 +1325,7 @@ function pumpChapter(input: PlanInput): Chapter | undefined {
         community: "nocturne",
       },
       {
-        id: "pump-look",
+        id: `pump-look:${pump.id}`,
         title: "Look for the first dose",
         body: ["Insulin can show later than glucose, because the pump sends it less often."],
         device: "here",
@@ -724,17 +1345,10 @@ function pumpChapter(input: PlanInput): Chapter | undefined {
 
 function aidChapter(id: AidId, name: string, input: PlanInput): Chapter {
   const moves = input.has("start", "nightscout");
-  const path: Record<AidId, string[]> = {
-    loop: ["Settings", "Services", "Nightscout"],
-    trio: ["Settings", "Services", "Nightscout"],
-    aaps: ["Config builder", "Synchronization", "NSClientV3"],
-  };
   return {
     id: "aid",
     title: moves ? `Move ${name} to Nocturne` : `Connect ${name}`,
-    result: moves
-      ? `${name} sends its data to Nocturne. Nightscout gets no new data from it.`
-      : "Glucose and insulin show in Nocturne.",
+    result: moves ? `${name} sends its data to Nocturne now.` : "Glucose shows in Nocturne.",
     needs: [
       voice(
         input,
@@ -747,9 +1361,9 @@ function aidChapter(id: AidId, name: string, input: PlanInput): Chapter {
     glucose: !moves,
     connects: ["aid"],
     steps: [
-      ...(moves ? [lastViewers(name)] : []),
+      ...(moves ? [lastViewers(id, name)] : []),
       {
-        id: "aid-token",
+        id: `aid-token:${id}`,
         title: `Create a token for ${name}`,
         body: [
           `A token is a password for one app. Nocturne shows it one time, so keep the page open.`,
@@ -773,60 +1387,12 @@ function aidChapter(id: AidId, name: string, input: PlanInput): Chapter {
         ],
         community: "nocturne",
       },
+      ...aidPhoneSteps(id, name, moves, {
+        address: docsSite.host ?? "The address of your Nocturne site",
+        secret: "The token from Nocturne",
+      }),
       {
-        id: "aid-open",
-        title: `Open the Nightscout settings in ${name}`,
-        body: [
-          `${name} uses the word Nightscout for this connection. It is also the correct place for Nocturne.`,
-          `This changes only where ${name} sends a copy of its data. It does not change how ${name} works.`,
-        ],
-        device: "wearer",
-        picture: { kind: "path", app: name, path: path[id] },
-        sees: "A field for a web address and a field for a secret or a token.",
-        fixes: [
-          {
-            problem: "I cannot find the settings",
-            fix: `The menu can be different in your version of ${name}. Its own documentation shows each version.`,
-          },
-        ],
-        community: id,
-      },
-      {
-        id: "aid-enter",
-        title: "Enter the address and the token",
-        body: [
-          moves
-            ? "Replace the Nightscout address with your Nocturne address. Replace the secret with the token."
-            : "Enter your Nocturne address, and the token as the secret. Then save.",
-        ],
-        device: "wearer",
-        picture: {
-          kind: "path",
-          app: name,
-          path: [path[id][2]],
-          fields: [
-            { label: "Address", value: docsSite.shown },
-            { label: "Secret or token", value: "The token from Nocturne" },
-          ],
-        },
-        sees: `${name} accepts the two values and shows no error.`,
-        calm: `This step changes only where ${name} sends a copy of its data. You can go back at any time.`,
-        fixes: [
-          {
-            problem: "I want to go back",
-            fix: moves
-              ? "Enter the old Nightscout address and secret again. Nightscout then gets the data as before."
-              : `Delete the address in ${name}. It then sends no copy, as before.`,
-          },
-          {
-            problem: "The app says that the secret is wrong",
-            fix: "Copy the token again. A space before or after it is a frequent cause.",
-          },
-        ],
-        community: id,
-      },
-      {
-        id: "aid-check",
+        id: `aid-check:${id}`,
         title: `Check that ${name} reaches Nocturne`,
         body: [`Find ${name} in the list of connections. The first data can need 10 minutes.`],
         device: "here",
@@ -840,15 +1406,83 @@ function aidChapter(id: AidId, name: string, input: PlanInput): Chapter {
         ],
         community: "nocturne",
       },
-      ...(moves ? [] : [lookStep("aid-look")]),
+      ...(moves ? [] : [lookStep(id)]),
     ],
   };
 }
 
+/** The steps in the app itself. They change only where it sends a copy of its data. */
+function aidPhoneSteps(
+  id: AidId,
+  name: string,
+  moves: boolean,
+  values: { address: string; secret: string }
+): Step[] {
+  const path: Record<AidId, string[]> = {
+    loop: ["Settings", "Services", "Nightscout"],
+    trio: ["Settings", "Services", "Nightscout"],
+    aaps: ["Config builder", "Synchronization", "NSClientV3"],
+  };
+  return [
+    {
+      id: `aid-open:${id}`,
+      title: `Open the Nightscout settings in ${name}`,
+      body: [
+        `${name} uses the word Nightscout for this connection. It is also the correct place for Nocturne.`,
+        `This changes only where ${name} sends a copy of its data. It does not change how ${name} works.`,
+      ],
+      device: "wearer",
+      picture: { kind: "path", app: name, path: path[id] },
+      sees: "A field for a web address and a field for a secret or a token.",
+      fixes: [
+        {
+          problem: "I cannot find the settings",
+          fix: `The menu can be different in your version of ${name}. Its own documentation shows each version.`,
+        },
+      ],
+      community: id,
+    },
+    {
+      id: `aid-enter:${id}`,
+      title: "Enter the address and the secret",
+      body: [
+        moves
+          ? "Replace the Nightscout address with your Nocturne address. Replace the secret with the token."
+          : "Enter your Nocturne address. For the secret, enter the key or the token from Nocturne. Then save.",
+      ],
+      device: "wearer",
+      picture: {
+        kind: "path",
+        app: name,
+        path: [path[id][2]],
+        fields: [
+          { label: "Address", value: values.address },
+          { label: "Secret or token", value: values.secret },
+        ],
+      },
+      sees: `${name} accepts the two values and shows no error.`,
+      calm: `This step changes only where ${name} sends a copy of its data. You can go back at any time.`,
+      fixes: [
+        {
+          problem: "I want to go back",
+          fix: moves
+            ? "Enter the old Nightscout address and secret again. Nightscout then gets the data as before."
+            : `Delete the address in ${name}. It then sends no copy, as before.`,
+        },
+        {
+          problem: "The app says that the secret is wrong",
+          fix: "Copy the token again. A space before or after it is a frequent cause.",
+        },
+      ],
+      community: id,
+    },
+  ];
+}
+
 /** Someone who still looks at Nightscout sees an old number after a sender moves. */
-function lastViewers(name: string): Step {
+function lastViewers(id: AidId, name: string): Step {
   return {
-    id: "aid-viewers",
+    id: `aid-viewers:${id}`,
     title: "Does anyone still look at Nightscout?",
     body: [
       `After this part, Nightscout gets no new data from ${name}. A person who still looks at it sees an old number.`,
@@ -856,18 +1490,9 @@ function lastViewers(name: string): Step {
     ],
     device: "here",
     sees: "",
-    answers: { yes: "Nobody uses it now", no: "Someone still uses it" },
-    calm: "Nothing changed yet. Move that person first, then come back.",
-    fixes: [
-      {
-        problem: "A person still opens Nightscout",
-        fix: "Invite them to Nocturne in Sharing & privacy. Make sure that they see glucose there. Then continue here.",
-      },
-      {
-        problem: "A clock or an app still uses Nightscout",
-        fix: "Enter your Nocturne address in it. If you need it to stay on Nightscout, stop here. The setup works as it is.",
-      },
-    ],
+    viewers: { app: name },
+    printsWarning: true,
+    fixes: [],
     community: "nocturne",
   };
 }
@@ -919,7 +1544,7 @@ function displayChapters(input: PlanInput): Chapter[] {
                   app: "LoopFollow",
                   path: ["Settings", "Nightscout"],
                   fields: [
-                    { label: "URL", value: docsSite.shown },
+                    { label: "URL", value: docsSite.host ?? "The address of your Nocturne site" },
                     { label: "Token", value: "The token from Nocturne" },
                   ],
                 },
@@ -990,7 +1615,10 @@ function displayChapters(input: PlanInput): Chapter[] {
                   app: "Sugarpixel",
                   path: ["Settings", "Data source", "Nightscout"],
                   fields: [
-                    { label: "Address", value: docsSite.shown },
+                    {
+                      label: "Address",
+                      value: docsSite.host ?? "The address of your Nocturne site",
+                    },
                     { label: "Token", value: "The token from Nocturne" },
                   ],
                 },
@@ -1036,7 +1664,7 @@ function displayChapters(input: PlanInput): Chapter[] {
                   "This link opens without a sign-in, so give it only to people that you trust.",
                 ],
                 device: "bedside",
-                picture: { kind: "screenshot", id: "clock-example", result: true },
+                picture: { kind: "reading" },
                 sees: "A large glucose number that fills the screen.",
                 fixes: [
                   {
@@ -1053,33 +1681,47 @@ function displayChapters(input: PlanInput): Chapter[] {
   ];
 }
 
-function peopleChapter(input: PlanInput): Chapter | undefined {
-  const people = selected(input, "people").filter((option) => option.id !== "nobody");
-  if (people.length === 0) return undefined;
+/** SAMPLE: /setup/alerts. The page decides everything; the guide opens it and ticks it. */
+function alertsChapter(input: PlanInput): Chapter {
+  const helper = input.has("who", "helper");
   return {
-    id: "people",
-    title: "Invite the other people",
-    result: "Each person can sign in with their own account.",
-    needs: ["A way to send each person a link"],
-    minutes: [2, 5],
-    connects: ["people"],
+    id: "alerts",
+    title: "Choose your alerts",
+    result: helper ? "The new owner can choose the alerts." : "A test alert arrived.",
+    needs: helper
+      ? ["Nothing. The new owner chooses where the alerts go."]
+      : ["An app or an email address that can reach you when Nocturne is closed"],
+    minutes: helper ? [1, 2] : [5, 10],
+    connects: [],
     steps: [
       {
-        id: "people-invite",
-        title: "Create an invite link for each person",
-        body: [
-          "For each person, select what they can do. A Viewer can only look.",
-          "Send the link only to that person, not to a group.",
-        ],
+        id: "alerts",
+        title: helper ? "Leave the alerts to the new owner" : "Choose when Nocturne alerts you",
+        body: helper
+          ? [
+              "Alerts go to the person who owns the site, so you do not set them now.",
+              "Keep the alarms of the sensor and the pump on. Nocturne does not replace them.",
+            ]
+          : [
+              "Nocturne can send an alert to an app, for example Telegram, or to your email.",
+              "Below “Where alerts go”, select “Send somewhere else”. An alert in the browser shows only while Nocturne is open.",
+              "Keep the alarms of the sensor and the pump on. Nocturne does not replace them.",
+            ],
         device: "here",
-        picture: { kind: "screenshot", id: "sharing-invite-card" },
-        action: { label: "Open Sharing & privacy", path: "/settings/members" },
-        sees: "A link that you can copy and send.",
+        action: helper ? undefined : { label: "Open Alerts", path: "/setup/alerts" },
+        sees: helper
+          ? "Nothing changes on this screen. The new owner gets this question in Nocturne."
+          : "The words “The test alert arrived. Alerts are set up.”",
         fixes: [
           {
-            problem: "The link does not work for them",
-            fix: "A link works for 7 days and one time. Create a new one and send it again.",
+            problem: "The test alert did not arrive",
+            fix: "Make sure that the app or the email address is correct. Then send the test alert again.",
           },
+          {
+            problem: "I do not want alerts from Nocturne",
+            fix: "That is fine. On the page Alerts, select “Not for me”. Here, select “Leave this part for later”.",
+          },
+          SIGN_IN_AGAIN,
         ],
         community: "nocturne",
       },
@@ -1087,7 +1729,72 @@ function peopleChapter(input: PlanInput): Chapter | undefined {
   };
 }
 
-function nightscoutOffChapter(): Chapter {
+function peopleChapter(input: PlanInput): Chapter | undefined {
+  const action = { label: "Open Sharing", path: "/setup/sharing" };
+  const expired: Fix = {
+    problem: "The link does not work for them",
+    fix: "Each link stops after some time. Create a new one and send it again.",
+  };
+  if (input.has("who", "helper")) {
+    return {
+      id: "people",
+      title: "Hand the site over",
+      result: "The site has a new owner.",
+      needs: ["A way to send one person a link"],
+      minutes: [2, 5],
+      connects: ["people"],
+      steps: [
+        {
+          id: "people-handover",
+          title: "Create a link for the new owner",
+          body: [
+            "When they accept the link, Nocturne is theirs. They can then invite other people.",
+            "The new owner can do everything that you can do, and can also remove you.",
+          ],
+          device: "here",
+          action,
+          sees: "The words “Waiting for them to accept.”",
+          fixes: [expired, SIGN_IN_AGAIN],
+          community: "nocturne",
+        },
+      ],
+    };
+  }
+  const people = selected(input, "people").filter((option) => option.id !== "nobody");
+  if (people.length === 0) return undefined;
+  const family = input.has("people", "family");
+  const others = people.some((option) => option.id !== "family");
+  return {
+    id: "people",
+    title: "Invite the other people",
+    result: "Each person has their own way in.",
+    needs: ["A way to send each person a link"],
+    minutes: [2, 5],
+    connects: ["people"],
+    steps: [
+      {
+        id: "people-invite",
+        title: "Create a link for each person",
+        body: [
+          ...(family ? ["For family or friends, select “Family or carers”."] : []),
+          ...(others
+            ? ["For a school or a care team, select “A school, clinic or someone temporary”."]
+            : []),
+          "Send each link only to that person, not to a group.",
+        ],
+        device: "here",
+        picture: family ? { kind: "screenshot", id: "sharing-invite-card" } : undefined,
+        action,
+        sees: "A link that you can copy and send.",
+        fixes: [expired, SIGN_IN_AGAIN],
+        community: "nocturne",
+      },
+    ],
+  };
+}
+
+/** Nocturne's own setup starts the import; a site from before it did not. */
+function nightscoutOffChapter(imported: boolean, warning: string | undefined): Chapter {
   return {
     id: "ns-off",
     title: "Turn Nightscout off",
@@ -1095,13 +1802,16 @@ function nightscoutOffChapter(): Chapter {
     needs: ["The address of Nightscout and its API secret", "Access to the place where it runs"],
     minutes: [15, 30],
     optional: true,
+    warning,
     connects: [],
     steps: [
       {
-        id: "ns-history",
-        title: "Import your older data",
+        id: imported ? "ns-history-check" : "ns-history",
+        title: imported ? "Check that the import finished" : "Import your older data",
         body: [
-          "The import only reads from Nightscout. It runs on the server, so you can close the page.",
+          imported
+            ? "The setup of your site started it. Open the History tab."
+            : "The import only reads from Nightscout. It runs on the server, so you can close the page.",
         ],
         device: "here",
         action: { label: "Open Move from Nightscout", path: "/settings/migration" },
@@ -1164,13 +1874,13 @@ export function buildPlan(input: PlanInput): Plan {
   const covered: Plan["covered"] = [];
   const notYet: Plan["notYet"] = [];
 
-  if (runner && sensor) {
+  if (runner && sensor && sensor.id !== "meter") {
     covered.push({
       title: sensor.title,
       logo: sensor.logo,
       reason: `${runner.title} sends these readings. You do not need to connect ${sensor.title}.`,
     });
-  } else if (nightscout && sensor && sensor.id !== "meter") {
+  } else if (!runner && nightscout && sensor && sensor.id !== "meter") {
     covered.push({
       title: sensor.title,
       logo: sensor.logo,
@@ -1206,25 +1916,80 @@ export function buildPlan(input: PlanInput): Plan {
     covered.push({ title: "Computer", reason: "Open your Nocturne site in the browser." });
   }
 
+  const existing = input.has("start", "nocturne");
+  const source = sourceOf(input);
+  // Nocturne's setup connects one source, one time. After that, a different one goes through the
+  // settings, as it does for a person who already had a site.
+  const [made] = madeWith(input);
+  const inSetup = !existing && (made === undefined || madeWith(input).includes(source.id));
+  const first = existing
+    ? [existingSiteChapter()]
+    : inSetup
+      ? [
+          readyChapter(input, source),
+          siteChapter(input, source),
+          firstReadingChapter(input, source),
+        ]
+      : [madeSiteChapter(input, made)];
+
   const byHand = nightscout && sensor?.id === "meter";
-  const direct = aid ? [] : [byHand ? undefined : sensorChapter(input), pumpChapter(input)];
-  const aidPart = aid && runner ? [aidChapter(aid, runner.title, input)] : [];
+  const aidPart = (aid && runner ? [aidChapter(aid, runner.title, input)] : []).filter(
+    () => nightscout || !inSetup
+  );
+  const sensorPart = aid || byHand || (inSetup && !nightscout) ? [] : [sensorChapter(input)];
+  const pumpPart = aid ? [] : [pumpChapter(input)];
   const people = peopleChapter(input);
   const followers = [...displayChapters(input), ...(people ? [people] : [])];
+  const alerts = alertsChapter(input);
 
   const chapters = nightscout
     ? // Followers move before senders, and Nightscout stays on until the end.
       [
-        siteChapter(input),
-        nightscoutChapter(),
+        ...first,
+        ...(inSetup ? [] : [nightscoutChapter()]),
+        alerts,
         ...followers,
         ...aidPart,
-        ...direct.map((chapter) => chapter && { ...chapter, glucose: false }),
-        nightscoutOffChapter(),
+        ...[...sensorPart, ...pumpPart].map((chapter) => chapter && later(chapter)),
+        nightscoutOffChapter(inSetup, offWarning(input, runner)),
       ]
-    : [siteChapter(input), ...direct, ...aidPart, ...followers];
+    : [...first, ...aidPart, ...sensorPart, alerts, ...pumpPart, ...followers];
 
   return { chapters: chapters.filter((chapter) => chapter !== undefined), covered, notYet };
+}
+
+/** Glucose already shows through Nightscout, so this connection does not bring the first one. */
+function later(chapter: Chapter): Chapter {
+  return chapter.glucose
+    ? { ...chapter, id: "sensor", glucose: false, result: "Nocturne reads the sensor directly." }
+    : chapter;
+}
+
+/** The part of a site that started with a source which the person changed later. */
+function madeSiteChapter(input: PlanInput, made: string): Chapter {
+  const [setup] = setupSteps(input, { kind: "none", id: made, title: "", label: "" });
+  return {
+    id: "site",
+    title: "Create your site",
+    result: "Your site is ready.",
+    needs: [],
+    minutes: [10, 20],
+    connects: ["nocturne"],
+    steps: input.has("hosting", "self-host") ? [setup] : [setup, addressStep("managed")],
+  };
+}
+
+/** What still sends to Nightscout, or possibly does. */
+function offWarning(input: PlanInput, runner: Option | undefined): string | undefined {
+  if (runner && AID_IDS.some((id) => id === runner.id)) {
+    return input.done.includes(`aid-check:${runner.id}`)
+      ? undefined
+      : `${runner.title} still sends its data to Nightscout. Move it before you turn Nightscout off.`;
+  }
+  const unknown = input.has("insulin", "pump") ? "runner" : "insulin";
+  return input.answered(unknown)
+    ? undefined
+    : "If an app such as Loop runs the pump, answer that question before you turn Nightscout off.";
 }
 
 /** The picture of the setup. It has an empty place for each part that has no answer yet. */

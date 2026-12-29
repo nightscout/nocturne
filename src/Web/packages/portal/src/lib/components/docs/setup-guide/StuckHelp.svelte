@@ -5,16 +5,31 @@
   import { Button } from "@nocturne/ui/ui/button";
   import { DisclosureSummary } from "@nocturne/ui/ui/disclosure";
   import { copyToClipboard } from "@nocturne/ui/utils";
+  import DocsSiteField from "#lib/components/docs/site/DocsSiteField.svelte";
+  import { docsSite } from "#lib/components/docs/site/site.svelte.js";
+  import { untrack } from "svelte";
   import { guide } from "./guide.svelte.js";
   import { question } from "./questions.svelte.js";
-  import type { CommunityId, QuestionId, Step } from "./types.js";
+  import { open } from "./screens.js";
+  import SiteButton from "./SiteButton.svelte";
+  import type { CommunityId, Fix, QuestionId, Step } from "./types.js";
 
   interface Props {
     step: Step;
+    /** False while the step has no address, which it cannot be finished without. */
+    canFinish: boolean;
     onfixed: () => void;
   }
 
-  let { step, onfixed }: Props = $props();
+  let { step, canFinish, onfixed }: Props = $props();
+
+  const uid = $props.id();
+  // Read one time: a part of an address can be a valid one, and the field must not go away then.
+  const asksAddress = untrack(
+    () =>
+      docsSite.host === null &&
+      [...step.fixes, ...(step.stops ?? []).flatMap((stop) => stop.fixes)].some((fix) => fix.action)
+  );
 
   // SAMPLE links; the community of each system comes from the compatibility matrix.
   const COMMUNITIES: Record<CommunityId, { name: string; href: string }> = {
@@ -44,7 +59,7 @@
       return titles.length > 0 ? `\n- ${label}: ${titles.join(", ")}` : "";
     }).join("")
   );
-  const expected = $derived(step.answers ? "" : `\nWhen it works, I see: ${step.sees}`);
+  const expected = $derived(`\nWhen it works, I see: ${step.sees}`);
   const read = $derived(
     tried.length > 0 ? `\nI already read the help for: ${tried.join(", ")}` : ""
   );
@@ -57,25 +72,64 @@
   async function copy() {
     copied = (await copyToClipboard(text)) ? "yes" : "failed";
   }
+
+  function toggled(problem: string) {
+    if (!tried.includes(problem)) tried.push(problem);
+  }
 </script>
+
+{#snippet remedy({ fix, action }: Fix)}
+  <p class="text-sm text-muted-foreground">{fix}</p>
+  {#if action}
+    <div class="mt-3">
+      <SiteButton label={action.label} path={action.path} variant="outline" field={false} />
+    </div>
+  {/if}
+{/snippet}
 
 <div class="space-y-3">
   <p class="text-muted-foreground">
-    {step.calm ?? "Take your time. You can stop here and come back later."}
+    {#if !canFinish}
+      The step stays open in your plan. Come back when you have the address.
+    {:else}
+      {step.calm ?? "Take your time. You can stop here and come back later."}
+    {/if}
   </p>
   <div class="divide-y divide-border rounded-xl border border-border bg-card">
-    {#each step.fixes as { problem, fix } (problem)}
-      <details
-        ontoggle={() => {
-          if (!tried.includes(problem)) tried.push(problem);
-        }}
-      >
-        <DisclosureSummary variant="row" class="min-h-12">{problem}</DisclosureSummary>
-        <p class="px-3 pb-4 pl-9 text-sm text-muted-foreground">{fix}</p>
+    <!-- One place is open at a time: the person stopped at only one. -->
+    {#each step.stops ?? [] as stop (stop.where)}
+      <details name="{uid}-stops" ontoggle={() => toggled(stop.where)}>
+        <DisclosureSummary variant="row" class="min-h-12">{stop.where}</DisclosureSummary>
+        <dl class="space-y-4 px-3 pb-4 pl-9">
+          {#each stop.fixes as fix (fix.problem)}
+            <div>
+              <dt class="font-medium">{fix.problem}</dt>
+              <dd class="mt-1">{@render remedy(fix)}</dd>
+            </div>
+          {/each}
+        </dl>
+      </details>
+    {/each}
+    {#each step.fixes as fix (fix.problem)}
+      <details ontoggle={() => toggled(fix.problem)}>
+        <DisclosureSummary variant="row" class="min-h-12">{fix.problem}</DisclosureSummary>
+        <div class="px-3 pb-4 pl-9">{@render remedy(fix)}</div>
       </details>
     {/each}
   </div>
-  <Button onclick={onfixed}>{step.answers?.yes ?? "It works now"}</Button>
+  {#if asksAddress}
+    <div class="max-w-sm py-2">
+      <p class="mb-3 text-sm text-muted-foreground">
+        If you know the address of your site, enter it. The buttons in this help then work.
+      </p>
+      <DocsSiteField />
+    </div>
+  {/if}
+  {#if canFinish}
+    <Button onclick={onfixed}>It works now</Button>
+  {:else}
+    <Button onclick={() => open({ kind: "map" })}>Go to my plan</Button>
+  {/if}
 </div>
 
 <section class="mt-10" aria-labelledby="stuck-people">

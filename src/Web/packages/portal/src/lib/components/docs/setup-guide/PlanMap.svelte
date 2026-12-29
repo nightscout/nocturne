@@ -1,6 +1,7 @@
 <script lang="ts">
   import Check from "@lucide/svelte/icons/check";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
+  import CirclePause from "@lucide/svelte/icons/circle-pause";
   import Printer from "@lucide/svelte/icons/printer";
   import { untrack } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
@@ -45,8 +46,10 @@
   const wide = new MediaQuery("min-width: 64rem");
   const restOpen = untrack(() => wide.current || guide.glucoseShows);
 
-  const go = (chapter: Chapter) =>
+  const go = (chapter: Chapter) => {
+    guide.takeUp(chapter);
     open({ kind: "step", id: guide.nextStep(chapter).id, stuck: false });
+  };
 
   function answerText(id: (typeof guide.questions)[number]): string {
     const titles = question(id, guide)
@@ -58,6 +61,7 @@
 
 {#snippet row(chapter: Chapter, order: number)}
   {@const finished = guide.finished(chapter)}
+  {@const later = guide.aside.includes(chapter.id)}
   {@const count = chapter.steps.filter((step) => guide.done.includes(step.id)).length}
   <li class="border-b border-border" in:fly|global={settle(order)}>
     <Item variant="row" size="lg" onclick={() => go(chapter)}>
@@ -66,6 +70,8 @@
         <span class="mt-0.5 block text-sm text-muted-foreground">
           {#if finished}
             {chapter.result}
+          {:else if later}
+            You left this part for later.
           {:else if count > 0}
             {count} of {chapter.steps.length} steps done
           {:else}
@@ -73,11 +79,19 @@
             {chapter.minutes[0]} to {chapter.minutes[1]} minutes
           {/if}
         </span>
+        {#if chapter.warning && !finished}
+          <span class="mt-1 block text-sm text-foreground">{chapter.warning}</span>
+        {/if}
       </span>
       {#if finished}
         <span class="flex items-center gap-1 text-sm text-muted-foreground">
           <Check class="size-4 text-brand" aria-hidden="true" />
           Done
+        </span>
+      {:else if later}
+        <span class="flex items-center gap-1 text-sm text-muted-foreground">
+          <CirclePause class="size-4" aria-hidden="true" />
+          Waiting
         </span>
       {:else}
         <ChevronRight class="size-4 text-muted-foreground" aria-hidden="true" />
@@ -88,14 +102,15 @@
 
 {#snippet legend()}
   <p class="mt-6 text-xs text-muted-foreground">
-    A dashed line is planned. A solid line is connected.
+    A dashed line is planned. A solid line is connected. “Ready” is prepared, but no reading arrived
+    yet.
   </p>
 {/snippet}
 
-<div class="grid gap-12 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
+<div class="grid grid-cols-1 gap-12 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
   <div class="min-w-0">
     <GuideHeading>
-      {#if !next}
+      {#if guide.complete}
         Your setup is complete
       {:else if guide.self}
         Your plan
@@ -115,6 +130,7 @@
         <p class="text-sm text-muted-foreground">Next</p>
         <h2 id="map-next" class="mt-1 text-xl font-semibold">{next.title}</h2>
         <p class="mt-1 text-muted-foreground">At the end: {next.result}</p>
+        {#if next.warning}<p class="mt-2">{next.warning}</p>{/if}
         <h3 class="mt-5 text-sm font-medium">What you need</h3>
         <ul class="mt-1 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           {#each next.needs as need (need)}
@@ -130,6 +146,10 @@
           <span class="text-sm text-muted-foreground">{deviceLabel(nextStep.device, guide)}</span>
         </div>
       </section>
+    {:else if !guide.complete}
+      <p class="mt-4 max-w-prose text-lead text-muted-foreground">
+        You left the other parts for later. Everything that you finished continues to work.
+      </p>
     {:else}
       <p class="mt-4 max-w-prose text-lead text-muted-foreground">
         All the parts are connected. Keep the alarms of the sensor and the pump on. Nocturne does

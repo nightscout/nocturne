@@ -11,9 +11,11 @@
     label?: string;
     /** What was copied. Only the kind is reported, never the text itself. */
     kind?: "code" | "password";
+    /** Shows a word beside the icon, in a button that is large enough for a finger. */
+    labeled?: boolean;
   }
 
-  let { text, label = "Copy to clipboard", kind = "code" }: Props = $props();
+  let { text, label = "Copy to clipboard", kind = "code", labeled = false }: Props = $props();
 
   let copied = $state(false);
   let failed = $state(false);
@@ -39,11 +41,18 @@
 </script>
 
 <Button
-  variant="ghost-muted"
-  size="icon-xs"
+  variant={labeled ? "outline" : "ghost-muted"}
+  size={labeled ? "default" : "icon-xs"}
+  class={labeled ? "min-h-11" : ""}
   onclick={copy}
   aria-label={
-    copied ? "Copied" : failed ? "Copy failed. Select the text and copy it manually" : label
+    labeled
+      ? undefined
+      : copied
+        ? "Copied"
+        : failed
+          ? "Copy failed. Select the text and copy it manually"
+          : label
   }
 >
   {#if copied}
@@ -52,5 +61,8 @@
     <X class="size-4 text-destructive" />
   {:else}
     <Copy class="size-4" />
+  {/if}
+  {#if labeled}
+    {copied ? "Copied" : failed ? "Could not copy. Select the text." : "Copy"}
   {/if}
 </Button>

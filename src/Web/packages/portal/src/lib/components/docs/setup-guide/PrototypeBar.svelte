@@ -3,48 +3,64 @@
   import { docsSite } from "#lib/components/docs/site/site.svelte.js";
   import { guide } from "./guide.svelte.js";
   import { PRESETS, type Preset } from "./presets.js";
-  import { open, type Screen } from "./screens.js";
-  import type { Chapter } from "./types.js";
+  import { open } from "./screens.js";
+  import type { Step } from "./types.js";
 
   // PROTOTYPE ONLY: it jumps to a route or a screen, and goes away with the prototype.
   let route = $state.raw<Preset>(PRESETS[0]);
 
-  type Jump = "questions" | "plan" | "map" | "step" | "stuck" | "glucose" | "back" | "print";
+  type Jump =
+    | "questions"
+    | "plan"
+    | "map"
+    | "step"
+    | "setup"
+    | "stuck"
+    | "glucose"
+    | "alerts"
+    | "end"
+    | "back"
+    | "print";
   const JUMPS: { id: Jump; label: string }[] = [
     { id: "questions", label: "First question" },
     { id: "plan", label: "Last question" },
     { id: "map", label: "Map" },
     { id: "step", label: "Step" },
+    { id: "setup", label: "Setup in Nocturne" },
     { id: "stuck", label: "Stuck help" },
     { id: "glucose", label: "First glucose" },
+    { id: "alerts", label: "Alerts" },
+    { id: "end", label: "Last step" },
     { id: "back", label: "Welcome back" },
     { id: "print", label: "Print view" },
   ];
 
-  const stepIds = (chapters: Chapter[]) =>
-    chapters.flatMap((chapter) => chapter.steps.map((step) => step.id));
-
   function jump(id: Jump) {
     guide.load({ ...route.saved, mapped: id !== "questions" && id !== "plan" });
-    docsSite.set("nocturne.example.com");
+    // A hosted site has an address only after its setup.
+    if (id === "setup" || id === "stuck") docsSite.clear();
+    else docsSite.set("nocturne.example.com");
     const { chapters } = guide.plan;
-    const glucose = chapters.findIndex((chapter) => chapter.glucose);
+    const all = chapters.flatMap((chapter) => (chapter.optional ? [] : chapter.steps));
+    const at = (found: (step: Step) => boolean) => Math.max(0, all.findIndex(found));
     const last = guide.questions[guide.questions.length - 1];
-    const screens: Record<Jump, Screen> = {
-      questions: { kind: "question", id: "who" },
-      plan: { kind: "question", id: last },
-      map: { kind: "map" },
-      step: { kind: "step", id: chapters[glucose].steps[0].id, stuck: false },
-      stuck: { kind: "step", id: chapters[glucose].steps[0].id, stuck: true },
-      glucose: { kind: "step", id: chapters[glucose].steps.at(-1)?.id ?? "", stuck: false },
-      back: { kind: "front" },
-      print: { kind: "print" },
+    const targets: Partial<Record<Jump, number>> = {
+      step: 0,
+      setup: at((step) => step.asked !== undefined),
+      stuck: at((step) => step.asked !== undefined),
+      glucose: at((step) => step.id.startsWith("glucose-look")),
+      alerts: at((step) => step.id === "alerts"),
+      end: all.length - 1,
     };
-    if (id === "step" || id === "stuck") guide.done = stepIds(chapters.slice(0, glucose));
-    if (id === "glucose") guide.done = stepIds(chapters.slice(0, glucose + 1)).slice(0, -1);
-    if (id === "back") guide.done = stepIds(chapters.slice(0, 1));
+    const target = targets[id];
+    if (target !== undefined) guide.done = all.slice(0, target).map((step) => step.id);
+    if (id === "back") guide.done = chapters[0].steps.map((step) => step.id);
     guide.save();
-    open(screens[id]);
+    if (target !== undefined) open({ kind: "step", id: all[target].id, stuck: id === "stuck" });
+    else if (id === "questions") open({ kind: "question", id: "who" });
+    else if (id === "plan") open({ kind: "question", id: last });
+    else if (id === "map" || id === "print") open({ kind: id });
+    else open({ kind: "front" });
   }
 
   function restart() {

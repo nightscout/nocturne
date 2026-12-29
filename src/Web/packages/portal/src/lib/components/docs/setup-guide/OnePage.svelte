@@ -70,6 +70,19 @@
                     . You see: {step.sees}
                   {/if}
                 </span>
+                {#if step.printsWarning}
+                  <span class="block text-sm font-medium">{step.body[0]}</span>
+                {/if}
+                {#if step.asked}
+                  <span class="mt-1 block text-sm">
+                    {#each step.asked as { asks, answer } (asks)}
+                      <span class="block">
+                        <span class="text-muted-foreground">{asks}</span>
+                        {answer}
+                      </span>
+                    {/each}
+                  </span>
+                {/if}
                 {#if step.command}
                   <code class="mt-1 block text-xs whitespace-pre-wrap wrap-anywhere">
                     {step.command}
@@ -79,9 +92,12 @@
             </li>
           {/each}
         </ol>
+        {#if chapter.warning}
+          <p class="mt-2 text-sm font-medium">{chapter.warning}</p>
+        {/if}
         {#if chapter.glucose}
           <p class="mt-2 text-sm font-medium">
-            Glucose shows in Nocturne. You can stop here, or do the rest on another day.
+            {chapter.result} You can stop here, or do the rest on another day.
           </p>
         {/if}
       </li>

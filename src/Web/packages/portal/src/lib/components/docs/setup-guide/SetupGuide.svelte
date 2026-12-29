@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import ChapterDone from "./ChapterDone.svelte";
   import ClearPlan from "./ClearPlan.svelte";
+  import CompleteScreen from "./CompleteScreen.svelte";
   import FrontPage from "./FrontPage.svelte";
   import { guide } from "./guide.svelte.js";
   import OnePage from "./OnePage.svelte";
@@ -17,7 +18,9 @@
   onMount(() => guide.start());
 
   // The build has no hash and no saved plan, so it renders the front page.
-  const screen = $derived(guide.started ? screenOf(page.url.hash) : screenOf(""));
+  const asked = $derived(guide.started ? screenOf(page.url.hash) : screenOf(""));
+  // Back can lead to a plan that the person deleted.
+  const screen = $derived(guide.begun || asked.kind === "question" ? asked : screenOf(""));
   const place = $derived(screen.kind === "step" ? guide.find(screen.id) : undefined);
   const chapter = $derived(
     screen.kind === "done" ? guide.plan.chapters.find(({ id }) => id === screen.id) : undefined
@@ -40,6 +43,8 @@
     {#key `${place.step.id}${screen.stuck}`}<StepScreen {place} stuck={screen.stuck} />{/key}
   {:else if chapter}
     <ChapterDone {chapter} />
+  {:else if screen.kind === "complete" && guide.complete}
+    <CompleteScreen />
   {:else if screen.kind === "print"}
     <OnePage />
   {:else if screen.kind !== "front"}
