@@ -1,6 +1,6 @@
 <script lang="ts">
   import CodeBlock from "../../CodeBlock.svelte";
-  import StepLink from "../StepLink.svelte";
+  import StepRef from "../StepRef.svelte";
   import { requireInstallGuide } from "../guide.svelte.js";
 
   const guide = requireInstallGuide();
@@ -14,7 +14,7 @@
   <p class="text-muted-foreground {guide.duckDns ? 'mb-8' : 'mb-4'}">
     {#if !guide.host}<strong class="text-foreground">A domain under duckdns.org:</strong>{/if}
     Do nothing here. The installer sets the record when you give it your DuckDNS token in
-    <StepLink to="step-2">Step 2</StepLink>.
+    <StepRef to="step-2" number={2} />.
   </p>
 {/if}
 {#if !guide.duckDns}

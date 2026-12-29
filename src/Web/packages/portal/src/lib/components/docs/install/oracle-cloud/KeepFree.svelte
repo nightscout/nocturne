@@ -1,7 +1,7 @@
 <script lang="ts">
   import Callout from "@nocturne/cms/components/Callout.svelte";
   import RouteChoice from "../RouteChoice.svelte";
-  import StepLink from "../StepLink.svelte";
+  import StepRef from "../StepRef.svelte";
   import { requireInstallGuide } from "../guide.svelte.js";
 
   const guide = requireInstallGuide();
@@ -29,7 +29,7 @@
   for nearly all of that week. A Nocturne server for one person does very little work by that
   yardstick. Left alone, it is likely to be stopped after its first quiet week. There are two ways
   to prevent that. Select one. This page then shows only that option, and the command in
-  <StepLink to="step-2">Step 2</StepLink> matches it.
+  <StepRef to="step-2" number={2} /> matches it.
 </p>
 <Callout type="tip" title="Which option to choose">
   Pay As You Go suits most people. It is a single change in the Oracle console and adds nothing to
@@ -74,7 +74,7 @@
   <p class="text-muted-foreground mb-4">
     The client runs at the lowest priority the system has, so Nocturne and its alarms always come
     first. The command in
-    <StepLink to="step-2">Step 2</StepLink> now starts with
+    <StepRef to="step-2" number={2} /> now starts with
     <code class="text-xs bg-muted/50 px-1.5 py-0.5 rounded">FOLDING=1</code>.
   </p>
   <p class="text-muted-foreground mb-8">

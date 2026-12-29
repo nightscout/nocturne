@@ -4,11 +4,7 @@ import { flushSync, tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { goto } from "$app/navigation";
 import { INSTALL_PLACE_IDS, suggestedGuide } from "#lib/components/docs/install/guide-ids.js";
-import {
-  installSections,
-  readingRange,
-  sectionHeading,
-} from "#lib/components/docs/install/install-guides.svelte.js";
+import { readingRange } from "#lib/components/docs/install/install-guides.svelte.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import {
   close,
@@ -22,6 +18,8 @@ import {
 } from "#lib/test-stubs/guide-screen.js";
 import { guide } from "./guide.svelte.js";
 import OnePage from "./OnePage.svelte";
+import PlanMap from "./PlanMap.svelte";
+import QuestionScreen from "./QuestionScreen.svelte";
 import { planFor, type PlanStep } from "./plan.js";
 import { PRODUCTS, product, type ProductId, type StepKind } from "./products.js";
 import StepScreen from "./StepScreen.svelte";
@@ -29,7 +27,6 @@ import { stepText } from "./steps.svelte.js";
 
 const plausible = vi.fn();
 const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
-const headings = () => all("article h2").map((el) => el.textContent!.replace(/\s+/g, " ").trim());
 const stepOf = (kind: StepKind) =>
   guide.plan.chapters.flatMap(({ steps }) => steps).find((step) => step.kind === kind)!;
 
@@ -66,42 +63,93 @@ afterEach(() => {
   plausible.mockClear();
 });
 
+const installKinds = () =>
+  guide.plan.chapters.find(({ id }) => id === "get-ready")!.steps.filter(({ install }) => install);
+
 describe.each(INSTALL_PLACE_IDS)("an own site on %s", (place) => {
   const id = suggestedGuide(place);
-  const sections = (part: string) =>
-    installSections(id)
-      .filter((section) => section.part === part)
-      .map(sectionHeading);
-
   beforeEach(() => guide.answer("server", [place]));
 
-  it("has each section of the guide on a screen, and says where to stop on its page", async () => {
-    for (const [kind, part] of [
-      ["get-domain", "domain"],
-      ["install-server", "server"],
-    ] as const) {
-      if (part === "server") docsSite.set("example.com");
-      await showStep(kind);
-      expect(headings(), kind).toEqual(sections(part));
-      const { href, until } = readingRange(id, part);
-      expect(control("Open the installation guide")?.getAttribute("href")).toBe(href);
-      expect(text()).toContain(`stop before “${until}”`);
+  it("has one action and one sign of its own on each screen", async () => {
+    for (const host of ["name.duckdns.org", "example.com"]) {
+      docsSite.set(host);
+      const steps = installKinds();
+      const texts = steps.map((step) => stepText(step, "get-ready", guide.stepReader));
+      expect(new Set(texts.map(({ title }) => title)).size, host).toBe(steps.length);
+      expect(new Set(texts.map(({ sees }) => sees)).size, host).toBe(steps.length);
+      for (const [index, step] of steps.entries()) {
+        await showStep(step.kind);
+        expect(all("article"), step.id).toHaveLength(1);
+        expect(document.querySelector("article")!.textContent!.trim().length).toBeGreaterThan(40);
+        expect(text()).toContain(texts[index].sees);
+      }
     }
   });
 
-  it("waits for the domain, and never names a menu that the screen does not have", async () => {
-    await showStep("get-domain");
-    expect(text()).not.toContain("docs menu");
+  it("never shows the step numbers of the page of the guide", async () => {
+    for (const host of ["name.duckdns.org", "example.com"]) {
+      docsSite.set(host);
+      for (const { kind } of installKinds()) {
+        await showStep(kind);
+        const own = document.querySelector("article")!.textContent!.replace(/\s+/g, " ");
+        expect(own, kind).not.toMatch(/\bStep \d/);
+        expect(own, kind).not.toContain("undefined");
+        // A step that the text names is in the plan.
+        const names = [...own.matchAll(/ in “([^”]+)”/g)].map(([, name]) => name);
+        const titles = installKinds().map(
+          (step) => stepText(step, "get-ready", guide.stepReader).title
+        );
+        for (const name of names) expect(titles, kind).toContain(name);
+      }
+    }
+  });
+
+  it("opens the same text on the page of the guide, and says where to stop", async () => {
+    docsSite.set("example.com");
+    for (const { kind, install } of installKinds()) {
+      await showStep(kind);
+      const range = readingRange(id, install!.section);
+      const link = control("Open the installation guide");
+      expect(link?.getAttribute("href") ?? undefined, kind).toBe(range?.href);
+      if (range) {
+        expect(text()).toContain(`Start at “${range.from}”, and stop before “${range.until}”.`);
+      }
+    }
+  });
+
+  it("asks for the domain on one screen, and sends the others there without one", async () => {
+    for (const { kind } of installKinds()) {
+      await showStep(kind);
+      expect(all("#docs-site"), kind).toHaveLength(kind === "get-domain" ? 1 : 0);
+      expect(text()).not.toContain("docs menu");
+    }
     await showStep("install-server");
-    expect(headings()).toEqual([]);
-    await type("#docs-site", "example.com");
-    expect(headings()).toEqual(sections("server"));
-    expect(text()).not.toContain("docs menu");
+    expect(all("article")).toEqual([]);
+    await press("Enter your domain");
+    expect(opened()).toEqual(["step/self-hosted/get-domain"]);
+  });
+
+  it("does not hurry a person to say that it works before the domain is there", async () => {
+    const isMain = () => control("I see this")!.className.includes("bg-primary");
+    await showStep("get-domain");
+    expect(isMain()).toBe(false);
+    await type("#docs-site", "name.duckdns.org");
+    expect(isMain()).toBe(true);
+    await showStep("install-server");
+    expect(isMain()).toBe(true);
+    docsSite.clear();
+    await showStep("install-server");
+    expect(isMain()).toBe(false);
+  });
+
+  it("offers a provider to a person who gives up at the last step", async () => {
+    const { fixes } = stepText(stepOf("install-server"), "get-ready", guide.stepReader);
+    expect(fixes.at(-1)!.fix).toContain("A provider can run Nocturne for you.");
   });
 
   it("does not link to an anchor, which would leave the screen, or away from its keys", async () => {
     docsSite.set("name.duckdns.org");
-    for (const kind of ["get-domain", "install-server"] as const) {
+    for (const { kind } of installKinds()) {
       await showStep(kind);
       expect(all("article a[href^='#']")).toEqual([]);
       for (const link of all("article a")) {
@@ -111,10 +159,154 @@ describe.each(INSTALL_PLACE_IDS)("an own site on %s", (place) => {
       }
     }
   });
+
+  it("says the cost, the time and the delay before the person starts", () => {
+    const { facts } = guide.question("server").options.find((option) => option.id === place)!;
+    expect(facts).toMatch(/^Cost: .+ Time: .+ Delay: .+/);
+    guide.reachMap();
+    show(PlanMap, {});
+    // The preparation is the next part of the plan.
+    expect(document.querySelector("[data-facts]")?.textContent).toBe(facts);
+  });
+});
+
+/** Words that only the correct section has, for each step with an own domain. */
+const OWN_TEXT: Record<string, Record<string, string>> = {
+  linux: {
+    "check-server": "must use systemd",
+    "point-domain": "Create two A records",
+    "connect-to-server": "ssh root@",
+    "install-server": "bash install.sh",
+  },
+  "oracle-cloud": {
+    "create-oracle-account": "becomes your home region",
+    "keep-free": "it judges idle for seven days",
+    "open-cloud-shell": "select the terminal icon",
+    "run-installer": "oracle-cloud-install.sh",
+    "install-server": "Create two A records",
+  },
+  proxmox: {
+    "check-server": "Proxmox VE 8.1 or newer",
+    "run-installer": "proxmox-install.sh",
+    "install-server": "make a DHCP reservation",
+  },
+  portainer: {
+    "check-server": "A running Portainer instance",
+    "make-keys": "Download nocturne-keys",
+    "add-template": "templates.json",
+    "install-server": "Fill in the configuration form",
+  },
+  "home-assistant": {
+    "check-server": "approximately 1.5 GB of memory",
+    "add-repository": "nocturne#home-assistant",
+    "set-options": "select lets_encrypt",
+    "open-ports": "forward ports 80 and 443",
+    "install-server": "instance-key.txt",
+  },
+};
+
+it.each(Object.entries(OWN_TEXT))(
+  "shows the correct text on each step of %s",
+  async (place, own) => {
+    guide.answer("server", [place]);
+    docsSite.set("example.com");
+    const kinds = installKinds().map(({ kind }) => kind);
+    expect(kinds).toEqual(["get-domain", ...Object.keys(own)]);
+    for (const kind of kinds.slice(1)) {
+      await showStep(kind);
+      const shown = document.querySelector("article")!.textContent!.replace(/\s+/g, " ");
+      expect(shown, kind).toContain(own[kind]);
+    }
+  }
+);
+
+it("keeps the details that a step does not need, closed", async () => {
+  guide.answer("server", ["home-assistant"]);
+  docsSite.set("example.com");
+  await showStep("set-options");
+  const more = all("article details").find((el) => el.textContent!.startsWith("More about this"))!;
+  expect(more.hasAttribute("open")).toBe(false);
+  expect(more.textContent).toContain("A reverse proxy");
+  expect(more.textContent).toContain("certificate_files");
+});
+
+it("puts the Oracle account in a step of its own, before anything on the server", () => {
+  guide.answer("server", ["oracle-cloud"]);
+  const kinds = installKinds().map(({ kind }) => kind);
+  expect(kinds.slice(1, 3)).toEqual(["create-oracle-account", "keep-free"]);
+  const { body, sees } = stepText(stepOf("create-oracle-account"), "get-ready", guide.stepReader);
+  expect(body.join(" ")).toMatch(/card.*region.*cannot change/s);
+  expect(sees).toContain("Oracle Cloud console");
+});
+
+it("says what each way to host costs, and whose job the updates and the backups are", () => {
+  const [hosted, own] = guide.question("hosting").options;
+  expect(hosted.facts).toMatch(/^Cost: .*updates and the backups/);
+  expect(own.facts).toMatch(/^Cost: .*Updates and backups are then your own job/);
+});
+
+it("offers a provider or a free server to a person who does not know the server", async () => {
+  show(QuestionScreen, { id: "server" as const });
+  await press("I'm not sure");
+  expect(control("Continue without an answer")).toBeUndefined();
+  await press("Let a provider run it");
+  expect(opened()).toEqual(["hosting"]);
+  await press("Make a free server");
+  expect(guide.answers.server).toEqual(["oracle-cloud"]);
+});
+
+describe("a saved plan", () => {
+  const saved = (done: string[]) => ({
+    key: "nocturne-docs:setup-guide",
+    newValue: JSON.stringify({
+      answers: { glucose: ["dexcom-g7"], hosting: ["self-hosted"], server: ["portainer"] },
+      open: [],
+      name: "",
+      done,
+      mapped: true,
+      savedAt: Date.now(),
+    }),
+  });
+
+  it("from before the small steps keeps a finished installation finished", () => {
+    guide.sync(saved(["self-hosted/get-domain", "portainer/install-server"]));
+    expect(installKinds().every((step) => guide.isDone(step))).toBe(true);
+    expect(new Set(guide.done).size).toBe(guide.done.length);
+    guide.sync(saved(["self-hosted/get-domain"]));
+    expect(installKinds().filter((step) => guide.isDone(step))).toHaveLength(1);
+  });
+
+  it("without an answer about the server keeps the installation that it has", () => {
+    const old = JSON.parse(
+      saved(["self-hosted/get-domain", "install-script/install-server"]).newValue
+    );
+    delete old.answers.server;
+    old.open = ["server"];
+    guide.sync({ key: "nocturne-docs:setup-guide", newValue: JSON.stringify(old) });
+    expect(guide.answers.server).toEqual(["linux"]);
+    expect(guide.open).not.toContain("server");
+    expect(installKinds().every((step) => guide.isDone(step))).toBe(true);
+    expect(guide.find("install-script/install-server")).toBeDefined();
+  });
+
+  it.each(["linux", "oracle-cloud"])("stays finished on %s when a domain comes later", (place) => {
+    guide.answer("server", [place]);
+    for (const step of installKinds()) guide.finish(step);
+    docsSite.set("example.com");
+    expect(installKinds().every((step) => guide.isDone(step))).toBe(true);
+  });
+
+  it("opens the same step for an address from before", () => {
+    guide.sync(saved([]));
+    for (const id of ["self-hosted/get-domain", "portainer/install-server"]) {
+      expect(guide.find(id)?.step.id).toBe(id);
+    }
+  });
 });
 
 describe("a command", () => {
   it("has the domain, and is copied without it in analytics", async () => {
+    guide.answer("server", ["linux"]);
     docsSite.set("example.org");
     await showStep("install-server");
     expect(text()).toContain("sudo BASE_DOMAIN=example.org bash install.sh");
@@ -134,29 +326,37 @@ describe("the keys of Portainer", () => {
   async function makeKeys() {
     guide.answer("server", ["portainer"]);
     docsSite.set("example.com");
-    await showStep("install-server");
+    await showStep("make-keys");
     await press("Download nocturne-keys");
     document.getElementById("env-saved")!.click();
     flushSync();
     return keys();
   }
+  const field = () => all("article li").findLast((el) => el.textContent!.includes("Instance key"))!;
 
-  it("fill the form, and stay when the person comes back to the screen", async () => {
+  it("are in the form of a later step, and follow the domain", async () => {
     const made = await makeKeys();
     expect(new Set(made).size).toBeGreaterThanOrEqual(6);
-    const field = () => all("article li").find((el) => el.textContent!.includes("Instance key"))!;
-    const shown = field().textContent!.match(KEY)![0];
-    expect(made).toContain(shown);
-    await showStep("get-domain");
+    await showStep("add-template");
     await showStep("install-server");
-    expect(keys()).toEqual(made);
-    expect(field().textContent).toContain(shown);
+    const [shown] = field().textContent!.match(KEY)!;
+    expect(made).toContain(shown);
 
-    await type("#docs-site", "other.example.com");
+    docsSite.set("other.example.com");
+    await showStep("make-keys");
     expect(all("pre code")[0].textContent).toContain("BASE_DOMAIN=other.example.com");
     expect(keys()).toEqual(made);
     // The saved file has the old domain.
+    await showStep("install-server");
     expect(field().textContent).not.toMatch(KEY);
+  });
+
+  it("send a person who loaded the page again to the file", async () => {
+    guide.answer("server", ["portainer"]);
+    docsSite.set("example.com");
+    await showStep("install-server");
+    expect(field().textContent).not.toMatch(KEY);
+    expect(text()).toContain("If you downloaded the file before, copy each value from that file.");
   });
 
   it("do not load again when the plan changes", async () => {
@@ -179,25 +379,22 @@ describe("the keys of Portainer", () => {
 
   it("never go to a link, the storage, analytics or the page to print", async () => {
     const made = await makeKeys();
-    for (const copy of all("article button[aria-label^='Copy']")) copy.click();
-    all("[role=radio]")[1].click();
-    flushSync();
-    await tick();
-    vi.mocked(navigator.clipboard.writeText).mockClear();
-    await press("Copy the file");
-    await vi.waitFor(() =>
-      expect(navigator.clipboard.writeText).toHaveBeenLastCalledWith(
-        expect.stringContaining(made[0])
-      )
-    );
-    await vi.waitFor(() => expect(plausible).toHaveBeenCalled());
-    // The steps of a page are counted on that page only.
-    expect(all("[data-install-step]")).toEqual([]);
+    const found: unknown[] = [];
+    const look = () => found.push(all("a").map((el) => el.getAttribute("href")));
+    look();
     await press("I see this");
-    const links = all("a").map((el) => el.getAttribute("href"));
+    await showStep("install-server");
+    const copies = all("article button[aria-label^='Copy']");
+    expect(copies.length).toBeGreaterThan(6);
+    for (const copy of copies) copy.click();
+    await vi.waitFor(() => expect(plausible.mock.calls.length).toBeGreaterThan(6));
+    expect(vi.mocked(navigator.clipboard.writeText).mock.calls.flat()).toContain(made[0]);
+    expect(all("[data-install-step]")).toEqual([]);
+    look();
+    await press("I see this");
     show(OnePage, {});
     const seen = JSON.stringify([
-      links,
+      found,
       { ...localStorage },
       plausible.mock.calls,
       vi.mocked(goto).mock.calls,
@@ -208,13 +405,13 @@ describe("the keys of Portainer", () => {
 });
 
 describe("the field for the domain", () => {
-  it("keeps what the person types while the steps load", async () => {
+  it("keeps what the person types while the step loads", async () => {
     guide.answer("server", ["home-assistant"]);
     show(StepScreen, { place: guide.find(stepOf("get-domain").id)!, stuck: false });
     await type("#docs-site", "nocturne.");
     await vi.waitFor(() => {
       flushSync();
-      expect(headings()).not.toEqual([]);
+      expect(all("article")).toHaveLength(1);
     });
     await tick();
     expect(docsSite.input).toBe("nocturne.");
@@ -233,6 +430,26 @@ describe("the new site", () => {
     guide.answer("server", ["portainer"]);
     expect(guide.isDone(stepOf("get-domain"))).toBe(true);
     expect(guide.isDone(stepOf("install-server"))).toBe(false);
+  });
+
+  it("lists the first screens of a new server, in the order of the app", () => {
+    const app = resolve(import.meta.dirname, "../../../../../../app/src");
+    const setup = resolve(app, "routes/(unauthenticated)/setup");
+    const wizard = readFileSync(resolve(setup, "SetupWizard.svelte"), "utf8");
+    const first = /const SETUP_STEPS = \[(.*?)\] as const/s.exec(wizard)![1];
+    const labels = [...first.matchAll(/label: "([^"]+)"/g)].map(([, label]) => label);
+    // The account step shows the codes after the passkey, and then goes on.
+    const account = readFileSync(resolve(setup, "steps/AccountCreation.svelte"), "utf8");
+    expect(account).toContain("<RecoveryCodes");
+    const codes = readFileSync(resolve(app, "lib/components/auth/RecoveryCodes.svelte"), "utf8");
+    const heading = /<h3[^>]*>([^<]+)<\/h3>/.exec(codes)![1];
+
+    const { asked, sees } = stepText(stepOf("open-site"), "site", guide.stepReader);
+    expect(asked?.map(({ asks }) => asks)).toEqual([...labels, heading]);
+    expect(asked![0].answer).toContain("You cannot change it later.");
+    expect(sees).toContain("Who is Nocturne for?");
+    guide.answer("hosting", ["hosted"]);
+    expect(stepText(stepOf("open-site"), "site", guide.stepReader).asked).toBeUndefined();
   });
 
   it("opens directly after the installation, because the first person can claim it", async () => {
@@ -281,6 +498,27 @@ describe("alerts in a chat app", () => {
       expect(setUp(id).ways?.length, id).toBe(relayed.includes(id) ? 2 : undefined);
       expect(setUp(id).action === undefined, id).toBe(relayed.includes(id));
     }
+  });
+
+  it("ask for a second channel that wakes a person, and In-app does not", () => {
+    const step: PlanStep = {
+      id: "discord/add-channel-without-relay",
+      kind: "add-channel-without-relay",
+      product: "discord",
+    };
+    const { sees } = stepText(step, "alerts", { asker: { self: true, name: "" } });
+    expect(sees).toMatch(/^Email, or a chat app that is not Discord/);
+  });
+
+  it("name the chat account on the step of the chat app, and not on the second channel", () => {
+    const [chapter] = chapters(["discord"]).filter(({ id }) => id === "alerts");
+    const at = (kind: StepKind) => {
+      const index = chapter.steps.findIndex((step) => step.kind === kind);
+      show(StepScreen, { place: { chapter, step: chapter.steps[index], index }, stuck: false });
+      return text();
+    };
+    expect(at("add-channel-without-relay")).not.toContain("An account with the chat service");
+    expect(at("link-chat-account")).toContain("An account with the chat service");
   });
 
   it("have a channel without the relay before the one that can use it", () => {

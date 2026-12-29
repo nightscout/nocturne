@@ -469,6 +469,8 @@ export function question(id: QuestionId, asker: Asker): Question {
             id: "hosted",
             title: "A provider runs it",
             description: "You sign up, and the provider stores the data.",
+            facts:
+              "Cost: the provider sets the price. Time: you install nothing. The provider does the updates and the backups.",
             icon: Cloud,
             search: "managed hosted cloud",
           },
@@ -476,6 +478,8 @@ export function question(id: QuestionId, asker: Asker): Question {
             id: "self-hosted",
             title: "I run it on my own server",
             description: "You install it and keep it up to date.",
+            facts:
+              "Cost: from nothing to a monthly price for a rented server. Time: the installation is one more part of the setup. Updates and backups are then your own job.",
             icon: Server,
             search: "self-host docker raspberry pi vps linux",
           },
@@ -493,8 +497,9 @@ export function question(id: QuestionId, asker: Asker): Question {
         lead: "The guide selects an installation guide from your answer.",
         options: installPlaces(),
         help: [
+          "If you do not know, you probably have no server. A provider can run Nocturne for you, or you can make a free server at Oracle Cloud.",
           "If you rented a server or use a Raspberry Pi, select A Linux server.",
-          "Without an answer, the plan uses the install script for Linux.",
+          "If you skip this question, the plan makes a free server at Oracle Cloud.",
         ],
       };
   }

@@ -61,9 +61,10 @@
 <svelte:window onstorage={(event) => guide.sync(event)} />
 
 <!-- As tall as the window, so the site's footer does not compete with a short question. -->
-<!-- With very large text, a button is wider than a phone unless its words wrap. -->
+<!-- With very large text, a button is wider than a phone unless its words wrap. In a container query,
+  a rem is the text size of the page; in a media query, it is that of the browser. -->
 <div
-  class="container mx-auto min-h-[calc(100svh-6rem)] max-w-5xl px-4 pb-16 max-[18rem]:[&_[data-slot=button]]:h-auto max-[18rem]:[&_[data-slot=button]]:max-w-full max-[18rem]:[&_[data-slot=button]]:py-2 max-[18rem]:[&_[data-slot=button]]:whitespace-normal"
+  class="@container container mx-auto min-h-[calc(100svh-6rem)] max-w-5xl px-4 pb-16 @max-[18rem]:[&_[data-slot=button]]:h-auto @max-[18rem]:[&_[data-slot=button]]:max-w-full @max-[18rem]:[&_[data-slot=button]]:py-2 @max-[18rem]:[&_[data-slot=button]]:whitespace-normal"
 >
   {#if screen.kind === "question"}
     {#key screen.id}<QuestionScreen id={screen.id} />{/key}
