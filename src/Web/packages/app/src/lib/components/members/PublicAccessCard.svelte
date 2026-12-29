@@ -36,6 +36,7 @@
     type ProblemCodeMessages,
   } from "#lib/forms/submit-error.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { FormError } from "#lib/forms/index.js";
 
@@ -61,9 +62,12 @@
 
   // Optimistic overrides held only while a mutation is in flight; null = use server truth.
   let pendingEnabled = $state<boolean | null>(null);
-  /** By category, the last switch the person made of it. */
-  let pendingScopes = $state.raw<Record<string, { shared: boolean }>>({});
   let pendingFullHistory = $state<boolean | null>(null);
+  /**
+   * By category, the last switch the person made of it, until it is answered. One that is taken out
+   * before its turn is not sent (`switchScope`).
+   */
+  let pendingScopes = $state.raw<Record<string, { shared: boolean }>>({});
 
   const enabled = $derived(pendingEnabled ?? share?.enabled ?? false);
   const scopes = $derived([
@@ -173,6 +177,8 @@
     busy = true;
     errorMessage = null;
     pendingEnabled = on;
+    // A switch that still waits was made for the link that is on now, not for the next one.
+    pendingScopes = {};
     try {
       if (on) {
         held = null;
@@ -327,9 +333,11 @@
   }
 
   async function showChangeRefusal(err: unknown, fallback: string) {
-    await showRefusal(err, fallback, {
+    const read = await showRefusal(err, fallback, {
       share_link_off: "Public access is off, so your change was not saved.",
     });
+    // The refusal can come from a change made elsewhere, which the card then shows.
+    if (read === undefined) await readShare();
   }
 
   /**
@@ -341,6 +349,7 @@
     plainVisible = false;
     confirmingFor = null;
     pendingFullHistory = null;
+    pendingScopes = {};
     return readShare();
   }
 
@@ -362,6 +371,7 @@
     pendingScopes = { ...pendingScopes, [scope]: change };
     errorMessage = null;
     lastScopeWrite = lastScopeWrite.then(async () => {
+      if (pendingScopes[scope] !== change) return;
       try {
         await setShareLinkScope({ scope, request: change });
       } catch (err) {
@@ -412,6 +422,7 @@
 </script>
 
 {#if canManageSharing}
+  <UnsavedGuard dirty={Object.keys(pendingScopes).length > 0} survivesNavigation />
   <Card.Root data-testid="public-access-card">
     <!-- Hero header: globe/lock + master toggle -->
     <div class="flex items-start gap-4 p-5 @md:p-6">

@@ -617,6 +617,24 @@ public sealed class ShareLinkServiceTests : IDisposable
         member.DirectPermissions.Should().BeEquivalentTo([Scope.TreatmentsRead]);
     }
 
+    [Fact]
+    public async Task SwitchScope_shares_alerts_only_once_that_category_is_switched_on()
+    {
+        await _service.RotateAsync(TenantId);
+        await GivePublicMemberARoleAsync(Scope.FullAccess);
+
+        await _service.SwitchScopeAsync(TenantId, Scope.FoodRead, shared: false);
+
+        var member = await GetPublicMemberAsync();
+        member.MemberRoles.Should().BeEmpty();
+        member.DirectPermissions.Should().BeEquivalentTo(
+            Scope.PublicShareScopes.Except([Scope.AlertsRead, Scope.FoodRead]));
+
+        var dto = await _service.SwitchScopeAsync(TenantId, Scope.AlertsRead, shared: true);
+
+        dto.Scopes.Should().BeEquivalentTo(Scope.PublicShareScopes.Except([Scope.FoodRead]));
+    }
+
     [Theory]
     [InlineData(Scope.GlucoseReadWrite, true)]
     [InlineData(Scope.MembersManage, true)]

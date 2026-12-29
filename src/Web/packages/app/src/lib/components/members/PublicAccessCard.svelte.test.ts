@@ -9,6 +9,7 @@ import {
   remoteQuery,
   remoteQueryError,
 } from "#lib/test-stubs/remote-resource.js";
+import { tryToLeave } from "#lib/test-stubs/app-navigation.js";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import { accessEndDate, accessEndInstant } from "./access-end.js";
 
@@ -747,6 +748,81 @@ describe("PublicAccessCard", () => {
       { scope: "food.read", request: { shared: true } },
       { scope: "treatments.read", request: { shared: false } },
     ]);
+  });
+
+  /** Leaves the first switch unanswered until the returned function is called. */
+  function holdFirstSwitch() {
+    let answer!: () => void;
+    setShareLinkScope.mockImplementationOnce(async () => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      await refuseWhenOff();
+    });
+    return () => answer();
+  }
+
+  it("does not send a switch that waits to the link that is on after public access was turned off", async () => {
+    const answerFirst = holdFirstSwitch();
+    await render(PublicAccessCard);
+    await browser.getByRole("switch", { name: "Food" }).click();
+    await browser.getByRole("switch", { name: "Treatments" }).click();
+    const access = browser.getByTestId("public-access-toggle");
+
+    await access.click();
+    await expect.element(browser.getByTestId("public-access-new-link")).toBeVisible();
+    await access.click();
+    await expect.poll(() => rotateShareLink.mock.calls.length).toBe(1);
+    answerFirst();
+
+    await expect.element(browser.getByRole("switch", { name: "Treatments" })).not.toBeChecked();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(setShareLinkScope).toHaveBeenCalledTimes(1);
+  });
+
+  it("takes back every switch, and sends no other one, when the link was turned off elsewhere", async () => {
+    const answerFirst = holdFirstSwitch();
+    await render(PublicAccessCard);
+    await browser.getByRole("switch", { name: "Food" }).click();
+    await browser.getByRole("switch", { name: "Treatments" }).click();
+
+    turnedOffElsewhere = true;
+    answerFirst();
+
+    await expect
+      .element(browser.getByText("Public access is off, so your change was not saved."))
+      .toBeVisible();
+    await expect.element(browser.getByTestId("public-access-toggle")).not.toBeChecked();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(setShareLinkScope).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows what another tab shares once that made the server refuse a switch", async () => {
+    madeElsewhere = {
+      ...enabledShare,
+      scopes: ["glucose.read", "food.read"],
+      callerMayNotShareScopes: ["food.read"],
+    };
+    setShareLinkScope.mockImplementationOnce(async () => error(403, "You cannot share this."));
+    await render(PublicAccessCard);
+
+    await browser.getByRole("switch", { name: "Treatments" }).click();
+
+    await expect.element(browser.getByText("You cannot share this.")).toBeVisible();
+    await expect.element(browser.getByRole("switch", { name: "Food" })).toBeChecked();
+    await expect.element(browser.getByRole("switch", { name: "Treatments" })).toBeDisabled();
+  });
+
+  it("asks before the page is left while a switch is not answered", async () => {
+    const answerFirst = holdFirstSwitch();
+    await render(PublicAccessCard);
+    const leave = () => tryToLeave(null);
+    expect(leave()).toBe(false);
+
+    await browser.getByRole("switch", { name: "Food" }).click();
+    await expect.poll(leave).toBe(true);
+    expect(tryToLeave("/settings")).toBe(false);
+    answerFirst();
+
+    await expect.poll(leave).toBe(false);
   });
 
   it("takes back only the switch that was refused, and still sends the next one", async () => {

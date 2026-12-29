@@ -215,7 +215,6 @@ public class ShareLinkController : ControllerBase
     [HttpPut("scopes")]
     [RequireInteractiveSession]
     [RequireScope(Scope.SharingManage)]
-    [RemoteCommand(Invalidates = ["GetShareLink"])]
     [ProducesResponseType(typeof(ShareLinkDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
