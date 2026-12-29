@@ -398,6 +398,36 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task SleepSession_StoredBeforeTheWindow_KeepsAPersonsEditAndDoesNotAnswerIt()
+    {
+        var start = DateTime.UtcNow.AddDays(-7);
+        await using (var unclamped = _provider.CreateAsyncScope())
+        {
+            TenantReaderData.Resolve(unclamped.ServiceProvider, _tenant);
+            await new SleepSessionRepository(Factory(unclamped), time: TimeProvider.System).UpsertSessionAsync(
+                Session(start, "sleep-edited", createdAt: null));
+            await using var db = await Factory(unclamped).CreateAsync();
+            var stored = await db.SleepSessions.SingleAsync(s => s.OriginalId == "sleep-edited");
+            (stored.SleepScore, stored.EditedFields) = (12, ["SleepScore", "Stages"]);
+            db.SleepStages.Add(new SleepStageEntity
+            {
+                Id = Guid.CreateVersion7(), TenantId = _tenant, SleepSessionId = stored.Id, StartTime = start, EndTime = start.AddHours(1), Stage = "Deep",
+            });
+            await db.SaveChangesAsync();
+        }
+
+        await using var scope = ClampedScope();
+        var answered = await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(
+            Session(start, "sleep-edited", createdAt: null));
+
+        (answered.SleepScore, answered.Stages).Should().BeEquivalentTo(((short?)null, new List<SleepStageInterval>()));
+        await using var read = await OwnerAsync();
+        var row = await read.SleepSessions.AsNoTracking().Include(s => s.Stages).SingleAsync(s => s.OriginalId == "sleep-edited");
+        row.SleepScore.Should().Be(12);
+        row.Stages.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task SleepSession_UserDeletedBeforeTheWindow_IsRefusedWithoutNamingTheStoredRow()
     {
         var start = DateTime.UtcNow.AddDays(-7);
@@ -623,6 +653,35 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         await using var owner = await OwnerAsync();
         var row = await owner.HeartRates.AsNoTracking().SingleAsync(h => h.OriginalId == HiddenId);
         (row.Bpm, row.Timestamp).Should().Be((91, stored));
+    }
+
+    /// <summary>A sync does not move a record from the time a person gave it, so there is no move to refuse.</summary>
+    [Fact]
+    public async Task HiddenRecords_AtATimeAPersonSet_AreSyncedAndStayBeforeTheWindow()
+    {
+        var stored = Truncated(DateTime.UtcNow.AddDays(-3));
+        await SeedAsync(db =>
+        {
+            db.HeartRates.Add(new HeartRateEntity
+            {
+                Id = Guid.CreateVersion7(), OriginalId = HiddenId, Timestamp = stored, Bpm = 60, EditedFields = ["Timestamp"],
+            });
+            var night = SleepSessionMapper.ToEntity(Session(stored, "moved-by-a-person", createdAt: null), _tenant);
+            night.EditedFields = ["Timestamp"];
+            db.SleepSessions.Add(night);
+        });
+        await using var scope = ClampedScope();
+        var now = DateTime.UtcNow;
+
+        await new HeartRateRepository(Factory(scope), TimeProvider.System)
+            .UpsertAsync([new HeartRate { Id = HiddenId, Timestamp = now.AddHours(-1), Bpm = 90 }]);
+        await new SleepSessionRepository(Factory(scope), time: TimeProvider.System)
+            .UpsertSessionAsync(Session(now.AddHours(-9), "moved-by-a-person", createdAt: null));
+
+        await using var owner = await OwnerAsync();
+        var row = await owner.HeartRates.AsNoTracking().SingleAsync(h => h.OriginalId == HiddenId);
+        (row.Bpm, row.Timestamp).Should().Be((90, stored));
+        (await owner.SleepSessions.AsNoTracking().SingleAsync(s => s.OriginalId == "moved-by-a-person")).StartTime.Should().Be(stored);
     }
 
     [Fact]

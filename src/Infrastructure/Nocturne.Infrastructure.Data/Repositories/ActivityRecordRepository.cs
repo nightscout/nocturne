@@ -26,10 +26,16 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
     /// (<see cref="HealthSeriesUpsertPlan{TEntity}"/>), then one save writes both tables. The round trips do not
     /// grow with the batch.
     /// </remarks>
-    public async Task<ActivitySeriesWrites> WriteHealthSeriesAsync(
+    public Task<ActivitySeriesWrites> WriteHealthSeriesAsync(
         IReadOnlyList<(int Index, HeartRate Record)> heartRates,
         IReadOnlyList<(int Index, StepCount Record)> stepCounts,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        PersonEdits.AgainAsync<HeartRateEntity, ActivitySeriesWrites>(() => WriteOnceAsync(heartRates, stepCounts, ct));
+
+    private async Task<ActivitySeriesWrites> WriteOnceAsync(
+        IReadOnlyList<(int Index, HeartRate Record)> heartRates,
+        IReadOnlyList<(int Index, StepCount Record)> stepCounts,
+        CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
         var heartRatePlan = await HealthSeriesUpsertPlan.CreateAsync(
@@ -112,7 +118,10 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
     /// tombstone a user's delete leaves is what keeps a connector resync from bringing the record back
     /// (<see cref="SoftDeleteDedupExtensions.WhereBlocksRecreation{TEntity}"/>).
     /// </remarks>
-    public async Task<int> DeleteByLegacyIdAsync(string legacyId, CancellationToken ct = default)
+    public Task<int> DeleteByLegacyIdAsync(string legacyId, CancellationToken ct = default) =>
+        PersonEdits.AgainAsync<HeartRateEntity, int>(() => DeleteOnceAsync(legacyId, ct));
+
+    private async Task<int> DeleteOnceAsync(string legacyId, CancellationToken ct)
     {
         await using var db = await contexts.CreateAsync(ct);
         var deleted = 0;

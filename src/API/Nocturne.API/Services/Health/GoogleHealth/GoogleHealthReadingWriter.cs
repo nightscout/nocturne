@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Audit;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Health;
@@ -24,6 +25,7 @@ public sealed class GoogleHealthReadingWriter(
     IHealthRecordTransactions records,
     ISleepSessionRepository sleepSessions,
     ITenantAccessor tenant,
+    IAuditContext auditContext,
     TimeProvider time,
     ILogger<GoogleHealthReadingWriter> logger) : IGoogleHealthReadingWriter
 {
@@ -186,6 +188,8 @@ public sealed class GoogleHealthReadingWriter(
             "GoogleHealthReadingWriter.WriteAsync: processing {ReadingsCount} readings and {SleepCount} sleep sessions",
             readings.Count, sleepSessions.Count);
 
+        // A sync that a person starts runs in their request, and what Google sends is no edit of theirs.
+        using var system = SystemAuditScope.Push(auditContext);
         foreach (var heartRateBatch in Map(readings, "heart-rate", reading => new HeartRate
         {
             Mills = reading.Mills,

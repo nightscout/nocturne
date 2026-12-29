@@ -2674,6 +2674,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var echoes = await PointAtStoredTreatmentsAsync(treatments, ct);
 
         var stored = await LoadStoredAsync(treatments.Select(t => t.Id), ct);
+        MarkDosesBeside(treatments, stored);
         var classifications = treatments.Select(ClassifyTreatment).ToList();
         stored = stored with { OfAnother = HeldForAnotherRecord(treatments, classifications) };
         var storedCorrelations = stored.CorrelationIds();
@@ -2696,7 +2697,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         result.CorrelationId = (batch.FirstOrDefault(b => !b.Classification.ProducesNothing) ?? batch[0]).CorrelationId;
 
         var replaceable = await ReplaceableTempBasalsAsync(batch, stored, echoes, ct);
-        var (lastVersions, superseded) = Writing(batch, stored, echoes, replaceable, result);
+        var deletedByUser = await _keys.GetDeletedAfterReplacedAsync(
+            [.. treatments.Where(t => t.IsValid != false).Select(t => t.Id).OfType<string>().Except(storedCorrelations.Keys)], ct);
+        var (lastVersions, superseded) = Writing(batch, stored, echoes, replaceable, deletedByUser, result);
         var invalid = await SortInvalidAsync(lastVersions, batch, stored, result, ct);
         var writing = invalid.Writing;
         using var announcements = UploadedAnnouncements.Open(
@@ -3579,8 +3582,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>
     /// The treatments of the batch that write: per legacy id the last version that writes anything,
     /// and every treatment with no legacy id. One that Nocturne does not store writes nothing and keeps
-    /// nothing from being written, and so does one settled onto the content id of a record the user
-    /// deleted (<see cref="SettleIdentitiesAsync"/>), which is skipped as a user delete. An upstream edit
+    /// nothing from being written, and so does one of <paramref name="deletedByUser"/>
+    /// (<see cref="IDecomposedTreatmentKeys.GetDeletedAfterReplacedAsync"/>), or one settled onto the content id of a record the user
+    /// deleted (<see cref="SettleIdentitiesAsync"/>): both are skipped as a user delete. An upstream edit
     /// of a record write-back sent that Nocturne does not store is kept: its record loses every row
     /// (<see cref="DropAbsentAsync"/>), unless the write <see cref="DecomposerBase.RemovesNothing"/>. So is a stored
     /// treatment with nothing but an unread dose, which loses its other parts, and a stored one read from Nightscout
@@ -3599,7 +3603,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <returns>Those treatments, and the indices of the earlier versions each stands for, by its own index.</returns>
     private (List<BatchTreatment> LastVersions, IReadOnlyDictionary<int, IReadOnlyList<int>> Superseded) Writing(
         IReadOnlyList<BatchTreatment> batch, StoredRows stored, IReadOnlySet<Treatment> echoes,
-        IReadOnlySet<string> replaceable, TreatmentDecomposition result)
+        IReadOnlySet<string> replaceable, IReadOnlySet<string> deletedByUser, TreatmentDecomposition result)
     {
         var kinds = stored.Kinds();
         var heldByTempBasal = kinds
@@ -3642,9 +3646,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 continue;
             }
 
-            if (_deletedByUser.TryGetValue(treatment.Treatment, out var deleted) && deleted.Id == id)
+            var settled = _deletedByUser.TryGetValue(treatment.Treatment, out var deleted) && deleted.Id == id;
+            if (settled || (treatment.Treatment.IsValid != false && deletedByUser.Contains(id)))
             {
-                result.SkippedDeleted += deleted.Tombstones;
+                result.SkippedDeleted += settled ? deleted!.Tombstones : 1;
                 result.WritesNothing(treatment.Index);
                 continue;
             }
@@ -3662,7 +3667,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 last.Remove(id);
             }
 
-            if ((c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && heldByTempBasal.Contains(id))
+            if (WritesDoseAlone(c) && heldByTempBasal.Contains(id))
             {
                 Logger.LogWarning(
                     "Refused to write a {EventType} under temp basal {LegacyId}",
@@ -3687,6 +3692,31 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         result.SkippedUnreadDoses += skipped.Unread;
         return ([.. writing.Concat(last.Values).OrderBy(t => t.Index)], superseded);
     }
+
+    /// <summary>
+    /// Marks each treatment under whose id a dose is stored beside a temp basal, a fingerstick or another event
+    /// (<see cref="Treatment.HasDoseBeside"/>). Once one half of the dose was deleted, the document holds the other alone,
+    /// and an edit of it, here or at Nightscout, must not take that half for one the event type has no place for.
+    /// </summary>
+    private static void MarkDosesBeside(IReadOnlyList<Treatment> treatments, StoredRows stored)
+    {
+        var kinds = stored.Kinds();
+        var extended = stored.Group.Where(r => r.IsExtendedBolus).Select(r => r.LegacyId).ToHashSet(StringComparer.Ordinal);
+        foreach (var treatment in treatments)
+        {
+            if (treatment.Id is { } id && kinds.TryGetValue(id, out var held) && held.Overlaps(DoseModels) && !extended.Contains(id)
+                && (held.Overlaps(EventModels) || stored.SpanKeys.ContainsKey(id)))
+                treatment.HasDoseBeside = true;
+        }
+    }
+
+    private static readonly Type[] EventModels =
+        [typeof(V4Models.TempBasal), typeof(V4Models.BGCheck), typeof(V4Models.DeviceEvent), typeof(V4Models.ProfileActivation)];
+
+    /// <summary>Whether a treatment writes a bolus or carbs and is not itself the temp basal they were sent with.</summary>
+    private static bool WritesDoseAlone(TreatmentClassification classification) =>
+        (classification.Writes<V4Models.Bolus>() || classification.Writes<V4Models.CarbIntake>())
+        && !(classification.Writes<V4Models.TempBasal>() && classification.Extended is null);
 
     /// <summary>The treatments a write leaves out because Nocturne stores nothing of them, reported once per batch.</summary>
     private sealed class SkippedTreatments
@@ -6700,7 +6730,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     private bool RefusedUnderTempBasal(Treatment treatment, IEnumerable<StoredFingerprint> rows)
     {
         var c = ClassifyTreatment(treatment);
-        return !ExtendedBolusPart.IsComboBolus(treatment.EventType) && (c.Writes<V4Models.Bolus>() || c.Writes<V4Models.CarbIntake>()) && !LeavesTempBasalUnread(treatment)
+        return !ExtendedBolusPart.IsComboBolus(treatment.EventType) && WritesDoseAlone(c) && !LeavesTempBasalUnread(treatment)
             && rows.Any(r => r.Model == typeof(V4Models.TempBasal) && r.Fingerprint != StoredFingerprint.KeptForUnread);
     }
 

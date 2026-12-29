@@ -120,7 +120,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         var overlapping = scope ?? Scope();
         var changes = new SubscribersPublisher(
             hiddenCopies, new InterruptedAnnouncement(between),
-            new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(overlapping, contexts)));
+            new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(overlapping, overlapping, contexts)));
         var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, changes);
         var carbs = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, changes);
         var checks = new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, changes);
@@ -2681,6 +2681,10 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("BG Check", false, true)]
     [InlineData("Site Change", true, true)]
     [InlineData("Site Change", false, true)]
+    [InlineData("Temp Basal", true, false)]
+    [InlineData("Temp Basal", false, false)]
+    [InlineData("Temp Basal", true, true)]
+    [InlineData("Temp Basal", false, true)]
     public async Task A_change_of_a_dose_sent_as_another_event_reaches_clients_whole(string eventType, bool byTheDose, bool socket)
     {
         await UploadAsync(DoseAs(eventType, OtherPump));
@@ -2701,6 +2705,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Theory]
     [InlineData("BG Check")]
     [InlineData("Site Change")]
+    [InlineData("Temp Basal")]
     public async Task A_dose_sent_as_another_event_is_created_whole(string eventType)
     {
         await UploadAsync(DoseAs(eventType, OtherPump));
@@ -2715,15 +2720,21 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
             .Should().Be((eventType, 2.35, 24, eventType == "BG Check" ? 120 : null, "before"));
     }
 
-    [Fact]
-    public async Task A_dose_sent_with_a_temp_basal_is_created_beside_it()
+    /// <summary>Reads show another source's copy of the temp basal, under whose id clients hold it.</summary>
+    [Theory]
+    [InlineData(Relay)]
+    [InlineData(Pump)]
+    public async Task A_change_of_a_dose_whose_temp_basal_has_a_copy_tells_of_the_one_shown(string first)
     {
-        await UploadAsync(DoseAs("Temp Basal", OtherPump));
+        await UploadAsync(Dose("Temp Basal", first));
+        var sent = DoseAs("Temp Basal", OtherPump);
+        await UploadAsync(sent);
+        await ReloadAsync();
 
-        (await ServedAsync()).Should().HaveCount(2);
-        _sent.Select(s => s.Action).Should().Equal("create", "create");
+        await ChangeAsync(socket: false, sent.Id!, new { absolute = 0.7, insulin = 3 });
+
         await HoldsWhatReadsServeAsync();
-        HoldsOnce(2.35, 24);
+        HoldsOnce(3, 24);
     }
 
     /// <summary>A temp basal that does not read back is told of as its row held it, which is without the dose.</summary>
@@ -2744,6 +2755,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Theory]
     [InlineData("BG Check")]
     [InlineData("Site Change")]
+    [InlineData("Temp Basal")]
     public async Task A_dose_sent_again_as_another_event_is_updated_whole(string eventType)
     {
         var sent = DoseAs(eventType, OtherPump);
@@ -2765,6 +2777,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Theory]
     [InlineData("BG Check")]
     [InlineData("Site Change")]
+    [InlineData("Temp Basal")]
     public async Task A_stored_dose_sent_again_as_another_event_creates_only_that_event(string eventType)
     {
         var sent = Meal(OtherPump);
@@ -2824,6 +2837,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [Theory]
     [InlineData("BG Check")]
     [InlineData("Site Change")]
+    [InlineData("Temp Basal")]
     public async Task A_dose_sent_as_another_event_that_reads_hide_creates_that_event_alone(string eventType)
     {
         await UploadAsync(Meal(Pump));
@@ -2840,6 +2854,8 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
     [InlineData("BG Check", false)]
     [InlineData("Site Change", true)]
     [InlineData("Site Change", false)]
+    [InlineData("Temp Basal", true)]
+    [InlineData("Temp Basal", false)]
     public async Task A_batch_with_a_dose_sent_as_another_event_sends_each_treatment_once(string eventType, bool first)
     {
         var plain = Dose("Correction Bolus", Pump, At + 3_600_000);
@@ -4072,7 +4088,7 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
 
     /// <summary>What a V4 request publishes to: it sends no event of a treatment.</summary>
     private SubscribersPublisher V4Publisher(OverlappingWrites? scope = null) =>
-        new(new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(scope ?? Scope(), _contexts)));
+        new(new SignalRRecordChangeSubscriber(_broadcast, new StoredRecordCorrections(scope ?? Scope(), Scope(), _contexts)));
 
     private static Type? LastModelOf(string eventType) => eventType == "Meal Bolus" ? typeof(CarbIntake) : null;
 

@@ -13,8 +13,8 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261229022333_MarkActivationsReopenedIntoTheWindow")]
-    partial class MarkActivationsReopenedIntoTheWindow
+    [Migration("20261229012859_DropDiscrepancyTables")]
+    partial class DropDiscrepancyTables
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -12144,10 +12144,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("phase");
-
-                    b.Property<bool>("ReopenedIntoWindow")
-                        .HasColumnType("boolean")
-                        .HasColumnName("reopened_into_window");
 
                     b.Property<Guid?>("RequestedActivationId")
                         .HasColumnType("uuid")

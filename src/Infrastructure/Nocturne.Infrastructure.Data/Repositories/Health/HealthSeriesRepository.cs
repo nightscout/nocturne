@@ -25,7 +25,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 /// <typeparam name="TEntity">The entity backing <typeparamref name="TModel"/>.</typeparam>
 public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRepository<TModel>
     where TModel : class, IProcessableDocument
-    where TEntity : class, IOriginalIdentified, ITenantScoped, ISoftDeletable, ISyncDedupable
+    where TEntity : class, IOriginalIdentified, ITenantScoped, ISoftDeletable, ISyncDedupable, IPersonEditedEntity
 {
     private readonly INocturneDbContextFactory? _contexts;
     private readonly DbUnitOfWork? _unit;
@@ -54,6 +54,10 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             await lease.WroteAsync(_changes, typeof(TModel));
         return result;
     }
+
+    /// <summary><see cref="PersonEdits.AgainAsync{TRow, TResult}"/>, unless the write is part of a caller's unit, whose transaction the first try ended.</summary>
+    private Task<T> AgainAfterAnEditAsync<T>(Func<Task<T>> write) =>
+        _unit is null ? PersonEdits.AgainAsync<TEntity, T>(write) : write();
 
     protected abstract DbSet<TEntity> Set(NocturneDbContext db);
 
@@ -123,7 +127,10 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<TModel>> UpsertAsync(IReadOnlyCollection<TModel> records, CancellationToken ct = default)
+    public Task<IReadOnlyList<TModel>> UpsertAsync(IReadOnlyCollection<TModel> records, CancellationToken ct = default) =>
+        AgainAfterAnEditAsync(() => UpsertOnceAsync(records, ct));
+
+    private async Task<IReadOnlyList<TModel>> UpsertOnceAsync(IReadOnlyCollection<TModel> records, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -156,7 +163,10 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
     }
 
     /// <inheritdoc />
-    public async Task<TModel?> UpdateAsync(string id, TModel record, CancellationToken ct = default)
+    public Task<TModel?> UpdateAsync(string id, TModel record, CancellationToken ct = default) =>
+        AgainAfterAnEditAsync(() => UpdateOnceAsync(id, record, ct));
+
+    private async Task<TModel?> UpdateOnceAsync(string id, TModel record, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -165,14 +175,17 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
             return null;
 
         var update = ForUpdate(entity, record);
-        entity.EditKeepingSyncKey(() => Apply(entity, update));
+        PersonEdits.Write(entity, db.AuditContext, () => entity.EditKeepingSyncKey(() => Apply(entity, update)));
         // The new time may be before the caller's history clamp, which PostgreSQL checks the updated row against.
         var written = await db.WriteWithHistoryClampLiftedAsync(token => db.SaveChangesAsync(token), ct);
         return await AnnouncedAsync(lease, ToDomain(entity), written > 0);
     }
 
     /// <inheritdoc />
-    public async Task<bool> DeleteAsync(string id, CancellationToken ct = default)
+    public Task<bool> DeleteAsync(string id, CancellationToken ct = default) =>
+        AgainAfterAnEditAsync(() => DeleteOnceAsync(id, ct));
+
+    private async Task<bool> DeleteOnceAsync(string id, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -212,7 +225,7 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
         var at = deletedAt ?? _time.GetUtcNow().UtcDateTime;
         await using var lease = await OpenAsync(ct);
         var retired = await Set(lease.Context)
-            .Where(e => e.DataSource == source && ids.Contains(e.Id))
+            .Where(e => e.DataSource == source && ids.Contains(e.Id) && e.EditedFields == null)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(e => e.DeletedAt, at)
                 .SetProperty(e => EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), false), ct);

@@ -224,10 +224,7 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
         Task SyncAsync(DateTime at, int minutes, string type) => PublishAsync((services, publisher) =>
         {
             if (byHand)
-            {
-                var actor = (AuditContext)services.GetRequiredService<IAuditContext>();
-                (actor.IsSystem, actor.SubjectId, actor.AuthType) = (false, Fixture.OwnerSubjectId, nameof(AuthType.SessionCookie));
-            }
+                ActAsTheOwner(services);
 
             return activity
                 ? publisher.Metadata.PublishActivityAsync(
@@ -256,6 +253,108 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
         var row = await db.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == id);
         (row.StartTimestamp, row.EndTimestamp, row.State).Should().Be((Corrected, Corrected.AddMinutes(25), "Running"));
         row.EditedFields.Should().Equal("EndTimestamp");
+    }
+
+    /// <summary>The actor of the request in which a person starts a sync.</summary>
+    private void ActAsTheOwner(IServiceProvider services)
+    {
+        var actor = (AuditContext)services.GetRequiredService<IAuditContext>();
+        (actor.IsSystem, actor.SubjectId, actor.AuthType) = (false, Fixture.OwnerSubjectId, nameof(AuthType.SessionCookie));
+    }
+
+    private sealed record HealthKind(
+        string Table,
+        string TimeColumn,
+        string ValueColumn,
+        string Route,
+        Func<DateTime, JsonObject> Body,
+        Func<IConnectorPublisher, string, DateTime, int, Task<bool>> Publish);
+
+    private static readonly Dictionary<string, HealthKind> HealthKinds = new()
+    {
+        ["body weight"] = new(
+            "body_weights", "to_timestamp(mills / 1000.0)", "weight_kg", "/api/v4/body-weight",
+            at => new JsonObject { ["mills"] = at.ToMills(), ["weightKg"] = 40 },
+            (p, id, at, value) => p.Metadata.PublishBodyWeightsAsync(
+                [new BodyWeight { Mills = at.ToMills(), WeightKg = value, DataSource = Source, SyncIdentifier = id }], Source, WriteOrigin.Live)),
+        ["heart rate"] = new(
+            "heart_rates", "\"timestamp\"", "bpm", "/api/v4/heartrate",
+            at => new JsonObject { ["timestamp"] = at, ["bpm"] = 40 },
+            (p, id, at, value) => p.Metadata.PublishHeartRatesAsync(
+                [new HeartRate { Timestamp = at, Bpm = value, DataSource = Source, SyncIdentifier = id }], Source, WriteOrigin.Live)),
+        ["step count"] = new(
+            "step_counts", "\"timestamp\"", "metric", "/api/v4/stepcount",
+            at => new JsonObject { ["timestamp"] = at, ["metric"] = 40 },
+            (p, id, at, value) => p.Metadata.PublishStepCountsAsync(
+                [new StepCount { Timestamp = at, Metric = value, DataSource = Source, SyncIdentifier = id }], Source, WriteOrigin.Live)),
+        ["night"] = new(
+            "sleep_sessions", "start_time", "sleep_score", "/api/v4/sleep/sessions",
+            at => new JsonObject
+            {
+                ["startTime"] = at,
+                ["endTime"] = at.AddHours(8),
+                ["type"] = "Overnight",
+                ["detectionMethod"] = "Auto",
+                ["sleepScore"] = 40,
+            },
+            (p, id, at, value) => p.Metadata.PublishSleepSessionsAsync(
+                [
+                    new SleepSession
+                    {
+                        StartTime = at, EndTime = at.AddHours(8), SleepScore = (short)value, Source = SleepSource.Fitbit, OriginalId = id,
+                    },
+                ],
+                Source)),
+    };
+
+    public static TheoryData<string, bool, bool> HealthCases()
+    {
+        var data = new TheoryData<string, bool, bool>();
+        foreach (var name in HealthKinds.Keys)
+            foreach (var signedIn in new[] { true, false })
+                foreach (var byHand in new[] { true, false })
+                    data.Add(name, signedIn, byHand);
+        return data;
+    }
+
+    private async Task<(Guid Id, DateTime At, double Value)> HealthRowAsync(HealthKind kind, string id)
+    {
+        await using var connection = await OpenPostgresAsync();
+        await using var command = connection.CreateCommand();
+        command.CommandText =
+            $"SELECT id, {kind.TimeColumn}, {kind.ValueColumn}::double precision FROM {kind.Table} "
+            + $"WHERE tenant_id = @tenant AND {(kind.Table == "sleep_sessions" ? "original_id" : "sync_identifier")} = @id AND deleted_at IS NULL";
+        command.Parameters.AddWithValue("tenant", Fixture.TenantId);
+        command.Parameters.AddWithValue("id", id);
+        await using var reader = await command.ExecuteReaderAsync();
+        (await reader.ReadAsync()).Should().BeTrue($"{kind.Table} holds {id}");
+        return (reader.GetGuid(0), reader.GetDateTime(1), reader.GetDouble(2));
+    }
+
+    /// <summary>The time a signed-in person set stays, and one that an uploader set with its API secret does not.</summary>
+    [Theory]
+    [MemberData(nameof(HealthCases))]
+    public async Task A_health_reading_keeps_the_time_a_person_set_and_follows_the_source_in_the_rest(string name, bool signedIn, bool byHand)
+    {
+        var kind = HealthKinds[name];
+        var id = $"edited-{Guid.NewGuid():N}";
+        Task SyncAsync(DateTime at, int value) => PublishAsync((services, publisher) =>
+        {
+            if (byHand)
+                ActAsTheOwner(services);
+            return kind.Publish(publisher, id, at, value);
+        });
+        await SyncAsync(Stored, 40);
+        var stored = await HealthRowAsync(kind, id);
+        using var client = signedIn ? await SignedInAsync() : CreateAuthenticatedClient();
+        var response = await client.PutAsJsonAsync($"{kind.Route}/{stored.Id}", kind.Body(Edited));
+        response.StatusCode.Should().Be(HttpStatusCode.OK, await response.Content.ReadAsStringAsync());
+        (await response.Content.ReadAsStringAsync()).Should().NotContainEquivalentOf("editedFields");
+
+        for (var i = 0; i < 2; i++)
+            await SyncAsync(Corrected, 50);
+
+        (await HealthRowAsync(kind, id)).Should().Be((stored.Id, signedIn ? Edited : Corrected, 50));
     }
 
     private static Treatment Meal(string id, DateTime at, double insulin, double carbs) => new()

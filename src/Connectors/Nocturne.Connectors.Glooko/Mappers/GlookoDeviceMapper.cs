@@ -79,6 +79,7 @@ public class GlookoDeviceMapper
                 DeviceCategory = category,
                 Manufacturer = device.Brand ?? string.Empty,
                 Model = ResolveModel(device, category),
+                CatalogId = category == DeviceCategory.CGM ? CatalogIdOf(device) : null,
                 SerialNumber = Coalesce(device.SerialNumber),
                 IsCurrent = device.ActivelyUploaded,
                 StartDate = null,
@@ -112,6 +113,14 @@ public class GlookoDeviceMapper
 
         return Coalesce(preferred, device.Model) ?? string.Empty;
     }
+
+    /// <summary>
+    ///     The catalog entry of a CGM, by its precise model alone: the record-level one can name the app. A sensor that
+    ///     reads more often than every five minutes has none. The report of the time the CGM was active credits
+    ///     a reading with the interval of its entry, and nothing shows that Glooko sends every reading of such a sensor.
+    /// </summary>
+    private static string? CatalogIdOf(GlookoSsv2Device device) =>
+        DeviceCatalog.FindCgm(device.Properties?.CgmModel) is { Cgm.UpdateIntervalMinutes: >= 5 } entry ? entry.Id : null;
 
     /// <summary>
     ///     Deterministic UUIDv5 (SHA-1, name-based) from category + stable key, so a given Glooko device
