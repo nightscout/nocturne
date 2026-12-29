@@ -969,7 +969,7 @@ public class StateSpanRepository : IStateSpanRepository
                     continue;
                 }
 
-                if (!guarded && !NightscoutPull.IsUnderWay && !SaveSeesAMove(governing))
+                if (!guarded && !NightscoutPull.IsUnderWay)
                     uploadedOver[governing] = stateSpan.Category;
 
                 if (activities && !IsWritersOwn(governing, stateSpan))
@@ -1240,13 +1240,6 @@ public class StateSpanRepository : IStateSpanRepository
         await LockRowsAsync(db, ids, ct);
         RefuseUnwritable(await db.StateSpans.IncludingDeleted().AsNoTracking().Where(s => ids.Contains(s.Id)).ToListAsync(ct), writable);
     }
-
-    /// <summary>
-    /// Whether a save of <paramref name="row"/> fails when a person gave it another category since it was read. That edit
-    /// marks a connector's row (<see cref="IPersonEditedEntity"/>), unless it is marked already.
-    /// </summary>
-    private static bool SaveSeesAMove(StateSpanEntity row) =>
-        DataSources.IsConnector(row.Source) && row.EditedFields?.Contains(nameof(StateSpan.Category)) != true;
 
     /// <summary>
     /// Locks the stored spans an upload writes over to the commit, and has the batch written again
@@ -1685,8 +1678,8 @@ public class StateSpanRepository : IStateSpanRepository
     }
 
     /// <summary>
-    /// <see cref="LockToWriteAsync"/> over the span <paramref name="id"/> and its group, so that which copies go with it
-    /// (<see cref="SoftDeleteGroupAsync"/>) is decided on what they are stored as.
+    /// <see cref="LockToWriteAsync"/> over the span <paramref name="id"/> and its group, so that no copy is moved between
+    /// the choice of those that go with it (<see cref="SoftDeleteGroupAsync"/>) and the delete.
     /// </summary>
     private static async Task LockGroupToDeleteAsync(
         NocturneDbContext db, Guid id, Func<IQueryable<StateSpanEntity>, IQueryable<StateSpanEntity>> scope,

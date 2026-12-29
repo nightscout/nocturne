@@ -448,6 +448,33 @@ public class TreatmentServiceTests
         _mockEvents.Verify(x => x.OnUpdatedAsync(It.Is<Treatment>(t => t != stored), It.IsAny<CancellationToken>()), Times.Never);
     }
 
+    /// <summary>The rejected uploads hold one reason for an id.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ATreatmentThatLostADoseAndWhoseSpanWasKept_IsShownOnceWithBothReasons(bool create)
+    {
+        var sent = new Treatment { Id = "sent", EventType = "Exercise", Mills = 1_700_000_000_000, UnreadDoses = UnreadDoses.Insulin };
+        _mockStore.Setup(x => x.UpdateAsync("sent", It.IsAny<Treatment>(), It.IsAny<TreatmentWriteMode>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StateSpanCategory>>()))
+            .Callback((string _, Treatment _, TreatmentWriteMode _, CancellationToken _, ICollection<StateSpanCategory> kept) => kept.Add(StateSpanCategory.DataExclusion))
+            .ReturnsAsync((Treatment?)null);
+        _mockStore.Setup(x => x.CreateAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>>(), It.IsAny<TreatmentWriteMode>()))
+            .ReturnsAsync(new BulkWrite<Treatment>([sent], 0)
+            {
+                StoredInPart = [new BulkWriteRejection<Treatment>(0, sent.ShallowCopy(), "left out the insulin")],
+                SpansKept = [new KeptSpan<Treatment>(0, sent, StateSpanCategory.DataExclusion)],
+            });
+        var (service, recorded) = WithRecorder();
+
+        if (create)
+            await service.CreateTreatmentsAsync([sent], WriteOrigin.Live, CancellationToken.None);
+        else
+            await service.UpdateTreatmentAsync("sent", sent, CancellationToken.None);
+
+        recorded.Should().ContainSingle().Which.Reason.Should().Contain("a data exclusion").And.Contain("insulin");
+    }
+
     [Fact]
     public async Task PatchTreatmentAsync_WhoseSpanWasKept_AnnouncesNothingAndShowsTheOwner()
     {

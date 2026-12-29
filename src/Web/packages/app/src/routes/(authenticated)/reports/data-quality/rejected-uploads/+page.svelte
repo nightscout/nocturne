@@ -116,7 +116,7 @@
         <h1 class="text-xl font-semibold">Rejected uploads</h1>
         <p class="text-sm text-muted-foreground">
           Records an uploader or a connector sent that Nocturne did not store. Either a value in
-          them could not be stored as sent, or the uploader was not allowed to write them. Most
+          them could not be stored as sent, or the upload was not allowed to make the change. Most
           uploaders show them as saved, but they are not in your data. When the reason says that the
           rest of the treatment is stored, only the value it names was not stored. A dose that was
           stored before stays as it was. Nocturne keeps a copy of a treatment, with long text made

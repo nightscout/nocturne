@@ -415,6 +415,24 @@ public class UploadedSpanKeptIntegrationTests(ApiIntegrationTestFixture fixture,
         (await RejectedUploadsAsync()).Should().BeEmpty();
     }
 
+    /// <summary>The event of the treatment is stored, so there is nothing to tell the owner.</summary>
+    [Fact]
+    public async Task A_pump_suspend_sent_again_leaves_its_moved_suspension_and_is_not_listed_as_rejected()
+    {
+        using var app = await UploaderAsync(Scope.TreatmentsReadWrite);
+        var suspend = new[] { new { _id, eventType = "Pump Suspend", created_at = Iso(_at), enteredBy = "it-app" } };
+        (await app.PostAsJsonAsync("/api/v1/treatments", suspend)).StatusCode.Should().Be(HttpStatusCode.OK);
+        var key = PumpSuspensionSpanKeys.OfDeviceEvent(_id);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        await db.Set<StateSpanEntity>().Where(s => s.LegacyId == key).ExecuteUpdateAsync(set => set
+            .SetProperty(s => s.Category, "DataExclusion").SetProperty(s => s.EndTimestamp, _at.AddHours(1).UtcDateTime));
+
+        (await app.PostAsJsonAsync("/api/v1/treatments", suspend)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        (await db.Set<StateSpanEntity>().AsNoTracking().SingleAsync(s => s.LegacyId == key)).Category.Should().Be("DataExclusion");
+        (await RejectedUploadsAsync()).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData(WriteOrigin.Live)]
     [InlineData(WriteOrigin.Backfill)]

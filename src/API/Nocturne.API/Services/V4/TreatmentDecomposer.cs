@@ -2967,7 +2967,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 },
                 (span, category) =>
                 {
-                    if (sources.TryGetValue(span, out var source))
+                    // A pump mode is folded from the treatment's event, which is stored whatever became of the span.
+                    if (span.Category != StateSpanCategory.PumpMode && sources.TryGetValue(span, out var source))
                         result.KeepSpan(source.Index, category);
                 });
             }

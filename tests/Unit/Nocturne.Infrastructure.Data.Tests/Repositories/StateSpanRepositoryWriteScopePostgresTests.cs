@@ -223,22 +223,18 @@ public sealed class StateSpanRepositoryWriteScopePostgresTests(StateSpanReposito
         new HashSet<StateSpanCategory> { StateSpanCategory.Override, StateSpanCategory.Exercise };
 
     /// <param name="activities">Whether the spans are uploaded as activities.</param>
-    /// <param name="moved">
-    /// Whether the span is a connector's that a person gave another category before, so that a second move marks nothing.
-    /// </param>
+    /// <param name="ofConnector">Whether the span is a connector's, moved by an app, whose edit marks nothing on it.</param>
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    public async Task An_upload_leaves_a_span_that_was_moved_while_it_ran_and_stores_the_others(bool activities, bool moved)
+    public async Task An_upload_leaves_a_span_that_was_moved_while_it_ran_and_stores_the_others(bool activities, bool ofConnector)
     {
         var (tenant, id) = await SeedCutOverrideAsync();
-        if (moved)
+        if (ofConnector)
         {
             await using var seed = Context(tenant);
-            var row = await seed.StateSpans.SingleAsync(s => s.Id == id);
-            (row.Source, row.EditedFields) = (DataSources.GlookoConnector, [nameof(StateSpan.Category)]);
-            await seed.SaveChangesAsync();
+            await seed.StateSpans.Where(s => s.Id == id).ExecuteUpdateAsync(set => set.SetProperty(s => s.Source, DataSources.GlookoConnector));
         }
 
         var changes = new RecordingRecordChanges();

@@ -122,6 +122,8 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
             Reject(indices[index], refusal);
         foreach (var (index, replaced) in earlier._heldFoodLogs)
             _heldFoodLogs[indices[index]] = replaced;
+        foreach (var (index, stored) in earlier._spansKept)
+            KeepSpan(indices[index], stored);
         _wroteNothing.UnionWith(earlier._wroteNothing.Select(i => indices[i]));
         _invalidated.UnionWith(earlier._invalidated.Select(i => indices[i]));
     }
