@@ -83,7 +83,7 @@ public class PatientRecordControllerTests
     private void GivenUnexplained(params PatientDevice[] devices) =>
         _deviceRepo
             .Setup(x => x.GetUnexplainedAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync([.. devices.Select(d => new UnexplainedDevice(d, DateTime.UtcNow))]);
+            .ReturnsAsync([.. devices.Select(d => new UnexplainedDevice(d, DateTime.UtcNow, IsDeleted: false))]);
 
     private void GivenCreateEchoes() =>
         _deviceRepo
@@ -249,17 +249,19 @@ public class PatientRecordControllerTests
         _inference.Verify(i => i.InferHistoryAsync(edited, It.IsAny<CancellationToken>()), Times.Once);
     }
 
-    /// <summary>Its inferred starts go first: once the registration is gone they name no device.</summary>
+    /// <summary>A delete that fails after its starts are gone would leave a live device without them.</summary>
     [Fact]
-    public async Task DeleteDevice_ForACgm_ForgetsItsInferredStartsBeforeDeleting()
+    public async Task DeleteDevice_ForACgm_TakesItsInferredStartsBackOnceItIsDeleted()
     {
         var stored = Cgm();
-        GivenStored(stored);
         var order = new List<string>();
         _inference
             .Setup(i => i.ForgetDeviceAsync(stored, It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("forget"))
             .Returns(Task.CompletedTask);
+        _deviceRepo
+            .Setup(x => x.GetUnexplainedAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new UnexplainedDevice(stored, DateTime.UtcNow, IsDeleted: true)]);
         _deviceRepo
             .Setup(x => x.DeleteAsync(stored.Id, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .Callback(() => order.Add("delete"))
@@ -267,7 +269,22 @@ public class PatientRecordControllerTests
 
         await _controller.DeleteDevice(stored.Id);
 
-        order.Should().Equal("forget", "delete");
+        order.Should().Equal("delete", "forget");
+    }
+
+    [Fact]
+    public async Task DeleteDevice_ThatFails_TakesNoStartsBack()
+    {
+        var stored = Cgm();
+        GivenUnexplained(stored);
+        _deviceRepo
+            .Setup(x => x.DeleteAsync(stored.Id, It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("database unavailable"));
+
+        var delete = () => _controller.DeleteDevice(stored.Id);
+
+        await delete.Should().ThrowAsync<InvalidOperationException>();
+        _sessionInference.VerifyNoOtherCalls();
     }
 
     [Fact]

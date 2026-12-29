@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Profiles.Resolvers;
 
@@ -238,10 +239,8 @@ public sealed class SwitchedScheduleAgreementTests : IDisposable
 
     private ProfileHistoryService History()
     {
-        var activations = new Mock<IProfileActivationResolver>();
-        activations.Setup(a => a.GetRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         return new ProfileHistoryService(
-            _active.Object, activations.Object, _basal.Object, _carbRatio.Object, _sensitivity.Object,
+            _active.Object, MockProfileActivations.None().Object, _basal.Object, _carbRatio.Object, _sensitivity.Object,
             _targets.Object, _settings.Object, _patient, _versions,
             Mock.Of<IApsSnapshotRepository>(), Mock.Of<IStateSpanRepository>());
     }

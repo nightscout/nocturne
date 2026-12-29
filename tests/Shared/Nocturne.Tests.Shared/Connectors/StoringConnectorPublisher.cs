@@ -340,7 +340,10 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
 
     public Task<bool> PublishTreatmentsAsync(IEnumerable<Treatment> treatments, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => Keep(treatments);
     public Task<bool> PublishBolusesAsync(IEnumerable<Bolus> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => FailDoses ? Task.FromResult(false) : Keep(records);
-    public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => FailDoses ? Task.FromResult(false) : Keep(records);
+    public Task<bool> PublishCarbIntakesAsync(IEnumerable<CarbIntake> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) => FailDoses ? Task.FromResult(false) : Keep(NotDeleted(records));
+
+    private IEnumerable<CarbIntake> NotDeleted(IEnumerable<CarbIntake> records) =>
+        records.Where(row => !DeletedCarbs.Exists(deleted => deleted.Carbs.LegacyId == row.LegacyId));
 
     /// <summary>Whether a publish of boluses or carb intakes answers that the store did not take it.</summary>
     public bool FailDoses { get; set; }
@@ -348,8 +351,8 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public async Task<bool> PublishMealCarbsAsync(IEnumerable<CarbIntake> records, IReadOnlyList<MealEntry> entries, string source, WriteOrigin origin, CancellationToken cancellationToken = default)
     {
         var live = Stored.Values.OfType<CarbIntake>().ToDictionary(row => row.LegacyId!, row => new HeldCarbs(row.Carbs, row.EditedFields is { Length: > 0 }));
-        var settled = MealCarbs.Settle([.. records], entries, live, new Dictionary<string, HeldCarbs>(), new HashSet<string>());
-        await Keep(settled.Write);
+        var settled = MealCarbs.Settle([.. records], entries, live, DeletedCarbs.ToDictionary(row => row.Carbs.LegacyId!, row => new HeldCarbs(row.Carbs.Carbs, false)), DeletedCarbs.Select(row => row.Carbs.LegacyId!).ToHashSet());
+        await Keep(NotDeleted(settled.Write));
         await Remove(key => key.Type == nameof(CarbIntake) && settled.Delete.Contains(key.Key));
         return true;
     }
@@ -470,6 +473,12 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     }
     public Task<IReadOnlyDictionary<Treatment, StoredTreatmentKey>> GetKeptDosesAsync(string source, IReadOnlyCollection<Treatment> treatments, CancellationToken cancellationToken = default) => Task.FromResult<IReadOnlyDictionary<Treatment, StoredTreatmentKey>>(new Dictionary<Treatment, StoredTreatmentKey>());
     public Task<IReadOnlyDictionary<string, CarbIntake>> GetStoredCarbIntakesAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) => Held<CarbIntake>(legacyIds);
+
+    /// <summary>The carb intakes that a person deleted, as the source gave them.</summary>
+    public List<DeletedCarbs> DeletedCarbs { get; } = [];
+
+    public Task<IReadOnlyList<DeletedCarbs>> GetDeletedCarbIntakesAsync(string source, DateTime from, DateTime to, TimeSpan sameMeal, CancellationToken cancellationToken = default) =>
+        Task.FromResult<IReadOnlyList<DeletedCarbs>>([.. DeletedCarbs.Where(row => row.Carbs.Timestamp >= from && row.Carbs.Timestamp <= to)]);
 
     public async Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken cancellationToken = default) =>
         HeldLegacyIds.None with { Held = (await Held<CarbIntake>(legacyIds)).Keys.ToHashSet() };
