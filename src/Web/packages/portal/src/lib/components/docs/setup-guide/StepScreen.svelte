@@ -191,7 +191,7 @@
             <SiteButton
               label={action.label}
               path={action.path}
-              setup={setup !== undefined}
+              {setup}
               variant={looks ? "outline" : "default"}
               code={setup !== "go-on"}
               onopen={() => (opened = true)}

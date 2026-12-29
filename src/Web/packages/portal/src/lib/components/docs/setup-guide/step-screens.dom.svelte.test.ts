@@ -228,14 +228,20 @@ describe("a step", () => {
       },
     };
     const tab = vi.spyOn(window, "open").mockReturnValue({ location, focus } as unknown as Window);
+    // The first visit is a link, so that a corrected address opens too.
+    const first = control("Open my site")!;
+    await press("Open my site");
+    expect(tab).not.toHaveBeenCalled();
+    expect(first.getAttribute("rel")).not.toMatch(/noopener|noreferrer/);
+
+    showStep(step);
     await press("Open my site");
     expect(visits).toEqual(["https://sam.example.com/"]);
-    showStep(step);
     await press("Open my site");
     // A second visit loads the page again, and what the person typed there is gone.
     expect(visits).toHaveLength(1);
     expect(focus).toHaveBeenCalledOnce();
-    expect(new Set(tab.mock.calls.map(([, name]) => name)).size).toBe(1);
+    for (const [, name] of tab.mock.calls) expect(name).toBe(first.getAttribute("target"));
     tab.mockRestore();
   });
 

@@ -637,6 +637,10 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
         fix: `Open ${name} on the phone. The first data can need some minutes.`,
       },
       {
+        problem: "The button opens the first question again",
+        fix: "Close that tab, and look for the tab that you kept open.",
+      },
+      {
         problem: "I closed the page",
         fix: "Open your site again, and give the same answers.",
       },

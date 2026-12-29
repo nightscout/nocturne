@@ -6,7 +6,7 @@
   import { docsSite } from "#lib/components/docs/site/site.svelte.js";
   import type { AppPath } from "./app-screens.js";
   import QrCode from "./QrCode.svelte";
-  import { openSetupTab, SETUP_TAB } from "./setup-tab.js";
+  import { returnToSetup, SETUP_TAB } from "./setup-tab.js";
 
   interface Props {
     label: string;
@@ -17,8 +17,8 @@
     field?: boolean;
     /** Offers the same address for another device. */
     code?: boolean;
-    /** Opens the first-run setup, or goes back to its tab. */
-    setup?: boolean;
+    /** Its first visit loads the address, which can be a corrected one. */
+    setup?: "start" | "go-on";
     onopen?: () => void;
   }
 
@@ -28,7 +28,7 @@
     variant = "default",
     field = true,
     code = false,
-    setup = false,
+    setup,
     onopen,
   }: Props = $props();
 
@@ -51,7 +51,7 @@
     rel={setup ? "external" : "external noopener noreferrer"}
     referrerpolicy="no-referrer"
     onclick={(event) => {
-      if (setup && url && openSetupTab(url)) event.preventDefault();
+      if (setup === "go-on" && url && returnToSetup(url)) event.preventDefault();
       onopen?.();
     }}
   >
