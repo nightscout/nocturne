@@ -16,6 +16,7 @@ using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
@@ -246,8 +247,7 @@ internal class TreatmentService : ITreatmentService
         var written = await CreateAsync(
             [over], splitPreBolus: true, WriteOrigin.Live,
             upload ? TreatmentWriteMode.Upload : TreatmentWriteMode.Edit, cancellationToken);
-        // Stryker disable once Linq : only HistoryClampedResendIntegrationTests reaches this path, and a write of one treatment lands one
-        return HiddenMatchEcho(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), treatment);
+        return HiddenMatchEcho(written, treatment, stored);
     }
 
     /// <inheritdoc />
@@ -256,15 +256,13 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     /// <remarks>
-    /// Written as <see cref="ReplaceHiddenSameEventAsync"/> writes a POST, but whole. A hidden profile switch that reads
-    /// serve as a note is no match for a note: the caller's scope was asked for the note alone.
+    /// Written as <see cref="ReplaceHiddenSameEventAsync"/> writes a POST, but whole.
     /// </remarks>
     public async Task<Treatment?> ReplaceHiddenDocumentAsync(
         Treatment treatment, Func<Treatment, bool> mayReplace, CancellationToken cancellationToken = default)
     {
         if (await FindHiddenAsync(
                 treatment.Mills, store => FindRepeatedDocumentAsync(treatment, store, cancellationToken)) is not { LegacyId: { Length: > 0 } key } stored
-            || !EffectiveProfileSwitch.AreAlike(treatment, stored)
             || !mayReplace(stored))
             return null;
 
@@ -274,7 +272,7 @@ internal class TreatmentService : ITreatmentService
             [over], splitPreBolus: false, WriteOrigin.Live, TreatmentWriteMode.Upload, cancellationToken);
         return written.Rejected is [{ Reason: var reason }]
             ? throw new TreatmentRefusedException(reason)
-            : HiddenMatchEcho(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), treatment);
+            : HiddenMatchEcho(written, treatment, stored);
     }
 
     /// <inheritdoc cref="ITreatmentService.FindRepeatedDocumentAsync"/>
@@ -287,7 +285,8 @@ internal class TreatmentService : ITreatmentService
 
         var typed = treatment.ShallowCopy();
         typed.EventType = UntypedTreatment.TypeOf(treatment);
-        var uploads = await store.GetUploadsAtAsync(treatment.Mills, cancellationToken);
+        var uploads = (await store.GetUploadsAtAsync(treatment.Mills, cancellationToken))
+            .Where(stored => EffectiveProfileSwitch.AreAlike(typed, stored)).ToList();
         if (uploads.Count == 0)
             return null;
 
@@ -296,7 +295,7 @@ internal class TreatmentService : ITreatmentService
             ?? ofTheApp.FirstOrDefault(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
             ?? await FindUploadBesideDoseAsync(uploads.OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored)));
         return own ?? (await store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken))
-            .Where(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
+            .Where(stored => EffectiveProfileSwitch.AreAlike(typed, stored) && TreatmentFallbackKey.IsSameV3Document(typed, stored))
             .OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored))
             .FirstOrDefault();
 
@@ -344,7 +343,7 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <summary>The window of the history clamp, less the most the clocks of this server and the database may differ.</summary>
-    private static readonly TimeSpan WindowSurelyShown = TimeSpan.FromHours(HistoryClamp.WindowHours) - TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan WindowSurelyShown = HistoryClamp.Window - TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// <paramref name="treatment"/> as it is written over a stored one: under <paramref name="key"/>, keeping the
@@ -367,11 +366,17 @@ internal class TreatmentService : ITreatmentService
     /// unclamped writer are answered. It is the one stored value a clamped writer is answered
     /// (<see cref="Infrastructure.Data.Extensions.HistoryClampLiftExtensions"/>).
     /// </summary>
-    private static Treatment? HiddenMatchEcho(Treatment? written, Treatment sent)
+    private static Treatment? HiddenMatchEcho(BulkWrite<Treatment> written, Treatment sent, Treatment stored)
     {
-        if (written is not null)
-            TreatmentClientId.DropKept(written, TreatmentClientId.AllOf(sent));
-        return written;
+        // Stryker disable once Linq : only HistoryClampedResendIntegrationTests reaches this path, and a write of one treatment lands one
+        if (TreatmentEcho.InSubmittedOrder(written).FirstOrDefault() is not { } echo)
+            return null;
+
+        TreatmentClientId.DropKept(echo, TreatmentClientId.AllOf(sent));
+        // A state span is written under its key and served under its own id.
+        if (written.Rejected.Count == 0)
+            echo.Id = stored.Id;
+        return echo;
     }
 
     /// <summary>

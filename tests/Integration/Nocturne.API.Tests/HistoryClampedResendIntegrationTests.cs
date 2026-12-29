@@ -1949,17 +1949,17 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     {
         (string First, string Again, string? Hidden)[] cases =
         [
-            ("""{"eventType":"Correction Bolus","insulin":1.35,"notes":"first"}""", """{"eventType":"Correction Bolus","insulin":1.35,"notes":"edited"}""", "first"),
-            ("""{"eventType":"Correction Bolus","insulin":1.35,"notes":"first"}""", """{"eventType":"Correction Bolus","insulin":1.35}""", "first"),
-            ("""{"eventType":"Meal Bolus","insulin":2.45,"carbs":31,"notes":"first"}""", """{"eventType":"Meal Bolus","insulin":2.45,"carbs":31,"notes":"edited"}""", "first"),
+            ("""{"eventType":"Correction Bolus","insulin":1.35,"notes":"before-7731"}""", """{"eventType":"Correction Bolus","insulin":1.35,"notes":"edited"}""", "before-7731"),
+            ("""{"eventType":"Correction Bolus","insulin":1.35,"notes":"before-7731"}""", """{"eventType":"Correction Bolus","insulin":1.35}""", "before-7731"),
+            ("""{"eventType":"Meal Bolus","insulin":2.45,"carbs":31,"notes":"before-7731"}""", """{"eventType":"Meal Bolus","insulin":2.45,"carbs":31,"notes":"edited"}""", "before-7731"),
             ("""{"eventType":"Meal Bolus","insulin":2.45,"carbs":31,"preBolus":15}""", """{"eventType":"Meal Bolus","insulin":2.45,"notes":"edited"}""", null),
-            ("""{"eventType":"Carb Correction","carbs":17,"notes":"first"}""", """{"eventType":"Carb Correction","carbs":17,"notes":"edited"}""", "first"),
+            ("""{"eventType":"Carb Correction","carbs":17,"notes":"before-7731"}""", """{"eventType":"Carb Correction","carbs":17,"notes":"edited"}""", "before-7731"),
             ("""{"eventType":"BG Check","glucose":101,"glucoseType":"Finger","units":"mg/dl"}""", """{"eventType":"BG Check","glucose":109,"glucoseType":"Finger","units":"mg/dl"}""", null),
-            ("""{"eventType":"Note","notes":"first"}""", """{"eventType":"Note","notes":"edited"}""", "first"),
-            ("""{"eventType":"Site Change","notes":"first"}""", """{"eventType":"Site Change","notes":"edited"}""", "first"),
+            ("""{"eventType":"Note","notes":"before-7731"}""", """{"eventType":"Note","notes":"edited"}""", "before-7731"),
+            ("""{"eventType":"Site Change","notes":"before-7731"}""", """{"eventType":"Site Change","notes":"edited"}""", "before-7731"),
             ("""{"eventType":"Temp Basal","absolute":0.85,"duration":30}""", """{"eventType":"Temp Basal","absolute":1.15,"duration":30}""", null),
             ("""{"eventType":"Temporary Target","targetTop":141,"targetBottom":121,"duration":45}""", """{"eventType":"Temporary Target","targetTop":151,"targetBottom":131,"duration":45}""", null),
-            ("""{"eventType":"Exercise","duration":35,"notes":"first"}""", """{"eventType":"Exercise","duration":35,"notes":"edited"}""", "first"),
+            ("""{"eventType":"Exercise","duration":35,"notes":"before-7731"}""", """{"eventType":"Exercise","duration":35,"notes":"edited"}""", "before-7731"),
         ];
         var data = new TheoryData<string, string, string?, bool>();
         foreach (var (first, again, hidden) in cases)
@@ -1977,7 +1977,6 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
     {
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
         var (seen, seenIds) = await ResendAsync(AuthenticatedClient, ThreeDaysAgo().AddHours(-3));
-        var broadcasts = Broadcasts();
 
         var (unseen, ids) = await ResendAsync(clamped, ThreeDaysAgo());
 
@@ -1989,6 +1988,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         {
             await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { At(first, at) });
             var before = (await ServedAroundAsync(at)).Select(t => (string)t["_id"]!).ToList();
+            var broadcasts = Broadcasts();
 
             string answer;
             if (put)
@@ -2003,7 +2003,7 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
             }
 
             if (writer == clamped && hidden is not null)
-                NeitherHolds(answer, broadcasts!, Key(hidden));
+                NeitherHolds(answer, broadcasts, Key(hidden));
             var answered = JsonNode.Parse(answer) is JsonArray several ? several.Select(t => t!) : [JsonNode.Parse(answer)!];
             return (
                 [.. (await ServedAroundAsync(at)).Select(Content)],
@@ -2053,6 +2053,52 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
         status.Should().Be(HttpStatusCode.OK, body);
         JsonNode.Parse(body)!["lastModified"]!.GetValue<long>().Should().BeGreaterThan(new DateTimeOffset(at.AddDays(2)).ToUnixTimeMilliseconds());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_v3_note_at_the_time_of_a_profile_switch_that_reads_as_a_note_leaves_the_switch(bool hidden)
+    {
+        var at = ThreeDaysAgo();
+        await CreateV3Async(AuthenticatedClient, """{"eventType":"Note","originalProfileName":"Day","originalCustomizedName":"Day","notes":"Day","duration":60}""", at);
+        var stored = await ColumnAsync<Guid>(LiveActivationsAt, at);
+        stored.Should().ContainSingle();
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var (status, body) = await CreateV3Async(
+            hidden ? clamped : AuthenticatedClient, """{"eventType":"Note","notes":"a note"}""", at);
+
+        status.Should().Be(HttpStatusCode.Created, body);
+        (await ColumnAsync<Guid>(LiveActivationsAt, at)).Should().Equal(stored);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_bolus_resent_without_an_id_leaves_the_hidden_carbs_its_meal_holds_at_another_time(bool put)
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        await ExecuteAsync(
+            """
+            INSERT INTO boluses (id, tenant_id, legacy_id, correlation_id, insulin, automatic, "timestamp")
+            VALUES (@bolus, @tenant, @key, @group, 2.45, false, @at);
+            INSERT INTO carb_intakes (id, tenant_id, legacy_id, correlation_id, carbs, "timestamp")
+            VALUES (@carb, @tenant, @key, @group, 31, @later);
+            """,
+            id, ("bolus", Guid.CreateVersion7()), ("carb", Guid.CreateVersion7()), ("group", Guid.CreateVersion7()),
+            ("at", at), ("later", at.AddMinutes(15)));
+        var bolus = new { eventType = "Correction Bolus", insulin = 2.45, notes = "again", created_at = Iso(at) };
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        if (put)
+            (await clamped.PutAsJsonAsync("/api/v1/treatments", bolus)).StatusCode.Should().Be(HttpStatusCode.OK);
+        else
+            await PostAsync(clamped, "/api/v1/treatments", new[] { bolus });
+
+        (await ColumnAsync<Guid>("SELECT id FROM boluses WHERE insulin = 2.45 AND \"timestamp\" = @key AND deleted_at IS NULL", at)).Should().ContainSingle();
+        (await ColumnAsync<Guid>(LiveCarbs, id)).Should().ContainSingle();
     }
 
     private static string? Identifier(string body) => (string?)JsonNode.Parse(body)!["identifier"];
@@ -2150,6 +2196,9 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
 
     private const string LiveNoteIds =
         "SELECT legacy_id FROM notes WHERE text = @key AND deleted_at IS NULL";
+
+    private const string LiveActivationsAt =
+        "SELECT id FROM profile_activations WHERE start_timestamp = @key AND deleted_at IS NULL";
 
     private const string LiveActivationEnd =
         "SELECT end_timestamp FROM profile_activations WHERE legacy_id = @key AND deleted_at IS NULL";
