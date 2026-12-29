@@ -1,16 +1,35 @@
 import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { defineConfig } from "vitest/config";
+import { defineConfig, type Plugin } from "vitest/config";
+import { mdsvex } from "mdsvex";
+import { releaseAssetPaths } from "./release-assets.js";
+import { mdsvexOptions } from "./src/lib/markdown/mdsvex-options.js";
 
 const stub = (name: string) =>
   fileURLToPath(new URL(`./src/lib/test-stubs/${name}.ts`, import.meta.url));
+
+/** The files that the build copies to `src/lib/release`, read from where the repository has them. */
+const releaseAssets: Plugin = {
+  name: "release-assets",
+  enforce: "pre",
+  resolveId: (id) =>
+    releaseAssetPaths.some(([name]) => id === `#lib/release/${name}?raw`) ? `\0${id}` : undefined,
+  load(id) {
+    const asset = releaseAssetPaths.find(([name]) => id === `\0#lib/release/${name}?raw`);
+    return asset && `export default ${JSON.stringify(readFileSync(asset[1], "utf8"))};`;
+  },
+};
 
 // Deliberately not the SvelteKit plugin: these suites cover plain modules, and components that import
 // nothing of Kit's but what the stubs below replace. The alert simulator's adapter imports app modules, and with them the generated
 // API client, which CI generates first.
 // `svelte-kit sync` still has to run first — the package tsconfig extends `$app/tsconfig`, which it writes.
 export default defineConfig({
-  plugins: [svelte()],
+  plugins: [
+    releaseAssets,
+    svelte({ extensions: [".svelte", ".svx"], preprocess: [mdsvex(mdsvexOptions)] }),
+  ],
   test: {
     projects: [
       {

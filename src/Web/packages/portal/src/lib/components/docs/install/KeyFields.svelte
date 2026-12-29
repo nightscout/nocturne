@@ -1,6 +1,7 @@
 <script lang="ts">
   import CopyButton from "../CopyButton.svelte";
   import { getInstallGuide } from "./guide.svelte.js";
+  import StepLink from "./StepLink.svelte";
 
   interface Field {
     /** The field's label in the form the reader fills in. */
@@ -40,7 +41,7 @@
     </ul>
     {#if !guide.keysReady}
       <p class="m-0 mt-2 text-sm text-muted-foreground">
-        <a href="#{keysStep}" class="text-primary hover:underline">Download and save the file</a>
+        <StepLink to={keysStep}>Download and save the file</StepLink>
         first. Then this list shows each value with a copy button.
       </p>
     {/if}

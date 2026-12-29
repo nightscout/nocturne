@@ -8,7 +8,9 @@ installSteps:
 ---
 
 <script>
-  import Callout from '@nocturne/cms/components/Callout.svelte';
+  import Needs from '#lib/components/docs/install/proxmox/needs.svx';
+  import RunInstaller from '#lib/components/docs/install/proxmox/run-installer.svx';
+  import ConnectToInternet from '#lib/components/docs/install/proxmox/connect-to-internet.svx';
 </script>
 
 # Proxmox VE
@@ -24,100 +26,15 @@ the Proxmox web interface.
 
 ## Before you start
 
-You need:
-
-- Proxmox VE 8.1 or newer, on a 64-bit Intel or AMD processor.
-- At least 2 GB of memory and 10 GB of disk space that the container can use. The
-  defaults are 4 GB of memory and 20 GB of disk space.
-- A domain name. Nocturne gives each site its own subdomain, so the DNS provider must
-  support wildcard records. If you do not have a domain, a free one from
-  [DuckDNS](https://www.duckdns.org) is sufficient.
-- One of these two ways to serve HTTPS:
-  - **Nocturne serves HTTPS.** Nocturne gets its own certificates. Ports 80 and 443
-    of your router must forward to the container.
-  - **Your reverse proxy serves HTTPS.** You already operate a reverse proxy, such as
-    nginx, Traefik or Caddy. The proxy sends the requests to port 8080 of the
-    container.
+<Needs />
 
 ## Step 1: Run the installer
 
-In the Proxmox web interface, select your node, then select **Shell**. Run this
-command:
-
-```bash
-bash -c "$(curl -fsSL https://github.com/nightscout/nocturne/releases/latest/download/proxmox-install.sh)"
-```
-
-Enter these settings when the installer shows them:
-
-1. **Domain**: the domain that Nocturne answers on, such as `nocturne.example.com`.
-2. **HTTPS**: Nocturne serves HTTPS, or your own reverse proxy serves HTTPS.
-3. **DuckDNS token**: only for a domain under `duckdns.org` when Nocturne serves
-   HTTPS. The installer then sets the DNS record to your public address. The container
-   keeps the token and changes the record when your public address changes.
-4. **Container settings**: select **Yes** to use the defaults. To change them, select
-   **No**. You can then change the container ID, the hostname, the CPU cores, the
-   memory, the disk and the storage. You can also change the network bridge, the VLAN
-   tag and the IP address.
-
-The installer makes the container, starts it, and installs Docker in it. The installer
-then starts one very small container (`hello-world`) to make sure that Docker operates,
-and installs Nocturne. This takes from 5 to 15 minutes, most of it for downloads.
-
-The installer ends with your **instance key**. The instance key is the master
-credential for this installation. You use it for administrative API access and to
-recover an account. Save it in a password manager.
-
-<Callout type="info" title="If anything goes wrong, run it again">
-
-  Run the same command again on the same node. The installer finds the container
-  that it made, starts the container if it is stopped, and repairs the
-  installation. It does not change keys, passwords or data that exist. It never
-  changes a container that it did not make.
-
-</Callout>
+<RunInstaller />
 
 ## Step 2: Connect Nocturne to the internet
 
-At the end, the installer shows the IP address of the container. Give the container
-a fixed address. To do this, make a DHCP reservation for it on your router. You can
-also enter a static address in the container settings in Step 1. If the address
-changes, the steps below stop working.
-
-### If Nocturne serves HTTPS
-
-1. On your router, forward ports **80** and **443** to the IP address of the
-   container.
-2. For a domain under `duckdns.org`, the installer sets the record if you entered
-   your DuckDNS token. If you did not, set the record at duckdns.org to your public
-   address, and let your router keep it current.
-3. For any other domain, create two **A** records at your domain provider. Both
-   point at the public IP address of your home network:
-
-   ```text
-   nocturne.example.com      A   <your public IP address>
-   *.nocturne.example.com    A   <your public IP address>
-   ```
-
-The installer waits for the DNS records. If they are not ready, the container
-continues to wait by itself, and Nocturne starts when the records resolve.
-
-### If your reverse proxy serves HTTPS
-
-Point your proxy at `http://<container IP address>:8080` for the domain, every
-subdomain of the domain, and every subdomain of `share` under the domain. Your proxy
-must keep the `Host` header and set the `X-Forwarded-Proto` and `X-Forwarded-Host`
-headers. [Bring your own reverse proxy](/docs/installation/reverse-proxy) has
-configurations for nginx, Traefik and Caddy.
-
-<Callout type="warning" title="Do not forward port 8080 from the internet">
-
-  Port 8080 does not use HTTPS, and requests to it do not go through your proxy.
-  Let only your proxy connect to it. In the container, port 8080 listens on every
-  address of the container. To limit it to one address, set `PROXY_BIND` as shown
-  below.
-
-</Callout>
+<ConnectToInternet />
 
 ## Step 3: Create your first site
 

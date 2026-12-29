@@ -1,0 +1,12 @@
+You need:
+
+- **A domain name.** Nocturne gives each site its own subdomain, so the DNS provider
+  must support wildcard records. If you do not have a domain, a free one from
+  [DuckDNS](https://www.duckdns.org) is sufficient. Nocturne needs a domain of its
+  own. Do not use the domain of Home Assistant.
+- **HTTPS.** Passkeys work only on HTTPS. The app has three ways to serve HTTPS, in
+  Step 2.
+- **Memory.** Nocturne uses approximately 1.5 GB of memory. A Raspberry Pi 4 or 5 with
+  4 GB of memory or more is sufficient.
+- **A 64-bit system.** The app runs on 64-bit Intel or AMD processors and on 64-bit
+  ARM processors.

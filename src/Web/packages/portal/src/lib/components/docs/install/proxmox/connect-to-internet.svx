@@ -1,0 +1,43 @@
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+At the end, the installer shows the IP address of the container. Give the container
+a fixed address. To do this, make a DHCP reservation for it on your router. You can
+also enter a static address in the container settings in Step 1. If the address
+changes, the steps below stop working.
+
+### If Nocturne serves HTTPS
+
+1. On your router, forward ports **80** and **443** to the IP address of the
+   container.
+2. For a domain under `duckdns.org`, the installer sets the record if you entered
+   your DuckDNS token. If you did not, set the record at duckdns.org to your public
+   address, and let your router keep it current.
+3. For any other domain, create two **A** records at your domain provider. Both
+   point at the public IP address of your home network:
+
+   ```text
+   nocturne.example.com      A   <your public IP address>
+   *.nocturne.example.com    A   <your public IP address>
+   ```
+
+The installer waits for the DNS records. If they are not ready, the container
+continues to wait by itself, and Nocturne starts when the records resolve.
+
+### If your reverse proxy serves HTTPS
+
+Point your proxy at `http://<container IP address>:8080` for the domain, every
+subdomain of the domain, and every subdomain of `share` under the domain. Your proxy
+must keep the `Host` header and set the `X-Forwarded-Proto` and `X-Forwarded-Host`
+headers. [Bring your own reverse proxy](/docs/installation/reverse-proxy) has
+configurations for nginx, Traefik and Caddy.
+
+<Callout type="warning" title="Do not forward port 8080 from the internet">
+
+  Port 8080 does not use HTTPS, and requests to it do not go through your proxy.
+  Let only your proxy connect to it. In the container, port 8080 listens on every
+  address of the container. To limit it to one address, set `PROXY_BIND` as shown
+  below.
+
+</Callout>
