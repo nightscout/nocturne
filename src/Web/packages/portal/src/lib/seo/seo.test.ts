@@ -94,7 +94,7 @@ describe("the sitemap", () => {
     for (const path of ["/scalar", "/studio", "/blog/quiet"]) expect(xml).not.toContain(path);
   });
 
-  it("leaves out the setup guide, which no menu, footer or list links yet", () => {
+  it("leaves out the setup guide, and only what its switch hides links it", () => {
     const path = "/docs/setup-guide";
     expect(sitePage(path, [])?.kind).toBe("unlisted");
     expect(xml).not.toContain(path);
@@ -107,7 +107,11 @@ describe("the sitemap", () => {
         (name) => /\.(?:svelte|svx|ts)$/.test(name) && !/setup-guide\/|\.test\.ts$/.test(name)
       )
       .filter((name) => readFileSync(resolve(src, name), "utf8").match(address));
-    expect(linking.sort()).toEqual(["lib/seo/pages.ts"]);
+    expect(linking.sort()).toEqual([
+      "lib/components/docs/SetupGuideLink.svelte",
+      "lib/llms.ts",
+      "lib/seo/pages.ts",
+    ]);
   });
 
   it("has the blog only while a post is listed, and search skips the empty blog", () => {

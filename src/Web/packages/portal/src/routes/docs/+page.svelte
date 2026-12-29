@@ -2,6 +2,7 @@
   import { resolve } from "$app/paths";
   import { ConfirmationBackground } from "water-ui";
   import Content from "../../content/docs/index.svx";
+  import SetupGuideLink from "#lib/components/docs/SetupGuideLink.svelte";
   import SupportNocturne from "#lib/components/docs/SupportNocturne.svelte";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import HostingPicker from "#lib/components/docs/hosting/HostingPicker.svelte";
@@ -42,6 +43,8 @@
 
 <div class="max-w-3xl">
   <Content />
+
+  <SetupGuideLink class="not-prose mb-4" />
 
   <HostingPicker />
 

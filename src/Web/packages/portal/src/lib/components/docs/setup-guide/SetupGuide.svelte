@@ -2,6 +2,7 @@
   import { afterNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { onMount } from "svelte";
+  import { SETUP_GUIDE_LISTED } from "#lib/data/setup-guide-launch.js";
   import ChapterDone from "./ChapterDone.svelte";
   import ClearPlan from "./ClearPlan.svelte";
   import CountNote from "./CountNote.svelte";
@@ -50,6 +51,13 @@
     document.querySelector<HTMLElement>("[data-guide-heading]")?.focus({ preventScroll: true });
   });
 </script>
+
+<!-- While the guide is not listed, Seo.svelte says this for each screen. -->
+<svelte:head>
+  {#if SETUP_GUIDE_LISTED && (screen.kind !== "front" || started)}
+    <meta name="robots" content="noindex" />
+  {/if}
+</svelte:head>
 
 <svelte:window onstorage={(event) => guide.sync(event)} />
 

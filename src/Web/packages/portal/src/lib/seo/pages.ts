@@ -5,6 +5,7 @@
 import { listedPosts } from "@nocturne/cms/blog/manifest";
 import type { BlogPostMeta } from "@nocturne/cms/blog/types";
 import { DOCS_NAV_SECTIONS, DOCS_PAGES_OUTSIDE_NAV } from "#lib/data/docs-nav.js";
+import { SETUP_GUIDE_LISTED } from "#lib/data/setup-guide-launch.js";
 
 export type SitePage = {
   /** The path below the site's base, with no trailing slash except on the home page. */
@@ -88,7 +89,7 @@ const TOP_LEVEL: Pick<SitePage, "path" | "heading" | "description" | "kind">[] =
     heading: "Your setup guide",
     description:
       "Tell the guide which sensor, pump and apps you use. It makes a plan to set up Nocturne and shows one step at a time, for new people and for Nightscout users.",
-    kind: "unlisted",
+    kind: SETUP_GUIDE_LISTED ? "page" : "unlisted",
   },
   {
     path: "/studio",
