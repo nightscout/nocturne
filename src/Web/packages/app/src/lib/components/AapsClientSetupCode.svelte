@@ -20,7 +20,8 @@
   /**
    * AAPSClient sends each command to its master as a document in the v3 `settings` collection,
    * which Nocturne guards with the therapy scope. That scope also covers the profiles: no narrower
-   * one exists.
+   * one exists. To pair with the PIN it lists the collection, and it gets the master's answers from
+   * the live stream of it. Both need `settings.admin`.
    */
   let allowCommands = $state(false);
   let qrDataUrl = $state<string | null>(null);
@@ -34,7 +35,9 @@
     try {
       const result = await createGrant({
         label: "AAPSClient",
-        scopes: allowCommands ? ["health.read", "therapy.readwrite"] : ["health.read"],
+        scopes: allowCommands
+          ? ["health.read", "therapy.readwrite", "settings.admin"]
+          : ["health.read"],
       });
       if (!result.token) throw new Error("No token in the response");
       // Error correction M, as AAPS draws its own code: the payload is long, and a denser code is harder to scan.
@@ -77,7 +80,8 @@
     </p>
     <p class="text-muted-foreground text-center text-sm">
       {#if allowCommands}
-        This phone can read your data and send commands to your AAPS phone.
+        This phone can read your data and send commands to your AAPS phone. It can also read the
+        pairing keys of all paired phones, and change and delete your therapy settings.
       {:else}
         This phone can only read your data.
       {/if}
@@ -92,9 +96,12 @@
         <Label for="aaps-client-commands">Let this phone send commands to your AAPS phone</Label>
         <p class="text-muted-foreground text-sm">
           After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary
-          target, or a profile switch. Your AAPS phone checks each command before it does it. The
-          API token can then also change the treatment profiles in Nocturne. When this is off, the
-          phone cannot pair and can only read your data.
+          target, or a profile switch. Your AAPS phone checks each command before it does it. With
+          its API token, the phone can also read, change, and delete all Nightscout settings,
+          including the pairing keys of all paired phones. It can change and delete your profiles,
+          and change your patient record. When this is off, the phone cannot pair and can only read
+          your data. To get the commands, your AAPS phone needs an API token with Nightscout
+          settings set to Full access.
         </p>
       </div>
       <Switch id="aaps-client-commands" bind:checked={allowCommands} disabled={loading} />
