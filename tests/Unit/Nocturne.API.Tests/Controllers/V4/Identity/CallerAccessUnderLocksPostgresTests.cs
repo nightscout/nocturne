@@ -407,12 +407,39 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
             s,
             holder => holder.LockTenantOwnersAsync(s.Tenant, Ct),
             async () => (await Roles(s).UpdateRoleAsync(
-                s.Tenant, helpers, "Helpers", null, [Scope.GlucoseRead], new TenantRoleRead("Helpers", null, KeptByManager), [Scope.FullAccess], editor: null, Ct))!
+                s.Tenant, helpers, "Helpers", null, [Scope.GlucoseRead], new TenantRoleRead("Helpers", null, KeptByManager), [Scope.FullAccess], editor: null, allows: null, Ct))!
                 .Role.Should().NotBeNull(),
             () => RunAsync(Act.Remove, s, request));
 
         result.Should().BeOfType<ScopeForbiddenResult>();
         (await StateAsync(s)).Should().Be(before);
+    }
+
+    /// <summary>The edit changes nothing the caller could not give when it is read, and does once it runs.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_role_edit_is_judged_on_what_the_role_holds_once_it_runs(bool adds)
+    {
+        var s = await SeedAsync("role-now");
+        TenantRoleRead narrow = new("Night", null, [Scope.GlucoseRead]), wide = new("Night", null, [Scope.GlucoseRead, Scope.AuditManage]);
+        var (from, to) = adds ? (wide, narrow) : (narrow, wide);
+        async Task StoreAsync(TenantRoleRead role, TenantRoleRead read) =>
+            (await Roles(s).UpdateRoleAsync(
+                s.Tenant, s.Night, role.Name, null, [.. role.Permissions], read, [Scope.FullAccess], editor: null, allows: null, Ct))!
+                .Ok.Should().BeTrue();
+        await StoreAsync(from, narrow);
+        var request = await StartAsync(s, s.Caller);
+
+        var result = await QueueAsync(
+            s,
+            holder => holder.LockTenantOwnersAsync(s.Tenant, Ct),
+            () => StoreAsync(to, from),
+            () => RoleActions(s, request).UpdateRole(
+                s.Night, new UpdateRoleRequest("Night", null, [.. from.Permissions], new SeenRole("Night", null, [.. to.Permissions])), Ct));
+
+        ShouldRefuse(result, adds ? DoesNotHold(Scope.AuditManage) : HttpContextExtensions.UngrantablePermissionRemovalDetail);
+        (await Members(s.Tenant).GetRoleAsync(s.Tenant, s.Night, Ct))!.Permissions.Should().BeEquivalentTo(to.Permissions);
     }
 
     [Theory]

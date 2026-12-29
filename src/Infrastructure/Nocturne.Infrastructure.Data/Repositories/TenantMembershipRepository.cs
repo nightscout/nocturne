@@ -1214,7 +1214,8 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// <paramref name="editor"/> is the platform or the system, which may remove but not add.
     /// </para>
     /// <para>
-    /// The edit is judged and written as <see cref="TenantRoleEdit.Read"/> says, from the role read under the locks.
+    /// The edit is judged and written as <see cref="TenantRoleEdit.Read"/> says, from the role read under the locks,
+    /// where <see cref="TenantRoleEdit.Allows"/> is asked too.
     /// </para>
     /// <para>
     /// It locks the rows of the staff it may sync, then the site's owners lock and team access lock, then
@@ -1281,6 +1282,8 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             .FirstOrDefaultAsync(r => r.Id == roleId && r.TenantId == tenantId, ct);
         if (entity is null)
             return (RoleChangeOutcome.NotFound, null);
+        if (edit.Allows?.Invoke(entity.Permissions) == false)
+            return (RoleChangeOutcome.NotAllowed, null);
 
         var permissions = PermissionEdit.Onto(entity.Permissions, edit.Read?.Permissions ?? entity.Permissions, edit.Permissions);
         if (await HeldByTeamAsync(db, tenantId, roleId, ct))

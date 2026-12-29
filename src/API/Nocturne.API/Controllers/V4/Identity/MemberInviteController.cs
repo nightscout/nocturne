@@ -546,8 +546,8 @@ public class MemberInviteController : ControllerBase
 
     /// <summary>
     /// Sets what a team's access to the current tenant gives: its roles, the 24-hour limit and the end, sent
-    /// whole. With <c>seen</c>, only what differs from it is changed, and the rest stays as it is stored. Bounded by the caller's own access and credential, as an approval is, and not by the link the
-    /// access was made from. No staff member is sent back to waiting, and each staff decision and the switch
+    /// whole. With <c>seen</c>, only what differs from it is changed, and the rest stays as it is stored. Bounded by the
+    /// caller's own access and credential, as an approval is, and not by the link the access was made from. No staff member is sent back to waiting, and each staff decision and the switch
     /// stay as they are. Only an owner may.
     /// </summary>
     [HttpPut("team-access/{teamId:guid}")]
@@ -626,7 +626,8 @@ public class MemberInviteController : ControllerBase
     /// </para>
     /// <para>
     /// With <c>seenRoleIds</c> or <c>seenDirectPermissions</c>, only what differs from that set is given or taken away,
-    /// and the rest stays as it is stored. Without it, the set replaces what is stored.
+    /// and the rest stays as it is stored. Without it, the set replaces what is stored. Each does nothing without the
+    /// set it goes with.
     /// </para>
     /// <para>
     /// From the end date the membership grants nothing, and nothing is revoked, so a later date restores the same
@@ -1031,21 +1032,22 @@ public class MemberInviteController : ControllerBase
     private ObjectResult? PermissionsRefusal(
         TenantMemberRecord member, IReadOnlyList<string> held, MemberPermissionsChange edit, GrantCeiling ceiling)
     {
+        var left = edit.Onto(held);
         if (member.IsPublicSubject())
         {
             var outsideShareVocabulary = edit.Wanted.Where(p => !Scope.PublicShareScopes.Contains(p)).ToList();
             if (outsideShareVocabulary.Count > 0)
                 return this.BadRequestProblem($"Public access cannot be granted: {string.Join(", ", outsideShareVocabulary)}.");
 
-            if (this.SharingRefusal(edit.Wanted.Except(edit.Read), fullHistory: false) is { } sharingRefusal)
+            if (this.SharingRefusal(left.Except(held), fullHistory: false) is { } sharingRefusal)
                 return sharingRefusal;
         }
-        else if (Scope.ValidateGrant(edit.Wanted.Except(edit.Read), ceiling.Scopes) is { } violation)
+        else if (Scope.ValidateGrant(left.Except(held), ceiling.Scopes) is { } violation)
         {
             return GrantProblem(violation);
         }
 
-        return Scope.HeldAbove(held.Intersect(edit.Read.Except(edit.Wanted)), ceiling.Scopes).Count > 0
+        return Scope.HeldAbove(held.Except(left), ceiling.Scopes).Count > 0
             ? Problem(detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: 403)
             : null;
     }

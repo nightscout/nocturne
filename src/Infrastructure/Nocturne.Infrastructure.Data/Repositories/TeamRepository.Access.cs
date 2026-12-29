@@ -257,8 +257,9 @@ public partial class TeamRepository
             .Where(r => r.TeamTenantAccessId == access.Id)
             .Select(r => new { Row = r, r.TenantRole!.Slug })
             .ToListAsync(ct);
-        terms = terms.Onto(new TeamAccessTerms(
-            held.Select(h => h.Row.TenantRoleId).ToList(), access.LimitTo24Hours, Utc(access.AccessEndsAt)));
+        terms = terms.Onto(
+            new TeamAccessTerms(held.Select(h => h.Row.TenantRoleId).ToList(), access.LimitTo24Hours, Utc(access.AccessEndsAt)),
+            readHadEnded: MembershipLiveness.HasEnded(terms.Read?.AccessEndsAt, now));
 
         var (roles, limited, refusal) = await OwnerRolesAsync(db, tenantId, terms.RoleIds, direct, editor, ct);
         if ((refusal ?? TeamAccessRules.Refusal(limited, direct.AccessEndsAt, terms.LimitTo24Hours, terms.AccessEndsAt, now)) is { } refused)

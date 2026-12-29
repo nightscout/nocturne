@@ -217,6 +217,27 @@ public partial class TeamAccessEndPostgresTests
         (await ReasonAsync(site, staff, access)).Should().BeEquivalentTo(new Held([treatments], null, false, later));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_edit_from_a_page_that_showed_a_passed_end_takes_away_that_end_and_not_one_set_since(bool setSince)
+    {
+        var (site, team, access, staff) = await StaffWithReasonAsync("edit-stale-ended");
+        var later = Now.AddDays(6);
+        await SetAccessEndAsync(site, access, setSince ? later : Passed);
+
+        (await EditAsync(
+                site, team,
+                new TeamAccessTerms([site.ViewerRole, site.CaretakerRole], false, null)
+                {
+                    Read = new TeamAccessTerms([site.ViewerRole], false, Passed),
+                }))
+            .Should().Be(Edited);
+
+        (await ReasonAsync(site, staff, access)).Should().BeEquivalentTo(
+            new Held([site.ViewerRole, site.CaretakerRole], null, false, setSince ? later : null));
+    }
+
     [Fact]
     public async Task An_edit_from_an_old_page_is_judged_on_what_it_leaves()
     {

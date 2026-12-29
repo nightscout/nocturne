@@ -119,11 +119,11 @@ public class RoleController : ControllerBase
     /// <summary>
     /// Update a role. With <c>seen</c>, only what differs from it is changed: a name or a description that is the same
     /// stays as it is stored, and so does each permission neither added nor removed. A permission the caller cannot
-    /// grant can be neither added nor removed; one the role already holds may stay. A role a team's access gives cannot be given a permission that runs the site
-    /// (409, <c>role_held_by_team</c>), and only an owner may add a permission to it or remove one
-    /// (409, <c>role_held_by_team_owner_only</c>), but a caller held to no membership may remove one. A caller limited to the last 24 hours cannot change a role
-    /// that a member or a live invite with full history has, nor give a role a permission whose holders are not limited
-    /// to them (403).
+    /// grant can be neither added nor removed; one the role already holds may stay. A role a team's access gives
+    /// cannot be given a permission that runs the site (409, <c>role_held_by_team</c>), and only an owner may add a
+    /// permission to it or remove one (409, <c>role_held_by_team_owner_only</c>), but a caller held to no membership may
+    /// remove one. A caller limited to the last 24 hours cannot change a role that a member or a live invite with full
+    /// history has, nor give a role a permission whose holders are not limited to them (403).
     /// </summary>
     /// <inheritdoc cref="ITenantRoleService.UpdateRoleAsync"/>
     [HttpPut("{id:guid}")]
@@ -156,28 +156,18 @@ public class RoleController : ControllerBase
         var read = request.Seen is { } seen
             ? new TenantRoleRead(seen.Name, seen.Description, seen.Permissions)
             : new TenantRoleRead(role.Name, role.Description, role.Permissions);
-        var added = request.Permissions.Except(read.Permissions).ToList();
-
-        // Judged also when the role already holds what is added, since it may not by the time of the write.
-        if (ceiling.HistoryClamped
-            && MemberScopeResolver.IsExemptFromHistoryClamp(role.Permissions.Union(added))
-            && !MemberScopeResolver.IsExemptFromHistoryClamp(role.Permissions.Except(added)))
-            return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: StatusCodes.Status403Forbidden);
-
-        var violation = Scope.ValidateGrant(added, grantedScopes);
-        if (violation != null)
-            return GrantProblem(violation);
-
-        if (Scope.HeldAbove(read.Permissions.Except(request.Permissions), grantedScopes).Count > 0)
-            return Problem(
-                detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: StatusCodes.Status403Forbidden);
+        ObjectResult? refusal = null;
+        bool Allows(IReadOnlyList<string> held) =>
+            (refusal = PermissionsRefusal(held, PermissionEdit.Onto(held, read.Permissions, request.Permissions), ceiling)) is null;
+        if (!Allows(role.Permissions))
+            return refusal!;
 
         SaveRoleResult? result;
         try
         {
             result = await _roleService.UpdateRoleAsync(
                 _tenantAccessor.TenantId, id, request.Name, request.Description, request.Permissions, read,
-                grantedScopes, HttpContext.MemberCaller(), ct);
+                grantedScopes, HttpContext.MemberCaller(), Allows, ct);
         }
         catch (CallerAccessLoweredException lowered)
         {
@@ -189,7 +179,7 @@ public class RoleController : ControllerBase
             return NotFound();
 
         if (!result.Ok)
-            return SaveProblem(result.Refusal);
+            return refusal ?? SaveProblem(result.Refusal);
 
         return Ok(result.Role);
     }
@@ -236,6 +226,25 @@ public class RoleController : ControllerBase
             return RefusalProblem(result.Refusal, StatusCodes.Status400BadRequest);
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// The refusal of an edit that leaves a role that holds <paramref name="held"/> with <paramref name="left"/>, or null
+    /// when the caller may go on: what it gains and loses must be within what they can give.
+    /// </summary>
+    private ObjectResult? PermissionsRefusal(IReadOnlyList<string> held, IReadOnlyList<string> left, GrantCeiling ceiling)
+    {
+        if (ceiling.HistoryClamped
+            && MemberScopeResolver.IsExemptFromHistoryClamp(left)
+            && !MemberScopeResolver.IsExemptFromHistoryClamp(held))
+            return Problem(detail: HttpContextExtensions.HistoryCeilingDetail, statusCode: StatusCodes.Status403Forbidden);
+
+        if (Scope.ValidateGrant(left.Except(held), ceiling.Scopes) is { } violation)
+            return GrantProblem(violation);
+
+        return Scope.HeldAbove(held.Except(left), ceiling.Scopes).Count > 0
+            ? Problem(detail: HttpContextExtensions.UngrantablePermissionRemovalDetail, statusCode: StatusCodes.Status403Forbidden)
+            : null;
     }
 
     /// <summary>

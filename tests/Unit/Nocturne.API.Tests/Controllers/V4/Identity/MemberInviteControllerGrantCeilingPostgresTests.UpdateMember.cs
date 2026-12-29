@@ -375,6 +375,26 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
         (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.GlucoseRead]);
     }
 
+    [Fact]
+    public async Task UpdateMember_takingACategoryAwayThatWasWidenedElsewhere_leavesNoneOfIt()
+    {
+        await UpdateTargetAsync(BuildController(AdministratorScopes), new UpdateMemberRequest
+        {
+            DirectPermissions = [Scope.GlucoseRead, Scope.GlucoseReadWrite, Scope.FoodRead],
+        });
+        UpdateMemberRequest noGlucose = new()
+        {
+            DirectPermissions = [Scope.FoodRead], SeenDirectPermissions = [Scope.GlucoseRead, Scope.FoodRead],
+        };
+
+        ShouldRefuse(
+            await UpdateTargetAsync(BuildController(Scope.MembersManage, Scope.GlucoseRead), noGlucose),
+            StatusCodes.Status403Forbidden, HttpContextExtensions.UngrantablePermissionRemovalDetail);
+        (await UpdateTargetAsync(BuildController(AdministratorScopes), noGlucose)).Should().BeOfType<NoContentResult>();
+
+        (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.FoodRead]);
+    }
+
     /// <summary>What the caller says they saw gives them nothing.</summary>
     [Fact]
     public async Task UpdateMember_sayingAPermissionWasSeen_neitherGivesItNorTakesOneTheCallerCouldNotGrant()

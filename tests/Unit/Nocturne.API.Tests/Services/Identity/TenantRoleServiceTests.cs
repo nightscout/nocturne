@@ -292,7 +292,7 @@ public class TenantRoleServiceTests : IDisposable
         var role = (await _service.CreateRoleAsync(_tenantId, "Night Shift", null, ["glucose.read", "reports.read"], [Scope.FullAccess])).Role!;
 
         await _service.UpdateRoleAsync(
-            _tenantId, role.Id, "Night Shift", null, ["reports.read", "devices.read"], ReadOf(role), [Scope.FullAccess], null);
+            _tenantId, role.Id, "Night Shift", null, ["reports.read", "devices.read"], ReadOf(role), [Scope.FullAccess], null, allows: null);
 
         var row = await _context.AuthAuditLog.AsNoTracking().SingleAsync();
         row.EventType.Should().Be(AuthAuditEventType.RolePermissionsChanged);
@@ -309,10 +309,10 @@ public class TenantRoleServiceTests : IDisposable
         var role = (await _service.CreateRoleAsync(
             _tenantId, "Night Shift", null, ["glucose.read", "audit.manage", "treatments.read"], [Scope.FullAccess])).Role!;
         await _service.UpdateRoleAsync(
-            _tenantId, role.Id, "Night Shift", null, ["glucose.read", "treatments.read", "reports.read"], ReadOf(role), [Scope.FullAccess], null);
+            _tenantId, role.Id, "Night Shift", null, ["glucose.read", "treatments.read", "reports.read"], ReadOf(role), [Scope.FullAccess], null, allows: null);
 
         var result = await _service.UpdateRoleAsync(
-            _tenantId, role.Id, "Night Shift", null, ["glucose.read", "audit.manage", "devices.read"], ReadOf(role), [Scope.FullAccess], null);
+            _tenantId, role.Id, "Night Shift", null, ["glucose.read", "audit.manage", "devices.read"], ReadOf(role), [Scope.FullAccess], null, allows: null);
 
         result!.Role!.Permissions.Should().BeEquivalentTo(
             ["glucose.read", "reports.read", "devices.read"],
@@ -333,10 +333,10 @@ public class TenantRoleServiceTests : IDisposable
         var role = (await _service.CreateRoleAsync(
             _tenantId, "Night Shift", "nights", ["glucose.read"], [Scope.FullAccess])).Role!;
         await _service.UpdateRoleAsync(
-            _tenantId, role.Id, "Late Shift", "changed elsewhere", ["glucose.read"], ReadOf(role), [Scope.FullAccess], null);
+            _tenantId, role.Id, "Late Shift", "changed elsewhere", ["glucose.read"], ReadOf(role), [Scope.FullAccess], null, allows: null);
 
         var result = await _service.UpdateRoleAsync(
-            _tenantId, role.Id, name, description, ["glucose.read", "devices.read"], ReadOf(role), [Scope.FullAccess], null);
+            _tenantId, role.Id, name, description, ["glucose.read", "devices.read"], ReadOf(role), [Scope.FullAccess], null, allows: null);
 
         result!.Role.Should().BeEquivalentTo(new
         {
@@ -352,11 +352,11 @@ public class TenantRoleServiceTests : IDisposable
     {
         var role = (await _service.CreateRoleAsync(_tenantId, "Night Shift", null, ["glucose.read"], [Scope.FullAccess])).Role!;
         await _service.UpdateRoleAsync(
-            _tenantId, role.Id, "Late Shift", null, ["glucose.read"], ReadOf(role), [Scope.FullAccess], null);
+            _tenantId, role.Id, "Late Shift", null, ["glucose.read"], ReadOf(role), [Scope.FullAccess], null, allows: null);
         await _service.CreateRoleAsync(_tenantId, "Night Shift", null, ["glucose.read"], [Scope.FullAccess]);
 
         var result = await _service.UpdateRoleAsync(
-            _tenantId, role.Id, "Night Shift", null, ["devices.read"], ReadOf(role), [Scope.FullAccess], null);
+            _tenantId, role.Id, "Night Shift", null, ["devices.read"], ReadOf(role), [Scope.FullAccess], null, allows: null);
 
         result!.Role!.Name.Should().Be("Late Shift");
         result.Role.Permissions.Should().Equal("devices.read");
@@ -368,7 +368,7 @@ public class TenantRoleServiceTests : IDisposable
         var role = (await _service.CreateRoleAsync(_tenantId, "Night Shift", null, ["glucose.read", "reports.read"], [Scope.FullAccess])).Role!;
 
         await _service.UpdateRoleAsync(
-            _tenantId, role.Id, "Late Shift", "described", ["reports.read", "glucose.read"], ReadOf(role), [Scope.FullAccess], null);
+            _tenantId, role.Id, "Late Shift", "described", ["reports.read", "glucose.read"], ReadOf(role), [Scope.FullAccess], null, allows: null);
 
         (await _context.AuthAuditLog.AsNoTracking().ToListAsync()).Should().BeEmpty();
     }
@@ -380,7 +380,7 @@ public class TenantRoleServiceTests : IDisposable
         await _service.CreateRoleAsync(_tenantId, "Day Shift", null, ["glucose.read"], [Scope.FullAccess]);
 
         var result = await _service.UpdateRoleAsync(
-            _tenantId, first.Id, "day  SHIFT", "changed", ["reports.read"], ReadOf(first), [Scope.FullAccess], null);
+            _tenantId, first.Id, "day  SHIFT", "changed", ["reports.read"], ReadOf(first), [Scope.FullAccess], null, allows: null);
 
         result!.Role.Should().BeNull();
         result.Refusal!.Code.Should().Be(SaveRoleResult.NameTaken);
@@ -397,7 +397,7 @@ public class TenantRoleServiceTests : IDisposable
         var owner = (await _service.GetRolesAsync(_tenantId, [Scope.FullAccess])).Single(r => r.Slug == RoleSeeds.Owner);
 
         var update = () => _service.UpdateRoleAsync(
-            _tenantId, owner.Id, "Owner", null, ["glucose.read"], ReadOf(owner), [Scope.FullAccess], null);
+            _tenantId, owner.Id, "Owner", null, ["glucose.read"], ReadOf(owner), [Scope.FullAccess], null, allows: null);
 
         (await update.Should().ThrowAsync<InputRefusedException>()).Which.Message.Should().Be("Cannot modify the owner role.");
     }
@@ -409,7 +409,7 @@ public class TenantRoleServiceTests : IDisposable
         var custom = (await _service.CreateRoleAsync(_tenantId, "Night Shift", null, ["glucose.read"], [Scope.FullAccess])).Role!;
 
         var result = await _service.UpdateRoleAsync(
-            _tenantId, custom.Id, "Owner", null, ["glucose.read"], ReadOf(custom), [Scope.FullAccess], null);
+            _tenantId, custom.Id, "Owner", null, ["glucose.read"], ReadOf(custom), [Scope.FullAccess], null, allows: null);
 
         result!.Refusal!.Code.Should().Be(SaveRoleResult.NameReserved);
     }
@@ -420,7 +420,7 @@ public class TenantRoleServiceTests : IDisposable
         var custom = (await _service.CreateRoleAsync(_tenantId, "Night Shift", null, ["glucose.read"], [Scope.FullAccess])).Role!;
 
         var result = await _service.UpdateRoleAsync(
-            _tenantId, custom.Id, "NIGHT shift", null, ["glucose.read"], ReadOf(custom), [Scope.FullAccess], null);
+            _tenantId, custom.Id, "NIGHT shift", null, ["glucose.read"], ReadOf(custom), [Scope.FullAccess], null, allows: null);
 
         result!.Role!.Name.Should().Be("NIGHT shift");
         result.Role.Slug.Should().Be("night-shift");
@@ -433,7 +433,7 @@ public class TenantRoleServiceTests : IDisposable
         var viewer = await _context.TenantRoles.FirstAsync(r => r.TenantId == _tenantId && r.Slug == RoleSeeds.Viewer);
 
         var result = await _service.UpdateRoleAsync(
-            _tenantId, viewer.Id, "Viewer", "edited", ["glucose.read"], ReadOf(viewer), [Scope.FullAccess], null);
+            _tenantId, viewer.Id, "Viewer", "edited", ["glucose.read"], ReadOf(viewer), [Scope.FullAccess], null, allows: null);
 
         result!.Role!.Description.Should().Be("edited");
     }
@@ -445,9 +445,9 @@ public class TenantRoleServiceTests : IDisposable
         var viewer = await _context.TenantRoles.FirstAsync(r => r.TenantId == _tenantId && r.Slug == RoleSeeds.Viewer);
 
         var away = await _service.UpdateRoleAsync(
-            _tenantId, viewer.Id, "Readers", null, ["glucose.read"], ReadOf(viewer), [Scope.FullAccess], null);
+            _tenantId, viewer.Id, "Readers", null, ["glucose.read"], ReadOf(viewer), [Scope.FullAccess], null, allows: null);
         var back = await _service.UpdateRoleAsync(
-            _tenantId, viewer.Id, "Viewer", null, ["glucose.read"], ReadOf(away!.Role!), [Scope.FullAccess], null);
+            _tenantId, viewer.Id, "Viewer", null, ["glucose.read"], ReadOf(away!.Role!), [Scope.FullAccess], null, allows: null);
 
         away.Role!.Slug.Should().Be(RoleSeeds.Viewer);
         back!.Role!.Name.Should().Be("Viewer");
@@ -465,7 +465,7 @@ public class TenantRoleServiceTests : IDisposable
             racing, new Nocturne.API.Services.Auth.GrantRevocationService(new Nocturne.API.Services.Auth.GuestSessionCacheService(new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())), new Microsoft.Extensions.Caching.Memory.MemoryCache(new Microsoft.Extensions.Caching.Memory.MemoryCacheOptions())));
 
         var result = await service.UpdateRoleAsync(
-            _tenantId, custom.Id, "Day Shift", null, ["glucose.read"], ReadOf(custom), [Scope.FullAccess], null);
+            _tenantId, custom.Id, "Day Shift", null, ["glucose.read"], ReadOf(custom), [Scope.FullAccess], null, allows: null);
 
         result!.Refusal!.Code.Should().Be(SaveRoleResult.NameTaken);
     }
@@ -556,7 +556,7 @@ public class TenantRoleServiceTests : IDisposable
         var otherRoleId = await SeedOtherTenantViewerRoleAsync();
 
         var result = await _service.UpdateRoleAsync(
-            _tenantId, otherRoleId, "Pwned", null, [Scope.FullAccess], new TenantRoleRead("Viewer", null, [Scope.GlucoseRead]), [Scope.FullAccess], null);
+            _tenantId, otherRoleId, "Pwned", null, [Scope.FullAccess], new TenantRoleRead("Viewer", null, [Scope.GlucoseRead]), [Scope.FullAccess], null, allows: null);
 
         result.Should().BeNull("a role ID from another tenant must not resolve");
 

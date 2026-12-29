@@ -81,7 +81,7 @@ public sealed class RoleControllerNameCollisionTests
         _roles
             .Setup(s => s.UpdateRoleAsync(
                 _tenantId, roleId, "Day Shift", null, It.IsAny<List<string>>(), It.IsAny<TenantRoleRead>(),
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CallerStanding?>(), It.IsAny<Func<IReadOnlyList<string>, bool>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
 
         var result = await BuildController()
@@ -102,7 +102,7 @@ public sealed class RoleControllerNameCollisionTests
             .Setup(s => s.UpdateRoleAsync(
                 _tenantId, roleId, "Nights", null, It.IsAny<List<string>>(),
                 It.Is<TenantRoleRead>(read => read.Permissions.SequenceEqual(new[] { "glucose.read" })),
-                It.IsAny<IReadOnlyCollection<string>>(), It.Is<CallerStanding?>(c => c != null && c.SubjectId == editor), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyCollection<string>>(), It.Is<CallerStanding?>(c => c != null && c.SubjectId == editor), It.IsAny<Func<IReadOnlyList<string>, bool>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
         var controller = BuildController();
         controller.HttpContext.Items["AuthContext"] = new AuthContext
@@ -181,7 +181,7 @@ public sealed class RoleControllerNameCollisionTests
         _roles.Verify(
             s => s.UpdateRoleAsync(
                 _tenantId, roleId, "Nights", null, It.IsAny<List<string>>(), It.IsAny<TenantRoleRead>(),
-                It.IsAny<IReadOnlyCollection<string>>(), null, It.IsAny<CancellationToken>()),
+                It.IsAny<IReadOnlyCollection<string>>(), null, It.IsAny<Func<IReadOnlyList<string>, bool>?>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -209,7 +209,7 @@ public sealed class RoleControllerNameCollisionTests
         _roles
             .Setup(s => s.UpdateRoleAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<List<string>>(),
-                It.IsAny<TenantRoleRead>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<TenantRoleRead>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CallerStanding?>(), It.IsAny<Func<IReadOnlyList<string>, bool>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((SaveRoleResult?)null);
 
         var result = await BuildController()

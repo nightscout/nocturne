@@ -406,41 +406,42 @@ public sealed class RoleControllerAccessEndTests : IDisposable
         (await RoleStateAsync(_heldByNobody)).Should().Be("nobody|" + Scope.GlucoseRead);
     }
 
-    /// <summary>What the editor says they saw gives them nothing: a change is judged also when it changes nothing now.</summary>
-    [Theory]
-    [InlineData(true, "Cannot grant 'audit.manage' because the caller does not hold it.")]
-    [InlineData(false, HttpContextExtensions.UngrantablePermissionRemovalDetail)]
-    public async Task AnEditOfAPermissionTheCallerCouldNotGrant_isRefusedWhateverTheySawAndWhateverIsStored(bool adds, string detail)
+    [Fact]
+    public async Task AnEditFromAnOldPage_leavesANameAndADescriptionChangedElsewhere()
     {
-        string[] with = [Scope.GlucoseRead, Scope.AuditManage], without = [Scope.GlucoseRead];
-        await StoreAsync(_heldByNobody, adds ? with : without);
-        var before = await RoleStateAsync(_heldByNobody);
-        var (seen, wanted) = adds ? (without, with) : (with, without);
+        var role = await _dbContext.TenantRoles.SingleAsync(r => r.Id == _heldByNobody);
+        (role.Name, role.Description) = ("Renamed", "described");
+        await _dbContext.SaveChangesAsync();
+        _dbContext.ChangeTracker.Clear();
 
-        ShouldRefuse(
-            await BuildController(null).UpdateRole(
-                _heldByNobody, new UpdateRoleRequest("nobody", null, [.. wanted], new SeenRole("nobody", null, [.. seen])),
-                CancellationToken.None),
-            detail);
+        var result = await BuildController(null).UpdateRole(
+            _heldByNobody, new UpdateRoleRequest("nobody", null, [Scope.RolesManage], new SeenRole("nobody", null, [Scope.GlucoseRead])),
+            CancellationToken.None);
 
-        (await RoleStateAsync(_heldByNobody)).Should().Be(before, "a refusal writes nothing");
+        result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeEquivalentTo(
+            new { Name = "Renamed", Description = "described", Permissions = new[] { Scope.RolesManage } });
     }
 
-    /// <summary>The role may lose the permission before the write, which would then add it.</summary>
-    [Fact]
-    public async Task APermissionThatLiftsTheLimit_isRefusedToALimitedCallerAlsoWhenTheRoleHoldsItAlready()
+    /// <summary>What the editor says they saw gives them nothing.</summary>
+    [Theory]
+    [InlineData(new[] { Scope.GlucoseRead }, new[] { Scope.GlucoseRead, Scope.AuditManage }, new[] { Scope.GlucoseRead, Scope.AuditManage }, null)]
+    [InlineData(new[] { Scope.GlucoseRead }, new[] { Scope.GlucoseRead }, new[] { Scope.GlucoseRead, Scope.AuditManage }, "Cannot grant 'audit.manage' because the caller does not hold it.")]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.AuditManage }, new[] { Scope.AuditManage }, new string[0], HttpContextExtensions.UngrantablePermissionRemovalDetail)]
+    [InlineData(new[] { Scope.RolesManage, Scope.GlucoseReadWrite }, new[] { Scope.GlucoseRead }, new string[0], HttpContextExtensions.UngrantablePermissionRemovalDetail)]
+    public async Task AnEdit_isJudgedOnWhatItChangesOfWhatIsStored(string[] stored, string[] seen, string[] wanted, string? refusal)
     {
-        await StoreAsync(_heldByNobody, Scope.GlucoseRead, Scope.TenantSettings);
-        var controller = BuildMixedController(new GrantCeiling(
-            new HashSet<string> { Scope.RolesManage, Scope.GlucoseRead, Scope.TenantSettings }, null, HistoryClamped: true));
+        await StoreAsync(_heldByNobody, stored);
+        var before = await RoleStateAsync(_heldByNobody);
 
-        ShouldRefuse(
-            await controller.UpdateRole(
-                _heldByNobody,
-                new UpdateRoleRequest(
-                    "nobody", null, [Scope.GlucoseRead, Scope.TenantSettings], new SeenRole("nobody", null, [Scope.GlucoseRead])),
-                CancellationToken.None),
-            HttpContextExtensions.HistoryCeilingDetail);
+        var result = await BuildController(null).UpdateRole(
+            _heldByNobody, new UpdateRoleRequest("nobody", null, [.. wanted], new SeenRole("nobody", null, [.. seen])),
+            CancellationToken.None);
+
+        if (refusal is null)
+            result.Should().BeOfType<OkObjectResult>();
+        else
+            ShouldRefuse(result, refusal);
+        (await RoleStateAsync(_heldByNobody)).Should().Be(before, "it gives nothing, and a refusal writes nothing");
     }
 
     [Fact]

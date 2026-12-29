@@ -256,7 +256,7 @@ public sealed class LandedCommitEvictionTests : IDisposable
         await ShouldLandAndThrowAsync(() => deletes
             ? roles.DeleteRoleAsync(_tenantId, role, caller: null, Ct)
             : roles.UpdateRoleAsync(
-                _tenantId, role, "Night", null, [], new TenantRoleRead("Night", null, [Scope.GlucoseRead]), [Scope.GlucoseRead], editor: null, Ct));
+                _tenantId, role, "Night", null, [], new TenantRoleRead("Night", null, [Scope.GlucoseRead]), [Scope.GlucoseRead], editor: null, allows: null, Ct));
 
         ShouldHaveEvicted([$"public-permissions:{_tenantId}"]);
     }

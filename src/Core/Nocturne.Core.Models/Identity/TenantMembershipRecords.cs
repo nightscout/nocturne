@@ -249,6 +249,12 @@ public sealed record TenantRoleEdit(string Name, string Slug, string? Descriptio
     /// (<see cref="PermissionEdit.Onto"/>). Null to write the edit as it is.
     /// </summary>
     public TenantRoleRead? Read { get; init; }
+
+    /// <summary>
+    /// Whether the editor may make the edit to a role that holds the permissions it is given, asked under the locks of
+    /// the write. Null asks nothing.
+    /// </summary>
+    public Func<IReadOnlyList<string>, bool>? Allows { get; init; }
 }
 
 /// <summary>What an editor of a role saw of it.</summary>
@@ -280,6 +286,9 @@ public enum RoleChangeOutcome
 
     /// <summary>A member holds no permission but those the role gives, so it may not be deleted.</summary>
     LeavesMembersWithNone,
+
+    /// <summary>The editor may not make the edit to the role as it is now (<see cref="TenantRoleEdit.Allows"/>).</summary>
+    NotAllowed,
 }
 
 /// <summary>What a role edit found, and the role after it when it changed.</summary>

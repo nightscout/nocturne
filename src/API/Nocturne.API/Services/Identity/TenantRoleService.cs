@@ -115,6 +115,7 @@ public partial class TenantRoleService(
         TenantRoleRead read,
         IReadOnlyCollection<string> granterScopes,
         CallerStanding? editor,
+        Func<IReadOnlyList<string>, bool>? allows,
         CancellationToken ct = default)
     {
         var existing = await members.GetRoleAsync(tenantId, roleId, ct);
@@ -132,13 +133,14 @@ public partial class TenantRoleService(
         {
             var updated = await TeamReasonWrites.EditRoleAsync(
                 contexts, grantRevocation, tenantId, roleId,
-                new TenantRoleEdit(name, slug, description, permissions) { Read = read },
+                new TenantRoleEdit(name, slug, description, permissions) { Read = read, Allows = allows },
                 editor, time.GetUtcNow().UtcDateTime, ct);
             return updated switch
             {
                 { Outcome: RoleChangeOutcome.Changed, Role: { } role } => SaveRoleResult.Saved(ToDto(role, granterScopes)),
                 { Outcome: RoleChangeOutcome.HeldByTeam } => SaveRoleResult.HeldByTeam,
                 { Outcome: RoleChangeOutcome.HeldByTeamOwnerOnly } => SaveRoleResult.HeldByTeamOwnerOnly,
+                { Outcome: RoleChangeOutcome.NotAllowed } => SaveRoleResult.NotAllowed,
                 _ => null,
             };
         }
