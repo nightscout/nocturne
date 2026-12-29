@@ -186,9 +186,10 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
     /// <summary>
     /// Overrides configuration defaults from the tenant's enabled threshold rules.
     /// Multiple rules in the same bucket resolve to the most conservative value
-    /// (below: highest, above: lowest); urgent bounds are then clamped so
-    /// UrgentLow &lt;= Low and High &lt;= UrgentHigh, and finally Low is clamped
-    /// to High so the in-range band cannot invert.
+    /// (below: highest, above: lowest). The bounds stay in order, from UrgentLow up to
+    /// UrgentHigh: a critical rule's limit moves the bounds inside it, so a reading beyond
+    /// it shows as urgent, and a configured urgent bound gives way to the others. Where a low
+    /// and a high limit cross, the low one gives way.
     /// </summary>
     internal static TenantOverviewThresholds ResolveThresholds(
         TenantOverviewThresholds defaults,
@@ -217,27 +218,19 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
             }
         }
 
-        var resolved = new TenantOverviewThresholds(
-            urgentLow ?? defaults.UrgentLow,
-            low ?? defaults.Low,
-            high ?? defaults.High,
-            urgentHigh ?? defaults.UrgentHigh);
+        if (urgentLow > urgentHigh)
+            urgentLow = urgentHigh;
 
-        resolved = resolved with
-        {
-            UrgentLow = Math.Min(resolved.UrgentLow, resolved.Low),
-            UrgentHigh = Math.Max(resolved.UrgentHigh, resolved.High),
-        };
+        double WithinCritical(double bound) =>
+            Math.Clamp(bound, urgentLow ?? double.MinValue, urgentHigh ?? double.MaxValue);
 
-        // A "below" rule above the high bound (e.g. below-200 with High=180) would invert
-        // the in-range band; keep Low <= High (and UrgentLow <= the clamped Low) so
-        // classification stays ordered.
-        var clampedLow = Math.Min(resolved.Low, resolved.High);
-        return resolved with
-        {
-            Low = clampedLow,
-            UrgentLow = Math.Min(resolved.UrgentLow, clampedLow),
-        };
+        var resolvedHigh = WithinCritical(high ?? defaults.High);
+        var resolvedLow = Math.Min(WithinCritical(low ?? defaults.Low), resolvedHigh);
+        return new TenantOverviewThresholds(
+            Math.Min(urgentLow ?? defaults.UrgentLow, resolvedLow),
+            resolvedLow,
+            resolvedHigh,
+            Math.Max(urgentHigh ?? defaults.UrgentHigh, resolvedHigh));
     }
 
     /// <summary>

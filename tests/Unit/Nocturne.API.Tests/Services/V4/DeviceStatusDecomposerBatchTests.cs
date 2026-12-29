@@ -426,7 +426,9 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
     {
         DeviceStatus Observation(string id, long mills) => new()
         {
-            Id = id, Mills = mills, Device = "loop://iPhone",
+            Id = id,
+            Mills = mills,
+            Device = "loop://iPhone",
             Override = new OverrideStatus { Active = true, Name = "Exercise" },
         };
 
@@ -447,7 +449,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
     /// A batch costs a fixed set of repository and service calls whatever its size: one stored
     /// correlation-id read and one check of the history clamp per snapshot table, one device resolution, one patient-device read, one
     /// span read per category and one of the pump-mode spans the guards look for, one bulk write per table,
-    /// one stored-extras read for the statuses that write no snapshot, one pump timeline and one APS marks
+    /// two stored-extras reads, by id for the whole batch and by content for the statuses that write no snapshot, one pump timeline and one APS marks
     /// read, one span update and one span upsert.
     /// </summary>
     [Fact]
@@ -470,6 +472,7 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             ["uploader.GetCorrelationIdsByLegacyIdAsync"] = 1,
             ["uploader.FindRefusedMovesAsync"] = 1,
             ["uploader.BulkUpsertAsync"] = 1,
+            ["extras.FindUploadedAsync"] = 1,
             ["extras.FindStoredAsync"] = 1,
             ["extras.BulkCreateAsync"] = 1,
             ["sensorStates.BulkCreateAsync"] = 1,
@@ -546,7 +549,8 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             Loop = new LoopStatus { Iob = new LoopIob { Iob = 1 } },
             Pump = new PumpStatus
             {
-                Manufacturer = "Insulet", Model = "Omnipod DASH",
+                Manufacturer = "Insulet",
+                Model = "Omnipod DASH",
                 Status = new PumpStatusDetails { Suspended = i % 2 == 0 },
             },
             Uploader = new UploaderStatus { Name = "iPhone", Type = "phone", Battery = 50 },
