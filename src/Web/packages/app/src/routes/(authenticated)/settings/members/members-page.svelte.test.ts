@@ -1223,9 +1223,7 @@ describe("a list that is not read", () => {
     unread = remoteQueryError(new Error("no answer"));
     await render(MembersPage);
 
-    await expect
-      .element(browserPage.getByText("Could not load the members."))
-      .toBeVisible();
+    await expect.element(browserPage.getByText("Could not load the members.")).toBeVisible();
     expect(document.body.textContent).not.toMatch(/No members|0 members|Members only/);
   });
 
@@ -1255,38 +1253,43 @@ describe("a list that is not read", () => {
       () => (staffBlocks = [{ subjectId: "s1", displayName: "Wren" }]),
       "Wren",
     ],
-  ])("offers to read the %s again after a failure, and shows them", async (read, note, answer, shown) => {
-    answer();
-    const lists: Record<string, () => unknown> = {
-      members: () => members,
-      invites: () => invites,
-      requests: () => pendingRequests,
-      teams: () => teamAccess,
-      blocks: () => staffBlocks,
-    };
-    let failed = true;
-    reads = {
-      [read]: remoteQuery(() => (failed ? undefined : lists[read]()), {
-        error: () => (failed ? new Error("no answer") : undefined),
-        refresh: () => {
-          failed = false;
-        },
-      }),
-    };
-    await render(MembersPage);
-    await expect.element(browserPage.getByText(note)).toBeVisible();
+  ])(
+    "offers to read the %s again after a failure, and shows them",
+    async (read, note, answer, shown) => {
+      answer();
+      const lists: Record<string, () => unknown> = {
+        members: () => members,
+        invites: () => invites,
+        requests: () => pendingRequests,
+        teams: () => teamAccess,
+        blocks: () => staffBlocks,
+      };
+      let failed = true;
+      reads = {
+        [read]: remoteQuery(() => (failed ? undefined : lists[read]()), {
+          error: () => (failed ? new Error("no answer") : undefined),
+          refresh: () => {
+            failed = false;
+          },
+        }),
+      };
+      await render(MembersPage);
+      await expect.element(browserPage.getByText(note)).toBeVisible();
 
-    await browserPage.getByRole("button", { name: "Try again" }).click();
+      await browserPage.getByRole("button", { name: "Try again" }).click();
 
-    await expect.element(browserPage.getByText(shown, { exact: true }).first()).toBeVisible();
-    expect(browserPage.getByText(note).elements()).toHaveLength(0);
-  });
+      await expect.element(browserPage.getByText(shown, { exact: true }).first()).toBeVisible();
+      expect(browserPage.getByText(note).elements()).toHaveLength(0);
+    }
+  );
 
   it("shows nothing for no pending invites", async () => {
     invites = [];
     await render(MembersPage);
 
-    await expect.element(browserPage.getByRole("button", { name: "Create invite link" })).toBeVisible();
+    await expect
+      .element(browserPage.getByRole("button", { name: "Create invite link" }))
+      .toBeVisible();
     expect(document.body.textContent).not.toMatch(/ending invites/);
   });
 });
@@ -1339,7 +1342,7 @@ describe("one row that is busy", () => {
     saving.done();
 
     await expect.element(removeOf("Alex")).toBeEnabled();
-    await expect.element(row("Kim").getByRole("button", { name: "Save" })).toBeVisible();
+    await expect.element(row("Kim").getByRole("button", { name: "Close" })).toBeVisible();
   });
 
   it("does not put the reason of a refused save in the editor of another member", async () => {
@@ -1351,7 +1354,9 @@ describe("one row that is busy", () => {
 
     saving.fail(new Error("no answer"));
 
-    await expect.element(browserPage.getByText("Failed to update member. Try again.")).toBeVisible();
+    await expect
+      .element(browserPage.getByText("Failed to update member. Try again."))
+      .toBeVisible();
     expect(row("Kim").element().textContent).not.toContain("Failed to update member");
   });
 
