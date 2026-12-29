@@ -123,6 +123,51 @@ public class ReservoirEstimationServiceTests
         (await _sut.GetEstimateAsync(null))!.Units.Should().Be(47m);
     }
 
+    [Theory]
+    [InlineData(1e300)]
+    [InlineData(double.PositiveInfinity)]
+    public async Task ALevelNoReservoirHolds_IsPassedOver(double level)
+    {
+        SetupSnapshots(
+            new PumpSnapshot { Reservoir = level, Timestamp = Now.AddMinutes(-1) },
+            new PumpSnapshot { Reservoir = level, ReservoirDisplay = "50+U", Timestamp = Now.AddMinutes(-2) },
+            new PumpSnapshot { Reservoir = 42.5, Timestamp = Now.AddMinutes(-3) });
+        SetupSegments(new BasalSegment(Mills(Now.AddMinutes(-3)), Mills(Now), 0.5, 0.5, "Default"));
+
+        (await _sut.GetEstimateAsync(null))!.Units.Should().Be(42.5m);
+    }
+
+    [Fact]
+    public async Task ABolusNoPumpCanGive_LeavesTheLevelUnknown_NotEmpty()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 50, Timestamp = Now.AddHours(-10) });
+        SetupBoluses(MakeBolus(1e300));
+
+        (await _sut.GetEstimateAsync(null)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ATempBasalNoPumpCanRun_CountsAsOneOfUnknownRate()
+    {
+        SetupSnapshots(new PumpSnapshot { Reservoir = 50, Timestamp = Now.AddHours(-10) });
+        SetupTempBasals(MakeTempBasal(rate: 1e300, start: Now.AddHours(-8), end: Now.AddHours(-6)));
+
+        var estimate = await _sut.GetEstimateAsync(null);
+
+        estimate!.IsUpperBound.Should().BeTrue();
+        estimate.Units.Should().BeGreaterThan(0);
+    }
+
+    [Fact]
+    public async Task ALiveEstimate_ReadsNoSnapshotDatedPastWhatAWrongClockExplains()
+    {
+        await _sut.GetEstimateAsync(null);
+
+        _pumpSnapshots.Verify(r => r.GetAsync(
+            It.IsAny<DateTime?>(), Now + FutureDatedReadings.Margin, null, null,
+            It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()));
+    }
+
     [Fact]
     public async Task ABolusAtTheInstantOfTheReading_IsAlreadyInIt()
     {
@@ -147,7 +192,7 @@ public class ReservoirEstimationServiceTests
 
         (await _sut.GetEstimateAsync(null))!.Units.Should().Be(42.5m);
         _pumpSnapshots.Verify(r => r.GetAsync(
-            Now.AddDays(-14), null, null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()));
+            Now.AddDays(-14), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), 0, true, It.IsAny<CancellationToken>()));
     }
 
     [Fact]

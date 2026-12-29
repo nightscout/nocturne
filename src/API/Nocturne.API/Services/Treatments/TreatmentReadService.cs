@@ -55,6 +55,13 @@ internal class TreatmentReadService : ITreatmentStore
     /// </summary>
     internal int MaxFilterFetch { get; set; } = 100_000;
 
+    /// <summary>
+    /// The deepest page start of a read by time. The merged tables cannot skip in the database, so a page
+    /// costs every treatment before it. A client reads further back with a find on <c>created_at</c>, whose
+    /// cost does not grow.
+    /// </summary>
+    internal const int MaxSkip = 100_000;
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<Treatment>> QueryAsync(TreatmentQuery query, CancellationToken ct = default)
     {
@@ -111,6 +118,10 @@ internal class TreatmentReadService : ITreatmentStore
     private async Task<IReadOnlyList<Treatment>> QueryByTimeRangeAsync(
         FindQuery find, int count, int skip, bool descending, CancellationToken ct)
     {
+        if (skip > MaxSkip)
+            throw new InputRefusedException(
+                $"At most {MaxSkip} treatments can be skipped. Use a find on created_at to read older ones.");
+
         var limit = (int)Math.Min((long)count + skip, int.MaxValue);
         var projected = await FetchWindowAsync(find, limit, descending, ct);
 
@@ -140,7 +151,7 @@ internal class TreatmentReadService : ITreatmentStore
     {
         var (matching, truncated) = await FindFilteredFetch.MatchWindowAsync<Treatment>(
             async limit => (await FetchWindowAsync(find, limit, descending, ct)).ToList(),
-            find.Matches, (long)count + skip, MaxFilterFetch);
+            find.Matches, (long)count + skip, MaxFilterFetch, ct);
 
         if (truncated)
             _logger.LogWarning(
@@ -192,6 +203,10 @@ internal class TreatmentReadService : ITreatmentStore
     /// <inheritdoc />
     public Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default) =>
         _projection.GetUploadsAtAsync(mills, ct);
+
+    /// <inheritdoc />
+    public Task<bool> NamesAProfileSwitchAsync(IReadOnlyCollection<string> ids, bool create, CancellationToken ct = default) =>
+        _store.NamesAProfileSwitchAsync(ids, create, ct);
 
     /// <inheritdoc />
     public Task<string> GetCurrentIdAsync(string id, CancellationToken ct = default) => _store.GetCurrentIdAsync(id, ct);
@@ -300,7 +315,7 @@ internal class TreatmentReadService : ITreatmentStore
             RecordInvalidated();
             List<Treatment> unread = [treatments[failedAt]];
             if (Wrote(decomposition.Of(failedAt)))
-                stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[failedAt]), decomposition.Of(failedAt), held.Contains(failedAt)));
+                Report(stored, new StoredTreatment.Unnamed(treatments[failedAt]), decomposition.Of(failedAt), held.Contains(failedAt));
             var storedLater = decomposition.Stored();
             for (var j = failedAt + 1; j < treatments.Count; j++)
             {
@@ -308,7 +323,7 @@ internal class TreatmentReadService : ITreatmentStore
                 if (storedLater.Contains(j))
                     unread.Add(treatments[j]);
                 if (Wrote(later))
-                    stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[j]), later, held.Contains(j)));
+                    Report(stored, new StoredTreatment.Unnamed(treatments[j]), later, held.Contains(j));
             }
             throw new TreatmentBatchFailedException(
                 new BulkWrite<Treatment>([.. results, .. unread], decomposition.SkippedDeleted) { Rejected = rejected, StoredInPart = inPart },
@@ -329,7 +344,7 @@ internal class TreatmentReadService : ITreatmentStore
                 var index = accepted[k];
                 var records = decomposition.Of(index);
                 if (Wrote(records))
-                    stored?.Add(Sourced(created[k], records, held.Contains(index)));
+                    Report(stored, created[k], records, held.Contains(index));
             }
         }
 
@@ -373,7 +388,7 @@ internal class TreatmentReadService : ITreatmentStore
                     var of = committed.Of(i);
                     written.Add(treatments[i]);
                     if (Wrote(of))
-                        stored?.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), of, HeldBefore(treatments[i], of)));
+                        Report(stored, new StoredTreatment.Unnamed(treatments[i]), of, HeldBefore(treatments[i], of));
                 }
                 else if (failedIndex is null && !committed.StoresNothing(i))
                 {
@@ -409,14 +424,14 @@ internal class TreatmentReadService : ITreatmentStore
         {
             var created = await _store.ToCreatedAsync(wrote, CancellationToken.None);
             for (var k = 0; k < created.Count; k++)
-                stored.Add(Sourced(created[k], decomposition.Of(indices[k]), held.Contains(indices[k])));
+                Report(stored, created[k], decomposition.Of(indices[k]), held.Contains(indices[k]));
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             _logger.LogWarning(
                 ex, "Stored treatments {Ids} could not be read back", wrote.Select(w => w.Item1.Id));
             foreach (var i in indices)
-                stored.Add(Sourced(new StoredTreatment.Unnamed(treatments[i]), decomposition.Of(i), held.Contains(i)));
+                Report(stored, new StoredTreatment.Unnamed(treatments[i]), decomposition.Of(i), held.Contains(i));
         }
     }
 
@@ -438,6 +453,19 @@ internal class TreatmentReadService : ITreatmentStore
         }
 
         return served;
+    }
+
+    /// <summary>Adds to <paramref name="stored"/> what <paramref name="records"/> are served as: <paramref name="created"/>, and the treatment beside it.</summary>
+    private static void Report(
+        ICollection<StoredTreatment>? stored, StoredTreatment created, DecompositionResult records, bool heldBefore)
+    {
+        if (stored is null)
+            return;
+
+        var beside = LegacyTreatmentStore.BesideOf(records);
+        stored.Add(Sourced(created, records, heldBefore) with { HasBeside = beside is not null });
+        if (beside is not null)
+            stored.Add(Sourced(LegacyTreatmentStore.ToBeside(beside), beside, HeldBefore(created.Created, beside)) with { IsBeside = true });
     }
 
     /// <param name="stored">A treatment of the batch.</param>

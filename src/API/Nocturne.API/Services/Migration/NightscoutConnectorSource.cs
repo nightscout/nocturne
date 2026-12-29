@@ -10,6 +10,9 @@ namespace Nocturne.API.Services.Migration;
 /// </summary>
 public record NightscoutConnectorSource(string? Url, string? ApiSecret, int HistoryDays = 0)
 {
+    /// <summary><see cref="ConnectorConfigurationResponse.ApprovedOrigins"/> of the saved configuration.</summary>
+    public IReadOnlyCollection<string> ApprovedOrigins { get; init; } = [];
+
     /// <summary>The oldest instant an import started at <paramref name="now"/> reads, or null for the whole history.</summary>
     public DateTime? HistoryStart(DateTime now) => NightscoutConnectorConfiguration.HistoryStart(HistoryDays, now);
 
@@ -30,6 +33,9 @@ public record NightscoutConnectorSource(string? Url, string? ApiSecret, int Hist
             ? limit
             : 0;
 
-        return new NightscoutConnectorSource(url, secrets.GetValueOrDefault("apiSecret"), historyDays);
+        return new NightscoutConnectorSource(url, secrets.GetValueOrDefault("apiSecret"), historyDays)
+        {
+            ApprovedOrigins = config.ApprovedOrigins,
+        };
     }
 }

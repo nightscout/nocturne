@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Caching.Memory;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Identity;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories;
@@ -17,6 +18,7 @@ namespace Nocturne.API.Multitenancy;
 internal static class TenantRowWrites
 {
     /// <summary>Commits <see cref="StageEditAsync"/> on a unit of its own.</summary>
+    /// <exception cref="TenantDeletionStartedException">As <see cref="StageEditAsync"/>.</exception>
     public static async Task<TenantRecord?> EditAsync(
         INocturneDbContextFactory contexts, IMemoryCache cache, Guid id, TenantEdit edit, CancellationToken ct)
     {
@@ -28,12 +30,15 @@ internal static class TenantRowWrites
     /// Saves <paramref name="edit"/> on <paramref name="unit"/>, inside its commit, and returns the row as
     /// written; null when there is no such tenant. It takes the site's locks, so a unit that locks a membership calls it first.
     /// </summary>
+    /// <exception cref="TenantDeletionStartedException">The edit activates a tenant whose deletion has begun.</exception>
     public static async Task<TenantRecord?> StageEditAsync(
         DbUnitOfWork unit, IMemoryCache cache, Guid id, TenantEdit edit, CancellationToken ct)
     {
         var tenants = new TenantRepository(unit);
-        if (await ReadToReplaceAsync(unit, tenants, cache, id, ct) is null)
+        if (await ReadToReplaceAsync(unit, tenants, cache, id, ct) is not { } before)
             return null;
+        if (edit.IsActive is true && before.DeletionStartedAt is not null)
+            throw new TenantDeletionStartedException(id);
 
         await tenants.UpdateAsync(id, edit, ct);
         await unit.Context.SaveChangesAsync(ct);
@@ -42,10 +47,18 @@ internal static class TenantRowWrites
         return after;
     }
 
-    /// <summary>Deletes the tenant, if there is one: a delete whose commit landed and is run again finds none.</summary>
+    /// <summary>
+    /// Deletes the tenant, if there is one: a delete whose commit landed and is run again finds none. The tenant is
+    /// marked and made inactive first, then emptied (<see cref="TenantDrain"/>), then its row is deleted. Each step
+    /// commits, so the next call goes on where a cancelled one stopped.
+    /// </summary>
     public static async Task DeleteAsync(
-        INocturneDbContextFactory contexts, IMemoryCache cache, Guid id, CancellationToken ct)
+        INocturneDbContextFactory contexts, IMemoryCache cache, Guid id, DateTime now, CancellationToken ct)
     {
+        if (await EditAsync(contexts, cache, id, new TenantEdit(IsActive: false, DeletionStartedAt: now), ct) is null)
+            return;
+        await TenantDrain.RunAsync(contexts, id, ct);
+
         await using var unit = await DbUnitOfWork.OpenAsync(contexts, ct);
         await unit.CommitAsync(
             async token =>
@@ -54,6 +67,7 @@ internal static class TenantRowWrites
                 if (await ReadToReplaceAsync(unit, tenants, cache, id, token) is null)
                     return;
 
+                await TenantDrain.PrepareCascadeAsync(unit.Context, token);
                 await tenants.DeleteAsync(id, token);
                 await unit.Context.SaveChangesAsync(token);
             },

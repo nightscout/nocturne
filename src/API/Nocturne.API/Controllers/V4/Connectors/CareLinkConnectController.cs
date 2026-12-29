@@ -314,7 +314,6 @@ public partial class CareLinkConnectController : ControllerBase
             {
                 Id = subjectId,
                 Name = auth.SubjectName ?? string.Empty,
-                Email = auth.Email,
             },
             permissions: [],
             roles: [],

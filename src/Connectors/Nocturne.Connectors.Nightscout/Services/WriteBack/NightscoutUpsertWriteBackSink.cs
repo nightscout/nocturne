@@ -68,7 +68,7 @@ public abstract class NightscoutUpsertWriteBackSink<T>(
 
     public Task<TResult> DeletingAsync<TResult>(
         IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default) =>
-        DeletingAsync(async () => OwnDocuments(await sentIds.GetSentIdsAsync(ids, ct)), delete, deleted, ct);
+        DeletingAsync(sentIds, ids, delete, deleted);
 
     /// <remarks>An ObjectId may name the original of another writer, so its document needs the proof its rows keep.</remarks>
     protected override async Task<IReadOnlyCollection<SentDocument>> OwnDocumentsOfAsync(T sent, CancellationToken ct) =>

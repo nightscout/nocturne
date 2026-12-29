@@ -6,7 +6,7 @@
   import { markerKey } from "../keys.js";
 
   interface Props {
-    onMarkerClick?: (treatmentId: string) => void;
+    onMarkerClick?: (recordId: string) => void;
   }
 
   let { onMarkerClick }: Props = $props();
@@ -30,7 +30,7 @@
         eventType={marker.eventType}
         renewal={marker.renewal}
         color={marker.color}
-        treatmentId={marker.treatmentId ?? undefined}
+        recordId={marker.recordId ?? undefined}
         isInferred={marker.isInferred ?? false}
         {onMarkerClick}
       />

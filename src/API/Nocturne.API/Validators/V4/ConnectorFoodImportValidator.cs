@@ -16,5 +16,10 @@ public class ConnectorFoodImportValidator : AbstractValidator<ConnectorFoodImpor
         RuleFor(x => x.ExternalId).MaximumLength(ColumnLengths.Food.ExternalId);
         RuleFor(x => x.Name).MaximumLength(ColumnLengths.Food.Name);
         RuleFor(x => x.BrandName).MaximumLength(ColumnLengths.Food.Category);
+        RuleFor(x => x.Carbs).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.Protein).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.Fat).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.Energy).WithinLimit(ValueLimits.Unscaled);
+        RuleFor(x => x.Portion).WithinLimit(ValueLimits.Unscaled);
     }
 }

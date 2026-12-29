@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Realtime;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
@@ -13,8 +14,10 @@ namespace Nocturne.API.Services.ConnectorPublishing;
 /// <param name="keys">Says which of the deleted readings upstream accepted.</param>
 /// <param name="logger">Told of a failed read.</param>
 /// <param name="upstream">None where no write-back connector is installed.</param>
+/// <param name="served">Tells a send of one of the readings that is under way of the delete. None in tests of one write.</param>
 internal sealed class WithdrawnReadings(
-    IDecomposedEntryKeys keys, ILogger<WithdrawnReadings> logger, IUpstreamDeletion<Entry>? upstream = null)
+    IDecomposedEntryKeys keys, ILogger<WithdrawnReadings> logger, IUpstreamDeletion<Entry>? upstream = null,
+    ServedDocuments? served = null)
 {
     /// <summary>
     /// Runs <paramref name="delete"/> of the readings <paramref name="source"/> stored under <paramref name="legacyIds"/>,
@@ -32,6 +35,7 @@ internal sealed class WithdrawnReadings(
         }
         finally
         {
+            served?.Note(legacyIds);
             if (upstream is not null)
                 await RemoveAsync(upstream, source, legacyIds);
         }

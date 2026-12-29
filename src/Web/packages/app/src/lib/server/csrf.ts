@@ -1,10 +1,16 @@
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 
-/** The content types an HTML form can send, and SvelteKit's own binary form encoding. */
+/**
+ * The content types a browser sends to another site with no preflight: a form's, a link's `ping`,
+ * and the reports of a page's policies. The last is SvelteKit's own binary form encoding.
+ */
 const FORM_CONTENT_TYPES = new Set([
   "application/x-www-form-urlencoded",
   "multipart/form-data",
   "text/plain",
+  "text/ping",
+  "application/csp-report",
+  "application/reports+json",
   "application/x-sveltekit-formdata",
 ]);
 

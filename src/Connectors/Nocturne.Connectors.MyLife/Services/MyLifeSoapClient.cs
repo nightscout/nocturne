@@ -106,9 +106,8 @@ public class MyLifeSoapClient(HttpClient httpClient, ILogger<MyLifeSoapClient> l
         var payload = ExtractSoapResult(response, "SyncPatientListResult");
         if (string.IsNullOrWhiteSpace(payload)) return Array.Empty<MyLifePatient>();
 
-        var result = JsonSerializer.Deserialize<List<MyLifePatient>>(payload);
-        if (result == null) return Array.Empty<MyLifePatient>();
-        return result;
+        var result = JsonSerializer.Deserialize<List<MyLifePatient?>>(payload);
+        return result?.OfType<MyLifePatient>().ToList() ?? [];
     }
 
     public async Task<string?> SyncEventsAsync(

@@ -85,6 +85,19 @@ public sealed class GlucoseProcessingSettingsRepositoryTests : IDisposable
     }
 
     [Theory]
+    [InlineData(100)]
+    [InlineData(5000)]
+    public async Task TheFirstHundredRulesApply(int stored)
+    {
+        await _repository.SaveSourceDefaultsAsync([.. Enumerable.Range(0, stored).Select(i => Rule($"app-{i}"))]);
+
+        (await _repository.GetAsync()).SourceDefaults.Select(rule => rule.Match)
+            .Should().Equal(Enumerable.Range(0, 100).Select(i => $"app-{i}"));
+
+        VerifyWarnings(stored > 100 ? Times.Once() : Times.Never());
+    }
+
+    [Theory]
     [InlineData("Unsmoothed", GlucoseProcessing.Unsmoothed)]
     [InlineData("5", null)]
     public async Task APreferenceThatNamesNoProcessing_IsUnset(string stored, GlucoseProcessing? expected)

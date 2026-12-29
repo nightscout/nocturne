@@ -33,24 +33,18 @@ public static class ChatLinks
 
     /// <summary>
     /// The member each chat account of <paramref name="tenantId"/> belongs to, keyed by platform and
-    /// platform user id.
+    /// platform user id, whether or not the subject is active. A direct message to a deactivated
+    /// member's account names that member and is held back with them; without the link it would be
+    /// taken for a typed destination and reach them until its stop.
     /// </summary>
     /// <param name="db">The context to read on.</param>
     /// <param name="tenantId">The tenant whose links are read.</param>
-    /// <param name="reachableOnly">
-    /// Whether a link whose subject is deactivated is left out. A delivery leaves it out
-    /// (<see cref="ReachableOfTenant"/>), since a deactivated member receives nothing. A channel's
-    /// write keeps it (<see cref="OfTenant"/>), so a direct message saved to a deactivated member's
-    /// account names that member and is held back with them, instead of being saved as a typed
-    /// destination that would reach them until its stop.
-    /// </param>
     /// <param name="ct">Cancels the read.</param>
     public static async Task<IReadOnlyDictionary<(string Platform, string PlatformUserId), Guid>> KeyMapOfTenantAsync(
-        NocturneDbContext db, Guid tenantId, bool reachableOnly, CancellationToken ct)
+        NocturneDbContext db, Guid tenantId, CancellationToken ct)
     {
-        var links = reachableOnly ? ReachableOfTenant(db, tenantId) : OfTenant(db, tenantId);
         var map = new Dictionary<(string Platform, string PlatformUserId), Guid>();
-        foreach (var link in await links
+        foreach (var link in await OfTenant(db, tenantId)
                      .AsNoTracking()
                      .Select(d => new { d.Platform, d.PlatformUserId, d.NocturneUserId })
                      .ToListAsync(ct))

@@ -77,7 +77,7 @@ public class ClockFacesControllerTests
             RequestServices = new ServiceCollection()
                 .AddSingleton(Mock.Of<ICategoryReadContext>()).BuildServiceProvider(),
         };
-        httpContext.SetAuthContext(auth ?? new AuthContext { IsAuthenticated = true, SubjectId = _owner });
+        httpContext.SetAuthContext(auth ?? new AuthContext { IsAuthenticated = true, AuthType = AuthType.SessionCookie, SubjectId = _owner });
         httpContext.SetGrantedScopes(new HashSet<string> { Scope.SharingManage, Scope.GlucoseRead });
         controller.ControllerContext = new ControllerContext
         {
@@ -818,6 +818,23 @@ public class ClockFacesControllerTests
 
         result.Result.Should().BeOfType<OkObjectResult>()
             .Which.Value.Should().BeAssignableTo<ClockGlucoseDto[]>().Which.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(AuthType.PlatformAccess, null, true)]
+    [InlineData(AuthType.OAuthAccessToken, "an-app", true)]
+    [InlineData(AuthType.OAuthAccessToken, null, false)]
+    [InlineData(AuthType.DirectGrant, null, false)]
+    public async Task List_AnswersAVisitAndAnApprovedApp_AndNoTokenWithoutAnApp(AuthType authType, string? clientId, bool listed)
+    {
+        _clockFaceServiceMock
+            .Setup(s => s.GetByUserAsync(_owner.ToString(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var caller = new AuthContext { IsAuthenticated = true, AuthType = authType, ClientId = clientId, SubjectId = _owner };
+
+        var result = await CreateController(caller).List();
+
+        result.Result.Should().BeOfType(listed ? typeof(OkObjectResult) : typeof(ForbidResult));
     }
 
     [Fact]

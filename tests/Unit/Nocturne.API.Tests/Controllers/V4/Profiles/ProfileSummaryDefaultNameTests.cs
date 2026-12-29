@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
@@ -64,7 +65,10 @@ public class ProfileSummaryDefaultNameTests
             Mock.Of<IProfileMoveStamper>(),
             HandEnteredProfileTestDeps.NoOrigins(),
             Mock.Of<IHandEnteredProfiles>(),
-            HandEnteredProfileTestDeps.App());
+            HandEnteredProfileTestDeps.App())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
 
         // Strict: the default does not depend on a profile switch, so none is read.
         var resolver = new ActiveProfileResolver(

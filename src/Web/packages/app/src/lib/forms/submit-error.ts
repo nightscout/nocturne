@@ -1,5 +1,11 @@
 import type { RustValidationIssue } from "@nocturne/api-client";
-import { parseCode, parseFieldErrors, parseIssues } from "#lib/api/error-body.js";
+import {
+  parseCode,
+  parseFieldErrors,
+  parseIssues,
+  parseOrigins,
+  parseScopes,
+} from "#lib/api/error-body.js";
 import { recordApiFailure } from "#lib/support/api-failure-log.js";
 import { GUEST_LINK_EXPIRED_CODE } from "#lib/navigation/guest-link-expired.js";
 import { GUEST_LINK_FORBIDDEN_CODE } from "#lib/navigation/guest-link-forbidden.js";
@@ -107,6 +113,22 @@ export function errorCode(err: unknown): string | undefined {
   if (body === undefined || !("code" in body)) return undefined;
 
   return parseCode(body.code);
+}
+
+/** The scopes a refusal names as missing, when the server sent them. */
+export function errorScopes(err: unknown): string[] | undefined {
+  const body = errorBody(err);
+  if (body === undefined || !("scopes" in body)) return undefined;
+
+  return parseScopes(body.scopes);
+}
+
+/** The private addresses a refusal says the request has to approve, when the server sent them. */
+export function errorOrigins(err: unknown): string[] | undefined {
+  const body = errorBody(err);
+  if (body === undefined || !("origins" in body)) return undefined;
+
+  return parseOrigins(body.origins);
 }
 
 /**

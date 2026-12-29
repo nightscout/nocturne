@@ -51,6 +51,7 @@ public interface ITenantService
     Task<bool> IsOwnerAsync(Guid tenantId, Guid subjectId, CancellationToken ct = default);
 
     /// <summary>Updates a tenant's display name, active state, and access-request policy.</summary>
+    /// <exception cref="TenantDeletionStartedException">It activates a tenant whose deletion has begun.</exception>
     Task<TenantDto> UpdateAsync(Guid id, string displayName, bool isActive, bool? allowAccessRequests = null, CancellationToken ct = default);
 
     Task<TenantSettingsDto> GetSettingsAsync(Guid id, CancellationToken ct = default);
@@ -92,7 +93,11 @@ public interface ITenantService
     /// <summary>Records the owner's choice of tenant glucose units, "mg/dl" or "mmol".</summary>
     Task SetDefaultGlucoseUnitsAsync(Guid id, string units, CancellationToken ct = default);
 
-    /// <summary>Permanently deletes a tenant and all associated data.</summary>
+    /// <summary>
+    /// Permanently deletes a tenant and all associated data. A long history takes many commits, and a call that is
+    /// cancelled or fails keeps what it deleted, so calling again finishes the deletion.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">There is no such tenant, as after a deletion that finished.</exception>
     Task DeleteAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
