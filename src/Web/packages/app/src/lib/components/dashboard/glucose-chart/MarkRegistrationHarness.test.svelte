@@ -10,6 +10,7 @@
   } from "#lib/api/index.js";
   import MarkCounter from "./MarkCounter.test.svelte";
   import {
+    BgCheckMarkers,
     BolusMarker,
     CarbMarker,
     DeviceEventMarker,
@@ -154,6 +155,10 @@
     get displayTemporaryTargetSpans() {
       return temporaryTargetSpans;
     },
+    get bgCheckMarkers() {
+      return indices.map((i) => ({ time: at(i), glucose: 120, recordId: `check-${i}` }));
+    },
+    thresholds: null,
     maxBasalRate,
   });
 
@@ -202,6 +207,7 @@
       <BasalTrack />
       <SwimLaneTrack />
       <TemporaryTargetTrack />
+      <BgCheckMarkers {onMarkerClick} />
       {#each indices as i (i)}
         <BolusMarker
           time={new Date(i * 60_000)}

@@ -16,7 +16,6 @@
     timestamp: null,
     activeDialog: null,
     pickerOptions: [],
-    bgCheckSummary: null,
     close: () => {},
   } as unknown as PointInspection;
 
