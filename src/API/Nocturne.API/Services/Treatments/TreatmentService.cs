@@ -147,11 +147,6 @@ internal class TreatmentService : ITreatmentService
         _store.GetWholeToEditAsync(id, cancellationToken);
 
     /// <inheritdoc />
-    public Task<Treatment?> GetUploadBesideDoseAsync(
-        Treatment dose, string eventType, CancellationToken cancellationToken = default) =>
-        _store.GetUploadBesideDoseAsync(dose, eventType, cancellationToken);
-
-    /// <inheritdoc />
     public async Task<Treatment?> GetUploadedTreatmentAsync(string id, CancellationToken cancellationToken = default) =>
         (await _store.GetUploadAsync(id, cancellationToken))?.Treatment;
 
@@ -231,36 +226,125 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     /// <remarks>
-    /// The stored meal is found in a scope that reads as no one (<see cref="TenantJobScope"/>), and only the
-    /// match decision reads it. The meal is written under its legacy id with the client ids it keeps
+    /// It is written under the legacy id of the stored treatment with the client ids it keeps
     /// (<see cref="TreatmentClientId.KeepStored"/>), split as <see cref="CreateV1TreatmentsAsync"/> splits it. A
-    /// POST's replace is an upload, as <see cref="ReplaceV1TreatmentAsync"/> writes a shown meal, and a PUT's is
+    /// POST's replace is an upload, as <see cref="ReplaceV1TreatmentAsync"/> writes a shown treatment, and a PUT's is
     /// an edit, as <see cref="UpdateV1TreatmentAsync"/> writes one. The answer is as <see cref="HiddenMatchEcho"/>
-    /// says. A hidden meal stored without a legacy id is not matched, so a clamped re-send of it is stored again.
+    /// says. A hidden treatment stored without a legacy id is not matched, so a clamped re-send of it is stored again.
     /// </remarks>
     public async Task<Treatment?> ReplaceHiddenSameEventAsync(
         Treatment treatment, bool upload, CancellationToken cancellationToken = default)
     {
-        if (_services is null
-            || !PreBolusSplit.Applies(treatment)
-            || _services.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true })
+        var earliest = Math.Min(treatment.Mills, PreBolusSplit.AsStored(treatment).Mills);
+        if (await FindHiddenAsync(
+                earliest, store => FindSameEventAsync(treatment, store, upload, cancellationToken)) is not { LegacyId: { Length: > 0 } key } stored)
             return null;
 
-        Treatment? stored;
-        await using (var job = TenantJobScope.Open(
-                         _services, _services.GetRequiredService<ITenantAccessor>().Context, SameEventActor))
-            stored = await FindSameEventAsync(
-                treatment, job.ServiceProvider.GetRequiredService<ITreatmentStore>(), upload, cancellationToken);
-        if (stored is not { LegacyId: { Length: > 0 } key })
-            return null;
-
+        var over = WrittenOver(treatment, stored, key);
+        over.LeavesCarbs = TreatmentFallbackKey.LeavesCarbs(over);
         // Stryker disable once Conditional,Boolean : only HistoryClampedResendIntegrationTests reaches this path, whose PUT and POST cases pin each mode and the split
         var written = await CreateAsync(
-            [WrittenOver(treatment, stored, key)], splitPreBolus: true, WriteOrigin.Live,
+            [over], splitPreBolus: true, WriteOrigin.Live,
             upload ? TreatmentWriteMode.Upload : TreatmentWriteMode.Edit, cancellationToken);
-        // Stryker disable once Linq : only HistoryClampedResendIntegrationTests reaches this path, and a write of one meal lands one
+        // Stryker disable once Linq : only HistoryClampedResendIntegrationTests reaches this path, and a write of one treatment lands one
         return HiddenMatchEcho(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), treatment);
     }
+
+    /// <inheritdoc />
+    public Task<Treatment?> FindRepeatedDocumentAsync(Treatment treatment, CancellationToken cancellationToken = default) =>
+        FindRepeatedDocumentAsync(treatment, _store, cancellationToken);
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Written as <see cref="ReplaceHiddenSameEventAsync"/> writes a POST, but whole. A hidden profile switch that reads
+    /// serve as a note is no match for a note: the caller's scope was asked for the note alone.
+    /// </remarks>
+    public async Task<Treatment?> ReplaceHiddenDocumentAsync(
+        Treatment treatment, Func<Treatment, bool> mayReplace, CancellationToken cancellationToken = default)
+    {
+        if (await FindHiddenAsync(
+                treatment.Mills, store => FindRepeatedDocumentAsync(treatment, store, cancellationToken)) is not { LegacyId: { Length: > 0 } key } stored
+            || !EffectiveProfileSwitch.AreAlike(treatment, stored)
+            || !mayReplace(stored))
+            return null;
+
+        var over = WrittenOver(treatment, stored, key);
+        over.LeavesCarbs = TreatmentFallbackKey.LeavesCarbsOf(over, stored);
+        var written = await CreateAsync(
+            [over], splitPreBolus: false, WriteOrigin.Live, TreatmentWriteMode.Upload, cancellationToken);
+        return written.Rejected is [{ Reason: var reason }]
+            ? throw new TreatmentRefusedException(reason)
+            : HiddenMatchEcho(TreatmentEcho.InSubmittedOrder(written).FirstOrDefault(), treatment);
+    }
+
+    /// <inheritdoc cref="ITreatmentService.FindRepeatedDocumentAsync"/>
+    private static async Task<Treatment?> FindRepeatedDocumentAsync(
+        Treatment treatment, ITreatmentStore store, CancellationToken cancellationToken)
+    {
+        // A time and an event type name no treatment to delete (V1 TreatmentsController.ReplaceSameEventAsync).
+        if (treatment.IsValid == false || treatment.Mills <= 0 || !RepresentableInstant.Holds(treatment.Mills))
+            return null;
+
+        var typed = treatment.ShallowCopy();
+        typed.EventType = UntypedTreatment.TypeOf(treatment);
+        var uploads = await store.GetUploadsAtAsync(treatment.Mills, cancellationToken);
+        if (uploads.Count == 0)
+            return null;
+
+        var ofTheApp = TreatmentFallbackKey.OfTheApp(typed, uploads);
+        var own = await FindUploadBesideDoseAsync(ofTheApp)
+            ?? ofTheApp.FirstOrDefault(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
+            ?? await FindUploadBesideDoseAsync(uploads.OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored)));
+        return own ?? (await store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken))
+            .Where(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
+            .OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored))
+            .FirstOrDefault();
+
+        // The first upload that the treatment repeats with its dose.
+        async Task<Treatment?> FindUploadBesideDoseAsync(IEnumerable<Treatment> stored)
+        {
+            var asServed = typed.ShallowCopy();
+            foreach (var dose in stored)
+            {
+                asServed.EventType = dose.EventType;
+                if (TreatmentFallbackKey.IsSameV3Document(asServed, dose)
+                    && await UploadBesideDoseAsync(store, dose, typed.EventType, cancellationToken) is { } upload)
+                    return upload;
+            }
+
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public Task<Treatment?> GetUploadBesideDoseAsync(
+        Treatment dose, string? eventType, CancellationToken cancellationToken = default) =>
+        UploadBesideDoseAsync(_store, dose, eventType, cancellationToken);
+
+    private static async Task<Treatment?> UploadBesideDoseAsync(
+        ITreatmentStore store, Treatment stored, string? eventType, CancellationToken cancellationToken) =>
+        eventType is not null && stored.EventType != eventType && (stored.Insulin is > 0 || TreatmentFallbackKey.HoldsFood(stored))
+            ? await store.GetUploadBesideDoseAsync(stored, eventType, cancellationToken)
+            : null;
+
+    /// <summary>
+    /// What <paramref name="find"/> finds in a scope that reads as no one (<see cref="TenantJobScope"/>), for a caller whose
+    /// history clamp can hide a treatment at <paramref name="earliest"/>; null for any other. Only the match decision may
+    /// read it.
+    /// </summary>
+    private async Task<Treatment?> FindHiddenAsync(long earliest, Func<ITreatmentStore, Task<Treatment?>> find)
+    {
+        if (_services?.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true }
+            || earliest > (_services.GetRequiredService<TimeProvider>().GetUtcNow() - WindowSurelyShown).ToUnixTimeMilliseconds())
+            return null;
+
+        await using var job = TenantJobScope.Open(
+            _services, _services.GetRequiredService<ITenantAccessor>().Context, SameEventActor);
+        return await find(job.ServiceProvider.GetRequiredService<ITreatmentStore>());
+    }
+
+    /// <summary>The window of the history clamp, less the most the clocks of this server and the database may differ.</summary>
+    private static readonly TimeSpan WindowSurelyShown = TimeSpan.FromHours(HistoryClamp.WindowHours) - TimeSpan.FromMinutes(5);
 
     /// <summary>
     /// <paramref name="treatment"/> as it is written over a stored one: under <paramref name="key"/>, keeping the
@@ -274,12 +358,12 @@ internal class TreatmentService : ITreatmentService
         return meal;
     }
 
-    /// <summary>The audit actor of the read that matches a re-sent meal to one the writer's history clamp hides.</summary>
+    /// <summary>The audit actor of the read that matches a re-sent treatment to one the writer's history clamp hides.</summary>
     private const string SameEventActor = "treatment-same-event";
 
     /// <summary>
-    /// The answer to a meal <see cref="ReplaceHiddenSameEventAsync"/> wrote over a stored one the writer's
-    /// history clamp hides: the treatment as written, under the stored meal's id, as Nightscout and an
+    /// The answer to a treatment written over a stored one the writer's history clamp hides: the treatment as
+    /// written, under the stored one's id, as Nightscout and an
     /// unclamped writer are answered. It is the one stored value a clamped writer is answered
     /// (<see cref="Infrastructure.Data.Extensions.HistoryClampLiftExtensions"/>).
     /// </summary>

@@ -1945,6 +1945,153 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<Guid>(ExtrasAt, at)).Should().Equal([group], "a delete of the status is anchored on its APS row");
     }
 
+    public static TheoryData<string, string, string?, bool> ResentWithoutAnId()
+    {
+        (string First, string Again, string? Hidden)[] cases =
+        [
+            ("""{"eventType":"Correction Bolus","insulin":1.35,"notes":"first"}""", """{"eventType":"Correction Bolus","insulin":1.35,"notes":"edited"}""", "first"),
+            ("""{"eventType":"Correction Bolus","insulin":1.35,"notes":"first"}""", """{"eventType":"Correction Bolus","insulin":1.35}""", "first"),
+            ("""{"eventType":"Meal Bolus","insulin":2.45,"carbs":31,"notes":"first"}""", """{"eventType":"Meal Bolus","insulin":2.45,"carbs":31,"notes":"edited"}""", "first"),
+            ("""{"eventType":"Meal Bolus","insulin":2.45,"carbs":31,"preBolus":15}""", """{"eventType":"Meal Bolus","insulin":2.45,"notes":"edited"}""", null),
+            ("""{"eventType":"Carb Correction","carbs":17,"notes":"first"}""", """{"eventType":"Carb Correction","carbs":17,"notes":"edited"}""", "first"),
+            ("""{"eventType":"BG Check","glucose":101,"glucoseType":"Finger","units":"mg/dl"}""", """{"eventType":"BG Check","glucose":109,"glucoseType":"Finger","units":"mg/dl"}""", null),
+            ("""{"eventType":"Note","notes":"first"}""", """{"eventType":"Note","notes":"edited"}""", "first"),
+            ("""{"eventType":"Site Change","notes":"first"}""", """{"eventType":"Site Change","notes":"edited"}""", "first"),
+            ("""{"eventType":"Temp Basal","absolute":0.85,"duration":30}""", """{"eventType":"Temp Basal","absolute":1.15,"duration":30}""", null),
+            ("""{"eventType":"Temporary Target","targetTop":141,"targetBottom":121,"duration":45}""", """{"eventType":"Temporary Target","targetTop":151,"targetBottom":131,"duration":45}""", null),
+            ("""{"eventType":"Exercise","duration":35,"notes":"first"}""", """{"eventType":"Exercise","duration":35,"notes":"edited"}""", "first"),
+        ];
+        var data = new TheoryData<string, string, string?, bool>();
+        foreach (var (first, again, hidden) in cases)
+        {
+            data.Add(first, again, hidden, false);
+            data.Add(first, again, hidden, true);
+        }
+        return data;
+    }
+
+    [Theory]
+    [MemberData(nameof(ResentWithoutAnId))]
+    public async Task A_treatment_stored_before_the_window_and_resent_without_an_id_is_replaced_as_by_a_writer_that_sees_it(
+        string first, string again, string? hidden, bool put)
+    {
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var (seen, seenIds) = await ResendAsync(AuthenticatedClient, ThreeDaysAgo().AddHours(-3));
+        var broadcasts = Broadcasts();
+
+        var (unseen, ids) = await ResendAsync(clamped, ThreeDaysAgo());
+
+        unseen.Should().Equal(seen);
+        ids.Should().Equal(seenIds, "the re-send is answered with the id of the stored treatment");
+
+        // What is served at the time after the re-send, and which of the ids it was served by before each answered id is.
+        async Task<(List<string> Served, List<int> Ids)> ResendAsync(HttpClient writer, DateTime at)
+        {
+            await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { At(first, at) });
+            var before = (await ServedAroundAsync(at)).Select(t => (string)t["_id"]!).ToList();
+
+            string answer;
+            if (put)
+            {
+                var response = await writer.PutAsJsonAsync("/api/v1/treatments", At(again, at));
+                answer = await response.Content.ReadAsStringAsync();
+                response.StatusCode.Should().Be(HttpStatusCode.OK, answer);
+            }
+            else
+            {
+                answer = await PostAsync(writer, "/api/v1/treatments", new[] { At(again, at) });
+            }
+
+            if (writer == clamped && hidden is not null)
+                NeitherHolds(answer, broadcasts!, Key(hidden));
+            var answered = JsonNode.Parse(answer) is JsonArray several ? several.Select(t => t!) : [JsonNode.Parse(answer)!];
+            return (
+                [.. (await ServedAroundAsync(at)).Select(Content)],
+                [.. answered.Select(t => before.IndexOf((string)t["_id"]!))]);
+        }
+    }
+
+    [Theory]
+    [InlineData("""{"eventType":"Correction Bolus","insulin":1.35}""", """{"eventType":"Correction Bolus","insulin":1.85}""", "")]
+    [InlineData("""{"eventType":"Meal Bolus","insulin":2.45,"carbs":31}""", """{"eventType":"Meal Bolus","insulin":2.45,"carbs":42}""", "")]
+    [InlineData("""{"eventType":"Meal Bolus","insulin":2.45,"carbs":31}""", """{"eventType":"Meal Bolus","insulin":2.45}""", "")]
+    [InlineData("""{"eventType":"Carb Correction","carbs":17}""", """{"eventType":"Carb Correction","carbs":19}""", "")]
+    [InlineData("""{"eventType":"Temporary Target","targetTop":141,"targetBottom":121,"duration":45}""", """{"eventType":"Temporary Target","targetTop":151,"targetBottom":131,"duration":45}""", "")]
+    [InlineData("""{"eventType":"Correction Bolus","insulin":1.35}""", """{"eventType":"Correction Bolus","insulin":1.35,"app":"another-app"}""", "another app's dose is its own")]
+    [InlineData("""{"eventType":"Correction Bolus","insulin":1.35,"utcOffset":60}""", """{"eventType":"Correction Bolus","insulin":1.85,"utcOffset":120}""", "a field no client may change refuses the replace")]
+    [InlineData("""{"eventType":"Note","notes":"first"}""", """{"eventType":"Note","notes":"edited","isValid":false}""", "a time and a type name nothing to delete")]
+    public async Task A_v3_create_that_repeats_a_treatment_stored_before_the_window_answers_and_stores_as_one_that_sees_it(
+        string first, string again, string because)
+    {
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+        var seen = await RepeatAsync(AuthenticatedClient, ThreeDaysAgo().AddHours(-3));
+
+        var unseen = await RepeatAsync(clamped, ThreeDaysAgo());
+
+        unseen.Status.Should().Be(seen.Status, because);
+        unseen.NamesTheStored.Should().Be(seen.NamesTheStored, because);
+        unseen.Served.Should().Equal(seen.Served, because);
+
+        async Task<(HttpStatusCode Status, bool NamesTheStored, List<string> Served)> RepeatAsync(HttpClient writer, DateTime at)
+        {
+            var stored = await CreateV3Async(AuthenticatedClient, first, at);
+            var answer = await CreateV3Async(writer, again, at);
+            return (answer.Status, Identifier(answer.Body) == Identifier(stored.Body), [.. (await ServedAroundAsync(at)).Select(Content)]);
+        }
+    }
+
+    [Fact]
+    public async Task A_v3_create_that_repeats_a_treatment_stored_before_the_window_is_answered_no_time_of_it()
+    {
+        var at = ThreeDaysAgo();
+        const string dose = """{"eventType":"Correction Bolus","insulin":1.35}""";
+        await CreateV3Async(AuthenticatedClient, dose, at);
+        await ExecuteAsync("UPDATE boluses SET sys_updated_at = @key WHERE \"timestamp\" = @key", at);
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var (status, body) = await CreateV3Async(clamped, dose, at);
+
+        status.Should().Be(HttpStatusCode.OK, body);
+        JsonNode.Parse(body)!["lastModified"]!.GetValue<long>().Should().BeGreaterThan(new DateTimeOffset(at.AddDays(2)).ToUnixTimeMilliseconds());
+    }
+
+    private static string? Identifier(string body) => (string?)JsonNode.Parse(body)!["identifier"];
+
+    private static async Task<(HttpStatusCode Status, string Body)> CreateV3Async(HttpClient client, string document, DateTime at)
+    {
+        var sent = JsonNode.Parse(document)!.AsObject();
+        sent["date"] = new DateTimeOffset(at).ToUnixTimeMilliseconds();
+        sent["app"] ??= "AAPS";
+        sent["device"] ??= "phone";
+        sent["utcOffset"] ??= 0;
+        var response = await client.PostAsJsonAsync("/api/v3/treatments", sent);
+        return (response.StatusCode, await response.Content.ReadAsStringAsync());
+    }
+
+    private static JsonObject At(string document, DateTime at)
+    {
+        var sent = JsonNode.Parse(document)!.AsObject();
+        sent["created_at"] = Iso(at);
+        sent["enteredBy"] = "careportal";
+        return sent;
+    }
+
+    private async Task<List<JsonObject>> ServedAroundAsync(DateTime at)
+    {
+        var served = await AuthenticatedClient.GetFromJsonAsync<JsonArray>(
+            $"/api/v1/treatments?count=100&find[created_at][$gte]={Uri.EscapeDataString(Iso(at.AddMinutes(-1)))}"
+            + $"&find[created_at][$lte]={Uri.EscapeDataString(Iso(at.AddMinutes(20)))}");
+        return [.. served!.Select(t => t!.AsObject()).OrderBy(t => (string)t["created_at"]!, StringComparer.Ordinal)];
+    }
+
+    /// <summary>What a served treatment holds, without its ids and the fields its time gives.</summary>
+    private static string Content(JsonObject treatment)
+    {
+        string[] own = ["_id", "identifier", "id", "created_at", "date", "mills", "timestamp", "srvCreated", "srvModified", "sysTime", "eventTime", "endmills"];
+        return new JsonObject(treatment.Where(f => !own.Contains(f.Key)).OrderBy(f => f.Key, StringComparer.Ordinal)
+            .Select(f => KeyValuePair.Create(f.Key, f.Value?.DeepClone()))).ToJsonString();
+    }
+
     [Fact]
     public async Task A_resent_treatment_with_no_id_stored_before_the_window_under_its_content_id_updates_that_row()
     {

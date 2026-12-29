@@ -588,7 +588,7 @@ public class TreatmentsController : ControllerBase
     /// <summary>
     /// Replaces the stored treatment a document without an identity matches by its
     /// <see cref="TreatmentFallbackKey"/>, which Nightscout's upsert matches, and answers what the replace
-    /// served; null when none is replaced. A meal the writer's history clamp hides is matched too
+    /// served; null when none is replaced. A treatment the writer's history clamp hides is matched too
     /// (<see cref="ITreatmentService.ReplaceHiddenSameEventAsync"/>). A POST's replace is an upload and
     /// claims a stored treatment that names no source or an import label; a PUT's is an edit and never does.
     /// </summary>
