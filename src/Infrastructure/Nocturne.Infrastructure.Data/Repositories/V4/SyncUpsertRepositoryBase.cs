@@ -100,6 +100,12 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             if (existing != null)
             {
                 var hidden = (await HiddenAsync(ctx, [existing], ct)).Count > 0;
+                if (hidden && LeavesHiddenAsStored)
+                {
+                    RefuseMoveIntoWindow(ctx, entity);
+                    return new SyncUpsert<TModel>(AsSent(entity, existing), Created: false, LeftAsStored: true);
+                }
+
                 var before = ToDomain(existing);
                 WriteSyncUpsert(existing, model, hidden);
                 if (hidden)
@@ -190,6 +196,12 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
             await UpdateAsync(model.Id, model, origin, CancellationToken.None);
         return await CompleteCreateAsync(model.Id, before, changed, origin, CancellationToken.None);
     }
+
+    /// <summary>
+    /// Whether <see cref="UpsertAsync"/> leaves a row of <see cref="V4RepositoryBase{TModel,TEntity}.HiddenAsync"/> as stored
+    /// and answers with what was sent.
+    /// </summary>
+    protected virtual bool LeavesHiddenAsStored => false;
 
     /// <summary>
     /// Writes a create onto the stored row its sync key matched, on both the single and the batch
@@ -583,6 +595,58 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     }
 
     /// <summary>
+    /// <paramref name="rows"/> with each event of a meal (<see cref="IV4Entity.CorrelationId"/>) once, where its source can
+    /// hold it several times: the record that is shown, or one copy where that is in another meal. A copy with foods takes
+    /// the place of a record without, or its foods would be on no meal.
+    /// </summary>
+    /// <remarks>
+    /// Judged by the rows alone (<see cref="DuplicateMatching.IsRepeat"/>), since a share does not see their links. A shown
+    /// record that a person changed no longer agrees with its copies, and then stands for all that its source has in the meal.
+    /// </remarks>
+    protected static async Task<IReadOnlyList<TEntity>> OncePerMealAsync(
+        NocturneDbContext ctx, IReadOnlyList<TEntity> rows, CancellationToken ct)
+    {
+        static bool IsCopy(TEntity row) => row is IDuplicateFlagged { IsDuplicate: true };
+
+        var meals = RepeatableAmong(rows.Where(row => row.CorrelationId is not null))
+            .GroupBy(e => (e.Row.CorrelationId, e.Row.DataSource))
+            .Where(meal => meal.Count() > 1 && meal.Any(e => IsCopy(e.Row)))
+            .ToList();
+        if (meals.Count == 0 || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
+            return rows;
+
+        Guid[] ids = [.. meals.SelectMany(meal => meal).Select(e => e.Row.Id)];
+        var withFoods = recordType == RecordType.CarbIntake
+            ? await ctx.LookUpPlannedForAsync(
+                ids.Length,
+                token => ctx.TreatmentFoods.Where(line => ids.Contains(line.CarbIntakeId)).Select(line => line.CarbIntakeId).ToHashSetAsync(token),
+                ct)
+            : [];
+
+        var leftOut = new HashSet<Guid>();
+        foreach (var meal in meals)
+        {
+            var shown = meal.Where(e => !IsCopy(e.Row)).ToList();
+            var kept = new List<(TEntity Row, MatchCriteria Criteria)>();
+            foreach (var copy in meal.Where(e => IsCopy(e.Row)).OrderByDescending(e => withFoods.Contains(e.Row.Id)).ThenBy(e => e.Row.Id))
+            {
+                bool Repeats((TEntity Row, MatchCriteria Criteria) other) =>
+                    DuplicateMatching.IsRepeat(recordType, other.Criteria, copy.Criteria);
+
+                var hasFoods = withFoods.Contains(copy.Row.Id);
+                var standsFor = shown.Where(Repeats).ToList();
+                if (hasFoods && standsFor.Find(e => !withFoods.Contains(e.Row.Id) && !leftOut.Contains(e.Row.Id)).Row is { } bare)
+                    leftOut.Add(bare.Id);
+                else if (!hasFoods && (standsFor.Count > 0 || kept.Exists(Repeats) || shown.Exists(e => e.Criteria.RepeatableChanged)))
+                    leftOut.Add(copy.Row.Id);
+                kept.Add(copy);
+            }
+        }
+
+        return [.. rows.Where(row => !leftOut.Contains(row.Id))];
+    }
+
+    /// <summary>
     /// The records of a source that repeats events that were written after they were last judged: their time and amount
     /// say whether two of them are one event. The link's stamp says when that was, so one whose judging failed is judged
     /// when the source sends it next. A link that is gone, as one is after a day alone in its group, says nothing, so a row
@@ -618,9 +682,10 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
 
         var sources = repeatable.Select(e => e.Row.DataSource).Distinct().ToArray();
         var times = repeatable.Select(e => RecordTime.AtMillisecond(e.Row.Timestamp)).Distinct().ToArray();
-        var deleted = await ctx.UserTombstones<TEntity>()
-            .Where(e => sources.Contains(e.DataSource) && times.Contains(e.Timestamp))
-            .Select(e => e.Id)
+        var tombstones = ctx.UserTombstones<TEntity>().Where(e => sources.Contains(e.DataSource));
+        // One that a person moved before they deleted it is not at the time the source gave.
+        var deleted = await tombstones.Where(e => times.Contains(e.Timestamp)).Select(e => e.Id)
+            .Union(tombstones.Where(PersonEdits.IsMoved<TEntity>(true)).Select(e => e.Id))
             .ToListAsync(ct);
         if (deleted.Count == 0)
             return split;

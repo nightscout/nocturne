@@ -36,9 +36,9 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
         _context = TestDbContextFactory.CreateInMemoryContext();
         _context.TenantId = Guid.Parse("00000000-0000-0000-0000-000000000001");
 
-        _apsRepoMock = new Mock<IApsSnapshotRepository>();
-        _pumpRepoMock = new Mock<IPumpSnapshotRepository>();
-        _uploaderRepoMock = new Mock<IUploaderSnapshotRepository>();
+        _apsRepoMock = new Mock<IApsSnapshotRepository>().HoldingNothing<IApsSnapshotRepository, V4Models.ApsSnapshot>();
+        _pumpRepoMock = new Mock<IPumpSnapshotRepository>().HoldingNothing<IPumpSnapshotRepository, V4Models.PumpSnapshot>();
+        _uploaderRepoMock = new Mock<IUploaderSnapshotRepository>().HoldingNothing<IUploaderSnapshotRepository, V4Models.UploaderSnapshot>();
         _extrasRepoMock = new Mock<IDeviceStatusExtrasRepository>();
         _stateSpanServiceMock = new Mock<IStateSpanService>();
         _spans = _stateSpanServiceMock.BacksWith([]);
@@ -426,7 +426,9 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
     {
         DeviceStatus Observation(string id, long mills) => new()
         {
-            Id = id, Mills = mills, Device = "loop://iPhone",
+            Id = id,
+            Mills = mills,
+            Device = "loop://iPhone",
             Override = new OverrideStatus { Active = true, Name = "Exercise" },
         };
 
@@ -445,9 +447,10 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
 
     /// <summary>
     /// A batch costs a fixed set of repository and service calls whatever its size: one stored
-    /// correlation-id read and one check of the history clamp per snapshot table, one device resolution, one patient-device read, one
+    /// correlation-id read and one check of the history clamp per snapshot table, one read per
+    /// snapshot table of what a person deleted under the ids sent without a snapshot, one device resolution, one patient-device read, one
     /// span read per category and one of the pump-mode spans the guards look for, one bulk write per table,
-    /// one stored-extras read for the statuses that write no snapshot, one pump timeline and one APS marks
+    /// two stored-extras reads, by id for the whole batch and by content for the statuses that write no snapshot, one pump timeline and one APS marks
     /// read, one span update and one span upsert.
     /// </summary>
     [Fact]
@@ -460,16 +463,20 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
         one.Should().Equal(new Dictionary<string, int>
         {
             ["aps.GetCorrelationIdsByLegacyIdAsync"] = 1,
+            ["aps.GetHeldLegacyIdsAsync"] = 1,
             ["aps.FindRefusedMovesAsync"] = 1,
             ["aps.BulkUpsertAsync"] = 1,
             ["aps.GetMarksAsync"] = 1,
             ["pump.GetCorrelationIdsByLegacyIdAsync"] = 1,
+            ["pump.GetHeldLegacyIdsAsync"] = 1,
             ["pump.FindRefusedMovesAsync"] = 1,
             ["pump.BulkUpsertAsync"] = 1,
             ["pump.GetTimelineAsync"] = 1,
             ["uploader.GetCorrelationIdsByLegacyIdAsync"] = 1,
+            ["uploader.GetHeldLegacyIdsAsync"] = 1,
             ["uploader.FindRefusedMovesAsync"] = 1,
             ["uploader.BulkUpsertAsync"] = 1,
+            ["extras.FindUploadedAsync"] = 1,
             ["extras.FindStoredAsync"] = 1,
             ["extras.BulkCreateAsync"] = 1,
             ["sensorStates.BulkCreateAsync"] = 1,
@@ -492,9 +499,9 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
     /// </summary>
     private static async Task<Dictionary<string, int>> CountCallsAsync(int count)
     {
-        var aps = new Mock<IApsSnapshotRepository>();
-        var pump = new Mock<IPumpSnapshotRepository>();
-        var uploader = new Mock<IUploaderSnapshotRepository>();
+        var aps = new Mock<IApsSnapshotRepository>().HoldingNothing<IApsSnapshotRepository, V4Models.ApsSnapshot>();
+        var pump = new Mock<IPumpSnapshotRepository>().HoldingNothing<IPumpSnapshotRepository, V4Models.PumpSnapshot>();
+        var uploader = new Mock<IUploaderSnapshotRepository>().HoldingNothing<IUploaderSnapshotRepository, V4Models.UploaderSnapshot>();
         var extras = new Mock<IDeviceStatusExtrasRepository>();
         var sensorStates = new Mock<ISensorStateReportRepository>();
         var spans = new Mock<IStateSpanService>();
@@ -546,7 +553,8 @@ public class DeviceStatusDecomposerBatchTests : IDisposable
             Loop = new LoopStatus { Iob = new LoopIob { Iob = 1 } },
             Pump = new PumpStatus
             {
-                Manufacturer = "Insulet", Model = "Omnipod DASH",
+                Manufacturer = "Insulet",
+                Model = "Omnipod DASH",
                 Status = new PumpStatusDetails { Suspended = i % 2 == 0 },
             },
             Uploader = new UploaderStatus { Name = "iPhone", Type = "phone", Battery = 50 },

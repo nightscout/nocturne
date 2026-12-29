@@ -189,7 +189,7 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
     /// Replaces every id with a name built from what the row describes, so two runs that wrote the same
     /// rows read the same: a record by its table, legacy id and time, a group by its first record's
     /// name, a device by its identity, a span by what it covers. <see cref="Unnormalised"/> and
-    /// <c>sys_</c> columns are dropped, a deletion stamp reads only as deleted, and a deleted row only by
+    /// <c>sys_</c> columns are dropped, <see cref="DecomposedRows.Compared"/> says how a time is compared, and a deleted row reads only by
     /// <see cref="DeletedRowKeys"/>. A row the system
     /// removed is left out before this: no read serves it and it holds no id, and one at a time leaves
     /// one for each superseded version of a reclassified treatment that a batch never writes.
@@ -237,9 +237,7 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
                     .Where(p => !Unnormalised.Contains(p.Key) && !p.Key.StartsWith("sys_", StringComparison.Ordinal)
                         && (row["deleted_at"] is null || DeletedRowKeys.Contains(p.Key)))
                     .OrderBy(p => p.Key, StringComparer.Ordinal)
-                    .Select(p => KeyValuePair.Create(p.Key, p.Key == "deleted_at"
-                        ? (p.Value is null ? null : JsonValue.Create("deleted"))
-                        : Renamed(p.Value)))).ToJsonString())
+                    .Select(p => KeyValuePair.Create(p.Key, DecomposedRows.Compared(p.Key, p.Value, Renamed)))).ToJsonString())
                 .Order(StringComparer.Ordinal)
                 .ToList());
 

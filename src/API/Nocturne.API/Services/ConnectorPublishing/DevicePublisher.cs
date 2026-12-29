@@ -1,3 +1,4 @@
+using Nocturne.API.Services.AidConfigurations;
 using Nocturne.API.Services.Realtime;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -44,6 +45,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     private readonly ITreatmentService _treatments;
     private readonly IDecomposedDeviceStatusKeys _statusKeys;
     private readonly TimeProvider _time;
+    private readonly AidConfigurationRecorder _configurations;
 
     public DevicePublisher(
         IDeviceStatusService deviceStatuses,
@@ -58,6 +60,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         IUploaderSnapshotRepository uploaderSnapshotRepository,
         ITreatmentService treatments,
         IDecomposedDeviceStatusKeys statusKeys,
+        AidConfigurationRecorder configurations,
         TimeProvider time,
         PublishSkipTally skips,
         ITenantAccessor tenantAccessor,
@@ -78,14 +81,14 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         _uploaderSnapshotRepository = uploaderSnapshotRepository ?? throw new ArgumentNullException(nameof(uploaderSnapshotRepository));
         _treatments = treatments ?? throw new ArgumentNullException(nameof(treatments));
         _time = time ?? throw new ArgumentNullException(nameof(time));
+        _configurations = configurations ?? throw new ArgumentNullException(nameof(configurations));
         _statusKeys = statusKeys ?? throw new ArgumentNullException(nameof(statusKeys));
     }
 
     /// <remarks>
     /// A device a person deleted stays deleted. A stored one keeps what the connector has no value for
     /// (<see cref="WithStoredValues"/>). A connector can send its devices after the records they explain, so a new or
-    /// changed one is given those (<see cref="IPatientDeviceHistory.ExplainAsync"/>). When that fails after the device
-    /// is stored, the next publish sees no change and does not try again.
+    /// changed one is given those (<see cref="IPatientDeviceHistory.ExplainWrittenAsync"/>).
     /// </remarks>
     public async Task<bool> PublishPatientDevicesAsync(
         IEnumerable<PatientDevice> devices,
@@ -104,7 +107,6 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             var skippedDeleted = 0;
             using (PushSystemAudit())
             {
-                List<(PatientDevice? Previous, PatientDevice Current)> written = [];
                 foreach (var device in list)
                 {
                     // Upsert on the connector's deterministic Id so re-syncs update the same row.
@@ -112,13 +114,13 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                     if (existing is null && await _patientDeviceRepository.IsDeletedAsync(device.Id, cancellationToken))
                         skippedDeleted++;
                     else
-                        await WriteRefusingAsync(device, source, async () => written.Add((existing, existing is null
-                            ? await _patientDeviceRepository.CreateAsync(device, origin, cancellationToken)
-                            : await _patientDeviceRepository.UpdateAsync(
-                                device.Id, WithStoredValues(device, existing), origin, cancellationToken))));
+                        await WriteRefusingAsync(device, source, () => existing is null
+                            ? _patientDeviceRepository.CreateAsync(device, origin, cancellationToken)
+                            : _patientDeviceRepository.UpdateAsync(
+                                device.Id, WithStoredValues(device, existing), origin, cancellationToken));
                 }
 
-                await ExplainAsync(written, cancellationToken);
+                await _patientDeviceHistory.ExplainWrittenAsync([.. list.Select(device => device.Id)], cancellationToken);
             }
 
             Logger.LogSkippedDeleted(nameof(PatientDevice), skippedDeleted);
@@ -135,7 +137,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
 
     /// <summary>
     /// <paramref name="sent"/> with the value of <paramref name="stored"/> in every field the connector has none for.
-    /// An update writes every field, since a person's edit can empty one, and a connector's never does.
+    /// An update writes every field, since a person's edit can empty one, and a connector's never does. The catalog
+    /// entry is always the stored one: a connector gives one only to a device it adds, since a person can have chosen
+    /// another, and one given later would redo the history of a device that is stored already.
     /// </summary>
     private static PatientDevice WithStoredValues(PatientDevice sent, PatientDevice stored) => new()
     {
@@ -143,7 +147,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         DeviceCategory = sent.DeviceCategory,
         Manufacturer = string.IsNullOrWhiteSpace(sent.Manufacturer) ? stored.Manufacturer : sent.Manufacturer,
         Model = string.IsNullOrWhiteSpace(sent.Model) ? stored.Model : sent.Model,
-        CatalogId = sent.CatalogId ?? stored.CatalogId,
+        CatalogId = stored.CatalogId,
         AidAlgorithm = sent.AidAlgorithm ?? stored.AidAlgorithm,
         SerialNumber = sent.SerialNumber ?? stored.SerialNumber,
         DeviceId = sent.DeviceId ?? stored.DeviceId,
@@ -157,14 +161,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     };
 
     /// <inheritdoc />
-    /// <remarks>
-    /// The rows are stored before the records they explain are given to them, so a publish that fails between the two
-    /// leaves nothing for the next one to compare: a device it names as new or as unfinished is gone through again.
-    /// </remarks>
     public async Task<MirroredRows?> MirrorPatientDevicesAsync(
         IReadOnlyList<PatientDevice> devices,
         IReadOnlyCollection<Guid> copiedBefore,
-        IReadOnlyCollection<Guid> unfinished,
         string source,
         CancellationToken cancellationToken = default)
     {
@@ -175,7 +174,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             {
                 var mirrored = await _patientDeviceRepository.MirrorAsync(devices, copiedBefore, cancellationToken);
                 RecordSkippedDeleted(mirrored.SkippedDeleted);
-                foreach (var copy in mirrored.Written.Select(written => written.Current).Where(copy => copy.DeviceId is null))
+                foreach (var copy in mirrored.Written.Where(copy => copy.DeviceId is null))
                 {
                     if (await _patientDeviceHistory.ResolveDeviceIdAsync(copy, LastUsed(copy), cancellationToken) is not { } deviceId)
                         continue;
@@ -186,11 +185,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                 // After the updates above, which write the rank a copy was sent with.
                 await _primaryCgm.KeepFirstAsync(WriteOrigin.Backfill, cancellationToken);
 
-                await ExplainAsync(
-                    mirrored.Written.Select(written => (
-                        copiedBefore.Contains(written.SourceId) && !unfinished.Contains(written.SourceId) ? written.Previous : null,
-                        written.Current)),
-                    cancellationToken);
+                await _patientDeviceHistory.ExplainWrittenAsync([.. mirrored.Written.Select(copy => copy.Id)], cancellationToken);
                 return mirrored.Rows;
             }
         }
@@ -199,16 +194,6 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
             LogPublishFailure(ex, devices, source);
             return null;
         }
-    }
-
-    /// <summary>
-    /// Gives each written device the records it explains. Called once all are stored: a record that two of them could
-    /// have sent is given to neither.
-    /// </summary>
-    private async Task ExplainAsync(IEnumerable<(PatientDevice? Previous, PatientDevice Current)> written, CancellationToken ct)
-    {
-        foreach (var (previous, current) in written)
-            await _patientDeviceHistory.ExplainAsync(previous, current, ct);
     }
 
     /// <inheritdoc />
@@ -261,7 +246,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
     /// <inheritdoc />
     /// <remarks>
     /// A device status decomposes into APS, pump and uploader snapshots. One that yields none
-    /// is never held, so it is skipped rather than re-decomposed on every sync. One the source changed replaces the
+    /// carries no fingerprint to compare, so it is skipped rather than re-decomposed on every sync. One the source changed replaces the
     /// stored status whole (<see cref="IDeviceStatusService.RewriteFromUpstreamAsync"/>), so a section it no longer
     /// has is removed, which a create would leave. One the source marked invalid goes the way of a create, which
     /// deletes it.
@@ -464,6 +449,9 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
                     origin, cancellationToken);
             });
     }
+
+    public Task<bool> RecordAidConfigurationAsync(Settings document, string source, CancellationToken cancellationToken = default)
+        => _configurations.RecordAsync(document, cancellationToken);
 
     public Task<bool> RedateDeviceEventsAsync(
         IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default)

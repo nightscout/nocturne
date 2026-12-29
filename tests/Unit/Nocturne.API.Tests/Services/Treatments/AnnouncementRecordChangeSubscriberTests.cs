@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
@@ -33,7 +34,7 @@ public sealed class AnnouncementRecordChangeSubscriberTests : IDisposable
         _notes = new NoteRepository(
             contexts, DeduplicationModules.Linker(contexts), new TestAuditActor(), NullLogger<NoteRepository>.Instance,
             new RecordChangePublisher(
-                [new AnnouncementRecordChangeSubscriber(_broadcast.Object, new FakeTimeProvider(new DateTimeOffset(Now)))]));
+                [new AnnouncementRecordChangeSubscriber(_broadcast.Object, TestTenantCache.Create(), new FakeTimeProvider(new DateTimeOffset(Now)))]));
     }
 
     public void Dispose() => _db.Dispose();

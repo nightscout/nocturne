@@ -8,7 +8,8 @@ namespace Nocturne.API.Helpers;
 /// load and never stores it, so a <c>mills</c> a change sends gives no time. A treatment moves only on a
 /// <c>created_at</c> the change names (<see cref="Change"/>); an entry and a device status are released
 /// to be dated by the fields a change then sets (<see cref="Release(Entry)"/>,
-/// <see cref="Release(DeviceStatus)"/>).
+/// <see cref="Release(DeviceStatus)"/>). A <c>created_at</c> that a classic socket's change names dates a
+/// device status or an activity itself (<see cref="ToCreatedAt"/>).
 /// </summary>
 public static class LegacyRetime
 {
@@ -51,6 +52,17 @@ public static class LegacyRetime
         entry.DateMills = entry.DateMills;
         entry.DateString = entry.DateString;
         entry.Mills = 0;
+    }
+
+    /// <summary>
+    /// Dates <paramref name="document"/> by its <c>created_at</c>, over the times its stored form holds beside it, when
+    /// <paramref name="fields"/>, those a change names, hold it. One that cannot be read moves nothing.
+    /// </summary>
+    public static void ToCreatedAt(IProcessableDocument document, IEnumerable<string> fields)
+    {
+        if (fields.Contains(CreatedAt, StringComparer.Ordinal)
+            && UploaderTimestamp.TryParse(document.CreatedAt, out var at) && at > DateTimeOffset.UnixEpoch)
+            document.Mills = at.ToUnixTimeMilliseconds();
     }
 
     /// <summary>Drops the stored <c>mills</c> of <paramref name="status"/> so that its other time fields give its time.</summary>

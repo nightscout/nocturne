@@ -7,7 +7,8 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     /// <summary>
     ///     How long one group of finds that Nightscout may have to read a whole collection for can take together. Few
     ///     of the fields but <c>_id</c> are indexed, and which are differs by release, so on a long history they can be
-    ///     slow. They must not use up the time the sync has for what follows.
+    ///     slow. They must not use up the time the sync has for what follows. A read that is no part of the import
+    ///     (<see cref="RecordAapsSettingsAsync"/>) ends after the same time.
     /// </summary>
     private static readonly TimeSpan FindTimeLimit = TimeSpan.FromSeconds(10);
 
@@ -24,7 +25,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
     /// <summary>Finds that were cut off at <see cref="FindTimeLimit"/>, or at the end of their <see cref="FindAllowance"/>.</summary>
     private sealed class FindsCutOffException(Exception inner)
-        : TimeoutException("Nightscout did not answer finds by id in the time they have in a sync.", inner);
+        : TimeoutException("Nightscout did not answer in the time this read has in a sync.", inner);
 
     /// <summary>
     ///     Runs <paramref name="finds"/> under a token that ends them after <see cref="FindTimeLimit"/>, or sooner when

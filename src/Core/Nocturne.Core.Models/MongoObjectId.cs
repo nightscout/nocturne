@@ -79,6 +79,18 @@ public static class MongoObjectId
     public static string FromGuid(Guid id) => id.ToString("N").Substring(0, 24);
 
     /// <summary>
+    /// A fresh uuid whose <see cref="FromGuid"/> is what <paramref name="id"/> is served as (<see cref="Coerce"/>), for
+    /// a row that keeps no legacy id: it is found by the id it was uploaded with as by its own
+    /// (<see cref="TryGetUploadedIdRange"/>).
+    /// </summary>
+    public static Guid NewRowId(string id) =>
+        Guid.ParseExact(Coerce(id) + RandomNumberGenerator.GetHexString(8, lowercase: true), "N");
+
+    /// <summary>The uuid range that holds each <see cref="NewRowId"/> of <paramref name="id"/>. False for an empty id.</summary>
+    public static bool TryGetUploadedIdRange(string? id, out Guid low, out Guid high) =>
+        TryGetGuidPrefixRange(Coerce(id), out low, out high);
+
+    /// <summary>
     /// A fresh ObjectId for a record uploaded without an id. Stored as its legacy id, it is the id
     /// every surface puts on the wire verbatim, so later lookups and write-back resolve it directly.
     /// </summary>

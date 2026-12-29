@@ -3,9 +3,11 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Models;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Connectors.Core.Utilities;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.Connectors.Tidepool.Mappers;
 
@@ -34,28 +36,32 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
         var mappedCarbs = Mapped(foods, "food", food => food.Time, food => food.Id, MapCarbs);
         var batches = new List<DecompositionBatch>();
 
-        var bolusByTime = mappedBoluses
+        // The copies Tidepool holds of one dose or food are in one group, since any of them can be the one that counts.
+        // The first of the copies stands for them until each has its group.
+        var doses = mappedBoluses
             .Where(b => b.Mapped.Insulin > 0)
-            .GroupBy(b => b.Source.Time!.Value)
-            .ToDictionary(
-                g => g.Key,
-                g => g.OrderByDescending(b => b.Mapped.Insulin)
-                    .ThenBy(b => b.Source.Id, StringComparer.Ordinal)
-                    .First().Mapped);
-        var bolusById = mappedBoluses
-            .Where(b => b.Mapped.Insulin > 0 && !string.IsNullOrEmpty(b.Source.Id))
-            .DistinctBy(b => b.Source.Id)
-            .ToDictionary(b => b.Source.Id!, b => b.Mapped, StringComparer.Ordinal);
+            .GroupBy(b => (Time: b.Source.Time!.Value, b.Mapped.Insulin))
+            .Select(copies => copies.OrderBy(b => b.Source.Id, StringComparer.Ordinal).ToList())
+            .ToList();
+        var bolusByTime = doses
+            .GroupBy(copies => copies[0].Source.Time!.Value)
+            .ToDictionary(g => g.Key, g => g.MaxBy(copies => copies[0].Mapped.Insulin)![0].Mapped);
+        var bolusById = doses
+            .SelectMany(copies => copies.Select(b => (b.Source.Id, copies[0].Mapped)))
+            .Where(b => !string.IsNullOrEmpty(b.Id))
+            .DistinctBy(b => b.Id)
+            .ToDictionary(b => b.Id!, b => b.Mapped, StringComparer.Ordinal);
 
         var given = mappedCarbs.Where(c => c.Mapped.Carbs > 0).ToList();
-        foreach (var (food, carbs) in given.Where(c => !IsWizard(c.Source)))
+        var foodsGiven = CopiesOf([.. given.Where(c => !IsWizard(c.Source))]);
+        foreach (var copies in foodsGiven)
         {
-            if (bolusByTime.TryGetValue(food.Time!.Value, out var bolus))
-                bolus.CorrelationId = carbs.CorrelationId = Batch(food.Id);
+            if (copies.Select(food => bolusByTime.GetValueOrDefault(food.Source.Time!.Value)).FirstOrDefault(b => b is not null) is { } bolus)
+                copies[0].Mapped.CorrelationId = bolus.CorrelationId = Batch(copies.Select(food => food.Source.Id).Min(StringComparer.Ordinal));
         }
 
-        var wizards = given.Where(c => IsWizard(c.Source)).ToList();
-        foreach (var (wizard, carbs) in wizards)
+        var wizards = CopiesOf([.. given.Where(c => IsWizard(c.Source))]);
+        foreach (var (wizard, carbs) in wizards.SelectMany(copies => copies))
         {
             var bolus = BolusIdOf(wizard) is { } id && bolusById.TryGetValue(id, out var named)
                 ? named
@@ -64,12 +70,21 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
                 carbs.CorrelationId = bolus.CorrelationId ??= Batch(wizard.Id);
         }
 
-        // Of the copies Tidepool holds of one dose the first counts, so the one in the group of a meal comes first.
-        return new TidepoolTreatments(
-            [.. mappedBoluses.Select(b => b.Mapped).OrderBy(b => b.CorrelationId is null)], [.. mappedCarbs.Select(c => c.Mapped)], batches)
+        foreach (var copies in doses)
+            copies.ForEach(copy => copy.Mapped.CorrelationId = copies[0].Mapped.CorrelationId);
+        foreach (var copies in foodsGiven.Concat(wizards))
+        {
+            var group = copies.Select(copy => copy.Mapped.CorrelationId).FirstOrDefault(id => id is not null);
+            copies.ForEach(copy => copy.Mapped.CorrelationId = group);
+        }
+
+        var namedWizards = Named(wizards);
+
+        return new TidepoolTreatments([.. mappedBoluses.Select(b => b.Mapped)], [.. mappedCarbs.Select(c => c.Mapped)], batches)
         {
             CarbsInExchanges = (foods ?? []).Count(food => food is { Time: not null } && IsInExchanges(food)),
-            MealEntries = MealEntriesOf(wizards, [.. given.Where(c => !IsWizard(c.Source))]),
+            Wizards = namedWizards,
+            MealEntries = MealEntriesOf(namedWizards, Named(foodsGiven)),
         };
 
         Guid Batch(string? sourceId)
@@ -84,6 +99,30 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
             return batch.Id;
         }
     }
+
+    /// <summary>
+    /// <paramref name="foods"/> as the entries they are copies of, by the rule the store joins such copies by: the same
+    /// carbs within <see cref="DuplicateMatchingWindow"/>.
+    /// </summary>
+    private static List<List<(TidepoolFood Source, CarbIntake Mapped)>> CopiesOf(List<(TidepoolFood Source, CarbIntake Mapped)> foods)
+    {
+        var entries = new List<List<(TidepoolFood Source, CarbIntake Mapped)>>();
+        foreach (var food in foods.OrderBy(f => f.Mapped.Timestamp).ThenBy(f => f.Source.Id, StringComparer.Ordinal))
+        {
+            var copies = Enumerable.Reverse(entries)
+                .TakeWhile(entry => food.Mapped.Timestamp - entry[0].Mapped.Timestamp <= DuplicateMatchingWindow.Width)
+                .FirstOrDefault(entry => entry.TrueForAll(copy => IsAboutAsMuch(copy.Mapped, food.Mapped)));
+            if (copies is null)
+                entries.Add([food]);
+            else
+                copies.Add(food);
+        }
+
+        return entries;
+    }
+
+    private static bool IsAboutAsMuch(CarbIntake carbs, CarbIntake other) =>
+        PumpStep.Within(carbs.Carbs, other.Carbs, DuplicateMatchingWindow.CarbsTolerance);
 
     /// <summary>
     /// The boluses of <paramref name="boluses"/>. <see cref="MapTreatments"/> leaves out one with no amount that can be read,
@@ -102,42 +141,90 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
             ? null
             : (bolus.Normal ?? 0) + (bolus.Extended ?? 0) is >= 0 and var total ? total : null;
 
-    /// <summary>The foods that repeat the carbs of a wizard, one for each. Such a food joins the group of the wizard.</summary>
-    private static List<MealEntry> MealEntriesOf(
-        List<(TidepoolFood Source, CarbIntake Mapped)> wizards, List<(TidepoolFood Source, CarbIntake Mapped)> foods)
+    /// <summary>
+    /// The foods that repeat the carbs of a wizard, one for each, with their copies. Such a food joins the group of the wizard.
+    /// </summary>
+    private static List<MealEntry> MealEntriesOf(List<List<CarbIntake>> wizards, List<List<CarbIntake>> foods)
     {
-        var free = Named(foods);
+        var free = foods.ToList();
         var entries = new List<MealEntry>();
         // Both in the order of time, so that no wizard takes the only food of a later one.
-        foreach (var wizard in Named(wizards))
+        foreach (var wizard in wizards)
         {
-            if (free.Find(food => Repeats(food, wizard)) is not { } food)
+            if (free.Find(copies => copies.Exists(food => Repeats(food, wizard))) is not { } food)
                 continue;
 
             free.Remove(food);
-            food.CorrelationId = wizard.CorrelationId ?? food.CorrelationId;
-            entries.Add(EntryOf(food, wizard));
+            food.ForEach(copy => copy.CorrelationId = wizard[0].CorrelationId ?? copy.CorrelationId);
+            var first = EntryOf(food.Find(copy => Repeats(copy, wizard))!, wizard);
+            entries.AddRange(food.Select(copy => copy.LegacyId == first.LegacyId
+                ? first
+                : first with { LegacyId = copy.LegacyId!, CopyOf = first.LegacyId }));
         }
 
         return entries;
+    }
 
-        // Records without an id share one key, which would make a food its own wizard.
-        static List<CarbIntake> Named(List<(TidepoolFood Source, CarbIntake Mapped)> records) =>
+    /// <summary>
+    /// The records of <paramref name="entries"/> that have an id, each once. Those without one share one key, which would make
+    /// a food its own wizard.
+    /// </summary>
+    private static List<List<CarbIntake>> Named(List<List<(TidepoolFood Source, CarbIntake Mapped)>> entries)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        return
         [
-            .. records.Select(record => record.Mapped).Where(record => record.SyncIdentifier is not null)
-                .DistinctBy(record => record.LegacyId)
-                .OrderBy(record => record.Timestamp).ThenBy(record => record.LegacyId, StringComparer.Ordinal),
+            .. entries.Select(copies => copies.Select(copy => copy.Mapped)
+                    .Where(record => record.SyncIdentifier is not null && seen.Add(record.LegacyId!)).ToList())
+                .Where(copies => copies.Count > 0),
         ];
     }
 
-    internal static bool IsBeside(CarbIntake food, CarbIntake wizard) =>
+    private static bool IsBeside(CarbIntake food, CarbIntake wizard) =>
         (food.Timestamp - wizard.Timestamp).Duration() <= SameMealWindow;
 
-    internal static bool Repeats(CarbIntake food, CarbIntake wizard) =>
-        IsBeside(food, wizard) && Math.Abs(food.Carbs - wizard.Carbs) < 0.01;
+    /// <summary>Whether <paramref name="food"/> repeats the carbs of one of the copies of a wizard.</summary>
+    private static bool Repeats(CarbIntake food, IReadOnlyList<CarbIntake> wizard) =>
+        wizard.Any(copy => IsBeside(food, copy) && Math.Abs(food.Carbs - copy.Carbs) < 0.01);
 
-    internal static MealEntry EntryOf(CarbIntake food, CarbIntake wizard) =>
-        new(food.LegacyId!, food.Carbs, Deleted: false, [new MealBolus(wizard.LegacyId!, NamesCarbs: true, Deleted: false)]);
+    /// <summary>
+    /// The entry of carbs that are stored and that Tidepool no longer has, when they are of a meal of <paramref name="treatments"/>:
+    /// a copy of a food or of a wizard there, or a food that repeats a wizard. An amount that a person changed says nothing of
+    /// what it was.
+    /// </summary>
+    internal static MealEntry? EntryOfStored(CarbIntake stored, TidepoolTreatments treatments)
+    {
+        var edited = stored.EditedFields?.Contains(nameof(CarbIntake.Carbs)) == true;
+        var food = treatments.MealEntries.GroupBy(entry => entry.CopyOf ?? entry.LegacyId)
+            .Select(copies => (Entry: copies.First(), Copies: copies.Select(RecordOf).ToList()))
+            .Where(food => IsCopyOf(food.Copies)).OrderBy(food => DistanceTo(food.Copies)).FirstOrDefault();
+        var own = treatments.Wizards.Where(IsCopyOf).MinBy(DistanceTo);
+        if (food.Entry is not null && (own is null || DistanceTo(food.Copies) <= DistanceTo(own)))
+            return food.Entry with { LegacyId = stored.LegacyId!, CopyOf = food.Entry.CopyOf ?? food.Entry.LegacyId };
+        if (own is not null)
+            return EntryOf(stored, own) with { CopyOf = own[0].LegacyId };
+
+        return treatments.Wizards.FirstOrDefault(copies => edited ? copies.Any(copy => IsBeside(stored, copy)) : Repeats(stored, copies))
+            is { } wizard
+            ? EntryOf(stored, wizard)
+            : null;
+
+        CarbIntake RecordOf(MealEntry entry) => treatments.CarbIntakes.First(carbs => carbs.LegacyId == entry.LegacyId);
+
+        TimeSpan DistanceTo(IReadOnlyList<CarbIntake> copies) => copies.Min(copy => (stored.Timestamp - copy.Timestamp).Duration());
+
+        bool IsCopyOf(IReadOnlyList<CarbIntake> copies) =>
+            DistanceTo(copies) <= DuplicateMatchingWindow.Width && (edited || copies.All(copy => IsAboutAsMuch(stored, copy)));
+    }
+
+    private static MealEntry EntryOf(CarbIntake food, IReadOnlyList<CarbIntake> wizard) =>
+        new(food.LegacyId!, food.Carbs, Deleted: false,
+            [
+                .. wizard.Select((copy, index) => new MealBolus(copy.LegacyId!, NamesCarbs: true, Deleted: false)
+                {
+                    CopyOf = index == 0 ? null : wizard[0].LegacyId,
+                }),
+            ]);
 
     private List<(TSource Source, TRecord Mapped)> Mapped<TSource, TRecord>(
         TSource[]? records, string kind, Func<TSource, DateTime?> timeOf, Func<TSource, string?> idOf, Func<TSource, TRecord?> map)
@@ -243,6 +330,9 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
 public sealed record TidepoolTreatments(
     List<Bolus> Boluses, List<CarbIntake> CarbIntakes, List<DecompositionBatch> Batches)
 {
+    /// <summary>The wizards with carbs, each with its copies.</summary>
+    public IReadOnlyList<IReadOnlyList<CarbIntake>> Wizards { get; init; } = [];
+
     /// <summary>The foods that repeat the carbs of a wizard, for <see cref="MealCarbs"/>.</summary>
     public IReadOnlyList<MealEntry> MealEntries { get; init; } = [];
 

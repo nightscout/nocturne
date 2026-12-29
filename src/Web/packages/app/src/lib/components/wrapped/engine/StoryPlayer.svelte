@@ -20,10 +20,11 @@
   import Sky from "./Sky.svelte";
   import StoryProgress from "./StoryProgress.svelte";
   import { COVER_CHAPTER } from "./chapter-ids.js";
-  import { CHAPTERS } from "./chapters.js";
+  import { CHAPTERS, isDawn } from "./chapters.js";
   import { chapterTitle } from "./chapter-titles.svelte.js";
   import type { FieldDot, Registry } from "./dot-field.svelte.js";
   import { advance, frameSeconds } from "./frame-clock.js";
+  import type { Mouse } from "./push.js";
   import { slideSection } from "./slide-sections.js";
   import { KEY_BACK, KEY_CLOSE, KEY_NEXT, KEY_PAUSE } from "./keys.js";
   import {
@@ -179,6 +180,24 @@
     tracking = false;
   }
 
+  /** Read by the dot field each frame, so a move of the mouse runs nothing but this. */
+  let mouse: Mouse | undefined;
+
+  /** Whether the mouse is over the story itself: an open share view is in the story's element too. */
+  function overStory({ target, currentTarget }: PointerEvent): boolean {
+    return (
+      target === currentTarget ||
+      (target instanceof Element && (!!root?.contains(target) || !!target.closest(".sky")))
+    );
+  }
+
+  function mouseMoved(event: PointerEvent) {
+    mouse =
+      event.pointerType === "mouse" && overStory(event)
+        ? { x: event.clientX, y: event.clientY, pressed: (event.buttons & 1) === 1 }
+        : undefined;
+  }
+
   function keyDown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
     const target = event.target instanceof Element ? event.target : null;
@@ -205,10 +224,15 @@
 <svelte:window onkeydown={keyDown} />
 <svelte:document onvisibilitychange={() => (hidden = document.hidden)} />
 
+<!-- The mouse only moves the dots; nothing here is there to be pressed. -->
+<!-- svelte-ignore a11y_no_static_element_interactions -->
 <div
   class="wrapped-story dark"
-  data-sky={look.sky.light >= 0.25 ? "dawn" : "night"}
   style:--chapter-accent={look.accent}
+  onpointermove={mouseMoved}
+  onpointerdown={mouseMoved}
+  onpointerup={mouseMoved}
+  onpointerleave={() => (mouse = undefined)}
 >
   <Sky chapter={entry?.chapter ?? COVER_CHAPTER} ahead={palettes} />
   <DotField
@@ -218,6 +242,7 @@
     {rangeLowMgdl}
     {rangeHighMgdl}
     light={look.sky.light}
+    mouse={() => mouse}
     {registry}
   />
 
@@ -292,9 +317,14 @@
     >
       {#if entry}
         {#key entry}
+          <!-- A slide that leaves keeps the colors of its own chapter until it is gone. -->
+          {@const { accent } = CHAPTERS[entry.chapter]}
+          {@const sky = isDawn(entry.chapter) ? "dawn" : "night"}
           <section
             class="slide"
             data-story-slide
+            data-sky={sky}
+            style:--chapter-accent={accent}
             {@attach slideSection(entry)}
             aria-label={label(entry)}
             tabindex="-1"
@@ -335,7 +365,7 @@
     position: relative;
     z-index: 2;
     height: 100dvh;
-    width: min(100vw, calc(100dvh * 9 / 16));
+    width: min(100vw, max(100dvh * 9 / 16, 400px));
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -381,7 +411,8 @@
       background: color-mix(in oklab, var(--chapter-accent) 45%, transparent);
       color: var(--story-ink);
     }
-    :focus-visible {
+    /* The story and its slides take focus from a script, for screen readers: no frame for those. */
+    :focus-visible:not(main, [data-story-slide]) {
       outline: 2px solid var(--chapter-accent);
       outline-offset: 3px;
       border-radius: 6px;
@@ -390,6 +421,25 @@
       font-style: normal;
       font-weight: 600;
       color: var(--chapter-accent);
+    }
+  }
+  /* A phone held sideways: the chart stands beside the words, and both are smaller. The same query
+     in the slides and the pages of this folder. */
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
+    .wrapped-story {
+      --text-wrapped-lead: 24px;
+      --text-wrapped-body: 15px;
+      --text-wrapped-body--line-height: 1.35;
+      --text-wrapped-fig: 56px;
+    }
+    .frame {
+      width: min(100vw, 900px);
+    }
+    .chrome {
+      padding-top: 10px;
+    }
+    .chrome-row {
+      margin-top: 2px;
     }
   }
 </style>

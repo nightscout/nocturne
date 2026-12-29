@@ -158,6 +158,8 @@
 
   // Refreshed on every run, so the sidebar sees rules created since the parent loaded.
   let allRules = $state<AlertRuleResponse[]>([]);
+  /** The rules the last replay ran or left out by a switch: a rule that is off runs only under test. */
+  let replayedRules = $state<AlertRuleResponse[]>([]);
 
   /** `saved` with the rule under test first, when that rule is not one of them yet. */
   function withUnsavedRule(
@@ -281,6 +283,7 @@
           });
 
       allRules = withUnsavedRule(await rulesList, tested);
+      replayedRules = allRules.filter((r) => r.isEnabled !== false || r.id === tested?.id);
       result = replayResult ?? null;
       shownDisabledRuleIds = disabled;
     } catch (err) {
@@ -409,7 +412,8 @@
 
     <ReplayView
       {result}
-      rules={allRules}
+      rules={replayedRules}
+      namedRules={allRules}
       {editingRuleId}
       {editingTree}
       bind:disabledRuleIds

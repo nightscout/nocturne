@@ -22,6 +22,7 @@ public partial class PostgresImagePinTests
         Path.Combine("e2e", "docker-compose.yml"),
         Path.Combine("scripts", "test-gate.sh"),
         Path.Combine("scripts", "squash-migrations.cs"),
+        Path.Combine("scripts", "test-helm-install.sh"),
         Path.Combine("tests", "README.md"),
         Path.Combine("tests", "Shared", "Nocturne.Tests.Shared", "Infrastructure", "TestImages.cs"),
         Path.Combine("src", "Web", "packages", "portal", "src", "routes", "docs", "installation", "docker-compose", "+page.svelte"),
