@@ -1,10 +1,10 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import ListChecks from "@lucide/svelte/icons/list-checks";
+  import { Badge } from "#lib/components/ui/badge/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import * as Card from "#lib/components/ui/card/index.js";
   import type { PlanProductId } from "#lib/constants/setup-plan.js";
-  import { formatList } from "#lib/utils/formatting.js";
   import { guidePlan } from "./guide-plan.svelte.js";
   import { marksInSetup, planProductName, type PlanStage } from "./plan-meaning.svelte.js";
 
@@ -21,7 +21,6 @@
 
   const asked = $derived(owner ? guidePlan.asked : null);
   const inUse = $derived(owner && guidePlan.accepted.size > 0);
-  const names = (ids: PlanProductId[]) => formatList(ids.map(planProductName));
   const marked = $derived((asked ?? []).filter((id) => marksInSetup(id, stage)));
   const later = $derived((asked ?? []).filter((id) => !marksInSetup(id, stage)));
 
@@ -47,6 +46,16 @@
   }
 </script>
 
+{#snippet products(ids: PlanProductId[])}
+  <dd class="mt-1.5">
+    <ul class="flex flex-wrap gap-1.5">
+      {#each ids as id (id)}
+        <li><Badge variant="secondary">{planProductName(id)}</Badge></li>
+      {/each}
+    </ul>
+  </dd>
+{/snippet}
+
 {#if asked}
   <Card.Root size="flush" class="@container" data-testid="plan-question">
     <section class="flex flex-col gap-4 p-5 @xl:p-6" aria-labelledby="plan-question-title">
@@ -65,13 +74,13 @@
         {#if marked.length > 0}
           <div>
             <dt class="text-muted-foreground">Nocturne marks these in the setup</dt>
-            <dd class="font-medium">{names(marked)}</dd>
+            {@render products(marked)}
           </div>
         {/if}
         {#if later.length > 0}
           <div>
             <dt class="text-muted-foreground">This setup has no step for these</dt>
-            <dd class="font-medium">{names(later)}</dd>
+            {@render products(later)}
           </div>
         {/if}
       </dl>

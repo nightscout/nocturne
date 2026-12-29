@@ -421,9 +421,9 @@
         <!-- Said, not selected: a selected channel changes where alerts go when the form is saved. -->
         <p class="text-sm" data-testid="alerts-planned">
           {#if elsewhere}
-            In your plan: {formatList(plannedPlaces)}. Add them here.
+            In your plan: {formatList(plannedPlaces)}.
           {:else}
-            In your plan: {formatList(plannedPlaces)}. To add them, select "Send somewhere else".
+            In your plan: {formatList(plannedPlaces)}. To add a place, select "Send somewhere else".
           {/if}
         </p>
       {/if}

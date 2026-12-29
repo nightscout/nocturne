@@ -1156,7 +1156,7 @@ describe("the plan of a setup guide link", () => {
 
     await expect
       .element(page.getByTestId("alerts-planned"))
-      .toMatchTextContent(/In your plan: Discord and Email\. To add them/);
+      .toMatchTextContent(/In your plan: Discord and Email\. To add a place/);
     expect(form()).toEqual(before);
     expect(api.save).not.toHaveBeenCalled();
     expect(api.keep).not.toHaveBeenCalled();

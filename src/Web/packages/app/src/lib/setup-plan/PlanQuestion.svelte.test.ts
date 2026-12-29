@@ -7,6 +7,10 @@ import { readPlan, writePlan } from "./plan-storage.js";
 import PlanQuestion from "./PlanQuestion.svelte";
 
 const question = () => page.getByTestId("plan-question");
+const listed = (title: string) =>
+  [...question().getByText(title).element().parentElement!.querySelectorAll("li")].map((item) =>
+    collapsed(item.textContent)
+  );
 const inUse = () => page.getByTestId("plan-in-use");
 
 beforeEach(() => writePlan({ ids: ["dexcom", "nightscout", "discord", "clock"], accepted: false }));
@@ -24,12 +28,12 @@ describe("PlanQuestion", () => {
     await expect
       .element(question().getByRole("heading", { name: "Use the plan from your link?" }))
       .toBeVisible();
-    expect(collapsed(question().element().textContent)).toContain(
-      "Nocturne marks these in the setup Dexcom, Nightscout, and Discord"
-    );
-    expect(collapsed(question().element().textContent)).toContain(
-      "This setup has no step for these A clock"
-    );
+    expect(listed("Nocturne marks these in the setup")).toEqual([
+      "Dexcom",
+      "Nightscout",
+      "Discord",
+    ]);
+    expect(listed("This setup has no step for these")).toEqual(["A clock"]);
     expect(guidePlan.accepted.size).toBe(0);
     expect(readPlan()?.accepted).toBe(false);
     expect(request).not.toHaveBeenCalled();
@@ -39,9 +43,7 @@ describe("PlanQuestion", () => {
     await render(PlanQuestion, { stage: "hub", owner: true });
 
     await expect.element(question()).toBeVisible();
-    expect(collapsed(question().element().textContent)).toMatch(
-      /no step for these Nightscout.* and A clock/
-    );
+    expect(listed("This setup has no step for these")).toEqual(["Nightscout", "A clock"]);
   });
 
   it.each([
