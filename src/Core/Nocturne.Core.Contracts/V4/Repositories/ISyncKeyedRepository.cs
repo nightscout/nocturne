@@ -141,5 +141,8 @@ public sealed record ChangedRecord<TRecord>(IReadOnlyList<string> StoredKeys, do
 /// The outcome of <see cref="ISyncKeyedRepository{T}.UpsertAsync"/>: the persisted record and whether
 /// it was inserted rather than updated in place.
 /// </summary>
+/// <param name="Record">The persisted record, or the one sent where <paramref name="LeftAsStored"/>.</param>
+/// <param name="Created">Whether the record was inserted.</param>
+/// <param name="LeftAsStored">Whether nothing was written, since the writer's history clamp hides the stored record.</param>
 /// <typeparam name="TRecord">The V4 record type.</typeparam>
-public sealed record SyncUpsert<TRecord>(TRecord Record, bool Created);
+public sealed record SyncUpsert<TRecord>(TRecord Record, bool Created, bool LeftAsStored = false);
