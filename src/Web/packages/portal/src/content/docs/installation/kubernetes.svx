@@ -11,12 +11,7 @@ installSteps:
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
-  import CodeBlock from '#lib/components/docs/CodeBlock.svelte';
-  import { docsSite } from '#lib/components/docs/site/site.svelte.js';
-  import guideValues from '#lib/release/helm/guide-values.yaml?raw';
-
-  // The file's domain is the placeholder of the docs, in two parts so that the build leaves it alone.
-  const values = $derived(guideValues.replaceAll(['nocturne', 'example.com'].join('.'), docsSite.shown));
+  import KubernetesValues from '#lib/components/docs/install/KubernetesValues.svelte';
 </script>
 
 # Kubernetes
@@ -98,7 +93,7 @@ Copy these lines to a file with the name `my-values.yaml`. Change the domain, th
 of the database, the class of your ingress controller and the name of your certificate
 issuer.
 
-<CodeBlock code={values} />
+<KubernetesValues />
 
 If you do not use cert-manager, remove the `annotations` lines and put your certificate in
 the Secret `nocturne-tls`.
