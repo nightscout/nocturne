@@ -194,6 +194,12 @@ public class GlookoCgmReading : IGlookoDeletable
 
     [JsonPropertyName("trend")] public string? Trend { get; set; }
 
+    /// <summary>
+    /// When the reading was uploaded, by the name this feed would give it. No captured answer shows whether it is sent.
+    /// </summary>
+    [JsonPropertyName("sync_timestamp"), JsonConverter(typeof(StringOrMissingConverter))]
+    public string? SyncTimestamp { get; set; }
+
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("soft_deleted")] public bool? SoftDeleted { get; set; }

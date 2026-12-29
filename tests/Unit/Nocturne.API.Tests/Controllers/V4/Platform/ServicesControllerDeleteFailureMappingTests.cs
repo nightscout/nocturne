@@ -131,6 +131,25 @@ public class ServicesControllerDeleteFailureMappingTests
             .Which.Extensions.Should().Contain(ProblemCodeExtensions.CodeExtension, code);
     }
 
+    [Theory]
+    [InlineData(ConnectorId, "sync_running")]
+    [InlineData(OuraConnectorConfiguration.Name, "import_running")]
+    public async Task DeleteDataSourceData_SyncRunning_Returns409_WithACodeForWhatIsRunning(string connector, string code)
+    {
+        _ = typeof(OuraConnectorConfiguration);
+        _dataSourceService
+            .Setup(s => s.DeleteDataSourceDataAsync("ds-1", It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(DataSourceDeleteResult.Failed(
+                connector, DataSourceDeleteError.SyncRunning, "A delete is running"));
+
+        var response = await CreateController().DeleteDataSourceData("ds-1", cancellationToken: CancellationToken.None);
+
+        var conflict = response.Result.Should().BeOfType<ObjectResult>().Subject;
+        conflict.StatusCode.Should().Be(409);
+        conflict.Value.Should().BeOfType<ProblemDetails>()
+            .Which.Extensions.Should().Contain(ProblemCodeExtensions.CodeExtension, code);
+    }
+
     [Fact]
     public void ListingConnectionsIsRefusedToADelegatedCredential()
     {

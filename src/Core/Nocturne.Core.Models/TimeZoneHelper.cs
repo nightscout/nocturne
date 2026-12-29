@@ -125,21 +125,15 @@ public static class TimeZoneHelper
     }
 
     /// <summary>
-    /// Attempts an exact <see cref="TimeZoneInfo.FindSystemTimeZoneById(string)"/> lookup, returning
-    /// <see langword="false"/> instead of throwing when the ID is unknown or the zone data is invalid.
+    /// An exact lookup that answers <see langword="false"/> for every id that names no readable zone. On Linux
+    /// <see cref="TimeZoneInfo.FindSystemTimeZoneById(string)"/> throws a <see cref="System.Security.SecurityException"/>
+    /// for a region alone (<c>America</c>), which is a directory of the zone database.
     /// </summary>
     private static bool TryFindSystemTimeZone(string id, out TimeZoneInfo timeZone)
     {
-        try
-        {
-            timeZone = TimeZoneInfo.FindSystemTimeZoneById(id);
-            return true;
-        }
-        catch (Exception ex) when (ex is TimeZoneNotFoundException or InvalidTimeZoneException)
-        {
-            timeZone = TimeZoneInfo.Utc;
-            return false;
-        }
+        var known = TimeZoneInfo.TryFindSystemTimeZoneById(id, out var found);
+        timeZone = found ?? TimeZoneInfo.Utc;
+        return known;
     }
 
     /// <summary>

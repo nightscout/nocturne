@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Tests.Controllers.Admin;
 
@@ -57,5 +58,27 @@ public class TenantControllerDeleteTests
         var act = () => _controller.Delete(id, CancellationToken.None);
 
         await act.Should().ThrowAsync<InvalidOperationException>();
+    }
+
+    [Fact]
+    public async Task Update_AnswersConflict_WhenItActivatesATenantWhoseDeletionHasStarted()
+    {
+        var id = Guid.NewGuid();
+        _controller.HttpContext.Items["AuthContext"] = new AuthContext
+        {
+            IsAuthenticated = true,
+            AuthType = AuthType.InstanceKey,
+            IsPlatformAdmin = true,
+        };
+        _tenantService
+            .Setup(s => s.UpdateAsync(id, "Back", true, null, It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TenantDeletionStartedException(id));
+
+        var result = await _controller.Update(id, new UpdateTenantRequest("Back", IsActive: true), CancellationToken.None);
+
+        var refused = result.Should().BeOfType<ObjectResult>().Subject;
+        refused.StatusCode.Should().Be(StatusCodes.Status409Conflict);
+        refused.Value.Should().BeOfType<ProblemDetails>()
+            .Which.Extensions["code"].Should().Be(TenantDeletionStartedException.Code);
     }
 }

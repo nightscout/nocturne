@@ -113,9 +113,9 @@ internal static class UploaderBatteryProperty
             : $"{reading.Battery}%")
         + (reading.IsCharging ? "⚡" : "");
 
-    /// <summary>The voltage in volts; a value above 1000 is millivolts. Null for none or 0.</summary>
+    /// <summary>The voltage in volts; a value above 1000 is millivolts. Null for none, 0 or one that is not finite.</summary>
     private static double? Volts(BatteryReading reading) =>
-        reading.Voltage is not > 0 ? null
+        reading.Voltage is not (> 0 and < double.PositiveInfinity) ? null
         : reading.Voltage > 1000 ? reading.Voltage / 1000
         : reading.Voltage;
 

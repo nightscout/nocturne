@@ -3,7 +3,12 @@ import { errorStatus } from "#lib/forms/submit-error.js";
 import { answerUnauthorizedQuery } from "#lib/server/unauthorized.js";
 import { guestLocals } from "#lib/test-utils/guest-locals.js";
 
-vi.mock("$app/env/private", () => ({ INSTANCE_KEY: "an-instance-signing-secret" }));
+vi.mock("$app/env/private", () => ({
+  ForwardedHeaders__ForwardLimit: undefined,
+  ForwardedHeaders__KnownNetworks: undefined,
+  ForwardedHeaders__KnownProxies: undefined,
+  INSTANCE_KEY: "an-instance-signing-secret",
+}));
 
 let locals: Record<string, unknown>;
 

@@ -13,7 +13,9 @@ internal static class GlucoseCoverage
     /// <summary>
     /// The time each reading covers, which may run into the next reading's: a reading left out of a figure takes
     /// nothing from the one before it. <paramref name="cadences"/> holds the catalogue cadence, in minutes, of the
-    /// registered devices that have one.
+    /// registered devices. A source that passes on fewer readings than the sensor takes
+    /// (<see cref="GlucoseCadence.SourceIntervalMinutes"/>) has each of them stand for its own interval. That is read a day
+    /// at a time: a day at one minute holds as many readings as five days at five minutes, and would speak for them.
     /// </summary>
     internal static List<(SensorGlucose Reading, DateTime Start, DateTime End)> Credit(
         IReadOnlyCollection<SensorGlucose> readings, IReadOnlyDictionary<Guid, double> cadences)
@@ -21,16 +23,31 @@ internal static class GlucoseCoverage
         var credited = new List<(SensorGlucose, DateTime, DateTime)>(readings.Count);
         foreach (var stream in readings.GroupBy(CanonicalGlucoseStream.StreamKey, StringComparer.Ordinal))
         {
-            var ordered = stream.OrderBy(reading => reading.Mills).ToList();
-            var cadence = TimeSpan.FromMinutes(
-                ordered[0].PatientDeviceId is { } id && cadences.TryGetValue(id, out var registered)
-                    ? registered
-                    : GlucoseCadence.SeriesCadenceMinutes(GlucoseCadence.ReadingIntervals(ordered)));
-
-            credited.AddRange(ordered.Select(reading => (reading, reading.Timestamp, reading.Timestamp + cadence)));
+            if (stream.First().PatientDeviceId is { } id && cadences.TryGetValue(id, out var registered))
+            {
+                foreach (var source in stream.GroupBy(reading => (reading.DataSource, reading.Device)))
+                {
+                    var sent = SourceInterval(source, registered);
+                    foreach (var day in source.GroupBy(reading => reading.Timestamp.Date))
+                        Add(day, Math.Max(registered, SourceInterval(day, registered) ?? sent ?? 0));
+                }
+            }
+            else
+            {
+                Add(stream, GlucoseCadence.SeriesCadenceMinutes(Intervals(stream)));
+            }
         }
 
         return credited;
+
+        static double[] Intervals(IEnumerable<SensorGlucose> series) =>
+            GlucoseCadence.ReadingIntervals([.. series.OrderBy(reading => reading.Mills)]);
+
+        static double? SourceInterval(IEnumerable<SensorGlucose> series, double sensorMinutes) =>
+            GlucoseCadence.SourceIntervalMinutes(Intervals(series), sensorMinutes);
+
+        void Add(IEnumerable<SensorGlucose> series, double minutes) =>
+            credited.AddRange(series.Select(reading => (reading, reading.Timestamp, reading.Timestamp + TimeSpan.FromMinutes(minutes))));
     }
 
     /// <summary>

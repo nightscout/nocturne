@@ -47,6 +47,10 @@ public interface ILegacySocketCollection
     /// is null, deleting a stored one.
     /// </summary>
     bool Permits(JsonObject? document, IReadOnlySet<string> writeScopes);
+
+    /// <summary><see cref="Permits"/> for a <c>dbAdd</c>, whose ids may name a stored document.</summary>
+    Task<bool> PermitsAddAsync(JsonObject document, IReadOnlySet<string> writeScopes, CancellationToken cancellationToken) =>
+        Task.FromResult(Permits(document, writeScopes));
 }
 
 /// <summary>
@@ -260,7 +264,7 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         try
         {
             Merge(record, [.. set.Select(field => field.Key)], unset, () => JsonMergePatch.ApplyInPlace(
-                record, PatchOf(set), KeepSent, unset, options: NightscoutJsonBody.Options));
+                record, PatchOf(WithTextForNumbers(set)), KeepSent, unset, options: NightscoutJsonBody.Options));
         }
         catch (JsonException)
         {
@@ -276,6 +280,10 @@ public abstract class LegacySocketCollection<T> : ILegacySocketCollection where 
         await DeleteAsync(await CurrentIdAsync(id, cancellationToken), cancellationToken);
 
     public bool Permits(JsonObject? document, IReadOnlySet<string> writeScopes) => Permits([], document, writeScopes);
+
+    public virtual Task<bool> PermitsAddAsync(
+        JsonObject document, IReadOnlySet<string> writeScopes, CancellationToken cancellationToken) =>
+        Task.FromResult(Permits(document, writeScopes));
 
     /// <summary>
     /// <see cref="ILegacySocketCollection.Permits"/> for storing <paramref name="document"/> over

@@ -979,7 +979,7 @@ public class PersonEditsTests : IDisposable
         "WrittenLive", "WriteBackSentFingerprint", "StayedCopyIds", "UpstreamFingerprint", "DeviceId", "PumpRecordId",
         "BolusCalculationId", "ApsSnapshotId", "IsInferred", "InferenceHidden", "LatestPossibleMills",
         "LegacyIdHash", "SplitCarbsHash", "CreatedBySubjectId", "Moved", "IsSecondaryStream", "Rssi", "Source", "SupersededById",
-        "ReopenedIntoWindow", "CreatedAt", "UpdatedAt",
+        "ReopenedIntoWindow", "CreatedAt", "UpdatedAt", "OriginalId", "EnteredBy", "OriginSource",
     ];
 
     [Theory]
@@ -992,6 +992,11 @@ public class PersonEditsTests : IDisposable
     [InlineData(typeof(BasalInjectionEntity), "Timestamp,Units,InsulinContextJson,Notes")]
     [InlineData(typeof(SensorGlucoseEntity), "Timestamp,Mgdl,GlucoseProcessing,SmoothedMgdl,UnsmoothedMgdl,OutsideSensorRange,Direction,TrendRate,Noise,Filtered,Unfiltered,Delta,Quality,SensorStatus")]
     [InlineData(typeof(StateSpanEntity), "StartTimestamp,EndTimestamp,State,Category,MetadataJson")]
+    [InlineData(typeof(BodyWeightEntity), "Mills,WeightKg,BodyFatPercent,LeanMassKg")]
+    [InlineData(typeof(HeartRateEntity), "Timestamp,Bpm,Accuracy", "Type")]
+    [InlineData(typeof(StepCountEntity), "Timestamp,Metric", "Type")]
+    [InlineData(typeof(FluidIntakeEntity), "Timestamp,VolumeMl")]
+    [InlineData(typeof(SleepSessionEntity), "StartTime,EndTime,DurationMs,Timezone,Type,IsMainSleep,TotalSleepMs,TotalAwakeMs,DeepSleepMs,LightSleepMs,RemSleepMs,SleepLatencyMs,Efficiency,RestlessPeriods,SleepScore,AvgHeartRate,MinHeartRate,AvgHrv,AvgBreathRate,AvgSpo2,MetadataJson", "DetectionMethod,SourceDevice,SourceApp")]
     public void Every_column_is_a_persons_to_change_or_follows_the_source(Type entity, string editable, string followsToo = "")
     {
         var columns = _context.Model.FindEntityType(entity)!.GetProperties().Where(p => !p.IsShadowProperty()).Select(p => p.Name);
@@ -999,10 +1004,12 @@ public class PersonEditsTests : IDisposable
         columns.Where(c => !FollowTheSource.Contains(c) && !followsToo.Split(',').Contains(c)).Should().BeEquivalentTo(editable.Split(','));
     }
 
+    /// <remarks>Two rows of the tables that keep an original id are never joined: they hold no duplicate links.</remarks>
     [Fact]
-    public void Two_rows_of_one_record_join_their_edits_in_every_table_that_marks_them()
+    public void Two_rows_of_one_record_join_their_edits_in_every_table_that_joins_rows()
     {
-        foreach (var type in _context.Model.GetEntityTypes().Select(entity => entity.ClrType).Where(typeof(IPersonEditedEntity).IsAssignableFrom))
+        foreach (var type in _context.Model.GetEntityTypes().Select(entity => entity.ClrType)
+                     .Where(type => typeof(IPersonEditedEntity).IsAssignableFrom(type) && !typeof(IOriginalIdentified).IsAssignableFrom(type)))
         {
             var (kept, copy) = ((IPersonEditedEntity)Activator.CreateInstance(type)!, (IPersonEditedEntity)Activator.CreateInstance(type)!);
             copy.EditedFields = [nameof(IV4TimeSeriesEntity.Timestamp)];
@@ -1069,8 +1076,12 @@ public class PersonEditsTests : IDisposable
     {
         var row = new TempBasalEntity
         {
-            DataSource = DataSources.NightscoutConnector, Rate = 1.3, ExtendedBolusRate = 0.5, RateFromSchedule = true,
-            Origin = "ExtendedBolus", EditedFields = ["Rate"],
+            DataSource = DataSources.NightscoutConnector,
+            Rate = 1.3,
+            ExtendedBolusRate = 0.5,
+            RateFromSchedule = true,
+            Origin = "ExtendedBolus",
+            EditedFields = ["Rate"],
         };
 
         PersonEdits.Write(row, new SystemAuditContext(), () => (row.Rate, row.ExtendedBolusRate) = (1.8, 1));

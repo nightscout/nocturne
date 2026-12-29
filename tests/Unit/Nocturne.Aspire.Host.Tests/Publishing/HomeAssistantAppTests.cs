@@ -499,7 +499,7 @@ public class HomeAssistantAppTests
         handles.Should().OnlyContain(handle => !handle.Split(" -> ")[0].Contains(' '),
             "Caddy refuses a handle with more than one path matcher");
         routes.Should().Contain("reverse_proxy 127.0.0.1:5080 {");
-        routes.Should().Contain("header_up X-Forwarded-For {http.request.client_ip}");
+        routes.Should().Contain("header_up X-Forwarded-For {client_ip}");
     }
 
     [Fact]

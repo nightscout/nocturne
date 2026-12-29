@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
 
@@ -11,9 +12,12 @@ namespace Nocturne.API.Validators.V4;
 /// <seealso cref="Controllers.V4.Devices.PumpSnapshotController"/>
 public class UpsertPumpSnapshotRequestValidator : AbstractValidator<UpsertPumpSnapshotRequest>
 {
-    public UpsertPumpSnapshotRequestValidator()
+    public UpsertPumpSnapshotRequestValidator() : this(TimeProvider.System) { }
+
+    public UpsertPumpSnapshotRequestValidator(TimeProvider time)
     {
-        RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.Timestamp).TimestampRequired().NotFutureDated(time);
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();
@@ -25,5 +29,9 @@ public class UpsertPumpSnapshotRequestValidator : AbstractValidator<UpsertPumpSn
         RuleFor(x => x.PumpStatus).MaximumLength(ColumnLengths.PumpSnapshot.PumpStatus);
         RuleFor(x => x.PumpMode).MaximumLength(ColumnLengths.PumpSnapshot.PumpMode);
         RuleFor(x => x.Clock).MaximumLength(ColumnLengths.PumpSnapshot.Clock);
+        RuleFor(x => x.Reservoir).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.BatteryVoltage).WithinLimit(ValueLimits.Unscaled);
+        RuleFor(x => x.Iob).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.BolusIob).WithinLimit(ValueLimits.InsulinUnits);
     }
 }

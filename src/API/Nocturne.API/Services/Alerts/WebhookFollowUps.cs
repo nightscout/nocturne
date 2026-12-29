@@ -89,7 +89,7 @@ internal sealed class WebhookFollowUps(
         bool onlyOnce,
         Func<AlertPayload, AlertExcursionEntity, AlertInstanceEntity, AlertPayload> describe)
     {
-        if (tenantAccessor.Context is not { } tenant)
+        if (tenantAccessor.Context is not { IsDemo: false } tenant)
             return;
 
         AsyncServiceScope? scope = null;

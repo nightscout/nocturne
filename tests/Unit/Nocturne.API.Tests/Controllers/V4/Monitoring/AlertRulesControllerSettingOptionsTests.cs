@@ -47,7 +47,7 @@ public class AlertRulesControllerSettingOptionsTests
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<ILogger<AlertRulesController>>(),
-            TimeProvider.System);
+            TimeProvider.System).AsOwner();
     }
 
     [Fact]
