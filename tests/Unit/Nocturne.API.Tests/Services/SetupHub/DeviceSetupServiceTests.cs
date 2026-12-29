@@ -338,31 +338,24 @@ public class DeviceSetupServiceTests : IDisposable
             AidAlgorithm = (AidAlgorithm?)AidAlgorithm.Loop,
             IsCurrent = true,
         });
-        _deviceHistory.Verify(h => h.ExplainAsync(
-            null, It.Is<PatientDevice>(d => d.CatalogId == "omnipod-dash"), It.IsAny<CancellationToken>()), Times.Once);
+        _deviceHistory.Verify(h => h.ExplainWrittenAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task ConfirmingAnotherCgm_ExplainsTheRecordsOfBoth_OnceBothAreStored()
     {
         await _service.ConfirmDeviceAsync("dexcom-g6", null, CancellationToken.None);
-        _deviceHistory.Invocations.Clear();
-        List<(string? Before, DateOnly? EndedBefore, string? Now, DateOnly? EndsNow, int Stored)> explained = [];
+        List<(string? CatalogId, DateOnly? End)> explained = [];
         _deviceHistory
-            .Setup(h => h.ExplainAsync(It.IsAny<PatientDevice?>(), It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()))
-            .Returns(async (PatientDevice? previous, PatientDevice current, CancellationToken _) =>
-            {
-                explained.Add((previous?.CatalogId, previous?.EndDate, current.CatalogId, current.EndDate, await _db.PatientDevices.CountAsync()));
-                return true;
-            });
+            .Setup(h => h.ExplainWrittenAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyCollection<Guid> written, CancellationToken _) => explained.AddRange(
+                (await _db.PatientDevices.AsNoTracking().Where(d => d.UnexplainedSince != null && written.Contains(d.Id)).ToListAsync()).Select(d => (d.CatalogId, d.EndDate))));
 
         await _service.ConfirmDeviceAsync("dexcom-g7", null, CancellationToken.None);
 
         var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(
             _clock.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Pacific/Auckland")).DateTime);
-        explained.Should().Equal(
-            ("dexcom-g6", null, "dexcom-g6", today, 2),
-            (null, null, "dexcom-g7", null, 2));
+        explained.Should().BeEquivalentTo([((string?)"dexcom-g6", (DateOnly?)today), ("dexcom-g7", null)]);
     }
 
     [Fact]
