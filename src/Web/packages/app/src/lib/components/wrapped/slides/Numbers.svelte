@@ -59,7 +59,7 @@
         Your sensor kept count all year.
       </p>
     {/if}
-    <div class="plot year-ring" use:plot={{ slide: entry, build: yearRing(yearDays) }}>
+    <div class="plot year-ring" data-square use:plot={{ slide: entry, build: yearRing(yearDays) }}>
       <svg viewBox="0 0 100 100" aria-hidden="true" class="wrapped-rise" style:--d="1400ms">
         <circle cx="50" cy="50" r={ringRadius(view.range.low, 50)} class="band-edge" />
         <circle cx="50" cy="50" r={ringRadius(view.range.high, 50)} class="band-edge" />
@@ -354,5 +354,13 @@
   strong {
     font-weight: 700;
     color: var(--story-ink);
+  }
+  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+    .year-count {
+      font-size: 32px;
+    }
+    .col-fig {
+      font-size: 34px;
+    }
   }
 </style>

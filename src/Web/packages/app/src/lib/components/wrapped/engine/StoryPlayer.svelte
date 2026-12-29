@@ -368,7 +368,7 @@
     position: relative;
     z-index: 2;
     height: 100dvh;
-    width: min(100vw, calc(100dvh * 9 / 16));
+    width: min(100vw, max(100dvh * 9 / 16, 400px));
     margin: 0 auto;
     display: flex;
     flex-direction: column;
@@ -424,6 +424,25 @@
       font-style: normal;
       font-weight: 600;
       color: var(--chapter-accent);
+    }
+  }
+  /* A phone held sideways: the chart stands beside the words, and both are smaller. The same query
+     in the slides and the pages of this folder. */
+  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+    .wrapped-story {
+      --text-wrapped-lead: 24px;
+      --text-wrapped-body: 15px;
+      --text-wrapped-body--line-height: 1.35;
+      --text-wrapped-fig: 56px;
+    }
+    .frame {
+      width: min(100vw, 900px);
+    }
+    .chrome {
+      padding-top: 10px;
+    }
+    .chrome-row {
+      margin-top: 2px;
     }
   }
 </style>

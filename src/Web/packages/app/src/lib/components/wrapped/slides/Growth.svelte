@@ -216,4 +216,19 @@
     align-items: baseline;
     gap: 12px;
   }
+  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+    /* The names of the two charts, under them. */
+    .pair {
+      position: absolute;
+      inset: auto 24px 12px 53%;
+      margin: 0;
+    }
+    .state {
+      justify-items: start;
+      margin: 14px 0 26px;
+    }
+    .back-fig {
+      margin-top: 12px;
+    }
+  }
 </style>

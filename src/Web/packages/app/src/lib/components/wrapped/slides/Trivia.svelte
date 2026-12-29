@@ -291,6 +291,7 @@
     </p>
     <div
       class="plot square"
+      data-square
       use:plot={{ slide: entry, build: noonMidnight(noon.pairs ?? [], noon.matchedDays ?? []) }}
     >
       <svg

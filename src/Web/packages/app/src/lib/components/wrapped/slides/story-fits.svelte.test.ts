@@ -1,0 +1,243 @@
+import { render } from "vitest-browser-svelte";
+import { page, userEvent } from "vitest/browser";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  WrappedArchetype,
+  WrappedSlideKind,
+  WrappedTraitId,
+  WrappedUnit,
+  type WrappedSlide,
+  type WrappedStory,
+} from "@nocturne/api-client";
+import PublicStory from "../public/PublicStory.svelte";
+import { PAYLOADS, night, trace } from "./slide-payloads.fixtures.js";
+
+vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("#lib/stores/appearance-store.svelte.js")>()),
+  regionFormat: { current: "en-US" },
+  preferredLanguage: { current: "en" },
+}));
+
+const K = WrappedSlideKind;
+
+const histogram = (from: number, to: number) => ({
+  histogramFrom: from,
+  histogramStep: 0.1,
+  counts: Array.from({ length: Math.round((to - from) * 10) + 1 }, (_, i) => 90 - Math.abs(40 - i)),
+});
+
+/** The payloads, with the most words and the largest numbers a full year gives. */
+const FULLEST: Partial<Record<WrappedSlideKind, Partial<WrappedSlide>>> = {
+  [K.Readings]: { readings: { count: 105_120 } },
+  [K.Decisions]: { decisions: { doses: 21_900, meals: 10_950 } },
+  [K.Loop]: { loop: { changes: 105_120, unannounced: 1_095 } },
+  [K.LongestRun]: {
+    longestRun: { ...PAYLOADS[K.LongestRun]!.longestRun, hours: 8_760 },
+  },
+  [K.SteadyMeals]: {
+    steadyMeals: { count: 10_950, percent: 88.8, curves: Array.from({ length: 12 }, () => night) },
+  },
+  [K.Archetype]: {
+    archetype: {
+      archetype: WrappedArchetype.WeekendRider,
+      traits: [
+        { id: WrappedTraitId.WeekendTir, value: 79 },
+        { id: WrappedTraitId.Cv, value: 31 },
+        { id: WrappedTraitId.WeekendTir, value: 79 },
+      ].map((trait, i) => (i === 2 ? { id: Object.values(WrappedTraitId)[0]!, value: 7 } : trait)),
+    },
+  },
+  [K.Favourite]: { favourite: { value: 5.8, times: 2_345, ...histogram(2.2, 16.6) } },
+  [K.NeverSeen]: { neverSeen: { value: 9.7, seen: 61, of: 62, ...histogram(3.9, 10) } },
+  [K.RepeatedDigits]: {
+    repeatedDigits: {
+      values: [2.2, 3.3, 4.4, 5.5, 6.6, 7.7, 8.8, 9.9],
+      labels: [5.5, 6.6, 7.7, 8.8, 9.9],
+      times: 10_289,
+      ...histogram(2.2, 11),
+    },
+  },
+  [K.TimeZones]: {
+    timeZones: {
+      count: 4,
+      home: "Europe/London",
+      zones: ["Europe/London", "America/New_York", "Asia/Tokyo", "Australia/Sydney"].map(
+        (zone) => ({ zone })
+      ),
+      trips: [],
+    },
+  },
+  [K.Compression]: { compression: { count: 1_095 } },
+  [K.Lineup]: {
+    lineup: {
+      devices: ["Dexcom G7", "Omnipod DASH", "Trio", "Contour Next One", "Garmin Venu 3"].map(
+        (name) => ({ name })
+      ),
+      since: "2024-02-04",
+    },
+  },
+  [K.Coda]: {
+    coda: {
+      archetype: WrappedArchetype.WeekendRider,
+      readings: 105_120,
+      tirPercent: 100,
+      headlines: [K.Steps, K.Heartbeats, K.Tower],
+    },
+  },
+};
+
+/** The chapters in the story's order, each with its slides. */
+const CHAPTERS: [string, WrappedSlideKind[]][] = [
+  ["Cover", [K.Cover]],
+  ["Numbers", [K.Readings, K.Kit, K.Decisions, K.Loop, K.SharedWork]],
+  ["Moments", [K.BestDay, K.LongestRun, K.FullDays, K.BestMonth]],
+  ["Rhythm", [K.GoldenHour, K.Weekday, K.TypicalDay, K.Archetype]],
+  ["Meals", [K.SteadyMeals, K.PreBolus, K.Walks]],
+  [
+    "Odd",
+    [
+      K.Favourite,
+      K.NeverSeen,
+      K.RepeatedDigits,
+      K.DateMatch,
+      K.ClockMatch,
+      K.NoonMidnight,
+      K.FiveInARow,
+      K.Milestone,
+      K.FlattestHour,
+      K.CarbNumber,
+      K.SignatureBolus,
+      K.Teacup,
+      K.Tower,
+      K.Steps,
+      K.TimeZones,
+      K.Heartbeats,
+    ],
+  ],
+  ["Nights", [K.Compression, K.BestNight, K.SleptSteady, K.BusyNight]],
+  ["Growth", [K.Growth]],
+  ["Back", [K.ComingBack]],
+  ["Crew", [K.Crew, K.Lineup]],
+  ["Coda", [K.Coda]],
+];
+
+const story: WrappedStory = {
+  year: 2026,
+  unit: WrappedUnit.Mmol,
+  hour12: true,
+  rangeLowMgdl: 70,
+  rangeHighMgdl: 180,
+  days: Array.from({ length: 365 }, (_, day) => ({
+    day,
+    date: new Date(Date.UTC(2026, 0, 1 + day)).toISOString().slice(0, 10),
+    tirPercent: 50 + (day % 50),
+    full: day % 40 === 0,
+    coverage: 1,
+  })),
+  dots: Array.from({ length: 1460 }, (_, i) => ({
+    day: Math.floor(i / 4),
+    minute: (i % 4) * 360 + 90,
+    mgdl: trace[(i * 37) % trace.length]!,
+  })),
+  slides: CHAPTERS.flatMap(([chapter, kinds]) =>
+    kinds.map((kind) => ({ kind, chapter, seconds: 600, ...PAYLOADS[kind], ...FULLEST[kind] }))
+  ) as WrappedSlide[],
+};
+
+interface Words {
+  text: string;
+  box: DOMRect;
+}
+
+/** Each line of words on the slide, with the box of its letters rather than of its line. */
+function wordsOf(slide: Element): Words[] {
+  const out: Words[] = [];
+  const walker = document.createTreeWalker(slide, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const text = node.textContent!.trim();
+    const parent = node.parentElement!;
+    if (!text || parent.closest(".sr-only")) continue;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const size = parseFloat(getComputedStyle(parent).fontSize);
+    for (const { x, y, width, height } of range.getClientRects()) {
+      if (width === 0) continue;
+      const letters = parent.closest("svg") ? height : Math.min(height, size * 0.8);
+      out.push({ text, box: new DOMRect(x, y + (height - letters) / 2, width, letters) });
+    }
+  }
+  return out;
+}
+
+const overlap = (a: DOMRect, b: DOMRect) =>
+  Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 &&
+  Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1;
+
+/** What of the slide does not fit: words off the screen, under the top bar or over other words. */
+function misfits(slide: Element): string[] {
+  const words = wordsOf(slide);
+  const bar = document.querySelector("header")!.getBoundingClientRect().bottom;
+  const out: string[] = [];
+  const say = ({ text, box }: Words) =>
+    `"${text.replace(/\s+/g, " ").slice(0, 30)}" at ${[box.left, box.top, box.right, box.bottom].map(Math.round).join(" ")}`;
+  for (const w of words) {
+    if (w.box.left < 0 || w.box.right > innerWidth || w.box.bottom > innerHeight)
+      out.push(`off the screen: ${say(w)}`);
+    if (w.box.top < bar - 1) out.push(`under the top bar: ${say(w)}`);
+  }
+  words.forEach((a, i) =>
+    words.slice(i + 1).forEach((b) => {
+      if (overlap(a.box, b.box)) out.push(`over each other: ${say(a)} and ${say(b)}`);
+    })
+  );
+  for (const el of slide.querySelectorAll("a, button")) {
+    const box = el.getBoundingClientRect();
+    if (box.bottom > innerHeight || box.top < bar) out.push(`button: ${el.textContent!.trim()}`);
+  }
+  for (const el of slide.querySelectorAll(".plot")) {
+    const box = el.getBoundingClientRect();
+    if (box.height < 100 || box.width < 150 || box.bottom > innerHeight || box.top < bar - 1)
+      out.push(`chart: ${[box.left, box.top, box.right, box.bottom].map(Math.round).join(" ")}`);
+  }
+  return out;
+}
+
+describe("the whole story on a phone", () => {
+  const still = document.createElement("style");
+  still.textContent = "* { animation: none !important; transition: none !important }";
+  beforeEach(() => void document.head.append(still));
+  afterEach(() => still.remove());
+
+  it.each([
+    ["held sideways", 667, 375],
+    ["held sideways, with the browser's bars", 667, 320],
+    ["held sideways, small", 568, 320],
+    ["held sideways, large", 932, 430],
+    ["upright", 375, 667],
+    ["upright, small", 360, 640],
+    ["upright, small, with the browser's bars", 375, 553],
+    ["upright, large", 412, 915],
+  ])("fits %s, %i by %i", { timeout: 60_000 }, async (_name, width, height) => {
+    await page.viewport(width, height);
+    await render(PublicStory, {
+      story,
+      referralLink: "https://example.com/",
+      title: "Shared year",
+    });
+    await document.fonts.ready;
+    const slides = () => [...document.querySelectorAll<HTMLElement>("[data-story-slide]")];
+    const found: Record<string, string[]> = {};
+    const seen = new Set<Element>();
+    for (;;) {
+      const slide = slides().at(-1)!;
+      if (seen.has(slide)) break;
+      seen.add(slide);
+      const out = misfits(slide);
+      if (out.length > 0)
+        found[`${seen.size} ${slide.textContent!.trim().replace(/\s+/g, " ").slice(0, 40)}`] = out;
+      await userEvent.keyboard("{ArrowRight}");
+    }
+    expect(seen.size).toBe(story.slides!.length + 9 + 1);
+    expect(JSON.stringify(found, null, 1)).toBe("{}");
+  });
+});

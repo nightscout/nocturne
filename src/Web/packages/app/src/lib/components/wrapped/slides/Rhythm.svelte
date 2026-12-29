@@ -112,7 +112,7 @@
       Your golden hour is
       <em>{hourText(hour, view.hour12)} to {hourText(hour + 1, view.hour12)}</em>.
     </p>
-    <div class="plot clock" use:plot={{ slide: entry, build: dayClock(hour) }}>
+    <div class="plot clock" data-square use:plot={{ slide: entry, build: dayClock(hour) }}>
       <svg viewBox="0 0 100 100" aria-hidden="true" class="wrapped-rise" style:--d="1500ms">
         <path d={arc(hour)} class="golden" />
         <circle cx="50" cy="50" r={ringRadius(view.range.low, 50)} class="band-ring" />
@@ -387,5 +387,26 @@
     padding: 8px 0;
     font-size: 15px;
     border-bottom: 1px solid color-mix(in oklab, var(--story-ink) 10%, transparent);
+  }
+  @media (max-height: 600px) {
+    .name {
+      font-size: 44px;
+    }
+  }
+  @media (max-height: 500px) and (min-aspect-ratio: 4 / 3) {
+    .you {
+      font-size: 18px;
+    }
+    .name {
+      margin-bottom: 6px;
+      font-size: 34px;
+    }
+    .traits {
+      margin-top: 8px;
+    }
+    .traits li {
+      padding: 4px 0;
+      font-size: 13px;
+    }
   }
 </style>
