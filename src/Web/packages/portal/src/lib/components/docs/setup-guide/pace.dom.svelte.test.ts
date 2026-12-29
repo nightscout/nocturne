@@ -17,6 +17,7 @@ import { copyFragment, readCopy } from "./plan-copy.js";
 import PlanMap from "./PlanMap.svelte";
 import { rangeOf } from "./pace.js";
 import { PRODUCTS } from "./products.js";
+import GuidePage from "./SetupGuide.svelte";
 import StepScreen from "./StepScreen.svelte";
 import type { ChapterId } from "./plan.js";
 import type { Answers, QuestionId } from "./types.js";
@@ -154,6 +155,25 @@ it("does not count again a plan from before, when the switch was off on another 
   const [step] = later.plan.chapters[0].steps;
   later.opened(later.find(step.id)!, false);
   expect(events("Guide Chapter Start")).toEqual([]);
+});
+
+it("does not count again after the switch on another page, when the guide stays in memory", () => {
+  guide.start();
+  plan(NEW);
+  setCounts(false);
+  for (const id of ["get-ready", "site", "first-reading"] as const) {
+    for (const step of chapter(id).steps) guide.finish(step);
+  }
+  setCounts(true);
+  sent = [];
+  const { id } = chapter("site").steps[0];
+  Object.assign(page, { url: new URL(`https://docs.example.com/docs/setup-guide#step/${id}`) });
+  show(GuidePage, {});
+  expect(text()).toContain("I see this");
+  guide.answer("glucose", ["libre2"]);
+  for (const { steps } of guide.plan.chapters) for (const step of steps) guide.finish(step);
+  expect(events("Guide Chapter Start")).toEqual([]);
+  expect(events("Guide Glucose")).toEqual([]);
 });
 
 it("counts a pageview for another page and for the first one, and not for another screen", () => {
