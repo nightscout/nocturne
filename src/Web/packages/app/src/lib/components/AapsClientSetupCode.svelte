@@ -80,7 +80,8 @@
     </p>
     <p class="text-muted-foreground text-center text-sm">
       {#if allowCommands}
-        This phone can read your data and send commands to your AAPS phone.
+        This phone can read your data and send commands to your AAPS phone. It can also read the
+        pairing keys of all paired phones, and change and delete your therapy settings.
       {:else}
         This phone can only read your data.
       {/if}
@@ -96,10 +97,11 @@
         <p class="text-muted-foreground text-sm">
           After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary
           target, or a profile switch. Your AAPS phone checks each command before it does it. With
-          its API token, the phone can also read all Nightscout settings, including the pairing keys
-          of all paired phones. It can change and delete your therapy settings in Nocturne, for
-          example your profiles and your patient record. When this is off, the phone cannot pair and
-          can only read your data.
+          its API token, the phone can also read, change, and delete all Nightscout settings,
+          including the pairing keys of all paired phones. It can change and delete your profiles,
+          and change your patient record. When this is off, the phone cannot pair and can only read
+          your data. To get the commands, your AAPS phone needs an API token with Nightscout
+          settings set to Full access.
         </p>
       </div>
       <Switch id="aaps-client-commands" bind:checked={allowCommands} disabled={loading} />

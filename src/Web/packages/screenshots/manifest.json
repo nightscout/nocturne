@@ -1533,13 +1533,13 @@
 		"anchors": {
 			"url": {
 				"x": 50,
-				"y": 888,
+				"y": 928,
 				"width": 1156,
 				"height": 72
 			},
 			"create-token": {
 				"x": 50,
-				"y": 1032,
+				"y": 1072,
 				"width": 299,
 				"height": 64
 			}

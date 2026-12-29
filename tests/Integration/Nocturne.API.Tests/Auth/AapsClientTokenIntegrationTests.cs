@@ -132,7 +132,8 @@ public class AapsClientTokenIntegrationTests(ApiIntegrationTestFixture fixture, 
         var token = await TokenAsync(tenants.SlugA, CommandScopes);
         using var client = await SignInAsync(tenants.SlugA, token);
 
-        // AAPS asks for each settings right on its own, at a path Nocturne does not serve, unless all six read "crud".
+        // AAPS asks for each settings right on its own, at a path Nocturne does not serve, unless all six read "crud",
+        // which Nocturne answers to every token.
         var permissions = (await SendAsync(client.GetAsync("/api/v3/status")))["result"]!["apiPermissions"]!;
         foreach (var collection in new[] { "devicestatus", "entries", "food", "profile", "settings", "treatments" })
             permissions[collection]!.GetValue<string>().Should().Be("crud", collection);
@@ -175,6 +176,7 @@ public class AapsClientTokenIntegrationTests(ApiIntegrationTestFixture fixture, 
         doc["date"] = 946_684_800_001;
         doc["utcOffset"] = 0;
         doc["app"] = "AAPS";
+        doc["schemaVersion"] = 1;
         return SendAsync(phone.PutAsJsonAsync($"{Settings}/{identifier}", doc));
     }
 
