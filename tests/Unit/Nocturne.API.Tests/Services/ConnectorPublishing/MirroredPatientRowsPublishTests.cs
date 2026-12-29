@@ -21,6 +21,7 @@ using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
+using Nocturne.Tests.Shared.Connectors;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -67,7 +68,7 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(),
             Devices(tenant),
             Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(),
-            Mock.Of<IDecomposedDeviceStatusKeys>(), new FakeTimeProvider(Now), new PublishSkipTally(), accessor,
+            Mock.Of<IDecomposedDeviceStatusKeys>(), new FakeTimeProvider(Now), new InMemoryConnectorStateStore(), new PublishSkipTally(), accessor,
             Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
     }
 

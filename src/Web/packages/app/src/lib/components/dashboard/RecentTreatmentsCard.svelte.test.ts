@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { awaitFirstReads, setListRead } from "#lib/test-stubs/test-realtime-store.js";
 const lookup = vi.hoisted(() => vi.fn());
-vi.mock("#lib/api/entries.remote.js", () => ({ getEntryByTreatmentId: lookup }));
+vi.mock("#lib/api/entries.remote.js", () => ({ getEntryById: lookup }));
 vi.mock("#lib/api/fresh-query.js", () => ({ fresh: async <T>(value: T) => value }));
 
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";

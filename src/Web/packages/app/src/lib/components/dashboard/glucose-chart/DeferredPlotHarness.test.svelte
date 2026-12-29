@@ -24,6 +24,7 @@
       time: number;
       insulin: number;
       treatmentId?: string;
+      recordId?: string;
       extendedPartInBasal?: boolean;
     }[];
     basalInjectionMarkers?: { id: string; time: number; units: number }[];

@@ -185,6 +185,8 @@ public class HostPersistenceGuardTests
                     CoversMembers: true, TypeName: "ReportDataSources"),
                 new("src/API/Nocturne.API/Services/Entries/EntryReadService.cs",
                     "names the table of a withheld reading in the tombstone it reports"),
+                new("src/API/Nocturne.API/Services/Realtime/StoredRecordCorrections.cs",
+                    "pairs each record type with its table to read the stored rows a correction announces"),
                 new("src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs",
                     "replays the stored readings so that the seeded alarms match them"),
                 new("src/API/Nocturne.API/Services/SetupHub/DeviceSetupService.cs",
