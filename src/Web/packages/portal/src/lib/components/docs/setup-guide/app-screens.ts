@@ -6,6 +6,7 @@ import type { ConnectorId, UploaderId } from "@nocturne/api-client/data-sources"
  */
 export const APP_SCREENS = [
   "/",
+  "/setup",
   "/setup/alerts",
   "/setup/connect-data",
   "/setup/sharing",

@@ -11,6 +11,7 @@
   import Check from "@lucide/svelte/icons/check";
   import Fingerprint from "@lucide/svelte/icons/fingerprint";
   import Globe from "@lucide/svelte/icons/globe";
+  import ListChecks from "@lucide/svelte/icons/list-checks";
   import Lock from "@lucide/svelte/icons/lock";
   import Smartphone from "@lucide/svelte/icons/smartphone";
   import QRCode from "qrcode";
@@ -592,6 +593,11 @@
                     <li class="flex gap-2.5">
                       <Smartphone class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />Use this
                       address, not {baseDomain}, in your apps.
+                    </li>
+                    <li class="flex gap-2.5">
+                      <ListChecks class="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />If you
+                      made a plan with the setup guide, open its link again from the guide when you
+                      are on your new site. A plan does not move to a new site.
                     </li>
                   </ul>
                 </div>

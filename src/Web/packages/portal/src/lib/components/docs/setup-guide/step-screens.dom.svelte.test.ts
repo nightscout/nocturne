@@ -236,7 +236,7 @@ describe("a step", () => {
 
     showStep(step);
     await press("Open my site");
-    expect(visits).toEqual(["https://sam.example.com/"]);
+    expect(visits).toEqual(["https://sam.example.com/setup#plan=dexcom.clock"]);
     await press("Open my site");
     // A second visit loads the page again, and what the person typed there is gone.
     expect(visits).toHaveLength(1);

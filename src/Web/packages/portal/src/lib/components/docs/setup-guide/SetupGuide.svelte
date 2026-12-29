@@ -5,9 +5,12 @@
   import ChapterDone from "./ChapterDone.svelte";
   import ClearPlan from "./ClearPlan.svelte";
   import CompleteScreen from "./CompleteScreen.svelte";
+  import CopyScreen from "./CopyScreen.svelte";
+  import DeviceScreen from "./DeviceScreen.svelte";
   import FrontPage from "./FrontPage.svelte";
   import { guide } from "./guide.svelte.js";
   import OnePage from "./OnePage.svelte";
+  import { readCopy } from "./plan-copy.js";
   import PlanMap from "./PlanMap.svelte";
   import QuestionScreen from "./QuestionScreen.svelte";
   import { screenOf } from "./screens.js";
@@ -20,8 +23,10 @@
   // The build has no hash and no saved plan, so it renders the front page.
   const asked = $derived(guide.started ? screenOf(page.url.hash) : screenOf(""));
   const started = $derived(guide.started && guide.begun);
+  const copy = $derived(guide.started ? readCopy(page.url.hash) : null);
   // Back can lead to a plan that the person deleted, or to a question that no longer applies.
   const screen = $derived.by(() => {
+    if (asked.kind === "copy") return copy ? asked : screenOf("");
     if (asked.kind === "question" && !guide.questions.includes(asked.id)) {
       return screenOf(started ? "#map" : "");
     }
@@ -62,6 +67,10 @@
     <CompleteScreen />
   {:else if screen.kind === "print"}
     <OnePage />
+  {:else if screen.kind === "device"}
+    <DeviceScreen />
+  {:else if copy}
+    <CopyScreen {copy} />
   {:else if screen.kind !== "front"}
     <PlanMap />
   {:else if started}
@@ -72,7 +81,9 @@
   {#if started}
     <div
       class="mt-10 border-t border-border pt-4 print:hidden {screen.kind === 'step' ||
-      screen.kind === 'print'
+      screen.kind === 'print' ||
+      screen.kind === 'device' ||
+      screen.kind === 'copy'
         ? 'mx-auto max-w-2xl'
         : ''}"
     >

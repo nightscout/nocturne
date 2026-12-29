@@ -16,12 +16,14 @@ export const PLAN_VIEW_IDS = [
   "guest-link",
   "public-link",
   "clock",
+  "phone-browser",
   "browser-extension",
   "windows-widget",
   "windows-tray",
   "pebble",
   "alexa",
   "sugarmate",
+  "sugarpixel",
   "nightwatch",
   "loopfollow",
 ] as const;
@@ -50,6 +52,27 @@ export const PLAN_PRODUCT_IDS: readonly PlanProductId[] = [
   ...PLAN_VIEW_IDS,
   ...PLAN_ALERT_IDS,
 ];
+
+/** Setup has no step for these. It can do nothing with a plan that has only them. */
+export const PLAN_IDS_WITHOUT_STEP: ReadonlySet<PlanProductId> = new Set([
+  "googlehealth",
+  "oura",
+  "clock",
+  "phone-browser",
+  "browser-extension",
+  "windows-widget",
+  "windows-tray",
+  "pebble",
+  "alexa",
+  "sugarmate",
+  "sugarpixel",
+  "nightwatch",
+  "loopfollow",
+  "sms",
+  "imessage",
+  "google-chat",
+  "ms-teams",
+]);
 
 const PARAMETER = "plan";
 const SEPARATOR = ".";

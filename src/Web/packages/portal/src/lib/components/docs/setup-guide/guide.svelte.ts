@@ -4,6 +4,8 @@ import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { planOf, readAnswers, selectedOptions } from "./answers.js";
 import { forgetInstallations } from "./installations.svelte.js";
+import type { PlanCopy } from "./plan-copy.js";
+import { planProducts } from "./plan-link.js";
 import { pictureOf } from "./picture.svelte.js";
 import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
 import { product } from "./products.js";
@@ -106,6 +108,8 @@ export class SetupGuide {
     TOPICS.filter((topic) => this.questions.some((id) => this.question(id).topic === topic))
   );
   readonly plan = $derived(planOf(this.reading, this.done));
+  /** What the setup of Nocturne can use of the plan. */
+  readonly products = $derived(planProducts(this.plan));
   readonly picture = $derived(pictureOf(this.reading, this.answers, this.plan));
   readonly connections = $derived(connections(this.plan, this.done));
   /** The part to do next. A part for later is never the next one. */
@@ -146,6 +150,7 @@ export class SetupGuide {
     pump: this.selected("pump")[0]?.title,
     alarms: this.alarms,
     moves: this.moves,
+    carries: this.products.length > 0,
   });
   readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);
 
@@ -290,8 +295,13 @@ export class SetupGuide {
     if (this.started) return;
     docsSite.start();
     try {
-      const saved = readSaved(localStorage.getItem(STORAGE_KEY));
-      if (saved) this.load(saved);
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const saved = readSaved(raw);
+      if (saved) {
+        this.load(saved);
+        // A visit is a use, so the days start again.
+        this.save();
+      } else if (raw !== null) localStorage.removeItem(STORAGE_KEY);
     } catch {
       // Storage is blocked. The guide then starts empty.
     }
@@ -305,6 +315,16 @@ export class SetupGuide {
   sync({ key, newValue }: Pick<StorageEvent, "key" | "newValue">): void {
     if (key !== null && key !== STORAGE_KEY) return;
     this.load(readSaved(newValue) ?? EMPTY);
+  }
+
+  /**
+   * Takes the plan of a link. A plan that was here can be of another person, so its name and its
+   * site go with it.
+   */
+  adopt({ answers, open, done, aside, mapped }: PlanCopy): void {
+    if (this.begun) this.clear();
+    this.load({ answers, open: [...open], name: "", done: [...done], aside: [...aside], mapped });
+    this.save();
   }
 
   /** An older guide can have saved a question that is not here now. */

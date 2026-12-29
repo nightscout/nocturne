@@ -7,6 +7,7 @@ const SCREENS: Screen[] = [
   { kind: "map" },
   { kind: "print" },
   { kind: "complete" },
+  { kind: "device" },
   { kind: "step", id: "dexcom+sensor.dexcom-g7/prepare/dexcom-share", stuck: false },
   { kind: "step", id: "nocturne/test-rule", stuck: true },
   { kind: "done", id: "get-ready" },
@@ -16,6 +17,11 @@ const SCREENS: Screen[] = [
 describe("the address of a screen", () => {
   it.each(SCREENS)("leads back to the screen: $kind $id", (screen) => {
     expect(screenOf(hashOf(screen))).toEqual(screen);
+  });
+
+  it("is a copy of a plan for the hash of such a link, and only then", () => {
+    expect(screenOf("#copy=plan&glucose=dexcom-g7")).toEqual({ kind: "copy" });
+    expect(screenOf("#copy")).toEqual({ kind: "front" });
   });
 
   it("is the front page for a hash that names no screen", () => {

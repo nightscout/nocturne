@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import QRCode from "qrcode";
+import { readPlanFragment } from "@nocturne/app/constants/setup-plan";
+import { goto } from "$app/navigation";
+import { page } from "$app/state";
+import { docsSite } from "#lib/components/docs/site/site.svelte.js";
+import { close, control, opened, press, show, text } from "#lib/test-stubs/guide-screen.js";
+import DeviceScreen from "./DeviceScreen.svelte";
+import { guide } from "./guide.svelte.js";
+import { readCopy } from "./plan-copy.js";
+import PlanMap from "./PlanMap.svelte";
+import SetupGuide from "./SetupGuide.svelte";
+import StepScreen from "./StepScreen.svelte";
+import type { Answers, QuestionId } from "./types.js";
+
+const NAME = "Zebedee";
+const SITE = "zebedee.example.com";
+const PLAN: Answers = {
+  who: ["caregiver"],
+  start: ["nightscout"],
+  glucose: ["dexcom-g7"],
+  insulin: ["pump"],
+  pump: ["omnipod-5"],
+  runner: ["loop"],
+  places: ["bed"],
+  displays: ["clock"],
+  people: ["family"],
+  hosting: ["hosted"],
+};
+
+function plan(answers: Answers) {
+  for (const [id, options] of Object.entries(answers)) guide.answer(id as QuestionId, options);
+  guide.reachMap();
+}
+const steps = () => guide.plan.chapters.flatMap((chapter) => chapter.steps);
+
+/** Each text that got into a code. */
+function codes(): string[] {
+  const drawn: string[] = [];
+  vi.spyOn(QRCode, "toDataURL").mockImplementation(async (content: unknown) => {
+    drawn.push(String(content));
+    return "data:,";
+  });
+  return drawn;
+}
+
+function visit(hash = "") {
+  Object.assign(page, { url: new URL(`https://docs.example.com/docs/setup-guide?ref=x${hash}`) });
+}
+
+beforeEach(() => {
+  window.scrollTo = () => {};
+  guide.clear();
+  visit();
+  vi.mocked(goto).mockClear();
+});
+afterEach(() => {
+  close();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("the link for another device", () => {
+  beforeEach(() => {
+    plan(PLAN);
+    guide.call(NAME);
+    docsSite.set(SITE);
+    for (const step of steps().slice(0, 4)) guide.finish(step);
+  });
+
+  it("has the answers and the steps, as a code and as a text, and nothing that a person typed", async () => {
+    const drawn = codes();
+    const copied: string[] = [];
+    vi.stubGlobal("navigator", {
+      clipboard: { writeText: async (link: string) => void copied.push(link) },
+    });
+    show(DeviceScreen, {});
+    await press("Copy the link");
+
+    expect(copied).toHaveLength(1);
+    expect(drawn).toEqual(copied);
+    const link = new URL(copied[0]);
+    expect(link.href).toMatch(/^https:\/\/docs\.example\.com\/docs\/setup-guide#copy=/);
+    expect(readCopy(link.hash)).toMatchObject({ answers: guide.answers, done: guide.done });
+    expect(decodeURIComponent(link.href)).not.toMatch(/zebedee/i);
+    expect(link.href).not.toContain("plan=dexcom");
+  });
+
+  it("says that it is a copy of now, and what is in it", () => {
+    show(DeviceScreen, {});
+    expect(text()).toContain("The link is a copy of your plan as it is now.");
+    expect(text()).toContain("which devices and apps you selected");
+    expect(text()).toContain("It does not have the name");
+  });
+
+  it("is one press away from the plan", async () => {
+    show(PlanMap, {});
+    await press("Continue on another device");
+    expect(opened()).toEqual(["device"]);
+  });
+});
+
+describe("a plan from a link", () => {
+  const HASH = "#copy=plan&who=caregiver&glucose=dexcom-g7&hosting=hosted";
+
+  it("waits for the answer of the person, and then leaves the address", async () => {
+    visit(HASH);
+    show(SetupGuide, {});
+    expect(guide.begun).toBe(false);
+    await press("Use the plan from the link");
+    expect(guide.answers.glucose).toEqual(["dexcom-g7"]);
+    expect(guide.mapped).toBe(true);
+    expect(vi.mocked(goto).mock.lastCall).toEqual([
+      "/docs/setup-guide#map",
+      { reset: false, replaceState: true },
+    ]);
+  });
+
+  it("takes the place of another plan only when the person says so, with its name and its site", async () => {
+    plan({ who: ["caregiver"], glucose: ["libre2"] });
+    guide.call(NAME);
+    docsSite.set(SITE);
+    const old = { ...guide.answers };
+    visit(HASH);
+    show(SetupGuide, {});
+    expect(text()).toContain("This browser has a plan already");
+    await press("Keep my old plan");
+    expect(guide.answers).toEqual(old);
+    expect(vi.mocked(goto).mock.lastCall?.[1]).toMatchObject({ replaceState: true });
+
+    await press("Use the plan from the link");
+    expect(guide.answers.glucose).toEqual(["dexcom-g7"]);
+    expect(guide.name).toBe("");
+    expect(docsSite.host).toBeNull();
+  });
+
+  it("goes on with the questions when the plan was not ready", async () => {
+    visit("#copy=questions&who=self&start=new");
+    show(SetupGuide, {});
+    await press("Use the plan from the link");
+    expect(opened()).toEqual(["glucose"]);
+  });
+
+  it("is the front page when the link has no plan", () => {
+    visit("#copy=plan&glucose=nothing");
+    show(SetupGuide, {});
+    expect(control("Start")).toBeDefined();
+  });
+});
+
+describe("the plan for the setup of Nocturne", () => {
+  const PLAN_LINK = /[#&?/]plan=/;
+
+  it("is on the buttons to the setup of the person's own site, and in no other link or code", async () => {
+    plan(PLAN);
+    guide.call(NAME);
+    docsSite.set(SITE);
+    const drawn = codes();
+    const carried = new Set<string>();
+    const screens = [
+      () => show(PlanMap, {}),
+      () => show(DeviceScreen, {}),
+      ...steps().flatMap(({ id, kind }) =>
+        [false, true]
+          .filter((stuck) => !stuck || kind !== "check-nobody-uses-nightscout")
+          .map((stuck) => () => show(StepScreen, { place: guide.find(id)!, stuck }))
+      ),
+    ];
+    for (const open of screens) {
+      open();
+      for (const link of document.querySelectorAll("a")) {
+        if (PLAN_LINK.test(link.href)) carried.add(link.href);
+        else expect(link.href).not.toContain("plan=");
+      }
+      if (control("Open it on another device")) await press("Open it on another device");
+    }
+    expect(carried.size).toBe(1);
+    const [link] = carried;
+    expect(link.split("#")[0]).toBe(`https://${SITE}/setup`);
+    expect(readPlanFragment(new URL(link).hash)).toEqual(
+      expect.arrayContaining(["nightscout", "loop", "member-account", "clock"])
+    );
+    // Loop covers the sensor, and nobody connects it two times.
+    expect(link).not.toContain("dexcom");
+    expect(drawn.length).toBeGreaterThan(3);
+    for (const content of drawn) expect(content).not.toMatch(PLAN_LINK);
+  });
+
+  it("is on the map only when the site is there", () => {
+    plan(PLAN);
+    docsSite.set(SITE);
+    show(PlanMap, {});
+    expect(control("Open my site with this plan")).toBeUndefined();
+    guide.answer("start", ["both"]);
+    show(PlanMap, {});
+    const link = control("Open my site with this plan")!.getAttribute("href")!;
+    expect(link).toMatch(new RegExp(`^https://${SITE.replaceAll(".", "\\.")}/setup#plan=`));
+    expect(link).toContain("loop");
+  });
+
+  it("is left out when the setup has no step for anything in it", () => {
+    plan({ glucose: ["meter"], insulin: ["pen"], places: ["bed"], displays: ["clock"] });
+    expect(guide.products).toEqual([]);
+    expect(guide.stepReader.carries).toBe(false);
+  });
+});

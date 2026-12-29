@@ -3,6 +3,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import CirclePause from "@lucide/svelte/icons/circle-pause";
   import Printer from "@lucide/svelte/icons/printer";
+  import Smartphone from "@lucide/svelte/icons/smartphone";
   import { untrack } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import { MediaQuery } from "svelte/reactivity";
@@ -19,6 +20,7 @@
   import { product } from "./products.js";
   import { isExtra } from "./progress.js";
   import { QUESTION_OF, voice } from "./questions.svelte.js";
+  import SiteButton from "./SiteButton.svelte";
   import SetupPicture from "./SetupPicture.svelte";
   import { chapterLimits, chapterResult, placeText } from "./steps.svelte.js";
   import { chapterTitle, coveredText, waitText } from "./text.svelte.js";
@@ -68,6 +70,11 @@
     delay: assembling ? order * 50 : 0,
     duration: assembling ? 300 : 0,
   });
+  /** Before the site is there, the step that opens it brings the plan. */
+  const carries = $derived(
+    guide.products.length > 0 &&
+      plan.chapters.every((chapter) => chapter.id !== "site" || guide.finished(chapter))
+  );
   // A phone shows only the parts that come first.
   const wide = new MediaQuery("min-width: 64rem");
   const restOpen = untrack(() => wide.current || guide.glucoseShows);
@@ -354,12 +361,32 @@
       </ul>
     </details>
 
-    <div class="mt-10 border-t border-border pt-6">
-      <Button variant="outline" onclick={() => open({ kind: "print" })}>
-        <Printer aria-hidden="true" />
-        One page to print
-      </Button>
-    </div>
+    <section class="mt-10 border-t border-border pt-6" aria-labelledby="map-take">
+      <h2 id="map-take" class="text-lg font-semibold">Take your plan with you</h2>
+      <div class="mt-3 flex flex-wrap gap-3">
+        <Button variant="outline" onclick={() => open({ kind: "device" })}>
+          <Smartphone aria-hidden="true" />
+          Continue on another device
+        </Button>
+        <Button variant="outline" onclick={() => open({ kind: "print" })}>
+          <Printer aria-hidden="true" />
+          One page to print
+        </Button>
+      </div>
+      {#if carries}
+        <div class="mt-6 max-w-prose">
+          <p class="mb-3 text-sm text-muted-foreground">
+            Your Nocturne can show what is left of the plan. It asks you before it uses the plan.
+          </p>
+          <SiteButton
+            label="Open my site with this plan"
+            path="/setup"
+            setup="start"
+            variant="outline"
+          />
+        </div>
+      {/if}
+    </section>
   </div>
 
   <aside class="hidden lg:block" aria-label="Your setup">

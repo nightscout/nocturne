@@ -37,6 +37,8 @@ export interface StepReader {
   readonly alarms?: readonly ("sensor" | "pump" | { readonly app: string })[];
   /** The data goes to Nightscout now. */
   readonly moves?: boolean;
+  /** The button to the setup of Nocturne brings products of the plan with it. */
+  readonly carries?: boolean;
 }
 
 const CONNECTORS = { path: "/settings/connectors" } as const;
@@ -318,13 +320,21 @@ function prepare(need: NeedId | undefined, { product, reader }: About): StepText
 }
 
 /** The answers for the first screens of Nocturne's setup, in its order. */
-function firstAnswers({ who, asker }: StepReader, moves: boolean) {
+function firstAnswers({ who, asker, carries }: StepReader, moves: boolean) {
   const answers: Record<NonNullable<StepReader["who"]>, string> = {
     self: "“Me”",
     caregiver: "“Someone I care for”",
     helper: "“I'm setting it up for someone else”",
   };
   return [
+    ...(carries
+      ? [
+          {
+            asks: "Use the plan from your link?",
+            answer: "“Use this plan”. Nocturne then marks what you selected.",
+          },
+        ]
+      : []),
     { asks: "Who is Nocturne for?", answer: answers[who ?? "self"] },
     {
       asks: "How are you arriving?",
@@ -351,7 +361,7 @@ const units = ({ asker }: StepReader) => ({
 });
 
 /** Back to the setup, which the person has open. */
-const OPEN_SETUP = () => ({ label: "Open my site", path: "/", setup: "go-on" }) as const;
+const OPEN_SETUP = () => ({ label: "Open my site", path: "/setup", setup: "go-on" }) as const;
 
 const setupBody = () => [
   "Your new site asks some questions. It asks some of this again, because the guide does not send your answers.",
@@ -563,10 +573,17 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       ...(reader.asker.self
         ? []
         : ["Use your own phone or computer. A passkey belongs to the device that makes it."]),
+      ...(reader.carries
+        ? [
+            "The button also brings your plan to the site. Nocturne asks you before it uses the plan.",
+          ]
+        : []),
     ],
     device: "here",
-    action: { label: "Open my site", path: "/", setup: "start" },
-    sees: "Your new site, with the question “Who is Nocturne for?”",
+    action: { label: "Open my site", path: "/setup", setup: "start" },
+    sees: reader.carries
+      ? "Your new site, with the question “Use the plan from your link?” or “Who is Nocturne for?”"
+      : "Your new site, with the question “Who is Nocturne for?”",
     fixes: [
       {
         problem: "I see a message about a passkey",

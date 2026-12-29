@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { CONNECTOR_SOURCES, UPLOADER_SOURCES } from "@nocturne/api-client/data-sources";
-import { PLAN_PRODUCT_IDS } from "#lib/constants/setup-plan.js";
+import { PLAN_IDS_WITHOUT_STEP, PLAN_PRODUCT_IDS } from "#lib/constants/setup-plan.js";
 import { SET_UP_ELSEWHERE } from "#lib/components/connectors/set-up-elsewhere.js";
 import { CHANNEL_META } from "#lib/components/alerts/channelMeta.js";
 import { ChannelType } from "#lib/api/index.js";
@@ -31,6 +31,12 @@ describe("what a product of a plan stands for", () => {
     );
 
     expect([...places].sort()).toEqual([...channels].sort());
+  });
+
+  it("is nothing in setup for the ids that a guide leaves out of a link when they are alone", () => {
+    const later = PLAN_PRODUCT_IDS.filter((id) => PLAN_MEANING[id].kind === "later");
+
+    expect([...PLAN_IDS_WITHOUT_STEP].sort()).toEqual([...later].sort());
   });
 
   it("has a name of its own for each product", () => {
