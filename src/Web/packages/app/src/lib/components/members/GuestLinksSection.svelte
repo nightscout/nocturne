@@ -401,7 +401,7 @@
       <ReadFailed
         compact
         message="Could not load the guest links."
-        onRetry={() => guestLinksQuery?.refresh()}
+        query={guestLinksQuery}
       />
     {:else if guestLinksQuery && guestLinksQuery.current === undefined}
       <ReadPending />

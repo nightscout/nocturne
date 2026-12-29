@@ -324,7 +324,7 @@
       <ReadFailed
         compact
         message="Could not load the roles."
-        onRetry={() => rolesQuery.refresh()}
+        query={rolesQuery}
       />
     {:else if rolesQuery.current === undefined}
       <ReadPending />

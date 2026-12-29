@@ -10,7 +10,7 @@
     errorStatus,
     type ProblemCodeMessages,
   } from "#lib/forms/submit-error.js";
-  import { SvelteSet } from "svelte/reactivity";
+  import { SvelteMap, SvelteSet } from "svelte/reactivity";
   import { slide } from "svelte/transition";
   import { flip } from "svelte/animate";
   import * as Card from "#lib/components/ui/card/index.js";
@@ -141,10 +141,13 @@
 
   // --- Member edit state ---
   let expandedMember = $state<string | null>(null);
-  /** The subject ids of the members who are being saved or removed. */
-  const busyMembers = new SvelteSet<string>();
-  let memberSaveError = $state<string | null>(null);
+  // By subject id or invite id. Several rows can be busy at once, so a refusal stays with its row,
+  // where the message of another row does not replace it.
+  const savingMembers = new SvelteSet<string>();
+  const removingMembers = new SvelteSet<string>();
+  const memberProblems = new SvelteMap<string, string>();
   const revokingInvites = new SvelteSet<string>();
+  const inviteProblems = new SvelteMap<string, string>();
   let stoppingTeamId = $state<string | null>(null);
 
   // Visible members — system subjects (e.g. Public) are managed via the
@@ -154,7 +157,7 @@
   const message = createMessageState({ clearAfterMs: 3000 });
 
   function toggleExpandMember(memberId: string) {
-    memberSaveError = null;
+    memberProblems.delete(memberId);
     if (expandedMember === memberId) {
       expandedMember = null;
     } else {
@@ -163,8 +166,8 @@
   }
 
   async function saveMemberChanges(memberId: string, subjectId: string, changes: MemberChanges) {
-    busyMembers.add(subjectId);
-    memberSaveError = null;
+    savingMembers.add(subjectId);
+    memberProblems.delete(subjectId);
     const { roleIds, permissions, limitTo24Hours, accessEndsAt } = changes;
     try {
       await updateMember({
@@ -180,16 +183,12 @@
       message.success("Member updated successfully.", { wash: true });
       if (expandedMember === subjectId) expandedMember = null;
     } catch (e) {
-      const reason = describeSubmitError(
-        e,
-        "Failed to update member. Try again.",
-        memberProblemMessages
+      memberProblems.set(
+        subjectId,
+        describeSubmitError(e, "Failed to update member. Try again.", memberProblemMessages)
       );
-      // Another member's editor can be open by now, which must not show this reason.
-      if (expandedMember === subjectId) memberSaveError = reason;
-      else message.error(reason);
     } finally {
-      busyMembers.delete(subjectId);
+      savingMembers.delete(subjectId);
     }
   }
 
@@ -303,7 +302,7 @@
           <ReadFailed
             compact
             message="Could not load the pending requests."
-            onRetry={() => pendingRequestsQuery?.refresh()}
+            query={pendingRequestsQuery}
           />
         {:else if pendingRequests.length > 0}
           <PendingRequestsList
@@ -318,7 +317,7 @@
         {#if membersQuery?.current === undefined && membersQuery?.error}
           <ReadFailed
             message="Could not load the members."
-            onRetry={() => membersQuery?.refresh()}
+            query={membersQuery}
           />
         {:else if membersQuery?.current === undefined}
           <ReadPending />
@@ -342,20 +341,23 @@
                 currentSubjectId={page.data.user?.subjectId}
                 {callerAccessEndsAt}
                 isExpanded={expandedMember === member.subjectId}
-                isSaving={busyMembers.has(member.subjectId!)}
-                saveError={expandedMember === member.subjectId ? memberSaveError : null}
+                isSaving={savingMembers.has(member.subjectId!)}
+                isRemoving={removingMembers.has(member.subjectId!)}
+                problem={memberProblems.get(member.subjectId!)}
                 onToggleExpand={() => toggleExpandMember(member.subjectId!)}
                 onSave={(changes) => saveMemberChanges(member.id!, member.subjectId!, changes)}
                 onRemove={async () => {
-                  if (!member.subjectId) return;
                   const { subjectId } = member;
-                  busyMembers.add(subjectId);
+                  if (!subjectId || removingMembers.has(subjectId)) return;
+                  removingMembers.add(subjectId);
+                  memberProblems.delete(subjectId);
                   message.clear();
                   try {
                     await removeMember(subjectId);
                     message.success("Member removed successfully.", { wash: false });
                   } catch (e) {
-                    message.error(
+                    memberProblems.set(
+                      subjectId,
                       describeSubmitError(
                         e,
                         "Failed to remove member. Try again.",
@@ -363,7 +365,7 @@
                       )
                     );
                   } finally {
-                    busyMembers.delete(subjectId);
+                    removingMembers.delete(subjectId);
                   }
                 }}
               />
@@ -400,20 +402,25 @@
         <ReadFailed
           compact
           message="Could not load the pending invites."
-          onRetry={() => invitesQuery?.refresh()}
+          query={invitesQuery}
         />
       {:else if canInvite && activeInvites.length > 0 && !showCreateInvite}
         <PendingInvitesList
           invites={activeInvites}
           revoking={revokingInvites}
+          problems={inviteProblems}
           onRevoke={async (inviteId) => {
             revokingInvites.add(inviteId);
+            inviteProblems.delete(inviteId);
             message.clear();
             try {
               await revokeInvite(inviteId);
               message.success("Invite revoked successfully.", { wash: false });
             } catch (err) {
-              message.error(describeSubmitError(err, "Failed to revoke invite. Try again."));
+              inviteProblems.set(
+                inviteId,
+                describeSubmitError(err, "Failed to revoke invite. Try again.")
+              );
             } finally {
               revokingInvites.delete(inviteId);
             }
@@ -428,7 +435,7 @@
       <ReadFailed
         compact
         message="Could not load the teams that have access."
-        onRetry={() => teamAccessQuery?.refresh()}
+        query={teamAccessQuery}
       />
     {/if}
     <TeamAccessList
@@ -453,7 +460,7 @@
       <ReadFailed
         compact
         message="Could not load the people who are stopped."
-        onRetry={() => staffBlocksQuery?.refresh()}
+        query={staffBlocksQuery}
       />
     {/if}
     <TeamStaffBlocksSection

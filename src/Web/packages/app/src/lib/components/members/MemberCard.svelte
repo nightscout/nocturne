@@ -64,7 +64,9 @@
     canSeeRecoveryEmail?: boolean;
     isExpanded: boolean;
     isSaving: boolean;
-    saveError?: string | null;
+    isRemoving?: boolean;
+    /** Why the last save or removal of this member was refused. */
+    problem?: string | null;
     currentSubjectId?: string;
     /** When the caller's own access ends. The member's end cannot pass it or be removed. */
     callerAccessEndsAt?: string;
@@ -82,7 +84,8 @@
     canSeeRecoveryEmail = false,
     isExpanded = false,
     isSaving = false,
-    saveError = null,
+    isRemoving = false,
+    problem = null,
     currentSubjectId,
     callerAccessEndsAt,
     onToggleExpand,
@@ -395,8 +398,9 @@
                 aria-label="Remove member"
                 aria-describedby={showsAboveReason ? aboveReasonId : undefined}
                 disabled={isSaving || showsAboveReason}
+                aria-disabled={isRemoving || undefined}
               >
-                {#if isSaving}
+                {#if isSaving || isRemoving}
                   <Loader2 class="h-3.5 w-3.5 animate-spin" />
                 {:else}
                   <Trash2 class="h-3.5 w-3.5" />
@@ -414,6 +418,8 @@
         {/if}
       </div>
     </div>
+    <!-- The person can be in the editor of another member, whose focus this must not take. -->
+    <FormError issues={problem} focusOnShow={isExpanded} class="mt-2" />
   </Card.Header>
 
   {#if isExpanded && canEdit && isSelf}
@@ -576,10 +582,9 @@
 
       <!-- Cancel / Save - only when dirty -->
       {#if isDirty}
-        <FormError issues={saveError} focusOnShow />
         <div class="flex gap-3">
           <Button variant="outline" class="flex-1" onclick={handleCancel}>Cancel</Button>
-          <Button class="flex-1" disabled={isSaving || !endOffered} onclick={handleSave}>
+          <Button class="flex-1" disabled={isSaving || isRemoving || !endOffered} onclick={handleSave}>
             {#if isSaving}
               <Loader2 class="mr-1.5 h-4 w-4 animate-spin" />
             {/if}

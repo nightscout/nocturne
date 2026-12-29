@@ -158,7 +158,7 @@
       <ReadFailed
         compact
         message="Could not load the deleted records."
-        onRetry={() => deleted.refresh()}
+        query={deleted}
       />
     {/if}
     {#if !shown}

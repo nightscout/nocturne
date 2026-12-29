@@ -3,26 +3,32 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import ReadFailed from "./ReadFailed.svelte";
 
+const message = "Could not load the notes.";
 const tryAgain = page.getByRole("button", { name: "Try again" });
 
 describe("ReadFailed", () => {
-  it("offers no retry when the reader gives none", async () => {
-    await render(ReadFailed, { message: "Could not load the notes." });
+  it("offers no retry without the read", async () => {
+    await render(ReadFailed, { message });
 
-    await expect.element(page.getByText("Could not load the notes.")).toBeVisible();
+    await expect.element(page.getByText(message)).toBeVisible();
     expect(tryAgain.elements()).toHaveLength(0);
   });
 
-  it("waits for the read, and can be asked again when that read fails too", async () => {
+  it("reads once at a time, keeps the focus, and says again that the read failed", async () => {
     let fail!: (reason: unknown) => void;
-    const onRetry = vi.fn(() => new Promise<void>((_, reject) => (fail = reject)));
-    await render(ReadFailed, { message: "Could not load the notes.", onRetry });
+    const refresh = vi.fn(() => new Promise<void>((_, reject) => (fail = reject)));
+    await render(ReadFailed, { message, query: { refresh } });
 
     await tryAgain.click();
-    await expect.element(tryAgain).toBeDisabled();
+    await expect.element(page.getByRole("status")).toMatchTextContent("Loading");
+    await expect.element(tryAgain).toHaveAttribute("aria-disabled", "true");
+    (tryAgain.element() as HTMLElement).click();
+    expect(refresh).toHaveBeenCalledOnce();
     fail(new Error("no answer"));
 
-    await expect.element(tryAgain).toBeEnabled();
-    expect(onRetry).toHaveBeenCalledOnce();
+    await expect.element(page.getByText(message)).toBeVisible();
+    await expect.element(tryAgain).toHaveFocus();
+    await tryAgain.click();
+    expect(refresh).toHaveBeenCalledTimes(2);
   });
 });

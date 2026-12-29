@@ -1345,19 +1345,80 @@ describe("one row that is busy", () => {
     await expect.element(row("Kim").getByRole("button", { name: "Close" })).toBeVisible();
   });
 
-  it("does not put the reason of a refused save in the editor of another member", async () => {
+  it("keeps the reason of a refused save on its member while another member is saved", async () => {
+    const [alex, kims] = [held(), held()];
+    mocks.updateMember.mockReturnValueOnce(alex.call).mockReturnValueOnce(kims.call);
+    await render(MembersPage);
+    await save("Alex");
+    await row("Kim").getByRole("button", { name: "Edit" }).click();
+    await row("Kim").getByText("Only last 24 hours").click();
+
+    alex.fail(new Error("no answer"));
+
+    const reason = row("Alex").getByRole("alert");
+    await expect.element(reason).toMatchTextContent("Failed to update member. Try again.");
+    expect(spins("Alex")).toBe(false);
+    expect(row("Kim").getByRole("alert").elements()).toHaveLength(0);
+    await expect.element(reason).not.toHaveFocus();
+
+    await row("Kim").getByRole("button", { name: "Save" }).click();
+    kims.done();
+    await expect.element(browserPage.getByText("Member updated successfully.")).toBeVisible();
+    await expect.element(reason).toBeVisible();
+
+    await row("Alex").getByRole("button", { name: "Edit" }).click();
+    await expect.element(reason).not.toBeInTheDocument();
+  });
+
+  it("shows the reason of a refused save in an editor that was closed and opened again", async () => {
     const saving = held();
     mocks.updateMember.mockReturnValue(saving.call);
     await render(MembersPage);
     await save("Alex");
-    await row("Kim").getByRole("button", { name: "Edit" }).click();
+    await row("Alex").getByRole("button", { name: "Close" }).click();
+    await row("Alex").getByRole("button", { name: "Edit" }).click();
 
     saving.fail(new Error("no answer"));
 
+    await expect.element(row("Alex").getByRole("alert")).toHaveFocus();
+  });
+
+  it("keeps the focus and shows the reason on the member when a removal is refused", async () => {
+    const removing = held();
+    mocks.removeMember.mockReturnValue(removing.call);
+    await render(MembersPage);
+    await removeOf("Alex").click();
+    await browserPage.getByRole("alertdialog").getByRole("button", { name: "Remove" }).click();
+    await expect.element(removeOf("Alex")).toHaveFocus();
+
+    removing.fail(new Error("no answer"));
+
     await expect
-      .element(browserPage.getByText("Failed to update member. Try again."))
-      .toBeVisible();
-    expect(row("Kim").element().textContent).not.toContain("Failed to update member");
+      .element(row("Alex").getByRole("alert"))
+      .toMatchTextContent("Failed to remove member. Try again.");
+    await expect.element(removeOf("Alex")).toHaveFocus();
+    expect(spins("Alex")).toBe(false);
+  });
+
+  it("keeps the reason of a refused revocation on its invite", async () => {
+    invites = [invite("Night nurse"), invite("Day nurse")];
+    const [night, day] = [held(), held()];
+    mocks.revokeInvite.mockReturnValueOnce(night.call).mockReturnValueOnce(day.call);
+    await render(MembersPage);
+    const revoke = row("Night nurse").getByRole("button", { name: "Revoke Night nurse" });
+    await revoke.click();
+    await row("Day nurse").getByRole("button", { name: "Revoke Day nurse" }).click();
+
+    night.fail(new Error("no answer"));
+    await expect.element(row("Night nurse").getByRole("alert")).toBeVisible();
+    day.done();
+
+    await expect.element(browserPage.getByText("Invite revoked successfully.")).toBeVisible();
+    await expect
+      .element(row("Night nurse").getByRole("alert"))
+      .toMatchTextContent("Failed to revoke invite. Try again.");
+    expect(row("Day nurse").getByRole("alert").elements()).toHaveLength(0);
+    expect(spins("Night nurse")).toBe(false);
   });
 
   it("spins only the member who is removed", async () => {
