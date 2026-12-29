@@ -357,7 +357,7 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
                 using (ExecutionContext.SuppressFlow())
                     replacing = Task.Run(() => InSyncAsync(p => p.Treatments.PublishMealCarbsAsync([Carbs("bolus-1", 30)], [entry], Source, WriteOrigin.Live)));
                 await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-                while (await db.CarbIntakes.CountAsync() < 2)
+                while (!replacing.IsCompleted && await db.CarbIntakes.CountAsync() < 2)
                     await Task.Delay(20);
                 await Task.Delay(TimeSpan.FromSeconds(1));
                 await db.CarbIntakes.Where(c => c.Id == row).ExecuteUpdateAsync(u => u
