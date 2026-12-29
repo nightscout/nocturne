@@ -1755,6 +1755,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             {
                 if (table == typeof(V4Models.CarbIntake) && keepingCarbs.Contains(id))
                     continue;
+                if (table == typeof(V4Models.BolusCalculation) && KeepsPumpCalculation(id, c, stored))
+                    continue;
 
                 if (!drop.Tables.TryGetValue(table, out var dropIds))
                     drop.Tables[table] = dropIds = [];
@@ -1774,6 +1776,18 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         return drop;
     }
+
+    /// <summary>
+    /// Whether the calculation stored under <paramref name="id"/> stays with the dose the treatment writes: a pump
+    /// connector's is served with that dose under the dose's own type (<see cref="StoredGroupRow.IsUploadedCalculation"/>),
+    /// so the document of a client that edits the dose is not one that took the calculation out. A wizard sent as another
+    /// type is.
+    /// </summary>
+    private static bool KeepsPumpCalculation(string id, TreatmentClassification classification, StoredRows stored) =>
+        (classification.Tables.Overlaps(DoseModels) || classification.Keeps.Overlaps(DoseModels))
+        && stored.Group.Any(r => r.LegacyId == id && r.Model == typeof(V4Models.BolusCalculation) && !r.IsUploadedCalculation);
+
+    private static readonly Type[] DoseModels = [typeof(V4Models.Bolus), typeof(V4Models.CarbIntake)];
 
     /// <summary>
     /// The rows of <paramref name="model"/>'s table that no delete the batch makes takes
@@ -3960,7 +3974,10 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 .Where(r => r.LegacyId is not null)
                 .Select(r => new StoredGroupRow(
                     table.Key, r.LegacyId!, r.CorrelationId, r.DataSource, (r as V4Models.ISyncIdentified)?.SyncIdentifier,
-                    r is V4Models.TempBasal { ExtendedBolusRate: not null })))];
+                    r is V4Models.TempBasal { ExtendedBolusRate: not null },
+                    r is V4Models.BolusCalculation calculation && TreatmentUploadedEventType.For(
+                        calculation, records[typeof(V4Models.Bolus)].OfType<V4Models.Bolus>()
+                            .FirstOrDefault(b => b.LegacyId == calculation.LegacyId)) is not null)))];
 
         DateTime? clampedAt = lifted is null ? null : _time.GetUtcNow().UtcDateTime;
         return new StoredRows(records, group, clampedAt, spanRows);
