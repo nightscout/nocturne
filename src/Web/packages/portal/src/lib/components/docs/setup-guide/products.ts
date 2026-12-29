@@ -5,6 +5,7 @@ import {
   type ConnectorId,
   type UploaderId,
 } from "@nocturne/api-client/data-sources";
+import { sourceFacts, type DataKind, type SourceRole } from "@nocturne/app/constants/setup-sources";
 import type { PlanAlertId, PlanProductId, PlanViewId } from "@nocturne/app/constants/setup-plan";
 import { ownName } from "./text.svelte.js";
 import type { AlgorithmId, OwnAutomation, PumpId, SensorId } from "./matrix.js";
@@ -20,16 +21,10 @@ export type Support = "supported" | "limited" | "ending" | "not-yet";
 /** Seen from Nocturne. */
 export type Direction = "in" | "out" | "both";
 
-export type DataKind = "glucose" | "insulin" | "carbs";
+export type { DataKind };
 
-/**
- * - `account`: a cloud account that Nocturne reads.
- * - `app`: an app that sends to Nocturne.
- * - `extra`: food, sleep, activity and other data beside glucose, insulin and carbs.
- * - `view`: a way to see glucose somewhere else.
- * - `alert`: a place that alerts and answers go to.
- */
-export type Role = "account" | "app" | "extra" | "view" | "alert";
+/** `alert` is a place that alerts and answers go to. */
+export type Role = SourceRole | "alert";
 
 export type NeedId =
   | "dexcom-share"
@@ -228,7 +223,6 @@ const CONNECTORS = {
     limits: ["service-ends"],
     links: [],
     support: "ending",
-    leadsTo: "glooko",
     lastChecked: CHECKED,
   },
   tidepool: {
@@ -266,7 +260,6 @@ const CONNECTORS = {
     lastChecked: CHECKED,
   },
   myfitnesspal: {
-    role: "extra",
     searchTerms: ["MFP", "food"],
     needs: ["myfitnesspal-account"],
     steps: CONNECT,
@@ -275,7 +268,6 @@ const CONNECTORS = {
     lastChecked: CHECKED,
   },
   googlehealth: {
-    role: "extra",
     searchTerms: ["steps", "heart rate", "weight", "sleep"],
     needs: ["server-turned-on", "google-account"],
     steps: ["connect-google"],
@@ -285,7 +277,6 @@ const CONNECTORS = {
     lastChecked: CHECKED,
   },
   oura: {
-    role: "extra",
     searchTerms: ["Oura Ring", "sleep", "steps", "heart rate"],
     needs: ["oura-export"],
     steps: ["import-file"],
@@ -295,7 +286,6 @@ const CONNECTORS = {
     lastChecked: CHECKED,
   },
   homeassistant: {
-    role: "view",
     searchTerms: ["HA", "HACS", "smart home"],
     needs: ["home-assistant-hacs"],
     steps: ["add-connector"],
@@ -386,7 +376,6 @@ const UPLOADERS = {
     lastChecked: CHECKED,
   },
   prelude: {
-    role: "view",
     searchTerms: ["follower", "alarm"],
     steps: SCAN,
     links: [],
@@ -688,15 +677,6 @@ export type OwnProductId = NamedByGuide<(typeof VIEWS)[number] | (typeof ALERTS)
 /** A plan link holds these ids, so the app that reads it owns the list. */
 export type ProductId = PlanProductId;
 
-/** A connector that is this slow to go stale fetches in batches (`ConnectorRegistrationAttribute`). */
-const BATCH_THRESHOLD_MINUTES = 180;
-
-const DATA_TYPES: readonly { readonly kind: DataKind; readonly types: readonly string[] }[] = [
-  { kind: "glucose", types: ["Glucose"] },
-  { kind: "insulin", types: ["Boluses", "TempBasals"] },
-  { kind: "carbs", types: ["CarbIntake"] },
-];
-
 const PLATFORMS = {
   Android: ["Android"],
   iOS: ["iOS"],
@@ -705,15 +685,8 @@ const PLATFORMS = {
   Mobile: ["iOS", "Android"],
 } as const;
 
-/** An AID app uploads what it doses from. Another uploader is a CGM app. */
-const UPLOADS = {
-  AidSystem: ["glucose", "insulin", "carbs"],
-  Cgm: ["glucose"],
-  Uploader: ["glucose"],
-} as const satisfies Record<string, readonly DataKind[]>;
-
 type Known = Pick<Product, "platforms" | "carries" | "late" | "role" | "direction"> &
-  Partial<Pick<Product, "needs">>;
+  Partial<Pick<Product, "needs" | "leadsTo">>;
 
 /** `name` is read when it is used, so that a label follows the language of the page. */
 function complete(
@@ -736,33 +709,20 @@ function complete(
 
 /** Everything the guide knows of Nocturne itself: each connector, app, view and alert destination. */
 export const PRODUCTS: readonly (Product & { readonly id: ProductId })[] = [
-  ...CONNECTOR_SOURCES.map(({ id, name, dataTypes, activeThresholdMinutes }) => {
-    const facts: Facts = CONNECTORS[id];
-    const read: readonly string[] = dataTypes;
-    return complete(id, () => name, facts, {
+  ...CONNECTOR_SOURCES.map(({ id, name }) =>
+    complete(id, () => name, CONNECTORS[id], {
       platforms: [],
-      role: "account",
       direction: "in",
-      // Only an account feeds the glucose and insulin chapters: an integration that declares no
-      // types carries the attribute's default, glucose.
-      carries:
-        facts.role === undefined
-          ? DATA_TYPES.filter(({ types }) => types.some((type) => read.includes(type))).map(
-              ({ kind }) => kind
-            )
-          : [],
-      late: activeThresholdMinutes >= BATCH_THRESHOLD_MINUTES,
-    });
-  }),
-  ...UPLOADER_SOURCES.map(({ id, name, platform, category }) => {
-    const facts: Facts = UPLOADERS[id];
-    return complete(id, () => name, facts, {
+      ...sourceFacts(id),
+    })
+  ),
+  ...UPLOADER_SOURCES.map(({ id, name, platform }) => {
+    const known = sourceFacts(id);
+    return complete(id, () => name, UPLOADERS[id], {
       platforms: PLATFORMS[platform],
-      role: "app",
       direction: "in",
-      needs: facts.role === undefined ? ["app-shows-glucose"] : [],
-      carries: facts.role === undefined ? UPLOADS[category] : [],
-      late: false,
+      needs: known.role === "app" ? ["app-shows-glucose"] : [],
+      ...known,
     });
   }),
   ...[...VIEWS, ...ALERTS].map((facts) =>

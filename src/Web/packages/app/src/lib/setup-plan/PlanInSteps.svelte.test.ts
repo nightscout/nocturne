@@ -1,15 +1,9 @@
 import { render } from "vitest-browser-svelte";
-import { afterEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import type { PlanProductId } from "#lib/constants/setup-plan.js";
 import { collapsed } from "#lib/test-utils/words.js";
-import { guidePlan } from "./guide-plan.svelte.js";
-import { writePlan } from "./plan-storage.js";
+import { planParts } from "./plan-marks.js";
 import PlanInSteps from "./PlanInSteps.svelte";
-
-afterEach(() => {
-  writePlan(null);
-  guidePlan.restore();
-});
 
 describe("PlanInSteps", () => {
   it.each<[PlanProductId[], number, string]>([
@@ -20,16 +14,41 @@ describe("PlanInSteps", () => {
       5,
       "In your plan: Dexcom, Sharing, and Alerts, in the setup list after these steps.",
     ],
+    [["dexcom", "loop"], 0, "In your plan: Loop, in step 4."],
+    [["nightscout", "loop"], 0, "In your plan: Nightscout, in step 2."],
     [["clock"], 0, "This setup has nothing more to do from your plan."],
   ])("says for %j on step index %i where the next mark is", async (ids, current, line) => {
-    writePlan({ ids });
-    guidePlan.restore();
-    guidePlan.accept();
     const { container } = await render(PlanInSteps, {
-      connected: new Set<string>(),
+      parts: planParts(ids, { stage: "core", connected: new Set() }),
       steps: { current, path: 1, connect: null, source: 3, configuring: null },
     });
 
     expect(collapsed(container.textContent)).toBe(line);
+  });
+
+  it("sends an app to the guide once Nightscout is connected", async () => {
+    const { container } = await render(PlanInSteps, {
+      parts: planParts(["nightscout", "loop"], {
+        stage: "core",
+        connected: new Set(["nightscout"]),
+      }),
+      steps: { current: 3, path: 1, connect: 2, source: null, configuring: null },
+    });
+
+    expect(collapsed(container.textContent)).toBe(
+      "Move Loop with the guide. The people who look at Nightscout move first."
+    );
+  });
+
+  it("says it beside a mark in the setup list too", async () => {
+    const { container } = await render(PlanInSteps, {
+      parts: planParts(["loop", "guest-link"], {
+        stage: "core",
+        connected: new Set(["nightscout"]),
+      }),
+      steps: { current: 3, path: 1, connect: 2, source: null, configuring: null },
+    });
+
+    expect(collapsed(container.textContent)).toMatch(/^In your plan: Sharing, .* Move Loop with/);
   });
 });
