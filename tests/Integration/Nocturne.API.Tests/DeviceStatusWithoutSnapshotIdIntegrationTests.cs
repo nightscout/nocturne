@@ -285,6 +285,23 @@ public class DeviceStatusWithoutSnapshotIdIntegrationTests(ApiIntegrationTestFix
         (await StoredSourceAsync()).Should().Be(DataSources.NightscoutConnector);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_status_whose_device_name_the_column_cuts_is_found_again(bool withId)
+    {
+        var document = Document(withId ? MongoObjectId.NewObjectId() : null, "first");
+        document["device"] = new string('d', 300);
+        await PullAsync(document);
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        var stored = await db.DeviceStatusExtras.AsNoTracking().SingleAsync();
+        stored.Device.Should().HaveLength(256);
+
+        await PullAsync(document);
+
+        (await db.DeviceStatusExtras.AsNoTracking().SingleAsync()).SysUpdatedAt.Should().Be(stored.SysUpdatedAt, "nothing changed at the source");
+    }
+
     /// <summary>One uploaded without a source may be a copy of what the site holds, so the site's is not write-back's to remove.</summary>
     [Fact]
     public async Task A_pull_claims_an_uploaded_status_that_names_no_source()
@@ -321,6 +338,34 @@ public class DeviceStatusWithoutSnapshotIdIntegrationTests(ApiIntegrationTestFix
         await AllowReimportAsync(RecordSelector.ForSource(DataSources.NightscoutConnector));
         await PullAsync(Document(id, "first"));
         (await StoredAsync()).Should().Equal((id, "first"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_delete_of_a_connectors_data_takes_the_statuses_its_count_shows(bool allowReimport)
+    {
+        const string connector = "/api/v4/services/connectors/nightscout";
+        var uploaded = await StoreAsync("ObjectId");
+        var (alone, withPump) = (Document(MongoObjectId.NewObjectId(), "alone"), Document(MongoObjectId.NewObjectId(), "pump"));
+        withPump["pump"] = new JsonObject { ["reservoir"] = 50 };
+        await PullAsync(alone);
+        await PullAsync(withPump);
+        (await StoredAsync()).Should().HaveCount(3);
+        (await AuthenticatedClient.GetFromJsonAsync<JsonObject>($"{connector}/data-summary"))!["recordCounts"]!["DeviceStatus"]!
+            .GetValue<long>().Should().Be(2);
+
+        using var delete = await AuthenticatedClient.DeleteAsync($"{connector}/data?allowReimport={(allowReimport ? "true" : "false")}");
+
+        delete.StatusCode.Should().Be(HttpStatusCode.OK, await delete.Content.ReadAsStringAsync());
+        (await delete.Content.ReadFromJsonAsync<JsonObject>())!["deletedCounts"]!["DeviceStatus"]!.GetValue<long>().Should().Be(2);
+        (await StoredAsync()).Should().Equal((uploaded, "first"));
+        await SettleHistoryAsync();
+        (await AuthenticatedClient.GetFromJsonAsync<JsonObject>("/api/v3/devicestatus/history/0"))!["result"]!.AsArray()
+            .Where(s => s!["isValid"]?.GetValue<bool>() == false).Select(s => s!["identifier"]!.GetValue<string>())
+            .Should().BeEquivalentTo([alone["_id"]!.GetValue<string>(), withPump["_id"]!.GetValue<string>()]);
+        await PullAsync(alone);
+        (await StoredAsync()).Should().HaveCount(allowReimport ? 2 : 1);
     }
 
     [Theory]
