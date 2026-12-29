@@ -853,6 +853,68 @@ public class TreatmentsPostUpsertTests : IDisposable
         (await StoredAsync()).Should().BeEmpty();
     }
 
+    /// <summary>A bolus matched by its time and amount says nothing of carbs its meal holds at another time.</summary>
+    /// <param name="route">How the bolus is sent again.</param>
+    /// <param name="keyed">Whether both halves are stored under one legacy id.</param>
+    [Theory]
+    [InlineData(Route.Post, false)]
+    [InlineData(Route.Post, true)]
+    [InlineData(Route.PostInBatch, false)]
+    [InlineData(Route.Put, false)]
+    [InlineData(Route.Put, true)]
+    public async Task A_bolus_sent_again_without_an_id_leaves_the_carbs_of_its_meal_at_another_time(Route route, bool keyed)
+    {
+        await StoreMealInHalvesAsync(keyed ? "meal" : null);
+
+        await SendAsync(route, Bolus());
+
+        var stored = await StoredAsync();
+        stored.Sum(t => t.Carbs ?? 0).Should().Be(30);
+        stored.Sum(t => t.Insulin ?? 0).Should().Be(2);
+        (await _context.CarbIntakes.AsNoTracking().SingleAsync()).Timestamp.Should().Be(HalfTime(10));
+        (await _context.Boluses.AsNoTracking().SingleAsync()).Timestamp.Should().Be(HalfTime(0));
+    }
+
+    [Theory]
+    [InlineData(Route.Post)]
+    [InlineData(Route.PostInBatch)]
+    [InlineData(Route.Put)]
+    public async Task A_bolus_sent_again_by_its_id_takes_out_the_carbs_of_its_meal(Route route)
+    {
+        await StoreMealInHalvesAsync("meal");
+        var bolus = Bolus();
+        bolus["_id"] = "meal";
+
+        await SendAsync(route, bolus);
+
+        (await StoredAsync()).Should().ContainSingle().Which.Should().Match<Treatment>(t => t.Insulin == 2 && t.Carbs == null);
+    }
+
+    private static Dictionary<string, object?> Bolus()
+    {
+        var bolus = Fields(null, null, insulin: 2, notes: "sent again");
+        bolus["eventType"] = "Correction Bolus";
+        return bolus;
+    }
+
+    private static DateTime HalfTime(int minutes) => DateTimeOffset.Parse(PostedAt).UtcDateTime.AddMinutes(minutes);
+
+    /// <summary>One meal: 2 U at <see cref="PostedAt"/> and 30 g ten minutes later.</summary>
+    private async Task StoreMealInHalvesAsync(string? legacyId)
+    {
+        var meal = Guid.CreateVersion7();
+        _context.Boluses.Add(new BolusEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = meal, LegacyId = legacyId, Insulin = 2, Timestamp = HalfTime(0),
+        });
+        _context.CarbIntakes.Add(new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, CorrelationId = meal, LegacyId = legacyId, Carbs = 30, Timestamp = HalfTime(10),
+        });
+        await _context.SaveChangesAsync();
+        _context.ChangeTracker.Clear();
+    }
+
     [Theory]
     [InlineData("s2", "Correction Bolus", PostedAt)]
     [InlineData("s1", "Snack Bolus", PostedAt)]

@@ -622,11 +622,13 @@ public class TreatmentsController : ControllerBase
         if (!MayReplace(treatment))
             return null;
 
-        return storedId is { } id
-            ? await (upload
-                ? _treatmentService.ReplaceV1TreatmentAsync(id, treatment, cancellationToken)
-                : _treatmentService.UpdateV1TreatmentAsync(id, treatment, cancellationToken))
-            : await _treatmentService.ReplaceHiddenSameEventAsync(treatment, upload, cancellationToken);
+        if (storedId is not { } id)
+            return await _treatmentService.ReplaceHiddenSameEventAsync(treatment, upload, cancellationToken);
+
+        treatment.LeavesCarbs = TreatmentFallbackKey.LeavesCarbs(treatment);
+        return await (upload
+            ? _treatmentService.ReplaceV1TreatmentAsync(id, treatment, cancellationToken)
+            : _treatmentService.UpdateV1TreatmentAsync(id, treatment, cancellationToken));
     }
 
     private Task<string?> MissingScopeAsync(
