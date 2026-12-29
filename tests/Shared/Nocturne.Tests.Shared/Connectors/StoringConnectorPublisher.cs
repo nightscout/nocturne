@@ -429,6 +429,19 @@ public sealed class StoringConnectorPublisher(IConnectorStateStore? state = null
     public Task<bool> RedateBasalInjectionsAsync(IEnumerable<BasalInjection> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<bool> RedatePumpSnapshotsAsync(IEnumerable<PumpSnapshot> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<bool> RedateBGChecksAsync(IEnumerable<BGCheck> records, string source, CancellationToken cancellationToken = default) => Redate(records);
+
+    /// <summary>The settings documents given for the configuration history, in order.</summary>
+    public List<Settings> AidConfigurations { get; } = [];
+
+    /// <summary>Whether the configuration history refuses what it is given.</summary>
+    public bool FailAidConfigurations { get; set; }
+
+    public Task<bool> RecordAidConfigurationAsync(Settings document, string source, CancellationToken cancellationToken = default)
+    {
+        AidConfigurations.Add(document);
+        return Task.FromResult(!FailAidConfigurations);
+    }
+
     public Task<bool> RedateDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<bool> RedateBolusCalculationsAsync(IEnumerable<BolusCalculation> records, string source, CancellationToken cancellationToken = default) => Redate(records);
     public Task<DateTime?> GetLatestTreatmentTimestampAsync(string source, DateTime notAfter, CancellationToken cancellationToken = default) => WatermarkBy(notAfter);
