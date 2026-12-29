@@ -65,7 +65,7 @@ public class AapsClientTokenIntegrationTests(ApiIntegrationTestFixture fixture, 
         await SendAsync(client.GetAsync(Entries));
 
         (await client.PostAsJsonAsync("/api/v3/entries", new { date = Now, app = "AAPS", type = "sgv", sgv = 100, device = "test" }))
-            .StatusCode.Should().Be(HttpStatusCode.Forbidden, "a client reads the data and writes only its commands");
+            .StatusCode.Should().Be(HttpStatusCode.Forbidden, "a client reads the glucose and does not write it");
         await IsRefusedTokensAsync(client);
 
         (await MakeClientTokenAsync(phone)).Should().Be(clientToken, "a second code of the same client carries its token");

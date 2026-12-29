@@ -104,7 +104,13 @@ With a different key, AAPS does not let you select the QR code options. It tells
 
 A key with **All permissions** can read and delete all data, and can make more tokens. Use it only on the phone that controls the others.
 
-The token that AAPS makes for the client phone can read your data and the pairing keys, send commands, and change profiles.
+The token that AAPS makes for the client phone can do these things:
+
+- Read your data and the pairing keys of all paired phones.
+- Send commands to the phone that controls the others.
+- Change and delete your therapy settings, for example profiles, your patient record, and the Nightscout settings that AAPS uses.
+- Silence an alarm for all members for a time.
+
 It cannot make tokens. It has its own entry in the **Connections** card. To stop the client phone, revoke that entry.
 
 ## iAPS and xDrip+
@@ -140,7 +146,7 @@ If LoopFollow cannot read your data after its setup, revoke its old token and do
 
 Do not set **All permissions** on a key for an app that uploads.
 No upload needs it. It also lets the key delete all records of a data type at once.
-AAPS needs it only to [add a client phone with a QR code](#add-a-client-phone-with-a-qr-code).
+AAPS needs it only to make and remove the tokens of its client phones. See [Add a client phone with a QR code](#add-a-client-phone-with-a-qr-code).
 
 ## Revoke a key or a token
 

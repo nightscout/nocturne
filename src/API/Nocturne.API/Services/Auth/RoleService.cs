@@ -68,8 +68,9 @@ public class RoleService : IRoleService
         ["devicestatus-upload"] = ("Upload of device statuses", new[] { "api:devicestatus:create" }),
         ["activity"] = ("Upload of activities", new[] { "api:activity:create" }),
         // AAPS gives each client phone a token of this role, and creates the role when it is missing or sets it back
-        // when it differs. Both are refused to a tenant's token (RequireInstanceStanding), so the name and the
-        // permissions are those of ROLE_NAME and ROLE_PERMISSIONS in AAPS's ClientTokens.
+        // when it differs. On an instance with several tenants both are refused to a tenant's token
+        // (RequireInstanceStanding), so the name and the permissions are those of ROLE_NAME and ROLE_PERMISSIONS in
+        // AAPS's ClientTokens.
         ["aaps-client"] = (
             "A client phone of AAPS",
             new[]
