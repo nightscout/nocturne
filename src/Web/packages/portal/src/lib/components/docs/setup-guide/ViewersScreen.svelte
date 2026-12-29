@@ -1,41 +1,39 @@
 <script lang="ts">
   import { Button } from "@nocturne/ui/ui/button";
-  import { guide, type StepPlace } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
-  import { open } from "./screens.js";
+  import type { Chapter } from "./plan.js";
+  import { product } from "./products.js";
   import SiteButton from "./SiteButton.svelte";
 
   interface Props {
-    place: StepPlace;
-    app: string;
+    /** The part that moves a sender to Nocturne. */
+    chapter: Chapter;
     /** Everyone moved, so the part can continue. */
     onmoved: () => void;
+    onleave: () => void;
   }
 
-  let { place, app, onmoved }: Props = $props();
+  let { chapter, onmoved, onleave }: Props = $props();
 
-  function leave() {
-    guide.setAside(place.chapter);
-    open({ kind: "map" });
-  }
+  const sender = $derived(
+    chapter.steps.find((step) => step.product && step.product !== "nightscout")?.product
+  );
+  const name = $derived(sender ? product(sender).name : "Nightscout");
 </script>
 
 <GuideHeading>Move the other people first</GuideHeading>
 <div class="mt-4 max-w-prose space-y-2 text-muted-foreground">
+  <p>Nothing changed yet. The number in Nightscout is as up to date as before.</p>
   <p>
-    Nothing changed yet. {app} still sends its data to Nightscout, so the number there is up to
-    date.
+    Invite each person to Nocturne, and make sure that they see glucose there. In a clock or an app,
+    enter the address of your Nocturne site.
   </p>
-  <p>
-    Invite each person to Nocturne and make sure that they see glucose there. In a clock or an app,
-    enter your Nocturne address.
-  </p>
-</div>
-<div class="mt-6 flex flex-wrap items-start gap-2">
-  <SiteButton label="Invite them to Nocturne" path="/setup/sharing" />
-  <Button size="cta" variant="outline" onclick={leave}>Leave {app} on Nightscout for now</Button>
 </div>
 <div class="mt-6">
+  <SiteButton label="Invite them to Nocturne" path="/settings/members" />
+</div>
+<div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
+  <Button size="cta" variant="outline" onclick={onleave}>Leave {name} as it is for now</Button>
   <Button variant="subtle" size="inline" class="min-h-11" onclick={onmoved}>
     Everyone has moved
   </Button>

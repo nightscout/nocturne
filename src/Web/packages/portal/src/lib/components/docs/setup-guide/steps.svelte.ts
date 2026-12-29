@@ -965,7 +965,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       "Think of family, school, a care team, and old phones or tablets.",
     ],
     device: "here",
-    sees: "Nobody uses Nightscout now, and your alerts from Nocturne arrive.",
+    sees: "Nobody uses Nightscout now.",
     fixes: [],
   }),
   "check-every-app": () => ({

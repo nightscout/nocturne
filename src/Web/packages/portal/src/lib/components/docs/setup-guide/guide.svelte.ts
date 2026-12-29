@@ -5,7 +5,7 @@ import { planOf, readAnswers, selectedOptions } from "./answers.js";
 import { pictureOf } from "./picture.svelte.js";
 import type { Chapter, PlanStep } from "./plan.js";
 import { connections, isDone, isExtra, isFinished, isLeft, type Connection } from "./progress.js";
-import { DISPLAYS, question } from "./questions.svelte.js";
+import { question } from "./questions.svelte.js";
 import type { StepReader } from "./steps.svelte.js";
 import {
   QUESTION_IDS,
@@ -83,6 +83,9 @@ export class SetupGuide {
   /** Where the logo of a new answer starts its way into the picture on a phone. */
   travelsFrom: DOMRect | undefined;
 
+  /** The last answer added a place, and the person did not say yet what they use there. */
+  private hasNewPlace = false;
+
   readonly reading = $derived(readAnswers(this.answers, this.name));
   readonly questions = $derived(this.reading.questions);
   readonly topics = $derived(
@@ -126,6 +129,10 @@ export class SetupGuide {
   }
 
   answer(id: QuestionId, options: string[]): void {
+    if (id === "places") {
+      const before = this.answers.places ?? [];
+      this.hasNewPlace = options.some((place) => !before.includes(place));
+    }
     this.answers[id] = options;
     this.open = this.open.filter((other) => other !== id);
     // The other docs pages then show the same path.
@@ -151,17 +158,9 @@ export class SetupGuide {
     return !this.answered(id) && !this.open.includes(id);
   }
 
-  /** A place that is new since the person said what they use in each place. */
-  private get hasBarePlace(): boolean {
-    const used = this.selected("displays").map((option) => option.id);
-    return this.reading.asker.places.some(
-      (place) => !DISPLAYS[place].some((display) => used.includes(display))
-    );
-  }
-
   /** The question after this one, or null for the plan. A person who changes one answer goes back. */
   after(id: QuestionId): QuestionId | null {
-    if (this.mapped && id === "places" && this.hasBarePlace) return "displays";
+    if (this.mapped && id === "places" && this.hasNewPlace) return "displays";
     const rest = this.questions.slice(this.questions.indexOf(id) + 1);
     return (this.mapped ? rest.find((other) => this.waits(other)) : rest[0]) ?? null;
   }

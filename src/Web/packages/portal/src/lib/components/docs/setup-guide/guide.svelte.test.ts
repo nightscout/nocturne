@@ -112,6 +112,10 @@ describe("a new place in a finished plan", () => {
     expect(guide.after("displays")).toBeNull();
     guide.answer("places", ["bed"]);
     expect(guide.after("places")).toBeNull();
+    // The same places again ask nothing, also when one of them has nothing in it.
+    guide.answer("places", ["bed", "phone"]);
+    guide.answer("places", ["bed", "phone"]);
+    expect(guide.after("places")).toBeNull();
   });
 });
 

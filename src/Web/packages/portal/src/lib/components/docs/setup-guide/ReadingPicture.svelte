@@ -22,6 +22,6 @@
     <span class="text-sm font-medium">the time</span>
   </div>
   <figcaption class="mt-2 text-xs text-muted-foreground">
-    Example, not your reading. In Nocturne, there are digits in place of the lines.
+    Example, not your reading
   </figcaption>
 </figure>

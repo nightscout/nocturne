@@ -517,6 +517,7 @@ const VIEWS = [
     platforms: [],
     role: "view",
     steps: READ,
+    // The docs say what a display of its kind needs. The device itself was not tried.
     limits: ["not-checked"],
     links: ["/docs/migrating-from-nightscout"],
     support: "limited",
