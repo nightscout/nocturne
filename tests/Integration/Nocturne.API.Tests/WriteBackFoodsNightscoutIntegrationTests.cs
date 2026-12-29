@@ -80,7 +80,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await V4Async(HttpMethod.Post, $"{Carbs}/{other}/foods", new JsonObject { ["carbs"] = 5, ["note"] = "rice" });
         await ConnectorsCarbsAsync(food);
         (await FoodsUpstreamAsync()).Should().Equal("soup", "soup", "rice");
-        var sent = Sent.Count(w => w.Path.Contains("treatments"));
+        var sent = Sent.Count(w => w.PathAndQuery.Contains("treatments"));
 
         switch (write)
         {
@@ -102,7 +102,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         }
 
         (await FoodsUpstreamAsync()).Should().Equal(name, name, "rice");
-        Sent.Count(w => w.Path.Contains("treatments")).Should().Be(sent + 2, "a treatment of another food is not sent");
+        Sent.Count(w => w.PathAndQuery.Contains("treatments")).Should().Be(sent + 2, "a treatment of another food is not sent");
         (await TreatmentsUpstreamAsync()).Select(d => Number(d, "carbs")).Should().BeEquivalentTo(new double?[] { 25, 25, 5 });
         await AssertPullsBackAsEchoAsync();
     }
