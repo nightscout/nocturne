@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
@@ -301,6 +302,35 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
 
         Log.Served.Select(s => (s.Action, s.Treatment.RecordId, s.Treatment.FoodType))
             .Should().BeEquivalentTo([("update", (Guid?)first, null), ("update", (Guid?)second, "soup")]);
+    }
+
+    /// <summary>Carbs that take the place of an entry are stored first and get its foods after it.</summary>
+    [Theory]
+    [InlineData(WriteOrigin.Live, 0, true)]
+    [InlineData(WriteOrigin.Backfill, 0, true)]
+    [InlineData(WriteOrigin.Live, 49, false)]
+    public async Task Carbs_that_a_connector_gives_the_foods_of_an_entry_are_told_of_with_them(WriteOrigin origin, int hoursAgo, bool told)
+    {
+        var at = _at.AddHours(-hoursAgo).UtcDateTime;
+        CarbIntake Carbs(string id, double grams) =>
+            new() { Timestamp = at, Carbs = grams, LegacyId = id, SyncIdentifier = id, DataSource = Source };
+        MealEntry entry = new("meal", 25, Deleted: false, [new MealBolus("bolus-1", NamesCarbs: true, Deleted: false)]);
+        await InSyncAsync(p => p.Treatments.PublishMealCarbsAsync([Carbs("meal", 25)], [entry], Source, WriteOrigin.Live));
+        Guid replaced;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            replaced = db.CarbIntakes.Single().Id;
+        (await AuthenticatedClient.PostAsJsonAsync($"/api/v4/nutrition/carbs/{replaced}/foods", new { portions = 1, carbs = 25, note = "soup" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        Log.Clear();
+
+        await InSyncAsync(p => p.Treatments.PublishMealCarbsAsync([Carbs("bolus-1", 30)], [entry], Source, origin));
+
+        await using var after = Fixture.CreateDbContext(Fixture.TenantId);
+        var successor = after.CarbIntakes.Single().Id;
+        successor.Should().NotBe(replaced);
+        after.TreatmentFoods.Single().CarbIntakeId.Should().Be(successor);
+        Log.Served.Where(s => s.Treatment.RecordId == successor).Select(s => (s.Action, s.Treatment.Carbs, s.Treatment.FoodType))
+            .Should().Equal(told ? [("create", 30, null), ("update", 30, "soup")] : []);
     }
 
     /// <summary>What a write of a food does to the name of the carbs that have it.</summary>

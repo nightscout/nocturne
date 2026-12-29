@@ -1,4 +1,5 @@
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Foods;
 using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Treatments;
@@ -40,6 +41,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
     private readonly IPatientDeviceStamper _patientDeviceStamper;
     private readonly MutationAuditHorizon _auditHorizon;
     private readonly TimeProvider _clock;
+    private readonly ServedFoodNames? _foodNames;
 
     public TreatmentPublisher(
         ITreatmentService treatmentService,
@@ -57,10 +59,12 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         ILogger<TreatmentPublisher> logger,
         IRejectedUploadRecorder? rejected = null,
         TreatmentTelling? telling = null,
-        TimeProvider? clock = null)
+        TimeProvider? clock = null,
+        ServedFoodNames? foodNames = null)
         : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling)
     {
         _clock = clock ?? TimeProvider.System;
+        _foodNames = foodNames;
         _treatmentService = treatmentService ?? throw new ArgumentNullException(nameof(treatmentService));
         _repositories = repositories ?? throw new ArgumentNullException(nameof(repositories));
         _basalInjectionRepository = basalInjectionRepository ?? throw new ArgumentNullException(nameof(basalInjectionRepository));
@@ -308,19 +312,31 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
                 .Where(id => held.TryGetValue(id, out var row) && !Held(row).Edited
                     && (!settled.Successors.TryGetValue(id, out var successor) || held.ContainsKey(successor)))
                 .ToList();
-            await InPartsAsync(surplus, ids => DeletingAsync(async () =>
+            await InPartsAsync(surplus, async ids =>
             {
-                foreach (var id in ids.Where(settled.Successors.ContainsKey))
-                    await _repositories.CarbIntakes.HandOverFoodsAsync(
-                        held[id].Id, held[settled.Successors[id]].Id, cancellationToken);
-                return await _repositories.CarbIntakes.DeleteFromSourceAsync(source, ids, origin, cancellationToken);
-            }));
+                await HandOverFoodsAsync(
+                    [.. ids.Where(settled.Successors.ContainsKey).Select(id => (held[id], held[settled.Successors[id]]))], cancellationToken);
+                return await DeletingAsync(() => _repositories.CarbIntakes.DeleteFromSourceAsync(source, ids, origin, cancellationToken));
+            });
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
         {
             LogPublishFailure(ex, list, source);
             return false;
+        }
+    }
+
+    /// <summary>Gives the foods of each replaced row to the one that takes its place, of which clients were told without them.</summary>
+    private async Task HandOverFoodsAsync(IReadOnlyList<(CarbIntake Replaced, CarbIntake Successor)> pairs, CancellationToken ct)
+    {
+        using (PushSystemAudit())
+            await (_foodNames?.AnnouncingGivenLinesAsync(pairs.Select(pair => pair.Successor), MoveAsync, ct) ?? MoveAsync());
+
+        async Task MoveAsync()
+        {
+            foreach (var (replaced, successor) in pairs)
+                await _repositories.CarbIntakes.HandOverFoodsAsync(replaced.Id, successor.Id, ct);
         }
     }
 

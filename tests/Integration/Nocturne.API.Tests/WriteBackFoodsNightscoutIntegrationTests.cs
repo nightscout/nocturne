@@ -1,9 +1,11 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Services.Foods;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
@@ -229,6 +231,39 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         }
 
         (await FoodsUpstreamAsync()).Should().Equal(null, "soup");
+        await AssertPullsBackAsEchoAsync();
+    }
+
+    /// <summary>Upstream accepted the carbs that stay before the entry beside them was found to be the same meal.</summary>
+    [Fact]
+    public async Task CarbsThatAConnectorGivesTheFoodsOfAnEntry_AreSentWithThem()
+    {
+        CarbIntake Reported(string id) =>
+            new() { Timestamp = _at.UtcDateTime, Carbs = 25, LegacyId = id, SyncIdentifier = id, DataSource = "tandem" };
+        await WithTenantScopeAsync(async services =>
+        {
+            var carbs = services.GetRequiredService<ICarbIntakeRepository>();
+            var entry = await carbs.CreateAsync(Reported("meal"), WriteOrigin.Backfill);
+            await carbs.CreateAsync(Reported("bolus-1"), WriteOrigin.Backfill);
+            return await services.GetRequiredService<ITreatmentFoodRepository>().CreateAsync(
+                new TreatmentFood { CarbIntakeId = entry.Id, Portions = 1, Carbs = 25, Note = "soup" });
+        });
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var row = db.CarbIntakes.Single(c => c.LegacyId == "bolus-1").Id;
+            await V4Async(HttpMethod.Put, $"{Carbs}/{row}", CarbsOf(26));
+            await db.CarbIntakes.ExecuteUpdateAsync(u => u.SetProperty(c => c.EditedFields, (string[]?)null));
+        }
+
+        (await FoodsUpstreamAsync()).Should().Equal((string?)null);
+
+        MealEntry meal = new("meal", 25, Deleted: false, [new MealBolus("bolus-1", NamesCarbs: true, Deleted: false)]);
+        await using (var scope = OpenScope())
+            (await scope.ServiceProvider.GetRequiredService<IConnectorPublisher>().Treatments
+                .PublishMealCarbsAsync([], [meal], "tandem", WriteOrigin.Live)).Should().BeTrue();
+
+        var sent = await TreatmentUpstreamAsync();
+        ((string?)sent["foodType"], Number(sent, "carbs")).Should().Be(("soup", 26));
         await AssertPullsBackAsEchoAsync();
     }
 }

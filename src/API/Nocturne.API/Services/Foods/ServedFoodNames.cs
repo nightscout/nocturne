@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.Foods;
 
@@ -22,12 +23,27 @@ public sealed class ServedFoodNames(ITreatmentFoodRepository lines, ITreatmentSe
             () => lines.GetCarbIntakesWithFoodAsync(time.GetUtcNow().UtcDateTime - Window, ct), write, ct);
 
     /// <summary>
+    /// Runs <paramref name="write"/>, which gives the stored <paramref name="carbs"/> the food lines of others. Of those,
+    /// the ones within <see cref="Window"/> are told of: a clean-up of a source can go through years of them.
+    /// </summary>
+    public Task AnnouncingGivenLinesAsync(IEnumerable<CarbIntake> carbs, Func<Task> write, CancellationToken ct)
+    {
+        var since = time.GetUtcNow().UtcDateTime - Window;
+        Guid[] recent = [.. carbs.Where(c => c.Timestamp >= since).Select(c => c.Id).Distinct()];
+        return recent.Length == 0 ? write() : AnnouncingAsync(() => Task.FromResult<IReadOnlyCollection<Guid>>(recent), write, ct);
+    }
+
+    /// <summary>
     /// Runs <paramref name="write"/>, which writes the food line <paramref name="lineId"/> of the carbs
     /// <paramref name="carbIntakeId"/>, and takes it from the carbs that had it.
     /// </summary>
     public Task AnnouncingLineAsync(Guid carbIntakeId, Guid lineId, Func<Task> write, CancellationToken ct) =>
+        AnnouncingAsync(
+            async () => await lines.GetCarbIntakeOfLineAsync(lineId, ct) is { } had ? [carbIntakeId, had] : [carbIntakeId], write, ct);
+
+    private Task AnnouncingAsync(Func<Task<IReadOnlyCollection<Guid>>> carbIntakeIds, Func<Task> write, CancellationToken ct) =>
         treatments.AnnouncingFoodsAsync(
-            async () => await lines.GetCarbIntakeOfLineAsync(lineId, ct) is { } had ? [carbIntakeId, had] : [carbIntakeId],
+            carbIntakeIds,
             async () =>
             {
                 await write();
