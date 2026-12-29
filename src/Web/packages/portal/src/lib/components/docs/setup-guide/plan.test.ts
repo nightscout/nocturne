@@ -21,7 +21,6 @@ const SITE: Selections = { ...NEW, hasSite: true };
 const NIGHTSCOUT: Selections = { start: "nightscout", hosting: "hosted" };
 
 describe("a person without a site", () => {
-  const rest = ["server", "more-data", "alerts", "followers"];
   const products = ["clock", "googlehealth", "email"] as const;
 
   it("gets ready, creates the site, sees the first reading, and then does the rest", () => {
@@ -31,18 +30,12 @@ describe("a person without a site", () => {
       system: "Control-IQ",
       products,
     } as const;
-    expect(order(planFor({ ...NEW, ...answers }))).toEqual([
-      "get-ready",
-      "site",
-      "first-reading",
-      "insulin",
-      ...rest.slice(1),
-    ]);
+    const start = ["get-ready", "site", "first-reading"];
+    const rest = ["alerts", "insulin", "more-data", "followers"];
+    expect(order(planFor({ ...NEW, ...answers }))).toEqual([...start, ...rest]);
     expect(order(planFor({ ...NEW, ...answers, hosting: "self-hosted" }))).toEqual([
-      "get-ready",
-      "site",
-      "first-reading",
-      "insulin",
+      ...start,
+      "server",
       ...rest,
     ]);
   });
@@ -96,6 +89,18 @@ describe("a person without a site", () => {
     expect(ready.alternatives).toEqual(["tidepool"]);
   });
 
+  it("prepares the sensor first, and then the domain and the server of an own site", () => {
+    const own = { hosting: "self-hosted", sensor: "dexcom-g7" } as const;
+    const server = ["get-domain", "install-server"];
+    expect(stepsOf(planFor({ ...NEW, ...own }), "get-ready")).toEqual(["prepare", ...server]);
+    expect(stepsOf(planFor({ ...NIGHTSCOUT, ...own }), "get-ready")).toEqual([
+      "prepare",
+      ...server,
+    ]);
+    expect(stepsOf(planFor({ ...NEW, hosting: "self-hosted" }), "get-ready")).toEqual(server);
+    expect(stepsOf(planFor({ ...SITE, ...own }), "glucose")).not.toContain("install-server");
+  });
+
   it("creates the site and connects one source in the first-run setup", () => {
     const answers = {
       sensor: "dexcom-g7",
@@ -115,13 +120,7 @@ describe("a person without a site", () => {
     expect(order(hosted)).not.toContain("glucose");
 
     const own = planFor({ ...NEW, ...answers, hosting: "self-hosted" });
-    expect(stepsOf(own, "site")).toEqual([
-      "get-domain",
-      "install-server",
-      "open-site",
-      "start-first-run",
-      "connect-in-setup",
-    ]);
+    expect(stepsOf(own, "site")).toEqual(["open-site", "start-first-run", "connect-in-setup"]);
 
     const nightscout = planFor({ ...NIGHTSCOUT, ...answers });
     expect(stepsOf(nightscout, "site").at(-1)).toBe("connect-nightscout-in-setup");
@@ -343,6 +342,13 @@ describe("a self-hosted owner", () => {
     const at = (id: ChapterId) => order(plan).indexOf(id);
     expect(at("server")).toBeGreaterThan(at("first-reading"));
     expect(at("server")).toBeLessThan(at("more-data"));
+    // Alerts do not wait for a server part that they do not need.
+    const health = { ...NEW, hosting: "self-hosted", sensor: "dexcom-g7" } as const;
+    expect(order(planFor({ ...health, products: ["googlehealth"] })).slice(3)).toEqual([
+      "alerts",
+      "server",
+      "more-data",
+    ]);
     expect(at("server")).toBeLessThan(at("alerts"));
   });
 
@@ -361,14 +367,14 @@ describe("a self-hosted owner", () => {
 describe("mylife", () => {
   it("leads to Glooko, after its history is copied", () => {
     const plan = planFor({ ...SITE, sensor: "dexcom-g6", products: ["mylife"] });
-    expect(order(plan)).toEqual(["glucose", "first-reading", "import", "insulin", "alerts"]);
+    expect(order(plan)).toEqual(["glucose", "first-reading", "alerts", "import", "insulin"]);
     expect(stepsOf(plan, "import")).toEqual(["copy-mylife-history"]);
     expect(productsOf(plan, "insulin")).toEqual(["glooko"]);
   });
 
-  it("copies its history right after the first reading, before it ends", () => {
+  it("copies its history before the parts that can take days", () => {
     const plan = planFor({ ...NIGHTSCOUT, products: ["mylife"] });
-    expect(order(plan).slice(2, 4)).toEqual(["first-reading", "import"]);
+    expect(order(plan).slice(2, 6)).toEqual(["first-reading", "alerts", "import", "followers"]);
     expect(stepsOf(plan, "import")).toEqual(["copy-mylife-history"]);
   });
 
@@ -626,6 +632,16 @@ describe("the id of a step", () => {
       expect(kept.every(({ product }) => product === undefined)).toBe(true);
       expect(kept.map(({ kind }) => kind)).not.toContain("check-glucose");
     }
+  });
+
+  it("is the same again when the person changes back", () => {
+    const before = { ...NIGHTSCOUT, ...MOVED, products: ["clock"] } as const;
+    const first = ids(before);
+    ids({ ...before, sensor: "libre3-plus", system: "loop" });
+    expect(ids(before)).toEqual(first);
+    expect(ids({ ...before, products: ["email", "clock"] })).toEqual(
+      expect.arrayContaining(["clock/make-clock", "dexcom/add-connector"])
+    );
   });
 
   it("does not carry a check over to another device on the same account", () => {

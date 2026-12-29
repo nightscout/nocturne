@@ -376,7 +376,11 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
 
   function getReadyChapter(): Draft {
     const id = "get-ready";
-    if (firstSource === null) return { ...glucoseDraft, id };
+    const ownServer =
+      hosting === "self-hosted"
+        ? [step("get-domain", [hosting]), step("install-server", [hosting])]
+        : [];
+    if (firstSource === null) return { ...glucoseDraft, id, steps: ownServer };
     const { needs, limits } = product(firstSource);
     const about = [firstSource, ...(fromNightscout ? [] : devices)];
     return {
@@ -384,7 +388,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       alternatives: fromNightscout ? [] : glucoseDraft.alternatives,
       needs,
       limits,
-      steps: needs.map((need) => step("prepare", about, { product: firstSource, need })),
+      steps: [
+        ...needs.map((need) => step("prepare", about, { product: firstSource, need })),
+        ...ownServer,
+      ],
     };
   }
 
@@ -402,7 +409,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     const create =
       hosting === "hosted"
         ? (["sign-up-provider", "open-site", "start-first-run"] as const)
-        : (["get-domain", "install-server", "open-site", "start-first-run"] as const);
+        : (["open-site", "start-first-run"] as const);
     return { id: "site", steps: [...create.map((kind) => step(kind, [hosting])), ...firstRun] };
   }
 
@@ -496,21 +503,20 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     };
   }
 
+  const server = serverChapter();
+  const alertsNeedServer = alerts.some((id) => ownerFirst.includes(id));
+
   const drafts = [
     ...beforeFirstReading(),
     firstReading,
+    ...(alertsNeedServer ? [server] : []),
+    alertsChapter,
     // An ending service is worth its history only, and that cannot wait for the rest of the plan.
     retired.length > 0 ? chapterOf("import", retired) : null,
-    ...(fromNightscout
-      ? [
-          serverChapter(),
-          alertsChapter,
-          followersDraft,
-          ...senderChapters(),
-          moreData,
-          turnOffChapter(),
-        ]
-      : [insulinDraft, serverChapter(), moreData, alertsChapter, followersDraft]),
+    ...(fromNightscout ? [followersDraft, ...senderChapters()] : [insulinDraft]),
+    ...(alertsNeedServer ? [] : [server]),
+    moreData,
+    fromNightscout ? turnOffChapter() : followersDraft,
   ].filter((draft): draft is Draft => draft !== null);
 
   const safeToStopAfter = firstSource === null ? null : "first-reading";
