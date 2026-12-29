@@ -28,9 +28,8 @@ export function needText(need: NeedId, product: string): string {
     "home-assistant-hacs": "Home Assistant with HACS",
     "amazon-developer": "An Amazon developer account, which is free",
     "webhook-receiver": "A tool with a public address that accepts webhooks",
-    "chat-account": "An account with the chat service",
-    "server-turned-on":
-      "The server must have this turned on. On your own server, you set it up first. With a managed service, ask your provider",
+    "chat-account": `A ${product} account`,
+    "server-turned-on": `${product} on the server. On your own server, you set it up first. With a provider, ask if they have it`,
     "own-server":
       "A server where you can install software. For a server at home, also access to your router",
     "new-server":
@@ -55,6 +54,8 @@ export function limitText(limit: LimitId): string {
       "Until the widget is in the Microsoft Store, you must build it yourself.",
     "no-glucose-alerts":
       "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor.",
+    "message-window":
+      "An alert can fail when you sent the bot no message in the last 24 hours. The server can prevent this with an alert template.",
     "not-checked": "Nobody checked yet that this works with Nocturne.",
     "service-ends": "This service ends, and you cannot get its history after the end.",
   };
@@ -85,6 +86,7 @@ export function chapterTitle(chapter: ChapterId, moves = false): string {
     "more-data": "Add more data",
     followers: "Share with other people and screens",
     alerts: "Set up alerts",
+    "more-alerts": "Get alerts in more chat apps",
     "turn-off-nightscout": "Turn Nightscout off",
   };
   return texts[chapter];

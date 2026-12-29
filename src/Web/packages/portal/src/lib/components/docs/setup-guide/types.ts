@@ -6,7 +6,10 @@ import type { Connection } from "./progress.js";
 
 type ScreenshotId = keyof typeof manifest;
 
-/** The questions, in the order the guide shows them. */
+/**
+ * The questions, in the order the guide shows them. "Set up alerts" asks `chat`, after a test
+ * alert.
+ */
 export const QUESTION_IDS = [
   "who",
   "start",
@@ -19,6 +22,7 @@ export const QUESTION_IDS = [
   "places",
   "displays",
   "people",
+  "chat",
   "hosting",
   "server",
 ] as const;
@@ -53,7 +57,8 @@ export interface Option extends Look {
 
 export interface Question {
   readonly id: QuestionId;
-  readonly topic: TopicId;
+  /** Missing for a question that a part of the plan asks. */
+  readonly topic?: TopicId;
   readonly title: string;
   readonly lead?: string;
   readonly several?: boolean;

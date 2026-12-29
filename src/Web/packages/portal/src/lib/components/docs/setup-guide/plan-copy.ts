@@ -41,9 +41,11 @@ export function endOf(parameters: URLSearchParams): string {
 /** Only what the guide offers, so no text that somebody put into the storage or a link gets out. */
 function known(answers: Answers, open: readonly string[]): Pick<PlanCopy, "answers" | "open"> {
   const reading = readAnswers(answers);
-  const chosen = reading.questions.map(
-    (id) => [id, selectedOptions(reading, answers, id).map((option) => option.id)] as const
-  );
+  const chosen = reading.questions.map((id) => {
+    const ids = selectedOptions(reading, answers, id).map((option) => option.id);
+    // The order of the person says which chat app is the first one.
+    return [id, [...new Set(answers[id])].filter((answer) => ids.includes(answer))] as const;
+  });
   return {
     answers: Object.fromEntries(chosen.filter(([, ids]) => ids.length > 0)),
     open: chosen.filter(([id, ids]) => ids.length === 0 && open.includes(id)).map(([id]) => id),

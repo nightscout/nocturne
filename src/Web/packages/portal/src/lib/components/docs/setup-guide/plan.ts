@@ -373,28 +373,33 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       ? ["no-glucose-alerts"]
       : [];
   const liveAlerts = alerts.filter((id) => product(id).support !== "not-yet");
+  const makesRules = !handOver && noGlucoseAlerts.length === 0;
+  const [firstAlert, ...moreAlerts] = makesRules ? liveAlerts : [];
   // A provider decides itself how its bot sends.
-  const onRelay = liveAlerts.filter((id) => product(id).relay && hosting !== "hosted");
+  const onRelay = liveAlerts.find((id) => product(id).relay && hosting !== "hosted");
+  /** Each place has its own test, so that one more place keeps the tests of the others. */
+  const stepsOfAlert = (id: ProductId) => [
+    // Nocturne wants this channel in the rule before it takes one on the relay.
+    ...(id === onRelay ? [step("add-channel-without-relay", [id], { product: id })] : []),
+    ...stepsOf(id),
+  ];
+  const mainAlerts = alerts.filter((id) => !moreAlerts.includes(id));
+  const ofMainAlerts = chapterOf("alerts", mainAlerts);
   const alertsChapter: Draft = {
-    ...chapterOf("alerts", alerts),
+    ...ofMainAlerts,
     status: "to-do",
-    limits: noGlucoseAlerts,
+    limits: [...noGlucoseAlerts, ...(firstAlert ? (ofMainAlerts.limits ?? []) : [])],
     steps: [
       step("keep-device-alarms"),
-      ...(handOver || noGlucoseAlerts.length > 0
-        ? []
-        : [
-            step("make-alert-rule"),
-            // Nocturne wants this channel in the rule before it takes one on the relay.
-            ...onRelay
-              .slice(0, 1)
-              .map((id) => step("add-channel-without-relay", [id], { product: id })),
-            ...liveAlerts.flatMap(stepsOf),
-            // The page that makes the rules also tests them.
-            ...(alerts.length > 0 ? [step("test-rule", alerts)] : []),
-          ]),
+      ...(makesRules ? [step("make-alert-rule")] : []),
+      ...(firstAlert ? stepsOfAlert(firstAlert) : []),
     ],
   };
+  /** A part with the steps of every place is too long, and one more place would open it again. */
+  const moreAlertsChapter: Draft | null =
+    moreAlerts.length > 0
+      ? { ...chapterOf("more-alerts", moreAlerts), steps: moreAlerts.flatMap(stepsOfAlert) }
+      : null;
 
   function serverChapter(): Draft | null {
     if (ownerFirst.length === 0 || hosting === "hosted") return null;
@@ -522,7 +527,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   ];
 
   function senderChapters(): Draft[] {
-    const nobodyLeft = nightscoutStep("check-nobody-uses-nightscout", ...followers, ...alerts);
+    const nobodyLeft = nightscoutStep("check-nobody-uses-nightscout", ...followers);
     const drafts = [
       ...(glucoseDraft
         ? [{ ...glucoseDraft, steps: [...(glucoseDraft.steps ?? []), ...backfill] }]
@@ -533,7 +538,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     // The last chapter checks the alerts again, so this check is about the first app that moves.
     const moving = first?.steps?.flatMap((s) => s.product ?? []).slice(0, 1) ?? [];
     const alertsFirst =
-      noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts", ...alerts, ...moving)];
+      noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts", ...moving)];
     return drafts.map((draft) => {
       if (draft.status !== "to-do") return draft;
       if (stillOnNightscout.length > 0) {
@@ -576,7 +581,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       limits: noGlucoseAlerts,
       steps: [
         nightscoutStep("check-every-app", ...senders, ...devices, ...followers),
-        ...(noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts", ...alerts)]),
+        ...(noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts")]),
         nightscoutStep("compare-days"),
         nightscoutStep("turn-off-nightscout-connector"),
         nightscoutStep("export-nightscout"),
@@ -593,6 +598,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     firstReadingChapter(),
     ...(alertsNeedServer ? [server] : []),
     alertsChapter,
+    moreAlertsChapter,
     // An ending service is worth its history only, and that cannot wait for the rest of the plan.
     retired.length > 0 ? chapterOf("import", retired) : null,
     ...(fromNightscout ? [followersDraft, ...senderChapters()] : [insulinDraft]),

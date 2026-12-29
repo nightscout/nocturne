@@ -18,6 +18,7 @@ const LARGE: Answers = {
   places: [...PLACE_IDS],
   displays: Object.values(DISPLAYS).flat(),
   people: ["family", "clinic"],
+  chat: ["whatsapp", "discord", "telegram", "slack"],
   hosting: ["self-hosted"],
   server: ["linux"],
 };
@@ -75,6 +76,19 @@ describe("a copy of a plan", () => {
     const done = idsOf(true);
     expect(done.length).toBeGreaterThan(idsOf(false).length);
     expect(new Set(sent(copyOf(LARGE, { done }))?.done)).toEqual(new Set(done));
+  });
+
+  it("still opens a link from before the question about chat apps, with all of it", () => {
+    // From the guide before that question. It has the steps of "Set up alerts" as finished.
+    const hash =
+      "#copy=plan&who=self&start=nightscout&glucose=dexcom-g7&phone=iphone&insulin=pump&pump=omnipod-5&runner=SmartAdjust&places=bed&displays=clock&people=nobody&hosting=self-hosted&server=linux&done=elyd4j.1olxzf.bafslv.hcvtbf.14a5zg.0rxqhb.9p2dbs.bfzyn9.93tucd.6zqes5.503k2e.5ql5mx.6xjk26.0bjmgq.37z1op.7vcu4n.5v0ej9.8tal3m.dax3f9.12fjop.907ude.h60urd.e9osin.62y9zp.gx76wc.d6s5kq.0oqddd.3jkzqj&later=followers&end=06dryp";
+    const copy = readCopy(hash)!;
+    expect(copy.answers.chat).toBeUndefined();
+    expect(copy.done).toContain("nocturne/make-alert-rule");
+    expect(copy.done).toHaveLength(
+      new URLSearchParams(hash.slice(1)).get("done")!.split(".").length
+    );
+    expect(copyFragment(copy)).toBe(hash);
   });
 
   it("is short enough for a code that a phone can read", () => {

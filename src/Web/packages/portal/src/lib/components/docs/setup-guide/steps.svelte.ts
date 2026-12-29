@@ -16,6 +16,7 @@ import { installStepText } from "./install-steps.svelte.js";
 import { matrix } from "./matrix.js";
 import type { Chapter, ChapterId, PlanStep } from "./plan.js";
 import {
+  CHAT_APPS,
   PRODUCTS,
   SYSTEM_PRODUCTS,
   product as productOf,
@@ -174,10 +175,12 @@ export function deviceText(device: Device, { asker, phone }: StepReader, app?: s
   }
 }
 
+type AboutProduct = Pick<Product, "id" | "name" | "role" | "links" | "limits" | "relay">;
+
 interface About {
   readonly step: PlanStep;
   /** The product or the follower app of the step. */
-  readonly product: Pick<Product, "id" | "name" | "links" | "relay">;
+  readonly product: AboutProduct;
   /** The step is a part of Nocturne's own first-run setup, which is open already. */
   readonly inSetup: boolean;
   readonly reader: StepReader;
@@ -467,6 +470,13 @@ const testFixes = (): Fix[] => [
     fix: "Select “No” or “It did not arrive” in Nocturne. It then shows a list of things to check. Send another test after that.",
   },
 ];
+
+const isChat = (id: string) => CHAT_APPS.some((app) => app === id);
+
+const OPEN_INTEGRATIONS = () =>
+  ({ label: "Open the integrations", path: "/settings/admin?tab=integrations" }) as const;
+const OPEN_CHAT_ACCOUNTS = () =>
+  ({ label: "Open the chat accounts", path: "/settings/integrations/chat" }) as const;
 
 const inviteFixes = (): Fix[] => [
   {
@@ -1026,62 +1036,107 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   "add-channel-without-relay": ({ product: { name } }) => ({
     title: "Add a second way to get urgent alerts",
     body: [
-      `Add a second channel to the rule for the urgent low, before ${name}. It still works when ${name} or Nocturne Relay stops.`,
-      "Select Email if it is set up on your server, or your own bot in a different chat app. In-app does not wake anyone: it shows only while Nocturne is open.",
-      "With Nocturne Relay, an urgent low alert must have such a channel.",
+      `${name}, its bot or Nocturne Relay can stop. An urgent low must then reach you in another way, so add that way first.`,
+      "In Alerts, open the alert for the urgent low. Select “Add channel”, add one of the two below, and save.",
+      "In-app does not count, because it wakes nobody. It shows only while Nocturne is open.",
+      `With Nocturne Relay, you cannot add ${name} to an urgent low before this.`,
     ],
     device: "here",
-    action: { label: "Open Alerts", path: "/alerts" },
-    sees: `Email, or a chat app that is not ${name}, in the rule for the urgent low.`,
-    fixes: [
+    ways: [
       {
-        problem: "I cannot select Email",
-        fix: "The owner of the server must set up email first. The page “Email alerts” of the docs says how. Until then, keep the alarms on the devices on.",
+        title: "Email",
+        body: [
+          "The server sends email through Resend. You make an account there, and enter its key and the address of the sender in the integrations of Nocturne.",
+          "If email is set up already, you do not need the guide.",
+        ],
+        action: { label: "Open the email guide", href: "/docs/alerts/email" },
       },
       {
-        problem: `Nocturne does not let me add ${name}`,
-        fix: "An urgent low rule takes a channel on Nocturne Relay only after it has one without the relay. Add the other channel first.",
+        title: "Your own bot in another chat app",
+        body: [`This is a bot that your server runs itself, in an app that is not ${name}.`],
+        action: { label: "Open the guide for bots", href: "/docs/bots" },
+      },
+    ],
+    action: { label: "Open Alerts", path: "/alerts" },
+    sees: `Email, or a chat app that is not ${name}, in the alert for the urgent low.`,
+    fixes: [
+      {
+        problem: "Email says “Unavailable”",
+        fix: "Email is not set up on the server, or Nocturne did not restart after that. Look at the card “Resend (email)” in the integrations. Then restart the Nocturne web service.",
+        action: OPEN_INTEGRATIONS(),
+      },
+      {
+        problem: "I cannot set up email or another bot now",
+        fix: `Leave this part for later. The alerts continue as you tested them. Keep the alarms on the devices on.`,
       },
     ],
   }),
-  "add-channel": ({ product: { name } }) => ({
+  "add-channel": ({ product: { id, name, limits } }) => ({
     title: `Add ${name} to the alerts`,
-    body: [`In the rule of the alert, add ${name} as a channel.`],
+    body: [
+      `In Alerts, open the alert for the urgent low. Select “Add channel”, then “${isChat(id) ? `${name} DM` : name}”, and save.`,
+      "Then select “Send a test alert” on the same page.",
+      `Do the same for each other alert that you want in ${name}.`,
+      ...limits.map(limitText),
+    ],
     device: "here",
     picture: { kind: "screenshot", id: "alert-rule-channels" },
     action: { label: "Open Alerts", path: "/alerts" },
-    sees: `${name} in the list of channels.`,
+    sees: `The test alert in ${name}.`,
     fixes: [
       {
-        problem: `I cannot select ${name}`,
-        fix: "The server must have it turned on. Ask your provider, or set it up on your own server.",
+        problem: `${name} says “Unavailable”`,
+        fix: `${name} is not set up on the server. Ask your provider, or set it up on your own server.`,
+      },
+      ...(isChat(id)
+        ? [
+            {
+              problem: `${name} says “Not linked”`,
+              fix: `Nocturne does not know your ${name} account yet. Link it first, and then add the channel.`,
+              action: OPEN_CHAT_ACCOUNTS(),
+            },
+          ]
+        : []),
+      ...(id === "discord"
+        ? [
+            {
+              problem: "Nocturne asks for a channel that does not use Nocturne Relay",
+              fix: "An urgent low needs a channel without the relay first, such as email. Add that one, and then add Discord.",
+            },
+          ]
+        : []),
+      {
+        problem: "The test alert did not arrive",
+        fix: `Make sure that ${name} can show notifications on the phone that you use for it. If Nocturne names a channel that did not get the test, repair that channel. Then send another test.`,
       },
     ],
   }),
-  "test-rule": () => ({
-    title: "Send a test alert again",
+  "link-chat-account": ({ product: { id, name }, reader: { hosting } }) => ({
+    title: `Link your ${name} account`,
     body: [
-      "Select “Send a test alert”, and look for it in each place that you use. Then tell Nocturne where it arrived.",
+      id === "discord"
+        ? "On the page, select “Link my Discord account”. If that button is not there, send /connect to the bot in Discord, and open the link that it sends."
+        : `In ${name}, send /connect to the Nocturne bot. Open the link that it sends, and select “Connect”.`,
+      hosting === "hosted"
+        ? "Your provider can tell you the name of the bot."
+        : "The bot is the one that is set up on your server.",
     ],
     device: "here",
-    action: { label: "Open the alert setup", path: "/setup/alerts" },
-    sees: TESTED(),
-    fixes: testFixes(),
-  }),
-  "link-chat-account": ({ product: { name } }) => ({
-    title: `Link your ${name} account`,
-    body: ["The page tells you what to write to the bot in the chat."],
-    device: "here",
-    action: { label: "Open the chat accounts", path: "/settings/integrations/chat" },
-    sees: `Your ${name} account in the list.`,
+    action: OPEN_CHAT_ACCOUNTS(),
+    sees: `Your ${name} account in the list “Linked accounts”.`,
     fixes: [
       {
         problem: "The bot does not answer",
-        fix: "The server must have it turned on. Ask your provider, or set it up on your own server.",
+        fix: `${name} is possibly not set up on the server. Ask your provider, or look at the guide for ${name} on your own server.`,
+      },
+      {
+        problem: "The link does not work, or it opens another site",
+        fix: "The link works for 10 minutes. If the server has more than one site, write the first part of the address of your site after the command, for example /connect myfamily.",
       },
     ],
   }),
-  "set-up-on-server": ({ product: { name, links, relay } }) => {
+  "set-up-on-server": ({ product: { id, name, role, links, relay } }) => {
+    const isAlert = role === "alert";
     const own = {
       label: `Open the ${name} guide`,
       href: pages(links)[0] ?? "/docs/configuration",
@@ -1090,7 +1145,15 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       title: `Set up ${name} on your server`,
       body: [
         "You do this one time for all the people on the server.",
-        ...(relay ? ["There are two ways. Select one."] : []),
+        ...(relay
+          ? ["There are two ways. Select one."]
+          : isAlert
+            ? ["The guide says where to get each value and where to enter it in Nocturne."]
+            : []),
+        ...(id === "whatsapp"
+          ? ["Also set up the alert template of the guide. Without it, an alert can fail at night."]
+          : []),
+        ...(isAlert ? ["After you save the values, restart the Nocturne web service."] : []),
       ],
       device: "server",
       ...(relay
@@ -1110,27 +1173,44 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
                   "You make no app. You connect your server to your Nocturne account, which needs a paid plan with the relay.",
                   "Each alert goes through the relay. If the relay stops, the alert goes to your fallback channels and the app. Set those channels in Alerts.",
                 ],
-                action: {
-                  label: "Open the integrations",
-                  path: "/settings/admin?tab=integrations",
-                } as const,
+                action: OPEN_INTEGRATIONS(),
               },
             ],
           }
         : { action: own }),
-      sees: relay
-        ? `${name} on the page “Alerts” of Nocturne, in the list of channels of a rule.`
+      sees: isAlert
+        ? `On the page “Alerts”, open an alert and select “Add channel”. ${name} is in the list, without the word “Unavailable”.`
         : `${name} in Nocturne, where you can select it.`,
       fixes: [
-        NO_CONNECTION(),
-        ...(relay
+        ...(isAlert
           ? [
               {
-                problem: `${name} is not in the list, or Nocturne says that it is not available`,
-                fix: "With your own bot, make sure that each value from its guide is in Nocturne. With Nocturne Relay, the integrations page must say “Connected”.",
+                problem: `${name} says “Unavailable”`,
+                fix: `Look at ${name} in the integrations. Each value from its guide must be there, and the switch must be on. Then restart the Nocturne web service.${relay ? " With Nocturne Relay, the page must say “Connected”." : ""}`,
+                action: OPEN_INTEGRATIONS(),
+              },
+              {
+                problem: `${name} says “Not linked”`,
+                fix: "The server is ready. You link your account in a later step.",
               },
             ]
           : []),
+        ...(id === "telegram"
+          ? [
+              {
+                problem: "The bot does not answer",
+                fix: "Telegram must know the address of your server. The last part of the guide registers it. Use the same secret token there and in Nocturne.",
+              },
+            ]
+          : isChat(id)
+            ? [
+                {
+                  problem: `${name} does not accept the address of the server`,
+                  fix: `${name} checks the address when you save it. Save the values in Nocturne and restart it first. The server must also have an address that the internet can open.`,
+                },
+              ]
+            : []),
+        NO_CONNECTION(),
       ],
     };
   },
@@ -1325,13 +1405,16 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
 };
 
 /** The name of what a step is about, for its device and its texts. */
-export function stepProduct({
-  product,
-  followerApp,
-}: PlanStep): Pick<Product, "id" | "name" | "links" | "relay"> {
+export function stepProduct({ product, followerApp }: PlanStep): AboutProduct {
   if (product) return productOf(product);
   const app = matrix.followerApps().find(({ id }) => id === followerApp);
-  return { id: app?.id ?? "nocturne", name: app?.name ?? "Nocturne", links: [] };
+  return {
+    id: app?.id ?? "nocturne",
+    name: app?.name ?? "Nocturne",
+    role: "view",
+    links: [],
+    limits: [],
+  };
 }
 
 export function stepText(step: PlanStep, chapter: ChapterId, reader: StepReader): StepText {
@@ -1442,6 +1525,8 @@ export function chapterResult(
       return "The other people and screens get glucose from Nocturne.";
     case "alerts":
       return has("make-alert-rule") ? "A test alert arrived." : alarmsOn(reader);
+    case "more-alerts":
+      return "A test alert arrived in each chat app.";
     case "turn-off-nightscout":
       return "You use only Nocturne.";
   }

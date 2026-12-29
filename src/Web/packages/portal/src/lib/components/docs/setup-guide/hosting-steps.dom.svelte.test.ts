@@ -631,8 +631,8 @@ describe("alerts in a chat app", () => {
       show(StepScreen, { place: { chapter, step: chapter.steps[index], index }, stuck: false });
       return text();
     };
-    expect(at("add-channel-without-relay")).not.toContain("An account with the chat service");
-    expect(at("link-chat-account")).toContain("An account with the chat service");
+    expect(at("add-channel-without-relay")).not.toContain("A Discord account");
+    expect(at("link-chat-account")).toContain("A Discord account");
   });
 
   it("have a channel without the relay before the one that can use it", () => {
@@ -642,7 +642,6 @@ describe("alerts in a chat app", () => {
       "add-channel-without-relay",
       "link-chat-account",
       "add-channel",
-      "test-rule",
     ]);
     // A provider decides itself how its bot sends.
     expect(kinds(["discord"], "hosted")).not.toContain("add-channel-without-relay");

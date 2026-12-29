@@ -1,7 +1,7 @@
 import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
 import { matrix as pinnedMatrix, type Matrix } from "./matrix.js";
 import { planFor, systemOptions, type Plan, type Selections } from "./plan.js";
-import { PRODUCTS, product, type ProductId, type StepKind } from "./products.js";
+import { CHAT_APPS, PRODUCTS, product, type ProductId, type StepKind } from "./products.js";
 import {
   DISPLAYS,
   PEOPLE,
@@ -26,6 +26,10 @@ const chose = (answers: Answers, id: QuestionId, option: string) =>
 const offered = <T extends string>(ids: readonly T[], chosen: readonly string[] = []) =>
   ids.filter((id) => chosen.includes(id));
 
+/** The chat apps for alerts, in the order of the person: the first one is in "Set up alerts". */
+const chatsOf = ({ chat = [] }: Answers) =>
+  [...new Set(chat)].flatMap((id) => CHAT_APPS.find((app) => app === id) ?? []);
+
 /** The way into Nocturne that a sensor still needs, when an app has to bring its glucose. */
 function appsFor(selections: Selections, matrix: Matrix): ProductId[] {
   const asking = planFor(selections, matrix).chapters.find(({ asks }) =>
@@ -44,7 +48,8 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
   const pumpIds = matrix.pumps.map(({ id }) => id);
   const pump = usesPump ? offered(pumpIds, answers.pump)[0] : undefined;
   const places: PlaceId[] = offered(PLACE_IDS, answers.places);
-  const [hosting] = hasSite ? [] : offered(["hosted", "self-hosted"], answers.hosting);
+  const [answeredHosting] = offered(["hosted", "self-hosted"], answers.hosting);
+  const hosting = hasSite ? undefined : answeredHosting;
 
   const followers: ProductId[] = [
     ...places.flatMap((place) => offered(DISPLAYS[place], answers.displays)),
@@ -75,21 +80,34 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
   // The plan still asks, so a person can always answer.
   const sensorApps = onPhone.length > 0 ? onPhone : allApps;
 
+  const withoutChat = {
+    ...withoutApp,
+    products: [...withoutApp.products!, ...offered(sensorApps, answers.app)],
+  };
+  // A place for alerts is of no use without a rule.
+  const makesRules = planFor(withoutChat, matrix).chapters.some(({ steps }) =>
+    steps.some(({ kind }) => kind === "make-alert-rule")
+  );
+  const chats = makesRules ? chatsOf(answers) : [];
+
   const applies: Partial<Record<QuestionId, boolean>> = {
     phone: !onlyMeter,
     app: sensorApps.length > 0,
     pump: usesPump,
     runner: pump !== undefined,
     displays: places.length > 0,
-    hosting: !hasSite,
+    chat: makesRules,
+    hosting: !hasSite || chats.length > 0,
     server: hosting === "self-hosted",
   };
   return {
-    asker: { self, name, pump, places, sensorApps },
+    asker: { self, name, pump, places, sensorApps, chats, hasSite },
     questions: QUESTION_IDS.filter((id) => applies[id] ?? true),
     selections: {
-      ...withoutApp,
-      products: [...withoutApp.products!, ...offered(sensorApps, answers.app)],
+      ...withoutChat,
+      // A site that is there needs the answer only for the bot of a chat app.
+      hosting: chats.length > 0 ? answeredHosting : hosting,
+      products: [...withoutChat.products, ...chats],
     },
   };
 }

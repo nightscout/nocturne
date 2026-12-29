@@ -12,7 +12,7 @@ import { planOf, readAnswers, selectedOptions, type Reading } from "./answers.js
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
 import { planProducts } from "./plan-link.js";
-import { TIMES_KEY } from "./ids.js";
+import { TIMES_KEY, type ChapterId } from "./ids.js";
 import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
 import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
@@ -83,6 +83,9 @@ const TOPICS: readonly TopicId[] = [
   "hosting",
 ];
 
+/** The parts that a chat app adds steps to. */
+const CHAT_PARTS: readonly string[] = ["server", "alerts", "more-alerts"] satisfies ChapterId[];
+
 export interface StepPlace {
   readonly chapter: Chapter;
   readonly step: PlanStep;
@@ -121,11 +124,28 @@ export class SetupGuide {
   readonly reading = $derived(this.read(this.answers));
   /** The data of the person goes to Nightscout now, so its parts move it. */
   readonly moves = $derived(this.reading.selections.start === "nightscout");
-  readonly questions = $derived(this.reading.questions);
+  /** The questions before the plan. */
+  private readonly opening = $derived<readonly QuestionId[]>(
+    this.reading.questions.filter((id) => id !== "chat")
+  );
   readonly topics = $derived(
-    TOPICS.filter((topic) => this.questions.some((id) => this.question(id).topic === topic))
+    TOPICS.filter((topic) => this.opening.some((id) => this.question(id).topic === topic))
   );
   readonly plan = $derived(planOf(this.reading, this.done));
+  /** A test alert arrived, so the alerts work without a chat app too. */
+  private readonly hasRule = $derived(
+    this.plan.chapters.some(({ steps }) =>
+      steps.some((step) => step.kind === "make-alert-rule" && this.isDone(step))
+    )
+  );
+  /** The questions that a person can answer now. */
+  readonly questions = $derived(
+    this.reading.questions.filter(
+      (id) => id !== "chat" || (this.mapped && (this.hasRule || this.answered(id)))
+    )
+  );
+  /** "Set up alerts" asks this one time. */
+  readonly asksChat = $derived(this.questions.includes("chat") && !this.answered("chat"));
   /** The site is there, and the person went through its first-run setup. */
   readonly siteReady = $derived(
     this.plan.chapters.every((chapter) => chapter.id !== "site" || this.finished(chapter))
@@ -206,6 +226,9 @@ export class SetupGuide {
       const before = this.answers.places ?? [];
       this.hasNewPlace = options.some((place) => !before.includes(place));
     }
+    if (id === "chat" && options.some((app) => !this.answers.chat?.includes(app))) {
+      this.aside = this.aside.filter((part) => !CHAT_PARTS.includes(part));
+    }
     this.answers[id] = options;
     this.open = this.open.filter((other) => other !== id);
     // The other docs pages then show the same path.
@@ -234,17 +257,17 @@ export class SetupGuide {
   /** The question after this one, or null for the plan. A person who changes one answer goes back. */
   after(id: QuestionId): QuestionId | null {
     if (this.mapped && id === "places" && this.hasNewPlace) return "displays";
-    const rest = this.questions.slice(this.questions.indexOf(id) + 1);
+    const rest = this.opening.slice(this.opening.indexOf(id) + 1);
     return (this.mapped ? rest.find((other) => this.waits(other)) : rest[0]) ?? null;
   }
 
   before(id: QuestionId): QuestionId | null {
-    return this.questions[this.questions.indexOf(id) - 1] ?? null;
+    return this.opening[this.opening.indexOf(id) - 1] ?? null;
   }
 
   /** Where a person who left during the questions continues. */
   firstUnanswered(): QuestionId | null {
-    return this.questions.find((id) => this.waits(id)) ?? null;
+    return this.opening.find((id) => this.waits(id)) ?? null;
   }
 
   finished(chapter: Chapter): boolean {
@@ -272,6 +295,14 @@ export class SetupGuide {
 
   isDone(step: PlanStep): boolean {
     return isDone(step, this.done);
+  }
+
+  /** What is left to do for the chat apps. */
+  chatStep(): PlanStep | undefined {
+    return this.plan.chapters
+      .filter(({ id }) => CHAT_PARTS.includes(id))
+      .flatMap(({ steps }) => steps)
+      .find((step) => !this.isDone(step));
   }
 
   /** The step to open in a part: the first one that is left, or the first one to look at again. */
