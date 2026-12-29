@@ -98,6 +98,11 @@
     "line": "Installation",
     "alt": "Home Assistant, beside the logos of Home Assistant and Nocturne"
   },
+  "/docs/installation/kubernetes": {
+    "heading": "Kubernetes",
+    "line": "Installation",
+    "alt": "Kubernetes, beside the logos of Kubernetes and Nocturne"
+  },
   "/docs/installation/byo-postgres": {
     "heading": "Bring your own PostgreSQL",
     "line": "Installation",

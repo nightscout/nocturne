@@ -58,6 +58,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
         TurnOn,
         TurnOff,
         SetScopes,
+        SwitchScope,
         GiveFullHistory,
     }
 
@@ -141,6 +142,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
         Act.TurnOn => await request.RotateShareLink(replace: false, ct: Ct),
         Act.TurnOff => await request.DisableShareLink(Ct),
         Act.SetScopes => await request.SetShareLinkScopes(new SetShareScopesRequest([Scope.GlucoseRead, Scope.TreatmentsRead]), Ct),
+        Act.SwitchScope => await request.SetShareLinkScope(Scope.TreatmentsRead, new SetShareScopeRequest(true), Ct),
         Act.GiveFullHistory => await request.SetShareLinkFullHistory(new SetShareFullHistoryRequest(true), Ct),
         _ => throw new ArgumentOutOfRangeException(nameof(act), act, null),
     }).Result!;
@@ -198,6 +200,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     [InlineData(Act.Rotate)]
     [InlineData(Act.TurnOff)]
     [InlineData(Act.SetScopes)]
+    [InlineData(Act.SwitchScope)]
     [InlineData(Act.GiveFullHistory)]
     public async Task A_caller_who_keeps_their_access_makes_the_change_and_reads_it_back(Act act)
     {
@@ -231,6 +234,43 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
         (await Shares(s).GetAsync(s.Tenant, Ct)).Scopes.Should().BeEquivalentTo(chosen);
         edited!.Scopes.Should().BeEquivalentTo(chosen);
         rotated!.Scopes.Should().BeEquivalentTo(rotateFirst ? [Scope.GlucoseRead] : chosen);
+    }
+
+    /// <summary>One turns food off while the other, which still reads it as shared, turns devices on.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Two_switches_at_once_are_both_kept(bool offFirst)
+    {
+        var s = await SeedAsync("two-switches");
+        await Shares(s).SetScopesAsync(s.Tenant, [Scope.GlucoseRead, Scope.FoodRead]);
+        var (one, other) = (await StartAsync(s), await StartAsync(s));
+        Func<Task<ShareLinkDto>> off = async () => LinkOf(
+            (await one.SetShareLinkScope(Scope.FoodRead, new SetShareScopeRequest(false), Ct)).Result!);
+        Func<Task<ShareLinkDto>> on = async () => LinkOf(
+            (await other.SetShareLinkScope(Scope.DevicesRead, new SetShareScopeRequest(true), Ct)).Result!);
+
+        var last = await QueueAsync(s, s.Public, offFirst ? off : on, offFirst ? on : off);
+
+        last.Scopes.Should().BeEquivalentTo([Scope.GlucoseRead, Scope.DevicesRead]);
+        (await Shares(s).GetAsync(s.Tenant, Ct)).Scopes.Should().BeEquivalentTo([Scope.GlucoseRead, Scope.DevicesRead]);
+    }
+
+    /// <summary>The link gains food, which the caller cannot read, while their switch waits for its locks.</summary>
+    [Fact]
+    public async Task A_switch_is_judged_on_what_the_link_shares_under_the_locks()
+    {
+        var s = await SeedAsync("switch-judged", SharingOnly);
+        var request = await StartAsync(s);
+
+        var result = await QueueAsync(
+            s, s.Public, () => Shares(s).SwitchScopeAsync(s.Tenant, Scope.FoodRead, shared: true),
+            () => RunAsync(Act.SwitchScope, request));
+
+        var problem = result.Should().BeOfType<ObjectResult>().Subject;
+        problem.StatusCode.Should().Be(StatusCodes.Status403Forbidden);
+        problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Contain($"'{Scope.FoodRead}'");
+        (await Shares(s).GetAsync(s.Tenant, Ct)).Scopes.Should().BeEquivalentTo([Scope.GlucoseRead, Scope.FoodRead]);
     }
 
     [Fact]
@@ -413,6 +453,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     [InlineData(Act.Rotate)]
     [InlineData(Act.TurnOff)]
     [InlineData(Act.SetScopes)]
+    [InlineData(Act.SwitchScope)]
     [InlineData(Act.GiveFullHistory)]
     public async Task A_caller_who_was_lowered_while_the_change_waited_gets_the_refusal_for_missing_access(Act act)
     {
@@ -432,6 +473,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     [InlineData(Act.Rotate)]
     [InlineData(Act.TurnOff)]
     [InlineData(Act.SetScopes)]
+    [InlineData(Act.SwitchScope)]
     [InlineData(Act.GiveFullHistory)]
     public async Task A_caller_who_was_removed_while_the_change_waited_is_challenged(Act act)
     {
@@ -452,6 +494,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     [Theory]
     [InlineData(Act.Rotate)]
     [InlineData(Act.SetScopes)]
+    [InlineData(Act.SwitchScope)]
     [InlineData(Act.GiveFullHistory)]
     public async Task A_caller_limited_to_24_hours_meanwhile_gives_no_more_history_than_that(Act act)
     {
@@ -503,7 +546,9 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     [InlineData(Act.Replace, true)]
     [InlineData(Act.Replace, false)]
     [InlineData(Act.SetScopes, true)]
+    [InlineData(Act.SwitchScope, true)]
     [InlineData(Act.SetScopes, false)]
+    [InlineData(Act.SwitchScope, false)]
     [InlineData(Act.GiveFullHistory, true)]
     [InlineData(Act.GiveFullHistory, false)]
     public async Task A_link_is_not_replaced_and_what_it_shares_is_not_changed_once_it_is_off(Act act, bool turnedOffMeanwhile)
@@ -674,6 +719,7 @@ public class ShareChangesUnderLocksPostgresTests(ShareChangesUnderLocksPostgresT
     [Theory]
     [InlineData(Act.Rotate)]
     [InlineData(Act.SetScopes)]
+    [InlineData(Act.SwitchScope)]
     public async Task A_limited_caller_is_refused_when_the_share_got_full_history_meanwhile(Act act)
     {
         var s = await SeedAsync("widened", SharingOnly, callerLimited: true);

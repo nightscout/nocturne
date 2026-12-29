@@ -39,6 +39,10 @@ public static class HttpClientExtensions
         /// <param name="timeout">Request timeout (defaults to 2 minutes)</param>
         /// <param name="connectTimeout">Connection timeout (defaults to 5 seconds)</param>
         /// <param name="addResilience">Whether to add resilience policies (retry, circuit breaker)</param>
+        /// <param name="pacedByAddress">
+        ///     Whether the syncs of all tenants at one address take turns (<see cref="SourcePace"/>). Off for a
+        ///     source whose limits are those of an application or a user.
+        /// </param>
         /// <param name="maxResponseBytes">The longest answer to read, after decompression</param>
         public IHttpClientBuilder ConfigureConnectorClient(
             string? baseUrl,
@@ -47,6 +51,7 @@ public static class HttpClientExtensions
             TimeSpan? timeout = null,
             TimeSpan? connectTimeout = null,
             bool addResilience = false,
+            bool pacedByAddress = true,
             long maxResponseBytes = DefaultMaxResponseBytes)
         {
             var effectiveTimeout = timeout ?? TimeSpan.FromMinutes(2);
@@ -96,6 +101,14 @@ public static class HttpClientExtensions
                             new PinnedConnector(OutboundAddressPolicy.PublicUnlessPermitted).ConnectAsync
                     }
                 );
+
+            // Outermost, so it sees the address the connector asked and not each hop of a redirect.
+            if (pacedByAddress)
+            {
+                builder.Services.TryAddSingleton(services => new SourcePace(services.GetRequiredService<TimeProvider>()));
+                builder.AddHttpMessageHandler(services => new SourcePaceHandler(
+                    services.GetRequiredService<SourcePace>(), services.GetRequiredService<TimeProvider>()));
+            }
 
             // At the sink rather than at config-validation time, so a base URL already sitting in
             // the database is covered too.

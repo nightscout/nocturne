@@ -18,4 +18,8 @@ public static class ShareChanges
     public static async Task<ShareLinkDto> SetScopesAsync(
         this IShareLinkService shares, Guid tenantId, IReadOnlyList<string> scopes) =>
         (await shares.SetScopesAsync(tenantId, scopes, allows: null, caller: null))!;
+
+    public static async Task<ShareLinkDto> SwitchScopeAsync(
+        this IShareLinkService shares, Guid tenantId, string scope, bool shared) =>
+        (await shares.SwitchScopeAsync(tenantId, scope, shared, allows: null, caller: null))!;
 }
