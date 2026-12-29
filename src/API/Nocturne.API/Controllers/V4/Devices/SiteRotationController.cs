@@ -23,7 +23,6 @@ namespace Nocturne.API.Controllers.V4.Devices;
 [System.ComponentModel.DisplayName("Site Rotation")]
 [Tags("Devices")]
 [Route("api/v4/site-rotation")]
-[RequireScope(Scope.DevicesRead)]
 [DenyNoAccountViewer]
 [ErrorEnvelope]
 [Produces("application/json")]
@@ -42,6 +41,7 @@ public class SiteRotationController(
     /// <param name="kind">The kind of site to rotate.</param>
     /// <param name="ct">Cancellation token.</param>
     [HttpGet("zones")]
+    [RequireScope(Scope.DevicesRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(SiteRotationState), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
@@ -62,6 +62,7 @@ public class SiteRotationController(
     /// for a caller that reads no trackers.
     /// </summary>
     [HttpGet("runs-without-site")]
+    [RequireScope(Scope.DevicesRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(List<RunWithoutSite>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<RunWithoutSite>>> GetRunsWithoutSite(CancellationToken ct = default)
@@ -75,6 +76,7 @@ public class SiteRotationController(
 
     /// <summary>Returns which kinds of site the tenant records, and how long a zone rests after each.</summary>
     [HttpGet("settings")]
+    [RequireScope(Scope.DevicesRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(SiteRotationSettings), StatusCodes.Status200OK)]
     public async Task<ActionResult<SiteRotationSettings>> GetSiteRotationSettings(CancellationToken ct = default) =>
