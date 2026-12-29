@@ -1,11 +1,9 @@
-using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
-using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Services.Identity;
@@ -138,7 +136,7 @@ public class AccessRequestService(
                     // Judged before the locks were held. A caller with no membership of the site is read by nothing
                     // else under them, and a site whose deletion started takes the new membership with it.
                     if (decidedBySubjectId is { } decider
-                        && !await writers.Unit.Context.Subjects.ActivePlatformAdmins().AnyAsync(s => s.Id == decider, token))
+                        && await writers.Accounts.GetAsync(decider, token) is not { HoldsStanding: true, IsPlatformAdmin: true })
                         throw new RefusedCommitException<ApproveAccessRequestOutcome>(ApproveAccessRequestOutcome.ApproverNoLongerAdmin);
                     if (await new TenantRepository(writers.Unit).GetAsync(tenantId, token) is not { DeletionStartedAt: null })
                         throw new RefusedCommitException<ApproveAccessRequestOutcome>(ApproveAccessRequestOutcome.SiteNotFound);
