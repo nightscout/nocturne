@@ -9,6 +9,7 @@
   import DeviceScreen from "./DeviceScreen.svelte";
   import FrontPage from "./FrontPage.svelte";
   import { guide } from "./guide.svelte.js";
+  import { open } from "./open.js";
   import OnePage from "./OnePage.svelte";
   import { readCopy } from "./plan-copy.js";
   import PlanMap from "./PlanMap.svelte";
@@ -34,6 +35,12 @@
   });
 
   const place = $derived(screen.kind === "step" ? guide.find(screen.id) : undefined);
+  // The address then names the step that is on the screen, also after the person finishes it.
+  $effect(() => {
+    if (screen.kind !== "step" || place) return;
+    const near = guide.nearest(screen.id);
+    if (near) open({ kind: "step", id: near.id, stuck: false }, { replace: true });
+  });
   const chapter = $derived(
     screen.kind === "done" ? guide.plan.chapters.find(({ id }) => id === screen.id) : undefined
   );
