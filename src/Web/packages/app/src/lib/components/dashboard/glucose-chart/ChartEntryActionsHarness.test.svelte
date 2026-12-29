@@ -1,18 +1,26 @@
 <script lang="ts">
   import { createTestRealtimeStore } from "#lib/test-stubs/test-realtime-store.js";
   import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
-  import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import ChartEntryActions from "./ChartEntryActions.svelte";
+  import type { EntryRef } from "./engine/nearby-entries";
   import type { PointInspection } from "./engine/point-inspection.svelte";
 
   interface Props {
     inspection?: PointInspection;
-    findNearby: (time: Date) => EntryRecord[];
+    findNearby: (time: Date) => EntryRef[];
     onready: (editRecord: (id: string) => Promise<void>) => void;
     onstore?: (store: RealtimeStore) => void;
   }
 
-  let { inspection, findNearby, onready, onstore }: Props = $props();
+  const closed = {
+    timestamp: null,
+    activeDialog: null,
+    pickerOptions: [],
+    bgCheckSummary: null,
+    close: () => {},
+  } as unknown as PointInspection;
+
+  let { inspection = closed, findNearby, onready, onstore }: Props = $props();
 
   const store = createTestRealtimeStore();
   // svelte-ignore state_referenced_locally
@@ -20,7 +28,7 @@
 
   let actions: ChartEntryActions | undefined = $state();
   $effect(() => {
-    if (actions) onready((id) => actions!.editRecord(id));
+    if (actions) onready((id) => actions!.openRecord(id));
   });
 </script>
 

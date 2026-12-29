@@ -10,6 +10,7 @@ using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Services;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
@@ -188,17 +189,16 @@ public class TidepoolStoredTreatmentTests
     [InlineData("2026-03-01T11:55:05Z", "2026-03-01T11:55:15Z", "2026-03-01T12:00:10Z")]
     public async Task ACopyOfTheFoodAWizardRepeats_IsInItsGroupToo(string first, string second, string wizardTime)
     {
-        await SyncAsync(
-            [Bolus("\"normal\": 5")],
-            [
-                Food(45, first, "f1"), Food(45, second, "f2"), Food(20, first, "f3"), Food(45, "2026-03-01T12:01:31Z", "f4"),
-                Wizard("\"bolus\": \"b1\", \"carbInput\": 45", wizardTime),
-            ]);
+        string[] boluses = [Bolus("\"normal\": 5")];
+        string[] foods = [Food(45, first, "f1"), Food(45, second, "f2"), Food(20, first, "f3"), Food(45, "2026-03-01T12:01:31Z", "f4")];
+        await SyncAsync(boluses, foods);
+        await SyncAsync(boluses, [.. foods, Wizard("\"bolus\": \"b1\", \"carbInput\": 45", wizardTime)]);
 
         var group = Boluses.Single().CorrelationId;
         var inGroup = _store.Stored.Values.OfType<CarbIntake>().ToDictionary(c => c.LegacyId!, c => c.CorrelationId == group);
-        inGroup.Where(food => food.Key is "tidepool_f1" or "tidepool_f2").Should().ContainSingle().Which.Value.Should().BeTrue();
-        inGroup["tidepool_f3"].Should().BeFalse();
+        inGroup.Should().NotContainKey("tidepool_w1");
+        (inGroup["tidepool_f1"], inGroup["tidepool_f2"], inGroup["tidepool_f3"], inGroup["tidepool_f4"])
+            .Should().Be((true, true, false, false));
     }
 
     [Fact]
@@ -298,6 +298,196 @@ public class TidepoolStoredTreatmentTests
         await SyncAsync([], [Food(45, id: "f2"), wizard]);
 
         Carbs.Should().Equal(("tidepool_w1", 45));
+    }
+
+    /// <summary>
+    /// The copies are too far from the wizard for the store to join them with it. <paramref name="reads"/> names what
+    /// Tidepool holds at each sync.
+    /// </summary>
+    [Theory]
+    [InlineData("f1 f2 w1", "tidepool_w1")]
+    [InlineData("f1 f2 f3 w1", "tidepool_w1")]
+    [InlineData("w1, f1 w1, f1 f2 w1, f1 f2 f3 w1", "tidepool_w1")]
+    [InlineData("w1, f3 f2 w1", "tidepool_w1")]
+    [InlineData("f1, f1 w1, f1 f2 w1, f1 f2 f3 w1", "tidepool_f1")]
+    [InlineData("f2, f1 f2 f3 w1", "tidepool_f2")]
+    [InlineData("f2, f2 w1 w2, f1 f2 w1 w2", "tidepool_f2")]
+    [InlineData("f1, f1 f2 w1, f2 w1, f2 w1", "tidepool_w1")]
+    public async Task TheCopiesOfAFoodThatRepeatsAWizard_CountOnce(string reads, string stored)
+    {
+        var records = CopiedMeal();
+        foreach (var read in reads.Split(", "))
+            await SyncAsync([Bolus("\"normal\": 5")], [.. read.Split(' ').Select(id => records[id])]);
+
+        Carbs.Should().Equal((stored, 45));
+    }
+
+    /// <summary>A food of 45 g in three copies, one beside the wizard of its amount only as a copy, and a wizard in two.</summary>
+    private static Dictionary<string, string> CopiedMeal() => new()
+    {
+        ["f1"] = Food(45, "2026-03-01T12:04:50Z"),
+        ["f2"] = Food(45, "2026-03-01T12:04:50Z", "f2"),
+        ["f3"] = Food(45.4, "2026-03-01T12:05:10Z", "f3"),
+        ["w1"] = Wizard("\"bolus\": \"b1\", \"carbInput\": 45"),
+        ["w2"] = Wizard("\"carbInput\": 45", id: "w2"),
+    };
+
+    /// <summary>Stores 45 g under each id, as an earlier release did beside a wizard.</summary>
+    private Task StoreAsync(params (string Id, string Time)[] carbs) => _store.PublishCarbIntakesAsync(
+        carbs.Select(row => new CarbIntake
+        {
+            LegacyId = $"tidepool_{row.Id}",
+            SyncIdentifier = $"tidepool_{row.Id}",
+            Carbs = 45,
+            Timestamp = DateTimeOffset.Parse(row.Time, CultureInfo.InvariantCulture).UtcDateTime,
+        }), "tidepool-connector", WriteOrigin.Live);
+
+    [Fact]
+    public async Task CopiesOfAFoodStoredBesideItsWizard_AreRemovedForIt()
+    {
+        var records = CopiedMeal();
+        const string later = "2026-03-01T12:04:50Z";
+        await StoreAsync(("f1", later), ("f2", later), ("f3", later), ("w1", Noon));
+        Carbs.Should().HaveCount(4);
+
+        await SyncAsync([], [records["f1"], records["f2"], records["f3"], records["w1"]]);
+
+        Carbs.Should().Equal(("tidepool_w1", 45));
+    }
+
+    [Theory]
+    [InlineData("f1", "f1 f2 f3 w1 w2")]
+    [InlineData("f2", "f1 f2 w1")]
+    [InlineData("w1", "f1 f2 f3 w1")]
+    public async Task WhatAPersonEditedInACopiedMeal_StandsForAllCopies(string edited, string later)
+    {
+        var records = CopiedMeal();
+        await SyncAsync([], [records[edited]]);
+        var held = _store.Stored.Values.OfType<CarbIntake>().Single();
+        held.Carbs = 30;
+        held.EditedFields = [nameof(CarbIntake.Carbs)];
+
+        await SyncAsync([], [.. later.Split(' ').Select(id => records[id])]);
+
+        Carbs.Select(row => row.Id).Should().Equal($"tidepool_{edited}");
+    }
+
+    /// <summary>A food that was removed from Tidepool stays when a person changed it, and holds back every copy of the wizard.</summary>
+    [Fact]
+    public async Task AnEditedFoodThatTidepoolNoLongerHas_HoldsBackEachCopyOfItsWizard()
+    {
+        var records = CopiedMeal();
+        await SyncAsync([], [records["f1"]]);
+        _store.Stored.Values.OfType<CarbIntake>().Single().EditedFields = [nameof(CarbIntake.Carbs)];
+
+        await SyncAsync([], [records["w1"], records["w2"]]);
+
+        Carbs.Select(row => row.Id).Should().Equal("tidepool_f1");
+    }
+
+    /// <summary>
+    /// Two foods too far apart to be copies are two foods, of which two copies of one wizard hold back one. This is what one
+    /// copy of the wizard does too.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AnotherFoodOfTheSameCarbs_CountsBesideACopiedWizard(bool copied)
+    {
+        var records = CopiedMeal();
+        string[] wizards = copied ? [records["w1"], records["w2"]] : [records["w1"]];
+        await SyncAsync([], [Food(45, "2026-03-01T12:01:00Z"), Food(45, "2026-03-01T12:01:40Z", "f2"), .. wizards]);
+
+        Carbs.Select(row => row.Id).Where(id => id.StartsWith("tidepool_f", StringComparison.Ordinal)).Should().Equal("tidepool_f2");
+    }
+
+    /// <summary>Only the copy that repeats the wizard says what the food is.</summary>
+    [Fact]
+    public async Task AStoredCopyOfNearlyTheSameCarbs_StandsForTheMeal()
+    {
+        var copy = Food(45.4, "2026-03-01T12:01:00Z", "f1");
+        await SyncAsync([], [copy]);
+        await SyncAsync([], [copy, Food(45, "2026-03-01T12:01:10Z", "f2"), Wizard("\"carbInput\": 45")]);
+
+        Carbs.Should().Equal(("tidepool_f1", 45.4));
+    }
+
+    /// <summary>The range starts between two copies of the wizard. Its food is before both.</summary>
+    [Fact]
+    public async Task AWizardWithACopyBeforeTheRange_StillHasItsFood()
+    {
+        string[] carbs =
+        [
+            Food(45, "2026-03-01T11:58:00Z"), Wizard("\"carbInput\": 45", "2026-03-01T11:59:40Z"),
+            Wizard("\"carbInput\": 45", "2026-03-01T11:59:50Z", "w2"),
+        ];
+        await SyncAsync([], carbs[..1]);
+
+        _from = new DateTime(2026, 3, 1, 11, 59, 45, DateTimeKind.Utc);
+        await SyncAsync([], carbs);
+
+        Carbs.Should().Equal(("tidepool_f1", 45));
+    }
+
+    [Fact]
+    public async Task AnEditedFoodThatTidepoolNoLongerHas_HoldsBackAWizardAtTheStartOfTheRange()
+    {
+        await SyncAsync([], [Food(45, "2026-03-01T12:04:00Z")]);
+        _store.Stored.Values.OfType<CarbIntake>().Single().EditedFields = [nameof(CarbIntake.Carbs)];
+
+        _from = new DateTime(2026, 3, 1, 11, 59, 45, DateTimeKind.Utc);
+        await SyncAsync([], [Wizard("\"carbInput\": 45", "2026-03-01T11:59:40Z"), Wizard("\"carbInput\": 45", Noon, "w2")]);
+
+        Carbs.Select(row => row.Id).Should().Equal("tidepool_f1");
+    }
+
+    [Fact]
+    public async Task AMealBeforeTheRange_IsLeftAsItIsStored()
+    {
+        await StoreAsync(("f1", "2026-03-01T11:57:00Z"), ("w1", "2026-03-01T11:56:00Z"));
+
+        _from = new DateTime(2026, 3, 1, 11, 59, 45, DateTimeKind.Utc);
+        await SyncAsync([], [Wizard("\"carbInput\": 45", "2026-03-01T11:56:00Z"), Wizard("\"carbInput\": 7", Noon, "w2")]);
+
+        Carbs.Should().Equal(("tidepool_f1", 45), ("tidepool_w1", 45), ("tidepool_w2", 7));
+    }
+
+    /// <summary>The copy that was dropped is more than five minutes after the wizard, and the other is less.</summary>
+    [Fact]
+    public async Task AnEditedCopyJustPastTheWindow_StandsForTheMeal()
+    {
+        await SyncAsync([], [Food(45, "2026-03-01T12:05:15Z")]);
+        _store.Stored.Values.OfType<CarbIntake>().Single().EditedFields = [nameof(CarbIntake.Carbs)];
+
+        await SyncAsync([], [Food(45, "2026-03-01T12:04:50Z", "f2"), Wizard("\"carbInput\": 45")]);
+
+        Carbs.Select(row => row.Id).Should().Equal("tidepool_f1");
+    }
+
+    /// <summary>The food that was dropped is as near to the wizard as to its copy, which a person changed.</summary>
+    [Fact]
+    public async Task AStoredFoodAtTheTimeOfAWizard_IsStillACopyOfItsFood()
+    {
+        string[] foods = [Food(45, "2026-03-01T12:00:20Z", "f2"), Food(45, "2026-03-01T12:00:40Z")];
+        await SyncAsync([], foods);
+        _store.Stored.Values.OfType<CarbIntake>().Single(c => c.LegacyId == "tidepool_f1").EditedFields = [nameof(CarbIntake.Carbs)];
+
+        await SyncAsync([], [foods[1], Wizard("\"carbInput\": 45")]);
+
+        Carbs.Select(row => row.Id).Should().Equal("tidepool_f1");
+    }
+
+    /// <summary>One copy of the wizard names the bolus. Any of the copies can be the one that lists show.</summary>
+    [Fact]
+    public async Task TheCopiesOfAWizard_AreInTheGroupOfItsBolus()
+    {
+        var records = CopiedMeal();
+        var late = Wizard("\"carbInput\": 45", "2026-03-01T12:00:10Z", "w3");
+        await SyncAsync([Bolus("\"normal\": 5")], [late, records["w1"], records["f1"]]);
+
+        _store.Stored.Values.OfType<CarbIntake>().Select(c => c.LegacyId).Should().BeEquivalentTo("tidepool_w1", "tidepool_w3");
+        _store.Stored.Values.OfType<CarbIntake>().Select(c => c.CorrelationId)
+            .Should().AllBeEquivalentTo(Boluses.Single().CorrelationId!.Value);
     }
 
     /// <summary>The first wizard takes the earlier food, so that the other is left for the second.</summary>
