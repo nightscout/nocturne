@@ -76,7 +76,7 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(),
             Devices(tenant),
             Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(),
-            Mock.Of<IDecomposedDeviceStatusKeys>(), _clock, new PublishSkipTally(), accessor,
+            Mock.Of<IDecomposedDeviceStatusKeys>(), AidConfigurationDoubles.Recorder(), _clock, new PublishSkipTally(), accessor,
             Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
     }
 

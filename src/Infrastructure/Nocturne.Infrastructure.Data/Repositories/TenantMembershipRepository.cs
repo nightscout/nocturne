@@ -1214,8 +1214,8 @@ public class TenantMembershipRepository : ITenantMembershipRepository
     /// <paramref name="editor"/> is the platform or the system, which may remove but not add.
     /// </para>
     /// <para>
-    /// The permissions are judged and written as <see cref="TenantRoleEdit.ReadPermissions"/> says, from the
-    /// role read under the locks.
+    /// The edit is judged and written as <see cref="TenantRoleEdit.Read"/> says, from the role read under the locks,
+    /// where <see cref="TenantRoleEdit.Allows"/> is asked too.
     /// </para>
     /// <para>
     /// It locks the rows of the staff it may sync, then the site's owners lock and team access lock, then
@@ -1282,8 +1282,10 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             .FirstOrDefaultAsync(r => r.Id == roleId && r.TenantId == tenantId, ct);
         if (entity is null)
             return (RoleChangeOutcome.NotFound, null);
+        if (edit.Allows?.Invoke(entity.Permissions) == false)
+            return (RoleChangeOutcome.NotAllowed, null);
 
-        var permissions = PermissionEdit.Onto(entity.Permissions, edit.ReadPermissions ?? entity.Permissions, edit.Permissions);
+        var permissions = PermissionEdit.Onto(entity.Permissions, edit.Read?.Permissions ?? entity.Permissions, edit.Permissions);
         if (await HeldByTeamAsync(db, tenantId, roleId, ct))
         {
             if (!Scope.IsDataOnly(permissions))
@@ -1295,12 +1297,17 @@ public class TenantMembershipRepository : ITenantMembershipRepository
                 return (RoleChangeOutcome.HeldByTeamOwnerOnly, null);
         }
 
-        await MembershipReasons.RefuseRemoteHoldersAsync(db, roleId, edit.Slug, permissions, ct);
+        if (edit.Read?.Name != edit.Name)
+        {
+            entity.Name = edit.Name;
+            entity.Slug = edit.Slug;
+        }
 
-        MemberAccessAudit.StageRolePermissions(db, tenantId, roleId, edit.Slug, entity.Permissions, permissions);
-        entity.Name = edit.Name;
-        entity.Slug = edit.Slug;
-        entity.Description = edit.Description;
+        await MembershipReasons.RefuseRemoteHoldersAsync(db, roleId, entity.Slug, permissions, ct);
+
+        MemberAccessAudit.StageRolePermissions(db, tenantId, roleId, entity.Slug, entity.Permissions, permissions);
+        if (edit.Read is not { } read || read.Description != edit.Description)
+            entity.Description = edit.Description;
         entity.Permissions = [.. permissions];
         entity.SysUpdatedAt = now;
         return (RoleChangeOutcome.Changed, ToRole(entity, entity.MemberRoles.Count));
