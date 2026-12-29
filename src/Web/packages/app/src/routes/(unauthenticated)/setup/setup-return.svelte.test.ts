@@ -33,6 +33,7 @@ vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
     return { success: true };
   },
 }));
+vi.mock("$app/state", () => import("#lib/test-stubs/alert-editor-route.svelte.js"));
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   goto: vi.fn(async () => {}),
@@ -165,7 +166,6 @@ async function connectDexcom() {
 
 beforeEach(async () => {
   await page.viewport(1280, 900);
-  appPage.url = new URL("http://localhost/setup");
   Object.assign(site, {
     completed: false,
     runs: [],
@@ -235,12 +235,15 @@ describe("setup closed at the end", () => {
     await connectDexcom();
     await expect.element(page.getByTestId("finish-failed")).toBeVisible();
     site.refusesCompletion = false;
+    vi.mocked(goto).mockImplementationOnce(async () => {
+      appPage.data = { hub: true };
+    });
 
     await button("Continue").click();
-    await expect.poll(() => vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe("/setup");
-    appPage.data = { hub: true };
 
-    await expect.poll(() => kept()).toEqual([]);
+    await expect.element(anyStep()).not.toBeInTheDocument();
+    expect(vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe("/setup");
+    expect(kept()).toEqual([]);
   });
 
   it("asks the server again when a tab says it is recorded and the server does not", async () => {
@@ -463,6 +466,19 @@ describe("setup in two browsers", () => {
     await open(laptopKept);
     await expect.element(anyStep()).not.toBeInTheDocument();
     expect(calls.start).toHaveBeenCalledOnce();
+  });
+
+  it("brings a tab that is still on the first question to where the other one got", async () => {
+    const view = await open();
+    await expect.element(step(1)).toBeVisible();
+    const session = kept();
+    await view.unmount();
+    site.connectors = { nightscout: true };
+
+    await open(session);
+
+    await expect.element(step(4)).toBeVisible();
+    await expect.element(done()).toBeVisible();
   });
 
   it("starts no second import from a page that was open all the time", async () => {

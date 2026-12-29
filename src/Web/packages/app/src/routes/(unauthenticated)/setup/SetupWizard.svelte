@@ -473,13 +473,14 @@
     try {
       await completeOnboarding();
       recorded = true;
+      recordFailed = false;
     } catch {
       recordFailed = !recorded;
     }
   }
 
   $effect(() => {
-    if (recorded && !left) untrack(() => onAtEnd?.(true));
+    if (recorded) untrack(() => onAtEnd?.(true));
   });
 
   let left = $state(false);
