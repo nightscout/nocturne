@@ -106,8 +106,7 @@
     font-variant-numeric: tabular-nums;
   }
   .start {
-    margin: auto 0;
-    padding-block: 12px;
+    margin: auto 0 24%;
     text-align: center;
     font-size: 14px;
     color: color-mix(in oklab, var(--story-ink) 82%, transparent);
@@ -135,6 +134,7 @@
       font-size: 14px;
     }
     .start {
+      margin-block: auto;
       padding-block: 6px;
     }
   }
@@ -171,6 +171,7 @@
     }
     .start {
       margin: 0;
+      padding: 0;
       text-align: left;
     }
   }

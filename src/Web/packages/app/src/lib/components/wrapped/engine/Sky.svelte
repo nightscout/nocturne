@@ -78,7 +78,7 @@
       {@attach imageSettled({ loaded: () => loaded.add(p) })}
     />
   {/each}
-  <div class={["shade", { dawn: isDawn(chapter) }]}></div>
+  <div class={["shade", { dawn: isDawn(chapter) && chapter !== "Coda" }]}></div>
 </div>
 
 <style>
@@ -143,12 +143,12 @@
   .horizon.shown {
     opacity: 0.75;
   }
-  /* The words of a phone held sideways reach down to the light of dawn. */
+  /* The words of a phone held sideways reach down to the light of dawn. The last pages have a panel. */
   .shade {
     display: none;
     position: absolute;
     inset: 0;
-    background: linear-gradient(to bottom, rgb(7 12 32 / 0.3), rgb(7 12 32 / 0.72));
+    background: linear-gradient(to bottom, rgb(7 12 32 / 0.25), rgb(7 12 32 / 0.7));
     opacity: 0;
     transition: opacity 1.8s ease;
   }

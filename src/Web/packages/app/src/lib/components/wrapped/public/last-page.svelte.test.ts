@@ -39,6 +39,8 @@ describe.each([
   [1280, 800],
   [390, 844],
   [360, 640],
+  [667, 375],
+  [568, 320],
   [1920, 1080],
 ])("the last pages on a %i by %i screen", (width, height) => {
   beforeEach(async () => {
