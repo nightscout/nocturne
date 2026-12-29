@@ -266,6 +266,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
     private async Task StoreReadingAsync(string connectorName, string configJson, CancellationToken ct)
     {
         if (ConnectorMetadataService.GetConfigurationTypeByConnectorId(connectorName) is not { } configType
+            || Activator.CreateInstance(configType) is not BaseConnectorConfiguration settings || settings.AskedReading() is null
             || await _configurations.FindAsync(connectorName, ct) is not { } stored
             || stored is { LastSyncAttempt: null, LastSuccessfulSync: null, ResumeStateJson: null }
             || await _configurations.GetVendorStateAsync(connectorName, ConnectorVendorStateKeys.ReadMode, ct) is not null

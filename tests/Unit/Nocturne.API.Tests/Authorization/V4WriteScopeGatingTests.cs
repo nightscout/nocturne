@@ -491,6 +491,7 @@ public class V4WriteScopeGatingTests
             ["ConfigurationController"] = Scope.ConnectorsReadWrite,
             ["ConnectorStatusController"] = Scope.ConnectorsReadWrite,
             ["OuraController"] = Scope.TenantSettings,
+            ["GlookoModeController"] = Scope.TenantSettings,
 
             // treatments: state_spans is the decomposed form of the legacy treatment events
             // (temporary target, profile switch, exercise, illness, travel) and of the temp-basal

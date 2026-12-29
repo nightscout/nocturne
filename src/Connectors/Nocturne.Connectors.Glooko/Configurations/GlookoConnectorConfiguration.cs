@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using System.Text.Json.Serialization;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Services;
@@ -130,8 +129,8 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
         UseSsv2Sync ? GlookoReadMode.Ssv2 : UseV3Api ? GlookoReadMode.V3 : GlookoReadMode.V2;
 
     /// <summary>What the stored records were read in, once <see cref="GoOnReading(GlookoReadState)"/> took it.</summary>
-    [JsonIgnore]
-    public GlookoReadState? ReadState { get; private set; }
+    /// <remarks>Not public: a save sets every public property that its document names.</remarks>
+    internal GlookoReadState? ReadState { get; private set; }
 
     /// <inheritdoc />
     public override void GoOnReading(JsonNode? readMode)
