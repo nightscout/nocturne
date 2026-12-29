@@ -8,6 +8,7 @@ using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.DeviceStatuses;
 using Nocturne.API.Services.Legacy;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.DeviceStatuses;

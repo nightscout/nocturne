@@ -187,7 +187,8 @@ public class NightscoutAapsSettingsTests
     ];
 
     private static string Document(long srvModified) =>
-        $$"""{"status":200,"result":{"app":"AAPS","srvModified":{{srvModified}},"signed":"{}","signature":"kept from no one","value":{"secret":1}}}""";
+        """{"status":200,"result":{"app":"AAPS","srvModified":AT,"signed":"{}","signature":"text","value":{"secret":1}}}"""
+            .Replace("AT", srvModified.ToString(System.Globalization.CultureInfo.InvariantCulture));
 
     private static HttpResponseMessage Json(string body, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };

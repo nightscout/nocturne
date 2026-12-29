@@ -206,7 +206,7 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
     },
     ApiSecret: {
       label: "API secret",
-      description: "The API_SECRET of the site, or an access token. To show the AAPS 4 configuration, Nocturne needs an access token that can read settings.",
+      description: "The API_SECRET of the site",
     },
     MaxCount: {
       label: "Max count",
@@ -370,6 +370,13 @@ function connectorPropertyLabels(
           label: "Patient ID (optional)",
           description:
             "Keep this empty if the account shows only one person. If the account shows more than one person, enter the email address or the mylife patient ID of the person whose data you want.",
+        },
+      };
+    case "nightscout":
+      return {
+        ApiSecret: {
+          description:
+            "The API_SECRET of the site, or an access token that the site made. The configuration of AAPS 4 is available only with an access token.",
         },
       };
     case "twiist":
