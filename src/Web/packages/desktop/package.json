@@ -1,6 +1,6 @@
 {
   "name": "@nocturne/desktop",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "private": true,
   "description": "Nocturne desktop companion — connects native-OAuth data sources (CareLink) without browser DevTools",
   "type": "module",

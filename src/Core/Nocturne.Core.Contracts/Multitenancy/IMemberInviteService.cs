@@ -19,6 +19,20 @@ public interface IMemberInviteService
     /// <summary>Query parameter carrying the invite token on <see cref="JoinPath"/>.</summary>
     public const string TokenQueryParameter = "token";
 
+    /// <summary>The problem code of <see cref="MakerMayNotGiveDetail"/>.</summary>
+    public const string MakerMayNotGiveCode = "member_invite_maker_may_not_give";
+
+    /// <summary>The problem code of <see cref="RemovedSinceDetail"/>.</summary>
+    public const string RemovedSinceCode = "member_invite_removed_since";
+
+    /// <summary>The refusal of an invite whose maker may no longer give what it gives.</summary>
+    public const string MakerMayNotGiveDetail =
+        "The person who made this invite can no longer give this access. Ask for a new invite.";
+
+    /// <summary>The refusal of a person who was removed after the invite was made.</summary>
+    public const string RemovedSinceDetail =
+        "You were removed from this site after this invite was made. Ask for a new invite.";
+
     /// <summary>
     /// Creates a new invite link that grants the specified roles and permissions when accepted.
     /// </summary>
@@ -77,6 +91,12 @@ public interface IMemberInviteService
     /// token.
     /// </param>
     Task<MemberInviteInfo?> GetInviteByTokenAsync(string token, Guid tenantId);
+
+    /// <summary>
+    /// Whether <paramref name="subjectId"/> was removed from the invite's tenant after the invite was made, so it lets
+    /// them in no more. It still lets in everybody else.
+    /// </summary>
+    Task<bool> WasRemovedSinceAsync(MemberInviteInfo invite, Guid subjectId);
 
     /// <summary>Accepts an invite and adds the subject as a member of the tenant.</summary>
     /// <param name="token">The opaque token from the invite URL.</param>
@@ -148,7 +168,7 @@ public record MemberInviteResult(
 /// <param name="UseCount">How many times it has been accepted.</param>
 /// <param name="IsValid">
 /// Whether the invite can be accepted: unexpired, unrevoked, under its cap and made by a subject who is a
-/// member in force.
+/// member in force and may still give what it gives.
 /// </param>
 /// <param name="IsExpired">Whether <paramref name="ExpiresAt"/> has passed.</param>
 /// <param name="IsRevoked">
@@ -187,7 +207,14 @@ public record MemberInviteInfo(
     List<string> RoleNames,
     List<string> Permissions,
     DateTime? AccessEndsAt,
-    bool OutlastsCaller = false);
+    bool OutlastsCaller = false)
+{
+    /// <summary>
+    /// Whether the invite is not valid only because its maker, a member in force, may no longer give what it gives.
+    /// It works again if they may once more.
+    /// </summary>
+    public bool MakerMayNotGive { get; init; }
+}
 
 /// <summary>
 /// What the holder of an invite link is shown before joining. Anonymous, so it carries only what
@@ -233,10 +260,12 @@ public record JoinInviteInfo(
 /// Whether that subject was already let in to the invite's tenant directly, which the invite would repeat.
 /// Access through a team alone is not, so a team's staff member can still accept.
 /// </param>
+/// <param name="WasRemovedSince">Whether that subject was removed after the invite was made, so it does not let them in.</param>
 public record InviteViewer(
     Guid? SubjectId,
     string? Name,
-    bool IsMember);
+    bool IsMember,
+    bool WasRemovedSince);
 
 /// <summary>
 /// Records a single usage of an invite: which subject accepted it and when.

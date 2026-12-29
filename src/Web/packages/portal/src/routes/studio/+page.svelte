@@ -231,10 +231,6 @@
   };
 </script>
 
-<svelte:head>
-  <title>Studio - Nocturne</title>
-</svelte:head>
-
 {#if proposedPr}
   <div
     class="flex items-center justify-between gap-3 border-b border-border bg-muted/50 px-4 py-2 text-sm"

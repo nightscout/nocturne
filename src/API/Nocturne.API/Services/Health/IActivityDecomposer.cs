@@ -76,7 +76,8 @@ public interface IActivityDecomposer
 
     /// <summary>
     /// Returns the OAuth write scope of the storage <see cref="Classify"/> routes the activity to:
-    /// the heart rate, step count or sleep scope, or <c>treatments.readwrite</c> for a state span.
+    /// the heart rate, step count or sleep scope, or <c>treatments.readwrite</c> for a state span. An
+    /// activity a client sent is judged by the type it is stored under, not the one it was sent with.
     /// </summary>
     string RequiredWriteScope(Activity activity);
 

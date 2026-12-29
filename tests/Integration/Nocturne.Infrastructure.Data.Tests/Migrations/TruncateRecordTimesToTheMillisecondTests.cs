@@ -152,6 +152,10 @@ public class TruncateRecordTimesToTheMillisecondFixture : IAsyncLifetime
         ("profile_activations", "legacy_id_hash", "character varying(24)"),
         ("state_spans", "legacy_id_hash", "character varying(24)"),
         ("carb_intakes", "split_carbs_hash", "character varying(24)"),
+        ("basal_injections", "released_delete_at", "timestamp with time zone"),
+        ("heart_rates", "released_delete_at", "timestamp with time zone"),
+        ("sensor_state_reports", "released_delete_at", "timestamp with time zone"),
+        ("step_counts", "released_delete_at", "timestamp with time zone"),
     ];
 
     /// <summary>

@@ -254,8 +254,8 @@ public class HubTokenAuthorizerTests
         var grantId = Guid.CreateVersion7();
         SetupValidJwt(Tenant, grantId, Scope.GlucoseRead);
         _grantService
-            .Setup(g => g.IsGrantLiveAsync(grantId, Tenant, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(false);
+            .Setup(g => g.FindLiveGrantAsync(grantId, Tenant, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((OAuthGrantState?)null);
         var authorizer = CreateAuthorizer();
 
         var result = await authorizer.AuthorizeTokenAsync(

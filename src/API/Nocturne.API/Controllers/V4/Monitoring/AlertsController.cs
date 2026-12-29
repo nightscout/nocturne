@@ -452,6 +452,9 @@ public class AlertsController : ControllerBase
         };
     }
 
+    /// <summary>Whether this instance's own bot is calling, which holds the instance key.</summary>
+    private bool IsInstanceBot => HttpContext.GetAuthContext() is { AuthType: AuthType.InstanceKey };
+
     /// <inheritdoc cref="IAlertDeliveryService.MarkDeliveredAsync"/>
     [HttpPost("deliveries/{deliveryId:guid}/delivered")]
     [Authorize]
@@ -461,10 +464,16 @@ public class AlertsController : ControllerBase
         Guid deliveryId, [FromBody] MarkDeliveredRequest request, [FromServices] IRelayDiscordNotice relayDiscord,
         [FromServices] IRelayNoticeOutbox relayNotices, CancellationToken ct)
     {
-        if (await relayNotices.MarkDeliveredAsync(deliveryId, ct))
-            return NoContent();
-        await _deliveryService.MarkDeliveredAsync(
-            deliveryId, request.PlatformMessageId, request.PlatformThreadId, ct);
+        if (IsInstanceBot)
+        {
+            if (await relayNotices.MarkDeliveredAsync(deliveryId, ct))
+                return NoContent();
+            await _deliveryService.MarkRelayDeliveredAsync(deliveryId, request.PlatformMessageId, request.PlatformThreadId, ct);
+        }
+        else
+        {
+            await _deliveryService.MarkDeliveredAsync(deliveryId, request.PlatformMessageId, request.PlatformThreadId, ct);
+        }
         await relayDiscord.ClearAsync(deliveryId, ct);
         return NoContent();
     }
@@ -478,11 +487,11 @@ public class AlertsController : ControllerBase
         Guid deliveryId, [FromBody] MarkFailedRequest request, [FromServices] IRelayDiscordNotice relayDiscord,
         [FromServices] IRelayNoticeOutbox relayNotices, CancellationToken ct)
     {
-        if (await relayNotices.MarkFailedAsync(deliveryId, request.Error, request.Failure, ct))
+        if (IsInstanceBot && await relayNotices.MarkFailedAsync(deliveryId, request.Error, request.Failure, ct))
             return NoContent();
         if (request.PlatformMessageId is { Length: > 0 } messageId)
             await _deliveryService.MarkSentMessageFailedAsync(deliveryId, messageId, request.Error, request.Failure, ct);
-        else if (request.RelayFault)
+        else if (request.RelayFault && IsInstanceBot)
             await _deliveryService.MarkRelayFailedAsync(deliveryId, request.Error, request.Failure, ct);
         else
             await _deliveryService.MarkFailedAsync(deliveryId, request.Error, request.Failure, ct);
@@ -699,6 +708,7 @@ public class MarkFailedRequest
     /// <summary>
     /// Whether Nocturne Relay, not the destination, could not send it: its transport or the relay
     /// failed, or the send timed out there (<see cref="IAlertDeliveryService.MarkRelayFailedAsync"/>).
+    /// Read only from this instance's own bot.
     /// </summary>
     public bool RelayFault { get; set; }
 

@@ -105,7 +105,7 @@ public sealed class AlertChannelStates
         if (linked)
         {
             await using var db = await contexts.CreatePlatformAsync(ct);
-            links = await ChatLinks.KeyMapOfTenantAsync(db, tenantId, reachableOnly: true, ct);
+            links = await ChatLinks.KeyMapOfTenantAsync(db, tenantId, ct);
         }
 
         return new AlertChannelStates(receivers, links, now, relayChannels);

@@ -906,7 +906,8 @@ public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
         var site = await NewSiteAsync();
         var (token, _) = await LinkAsync(team, manager, RoleSeeds.Viewer);
         (await ApproveAsync(token, owner, Grant(site, site.Roles[RoleSeeds.Viewer]))).Refusal.Should().BeNull();
-        (await Members().AddMemberAsync(new NewTenantMember(site.Id, manager, [site.Roles[RoleSeeds.Caretaker]])
+        (await Members().AddMemberAsync(
+            new NewTenantMember(site.Id, manager, [site.Roles[RoleSeeds.Caretaker], site.Roles[RoleSeeds.Viewer]])
             { How = MembershipJoinHow.Direct, By = null }, default)).Should().BeTrue();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {

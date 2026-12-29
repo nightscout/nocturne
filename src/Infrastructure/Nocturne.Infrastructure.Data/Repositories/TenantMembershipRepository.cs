@@ -1319,6 +1319,12 @@ public class TenantMembershipRepository : ITenantMembershipRepository
             if (await HeldByTeamAsync(db, tenantId, roleId, token))
                 return RoleChangeOutcome.HeldByTeam;
 
+            var holders = ToMembers(await MembersWithDetails(db)
+                .Where(m => m.TenantId == tenantId && m.MemberRoles.Any(mr => mr.TenantRoleId == roleId))
+                .ToListAsync(token));
+            if (holders.Any(m => !m.EffectivePermissions(excludingRoleId: roleId).Any()))
+                return RoleChangeOutcome.LeavesMembersWithNone;
+
             foreach (var holder in role.MemberRoles)
                 MemberAccessAudit.StageRoles(db, tenantId, holder.TenantMember.SubjectId, [], [role.Slug]);
             await MembershipReasons.RemoveRoleAsync(db, role.Id, now, token);

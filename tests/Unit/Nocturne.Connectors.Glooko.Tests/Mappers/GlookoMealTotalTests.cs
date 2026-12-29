@@ -80,6 +80,31 @@ public class GlookoMealTotalTests
         VerifyWarned(Times.Never());
     }
 
+    [Theory]
+    [InlineData(1e300)]
+    [InlineData(double.PositiveInfinity)]
+    public void A_food_of_an_amount_nobody_eats_leaves_the_carbs_of_its_meal_unknown(double carbs)
+    {
+        var mapper = new GlookoV4TreatmentMapper(
+            "glooko-connector", OneZoneGlookoTime.Unzoned(new GlookoConnectorConfiguration()), _logger.Object);
+        GlookoV3HistoriesResponse Meal(params GlookoV3HistoryFood[] foods) => new()
+        {
+            Histories =
+            [
+                new GlookoV3HistoryEntry
+                {
+                    Type = "meals",
+                    Item = new GlookoV3HistoryMeal { Guid = "meal", Timestamp = "2026-07-20T12:00:00.000Z", Foods = foods },
+                },
+            ],
+        };
+
+        mapper.MealRecords(Meal(Food("Rice", 40, 1), Food("Bread", carbs, 1)), new GlookoV3GraphResponse(), storesFoods: false)
+            .Should().ContainSingle();
+        mapper.MapV3HistoryMealsToCarbIntakes(Meal(Food("Rice", 40, 1), Food("Bread", carbs, 1))).Should().BeEmpty();
+        mapper.MapV3HistoryMealsToCarbIntakes(Meal(Food("Rice", 40, 1), Food("Bread", 10, 1))).Single().Carbs.Should().Be(50);
+    }
+
     [Fact]
     public void A_deleted_food_is_not_part_of_the_total()
     {
