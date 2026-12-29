@@ -338,12 +338,8 @@ export function track(event: AnalyticsEvent, props?: Record<string, string>): vo
 }
 
 /** The setup guide has its screens in the hash, and all of them are one page. */
-export function isAnotherPage(from: URL | undefined, to: URL): boolean {
-  return from?.pathname !== to.pathname;
-}
-
-export function trackPageview(url: URL): void {
-  if (!counts()) return;
+export function trackPageview(from: URL | undefined, url: URL): void {
+  if (from?.pathname === url.pathname || !counts()) return;
   window.plausible?.("pageview", {
     u: pageviewUrl(url),
     props: allowedProps("pageview", pageProps(url)),

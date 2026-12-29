@@ -140,3 +140,8 @@ describe("a step that the guide does not have any more", () => {
     expect(readCopy(copyFragment(guide))?.done).toEqual([kept.id]);
   });
 });
+
+it("says what the site counts only where it counts", () => {
+  expect(title()).not.toBe("");
+  expect(document.body.textContent).not.toContain("this site counts");
+});

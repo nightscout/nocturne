@@ -6,7 +6,7 @@ import { planOf, readAnswers, selectedOptions } from "./answers.js";
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
 import { planProducts } from "./plan-link.js";
-import { GuidePace } from "./pace.js";
+import { GuidePace, TIMES_KEY } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
 import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
 import { product } from "./products.js";
@@ -295,6 +295,11 @@ export class SetupGuide {
     this.pace.clear();
   }
 
+  /** Counts a plan from here on, and not what the person did before. */
+  countOn(): void {
+    this.pace.resume(this.plan, this.done, this.mapped);
+  }
+
   /** What `chapter` connected, for the screen that says that it is finished. */
   light(chapter: Chapter): void {
     const own = chapter.steps.map(({ id }) => id);
@@ -351,6 +356,7 @@ export class SetupGuide {
    * back.
    */
   sync({ key, newValue }: Pick<StorageEvent, "key" | "newValue">): void {
+    if (key === null || key === TIMES_KEY) this.pace.start();
     if (key !== null && key !== STORAGE_KEY) return;
     this.load(readSaved(newValue) ?? EMPTY);
   }
@@ -361,10 +367,9 @@ export class SetupGuide {
    */
   adopt({ answers, open, done, aside, mapped }: PlanCopy): void {
     if (this.begun) this.clear();
-    // It is counted where the person made it.
-    this.pace.clear();
     this.load({ answers, open: [...open], name: "", done: [...done], aside: [...aside], mapped });
     this.save();
+    this.countOn();
   }
 
   /** An older guide can have saved a question that is not here now. */

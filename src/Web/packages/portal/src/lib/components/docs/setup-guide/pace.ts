@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { TIME_RANGES, counts, track, type GuideRoute, type TimeRange } from "#lib/analytics.js";
 import { TICK_MS } from "../engaged.js";
-import type { Chapter, PlanStep, Selections } from "./plan.js";
+import type { Chapter, Plan, PlanStep, Selections } from "./plan.js";
+import { isDone, isFinished } from "./progress.js";
 
-const STORAGE_KEY = "nocturne-docs:setup-guide-times";
+export const TIMES_KEY = "nocturne-docs:setup-guide-times";
 const MINUTE = 60_000;
 /** The end of each range but the last one. */
 const ENDS = [5, 15, 60, 4 * 60, 24 * 60, 7 * 24 * 60].map((minutes) => minutes * MINUTE);
@@ -18,25 +19,46 @@ export function routeOf({ start, hasSite, hosting }: Selections): GuideRoute {
   return `${start}-${hosting ?? "open"}`;
 }
 
-const Span = z.object({ from: z.number(), active: z.number(), ended: z.boolean().default(false) });
+const Span = z.object({
+  from: z.number().optional(),
+  active: z.number(),
+  ended: z.boolean().default(false),
+});
 type Span = z.infer<typeof Span>;
 const Saved = z.object({ plan: Span.optional(), chapters: z.record(z.string(), Span) });
 
 /**
  * What the guide counts of a plan, and how long its parts take. The times stay in this browser and
  * leave it only as a range. Each thing counts one time for a plan, also after a changed answer.
+ * What was only opened, and not finished, can count again after `resume`.
  */
 export class GuidePace {
   private saved: z.infer<typeof Saved> = { chapters: {} };
 
-  /** Browser only. */
+  /** Browser only. Reads the times, also when another tab changed them. */
   start(): void {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(TIMES_KEY);
       this.saved = Saved.safeParse(JSON.parse(raw ?? "null")).data ?? { chapters: {} };
     } catch {
       // Storage is blocked, and then the site counts nothing.
     }
+  }
+
+  /**
+   * Follows a plan that is not new here: from another device, or from before the person turned the
+   * count on. What it has already does not count again, and nobody knows its times.
+   */
+  resume({ chapters }: Plan, done: readonly string[], mapped: boolean): void {
+    this.clear();
+    const known = chapters.filter(({ steps }) => steps.some((step) => isDone(step, done)));
+    const ended = (chapter: Chapter) => ({ active: 0, ended: isFinished(chapter, done) });
+    const reading = known.find(({ id }) => id === "first-reading");
+    this.saved = {
+      ...(mapped ? { plan: reading ? ended(reading) : { active: 0, ended: false } } : {}),
+      chapters: Object.fromEntries(known.map((chapter) => [chapter.id, ended(chapter)])),
+    };
+    this.save();
   }
 
   planned(selections: Selections): void {
@@ -71,12 +93,12 @@ export class GuidePace {
     this.save();
   }
 
-  /** The person saw glucose in Nocturne. On another device than the plan, the times are not known. */
+  /** The person saw glucose in Nocturne. */
   sawGlucose(selections: Selections): void {
     const { plan } = this.saved;
     if (plan?.ended || !counts()) return;
     const times = plan ? timesOf(plan) : {};
-    this.saved.plan = { ...(plan ?? { from: Date.now(), active: 0 }), ended: true };
+    this.saved.plan = { active: 0, ...plan, ended: true };
     this.save();
     track("Guide Glucose", { route: routeOf(selections), ...times });
   }
@@ -93,7 +115,7 @@ export class GuidePace {
   clear(): void {
     this.saved = { chapters: {} };
     try {
-      localStorage.removeItem(STORAGE_KEY);
+      localStorage.removeItem(TIMES_KEY);
     } catch {
       // See start.
     }
@@ -101,16 +123,15 @@ export class GuidePace {
 
   /** Saves the seconds of `tick`. */
   save(): void {
-    if (!counts()) return;
+    const { plan, chapters } = this.saved;
+    if (!counts() || (!plan && Object.keys(chapters).length === 0)) return;
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(this.saved));
+      localStorage.setItem(TIMES_KEY, JSON.stringify(this.saved));
     } catch {
       // See start.
     }
   }
 }
 
-const timesOf = ({ from, active }: Span) => ({
-  active: rangeOf(active),
-  total: rangeOf(Date.now() - from),
-});
+const timesOf = ({ from, active }: Span): Record<string, string> =>
+  from === undefined ? {} : { active: rangeOf(active), total: rangeOf(Date.now() - from) };

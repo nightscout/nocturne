@@ -73,14 +73,17 @@
 
   // Each step and its help are a screen of their own, so this runs one time for each.
   onMount(() => {
-    guide.opened(place, stuck);
+    guide.opened(place, stuck && !asksViewers);
     const timer = watchEngaged(() => guide.used(place.chapter));
     const keep = () => guide.keepTimes();
     window.addEventListener("pagehide", keep);
+    // A phone can close a tab in the background without another event.
+    document.addEventListener("visibilitychange", keep);
     return () => {
       timer.stop();
       keep();
       window.removeEventListener("pagehide", keep);
+      document.removeEventListener("visibilitychange", keep);
     };
   });
 
