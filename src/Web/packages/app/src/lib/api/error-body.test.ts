@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { parseCode, parseErrorBody } from "./error-body";
+import { parseCode, parseErrorBody, parseOrigins, parseScopes } from "./error-body";
 
 /**
  * An `ApiException` as NSwag throws it for a status the operation declares no
@@ -123,6 +123,33 @@ describe("parseErrorBody", () => {
     expect(parseErrorBody(new Error("network down"))).toBeUndefined();
     expect(parseErrorBody(undefined)).toBeUndefined();
     expect(parseErrorBody(null)).toBeUndefined();
+  });
+});
+
+describe("parseScopes", () => {
+  it("keeps a list of names, also off an unparsed body", () => {
+    expect(parseScopes(["devices.read", "*"])).toEqual(["devices.read", "*"]);
+    expect(
+      parseErrorBody(apiException(JSON.stringify({ scopes: ["devices.read"] }), 403))?.scopes
+    ).toEqual(["devices.read"]);
+  });
+
+  it.each(["devices.read", [], [3], null, undefined, {}])("drops %j", (value) => {
+    expect(parseScopes(value)).toBeUndefined();
+  });
+});
+
+describe("parseOrigins", () => {
+  it("keeps a list of addresses, also off an unparsed body", () => {
+    const origins = ["http://192.168.1.20:1337"];
+    expect(parseOrigins(origins)).toEqual(origins);
+    expect(parseErrorBody(apiException(JSON.stringify({ origins }), 400))?.origins).toEqual(
+      origins
+    );
+  });
+
+  it.each(["http://192.168.1.20", [], [3], undefined])("drops %j", (value) => {
+    expect(parseOrigins(value)).toBeUndefined();
   });
 });
 

@@ -60,6 +60,9 @@ export function parseFrameAncestors(raw: string | undefined): string[] {
  * `reportOnly` (`CONTENT_SECURITY_POLICY_REPORT_ONLY`) is an operator's way out when the policy
  * refuses something the app needs. It never lifts the frame ancestors, and leaves the wrapped host,
  * which reports nothing, without a policy.
+ *
+ * A response that names no cache of its own is for the caller's cache alone, whatever extension its
+ * path ends with.
  */
 export function applySecurityHeaders(
   headers: Headers,
@@ -78,6 +81,7 @@ export function applySecurityHeaders(
   }
 ): void {
   headers.set("X-Content-Type-Options", "nosniff");
+  if (!headers.has("Cache-Control")) headers.set("Cache-Control", "private, no-cache");
 
   const policy = headers.get("Content-Security-Policy");
   if (reportOnly && policy !== null) {

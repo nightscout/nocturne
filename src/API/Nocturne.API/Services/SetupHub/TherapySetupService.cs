@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.Profiles.Resolvers;
@@ -65,25 +66,34 @@ public class TherapySetupService(
 
         var origin = await origins.OfAsync(name, ct);
         await using var db = await contexts.CreateAsync(ct);
-        var confirmedId = await db.SetupHubItems.AsNoTracking()
+        var confirmedRevision = await db.SetupHubItems.AsNoTracking()
             .Where(i => i.ItemKey == SetupHubItemKey.Therapy)
-            .Select(i => i.ConfirmedRecordId)
+            .Select(i => i.ConfirmedRevision)
             .FirstOrDefaultAsync(ct);
         var lastUpdated = new DateTime?[]
             { settings.Timestamp, basal?.Timestamp, carbRatio?.Timestamp, sensitivity?.Timestamp, targetRange?.Timestamp }
             .Max();
 
+        var revision = RevisionOf(settings, basal, carbRatio, sensitivity, targetRange);
         return new TherapyReview(
             origin.Source,
             origin.SourceName,
             lastUpdated,
-            confirmedId == settings.Id,
-            RevisionOf(settings, basal, carbRatio, sensitivity, targetRange),
-            string.Equals(inUse, name, StringComparison.Ordinal) ? null : inUse,
+            string.Equals(confirmedRevision, revision, StringComparison.Ordinal),
+            revision,
+            string.Equals(inUse, name, StringComparison.Ordinal) ? null : ProfileDisplayName.Of(inUse),
             settings, basal, carbRatio, sensitivity, targetRange,
             TherapyUnitPlausibility.Rules);
     }
 
+    /// <summary>Writes a stored infinity by its name; the serializer throws on one otherwise.</summary>
+    private static readonly JsonSerializerOptions RevisionJson =
+        new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
+
+    /// <remarks>
+    /// Stored with a confirmation, so a change to what it is made from, or to how a schedule entry is written as
+    /// JSON, asks every owner to confirm again.
+    /// </remarks>
     private static string RevisionOf(
         TherapySettings settings,
         BasalSchedule? basal,
@@ -101,7 +111,7 @@ public class TherapySetupService(
             CarbRatio = carbRatio?.Entries,
             Sensitivity = sensitivity?.Entries,
             TargetRange = targetRange?.Entries,
-        })))[..32];
+        }, RevisionJson)))[..32];
 
     public async Task<TherapyReview> ConfirmAsync(string revision, CancellationToken ct)
     {
@@ -121,6 +131,7 @@ public class TherapySetupService(
             db.SetupHubItems.Add(item);
         }
         item.ConfirmedRecordId = review.Settings!.Id;
+        item.ConfirmedRevision = revision;
         await db.SaveChangesAsync(ct);
         return review with { Confirmed = true };
     }

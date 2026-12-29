@@ -23,6 +23,8 @@ namespace Nocturne.API.Controllers.V4.Platform;
 public class DebugController : ControllerBase
 {
     private const string InvalidEntryDetail = "An entry must be an object, and each of its fields must have a value of the right type.";
+    /// <summary>About 1 KB for each of the entries a preview takes, several times the size of a real one.</summary>
+    private const int MaxPreviewBytes = 1024 * 1024;
 
     private readonly IWebHostEnvironment _environment;
     private readonly ILogger<DebugController> _logger;
@@ -181,6 +183,7 @@ public class DebugController : ControllerBase
     /// <response code="400">Invalid entry data</response>
     /// <response code="500">Internal server error</response>
     [HttpPost("entries/preview")]
+    [RequestSizeLimit(MaxPreviewBytes)]
     [ProducesResponseType(typeof(object), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status500InternalServerError)]
@@ -206,6 +209,14 @@ public class DebugController : ControllerBase
         {
             if (jsonElement.ValueKind == JsonValueKind.Array)
             {
+                // Counted before the entries are read: the answer spells out every field of each one, twice.
+                if (jsonElement.GetArrayLength() > V4BulkValidation.MaxItems)
+                {
+                    return Task.FromResult<ActionResult<object>>(
+                        this.BadRequestProblem($"A preview is limited to {V4BulkValidation.MaxItems} entries per request")
+                    );
+                }
+
                 try
                 {
                     entryList =

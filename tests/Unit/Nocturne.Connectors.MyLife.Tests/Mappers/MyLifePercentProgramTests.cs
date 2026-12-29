@@ -139,18 +139,37 @@ public class MyLifePercentProgramTests
         Shapes(Map(Program("""{"Percentage": 50, "Minutes": 120}"""), Rate("0.4"), Program()))
             .Should().Equal((0.4, 0.0, 30.0));
 
-    [Fact]
-    public void OnlyTheUnreadableRateEventIsCountedWhenAProgramIsJoined()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AProgramThatGivesNoRateAndNoPercentageIsCountedUnlessThePumpReportsItsRate(bool reported)
+    {
+        var program = Program("""{"Minutes": 30}""");
+        MyLifeEvent[] events = reported ? [program, Rate("0.4")] : [program];
+        var withoutRate = new List<MyLifeEvent>();
+
+        MyLifeStateSpanMapper.MapTempBasals(events, MyLifeContext.Create(events, false), withoutRate).Should().NotBeEmpty();
+
+        withoutRate.Should().Equal(reported ? [] : [program]);
+    }
+
+    [Theory]
+    [InlineData("0.4", false)]
+    [InlineData("\"nothing\"", true)]
+    public void AnUnreadableRateEventIsCountedOnlyWhenNoOtherGivesTheRateOfItsTime(string other, bool counted)
     {
         var unreadable = Rate("\"none\"");
-        MyLifeEvent[] events = [Program(), unreadable, Rate("0.4")];
+        MyLifeEvent[] events = [Program(), unreadable, Rate(other)];
         var withoutRate = new List<MyLifeEvent>();
 
         var records = MyLifeStateSpanMapper
             .MapTempBasals(events, MyLifeContext.Create(events, false), withoutRate).ToList();
 
-        Shapes(records).Should().Equal((0.4, 0.0, 30.0));
-        withoutRate.Should().ContainSingle().Which.Should().BeSameAs(unreadable);
+        if (counted)
+            withoutRate.Should().ContainSingle();
+        else
+            withoutRate.Should().BeEmpty();
+        records.Any(r => r.Rate == 0.4).Should().Be(!counted);
     }
 
     [Theory]
@@ -181,6 +200,16 @@ public class MyLifePercentProgramTests
     public void AProgramThatNamesItsRateIsNotJoined() =>
         Shapes(Map(Program("""{"ValueInUperH": 0.5, "Percentage": 50, "Minutes": 30}"""), Rate("0.4")))
             .Should().BeEquivalentTo(new (double?, double, double?)[] { (0.5, 0, 30), (0.4, 0, null) });
+
+    [Fact]
+    public void AProgramWhoseOwnRateIsNoRateTakesTheReportedOne() =>
+        Shapes(Map(Program("""{"ValueInUperH": -1, "Percentage": 50, "Minutes": 30}"""), Rate("0.4")))
+            .Should().Equal((0.4, 0.0, 30.0));
+
+    [Fact]
+    public void AProgramWithNoReportedRateLeavesTheNextProgramItsRate() =>
+        Shapes(Map(Program(), Program(minutes: 60), Rate("0.4", 60)))
+            .Should().Equal((null, 0.0, 30.0), (0.4, 60.0, 90.0));
 
     [Fact]
     public void AnUnreadableRateAtTheSameStartIsNotJoined() =>

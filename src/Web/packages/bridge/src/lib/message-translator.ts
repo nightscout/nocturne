@@ -95,10 +95,11 @@ class MessageTranslator {
 
   /**
    * Whether this tenant's storage events are reaching the bridge (see
-   * `SocketIOServer.setRelayState`).
+   * `SocketIOServer.setRelayState`). The overview's pings were lost with them.
    */
   handleRelayState(relayed: boolean): void {
-    this.socketIOServer.setRelayState(this.tenantSlug, relayed, this);
+    if (this.socketIOServer.setRelayState(this.tenantSlug, relayed, this))
+      this.socketIOServer.broadcastOverviewUpdate(this.tenantId);
   }
 
   handleStorageCreate(data: unknown): void {
@@ -131,39 +132,42 @@ class MessageTranslator {
     }
   }
 
-  handleNotificationCreated(data: unknown, subjectId?: string): void {
+  handleNotificationCreated(data: unknown, subjectId?: string, kind?: string): void {
     try {
       this.socketIOServer.broadcastInAppNotification(
         "notificationCreated",
         data,
         this.tenantSlug,
-        subjectId
+        subjectId,
+        kind
       );
     } catch (error) {
       logger.error("Error handling notification created:", error);
     }
   }
 
-  handleNotificationArchived(data: unknown, subjectId?: string): void {
+  handleNotificationArchived(data: unknown, subjectId?: string, kind?: string): void {
     try {
       this.socketIOServer.broadcastInAppNotification(
         "notificationArchived",
         data,
         this.tenantSlug,
-        subjectId
+        subjectId,
+        kind
       );
     } catch (error) {
       logger.error("Error handling notification archived:", error);
     }
   }
 
-  handleNotificationUpdated(data: unknown, subjectId?: string): void {
+  handleNotificationUpdated(data: unknown, subjectId?: string, kind?: string): void {
     try {
       this.socketIOServer.broadcastInAppNotification(
         "notificationUpdated",
         data,
         this.tenantSlug,
-        subjectId
+        subjectId,
+        kind
       );
     } catch (error) {
       logger.error("Error handling notification updated:", error);

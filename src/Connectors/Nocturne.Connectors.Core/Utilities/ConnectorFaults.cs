@@ -89,13 +89,34 @@ public static class ConnectorFaults
         return null;
     }
 
+    /// <summary>
+    ///     The status number of the source's answer, from the exception <see cref="ReasonOf(Exception)"/> takes
+    ///     the cause from, or null when that failure is not a refused request.
+    /// </summary>
+    public static int? StatusOf(Exception? ex)
+    {
+        for (var cause = ex; cause is not null; cause = cause.InnerException)
+        {
+            if (cause is ConnectorStoreUnavailableException or DbException)
+                return null;
+            if (cause is INamesSyncReason named)
+                return named.Status;
+            if (cause is HttpRequestException { StatusCode: { } status })
+                return (int)status;
+            if (OwnReasonOf(cause) is not null)
+                return null;
+        }
+
+        return null;
+    }
+
     private static ConnectorSyncReason? OwnReasonOf(Exception ex) => ex switch
     {
         INamesSyncReason named => named.Reason,
-        OutboundRefusedException refusal =>
-            refusal.IsFinal ? ConnectorSyncReason.RequestRefused : ConnectorSyncReason.SourceUnreachable,
+        OutboundRefusedException refusal => refusal.IsFinal ? ReasonOf(refusal) : ConnectorSyncReason.SourceUnreachable,
         UnusableConnectorAddressException or UriFormatException => ConnectorSyncReason.RequestRefused,
         HttpRequestException { StatusCode: { } status } => ReasonOf(status),
+        HttpRequestException { HttpRequestError: HttpRequestError.ConfigurationLimitExceeded } => ConnectorSyncReason.AnswerUnreadable,
         HttpRequestException { HttpRequestError: not HttpRequestError.Unknown }
             or HttpIOException or SocketException or TimeoutException or TimeoutRejectedException =>
             ConnectorSyncReason.SourceUnreachable,
@@ -103,6 +124,10 @@ public static class ConnectorFaults
         JsonException or InvalidDataException => ConnectorSyncReason.AnswerUnreadable,
         _ => null,
     };
+
+    /// <summary>What a request that was not sent names, whether or not a later one can be sent.</summary>
+    public static ConnectorSyncReason ReasonOf(OutboundRefusedException refusal) =>
+        refusal.IsPrivateAddress ? ConnectorSyncReason.PrivateAddressNotAllowed : ConnectorSyncReason.RequestRefused;
 
     /// <summary>The cause a refused request's <paramref name="status"/> names, or null when it names none.</summary>
     public static ConnectorSyncReason? ReasonOf(HttpStatusCode status) => status switch

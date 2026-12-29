@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -28,7 +29,9 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
     internal static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = false,
-        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        // A record that holds an infinity can still be corrected or deleted.
+        NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals,
     };
 
     /// <summary>The <c>entity_type</c> an audit row records for <paramref name="entityType"/>.</summary>
@@ -68,40 +71,55 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
                 if (!wasDeleted && isDeleted)
                     entry.Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = !auditContext.IsSystemMutation();
                 else if (wasDeleted && !isDeleted)
+                {
                     entry.Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = false;
+                    if (PatientRecordRetention.Covers(entry.Metadata.ClrType))
+                        entry.Property(NocturneDbContext.ReleasedDeleteAtProperty).CurrentValue = null;
+                }
             }
 
-            if (entry.Entity is not IAuditable)
-                continue;
-
-            var (action, changesJson) = DetermineActionAndChanges(entry);
-
-            // Skip if Modified state but no actual field changes
-            if (action == "update" && changesJson is null)
-                continue;
-
-            // System/connector/background mutations have no human actor. They are high-volume
-            // automated data ingestion (CGM readings, temp basals, etc.) whose provenance is
-            // already captured on the records themselves (data_source), so they are not recorded
-            // here — auditing them grew this table to 36GB / ~1.8M rows-per-day in production.
-            // The soft-delete/dedup maintenance above still runs for these mutations.
-            if (auditContext.IsSystemMutation())
-                continue;
-
-            auditEntries.Add(MutationAuditLogEntity.Create(
-                context.TenantId,
-                auditContext,
-                EntityName(entry.Entity.GetType()),
-                AuditedEntityIds.Recorded(entry.Entity.GetType(), GetEntityId(entry), entityIds),
-                action,
-                changesJson,
-                now));
+            if (RowOf(context, entry, entityIds, now) is { } row)
+                auditEntries.Add(row);
         }
 
         if (auditEntries.Count > 0)
             context.Set<MutationAuditLogEntity>().AddRange(auditEntries);
 
         return new ValueTask<InterceptionResult<int>>(result);
+    }
+
+    /// <summary>
+    /// The audit row of the change <paramref name="entry"/> holds, or null when it is not one to record: the entity
+    /// is not auditable, nothing recorded changed, or no person made it.
+    /// </summary>
+    internal static MutationAuditLogEntity? RowOf(
+        NocturneDbContext context, EntityEntry entry, IAuditEntityIdKey? entityIds, DateTime now)
+    {
+        if (entry.Entity is not IAuditable)
+            return null;
+
+        var (action, changesJson) = DetermineActionAndChanges(entry);
+
+        // Skip if Modified state but no actual field changes
+        if (action == "update" && changesJson is null)
+            return null;
+
+        // System/connector/background mutations have no human actor. They are high-volume
+        // automated data ingestion (CGM readings, temp basals, etc.) whose provenance is
+        // already captured on the records themselves (data_source), so they are not recorded
+        // here — auditing them grew this table to 36GB / ~1.8M rows-per-day in production.
+        // The soft-delete/dedup maintenance of a save still runs for these mutations.
+        if (context.AuditContext.IsSystemMutation())
+            return null;
+
+        return MutationAuditLogEntity.Create(
+            context.TenantId,
+            context.AuditContext,
+            EntityName(entry.Entity.GetType()),
+            AuditedEntityIds.Recorded(entry.Entity.GetType(), GetEntityId(entry), entityIds),
+            action,
+            changesJson,
+            now);
     }
 
     private static (string Action, string? ChangesJson) DetermineActionAndChanges(EntityEntry entry)
@@ -222,6 +240,10 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
         return JsonSerializer.Serialize(snapshot, JsonOptions);
     }
 
+    /// <summary>Whether the audit log records only that the property changed.</summary>
+    internal static bool IsAuditRedacted(Type entityType, string propertyName) =>
+        GetPropertyBehavior(entityType, propertyName) == AuditPropertyBehavior.Redacted;
+
     /// <summary>Whether the property is left out of the audit log and of what counts as a change.</summary>
     internal static bool IsAuditIgnored(Type entityType, string propertyName) =>
         GetPropertyBehavior(entityType, propertyName) == AuditPropertyBehavior.Ignored;
@@ -259,7 +281,8 @@ public class MutationAuditInterceptor(IAuditEntityIdKey? entityIds = null) : Sav
             if (property.GetCustomAttribute<AuditIgnoredAttribute>() is not null)
                 return AuditPropertyBehavior.Ignored;
 
-            if (property.GetCustomAttribute<AuditRedactedAttribute>() is not null)
+            if (property.GetCustomAttribute<AuditRedactedAttribute>() is not null
+                || key.EntityType.GetCustomAttribute<AuditRedactedInheritedAttribute>()?.Properties.Contains(key.PropertyName) == true)
                 return AuditPropertyBehavior.Redacted;
 
             if (property.GetCustomAttribute<AuditJsonDiffAttribute>() is not null)

@@ -35,11 +35,14 @@ public sealed class TargetRangeReportScheduleTests : IDisposable
     {
         var repository = new Mock<IProfileActivationRepository>();
         repository
-            .Setup(r => r.GetOverlappingAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetOverlappingWithoutSnapshotsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((DateTime from, DateTime to, int _, CancellationToken _) => _stored
                 .Where(a => a.StartTimestamp <= to && (a.EndTimestamp is null || a.EndTimestamp > from))
                 .OrderBy(a => a.StartTimestamp)
                 .ToList());
+        repository
+            .Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => _stored.Where(a => ids.Contains(a.Id)).ToList());
         repository
             .Setup(r => r.GetEffectiveSourcesAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
@@ -179,6 +182,20 @@ public sealed class TargetRangeReportScheduleTests : IDisposable
         foreach (var seconds in new[] { 0, 1, 2, 3 }.SelectMany(s => new[] { 6 * 3600 + s, 18 * 3600 + s }))
             ScheduleResolution.FindRangeAtTime(schedule!.Entries, seconds).Should().Be(
                 await _sut.FindBGTargetRangeAsync(Midnight + seconds * 1000L), $"at {seconds} s");
+    }
+
+    [Fact]
+    public async Task AScheduleMovedByTheTimeshiftKeepsEveryLimitOfItsBlocks()
+    {
+        var entry = Targets((0, 80, 130)).Single();
+        (entry.VeryLow, entry.TightLow, entry.TightHigh, entry.VeryHigh) = (55, 75, 135, 240);
+        Stored("Rhys", -24 * Hour, [entry]);
+        Activation(-24 * Hour, timeshiftMs: 3 * Hour);
+
+        var schedule = await _sut.FindPermanentScheduleAsync(Noon);
+
+        schedule!.Entries.Should().NotBeEmpty().And.OnlyContain(e =>
+            e.Low == 80 && e.High == 130 && e.VeryLow == 55 && e.TightLow == 75 && e.TightHigh == 135 && e.VeryHigh == 240);
     }
 
     [Fact]

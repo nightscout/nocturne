@@ -71,6 +71,7 @@ public class AlertRulesControllerReviewReasonTests
             new SubjectRepository(new TestNocturneDbContextFactory(db), AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(new TestNocturneDbContextFactory(db)),
             new AlertRuleRepository(new TestNocturneDbContextFactory(db), TimeProvider.System),
+            new DndWindowRepository(new TestNocturneDbContextFactory(db), TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),
             referenceService.Object,
             Mock.Of<IAlertDeliveryService>(),
@@ -79,7 +80,7 @@ public class AlertRulesControllerReviewReasonTests
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System).AsOwner();
 
         return (controller, db);
     }

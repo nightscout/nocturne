@@ -25,6 +25,17 @@ public enum SensorRangeSide
 
 public static class SensorRangeSideExtensions
 {
+    /// <summary>
+    /// Whether a reading takes the place of the lowest or highest one found so far when both have the same value: when
+    /// only it is a stand-in, since glucose was then past that value.
+    /// </summary>
+    public static bool WinsTieOver(this SensorRangeSide? candidate, SensorRangeSide? current) =>
+        candidate is not null && current is null;
+
+    /// <summary>The side of a lowest or highest value of <paramref name="readings"/>, by the same rule: a stand-in of that value before a measured one.</summary>
+    public static SensorRangeSide? SideAt(this IEnumerable<SensorGlucose> readings, double mgdl) =>
+        readings.FirstOrDefault(r => r.Mgdl == mgdl && r.OutsideSensorRange is not null)?.OutsideSensorRange;
+
     /// <summary>What a text the server writes says in place of the value, as the CGM shows it.</summary>
     public static string ToShownText(this SensorRangeSide side) => side switch
     {

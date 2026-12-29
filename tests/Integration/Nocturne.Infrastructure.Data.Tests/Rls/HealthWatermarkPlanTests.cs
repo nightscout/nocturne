@@ -17,8 +17,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// before the newest row, so the backward scan starts inside the index rather than at its end.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class HealthWatermarkPlanTests(RlsCompletenessFixture fx)
+public class HealthWatermarkPlanTests() : MigratedDatabase("health_watermark_plan")
 {
     private const int Rows = 20_000;
     private const int OtherTenants = 4;
@@ -37,13 +36,13 @@ public class HealthWatermarkPlanTests(RlsCompletenessFixture fx)
         var valueList = $"gen_random_uuid(), @tid, now() - make_interval(mins => g), {values}{SourceColumn}, {SomeDeleted}, now(), now()";
 
         for (var i = 0; i < OtherTenants; i++)
-            await PlanTestSupport.SeedAsync(fx, Guid.NewGuid(), table, columnList, valueList, Rows);
+            await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), table, columnList, valueList, Rows);
 
         var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, table, columnList, valueList, Rows);
+        await PlanTestSupport.SeedAsync(this, tenant, table, columnList, valueList, Rows);
         await VacuumAsync(table);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
@@ -78,11 +77,11 @@ public class HealthWatermarkPlanTests(RlsCompletenessFixture fx)
         var valueList = $"gen_random_uuid(), @tid, now() - make_interval(mins => g), {values}{SourceColumn}, "
             + $"CASE WHEN g <= 50 * {moved} THEN 'Timestamp' END, now(), now()";
         for (var i = 0; i < OtherTenants; i++)
-            await PlanTestSupport.SeedAsync(fx, Guid.NewGuid(), table, columnList, valueList, Rows);
+            await PlanTestSupport.SeedAsync(this, Guid.NewGuid(), table, columnList, valueList, Rows);
         var tenant = Guid.NewGuid();
-        await PlanTestSupport.SeedAsync(fx, tenant, table, columnList, valueList, Rows);
+        await PlanTestSupport.SeedAsync(this, tenant, table, columnList, valueList, Rows);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
         var capture = new QueryPlans.LastReaderCapture();
         await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
@@ -110,7 +109,7 @@ public class HealthWatermarkPlanTests(RlsCompletenessFixture fx)
 
     private async Task VacuumAsync(string table)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = $"VACUUM (ANALYZE) {table}";
         await cmd.ExecuteNonQueryAsync();

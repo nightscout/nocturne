@@ -142,11 +142,28 @@ describe("RelayDiscordAdapter", () => {
     expect(String(error)).toContain("50007");
   });
 
+  it("does not count a refusal against the relay when the answer does not say whose fault it is", () => {
+    expect(new RelayDiscordError({ ok: false, error: "discord_refused" }).relayFault).toBe(false);
+  });
+
   it("refuses the Discord webhook, which only the relay hears", async () => {
     const response = await adapter().handleWebhook(
       new Request("https://nocturne.test/api/v4/bot/webhook/discord", {
         method: "POST",
         body: "{}",
+      })
+    );
+
+    expect(response.status).toBe(401);
+  });
+
+  it("refuses a forwarded gateway event", async () => {
+    const event = { type: "GATEWAY_MESSAGE_CREATE", timestamp: 1, data: {} };
+    const response = await adapter().handleWebhook(
+      new Request("https://nocturne.test/api/v4/bot/webhook/discord", {
+        method: "POST",
+        headers: { "x-discord-gateway-token": "relay" },
+        body: JSON.stringify(event),
       })
     );
 

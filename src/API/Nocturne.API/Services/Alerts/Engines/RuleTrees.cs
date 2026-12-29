@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.Core.Alerts.Native;
@@ -68,21 +67,18 @@ internal readonly record struct ConditionLeaf(AlertConditionType? Kind, JsonElem
 /// <para>
 /// Every evaluation pass reads every rule's leaves, twice (<see cref="RuleReferenceResolver"/> and
 /// <see cref="RuleDataNeeds"/>), so a description is kept per condition, keyed by the columns it
-/// was read from. The cache is cleared whole when it outgrows <see cref="CacheLimit"/>.
+/// was read from (<see cref="RuleTextCache{TKey,TValue}"/>).
 /// </para>
 /// </remarks>
 internal static class RuleTrees
 {
-    /// <summary>Descriptions kept before the cache is cleared.</summary>
-    internal const int CacheLimit = 4096;
+    private static readonly RuleTextCache<DescriptionKey, Description> Descriptions = new(k => k.Length);
 
-    private static readonly ConcurrentDictionary<DescriptionKey, Description> Descriptions = new();
+    private static readonly RuleTextCache<NextChangeKey, bool> NextChangeVerdicts = new(k => k.Conditions.Length);
 
-    private static readonly ConcurrentDictionary<NextChangeKey, bool> NextChangeVerdicts = new();
+    private static readonly RuleTextCache<NextChangeKey, bool> FollowsRangeVerdicts = new(k => k.Conditions.Length);
 
-    private static readonly ConcurrentDictionary<NextChangeKey, bool> FollowsRangeVerdicts = new();
-
-    private static readonly ConcurrentDictionary<DescriptionKey, IReadOnlyList<string>> FactsRead = new();
+    private static readonly RuleTextCache<DescriptionKey, IReadOnlyList<string>> FactsRead = new(k => k.Length);
 
     /// <summary>
     /// The leaves of the rule's body in pre-order, then those of its auto-resolve tree when
@@ -117,14 +113,24 @@ internal static class RuleTrees
             .Select(leaf => leaf with { Path = AlertConditionTypeNames.SnoozePathRoot + leaf.Path[root.Length..] })];
     }
 
+    /// <summary>The leaves of a body, then those of <paramref name="autoResolveParams"/>, enabled or not.</summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static IReadOnlyList<ConditionLeaf> Leaves(
+        AlertConditionType type, string conditionParams, string? autoResolveParams) =>
+        Describe(type, conditionParams, autoResolveParams).All;
+
     /// <summary>
     /// Whether the body stored as <paramref name="conditionParams"/> cannot be true while every leaf of
     /// <paramref name="kind"/> is unknown.
     /// </summary>
     /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
     public static bool BodyNeeds(AlertConditionType type, string conditionParams, AlertConditionType kind) =>
-        Describe(type, conditionParams, null).Tree is { } tree
-        && Needs(tree, AlertConditionTypeNames.ToWireString(kind)).True;
+        BodyNeeds(type, conditionParams, leaf => leaf.Kind == kind);
+
+    /// <summary>As <see cref="BodyNeeds(AlertConditionType, string, AlertConditionType)"/>, for the leaves <paramref name="unknown"/> picks.</summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static bool BodyNeeds(AlertConditionType type, string conditionParams, Func<ConditionLeaf, bool> unknown) =>
+        Describe(type, conditionParams, null).Tree is { } tree && Needs(tree, unknown).True;
 
     /// <summary>The rule ids the <c>alert_state</c> leaves among <paramref name="leaves"/> name.</summary>
     public static IEnumerable<Guid> AlertStateTargets(IEnumerable<ConditionLeaf> leaves) =>
@@ -152,9 +158,7 @@ internal static class RuleTrees
             return kept;
 
         var reads = RustAlertEngine.RuleReads(ConditionsRequest(rule));
-        if (FactsRead.Count >= CacheLimit)
-            FactsRead.Clear();
-        FactsRead[key] = reads;
+        FactsRead.Keep(key, reads);
         return reads;
     }
 
@@ -176,9 +180,7 @@ internal static class RuleTrees
 
         var waits = RustAlertEngine.ReferencesWallClock(ConditionsRequest(rule))
                     && Reads(rule).All(ContextFactWrites.SweepMayWaitFor);
-        if (NextChangeVerdicts.Count >= CacheLimit)
-            NextChangeVerdicts.Clear();
-        NextChangeVerdicts[key] = waits;
+        NextChangeVerdicts.Keep(key, waits);
         return waits;
     }
 
@@ -200,11 +202,17 @@ internal static class RuleTrees
             return kept;
 
         var follows = !ReferencesWallClock(rule);
-        if (FollowsRangeVerdicts.Count >= CacheLimit)
-            FollowsRangeVerdicts.Clear();
-        FollowsRangeVerdicts[key] = follows;
+        FollowsRangeVerdicts.Keep(key, follows);
         return follows;
     }
+
+    /// <summary>
+    /// Whether the rule reads the uploader's battery and is not evaluated on the wall clock, so the sweep
+    /// evaluates it where the level stops being recent (docs/alerts/engine-semantics.md §5.1).
+    /// </summary>
+    /// <exception cref="RustAlertEngineException">The engine rejected the request.</exception>
+    public static bool FollowsUploaderBattery(AlertRuleSnapshot rule) =>
+        Reads(rule).Contains(ContextFactWrites.Uploader) && !ReferencesWallClock(rule);
 
     private static RustRuleConditionsRequest ConditionsRequest(AlertRuleSnapshot rule) => new()
     {
@@ -281,10 +289,8 @@ internal static class RuleTrees
         if (response.AutoResolveTree is { ValueKind: JsonValueKind.Object } autoResolveTree)
             Collect(autoResolveTree, all);
 
-        if (Descriptions.Count >= CacheLimit)
-            Descriptions.Clear();
         var description = new Description(body, all, bodyTree);
-        Descriptions[key] = description;
+        Descriptions.Keep(key, description);
         return description;
     }
 
@@ -293,14 +299,9 @@ internal static class RuleTrees
         if (node.ValueKind != JsonValueKind.Object)
             return;
 
-        if (node.TryGetProperty("leaf_id", out _))
+        if (LeafOf(node) is { } leaf)
         {
-            var kind = node.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String
-                ? AlertConditionTypeNames.FromWireString(k.GetString()!)
-                : null;
-            var operands = node.TryGetProperty("params", out var p) ? p.Clone() : default;
-            var path = node.TryGetProperty("path", out var at) && at.ValueKind == JsonValueKind.String ? at.GetString()! : "";
-            leaves.Add(new ConditionLeaf(kind, operands, path));
+            leaves.Add(leaf);
             return;
         }
 
@@ -313,19 +314,32 @@ internal static class RuleTrees
             Collect(only, leaves);
     }
 
+    /// <summary>The leaf <paramref name="node"/> is, or null for a container.</summary>
+    private static ConditionLeaf? LeafOf(JsonElement node)
+    {
+        if (!node.TryGetProperty("leaf_id", out _))
+            return null;
+        var kind = node.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String
+            ? AlertConditionTypeNames.FromWireString(k.GetString()!)
+            : null;
+        var operands = node.TryGetProperty("params", out var p) ? p.Clone() : default;
+        var path = node.TryGetProperty("path", out var at) && at.ValueKind == JsonValueKind.String ? at.GetString()! : "";
+        return new ConditionLeaf(kind, operands, path);
+    }
+
     /// <summary>
     /// Whether <paramref name="node"/> cannot be true (<c>True</c>), and whether it cannot be false
-    /// (<c>False</c>), while every leaf of <paramref name="kind"/> is unknown. The engine evaluates in three
+    /// (<c>False</c>), while every leaf <paramref name="unknown"/> picks is unknown. The engine evaluates in three
     /// values, so an unknown leaf leaves a node unknown unless the other conditions decide it, and a "not"
     /// swaps the two.
     /// </summary>
     /// <param name="node">A node of a <c>describe</c> tree.</param>
-    /// <param name="kind">The leaf kind's wire name.</param>
-    private static (bool True, bool False) Needs(JsonElement node, string kind)
+    /// <param name="unknown">Whether a leaf is unknown.</param>
+    private static (bool True, bool False) Needs(JsonElement node, Func<ConditionLeaf, bool> unknown)
     {
-        if (node.TryGetProperty("leaf_id", out _))
+        if (LeafOf(node) is { } leaf)
         {
-            var needs = node.TryGetProperty("kind", out var k) && k.ValueKind == JsonValueKind.String && k.GetString() == kind;
+            var needs = unknown(leaf);
             return (needs, needs);
         }
         var type = node.TryGetProperty("type", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString() : null;
@@ -333,7 +347,7 @@ internal static class RuleTrees
         {
             if (only.ValueKind != JsonValueKind.Object)
                 return (false, false);
-            var child = Needs(only, kind);
+            var child = Needs(only, unknown);
             return type switch
             {
                 "not" => (child.False, child.True),
@@ -346,7 +360,7 @@ internal static class RuleTrees
             return (false, false);
         var conditions = children.EnumerateArray()
             .Where(c => c.ValueKind == JsonValueKind.Object)
-            .Select(c => Needs(c, kind))
+            .Select(c => Needs(c, unknown))
             .ToList();
         var op = node.TryGetProperty("operator", out var o) && o.ValueKind == JsonValueKind.String ? o.GetString() : null;
         return op switch
@@ -358,7 +372,10 @@ internal static class RuleTrees
     }
 
     private readonly record struct DescriptionKey(
-        AlertConditionType Type, string ConditionParams, string? AutoResolveParams);
+        AlertConditionType Type, string ConditionParams, string? AutoResolveParams)
+    {
+        public int Length => ConditionParams.Length + (AutoResolveParams?.Length ?? 0);
+    }
 
     /// <summary>A rule's <c>on_unknown</c> decides whether it is wall-clock, so it keys the verdict.</summary>
     private readonly record struct NextChangeKey(DescriptionKey Conditions, string OnUnknown);

@@ -46,7 +46,7 @@ public class Profile
     /// Nightscout may send this as either a number or a string
     /// </summary>
     [JsonPropertyName("mills")]
-    [JsonConverter(typeof(FlexibleLongConverter))]
+    [JsonConverter(typeof(FlexibleMillsConverter))]
     public long Mills { get; set; }
 
     /// <summary>
@@ -80,8 +80,22 @@ public class Profile
     private long? FallbackTimestampMills() =>
         V3Timestamps.Resolve(Mills, StartDate, CreatedAt);
 
+    private string? _createdAt;
+
     [JsonPropertyName("created_at")]
-    public string? CreatedAt { get; set; }
+    public string? CreatedAt
+    {
+        get => _createdAt;
+        set => (_createdAt, CreatedAtIsFilled) = (value, false);
+    }
+
+    /// <summary>Whether <see cref="CreatedAt"/> is the server's own time, set for a document that carried none.</summary>
+    [JsonIgnore]
+    public bool CreatedAtIsFilled { get; private set; }
+
+    /// <summary>Gives a document that carried no <c>created_at</c> the server's <paramref name="time"/>.</summary>
+    public void FillCreatedAt(DateTime time) =>
+        (_createdAt, CreatedAtIsFilled) = (IsoTimestamp.Format(time), true);
 
     /// <summary>
     /// <c>false</c> on a deleted document, which a v3 history read still returns so a syncing client
@@ -98,7 +112,7 @@ public class Profile
 
     /// <summary>The document's time in Unix milliseconds, served as uploaded; null when it sent none.</summary>
     [JsonPropertyName("date")]
-    [JsonConverter(typeof(FlexibleNullableLongConverter))]
+    [JsonConverter(typeof(FlexibleNullableMillsConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public long? Date { get; set; }
 
@@ -225,6 +239,24 @@ public class Profile
     /// </summary>
     [JsonExtensionData]
     public Dictionary<string, JsonElement>? ExtensionData { get; set; }
+
+    /// <summary>
+    /// This document without the fields that name the phone a remote command goes to. The fields no property
+    /// names are left out whole, since any of them can hold a token (Trio's <c>watchDeviceToken</c>).
+    /// </summary>
+    public Profile WithoutPushTarget()
+    {
+        if (this is { LoopSettings: null, DeviceToken: null, BundleIdentifier: null, TeamId: null, ExtensionData: null })
+            return this;
+
+        var copy = (Profile)MemberwiseClone();
+        copy.LoopSettings = LoopSettings?.WithoutPushTarget();
+        copy.DeviceToken = null;
+        copy.BundleIdentifier = null;
+        copy.TeamId = null;
+        copy.ExtensionData = null;
+        return copy;
+    }
 
     /// <summary>
     /// Whether this profile is managed by an external service (e.g. Glooko)

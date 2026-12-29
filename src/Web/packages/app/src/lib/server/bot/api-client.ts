@@ -3,27 +3,16 @@ import type {
   AcknowledgementResult,
   BotApiClient,
   DirectoryCandidate,
+  LinkedMemberRead,
 } from "@nocturne/bot";
 import type { ApiClient } from "#lib/api/index.js";
 import { createServerApiClient, getApiBaseUrl } from "#lib/server/api-client-factory.js";
 import { getHashedInstanceKey } from "#lib/server/instance-key.js";
 import {
   AlertAcknowledgementOutcome,
-  ChannelType,
   type DirectoryCandidate as ApiDirectoryCandidate,
 } from "@nocturne/api-client";
 import { errorStatus } from "#lib/forms/submit-error.js";
-
-const CHANNEL_TYPES: readonly ChannelType[] = Object.values(ChannelType);
-
-/**
- * The bot names channels by their wire strings; one this API does not know cannot match a delivery,
- * so it is dropped rather than sent.
- */
-function toChannelType(value: string): ChannelType[] {
-  const known = CHANNEL_TYPES.find((type) => type === value);
-  return known ? [known] : [];
-}
 
 /** A response with no outcome cannot be reported as any of them, so it fails the acknowledge. */
 function toOutcome(outcome: AlertAcknowledgementOutcome | undefined): AcknowledgementOutcome {
@@ -36,6 +25,16 @@ function toOutcome(outcome: AlertAcknowledgementOutcome | undefined): Acknowledg
       return "closed";
     default:
       throw new Error("Acknowledge response carried no outcome");
+  }
+}
+
+/** A 403 says that the link's member may not read it, which is an answer; any other failure is not. */
+async function readAsLinkedMember<T>(read: Promise<T>): Promise<LinkedMemberRead<T>> {
+  try {
+    return { permitted: true, data: await read };
+  } catch (err: unknown) {
+    if (errorStatus(err) === 403) return { permitted: false };
+    throw err;
   }
 }
 
@@ -53,12 +52,20 @@ function toOutcome(outcome: AlertAcknowledgementOutcome | undefined): Acknowledg
 export function buildBotApiClient(api: ApiClient): BotApiClient {
   return {
     sensorGlucose: {
-      async getTrusted(from, to, limit, offset, sort, signal) {
-        return await api.sensorGlucose.getTrusted(from, to, limit, offset, sort, undefined, signal);
-      },
+      getLatestAsLinkedMember: (linkId, { platform, platformUserId }, signal) =>
+        readAsLinkedMember(
+          api.chatIdentityDirectory
+            .getGlucoseAsLinkedMember(linkId, platform, platformUserId, signal)
+            .then((res) => res.reading ?? null)
+        ),
     },
     alerts: {
-      getActiveAlerts: (signal) => api.alerts.getActiveAlerts(signal),
+      getActiveAsLinkedMember: (linkId, { platform, platformUserId }, signal) =>
+        readAsLinkedMember(
+          api.chatIdentityDirectory
+            .getActiveAlertsAsLinkedMember(linkId, platform, platformUserId, signal)
+            .then((alerts) => alerts ?? [])
+        ),
       acknowledgeAsLinkedMember: async (linkId, request, signal) => {
         const res = await api.chatIdentityDirectory.acknowledgeAsLinkedMember(
           linkId,
@@ -78,8 +85,6 @@ export function buildBotApiClient(api: ApiClient): BotApiClient {
         api.alerts.markDelivered(deliveryId, request, signal),
       markFailed: (deliveryId, request, signal) =>
         api.alerts.markFailed(deliveryId, request, signal),
-      getPendingDeliveries: (channelType, signal) =>
-        api.alerts.getPendingDeliveries(channelType?.flatMap(toChannelType), signal),
       getDeliveryPayload: (deliveryId, signal) => api.alerts.getDeliveryPayload(deliveryId, signal),
     },
     system: {
@@ -107,6 +112,14 @@ export function buildBotApiClient(api: ApiClient): BotApiClient {
           signal
         );
       },
+      getLinkDisplay: (linkId, platform, platformUserId, forGroup, signal) =>
+        api.chatIdentityDirectory.getLinkDisplay(
+          linkId,
+          platform,
+          platformUserId,
+          forGroup,
+          signal
+        ),
     },
     pendingLinks: {
       create: async (platform, platformUserId, platformUserName, tenantSlug, source, signal) => {

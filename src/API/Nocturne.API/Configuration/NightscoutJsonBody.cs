@@ -2,6 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.API.Configuration;
@@ -25,7 +26,8 @@ public static class NightscoutJsonBody
         var options = new JsonOptions();
         options.JsonSerializerOptions.TypeInfoResolver =
             (options.JsonSerializerOptions.TypeInfoResolver ?? new DefaultJsonTypeInfoResolver())
-            .WithAddedModifier(IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties);
+            .WithAddedModifier(IgnoredBasePropertyModifier.RemoveIgnoredBaseProperties)
+            .WithAddedModifier(FoodAmounts.OmitUnstated);
         return options;
     }
 
@@ -71,7 +73,7 @@ public static class NightscoutJsonBody
     public static JsonObject ToServed<T>(T value) => ToObject(value, ResponseOptions);
 
     /// <summary>
-    /// <paramref name="value"/> as a body that <see cref="ReadObject{T}"/> reads back to the same record,
+    /// <paramref name="value"/> as a body that <see cref="ReadObject{T}(JsonElement)"/> reads back to the same record,
     /// with the fields a v1 response leaves out. Its keys match by case, as a stored document's field
     /// names do in Nightscout and a record's extension data does, so a key that differs from a stored
     /// one only in case is another field.

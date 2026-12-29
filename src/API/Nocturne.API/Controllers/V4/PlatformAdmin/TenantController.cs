@@ -76,6 +76,9 @@ public class TenantController : ControllerBase
     public async Task<IActionResult> Create(
         [FromBody] CreateTenantRequest request, CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         var authContext = HttpContext.GetAuthContext();
         var tenant = authContext?.SubjectId is { } creatorId
             ? await _tenantService.CreateAsync(request.Slug, request.DisplayName, creatorId, ct)
@@ -257,6 +260,9 @@ public class TenantController : ControllerBase
         [FromServices] IOidcProviderService providers,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
@@ -300,6 +306,9 @@ public class TenantController : ControllerBase
         [FromServices] ISubjectService subjectService,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
@@ -319,6 +328,9 @@ public class TenantController : ControllerBase
         [FromServices] ISubjectService subjectService,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
@@ -415,6 +427,9 @@ public class TenantController : ControllerBase
         [FromServices] ITenantMemberService tenantMembers,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 

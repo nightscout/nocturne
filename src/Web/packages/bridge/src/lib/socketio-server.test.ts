@@ -9,6 +9,7 @@ import SocketIOServer, {
   pickHandshakeHost,
   resolveTenantSlug,
   overviewReads,
+  MAX_WAITING_RETROS,
   SHARE_REALTIME_UNSUPPORTED,
   WRAPPED_REALTIME_UNSUPPORTED,
 } from "./socketio-server.js";
@@ -55,7 +56,16 @@ async function refusal(client: ClientSocket): Promise<string> {
 }
 
 function grant(tenantRelay: boolean, extra: Partial<RealtimeGrant> = {}): RealtimeGrant {
-  return { tenantRelay, categories: [], historyClamped: false, mayAck: false, ...extra };
+  return {
+    tenantRelay,
+    categories: [],
+    trackers: false,
+    connectors: false,
+    notificationKinds: [],
+    historyClamped: false,
+    mayAck: false,
+    ...extra,
+  };
 }
 
 describe("resolveTenantSlug", () => {
@@ -391,7 +401,6 @@ describe("SocketIOServer.authorizeHandshake", () => {
   it("joins a member ticket to its own subject room only", async () => {
     const server = makeServer();
     const subjectA = "0a5f2c1e-1111-4222-8333-444455556666";
-    const subjectB = "0b6f2c1e-1111-4222-8333-444455556666";
     const socket = fakeSocket(
       { "x-forwarded-host": "rhys.nocturne.run" },
       {
@@ -399,16 +408,19 @@ describe("SocketIOServer.authorizeHandshake", () => {
           SECRET,
           "rhys.nocturne.run",
           TENANT_ID,
-          grant(true, { subjectId: subjectA })
+          grant(true, { subjectId: subjectA, notificationKinds: ["general", "alerts"] })
         ),
       }
     );
 
     await connect(server, socket);
 
-    expect(socket.join).toHaveBeenCalledWith("tenant:rhys");
-    expect(socket.join).toHaveBeenCalledWith(`tenant:rhys:subject:${subjectA}`);
-    expect(socket.join).not.toHaveBeenCalledWith(`tenant:rhys:subject:${subjectB}`);
+    const rooms = socket.join.mock.calls.map(([room]) => String(room));
+    expect(rooms).toContain("tenant:rhys");
+    expect(rooms.filter((room) => room.includes(":subject:"))).toEqual([
+      `tenant:rhys:subject:${subjectA}:general`,
+      `tenant:rhys:subject:${subjectA}:alerts`,
+    ]);
     expect(socket.data.subjectId).toBe(subjectA);
   });
 
@@ -634,6 +646,11 @@ describe("SocketIOServer.authorizeHandshake", () => {
   });
 });
 
+/** Times inside the data a classic client holds, which a delta is limited to. */
+const EARLIER = Date.now() - 120_000;
+const LATER = EARLIER + 60_000;
+const AHEAD = EARLIER + 86_400_000;
+
 describe("SocketIOServer legacy LoopFollow connection", () => {
   const clients: ClientSocket[] = [];
   const TOKEN = "loopfollow-a1b2c3d4e5f60718";
@@ -772,21 +789,21 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e2", type: "sgv", sgv: 124, date: 2000 },
+      doc: { _id: "e2", type: "sgv", sgv: 124, date: LATER },
     });
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", type: "sgv", sgv: 120, date: 1000 },
+      doc: { _id: "e1", type: "sgv", sgv: 120, date: EARLIER },
     });
     relay.handleStorageCreate({
       colName: "glucose",
       recordType: "sensorGlucose",
       doc: { id: "g1" },
     });
-    relay.handleStorageCreate({ colName: "devicestatus", doc: { _id: "d1", mills: 2000 } });
+    relay.handleStorageCreate({ colName: "devicestatus", doc: { _id: "d1", mills: LATER } });
     relay.handleStorageUpdate({
       colName: "treatments",
-      doc: { _id: "t1", eventType: "Carb Correction", mills: 2000 },
+      doc: { _id: "t1", eventType: "Carb Correction", mills: LATER },
     });
     await deltasArrived(3);
 
@@ -794,14 +811,14 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
       {
         delta: true,
         sgvs: [
-          { _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 },
-          { _id: "e2", type: "sgv", sgv: 124, date: 2000, mills: 2000, mgdl: 124 },
+          { _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 },
+          { _id: "e2", type: "sgv", sgv: 124, date: LATER, mills: LATER, mgdl: 124 },
         ],
       },
-      { delta: true, devicestatus: [{ _id: "d1", mills: 2000 }] },
+      { delta: true, devicestatus: [{ _id: "d1", mills: LATER }] },
       {
         delta: true,
-        treatments: [{ _id: "t1", eventType: "Carb Correction", mills: 2000, action: "update" }],
+        treatments: [{ _id: "t1", eventType: "Carb Correction", mills: LATER, action: "update" }],
       },
     ]);
     await server.stop();
@@ -816,12 +833,12 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", type: "sgv", sgv: 120, date: 1000 },
+      doc: { _id: "e1", type: "sgv", sgv: 120, date: EARLIER },
     });
     relay.handleStorageCreate({
       colName: "entries",
       beyondClockSkew: true,
-      doc: { _id: "e2", type: "sgv", sgv: 124, date: 99999999 },
+      doc: { _id: "e2", type: "sgv", sgv: 124, date: AHEAD },
     });
     await deltasArrived(1);
 
@@ -829,8 +846,8 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
       {
         delta: true,
         sgvs: [
-          { _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 },
-          { _id: "e2", type: "sgv", sgv: 124, date: 99999999, mills: 99999999, mgdl: 124 },
+          { _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 },
+          { _id: "e2", type: "sgv", sgv: 124, date: AHEAD, mills: AHEAD, mgdl: 124 },
         ],
       },
     ]);
@@ -853,7 +870,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
         recordId: "0198c2a4-1f3b-7c2d-9e55-6a1b2c3d4e5f",
         type: "sgv",
         sgv: 120,
-        date: 1000,
+        date: EARLIER,
       },
     });
     await deltasArrived(1);
@@ -861,7 +878,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     expect(updates).toEqual([
       {
         delta: true,
-        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 }],
+        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 }],
       },
     ]);
     expect(creates).toHaveLength(1);
@@ -895,17 +912,17 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
 
     const { updates, deltasArrived } = await loopFollow(port, TOKEN);
     const relay = new MessageTranslator(server, "rhys");
-    relay.handleDataUpdate([{ _id: "e1", sgv: 120, date: 1000 }]);
+    relay.handleDataUpdate([{ _id: "e1", sgv: 120, date: EARLIER }]);
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e2", type: "sgv", sgv: 124, date: 2000 },
+      doc: { _id: "e2", type: "sgv", sgv: 124, date: LATER },
     });
     await deltasArrived(1);
 
     expect(updates).toEqual([
       {
         delta: true,
-        sgvs: [{ _id: "e2", type: "sgv", sgv: 124, date: 2000, mills: 2000, mgdl: 124 }],
+        sgvs: [{ _id: "e2", type: "sgv", sgv: 124, date: LATER, mills: LATER, mgdl: 124 }],
       },
     ]);
     await server.stop();
@@ -920,6 +937,11 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     {
       name: "LoopFollow",
       grant: { tenantRelay: false, categories: ["glucose", "entries"], historyClamped: false },
+      refresh: { sgvs: [] },
+    },
+    {
+      name: "LoopFollow",
+      grant: { tenantRelay: false, categories: ["entries", "food"], historyClamped: false },
       refresh: { sgvs: [] },
     },
     { name: "other", grant: FULL_GRANT, refresh: null },
@@ -940,12 +962,12 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
       server.setRelayState("rhys", true);
       new MessageTranslator(server, "rhys").handleStorageCreate({
         colName: "entries",
-        doc: { _id: "e1", sgv: 120, date: 1000 },
+        doc: { _id: "e1", sgv: 120, date: EARLIER },
       });
       await deltasArrived(refresh ? 2 : 1);
       expect(updates).toEqual([
         ...(refresh ? [{ delta: true, ...refresh }] : []),
-        { delta: true, sgvs: [{ _id: "e1", sgv: 120, date: 1000, mills: 1000, mgdl: 120 }] },
+        { delta: true, sgvs: [{ _id: "e1", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 }] },
       ]);
       expect(events.filter((event) => event === "connected")).toHaveLength(1);
       await server.stop();
@@ -965,6 +987,71 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     await server.stop();
   });
 
+  it("stays connected when a relay closes after another took over its tenant", async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    const [earlier, current] = [
+      new MessageTranslator(server, "rhys"),
+      new MessageTranslator(server, "rhys"),
+    ];
+    earlier.handleRelayState(true);
+    current.handleRelayState(true);
+    const { client, updates, deltasArrived } = await loopFollow(port, TOKEN);
+
+    earlier.handleRelayState(false);
+    current.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: EARLIER } });
+    await deltasArrived(1);
+
+    expect(updates).toEqual([{ delta: true, treatments: [{ _id: "t1", mills: EARLIER }] }]);
+    expect(client.connected).toBe(true);
+    await server.stop();
+  });
+
+  it("hears nothing of the relay of another tenant", async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState("sam", true);
+    const waiting = await loopFollow(port, TOKEN);
+    const relay = new MessageTranslator(server, "rhys");
+    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: EARLIER } });
+    await waiting.deltasArrived(1);
+    expect(waiting.events).not.toContain("connected");
+
+    relay.handleRelayState(true);
+    await waiting.deltasArrived(2);
+    server.setRelayState("sam", false);
+    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t2", mills: LATER } });
+    await waiting.deltasArrived(3);
+
+    expect(waiting.client.connected).toBe(true);
+    await server.stop();
+  });
+
+  it("is not told it is connected when it authorizes after the relay was lost", async () => {
+    admitting(FULL_GRANT);
+    const { server, port } = await listening();
+    server.setRelayState("rhys", true);
+    server.setRelayState("rhys", false);
+
+    const { events } = await loopFollow(port, TOKEN);
+
+    expect(events).toContain("ack");
+    expect(events).not.toContain("connected");
+    await server.stop();
+  });
+
+  it("is let in over the third Engine.IO protocol, which LoopFollow speaks", async () => {
+    const { server, port } = await listening();
+
+    const response = await fetch(`http://127.0.0.1:${port}/socket.io/?EIO=3&transport=polling`, {
+      headers: { "X-Forwarded-Host": "rhys.nocturne.run" },
+    });
+
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain('"sid"');
+    await server.stop();
+  });
+
   it("is not told a history-clamped credential is connected, and sends it no delta", async () => {
     const READER = "loopfollow-b1b2b3b4b5b6b7b8";
     admitting({ ...FULL_GRANT, historyClamped: true }, undefined, { [READER]: FULL_GRANT });
@@ -975,7 +1062,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const reader = await loopFollow(port, READER);
     new MessageTranslator(server, "rhys").handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", sgv: 120, date: 1000 },
+      doc: { _id: "e1", sgv: 120, date: EARLIER },
     });
     await reader.deltasArrived(1);
     server.disconnectTenant("rhys");
@@ -994,17 +1081,17 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const relay = new MessageTranslator(server, "rhys");
 
     const { updates, deltasArrived } = await loopFollow(port, TOKEN);
-    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: 1000 } });
+    relay.handleStorageCreate({ colName: "treatments", doc: { _id: "t1", mills: EARLIER } });
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "m1", type: "mbg", mbg: 99, date: 1000 },
+      doc: { _id: "m1", type: "mbg", mbg: 99, date: EARLIER },
     });
     await deltasArrived(1);
 
     expect(updates).toEqual([
       {
         delta: true,
-        mbgs: [{ _id: "m1", type: "mbg", mbg: 99, date: 1000, mills: 1000, mgdl: 99 }],
+        mbgs: [{ _id: "m1", type: "mbg", mbg: 99, date: EARLIER, mills: EARLIER, mgdl: 99 }],
       },
     ]);
     await server.stop();
@@ -1047,7 +1134,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     const { authorized, initialUpdates, updates, deltasArrived } = await loopFollow(port, TOKEN);
     new MessageTranslator(server, "rhys").handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", type: "sgv", sgv: 120, date: 1000 },
+      doc: { _id: "e1", type: "sgv", sgv: 120, date: EARLIER },
     });
     await deltasArrived(1);
 
@@ -1057,7 +1144,7 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     expect(updates).toEqual([
       {
         delta: true,
-        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 }],
+        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 }],
       },
     ]);
     await server.stop();
@@ -1184,14 +1271,14 @@ describe("SocketIOServer legacy LoopFollow connection", () => {
     relay.handleStorageCreate({ colName: "food", doc: { _id: "f1" } });
     relay.handleStorageCreate({
       colName: "entries",
-      doc: { _id: "e1", type: "sgv", sgv: 120, date: 1000 },
+      doc: { _id: "e1", type: "sgv", sgv: 120, date: EARLIER },
     });
     await deltasArrived(1);
 
     expect(updates).toEqual([
       {
         delta: true,
-        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: 1000, mills: 1000, mgdl: 120 }],
+        sgvs: [{ _id: "e1", type: "sgv", sgv: 120, date: EARLIER, mills: EARLIER, mgdl: 120 }],
       },
     ]);
     await server.stop();
@@ -1291,6 +1378,56 @@ describe("SocketIOServer loadRetro", () => {
         "Cache-Control": "no-cache, no-store",
       })
     );
+    await server.stop();
+  });
+
+  it("reads for one loadRetro of a socket at a time", async () => {
+    const { server, client } = await connected();
+    let underWay = 0;
+    let most = 0;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        most = Math.max(most, ++underWay);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        underWay--;
+        return { ok: true, status: 200, json: () => Promise.resolve([]) };
+      })
+    );
+
+    const acks = await Promise.all(
+      Array.from({ length: 5 }, () => client.emitWithAck("loadRetro", {}))
+    );
+
+    expect(acks).toEqual(Array(5).fill({ result: "success" }));
+    expect(most).toBe(1);
+    await server.stop();
+  });
+
+  it("refuses a loadRetro of a socket that has the most waiting, and takes one again once they are answered", async () => {
+    const { server, client } = await connected();
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => {
+        await answered;
+        return { ok: true, status: 200, json: () => Promise.resolve([]) };
+      })
+    );
+
+    const waiting = Array.from({ length: MAX_WAITING_RETROS }, () =>
+      client.emitWithAck("loadRetro", {})
+    );
+    expect(await client.emitWithAck("loadRetro", {})).toEqual({ result: "Too many requests" });
+    answer();
+
+    expect(await Promise.all(waiting)).toEqual(
+      Array(MAX_WAITING_RETROS).fill({ result: "success" })
+    );
+    expect(await client.emitWithAck("loadRetro", {})).toEqual({ result: "success" });
     await server.stop();
   });
 
@@ -1778,6 +1915,30 @@ describe("SocketIOServer.handleAuthorize", () => {
     expect(callback).toHaveBeenCalledWith(acked);
   });
 
+  it("answers a second authorize sent before the first was answered from the first", async () => {
+    const answers: Array<(value: unknown) => void> = [];
+    const fetchMock = vi.fn(
+      (_url: URL, _init: unknown) =>
+        new Promise((resolve) => {
+          answers.push(resolve);
+        })
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    const server = makeApiServer();
+    const socket = pendingSocket("rhys");
+    const callback = vi.fn();
+    const first = server.handleAuthorize(socket as never, { token: "wide" });
+    const second = server.handleAuthorize(socket as never, { token: "narrow" }, callback);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    answers[0](admission({ tenantRelay: true, writeTreatment: true }));
+    await Promise.all([first, second]);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(socket.data.readmission).toEqual({ kind: "credential", token: "wide" });
+    expect(callback).toHaveBeenCalledWith({ read: false, write: false, write_treatment: true });
+  });
+
   it("acks a second authorize with the permissions of the first", async () => {
     vi.stubGlobal(
       "fetch",
@@ -1835,7 +1996,11 @@ describe("SocketIOServer.handleAuthorize", () => {
   it("joins the subject's room when the admission names a subject", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn().mockResolvedValue(admission({ tenantRelay: true, subjectId: SUBJECT }))
+      vi
+        .fn()
+        .mockResolvedValue(
+          admission({ tenantRelay: true, subjectId: SUBJECT, notificationKinds: ["general"] })
+        )
     );
 
     const server = makeApiServer();
@@ -1846,7 +2011,7 @@ describe("SocketIOServer.handleAuthorize", () => {
     expect(socket.join.mock.calls.map(([room]) => room)).toEqual([
       "tenant:rhys",
       "tenant:rhys:legacy",
-      `tenant:rhys:subject:${SUBJECT}`,
+      `tenant:rhys:subject:${SUBJECT}:general`,
     ]);
   });
 
@@ -2111,7 +2276,7 @@ describe("SocketIOServer tracker broadcast fan-out", () => {
     return server;
   }
 
-  it("re-emits a trackerUpdate to the tenant room", async () => {
+  it("re-emits a trackerUpdate to the tracker room", async () => {
     const server = await startedServer();
 
     const emitted: { room: string; event: string; payload: unknown }[] = [];
@@ -2125,11 +2290,11 @@ describe("SocketIOServer tracker broadcast fan-out", () => {
     const payload = { action: "create", instance: { id: "tracker-1" } };
     server.broadcastTrackerUpdate(payload, "rhys");
 
-    expect(emitted).toEqual([{ room: "tenant:rhys", event: "trackerUpdate", payload }]);
+    expect(emitted).toEqual([{ room: "tenant:rhys:trackers", event: "trackerUpdate", payload }]);
     server.getIO()!.close();
   });
 
-  it("re-emits a trackerDefinitionUpdate to the tenant room", async () => {
+  it("re-emits a trackerDefinitionUpdate to the tracker room", async () => {
     const server = await startedServer();
 
     const emitted: { room: string; event: string; payload: unknown }[] = [];
@@ -2143,7 +2308,9 @@ describe("SocketIOServer tracker broadcast fan-out", () => {
     const payload = { definitionId: "definition-1" };
     server.broadcastTrackerDefinitionUpdate(payload, "rhys");
 
-    expect(emitted).toEqual([{ room: "tenant:rhys", event: "trackerDefinitionUpdate", payload }]);
+    expect(emitted).toEqual([
+      { room: "tenant:rhys:trackers", event: "trackerDefinitionUpdate", payload },
+    ]);
     server.getIO()!.close();
   });
 
@@ -2190,12 +2357,12 @@ describe("SocketIOServer in-app notification fan-out", () => {
     );
 
     const payload = { id: "notification-1" };
-    server.broadcastInAppNotification("notificationCreated", payload, "rhys", SUBJECT_A);
+    server.broadcastInAppNotification("notificationCreated", payload, "rhys", SUBJECT_A, "meals");
 
-    // Member B's socket is in tenant:rhys:subject:B, so it is never a target here.
+    // Member B's socket is in rooms of tenant:rhys:subject:B, and a socket of A that reads no meals is not in this one, so it is never a target here.
     expect(emitted).toEqual([
       {
-        room: `tenant:rhys:subject:${SUBJECT_A}`,
+        room: `tenant:rhys:subject:${SUBJECT_A}:meals`,
         event: "notificationCreated",
         payload,
       },
@@ -2203,11 +2370,17 @@ describe("SocketIOServer in-app notification fan-out", () => {
     server.getIO()!.close();
   });
 
-  it("drops a relayed notification that names no recipient", async () => {
+  it("drops a relayed notification that names no recipient or no kind", async () => {
     const server = await startedServer();
     const toSpy = vi.spyOn(server.getIO()!, "to");
 
     server.broadcastInAppNotification("notificationCreated", { id: "notification-1" }, "rhys");
+    server.broadcastInAppNotification(
+      "notificationCreated",
+      { id: "notification-1" },
+      "rhys",
+      SUBJECT_A
+    );
 
     expect(toSpy).not.toHaveBeenCalled();
     server.getIO()!.close();
@@ -2239,8 +2412,44 @@ describe("SocketIOServer v3 /storage namespace", () => {
     };
   }
 
+  it.each([
+    ["entries", "/api/v3/entries"],
+    ["treatments", "/api/v3/treatments"],
+    ["devicestatus", "/api/v3/devicestatus"],
+    ["profile", "/api/v3/profile"],
+    ["food", "/api/v3/food"],
+    ["foods", "/api/v3/food"],
+    ["settings", "/api/v3/settings"],
+  ])("joins the %s room only on a token that reads %s", async (collection, endpoint) => {
+    const reading = (allowed: (path: string) => boolean) =>
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: URL) =>
+          allowed(url.pathname)
+            ? { ok: true, status: 200, headers: new Headers() }
+            : { ok: false, status: 403 }
+        )
+      );
+    const subscribe = async () => {
+      const socket = storageSocket("rhys");
+      await makeStorageServer().handleStorageSubscribe(socket as never, {
+        accessToken: "tok",
+        collections: [collection],
+      });
+      return socket.join.mock.calls;
+    };
+
+    reading((path) => path === endpoint);
+    expect(await subscribe()).toEqual([[`storage:rhys:${collection}`]]);
+    reading((path) => path !== endpoint);
+    expect(await subscribe()).toEqual([]);
+  });
+
   it("subscribes for the requested collections when the token is valid", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers() })
+    );
     const server = makeStorageServer();
     const socket = storageSocket("rhys");
     const ack = vi.fn();
@@ -2263,7 +2472,10 @@ describe("SocketIOServer v3 /storage namespace", () => {
   });
 
   it("defaults to all known collections when none are requested", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers() })
+    );
     const server = makeStorageServer();
     const socket = storageSocket("rhys");
     const ack = vi.fn();
@@ -2287,7 +2499,10 @@ describe("SocketIOServer v3 /storage namespace", () => {
     [["foods", "food"], ["foods"]],
     [["food", "foods"], ["food"]],
   ])("subscribes %j, acks %j and joins only those rooms", async (requested, acked) => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers() })
+    );
     const server = makeStorageServer();
     const socket = storageSocket("rhys");
     const ack = vi.fn();
@@ -2320,7 +2535,10 @@ describe("SocketIOServer v3 /storage namespace", () => {
   });
 
   it("filters out unknown collection names", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers() })
+    );
     const server = makeStorageServer();
     const socket = storageSocket("rhys");
 
@@ -2388,7 +2606,9 @@ describe("SocketIOServer v3 /storage namespace", () => {
   it.each([[[]], [["bogus"]], [[7]]])(
     "refuses a subscribe for the collections %j",
     async (collections) => {
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValue({ ok: true, status: 200, headers: new Headers() });
       vi.stubGlobal("fetch", fetchMock);
       const server = makeStorageServer();
       const socket = storageSocket("rhys");
@@ -2410,7 +2630,10 @@ describe("SocketIOServer v3 /storage namespace", () => {
   );
 
   it("adds the collections of a later subscribe to those of the first", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers() })
+    );
     const server = makeStorageServer();
     const socket = { ...storageSocket("rhys"), leave: vi.fn() };
     const ack = vi.fn();
@@ -2439,7 +2662,10 @@ describe("SocketIOServer v3 /storage namespace", () => {
   });
 
   it("keeps a socket that subscribes to a collection under its other spelling in one room", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({ ok: true, status: 200 }));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers() })
+    );
     const server = makeStorageServer();
     const socket = { ...storageSocket("rhys"), leave: vi.fn() };
 
@@ -2463,7 +2689,8 @@ describe("SocketIOServer v3 /storage namespace", () => {
     // entries is authorized, treatments is not. Only entries should be joined.
     const fetchMock = vi.fn().mockImplementation((url: URL | string) => {
       const s = String(url);
-      if (s.includes("/api/v3/entries")) return Promise.resolve({ ok: true, status: 200 });
+      if (s.includes("/api/v3/entries"))
+        return Promise.resolve({ ok: true, status: 200, headers: new Headers() });
       return Promise.resolve({ ok: false, status: 403 });
     });
     vi.stubGlobal("fetch", fetchMock);
@@ -2504,7 +2731,7 @@ describe("SocketIOServer v3 /storage namespace", () => {
       ack
     );
     await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(3));
-    for (const answer of answers) answer({ ok: true, status: 200 });
+    for (const answer of answers) answer({ ok: true, status: 200, headers: new Headers() });
     await subscribing;
 
     expect(ack).toHaveBeenCalledWith({
@@ -2514,7 +2741,7 @@ describe("SocketIOServer v3 /storage namespace", () => {
   });
 
   it("probes the v3 endpoint with a Bearer token scoped to the tenant", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers() });
     vi.stubGlobal("fetch", fetchMock);
     const server = makeStorageServer();
     const socket = storageSocket("rhys");
@@ -2590,14 +2817,14 @@ describe("SocketIOServer storage category fan-out", () => {
       const glucoseOnly = await browser(port, grant(true, { categories: ["entries", "glucose"] }));
 
       server.broadcastStorageEvent("create", bolus, "rhys");
-      server.broadcastConfigChanged(status, "rhys");
+      server.broadcastAnnouncement(status, "rhys");
 
-      await latestIs(glucoseOnly, "configChanged", status);
-      expect(glucoseOnly).toEqual([{ event: "configChanged", payload: status }]);
-      await latestIs(treatmentsReader, "configChanged", status);
+      await latestIs(glucoseOnly, "announcement", status);
+      expect(glucoseOnly).toEqual([{ event: "announcement", payload: status }]);
+      await latestIs(treatmentsReader, "announcement", status);
       expect(treatmentsReader).toEqual([
         { event: "create", payload: bolus },
-        { event: "configChanged", payload: status },
+        { event: "announcement", payload: status },
       ]);
     } finally {
       await server.stop();
@@ -2621,6 +2848,33 @@ describe("SocketIOServer storage category fan-out", () => {
 
         await latestIs(member, eventType, credible);
         expect(member).toEqual([{ event: eventType, payload: credible }]);
+      } finally {
+        await server.stop();
+      }
+    }
+  );
+
+  it.each(["create", "update", "delete"] as const)(
+    "keeps a %s that AAPS is not told of from /storage alone",
+    async (eventType) => {
+      const { server, port } = await listening();
+      try {
+        const member = await browser(port, grant(true, { categories: ["treatments"] }));
+        const emitted: unknown[] = [];
+        vi.spyOn(server.getIO()!.of("/storage"), "to").mockReturnValue({
+          emit: (_event: string, payload: unknown) => emitted.push(payload),
+        } as never);
+        const event = { colName: "treatments", identifier: "t1", doc: { _id: "t1", insulin: 2 } };
+
+        server.broadcastStorageEvent(eventType, { ...event, withheldFromV3: true }, "rhys");
+
+        await latestIs(member, eventType, event);
+        expect(member).toEqual([{ event: eventType, payload: event }]);
+        expect(emitted).toEqual([]);
+
+        server.broadcastStorageEvent(eventType, event, "rhys");
+
+        expect(emitted).toEqual([event]);
       } finally {
         await server.stop();
       }
@@ -2697,8 +2951,14 @@ describe("SocketIOServer storage category fan-out", () => {
   it("delivers a member every tenant-wide event and only its granted categories, as before", async () => {
     const { server, port } = await listening();
     try {
-      const member = await browser(port, grant(true, { categories: ["entries", "care"] }));
-      const guest = await browser(port, grant(false, { categories: ["entries", "care"] }));
+      const member = await browser(
+        port,
+        grant(true, { categories: ["entries", "care"], trackers: true, connectors: true })
+      );
+      const guest = await browser(
+        port,
+        grant(false, { categories: ["entries", "care"], trackers: true, connectors: true })
+      );
 
       broadcastEverything(server);
       const closing = { colName: "care", recordType: "bolus", doc: { id: "b2", insulin: 1 } };
@@ -2729,6 +2989,52 @@ describe("SocketIOServer storage category fan-out", () => {
     }
   });
 
+  it("delivers tracker updates only to the sockets granted them, clamped or not", async () => {
+    const { server, port } = await listening();
+    try {
+      const without = await browser(port, grant(true));
+      const clamped = await browser(port, grant(true, { trackers: true, historyClamped: true }));
+
+      server.broadcastTrackerUpdate({ id: "tr1" }, "rhys");
+      server.broadcastTrackerDefinitionUpdate({ id: "td1" }, "rhys");
+      server.broadcastAnnouncement(status, "rhys");
+
+      await latestIs(without, "announcement", status);
+      await latestIs(clamped, "announcement", status);
+      expect(without.map(({ event }) => event)).toEqual(["announcement"]);
+      expect(clamped.map(({ event }) => event)).toEqual([
+        "trackerUpdate",
+        "trackerDefinitionUpdate",
+        "announcement",
+      ]);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  it("delivers connector updates only to the sockets granted them", async () => {
+    const { server, port } = await listening();
+    try {
+      const without = await browser(port, grant(true, { trackers: true }));
+      const reader = await browser(port, grant(true, { connectors: true }));
+
+      server.broadcastSyncProgress({ connectorId: "c1" }, "rhys");
+      server.broadcastConfigChanged({ connectorName: "c1" }, "rhys");
+      server.broadcastAnnouncement(status, "rhys");
+
+      await latestIs(without, "announcement", status);
+      await latestIs(reader, "announcement", status);
+      expect(without.map(({ event }) => event)).toEqual(["announcement"]);
+      expect(reader.map(({ event }) => event)).toEqual([
+        "syncProgress",
+        "configChanged",
+        "announcement",
+      ]);
+    } finally {
+      await server.stop();
+    }
+  });
+
   it("delivers no storage event to a history-clamped socket, whatever its grant names", async () => {
     const { server, port } = await listening();
     try {
@@ -2744,12 +3050,12 @@ describe("SocketIOServer storage category fan-out", () => {
 
       server.broadcastStorageEvent("create", bolus, "rhys");
       server.broadcastStorageEvent("create", { colName: "entries", doc: { sgv: 120 } }, "rhys");
-      server.broadcastConfigChanged(status, "rhys");
+      server.broadcastAnnouncement(status, "rhys");
       guestSocket.emit("sentinel", status);
 
-      await latestIs(clamped, "configChanged", status);
+      await latestIs(clamped, "announcement", status);
       await latestIs(clampedGuest, "sentinel", status);
-      expect(clamped).toEqual([{ event: "configChanged", payload: status }]);
+      expect(clamped).toEqual([{ event: "announcement", payload: status }]);
       expect(clampedGuest).toEqual([{ event: "sentinel", payload: status }]);
     } finally {
       await server.stop();
@@ -2783,10 +3089,10 @@ describe("SocketIOServer storage category fan-out", () => {
       const member = await browser(port, grant(true, { categories: ["entries", "care"] }));
 
       server.broadcastStorageEvent("create", { doc: { id: "x" } }, "rhys");
-      server.broadcastConfigChanged(status, "rhys");
+      server.broadcastAnnouncement(status, "rhys");
 
-      await latestIs(member, "configChanged", status);
-      expect(member).toEqual([{ event: "configChanged", payload: status }]);
+      await latestIs(member, "announcement", status);
+      expect(member).toEqual([{ event: "announcement", payload: status }]);
     } finally {
       await server.stop();
     }
@@ -2824,7 +3130,8 @@ describe("SocketIOServer storage category fan-out", () => {
         "notificationCreated",
         { id: "n1" },
         "rhys",
-        OVERVIEW_SUBJECT
+        OVERVIEW_SUBJECT,
+        "general"
       );
       server.broadcastToAlarmNamespace("urgent_alarm", { level: 2 }, "rhys");
       server.broadcastToAlarmNamespace("clear_alarm", { clear: true }, "rhys");
@@ -2866,7 +3173,7 @@ describe("SocketIOServer storage category fan-out", () => {
     try {
       const member = await browser(
         port,
-        grant(true, { subjectId: OVERVIEW_SUBJECT, categories: ["entries"] })
+        grant(true, { subjectId: OVERVIEW_SUBJECT, categories: ["entries"], connectors: true })
       );
       const overview = await overviewBrowser(port, [TENANT_ID, OTHER_TENANT_ID]);
       const relay = new MessageTranslator(server, "rhys", TENANT_ID);
@@ -3352,6 +3659,30 @@ describe("SocketIOServer v3 /alarm namespace", () => {
     });
   });
 
+  it.each([
+    [2, { toString: 1, valueOf: 1 }, 60000, [2, "", 60000]],
+    [{ valueOf: 1 }, "excursion-id", { toString: 1, valueOf: 1 }, [0, "excursion-id", 0]],
+    [null, null, undefined, [0, "", 0]],
+    ["1", 7, "x", [1, "7", 0]],
+  ])(
+    "reads an ack of level %j, group %j and silence time %j by its plain values alone",
+    async (level, group, time, read) => {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(admission({ tenantRelay: true, mayAck: true }))
+      );
+      const server = makeAlarmServer();
+      const onAlarmAck = vi.fn();
+      server.onAlarmAck = onAlarmAck;
+      const socket = alarmSocket("rhys");
+      await server.handleAlarmSubscribe(socket as never, { accessToken: "caregiver" });
+
+      server.handleAlarmAck(socket as never, level, group, time);
+
+      expect(onAlarmAck).toHaveBeenCalledExactlyOnceWith("rhys", ...read, expect.anything());
+    }
+  );
+
   it("forwards an ack from a subscriber whose credential names no member and no grant, naming no one", async () => {
     vi.stubGlobal(
       "fetch",
@@ -3670,7 +4001,7 @@ describe("a v3 subscribe whose last argument is not a function", () => {
 });
 
 describe.each([
-  ["share host", "abc123.share.nocturne.run", SHARE_REALTIME_UNSUPPORTED],
+  ["share host", "abc123.share.nocturne.run", "share_realtime_unsupported"],
   ["wrapped host", "wrapped.nocturne.run", WRAPPED_REALTIME_UNSUPPORTED],
 ])("a %s handshake", (_kind, host, refusalCode) => {
   const clients: ClientSocket[] = [];

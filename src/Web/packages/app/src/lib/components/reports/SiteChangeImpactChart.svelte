@@ -1,11 +1,13 @@
 <script lang="ts">
   import PercentFigure from "#lib/components/reports/PercentFigure.svelte";
   import ChartSummary from "#lib/components/charts/ChartSummary.svelte";
-  import { AreaChart, Rule } from "layerchart";
+  import { AreaChart, Rule, Tooltip } from "layerchart";
   import { glucoseAxisMaxOrFloor, highestGlucose, patternClass } from "@nocturne/charts/core";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
-  import { bgValue, bgLabel, bgRange, bgText, glucoseTooltipText } from "#lib/utils/formatting.js";
+  import { bgValue, bgLabel, bgRange, bgText, displayGlucoseText } from "#lib/utils/formatting.js";
+  import { estimated, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+  import SensorRangeNote from "./SensorRangeNote.svelte";
   import type { SiteChangeImpactAnalysis, SiteChangeImpactDataPoint } from "#lib/api/index.js";
 
   type CheckedImpactFields = Required<
@@ -21,7 +23,10 @@
   >;
 
   // Chart points with every plotted field present; the API leaves them optional.
-  type SiteChangeImpactDataPointValid = Required<SiteChangeImpactDataPoint>;
+  type SiteChangeImpactDataPointValid = Required<
+    Omit<SiteChangeImpactDataPoint, "outsideSensorRange">
+  > &
+    Pick<SiteChangeImpactDataPoint, "outsideSensorRange">;
 
   interface Props {
     analysis: SiteChangeImpactAnalysis | null;
@@ -97,6 +102,7 @@
           percentile25: bgValue(d.percentile25!),
           percentile75: bgValue(d.percentile75!),
           percentile90: bgValue(d.percentile90!),
+          outsideSensorRange: d.outsideSensorRange,
         }))
     );
   });
@@ -123,6 +129,14 @@
     color: "var(--percentile-inner)",
     props: { class: patternClass("percentile-inner") },
   };
+
+  const percentileRows = $derived([
+    { side: "p90", key: "percentile90", label: "90th percentile", color: outer.color },
+    { side: "p75", key: "percentile75", label: "75th percentile", color: inner.color },
+    { side: "p50", key: "medianGlucose", label: "Median", color: "var(--percentile-median)" },
+    { side: "p25", key: "percentile25", label: "25th percentile", color: inner.color },
+    { side: "p10", key: "percentile10", label: "10th percentile", color: outer.color },
+  ] as const);
 </script>
 
 <div class="@container w-full">
@@ -201,10 +215,33 @@
           yAxis: {
             label: `Glucose (${bgLabel()})`,
           },
-          tooltip: { item: { format: (value) => glucoseTooltipText(value) } },
         }}
         padding={{ top: 20, right: 20, bottom: 40, left: 50 }}
       >
+        {#snippet tooltip({ context })}
+          <Tooltip.Root {context}>
+            {#snippet children({ data })}
+              {@const d: SiteChangeImpactDataPointValid = data}
+              <Tooltip.Header
+                value={`${formatHoursFromChange(d.minutesFromChange)} · ${bgLabel()}`}
+              />
+              <Tooltip.List>
+                {#each percentileRows as row (row.side)}
+                  <Tooltip.Item
+                    label={row.label}
+                    value={
+                      d.outsideSensorRange?.[row.side]
+                        ? shownGlucose(0, d.outsideSensorRange[row.side])
+                        : displayGlucoseText(d[row.key])
+                    }
+                    color={row.color}
+                    valueAlign="right"
+                  />
+                {/each}
+              </Tooltip.List>
+            {/snippet}
+          </Tooltip.Root>
+        {/snippet}
         {#snippet aboveMarks()}
           {#if targetRange}
             <Rule y={bgValue(targetRange.low)} class="stroke-success/50 stroke-1" dashArray="4 4" />
@@ -246,7 +283,10 @@
           <dt class="text-sm text-muted-foreground">Avg before</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
             {analysis.summary.avgGlucoseBeforeChange != null
-              ? bgText(analysis.summary.avgGlucoseBeforeChange)
+              ? estimated(
+                  bgText(analysis.summary.avgGlucoseBeforeChange),
+                  !!analysis.summary.beforeOutsideSensorRange
+                )
               : "–"}
             <span class="text-xs font-normal text-muted-foreground">{bgLabel()}</span>
           </dd>
@@ -255,7 +295,10 @@
           <dt class="text-sm text-muted-foreground">Avg after</dt>
           <dd class="m-0 text-lg font-semibold tabular-nums">
             {analysis.summary.avgGlucoseAfterChange != null
-              ? bgText(analysis.summary.avgGlucoseAfterChange)
+              ? estimated(
+                  bgText(analysis.summary.avgGlucoseAfterChange),
+                  !!analysis.summary.afterOutsideSensorRange
+                )
               : "–"}
             <span class="text-xs font-normal text-muted-foreground">{bgLabel()}</span>
           </dd>
@@ -281,6 +324,18 @@
           </dd>
         </div>
       </dl>
+      {#if analysis.summary.beforeOutsideSensorRange}
+        <div class="mt-4">
+          <p class="m-0 text-xs font-medium">Before the site change</p>
+          <SensorRangeNote share={analysis.summary.beforeOutsideSensorRange} ofReadings />
+        </div>
+      {/if}
+      {#if analysis.summary.afterOutsideSensorRange}
+        <div class="mt-4">
+          <p class="m-0 text-xs font-medium">After the site change</p>
+          <SensorRangeNote share={analysis.summary.afterOutsideSensorRange} ofReadings />
+        </div>
+      {/if}
     {/if}
   {:else if !canReadSiteChanges}
     <div class="flex h-[400px] w-full items-center justify-center">

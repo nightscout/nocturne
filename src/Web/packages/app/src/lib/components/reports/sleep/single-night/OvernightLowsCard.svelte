@@ -2,7 +2,8 @@
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import ArrowDownToLine from "@lucide/svelte/icons/arrow-down-to-line";
   import { formatMinutesDuration } from "#lib/utils/duration.svelte.js";
-  import { bgLabel, time, toDate, bgText } from "#lib/utils/formatting.js";
+  import { bgLabel, time, toDate } from "#lib/utils/formatting.js";
+  import { shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
   import { laneForStage } from "#lib/utils/sleep-stages.js";
   import { SleepHypoSeverity, type SleepHypoEvent } from "#lib/api/index.js";
 
@@ -75,8 +76,12 @@
               </p>
             </div>
             <div class="shrink-0 text-right">
-              <div class="text-lg font-medium tabular-nums">{bgText(event.lowestBg ?? 0)}</div>
-              <div class="text-xs text-muted-foreground">Lowest, {bgLabel()}</div>
+              <div class="text-lg font-medium tabular-nums">
+                {shownGlucose(event.lowestBg ?? 0, event.lowestOutsideSensorRange)}
+              </div>
+              <div class="text-xs text-muted-foreground">
+                {#if event.lowestOutsideSensorRange}Lowest{:else}Lowest, {bgLabel()}{/if}
+              </div>
             </div>
           </li>
         {/each}

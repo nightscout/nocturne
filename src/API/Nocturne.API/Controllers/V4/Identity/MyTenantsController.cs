@@ -320,6 +320,9 @@ public class MyTenantsController : ControllerBase
         if (authContext?.SubjectId == null)
             return Unauthorized();
 
+        if (await HttpContext.IsCallerInactiveAsync(ct))
+            return Challenge();
+
         var validation = await _tenantService.ValidateSlugAsync(request.Slug, ct);
         if (!validation.IsValid)
             return this.BadRequestProblem(validation.Message);

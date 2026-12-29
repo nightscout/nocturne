@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -21,7 +22,8 @@ internal static class ProfileActivationSnapshots
 {
     /// <returns>
     /// The snapshot, or one carrying only <paramref name="insulin"/> when <paramref name="profileJson"/>
-    /// is absent or malformed, or null when there is neither.
+    /// is absent, malformed or holds a schedule longer than any profile's (<see cref="ProfileStoreLimits"/>), or
+    /// null when there is neither. Such a switch is still stored, and reads the stored profile it names.
     /// </returns>
     public static ProfileActivationSnapshot? From(string? profileJson, TreatmentInsulinContext? insulin)
     {
@@ -59,26 +61,15 @@ internal static class ProfileActivationSnapshots
             return null;
         }
 
-        if (data is null)
+        if (data is null || ProfileStoreLimits.HasOverlongSchedule(data))
             return null;
-
-        List<TargetRangeEntry> targets;
-        try
-        {
-            targets = ProfileDecomposer.MergeTargets(data.TargetLow ?? [], data.TargetHigh ?? [], data.Units);
-        }
-        catch (ArgumentException)
-        {
-            // Two high targets at one time; the merge cannot pick between them.
-            targets = [];
-        }
 
         return new ProfileActivationSnapshot
         {
             Basal = ProfileDecomposer.ConvertTimeValues(data.Basal ?? []),
             CarbRatio = ProfileDecomposer.ConvertTimeValues(data.CarbRatio ?? []),
             Sensitivity = ProfileDecomposer.ConvertSensitivityValues(data.Sens ?? [], data.Units),
-            Targets = targets,
+            Targets = ProfileDecomposer.MergeTargets(data.TargetLow ?? [], data.TargetHigh ?? [], data.Units),
             Units = data.Units,
             Dia = data.Dia,
             CarbsHr = data.CarbsHr,

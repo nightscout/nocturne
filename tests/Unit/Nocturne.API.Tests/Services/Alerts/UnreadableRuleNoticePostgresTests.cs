@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
 using Nocturne.API.Tests.Services.Relay;
+using Nocturne.API.Tests.Services.SetupHub;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Alerts;
@@ -16,6 +17,7 @@ using Nocturne.API.Services.SetupHub;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Tests.Shared.Logging;
 using Nocturne.Core.Alerts.Native;
+using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -130,6 +132,7 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
                 resolution.Object,
                 new ConditionVersionLog(),
                 validator.Object,
+                Mock.Of<IStateSpanService>(),
                 new FakeTimeProvider(new DateTimeOffset(Now)),
                 new ListLogger<UnevaluableRuleNotice>()),
         };
@@ -600,18 +603,19 @@ public sealed class UnreadableRuleNoticePostgresTests(UnreadableRuleNoticePostgr
             Rearms.Unannounced(),
             Retirement(),
             TimeProvider.System,
-            TestRelayGate.Off);
+            TestRelayGate.Off,
+            AlertDeliveryChecks.Over(contexts));
         var request = new SaveAlertSetupRequest
         {
             Rules = [new StarterAlertRuleRequest { Kind = StarterAlertKind.Low, IsEnabled = true, Threshold = 70 }],
             Channels = [new CreateAlertRuleChannelRequest { ChannelType = ChannelType.TelegramDm, Destination = "864203571" }],
         };
         var caller = Guid.NewGuid();
-        await setup.SaveAsync(caller, null, request, CancellationToken.None);
+        await setup.SaveAsync(new(caller, null, ReadAsMember: false), request, CancellationToken.None);
         var low = (await harness.Rules.GetStarterRulesAsync(CancellationToken.None))[StarterAlertKind.Low].Rule.Id;
         await UpdateRuleAsync(harness.Tenant, low, "severity = @value", "normal");
 
-        await setup.SaveAsync(caller, null, request, CancellationToken.None);
+        await setup.SaveAsync(new(caller, null, ReadAsMember: false), request, CancellationToken.None);
 
         var stored = await StoredValuesAsync(harness.Tenant, low);
         (stored.Severity, stored.ReviewReason).Should().Be(("critical", AlertRuleReviewReasons.SeverityUnrecognized));

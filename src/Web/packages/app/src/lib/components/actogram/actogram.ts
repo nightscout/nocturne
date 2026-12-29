@@ -1,5 +1,5 @@
 import type { ScaleTime } from "d3-scale";
-import type { ActogramDay as ServedActogramDay } from "#lib/api/index.js";
+import type { ActogramDay as ServedActogramDay, SensorRangeSide } from "#lib/api/index.js";
 import type { ChartThresholds } from "@nocturne/charts/core";
 import { formatShortDate } from "#lib/utils/formatting.js";
 import { localDayStart } from "#lib/utils/timezone.js";
@@ -67,6 +67,7 @@ export interface GlucosePoint extends ActogramPoint {
   sgv: number;
   color: string;
   startsRun?: boolean;
+  outsideSensorRange?: SensorRangeSide;
 }
 
 /**

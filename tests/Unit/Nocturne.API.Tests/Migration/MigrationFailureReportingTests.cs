@@ -246,6 +246,40 @@ public class MigrationFailureReportingTests
         log.Messages.Should().Contain(m => m.StartsWith("Could not find 'mynightscout.xyx'."));
     }
 
+    [Theory]
+    [InlineData(1_000, true)]
+    [InlineData(1_001, false)]
+    public async Task A_read_takes_an_answer_up_to_its_limit(int size, bool taken)
+    {
+        // Sent without a length, as a chunked or compressed answer is.
+        using var client = new HttpClient(new RoutedNightscout(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new UnsizedStream(size)),
+        }));
+
+        var text = () => MigrationJob.ReadFromSourceAsync(
+            client, "https://ns.example/x", "x", CancellationToken.None, maxBytes: 1_000);
+        var page = () => MigrationJob.ReadPageFromSourceAsync<Treatment>(
+            client, "https://ns.example/x", "x", CancellationToken.None, maxBytes: 1_000);
+
+        if (taken)
+        {
+            (await text()).Should().HaveLength(size);
+            (await page()).Should().BeEmpty();
+            return;
+        }
+
+        (await text.Should().ThrowAsync<MigrationSourceException>()).Which.Cause.Should().Be(MigrationFailureCause.Internal);
+        (await page.Should().ThrowAsync<MigrationSourceException>()).Which.Cause.Should().Be(MigrationFailureCause.Internal);
+    }
+
+    /// <summary>An empty JSON array padded to a size it does not tell.</summary>
+    private sealed class UnsizedStream(int size) : MemoryStream(
+        System.Text.Encoding.UTF8.GetBytes("[]".PadRight(size)))
+    {
+        public override bool CanSeek => false;
+    }
+
     [Fact]
     public async Task The_connection_test_reports_a_rejected_secret()
     {
@@ -724,6 +758,53 @@ public class MigrationFailureReportingTests
         status.CollectionProgress["subjects"].SkipCause.Should().Be(MigrationSkipCause.Unknown);
         status.HasFailures.Should().BeTrue();
         Served(status).Should().NotContain("hunter2").And.NotContain("admin API secret");
+    }
+
+    /// <summary>
+    /// A run from before a lost page had a cause says so once as many documents failed as a page holds. A run since
+    /// says it itself, so its failed documents were refused and are not to be imported again.
+    /// </summary>
+    [Theory]
+    [InlineData(999, "", false)]
+    [InlineData(1000, "", true)]
+    [InlineData(10000, "", true)]
+    [InlineData(10000, ",\"givesStoreFailures\":true", false)]
+    public void An_earlier_run_that_lost_a_page_asks_for_a_new_import(int failed, string marker, bool asks)
+    {
+        var run = new MigrationRunEntity
+        {
+            State = nameof(MigrationJobState.Completed),
+            CollectionOutcomes = $$"""
+                [{"collectionName":"entries","isComplete":true,"documentsMigrated":25,"documentsFailed":{{failed}},"failureCause":null{{marker}}},
+                 {"collectionName":"treatments","isComplete":true,"documentsFailed":2,"failureCause":null}]
+                """,
+        };
+
+        var info = MigrationJob.InfoFromRecord(run);
+        var status = MigrationJob.StatusFromRecord(run, DateTime.UtcNow);
+
+        info.DocumentsFailed.Should().Be(failed + 2);
+        (info.HasFailures, info.HasUnimportedCollections).Should().Be((asks, asks));
+        (status.HasFailures, status.HasUnimportedCollections).Should().Be((asks, asks));
+        status.CollectionProgress["entries"].FailureCause.Should().Be(asks ? MigrationFailureCause.Unknown : null);
+        status.CollectionProgress["treatments"].FailureCause.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_run_whose_documents_were_all_refused_does_not_ask_for_a_new_import()
+    {
+        var handler = new RoutedNightscout(path => path == "/api/v1/entries.json"
+            ? Json(HttpStatusCode.OK, """[{"_id":"a","date":1770000000000}]""")
+            : Json(HttpStatusCode.NotFound));
+        await using var provider = MigrationJobHarness.BuildProvider(
+            handler, entryOutcome: _ => new Nocturne.Core.Models.V4.DecompositionResult { RefusedAlone = 1500 });
+        await MigrationJobHarness.RunAsync(provider, "entries");
+
+        await using var db = await provider.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContextAsync();
+        var run = await db.MigrationRuns.AsNoTracking().SingleAsync();
+
+        MigrationJob.InfoFromRecord(run).DocumentsFailed.Should().Be(1500);
+        MigrationJob.InfoFromRecord(run).HasFailures.Should().BeFalse();
     }
 
     [Fact]

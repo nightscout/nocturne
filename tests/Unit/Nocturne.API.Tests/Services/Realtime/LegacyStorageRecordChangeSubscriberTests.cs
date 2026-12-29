@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,11 +54,46 @@ public class LegacyStorageRecordChangeSubscriberTests
             [new RecordTypeChange(document.GetType(), WriteOrigin.Live, [document], [document], [document])]));
 
         _broadcast.Verify(b => b.BroadcastStorageCreateAsync(
-            collection, It.Is<StorageDocumentEvent>(e => e.ColName == collection && e.Doc == document)), Times.Once);
+            collection, It.Is<StorageDocumentEvent>(e => e.ColName == collection && Same(e.Doc, document))), Times.Once);
         _broadcast.Verify(b => b.BroadcastStorageUpdateAsync(
-            collection, It.Is<StorageDocumentEvent>(e => e.ColName == collection && e.Doc == document)), Times.Once);
+            collection, It.Is<StorageDocumentEvent>(e => e.ColName == collection && Same(e.Doc, document))), Times.Once);
         _broadcast.Verify(b => b.BroadcastStorageDeleteAsync(
-            collection, It.Is<StorageDeleteEvent>(e => e.ColName == collection && e.Doc == document)), Times.Once);
+            collection, It.Is<StorageDeleteEvent>(e => e.ColName == collection && Same(e.Doc, document))), Times.Once);
+    }
+
+    private static bool Same(object? sent, object document) =>
+        JsonSerializer.Serialize(sent) == JsonSerializer.Serialize(document);
+
+    [Fact]
+    public async Task AProfile_IsSentWithoutThePhoneRemoteCommandsGoTo()
+    {
+        var profile = new Profile
+        {
+            Id = FoodId,
+            DefaultProfile = "Default",
+            DeviceToken = "phone",
+            LoopSettings = new LoopProfileSettings { DeviceToken = "phone", MaximumBolus = 7 },
+            ExtensionData = new() { ["watchDeviceToken"] = JsonSerializer.SerializeToElement("phone") },
+        };
+
+        await PublishAsync(new RecordsChanged(
+            [new RecordTypeChange(typeof(Profile), WriteOrigin.Live, [profile], [profile], [profile])]));
+
+        var sent = _broadcast.Invocations.Select(call => JsonSerializer.Serialize(call.Arguments[1])).ToList();
+        sent.Should().HaveCount(3).And.OnlyContain(document => document.Contains("maximumBolus") && !document.Contains("phone"));
+        profile.DeviceToken.Should().Be("phone", "the write that announced it still holds the document");
+    }
+
+    [Fact]
+    public async Task AWrite_IsSentAsItsCreatesThenItsUpdatesThenItsDeletes()
+    {
+        await PublishAsync(RecordsChanged.Of<Food>(
+            WriteOrigin.Live, created: [Apple()], updated: [Apple()], deleted: [Apple()]));
+
+        _broadcast.Invocations.Select(i => i.Method.Name).Should().Equal(
+            nameof(ISignalRBroadcastService.BroadcastStorageCreateAsync),
+            nameof(ISignalRBroadcastService.BroadcastStorageUpdateAsync),
+            nameof(ISignalRBroadcastService.BroadcastStorageDeleteAsync));
     }
 
     [Fact]
@@ -108,7 +144,7 @@ public class LegacyStorageRecordChangeSubscriberTests
         await PublishAsync(RecordsChanged.Of<Settings>(WriteOrigin.Live, created: [document]));
 
         _broadcast.Verify(b => b.BroadcastStorageCreateAsync(
-            "settings", It.Is<StorageDocumentEvent>(e => e.Doc == document)), Times.Once);
+            "settings", It.Is<StorageDocumentEvent>(e => Same(e.Doc, document))), Times.Once);
     }
 
     [Fact]

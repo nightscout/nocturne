@@ -175,9 +175,9 @@
       {:else}
         <p class="text-base font-medium">These are the settings you entered.</p>
       {/if}
-      {#if review.settings?.profileName}
+      {#if review.displayName}
         <p data-testid="therapy-profile-name">
-          Default profile: <span class="font-medium">{review.settings.profileName}</span>
+          Default profile: <span class="font-medium">{review.displayName}</span>
         </p>
       {/if}
       {#if review.profileInUse}

@@ -95,8 +95,8 @@ public class ActivityController : ControllerBase
         offset = V4ReadLimits.ClampOffset(offset);
         limit = V4ReadLimits.ClampMergedPage(limit, offset);
 
-        var records = await _activityService.GetActivitiesAsync(
-            count: limit, skip: offset, from: from, to: to, cancellationToken: cancellationToken);
+        var records = await _activityService.GetShownActivitiesAsync(
+            ActivityReadScopeGuard.GrantedCategories(HttpContext), limit, offset, from, to, cancellationToken);
         var visible = ActivityReadScopeGuard.Filter(
             records, _activityDecomposer, HttpContext.GetGrantedScopes());
 
@@ -184,6 +184,7 @@ public class ActivityController : ControllerBase
     [ProducesResponseType(typeof(Activity), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     public async Task<ActionResult<Activity>> UpdateActivity(
         string id,
         [FromBody] UpsertActivityRequest request,

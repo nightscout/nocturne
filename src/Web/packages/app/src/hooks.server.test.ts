@@ -5,6 +5,7 @@ import type { ResolveOptions } from "@sveltejs/kit/hooks";
 import * as kitInternal from "@sveltejs/kit/internal/server";
 import { AUTH_COOKIE_NAMES } from "#lib/config/auth-cookies.js";
 import { SETUP_TENANT_COOKIE } from "#lib/server/request-host.js";
+import { CLIENT_IP_HEADER, CLIENT_IP_SIGNATURE_HEADER } from "#lib/server/client-address.js";
 import { clearSessionCache } from "#lib/server/session-cache.js";
 import type { ServerHttpClientOptions } from "#lib/server/api-client-factory.js";
 
@@ -55,6 +56,9 @@ const env = vi.hoisted(() => ({
 }));
 // `$app/env/public` resolves to the same stub module, so this mocks both.
 vi.mock("$app/env/private", () => ({
+  ForwardedHeaders__ForwardLimit: undefined,
+  ForwardedHeaders__KnownNetworks: undefined,
+  ForwardedHeaders__KnownProxies: undefined,
   PUBLIC_DEFAULT_LANGUAGE: undefined,
   PUBLIC_API_URL: undefined,
   MARKETING_URL: undefined,
@@ -101,12 +105,58 @@ const botStart = vi.hoisted(() => ({ startBot: vi.fn() }));
 vi.mock("#lib/server/bot/index.js", () => botStart);
 vi.mock("#lib/server/bot/state-upkeep.js", () => ({ startBotStateUpkeep: () => () => {} }));
 
-const { handle, handleError, init } = await import("./hooks.server");
+const { handle, handleError, handleFetch, init } = await import("./hooks.server");
 /** Sets up the request store SvelteKit's server wraps `handle` in, which sequence() reads. */
 const withRequestStore = (
   kitInternal as { with_request_store: <T>(store: unknown, fn: () => T) => T }
 ).with_request_store;
 const { getRequestStatus } = await import("#lib/server/request-status.js");
+
+describe("handleFetch", () => {
+  async function sent(url: string, headers: Record<string, string> = {}) {
+    env.instanceKey = "instance-key";
+    const passed = vi.fn(async (_request: RequestInfo | URL) => new Response());
+    try {
+      await handleFetch({
+        event: requestEvent("acme.example"),
+        request: new Request(url, { headers }),
+        fetch: passed,
+      });
+    } finally {
+      env.instanceKey = undefined;
+    }
+    return (passed.mock.calls[0][0] as Request).headers;
+  }
+
+  it("names the browser on a request to the API", async () => {
+    const headers = await sent("http://api.test/api/oauth/device-approve");
+
+    expect(headers.get(CLIENT_IP_HEADER)).toBe("127.0.0.1");
+    expect(headers.get(CLIENT_IP_SIGNATURE_HEADER)).toBeTruthy();
+  });
+
+  it("keeps the address a request already names", async () => {
+    const headers = await sent("http://api.test/api/v4/status", {
+      [CLIENT_IP_HEADER]: "203.0.113.4",
+    });
+
+    expect(headers.get(CLIENT_IP_HEADER)).toBe("203.0.113.4");
+    expect(headers.has(CLIENT_IP_SIGNATURE_HEADER)).toBe(false);
+  });
+
+  it.each(["https://discord.com/api/users/@me", "http://api.test.example/api/v4/status"])(
+    "names nobody on a request to %s",
+    async (url) => {
+      expect((await sent(url)).has(CLIENT_IP_HEADER)).toBe(false);
+    }
+  );
+
+  it("names nobody on a call the web app makes for itself", async () => {
+    const headers = await sent("http://api.test/api/v4/bot", { "X-Instance-Key": "hash" });
+
+    expect(headers.has(CLIENT_IP_HEADER)).toBe(false);
+  });
+});
 
 function deferred<T>() {
   let resolve!: (value: T) => void;

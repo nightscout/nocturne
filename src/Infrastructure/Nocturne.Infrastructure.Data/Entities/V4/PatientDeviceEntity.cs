@@ -11,7 +11,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.PatientDevice
 /// </summary>
 [Table("patient_devices")]
-public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped
+public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified
 {
     /// <summary>
     /// The unique identifier of the tenant this record belongs to.
@@ -37,6 +37,7 @@ public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, IS
     /// </summary>
     [Column("manufacturer")]
     [MaxLength(ColumnLengths.PatientDevice.Manufacturer)]
+    [FitToColumn]
     public string Manufacturer { get; set; } = string.Empty;
 
     /// <summary>
@@ -44,6 +45,7 @@ public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, IS
     /// </summary>
     [Column("model")]
     [MaxLength(ColumnLengths.PatientDevice.Model)]
+    [FitToColumn]
     public string Model { get; set; } = string.Empty;
 
     /// <summary>
@@ -98,10 +100,19 @@ public class PatientDeviceEntity : ITenantScoped, IAuditable, ISoftDeletable, IS
     public int? Rank { get; set; }
 
     /// <summary>
+    /// Whether a person named this CGM the primary: at most one device of a tenant, deleted ones included. The flag
+    /// stays when the device ends or is deleted, and counts only while the device is in use
+    /// (<see cref="Core.Contracts.V4.Repositories.IPatientDeviceRepository.GetNamedPrimaryAsync"/>).
+    /// </summary>
+    [Column("is_primary")]
+    public bool IsPrimary { get; set; }
+
+    /// <summary>
     /// Free-text notes about the device
     /// </summary>
     [Column("notes")]
     [MaxLength(ColumnLengths.PatientDevice.Notes)]
+    [FitToColumn]
     public string? Notes { get; set; }
 
     /// <summary>

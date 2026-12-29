@@ -143,7 +143,7 @@ public class TandemSnapshotDedupeTests
                     1000, It.IsAny<int>(), false, It.IsAny<CancellationToken>()))
                 .ReturnsAsync((DateTime? _, DateTime? _, string? _, string? _, int limit, int offset, bool _, CancellationToken _) =>
                     rows.Skip(offset).Take(limit));
-            Statuses.Setup(s => s.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+            Statuses.Setup(s => s.DeleteDeviceStatusHereAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
         }
 
         public TandemSnapshotDedupe Dedupe => new(Snapshots.Object, Statuses.Object);
@@ -174,17 +174,17 @@ public class TandemSnapshotDedupeTests
         var kept = Row(Noon, minute: 0);
         var copies = new[] { Row(Noon, minute: 1), Row(Noon, minute: 2) };
         var store = new Store([kept, .. copies]);
-        store.Statuses.Setup(s => s.DeleteDeviceStatusAsync(copies[1].Id.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        store.Statuses.Setup(s => s.DeleteDeviceStatusHereAsync(copies[1].Id.ToString(), It.IsAny<CancellationToken>())).ReturnsAsync(false);
 
         var dryRun = await store.Dedupe.RunAsync(null, null, apply: false, CancellationToken.None, CancellationToken.None);
-        store.Statuses.Verify(s => s.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        store.Statuses.Verify(s => s.DeleteDeviceStatusHereAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         var applied = await store.Dedupe.RunAsync(null, null, apply: true, CancellationToken.None, CancellationToken.None);
 
         dryRun.Should().Match<TandemSnapshotDedupeReport>(r => !r.Applied && r.Copies == 2 && r.Deleted == 0);
         applied.Should().Match<TandemSnapshotDedupeReport>(r => r.Applied && !r.Stopped && r.Copies == 2 && r.Deleted == 1);
         foreach (var copy in copies)
-            store.Statuses.Verify(s => s.DeleteDeviceStatusAsync(copy.Id.ToString(), It.IsAny<CancellationToken>()), Times.Once);
-        store.Statuses.Verify(s => s.DeleteDeviceStatusAsync(kept.Id.ToString(), It.IsAny<CancellationToken>()), Times.Never);
+            store.Statuses.Verify(s => s.DeleteDeviceStatusHereAsync(copy.Id.ToString(), It.IsAny<CancellationToken>()), Times.Once);
+        store.Statuses.Verify(s => s.DeleteDeviceStatusHereAsync(kept.Id.ToString(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -195,7 +195,7 @@ public class TandemSnapshotDedupeTests
         var report = await store.Dedupe.RunAsync(null, null, apply: true, new CancellationToken(canceled: true), CancellationToken.None);
 
         report.Should().Match<TandemSnapshotDedupeReport>(r => r.Applied && r.Stopped && r.Copies == 1 && r.Deleted == 0);
-        store.Statuses.Verify(s => s.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        store.Statuses.Verify(s => s.DeleteDeviceStatusHereAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     private static ServiceProvider Services(Store store, IJobLedger ledger, TimeProvider time)
@@ -263,7 +263,7 @@ public class TandemSnapshotDedupeTests
 
         exit.Should().Be(TandemRedateCommand.SyncHeld);
         output.ToString().Should().Contain("The Tandem sync of 'rhys' held its lease for 10 minutes. Nothing was deleted.");
-        store.Statuses.Verify(s => s.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        store.Statuses.Verify(s => s.DeleteDeviceStatusHereAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -297,7 +297,7 @@ public class TandemSnapshotDedupeTests
 
         exit.Should().Be(TandemRedateCommand.LeaseLost);
         output.ToString().Should().Contain("so the apply stopped before its next delete.").And.Contain("Deleted: 0");
-        store.Statuses.Verify(s => s.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+        store.Statuses.Verify(s => s.DeleteDeviceStatusHereAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]

@@ -6,7 +6,9 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Configuration;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
 
@@ -29,6 +31,7 @@ internal sealed record SupportImageLimits(int MaxCount, long MaxBytesEach, long 
 public class SupportController(
     GitHubIssueService githubService,
     ISupportDiagnosticsService diagnosticsService,
+    ISubjectRepository subjects,
     IOptions<GitHubIssueOptions> options,
     IOptions<OperatorConfiguration> operatorOptions,
     ILogger<SupportController> logger) : ControllerBase
@@ -54,11 +57,19 @@ public class SupportController(
     /// <remarks>
     /// Validated against <see cref="RelayImageLimits"/> when this instance will relay, so a
     /// submission the relay would refuse is refused here instead of after the upload.
+    /// <para>
+    /// <paramref name="shownAccountId"/> is the <see cref="SupportReporterResponse.AccountId"/> of the
+    /// person whose details the form showed as sent. It is only compared: the report names the
+    /// signed-in account, and names nobody unless that is the account shown. So a client that shows no
+    /// such notice, or a sign-in changed in another tab, shares nobody unannounced. The address typed
+    /// for replies, <paramref name="contactEmail"/>, is sent only with the name.
+    /// </para>
     /// </remarks>
     // No [RemoteCommand]: command arguments are devalue-serialised and cannot
     // carry File objects. The frontend submits through the hand-maintained
     // form remote in support.remote.ts, which models the multipart upload.
     [HttpPost("issues")]
+    [DenyDemoSubject]
     [EnableRateLimiting("support-issues")]
     [RequestSizeLimit(MaxTotalBytes)]
     [ProducesResponseType(typeof(CreateIssueResponse), StatusCodes.Status201Created)]
@@ -75,6 +86,8 @@ public class SupportController(
         [FromForm] string? timeRange,
         [FromForm] string diagnosticInfo,
         [FromForm] List<IFormFile>? images,
+        [FromForm] string? contactEmail,
+        [FromForm] Guid? shownAccountId,
         CancellationToken ct)
     {
         var request = new CreateIssueRequest
@@ -98,7 +111,8 @@ public class SupportController(
             return validationError;
 
         return relay
-            ? await SubmitAsync(() => RelayAsync(request, images, ct), "support issue (relayed)")
+            ? await SubmitAsync(
+                () => RelayAsync(request, images, shownAccountId, contactEmail, ct), "support issue (relayed)")
             : await SubmitAsync(() => CreateLocallyAsync(request, images, ct), "support issue");
     }
 
@@ -175,6 +189,9 @@ public class SupportController(
         if (images.Count > limits.MaxCount)
             return Invalid($"Maximum {limits.MaxCount} images allowed");
 
+        if (!GitHubIssueService.Fits(request, images.Count))
+            return Invalid("The report is too long. Shorten the text and try again");
+
         foreach (var image in images)
         {
             if (image.Length > limits.MaxBytesEach)
@@ -234,7 +251,11 @@ public class SupportController(
     }
 
     private async Task<CreateIssueResponse> RelayAsync(
-        CreateIssueRequest request, IReadOnlyList<IFormFile> images, CancellationToken ct)
+        CreateIssueRequest request,
+        IReadOnlyList<IFormFile> images,
+        Guid? shownAccountId,
+        string? contactEmail,
+        CancellationToken ct)
     {
         using var content = new MultipartFormDataContent();
         content.Add(new StringContent(request.Template), "template");
@@ -254,12 +275,77 @@ public class SupportController(
             content.Add(streamContent, "images", image.FileName);
         }
 
+        if (shownAccountId is not null
+            && await FindReporterAsync(ct) is { } reporter
+            && reporter.Id == shownAccountId)
+            AddReporter(content, reporter, contactEmail);
+
         return await githubService.RelayAsync(content, ct);
+    }
+
+    private void AddReporter(MultipartFormDataContent content, SubjectRecord reporter, string? contactEmail)
+    {
+        AddIfPresent("reporterName", reporter.Name);
+        if (!string.IsNullOrWhiteSpace(reporter.Email))
+        {
+            AddIfPresent("reporterEmail", reporter.Email);
+            AddIfPresent("reporterEmailConfirmed", reporter.EmailConfirmedAt is null ? "false" : "true");
+        }
+        AddIfPresent("reporterSite", HttpContext.GetTenantContext()?.Slug);
+        AddIfPresent("contactEmail", contactEmail?.Trim());
+
+        void AddIfPresent(string field, string? value)
+        {
+            if (!string.IsNullOrWhiteSpace(value))
+                content.Add(new StringContent(value), field);
+        }
+    }
+
+    /// <summary>
+    /// The account a report from this caller names, or null when it names nobody: the instance does
+    /// not share reporters, or the credential is not the person's own sign-in to an account of this
+    /// server.
+    /// </summary>
+    /// <remarks>
+    /// Read from the account's row, because the session carries no email confirmation and can hold a
+    /// name or address that has changed since.
+    /// </remarks>
+    private async Task<SubjectRecord?> FindReporterAsync(CancellationToken ct)
+    {
+        if (!githubService.SharesReporter
+            || RequireInteractiveSessionAttribute.Refuses(HttpContext)
+            || OwnAccountCaller.SubjectId(HttpContext) is not { } subjectId)
+            return null;
+
+        return await subjects.GetAsync(subjectId, ct) is { HoldsStanding: true } subject ? subject : null;
+    }
+
+    /// <summary>
+    /// Returns what a report from the caller would tell the support team about them. Names nobody
+    /// when this server does not share it, or when the caller is not signed in with their own account.
+    /// </summary>
+    [HttpGet("reporter")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(SupportReporterResponse), StatusCodes.Status200OK)]
+    public async Task<ActionResult<SupportReporterResponse>> GetSupportReporter(CancellationToken ct)
+    {
+        if (await FindReporterAsync(ct) is not { } reporter)
+            return Ok(new SupportReporterResponse());
+
+        return Ok(new SupportReporterResponse
+        {
+            Identified = true,
+            AccountId = reporter.Id,
+            Name = reporter.Name,
+            Email = reporter.Email,
+            EmailConfirmed = reporter.Email is not null && reporter.EmailConfirmedAt is not null,
+            Site = HttpContext.GetTenantContext()?.Slug,
+        });
     }
 
     /// <summary>
     /// One error policy for both ingresses. The 502 is what sends the form to its fallback
-    /// (a pre-filled GitHub link), so every upstream failure has to surface as one.
+    /// (the support address, or a pre-filled GitHub link), so every upstream failure has to surface as one.
     /// </summary>
     private async Task<ActionResult<CreateIssueResponse>> SubmitAsync(
         Func<Task<CreateIssueResponse>> submit, string logContext)
@@ -271,7 +357,10 @@ public class SupportController(
         catch (Exception ex)
         {
             logger.LogError(ex, "Failed to create {LogContext}", logContext);
-            return Problem(detail: "Failed to create issue. Try again or report directly on GitHub.",
+            return Problem(
+                detail: githubService.SupportContactEmail is { } address
+                    ? $"Failed to create issue. Try again or write to {address}."
+                    : "Failed to create issue. Try again or report directly on GitHub.",
                 statusCode: 502, title: "Bad Gateway");
         }
     }
@@ -297,13 +386,20 @@ public class SupportController(
     }
 
     /// <summary>
-    /// Returns a pre-filled GitHub new-issue URL for fallback when the API is unavailable.
+    /// Returns a pre-filled GitHub new-issue URL for fallback when a report cannot be sent.
+    /// 404 when this server gives a support email address instead.
     /// </summary>
     [HttpGet("issues/fallback-url")]
     [RemoteQuery]
+    [ProducesResponseType(typeof(FallbackUrlResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
     public ActionResult<FallbackUrlResponse> GetFallbackUrl(
         [FromQuery] string template, [FromQuery] string title, [FromQuery] string body)
     {
+        if (githubService.SupportContactEmail is { } address)
+            return Problem(detail: $"This server files no public issues. Write to {address}.",
+                statusCode: 404, title: "Not Found");
+
         var opts = options.Value;
         var label = template switch
         {
@@ -355,6 +451,8 @@ public class SupportController(
                     Label = portal.Label ?? operatorLabel,
                 }
                 : null,
+            ReporterShared = githubService.SharesReporter,
+            SupportContactEmail = githubService.SupportContactEmail,
         });
     }
 }

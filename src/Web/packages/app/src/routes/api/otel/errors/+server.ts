@@ -79,6 +79,7 @@ const PAGE_AREAS = new Set([
   "guest",
   "join",
   "meals",
+  "notes",
   "notifications",
   "oauth",
   "people",

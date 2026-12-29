@@ -27,6 +27,7 @@ import { mintDemoSession } from "#lib/server/demo-session.js";
 import {
   sequence,
   type Handle,
+  type HandleFetch,
   type HandleServerError,
   type ServerInit,
 } from "@sveltejs/kit/hooks";
@@ -34,7 +35,8 @@ import type { SessionInfo } from "@nocturne/api-client";
 import type { AuthUser } from "./app.d";
 import { AUTH_COOKIE_NAMES, readPendingIdentityLink } from "#lib/config/auth-cookies.js";
 import { buildProxyHeaders, buildProxyResponseHeaders } from "#lib/server/api-proxy-headers.js";
-import { clientAddressHeaders } from "#lib/server/client-address.js";
+import { CLIENT_IP_HEADER, clientAddressHeaders } from "#lib/server/client-address.js";
+import { INSTANCE_KEY_HEADER } from "#lib/server/instance-key.js";
 
 import {
   getOriginalProto,
@@ -434,8 +436,9 @@ const readinessHandle: Handle = async ({ event, resolve }) => {
   return resolve(event);
 };
 
-// This proxy is the only route from the edge to the API (the gateway sends /api/{**catch-all}
-// here), so refusing a path here makes it internal-network-only. See internal-only-api-paths.
+// This proxy is the only route from the edge to /api/v4 (the gateway sends /api/{**catch-all} here, less
+// /api/v1 to /api/v3 without a cookie, which go to the API directly), so refusing a path of it here makes
+// it internal-network-only. See internal-only-api-paths.
 
 // Proxy handler for /api requests
 const proxyHandle: Handle = async ({ event, resolve }) => {
@@ -560,6 +563,26 @@ const apiClientHandle: Handle = async ({ event, resolve }) => {
   });
 
   return resolve(event);
+};
+
+/**
+ * Names the browser on every API request made with the event's fetch, so one that does not go
+ * through `locals.apiClient` counts for the person who asked. A call with the instance key is the
+ * web app's own.
+ */
+export const handleFetch: HandleFetch = ({ event, request, fetch }) => {
+  const apiBaseUrl = getApiBaseUrl();
+  if (
+    apiBaseUrl &&
+    new URL(request.url).origin === new URL(apiBaseUrl).origin &&
+    !request.headers.has(CLIENT_IP_HEADER) &&
+    !request.headers.has(INSTANCE_KEY_HEADER)
+  ) {
+    for (const [name, value] of Object.entries(clientAddressHeaders(event))) {
+      request.headers.set(name, value);
+    }
+  }
+  return fetch(request);
 };
 
 /** Runs once at server start, before the first request. Nothing here may delay that request. */

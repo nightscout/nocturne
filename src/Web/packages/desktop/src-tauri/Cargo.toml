@@ -1,6 +1,6 @@
 [package]
 name = "nocturne-companion"
-version = "0.1.1"
+version = "0.2.0"
 description = "Nocturne desktop companion"
 edition = "2021"
 
@@ -39,6 +39,9 @@ tokio-tungstenite = { version = "0.29", default-features = false, features = [
 futures-util = { version = "0.3", default-features = false, features = ["sink"] }
 # Native Windows toast (actionable + persistent/alarm scenario) — not the generic tauri notification plugin.
 tauri-winrt-notification = "0.7"
+
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
 
 [profile.release]
 strip = true

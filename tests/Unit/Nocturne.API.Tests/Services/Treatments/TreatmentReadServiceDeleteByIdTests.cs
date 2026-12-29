@@ -31,7 +31,6 @@ public class TreatmentReadServiceDeleteByIdTests
     private readonly Mock<IDeviceEventRepository> _deviceEventRepo = new();
     private readonly Mock<IBolusCalculationRepository> _bolusCalcRepo = new();
     private readonly Mock<IStateSpanService> _stateSpans = new();
-    private readonly Mock<IWriteBackSentRecords> _sentRecords = new();
     private readonly TreatmentReadService _service;
 
     public TreatmentReadServiceDeleteByIdTests()
@@ -48,7 +47,7 @@ public class TreatmentReadServiceDeleteByIdTests
                 deviceEvents: _deviceEventRepo.Object,
                 bolusCalculations: _bolusCalcRepo.Object),
             _stateSpans.Object,
-            _sentRecords.Object,
+            new NothingSentRecords(),
             NullLogger<TreatmentReadService>.Instance);
     }
 
@@ -66,7 +65,7 @@ public class TreatmentReadServiceDeleteByIdTests
         _stateSpans.Setup(s => s.DeleteStateSpanAsync(spanId, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new StateSpan { Id = spanId, Source = "test" }]);
 
-        var deleted = await _service.DeleteAsync(clientId, findUpstreamCopies: false);
+        var deleted = await _service.DeleteAsync(clientId);
 
         deleted.Should().NotBeNull();
         deleted!.Served!.Id.Should().Be(spanId);
@@ -96,7 +95,7 @@ public class TreatmentReadServiceDeleteByIdTests
         _stateSpans.Setup(s => s.DeleteStateSpanAsync(spanId, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new StateSpan { Id = spanId, Source = "test" }]);
 
-        var deleted = await _service.DeleteAsync(servedId, findUpstreamCopies: false);
+        var deleted = await _service.DeleteAsync(servedId);
 
         deleted!.Served!.EventType.Should().Be("Exercise");
         _stateSpans.Verify(s => s.DeleteStateSpanAsync(spanId, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
@@ -125,7 +124,7 @@ public class TreatmentReadServiceDeleteByIdTests
                 bolus.LegacyId, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync(2);
 
-        var deleted = await _service.DeleteAsync(id.ToString(), findUpstreamCopies: false);
+        var deleted = await _service.DeleteAsync(id.ToString());
 
         deleted.Should().NotBeNull();
         _decomposer.Verify(
@@ -161,7 +160,7 @@ public class TreatmentReadServiceDeleteByIdTests
         _stateSpans.Setup(s => s.DeleteStateSpanAsync(spanId, WriteOrigin.Live, It.IsAny<CancellationToken>()))
             .ReturnsAsync([new StateSpan { Id = spanId, Source = "test" }]);
 
-        var deleted = await _service.DeleteAsync(id.ToString(), findUpstreamCopies: false);
+        var deleted = await _service.DeleteAsync(id.ToString());
 
         deleted!.Served!.Id.Should().Be(spanId);
         _stateSpans.Verify(s => s.DeleteStateSpanAsync(spanId, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
@@ -181,7 +180,7 @@ public class TreatmentReadServiceDeleteByIdTests
         _noteRepo.As<IV4Repository<Note>>()
             .Setup(r => r.GetByIdAsync(id, It.IsAny<CancellationToken>())).ReturnsAsync(note);
 
-        var deleted = await _service.DeleteAsync(id.ToString(), findUpstreamCopies: false);
+        var deleted = await _service.DeleteAsync(id.ToString());
 
         deleted.Should().NotBeNull();
         _noteRepo.As<IV4Repository<Note>>().Verify(
@@ -192,74 +191,8 @@ public class TreatmentReadServiceDeleteByIdTests
     [Fact]
     public async Task DeleteAsync_RawGuidOwnedByNoRepo_DeletesNothing()
     {
-        var deleted = await _service.DeleteAsync(Guid.NewGuid().ToString(), findUpstreamCopies: false);
+        var deleted = await _service.DeleteAsync(Guid.NewGuid().ToString());
 
         deleted.Should().BeNull();
-    }
-
-    private Bolus StoredBolus(string legacyId)
-    {
-        var bolus = new Bolus { Id = Guid.NewGuid(), LegacyId = legacyId, Timestamp = DateTime.UtcNow };
-        _bolusRepo.As<IV4Repository<Bolus>>()
-            .Setup(r => r.GetByIdAsync(bolus.Id, It.IsAny<CancellationToken>())).ReturnsAsync(bolus);
-        _decomposer
-            .Setup(p => p.DeleteByLegacyIdAsync(legacyId, WriteOrigin.Live, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(1);
-        return bolus;
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task DeleteAsync_NamesTheRecordForUpstreamOnlyWhenItsOwnRowHoldsAnAcceptedSend(bool sent)
-    {
-        var bolus = StoredBolus("507f1f77bcf86cd799439011");
-        _sentRecords
-            .Setup(r => r.GetSentRowsAsync(
-                It.Is<IReadOnlyCollection<Guid>>(ids => ids.SequenceEqual(new[] { bolus.Id })), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(sent ? new HashSet<Guid> { bolus.Id } : new HashSet<Guid>());
-
-        var deleted = await _service.DeleteAsync(bolus.Id.ToString(), findUpstreamCopies: true);
-
-        deleted!.UpstreamLegacyIds.Should().Equal(sent ? [bolus.LegacyId!] : []);
-    }
-
-    [Fact]
-    public async Task DeleteAsync_ARecordWithAnEmptyLegacyId_IsNeverNamedForUpstream()
-    {
-        var bolus = StoredBolus("");
-        _sentRecords
-            .Setup(r => r.GetSentRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid> { bolus.Id });
-
-        var deleted = await _service.DeleteAsync(bolus.Id.ToString(), findUpstreamCopies: true);
-
-        deleted!.UpstreamLegacyIds.Should().BeEmpty();
-        _sentRecords.Verify(r => r.GetSentRowsAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 0), It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task DeleteAsync_ARecordTheNightscoutConnectorPulled_IsNeverNamedForUpstream()
-    {
-        var bolus = StoredBolus("507f1f77bcf86cd799439011");
-        bolus.DataSource = DataSources.NightscoutConnector;
-        _sentRecords
-            .Setup(r => r.GetSentRowsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new HashSet<Guid> { bolus.Id });
-
-        var deleted = await _service.DeleteAsync(bolus.Id.ToString(), findUpstreamCopies: true);
-
-        deleted!.UpstreamLegacyIds.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task DeleteAsync_NotAskedForUpstreamCopies_NeverReadsWhetherARecordWasSent()
-    {
-        var bolus = StoredBolus("507f1f77bcf86cd799439011");
-
-        var deleted = await _service.DeleteAsync(bolus.Id.ToString(), findUpstreamCopies: false);
-
-        deleted!.UpstreamLegacyIds.Should().BeEmpty();
-        _sentRecords.VerifyNoOtherCalls();
     }
 }

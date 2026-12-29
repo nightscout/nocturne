@@ -56,8 +56,10 @@ spec:
             {{- end }}
             - name: CONTENT_SECURITY_POLICY_REPORT_ONLY
               value: {{ .Values.web.contentSecurityPolicyReportOnly | toString | quote }}
+            {{- if not (kindIs "invalid" .Values.telemetry.pageCounts.enabled) }}
             - name: PUBLIC_PAGE_COUNTS_ENABLED
               value: {{ .Values.telemetry.pageCounts.enabled | toString | quote }}
+            {{- end }}
             - name: INSTANCE_KEY
               valueFrom:
                 secretKeyRef:

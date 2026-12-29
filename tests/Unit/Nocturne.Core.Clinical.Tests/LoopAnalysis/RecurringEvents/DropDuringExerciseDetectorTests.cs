@@ -1,5 +1,6 @@
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Models.LoopAnalysis;
+using Nocturne.Core.Models.V4;
 using static Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents.RecurringEventsScenario;
 
 namespace Nocturne.Core.Clinical.Tests.LoopAnalysis.RecurringEvents;
@@ -253,5 +254,31 @@ public class DropDuringExerciseDetectorTests
         result.Breakdown.Buckets.Select(b => (b.TimeOfDay, b.Count)).Should().Equal(
             (RecurringEventTimeOfDay.Afternoon, 2),
             (RecurringEventTimeOfDay.Morning, 1));
+    }
+
+    [Theory]
+    [InlineData(401, 200, SensorRangeSide.Above)]
+    [InlineData(110, 39, null)]
+    public void ADropFromOrToAStandIn_HasNoSize(double from, double to, SensorRangeSide? start)
+    {
+        var occurrence = Result(Workout(new RecurringEventsScenario(), 0, 17, from, to)).Occurrences.Single();
+
+        occurrence.StartOutsideSensorRange.Should().Be(start);
+        occurrence.Drop.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(401, 200, 0)]
+    [InlineData(110, 39, 50)]
+    public void ADropWhoseEndIsMeasuredFirstAndThenAStandInOfTheSameValue_HasNoSize(double from, double to, int measuredMinute)
+    {
+        var start = Local(0, 17);
+        var scenario = new RecurringEventsScenario()
+            .Glucose(start, start + 10 * Minute, from)
+            .Ramp(start + 5 * Minute, start + 50 * Minute, from, to, start + 2 * Hour);
+        scenario.Exercise.Add(new MillsInterval(start, start + Hour));
+        scenario.Measured.Add(start + measuredMinute * Minute);
+
+        Result(scenario).Occurrences.Single().Drop.Should().BeNull();
     }
 }

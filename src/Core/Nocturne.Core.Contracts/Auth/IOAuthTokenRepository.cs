@@ -18,8 +18,17 @@ namespace Nocturne.Core.Contracts.Auth;
 /// </remarks>
 public interface IOAuthTokenRepository
 {
-    /// <summary>Stores an authorization code.</summary>
-    Task StoreAuthorizationCodeAsync(NewAuthorizationCode code, CancellationToken ct);
+    /// <summary>
+    /// Stores an authorization code. The client's codes for the subject that are still unused at
+    /// <paramref name="now"/> expire then: the newest approval is the one an exchange gives.
+    /// </summary>
+    Task StoreAuthorizationCodeAsync(NewAuthorizationCode code, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// Ends the code with <paramref name="codeHash"/> at <paramref name="now"/>, when an exchange of it failed.
+    /// A redeemed code stays as it is. The row is kept, for a revoke that is ending the same code.
+    /// </summary>
+    Task ExpireAuthorizationCodeAsync(string codeHash, DateTime now, CancellationToken ct);
 
     /// <summary>
     /// Redeems the code with <paramref name="codeHash"/> if it is live at <paramref name="now"/>:
@@ -81,6 +90,12 @@ public interface IOAuthTokenRepository
     /// <exception cref="InvalidOperationException">The repository is not over a unit of work.</exception>
     Task<int> RevokeRefreshTokensOfGrantsAsync(
         IReadOnlyCollection<Guid> grantIds, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// Stages the end, at <paramref name="now"/>, of every authorization code not used yet that the app and person of one of
+    /// <paramref name="grantIds"/> hold, for a grant that is revoked or narrowed. A used code stays, to answer its replay.
+    /// </summary>
+    Task ExpireUnusedCodesOfGrantsAsync(IReadOnlyCollection<Guid> grantIds, DateTime now, CancellationToken ct);
 
     /// <summary>Whether a device code with the normalized <paramref name="userCode"/> is stored.</summary>
     Task<bool> UserCodeExistsAsync(string userCode, CancellationToken ct);
