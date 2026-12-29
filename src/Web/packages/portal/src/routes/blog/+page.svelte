@@ -30,6 +30,8 @@
           </div>
         </div>
       </article>
+    {:else}
+      <p class="text-muted-foreground">There are no posts.</p>
     {/each}
   </div>
 </div>
