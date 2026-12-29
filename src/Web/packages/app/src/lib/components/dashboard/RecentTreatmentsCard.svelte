@@ -21,6 +21,7 @@
   } from "#lib/components/shared/index.js";
   import { time } from "#lib/utils/formatting.js";
   import { entryDetails, entryLabel } from "#lib/utils/entry-summary.svelte.js";
+  import { canWriteEntryKind } from "#lib/components/entries/can-log-events.js";
   import { loadEntryGroup } from "#lib/components/entries/entry-group.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { DAY_MS } from "#lib/stores/initial-reads.js";
@@ -75,6 +76,9 @@
   const entryEditDialog = lazyComponent(
     () => import("#lib/components/entries/EntryEditDialog.svelte")
   );
+  const detailsDialog = lazyComponent(
+    () => import("./glucose-chart/dialogs/TreatmentInspectionDialog.svelte")
+  );
 
   let clicks = 0;
 
@@ -84,7 +88,7 @@
     if (!group || nth !== clicks) return;
     selectedEntry = group.entry;
     correlatedRecords = group.correlated;
-    entryEditDialog.open = true;
+    (canWriteEntryKind(group.entry.kind) ? entryEditDialog : detailsDialog).open = true;
   }
 </script>
 
@@ -164,6 +168,16 @@
     </CardContent>
   </svelte:boundary>
 </Card>
+
+{#if detailsDialog.component && selectedEntry}
+  <detailsDialog.component
+    bind:open={detailsDialog.open}
+    timestamp={new Date(selectedEntry.data.mills ?? 0)}
+    entry={selectedEntry}
+    {correlatedRecords}
+    onClose={() => (detailsDialog.open = false)}
+  />
+{/if}
 
 {#if entryEditDialog.component}
   <entryEditDialog.component

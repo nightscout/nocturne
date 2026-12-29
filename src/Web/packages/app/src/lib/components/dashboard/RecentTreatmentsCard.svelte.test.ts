@@ -1,11 +1,12 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { describe, expect, it, vi } from "vitest";
+import { page as pageState } from "$app/state";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { RealtimeStore } from "#lib/stores/realtime-store.svelte.js";
 import { awaitFirstReads, setListRead } from "#lib/test-stubs/test-realtime-store.js";
 const lookup = vi.hoisted(() => vi.fn());
-vi.mock("#lib/api/entries.remote.js", () => ({ getEntryByTreatmentId: lookup }));
+vi.mock("#lib/api/entries.remote.js", () => ({ getEntryById: lookup }));
 vi.mock("#lib/api/fresh-query.js", () => ({ fresh: async <T>(value: T) => value }));
 
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
@@ -14,6 +15,38 @@ import Harness from "./RecentTreatmentsCardHarness.test.svelte";
 const FAILED = "Could not load the recent entries.";
 
 describe("RecentTreatmentsCard", () => {
+  beforeEach(() => {
+    pageState.data = { effectivePermissions: ["treatments.readwrite"] };
+  });
+  afterEach(() => {
+    pageState.data = {};
+  });
+
+  it.each([
+    [
+      "carbs",
+      { kind: "carbs", data: { id: "c1", mills: Date.now() - 60_000, carbs: 30 } },
+      /30g carbs/,
+    ],
+    [
+      "a note",
+      { kind: "note", data: { id: "n1", mills: Date.now() - 60_000, text: "Ate late" } },
+      /Ate late/,
+    ],
+  ] as const)(
+    "opens the details of %s, with no edit, for a person who may only read",
+    async (_kind, entry, said) => {
+      pageState.data = { effectivePermissions: ["treatments.read"] };
+      await render(Harness, { entries: [entry] });
+
+      await page.getByRole("button", { name: said }).click();
+
+      const dialog = page.getByRole("dialog");
+      await expect.element(dialog.getByText(said).first()).toBeVisible();
+      expect(dialog.getByRole("button", { name: /Edit|Save|Delete/ }).elements()).toHaveLength(0);
+    }
+  );
+
   it("loads the entry dialog when a treatment row is first clicked", async () => {
     await render(Harness, {
       entries: [{ kind: "carbs", data: { id: "carb-1", mills: Date.now() - 60_000, carbs: 30 } }],

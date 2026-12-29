@@ -34,9 +34,10 @@ namespace Nocturne.Infrastructure.Data.Repositories;
 ///   a row holding the record's sync key or primary key, so it blocks re-import the same way; once
 ///   released, a record keyed by its primary key revives its row in place.</item>
 /// </list>
-/// A device status's extras row has no source, so it follows its status
-/// (<see cref="V4RecordTables.StatusExtrasLeftBy"/>) after the device status tables, uncounted and
-/// unannounced, since no alert or cache reads its writes; a release revives no row.
+/// A device status's extras row follows its status (<see cref="V4RecordTables.StatusExtrasLeftBy"/>) after the device
+/// status tables, uncounted and unannounced, since no alert or cache reads its writes; a release revives no row. A
+/// status that is its extras row alone is released by the row's own source or writer
+/// (<see cref="V4RecordTables.StatusExtrasOf"/>), and a purge leaves it unless it has a sensor state report.
 /// An override span a device status opened has the status's device as its source, so it follows its status too
 /// (<see cref="StatusOverrideSpans"/>), counted with the state spans, unless a status that stays still
 /// carries it (<see cref="IStatusOverrideKeeper"/>). The spans are settled before any table is purged, so a purge
@@ -462,6 +463,8 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
             }
 
             await db.AuditedAllowReimportAsync(V4RecordTables.StatusExtrasLeftBy(db, selector), _audit, selector.Scope, ct);
+            await db.AuditedAllowReimportAsync(V4RecordTables.StatusExtrasOf(db, selector), _audit, selector.Scope, ct);
+            await db.ReleaseAsync<DeviceStatusExtrasEntity>(selector, ct);
 
             // The food catalog is no V4 record table, and a purge leaves its foods, but a connector's write
             // leaves out the ones a person deleted.

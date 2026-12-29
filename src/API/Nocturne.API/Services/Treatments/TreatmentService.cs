@@ -1467,7 +1467,7 @@ internal class TreatmentService : ITreatmentService
                 : null;
             now ??= await store.GetByIdAsync(id, CancellationToken.None);
             var isAnothers = now is not null && written.RecordId is { } row && now.RecordId != row && now.CarbsRecordId != row
-                && now.CalculationRecordId != row
+                && !now.DosePartIds.Contains(row)
                 && (written.LegacyId is null || now.LegacyId != written.LegacyId);
             return isAnothers
                 ? (await store.GetUploadAsync(written.RecordId!.Value.ToString(), CancellationToken.None))?.Treatment
@@ -1719,6 +1719,19 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <inheritdoc />
+    public async Task<long?> DeleteTrioOverrideAsync(long startMills, CancellationToken cancellationToken = default)
+    {
+        var atStart = await _store.GetByRangeAsync(startMills, startMills, cancellationToken);
+        var exercises = atStart.Where(t => t.Mills == startMills && t.EventType == TreatmentTypes.Exercise).ToArray();
+        if (exercises.Length == 0)
+            return 0;
+        if (exercises is not [{ Id: { Length: > 0 } } run] || !run.IsTrioExercise())
+            return null;
+
+        return await DeleteMatchingTreatmentsAsync(exercises, cancellationToken);
+    }
+
+    /// <inheritdoc />
     public Task<IReadOnlyList<StoredArrival>> GetPumpSuspensionInputsAsync(
         DateTime from, DateTime? storedAfter, int count, CancellationToken cancellationToken = default) =>
         _decomposer.GetPumpSuspensionInputsAsync(from, storedAfter, count, cancellationToken);
@@ -1774,7 +1787,11 @@ internal class TreatmentService : ITreatmentService
         // treatments through the filtered read path instead and delete them individually, which
         // also removes correlated siblings (e.g. a meal bolus's carb) via LegacyId.
         if (FindQuery.Parse(find).HasFieldFilters)
-            return await DeleteMatchingTreatmentsAsync(find, cancellationToken);
+        {
+            var matching = await _store.QueryAsync(
+                new TreatmentQuery { Find = find, Count = int.MaxValue }, cancellationToken);
+            return await DeleteMatchingTreatmentsAsync(matching, cancellationToken);
+        }
 
         return await AnnouncingAsync(
             () => _decomposer.GetRowsInWindowAsync(find, cancellationToken),
@@ -1782,13 +1799,10 @@ internal class TreatmentService : ITreatmentService
             cancellationToken);
     }
 
-    private async Task<long> DeleteMatchingTreatmentsAsync(string? find, CancellationToken ct)
+    private async Task<long> DeleteMatchingTreatmentsAsync(IReadOnlyList<Treatment> matching, CancellationToken ct)
     {
-        // A find that names isValid also reads deleted treatments, which are already gone.
-        var matching = await _store.QueryAsync(
-            new TreatmentQuery { Find = find, Count = int.MaxValue }, ct);
-
         long deleted = 0;
+        // A find that names isValid also reads deleted treatments, which are already gone.
         foreach (var treatment in matching.Where(t => !string.IsNullOrEmpty(t.Id) && t.IsValid != false))
         {
             using var telling = _telling?.ByTheWriter();

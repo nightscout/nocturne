@@ -75,8 +75,9 @@ public interface ICopiedRecords
         CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);
 
     /// <summary>
-    ///     The state spans or nights of <paramref name="source"/> from <paramref name="from"/> to <paramref name="to"/> that a
-    ///     person edited or deleted. A span is given with the time and category it was copied with.
+    ///     The state spans, nights or profile switches of <paramref name="source"/> from <paramref name="from"/> to
+    ///     <paramref name="to"/> that a person edited or deleted. A span is given with the time and category it was copied
+    ///     with. No page edits a device status, so of those there are none.
     /// </summary>
     Task<IReadOnlyList<CopiedRow>> GetRowsChangedByPersonAsync(
         CopiedRowKind kind, string source, DateTime from, DateTime to, CancellationToken cancellationToken = default);

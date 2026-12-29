@@ -123,9 +123,6 @@ export function ticksEvery(scale: FineScale, every: number): number[] {
   return out;
 }
 
-/** How wide one column is, in the story's unit. */
-export const columnWidth = (scale: FineScale) => foldOf(scale) / scale.steps;
-
 /** The readings of each value on the scale, from the API's counts. */
 function valueCounts(scale: FineScale, year: YearCounts | undefined): number[] {
   const from = year?.histogramFrom ?? scale.lo;
@@ -239,6 +236,30 @@ export const countHistogram =
 
 /** Where value `v` sits across a histogram of `scale`, as a fraction of its width. */
 export const fineX = (scale: FineScale, v: number) => (indexOf(scale, v) + 0.5) / valuesOf(scale);
+
+/** The middle of the column that holds value `v`, as a fraction of the histogram's width. */
+export const columnX = (scale: FineScale, v: number) =>
+  ((Math.floor(indexOf(scale, v) / foldOf(scale)) + 0.5) * foldOf(scale)) / valuesOf(scale);
+
+/** Labels closer than this, as a fraction of the chart's width, run together on a phone. */
+const LABEL_GAP = 0.09;
+
+/**
+ * Each label over the column that holds its value, on a second row where it is too close to the
+ * last.
+ */
+export function columnLabels(
+  scale: FineScale,
+  values: readonly number[]
+): { value: number; x: number; raised: boolean }[] {
+  const out: { value: number; x: number; raised: boolean }[] = [];
+  for (const value of ticksOn(scale, values)) {
+    const x = columnX(scale, value);
+    const last = out.at(-1);
+    out.push({ value, x, raised: !!last && !last.raised && x - last.x < LABEL_GAP });
+  }
+  return out;
+}
 
 /* ------------------------------------------------------------------ */
 /*  The year as a month-by-date grid: a row per month, a column per date, a dot per day of the

@@ -39,24 +39,32 @@ internal sealed class OverlappedWriteBack<T>(IDataEventSink<T> sends, IUpstreamD
     public Task OnBulkDeletedAsync(long deletedCount, CancellationToken ct = default) => sends.OnBulkDeletedAsync(deletedCount, ct);
 
     public async Task<TResult> DeletingAsync<TResult>(
-        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default)
+        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default,
+        Action<IReadOnlyCollection<string>>? committed = null)
     {
         var began = served.Begin();
-        var result = await deletion.DeletingAsync(ids, async () =>
+        IReadOnlyCollection<string> gone = [];
+        var result = await deletion.DeletingAsync(ids, delete, deleted, ct, all =>
         {
-            var done = await delete();
-            if (deleted(done))
-                served.Note(ids);
-            return done;
-        }, deleted, ct);
+            gone = all;
+            served.Note(all);
+            committed?.Invoke(all);
+        });
 
-        // The removal may have taken the document of a write that stored the record again meanwhile.
-        if (deleted(result))
-            await CorrectAsync(ids, [], began);
+        // The removal may have taken the document of a write that stored a record again meanwhile.
+        await CorrectAsync(gone, [], began);
         return result;
     }
 
-    public Task RemoveAsync(IReadOnlyCollection<string> sentIds, CancellationToken ct = default) => deletion.RemoveAsync(sentIds, ct);
+    /// <remarks>
+    /// The delete was committed before, in another scope perhaps, so a write that stored a record again since may be older
+    /// than this one. The deleter notes its records itself, since it alone knows of one whose first send is under way.
+    /// </remarks>
+    public async Task RemoveAsync(IReadOnlyCollection<string> sentIds, CancellationToken ct = default)
+    {
+        await deletion.RemoveAsync(sentIds, ct);
+        await CorrectAsync(sentIds, [], began: 0);
+    }
 
     public Task RemoveAcceptedAsync(T sent, CancellationToken ct = default) => deletion.RemoveAcceptedAsync(sent, ct);
 
