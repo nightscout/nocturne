@@ -373,6 +373,7 @@ msgstr ""
 msgid "N"
 msgstr ""
 
+#: ../portal/src/lib/components/Seo.svelte
 #: ../portal/src/lib/components/SiteFooter.svelte
 #: ../portal/src/lib/components/SiteFooter.svelte
 #: ../portal/src/lib/components/SiteHeader.svelte
@@ -14867,9 +14868,8 @@ msgstr ""
 msgid "No issues in this milestone yet"
 msgstr ""
 
-#: ../portal/src/routes/demo/+page.svelte
-msgid "Demo - Nocturne"
-msgstr ""
+#~ msgid "Demo - Nocturne"
+#~ msgstr ""
 
 #~ msgid "Demo Not Available"
 #~ msgstr ""
@@ -15087,9 +15087,8 @@ msgstr ""
 msgid "Blog Posts"
 msgstr ""
 
-#: ../portal/src/routes/studio/+page.svelte
-msgid "Studio - Nocturne"
-msgstr ""
+#~ msgid "Studio - Nocturne"
+#~ msgstr ""
 
 #~ msgid "Failed to publish"
 #~ msgstr ""
@@ -15128,11 +15127,9 @@ msgstr ""
 msgid "Failed to load changelog"
 msgstr ""
 
-#: ../portal/src/routes/changelog/+page.svelte
-msgid "Changelog - Nocturne"
-msgstr ""
+#~ msgid "Changelog - Nocturne"
+#~ msgstr ""
 
-#: ../portal/src/routes/changelog/+page.svelte
 #: ../portal/src/routes/changelog/+page.svelte
 msgid "All the latest updates, improvements, and fixes to Nocturne."
 msgstr ""
@@ -15170,10 +15167,8 @@ msgstr ""
 msgid "By {0}"
 msgstr ""
 
-#. 0: data.meta?.title
-#: ../portal/src/routes/blog/[slug]/+page.svelte
-msgid "{0} - Nocturne Blog"
-msgstr ""
+#~ msgid "{0} - Nocturne Blog"
+#~ msgstr ""
 
 #~ msgid "Covered by Health"
 #~ msgstr ""
@@ -16114,9 +16109,8 @@ msgstr ""
 msgid "Alert rules, notification delivery, and history"
 msgstr ""
 
-#: src/lib/constants/scope-labels.svelte.ts
-msgid "Display name, email, and account details"
-msgstr ""
+#~ msgid "Display name, email, and account details"
+#~ msgstr ""
 
 #~ msgid "Create, edit, and delete roles"
 #~ msgstr ""
@@ -18590,9 +18584,8 @@ msgstr ""
 #~ msgid "Nocturne is built by volunteers. You don't need to write code to contribute — here's where to start."
 #~ msgstr ""
 
-#: ../portal/src/routes/get-involved/+page.svelte
-msgid "Get Involved - Nocturne"
-msgstr ""
+#~ msgid "Get Involved - Nocturne"
+#~ msgstr ""
 
 #: ../portal/src/routes/get-involved/+page.svelte
 msgid "Find a task <0/>"
@@ -18810,9 +18803,8 @@ msgstr ""
 #~ msgid "Interactive Nocturne API documentation powered by Scalar — explore endpoints, test requests, and integrate with Nocturne."
 #~ msgstr ""
 
-#: ../portal/src/routes/scalar/+page.svelte
-msgid "API Reference - Nocturne"
-msgstr ""
+#~ msgid "API Reference - Nocturne"
+#~ msgstr ""
 
 #~ msgid "<0/> — owns the schema and runs migrations."
 #~ msgstr ""
@@ -19141,9 +19133,8 @@ msgstr ""
 msgid "Email research-data@nocturne.run"
 msgstr ""
 
-#: ../portal/src/routes/get-involved/+page.svelte
-msgid "Nocturne is built by volunteers. You don't need to write code to contribute. Here's where to start."
-msgstr ""
+#~ msgid "Nocturne is built by volunteers. You don't need to write code to contribute. Here's where to start."
+#~ msgstr ""
 
 #: ../portal/src/routes/get-involved/+page.svelte
 msgid "Nocturne is free, open source, and made entirely by volunteers. You don't need to write a line of code to move it forward. Here's where to start."
@@ -19294,9 +19285,8 @@ msgstr ""
 #~ msgid "Poke around the demo, then run your own copy with Docker Compose. No account, no credit card, no waitlist."
 #~ msgstr ""
 
-#: ../portal/src/routes/scalar/+page.svelte
-msgid "Interactive Nocturne API documentation powered by Scalar. Explore endpoints, test requests, and integrate with Nocturne."
-msgstr ""
+#~ msgid "Interactive Nocturne API documentation powered by Scalar. Explore endpoints, test requests, and integrate with Nocturne."
+#~ msgstr ""
 
 #~ msgid "Want to send real requests? Open this reference on the demo instance; it comes already signed in, and the demo resets on a schedule."
 #~ msgstr ""
@@ -21678,6 +21668,7 @@ msgstr ""
 msgid "Unknown locale."
 msgstr ""
 
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "Saving…"
 msgstr ""
@@ -24093,6 +24084,7 @@ msgstr "Scannen mislukt"
 msgid "Yes ({0})"
 msgstr "Ja ({0})"
 
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
 #: src/lib/components/reports/loop-analysis/EventList.svelte
 #: src/routes/(authenticated)/settings/connectors/google-health/google-health-copy.svelte.ts
 #: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
@@ -24803,9 +24795,8 @@ msgstr ""
 msgid "View reports and analytics"
 msgstr ""
 
-#: src/lib/constants/scope-labels.svelte.ts
-msgid "View basic account info"
-msgstr ""
+#~ msgid "View basic account info"
+#~ msgstr ""
 
 #: src/lib/constants/scope-labels.svelte.ts
 msgid "Manage sharing settings"
@@ -35413,9 +35404,8 @@ msgstr ""
 msgid "Cannot load Loop analysis"
 msgstr ""
 
-#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
-msgid "This figure points to more insulin. Part of it depends on something that this block cannot check with its own data. It can be another figure, the profile, or the estimate of the insulin curve."
-msgstr ""
+#~ msgid "This figure points to more insulin. Part of it depends on something that this block cannot check with its own data. It can be another figure, the profile, or the estimate of the insulin curve."
+#~ msgstr ""
 
 #: src/lib/components/reports/year-overview/ColorFocusPreview.test-harness.svelte
 msgid "Average glucose: Year overview"
@@ -41061,13 +41051,11 @@ msgstr ""
 msgid "Imported"
 msgstr ""
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "A sync is in progress for this connector. Wait until it is complete, then try again."
-msgstr ""
+#~ msgid "A sync is in progress for this connector. Wait until it is complete, then try again."
+#~ msgstr ""
 
-#: src/lib/components/connectors/ConnectorDangerZone.svelte
-msgid "An import is in progress for this connector. Wait until it is complete, then try again."
-msgstr ""
+#~ msgid "An import is in progress for this connector. Wait until it is complete, then try again."
+#~ msgstr ""
 
 #: src/lib/components/connectors/OuraImportCard.svelte
 msgid "An import is in progress. Wait until it is complete."
@@ -47303,9 +47291,8 @@ msgstr ""
 msgid "Only members who can manage this site's settings can delete synced data."
 msgstr ""
 
-#: src/lib/components/connectors/ConnectorSetup.svelte
-msgid "Only members who can manage this site's settings can sign in to CareLink."
-msgstr ""
+#~ msgid "Only members who can manage this site's settings can sign in to CareLink."
+#~ msgstr ""
 
 #: src/lib/components/connectors/ConnectorSetup.svelte
 msgid "Only members who can set up this site's data sources can configure or enable this connector."
@@ -60554,9 +60541,8 @@ msgstr ""
 msgid "Insulin doses and carb entries"
 msgstr ""
 
-#: src/lib/components/members/data-category-labels.svelte.ts
-msgid "Pump, CGM, and closed-loop status, including IOB and automated insulin"
-msgstr ""
+#~ msgid "Pump, CGM, and closed-loop status, including IOB and automated insulin"
+#~ msgstr ""
 
 #: src/lib/components/members/data-category-labels.svelte.ts
 msgid "Basal rates, carb ratios, sensitivity and targets"
@@ -66341,6 +66327,7 @@ msgid "The last re-import did not reach all the stored data. It corrected only t
 msgstr ""
 
 #: src/lib/components/members/PublicAccessCard.svelte
+#: src/lib/components/members/PublicAccessCard.svelte
 msgid "Public access is off, so there is no link to replace."
 msgstr ""
 
@@ -68270,6 +68257,8 @@ msgstr ""
 
 #: src/lib/config/connector-property-labels.svelte.ts
 #: src/lib/config/connector-property-labels.svelte.ts
+#: src/lib/config/connector-property-labels.svelte.ts
+#: src/lib/config/connector-property-labels.svelte.ts
 msgid "Patient ID (optional)"
 msgstr ""
 
@@ -68681,21 +68670,17 @@ msgstr ""
 msgid "Join a carb entry to the bolus of the same meal. If this is off, Nocturne can count the carbs of one meal twice."
 msgstr ""
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Keep this empty if the account follows only one person. If the account follows more than one person, enter the LibreLinkUp ID of the person whose data you want."
-msgstr ""
+#~ msgid "Keep this empty if the account follows only one person. If the account follows more than one person, enter the LibreLinkUp ID of the person whose data you want."
+#~ msgstr ""
 
-#: src/lib/connectors/connector-sync-reason.svelte.ts
-msgid "This account does not follow the person in the Patient username setting, so Nocturne stored no data. Make sure that this person shares data with the account in Eversense NOW, or change Patient username in the connector settings."
-msgstr ""
+#~ msgid "This account does not follow the person in the Patient username setting, so Nocturne stored no data. Make sure that this person shares data with the account in Eversense NOW, or change Patient username in the connector settings."
+#~ msgstr ""
 
-#: src/lib/connectors/connector-sync-reason.svelte.ts
-msgid "This account follows more than one person in LibreLinkUp, and Nocturne does not know which one to use. In the connector settings, set Patient ID to the ID of the person whose data you want. The administrator of the Nocturne server can find the name and ID of each person in the server log."
-msgstr ""
+#~ msgid "This account follows more than one person in LibreLinkUp, and Nocturne does not know which one to use. In the connector settings, set Patient ID to the ID of the person whose data you want. The administrator of the Nocturne server can find the name and ID of each person in the server log."
+#~ msgstr ""
 
-#: src/lib/connectors/connector-sync-reason.svelte.ts
-msgid "This account does not follow the person in the Patient ID setting, so Nocturne stored no data. Make sure that this person shares data with the account in LibreLinkUp, or change Patient ID in the connector settings. The administrator of the Nocturne server can find the name and ID of each person that the account follows in the server log."
-msgstr ""
+#~ msgid "This account does not follow the person in the Patient ID setting, so Nocturne stored no data. Make sure that this person shares data with the account in LibreLinkUp, or change Patient ID in the connector settings. The administrator of the Nocturne server can find the name and ID of each person that the account follows in the server log."
+#~ msgstr ""
 
 #: src/lib/utils/notification-labels.svelte.ts
 msgid "This rule uses an exercise that started more than 24 hours ago and has no recorded end. Nocturne does not know if the exercise is still active, so this rule possibly does not work as set."
@@ -71270,4 +71255,290 @@ msgstr ""
 #: src/lib/components/entries/FoodBreakdown.svelte
 #: src/lib/components/meals/MealsTable.svelte
 msgid "The foods are {0}g more than the entry."
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "The sign-in expired. Connect CareLink again."
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "Could not store the CareLink account."
+msgstr ""
+
+#. 0: OLDEST_DESKTOP_VERSION
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "You need version {0} or later of the desktop app."
+msgstr ""
+
+#. 0: signedInUsername
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "You signed in as {0}. Use it?"
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "Which account did you use?"
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "Nocturne could not read the account name. Enter the name that you signed in with."
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "This site does not use the account until you confirm it. You have 10 minutes."
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "CareLink account name"
+msgstr ""
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "Yes, use this account"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Belongs to this site"
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "The link was replaced elsewhere, so nothing was changed."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "The link was replaced elsewhere, so nothing was changed. The new link could not be loaded. Reload the page."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "The link was replaced elsewhere, so nothing was changed. To replace the link that is on now, select Regenerate again."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "The link was replaced. To replace the link that is on now, select Regenerate again."
+msgstr ""
+
+#: src/lib/components/members/PublicAccessCard.svelte
+msgid "The link was replaced."
+msgstr ""
+
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "This figure points to more insulin. Part of it depends on something that this block cannot check with its own data. It can be another figure, the profile, the estimate of the insulin curve, or the episodes that the report did not use."
+msgstr ""
+
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "The report did not use episodes that started or ended near LOW or HIGH. If glucose decreased to LOW or from HIGH in them, the figure can show more insulin than is necessary."
+msgstr ""
+
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "Confidence increases when more episodes start and end inside the range that the sensor can measure."
+msgstr ""
+
+#: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+msgid "The sensor showed LOW or HIGH near the start or end"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "CareLink gave this username. It replaces the name that you entered."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the full name of the person whose data you want, as LibreLinkUp shows it."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want."
+msgstr ""
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Keep this empty if the account follows only one person. If the account follows more than one person, enter the Twiist patient ID of the person whose data you want."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This connector uses its own address, so it cannot use the secret of this server. Enter the password, API secret or token for this address."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "The connector settings of this server apply only while the server has one site. Enter the settings of this site."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This address is on the private network of the server, and the server has more than one site. Ask a platform administrator to save the connector settings and allow the address while the service is running. If they did that already, the service redirects to a different private address. Enter that address in the settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This account can see the data of more than one person, and Nocturne does not know which one to use. In the connector settings, use Patient ID to choose the person whose data you want."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This account cannot see the data of the person that is set in the connector settings, so Nocturne stored no data. Make sure that this person shares their data with the account, or correct the person in the settings."
+msgstr ""
+
+#: src/lib/connectors/connector-sync-reason.svelte.ts
+msgid "This account no longer shows the person whose data Nocturne stored. It shows a different person. Nocturne stores no data until you choose whose data to use."
+msgstr ""
+
+#: src/lib/connectors/private-address.svelte.ts
+msgid "The connector uses an address on the private network of the server. Open the connector settings, save them and allow the address. Then try again."
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "View your email address and linked accounts"
+msgstr ""
+
+#: src/lib/constants/scope-labels.svelte.ts
+msgid "Email address and linked accounts"
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "The MongoDB database name has a character that MongoDB does not allow. Check the name."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne could not read the MongoDB connection string. Check it and try again."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "Nocturne does not support the sign-in method in this MongoDB connection string. Use a user name and password."
+msgstr ""
+
+#: src/lib/migration/migration-failure-copy.svelte.ts
+#: src/lib/migration/migration-failure-copy.svelte.ts
+msgid "This address is on the private network of the server, and the server has more than one site. Ask a platform administrator to start the import."
+msgstr ""
+
+#: src/lib/teams/problem-messages.svelte.ts
+msgid "A manager removed you from this team after this link was made. Ask a manager of the team for a new link."
+msgstr ""
+
+#: ../portal/src/lib/components/Seo.svelte
+msgid "Page not found · Nocturne"
+msgstr ""
+
+#: ../portal/src/routes/blog/+page.svelte
+msgid "There are no posts."
+msgstr ""
+
+#: src/lib/components/admin/OidcProviderDialog.svelte
+msgid "The address of the provider changed. Enter the secret again."
+msgstr ""
+
+#: src/lib/components/admin/provider-action.svelte.ts
+msgid "The issuer or the token endpoint changed. Enter the client secret again, then save."
+msgstr ""
+
+#. 0: label
+#: src/lib/components/alerts/ruleRefusal.svelte.ts
+msgid "This alert uses data that your access does not include. To save it, you need the permission “{0}”."
+msgstr ""
+
+#: src/lib/components/alerts/ruleRefusal.svelte.ts
+msgid "This alert uses data that your access does not include."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Failed to change the person. Try again."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Use the data of this person"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Use this person"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "<0/> Use this person"
+msgstr ""
+
+#. 0: person.name || person.id
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "Nocturne adds the data of {0} to the data it already stored. If the stored data is of a different person, delete it first."
+msgstr ""
+
+#. 0: person.name || person.id
+#: src/lib/components/connectors/ConnectionDetailDialog.svelte
+msgid "The account now shows {0}. If this is the person whose data you want, use their data. If not, correct the account, or set the person in the connector settings."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+#: src/lib/components/connectors/DataSourceManageDialog.svelte
+msgid "A sync or a delete is in progress for this connector. Wait until it is complete, then try again."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorDangerZone.svelte
+#: src/lib/components/connectors/DataSourceManageDialog.svelte
+msgid "An import or a delete is in progress for this connector. Wait until it is complete, then try again."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "Nocturne did not save the connector. Your changes are still in this form."
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "Allow a private address?"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "Allow and save"
+msgstr ""
+
+#: src/lib/components/connectors/ConnectorSetup.svelte
+msgid "This connector uses an address on the private network of the server. Allow it only if you know this address."
+msgstr ""
+
+#: src/lib/components/goals/goal-editor-phrases.svelte.ts
+msgid "You have too many proposals that wait for an answer. An owner of this site must answer one first."
+msgstr ""
+
+#: src/lib/components/members/PendingInvitesList.svelte
+msgid "This invite does not work. The person who made it can no longer give this access."
+msgstr ""
+
+#: src/lib/components/members/data-category-labels.svelte.ts
+msgid "Pump, CGM, and closed-loop status, including IOB, automated insulin, the device name, and the text messages of the loop"
+msgstr ""
+
+#: src/lib/components/settings/ActiveSessions.svelte
+msgid "Sign in again to sign out your other sessions."
+msgstr ""
+
+#: src/routes/(unauthenticated)/join/+page.svelte
+msgid "The person who made this invite can no longer give this access. To join, you need a new invite."
+msgstr ""
+
+#: src/routes/(unauthenticated)/join/+page.svelte
+msgid "You were removed from this site after this invite was made. To join, you need a new invite."
+msgstr ""
+
+#: src/routes/(unauthenticated)/join/+page.svelte
+msgid "You cannot use this invite"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/NextSteps.svelte
+msgid "Do this as soon as Nocturne runs. The first person who opens the address of a new server can create the owner account."
+msgstr ""
+
+#. 0: appName
+#: src/routes/(authenticated)/oauth/consent/+page.svelte
+msgid "Any app can say that it is <0/>. Nocturne cannot check this. Only approve if you built or installed {0} yourself, and you started this sign-in from it."
+msgstr ""
+
+#. 0: request.siteName
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
+msgid "Site: {0}"
+msgstr ""
+
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
+msgid "This request was made on a different site. To approve it, open that site."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/access-requests/+page.svelte
+msgid "Nocturne does not know the site of this request, so you cannot approve it. Deny it, and tell the person to request access again."
+msgstr ""
+
+#: src/routes/(authenticated)/settings/support/+page.svelte
+msgid "You cannot send a report in the demo."
+msgstr ""
+
+#: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
+msgid "You cannot submit translations in the demo."
 msgstr ""

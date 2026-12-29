@@ -100,7 +100,10 @@ public class AlertDeliveryEndpointTests
         var deliveryId = Guid.NewGuid();
         var request = new MarkFailedRequest { Error = "relay down", RelayFault = true };
 
-        await CreateController().MarkFailed(deliveryId, request, _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
+        var controller = CreateController();
+        controller.HttpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, AuthType = AuthType.InstanceKey };
+
+        await controller.MarkFailed(deliveryId, request, _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
 
         _deliveryServiceMock.Verify(s => s.MarkRelayFailedAsync(deliveryId, "relay down", ChatSendFailure.Unknown, It.IsAny<CancellationToken>()), Times.Once);
         _deliveryServiceMock.VerifyNoOtherCalls();
@@ -117,6 +120,36 @@ public class AlertDeliveryEndpointTests
         result.Should().BeOfType<NoContentResult>();
         _deliveryServiceMock.Verify(s => s.MarkFailedAsync(deliveryId, "not linked", ChatSendFailure.Refused, It.IsAny<CancellationToken>()), Times.Once);
         _relayDiscord.Verify(n => n.RaiseAsync(deliveryId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>
+    /// The relay is one for every tenant and pauses for all of them, so only the instance's own bot counts for
+    /// or against it. The report of any other credential still settles its own delivery.
+    /// </summary>
+    [Theory]
+    [InlineData(AuthType.InstanceKey, true)]
+    [InlineData(AuthType.ApiKey, false)]
+    [InlineData(AuthType.DirectGrant, false)]
+    [InlineData(AuthType.SessionCookie, false)]
+    [InlineData(AuthType.PlatformAccess, false)]
+    public async Task Only_the_instances_own_bot_counts_for_the_relay(AuthType caller, bool counts)
+    {
+        var deliveryId = Guid.NewGuid();
+        var controller = CreateController();
+        controller.HttpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, AuthType = caller };
+
+        await controller.MarkFailed(
+            deliveryId, new MarkFailedRequest { Error = "down", RelayFault = true }, _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
+        await controller.MarkDelivered(
+            deliveryId, new MarkDeliveredRequest { PlatformMessageId = "m" }, _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
+
+        var (forTheRelay, forTheDelivery) = counts ? (Times.Once(), Times.Never()) : (Times.Never(), Times.Once());
+        _deliveryServiceMock.Verify(s => s.MarkRelayFailedAsync(deliveryId, "down", ChatSendFailure.Unknown, It.IsAny<CancellationToken>()), forTheRelay);
+        _deliveryServiceMock.Verify(s => s.MarkFailedAsync(deliveryId, "down", ChatSendFailure.Unknown, It.IsAny<CancellationToken>()), forTheDelivery);
+        _deliveryServiceMock.Verify(s => s.MarkRelayDeliveredAsync(deliveryId, "m", null, It.IsAny<CancellationToken>()), forTheRelay);
+        _deliveryServiceMock.Verify(s => s.MarkDeliveredAsync(deliveryId, "m", null, It.IsAny<CancellationToken>()), forTheDelivery);
+        _relayNotices.Verify(n => n.MarkFailedAsync(deliveryId, "down", ChatSendFailure.Unknown, It.IsAny<CancellationToken>()), forTheRelay);
+        _relayNotices.Verify(n => n.MarkDeliveredAsync(deliveryId, It.IsAny<CancellationToken>()), forTheRelay);
     }
 
     [Fact]
@@ -144,9 +177,12 @@ public class AlertDeliveryEndpointTests
         _relayNotices.Setup(n => n.MarkDeliveredAsync(notice, It.IsAny<CancellationToken>())).ReturnsAsync(true);
         _relayNotices.Setup(n => n.MarkFailedAsync(notice, "refused", ChatSendFailure.Refused, It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
-        await CreateController().MarkDelivered(
+        var controller = CreateController();
+        controller.HttpContext.Items["AuthContext"] = new AuthContext { IsAuthenticated = true, AuthType = AuthType.InstanceKey };
+
+        await controller.MarkDelivered(
             notice, new MarkDeliveredRequest(), _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
-        await CreateController().MarkFailed(
+        await controller.MarkFailed(
             notice, new MarkFailedRequest { Error = "refused", Failure = ChatSendFailure.Refused },
             _relayDiscord.Object, _relayNotices.Object, CancellationToken.None);
 

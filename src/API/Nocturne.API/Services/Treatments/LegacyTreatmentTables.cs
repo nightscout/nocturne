@@ -1354,7 +1354,7 @@ internal static class LegacyTreatmentTables
                 Duration = UploadedDuration(metadata),
                 DurationIsUploaded = UploadedDuration(metadata) is not null,
                 DurationInMilliseconds = UploadedMilliseconds(metadata),
-                OriginalDuration = (long?)metadata.TryReadDecimal(ProfileSpanMetadata.OriginalDurationKey),
+                OriginalDuration = metadata.TryReadInt64(ProfileSpanMetadata.OriginalDurationKey),
                 Reason = metadata.TryReadString("reason"),
                 AdditionalProperties = UploadedFields(metadata, OfflineMarkers.UploadedFields),
             }),
@@ -1776,7 +1776,7 @@ internal static class LegacyTreatmentTables
         treatment.Notes = metadata.TryReadString(NotesKey);
         treatment.SyncIdentifier = metadata.TryReadString(SyncIdentifierKey);
         treatment.InsulinType = metadata.TryReadString(InsulinTypeKey);
-        treatment.UtcOffset = (int?)metadata.TryReadDecimal(StateSpanMetadataExtensions.UtcOffsetKey);
+        treatment.UtcOffset = metadata.TryReadInt32(StateSpanMetadataExtensions.UtcOffsetKey);
         UploadedPumpFields.RestoreFromMetadata(treatment, metadata);
         TreatmentClientId.RestoreFromMetadata(treatment, metadata);
         UploadedRest.RestoreFromMetadata(treatment, metadata);
@@ -1868,7 +1868,7 @@ internal static class LegacyTreatmentTables
     /// milliseconds that say another length than the minutes are served as those.
     /// </remarks>
     private static long? UploadedMilliseconds(IDictionary<string, object>? metadata) =>
-        (long?)metadata.TryReadDecimal(UploadedLength.ExactKey) is not { } exact ? null
+        metadata.TryReadInt64(UploadedLength.ExactKey) is not { } exact ? null
         : UploadedDuration(metadata) is { } minutes && UploadedLength.Disagree(exact, minutes) ? (long)(minutes * 60_000)
         : exact;
 

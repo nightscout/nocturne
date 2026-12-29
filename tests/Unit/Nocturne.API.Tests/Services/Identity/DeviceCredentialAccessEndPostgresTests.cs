@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Data.Common;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
@@ -113,6 +114,8 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),
             new FakeTimeProvider(at),
@@ -161,7 +164,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
             Mock.Of<ICategoryReadContext>(),
             new FakeTimeProvider(Now));
 
-        var created = await service.CreateSubjectAsync(new LegacySubject { Name = "Camp uploader", Roles = ["readable"] }, maker);
+        var created = await service.CreateSubjectAsync(new LegacySubject { Name = "Camp uploader", Roles = ["readable"] }, maker, hashedSecret: null);
         return (Guid.Parse(created.Id!), created.AccessToken!);
     }
 
@@ -1303,7 +1306,7 @@ public class DeviceCredentialAccessEndPostgresTests(DeviceCredentialAccessEndPos
         var sessions = Sessions();
         var grants = new OAuthGrantRepository(seeded.Contexts);
         var created = await new GuestLinkService(
-                seeded.Contexts, grants, sessions, Revocation(sessions), new FakeTimeProvider(Now), NullLogger<GuestLinkService>.Instance)
+                seeded.Contexts, grants, new TenantMembershipRepository(seeded.Contexts, AccountLinkRoutes.Off), sessions, Revocation(sessions), new FakeTimeProvider(Now), NullLogger<GuestLinkService>.Instance)
             .CreateGuestLinkAsync(
                 seeded.Maker, creator, "Camp nurse", "https://example.test",
                 ResolvedScopes(RoleSeeds.Caretaker));

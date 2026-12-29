@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
 
@@ -21,6 +22,7 @@ public abstract class ProfileRecordValidator<T> : AbstractValidator<T>
         RuleFor(x => x.DataSource).WithinProvenance();
         RuleFor(x => x.LegacyId).MaximumLength(RecordColumnLengths.LegacyId);
         RuleFor(x => x.ProfileName).MaximumLength(RecordColumnLengths.ScheduleProfileName);
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
     }
 }
 
@@ -29,7 +31,8 @@ public class BasalScheduleValidator : ProfileRecordValidator<BasalSchedule>
 {
     public BasalScheduleValidator()
     {
-        RuleForEach(x => x.Entries).NotNull();
+        RuleForEach(x => x.Entries).NotNull().ChildRules(e => e.RuleFor(x => x.Value).WithinLimit(ValueLimits.InsulinUnits));
+        RuleFor(x => x.Entries).WithinScheduleLength();
     }
 }
 
@@ -38,7 +41,8 @@ public class CarbRatioScheduleValidator : ProfileRecordValidator<CarbRatioSchedu
 {
     public CarbRatioScheduleValidator()
     {
-        RuleForEach(x => x.Entries).NotNull();
+        RuleForEach(x => x.Entries).NotNull().ChildRules(e => e.RuleFor(x => x.Value).WithinLimit(ValueLimits.Grams));
+        RuleFor(x => x.Entries).WithinScheduleLength();
     }
 }
 
@@ -47,7 +51,8 @@ public class SensitivityScheduleValidator : ProfileRecordValidator<SensitivitySc
 {
     public SensitivityScheduleValidator()
     {
-        RuleForEach(x => x.Entries).NotNull();
+        RuleForEach(x => x.Entries).NotNull().ChildRules(e => e.RuleFor(x => x.Value).WithinLimit(ValueLimits.GlucoseMgdl));
+        RuleFor(x => x.Entries).WithinScheduleLength();
     }
 }
 
@@ -56,7 +61,12 @@ public class TargetRangeScheduleValidator : ProfileRecordValidator<TargetRangeSc
 {
     public TargetRangeScheduleValidator()
     {
-        RuleForEach(x => x.Entries).NotNull();
+        RuleForEach(x => x.Entries).NotNull().ChildRules(e =>
+        {
+            e.RuleFor(x => x.Low).WithinLimit(ValueLimits.GlucoseMgdl);
+            e.RuleFor(x => x.High).WithinLimit(ValueLimits.GlucoseMgdl);
+        });
+        RuleFor(x => x.Entries).WithinScheduleLength();
     }
 }
 
@@ -73,5 +83,18 @@ public class TherapySettingsValidator : ProfileRecordValidator<TherapySettings>
         RuleFor(x => x.EnteredBy).MaximumLength(ColumnLengths.TherapySettings.EnteredBy);
         RuleFor(x => x.StartDate).MaximumLength(ColumnLengths.TherapySettings.StartDate);
         RuleForEach(x => x.LoopSettings!.OverridePresets).NotNull().When(x => x.LoopSettings is not null);
+        RuleFor(x => x.CarbsHr).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.CarbsHrHigh).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.CarbsHrMedium).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.CarbsHrLow).WithinLimit(ValueLimits.Grams);
+        RuleFor(x => x.Dia).WithinLimit(ValueLimits.InsulinActionHours);
     }
+}
+
+/// <summary>The cap of one schedule (<see cref="ScheduleEntryTime.MaxEntries"/>) as a rule.</summary>
+internal static class ScheduleLengthRules
+{
+    public static void WithinScheduleLength<T, TEntry>(this IRuleBuilder<T, List<TEntry>?> rule) =>
+        rule.Must(entries => entries is null || entries.Count <= ScheduleEntryTime.MaxEntries)
+            .WithMessage($"A schedule can have at most {ScheduleEntryTime.MaxEntries} time blocks.");
 }

@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.Core.Constants;
 
@@ -25,7 +26,7 @@ public class GoalNextStepRequestValidator : AbstractValidator<GoalNextStepReques
     public GoalNextStepRequestValidator() => this.AddTermRules();
 }
 
-/// <summary>The checks every goal request's terms take: days, a comparison and a finite value, each sent.</summary>
+/// <summary>The checks every goal request's terms take: days, a comparison and a value within its limit, each sent.</summary>
 public static class GoalTermRules
 {
     public static void AddTermRules<T>(this AbstractValidator<T> validator)
@@ -34,6 +35,6 @@ public static class GoalTermRules
         validator.RuleFor(x => x.Days).NotNull().WithMessage("Send the last N days the goal covers.");
         validator.RuleFor(x => x.Comparison).NotNull().WithMessage("Send a comparison: at least or at most.").IsInEnum();
         validator.RuleFor(x => x.Value).NotNull().WithMessage("Send a number.")
-            .Must(value => value is null || double.IsFinite(value.Value)).WithMessage("Send a number.");
+            .WithinLimit(ValueLimits.Unscaled);
     }
 }

@@ -27,10 +27,10 @@ public class AlertDeliveryServiceTestFireTests
     private static readonly Guid Tenant = Guid.Parse("aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
 
     private static (AlertDeliveryService service, IDbContextFactory<NocturneDbContext> factory) CreateService(
-        IEngineAlarmRelay? alarmRelay = null, ISignalRBroadcastService? broadcast = null)
+        IEngineAlarmRelay? alarmRelay = null, ISignalRBroadcastService? broadcast = null, bool isDemo = false)
     {
-        var factory = TestDbContextFactory.ForInMemoryDatabase($"test_fire_{Guid.NewGuid()}");
-        var tenantAccessor = SettableTenantAccessor.Resolved(Tenant);
+        var factory = TestDbContextFactory.ForInMemoryDatabase($"test_fire_{Guid.NewGuid()}", Tenant);
+        var tenantAccessor = SettableTenantAccessor.Resolved(Tenant, isDemo: isDemo);
         // Empty provider: every channel provider resolves to null, so dispatch is a no-op.
         var serviceProvider = new ServiceCollection().BuildServiceProvider();
         var service = DeliveryServices.Build(
@@ -119,6 +119,31 @@ public class AlertDeliveryServiceTestFireTests
         (instance.Id, instance.IsTest, instance.Status).Should().Be((fired.InstanceId, true, "test"));
         instance.ResolvedAt.Should().NotBeNull();
         db.AlertDeliveries.IgnoreQueryFilters().Single().IsTest.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(ChannelType.Webhook)]
+    [InlineData(ChannelType.DiscordChannel)]
+    [InlineData(ChannelType.WhatsAppDm)]
+    [InlineData(ChannelType.TelegramGroup)]
+    public async Task A_demo_site_sends_nothing_outside_itself(ChannelType outside)
+    {
+        IReadOnlyList<AlertRuleChannelSnapshot> channels =
+            [Channel(outside, "https://receiver.example/hook"), Channel(ChannelType.DeviceAction, DeviceKinds.Companion)];
+
+        foreach (var (isDemo, notSent) in new[] { (true, new[] { 0 }), (false, []) })
+        {
+            var (service, factory) = CreateService(isDemo: isDemo);
+
+            var fired = await service.TestFireAsync(Guid.NewGuid(), channels, Payload(), CancellationToken.None);
+            var dryRun = await service.TestFireDryRunAsync(channels, Payload(), CancellationToken.None);
+
+            fired.NotSent.Select(n => n.Index).Should().Equal(notSent);
+            dryRun.Select(n => n.Index).Should().Equal(notSent);
+            await using var db = await factory.CreateDbContextAsync();
+            var row = db.AlertDeliveries.IgnoreQueryFilters().Single(d => d.ChannelType == outside);
+            (row.LastError == AlertDeliveryService.DemoSendsNothingOutside).Should().Be(isDemo);
+        }
     }
 
     [Fact]

@@ -52,6 +52,10 @@ public sealed class GoalRepository(INocturneDbContextFactory contexts) : IGoalRe
                 return GoalWrite.Refused(GoalChange.ActiveForFact);
             }
 
+            if (!byOwner
+                && await db.Goals.CountAsync(g => g.ProposedBy == subjectId && g.State == GoalEntity.Proposed, ct) >= GoalLimits.MaxOpenProposals)
+                return GoalWrite.Refused(GoalChange.TooManyProposals);
+
             if (byOwner && previous is not null)
                 await ReplaceAsync(db, previous, subjectId, now, ct);
 

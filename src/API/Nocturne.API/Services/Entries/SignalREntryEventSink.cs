@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.Realtime;
@@ -18,6 +19,8 @@ namespace Nocturne.API.Services.Entries;
 /// A reading dated past <see cref="DeviceClockSkew.LatestCredible"/> is left out of the DataHub's <c>dataUpdate</c>,
 /// and its storage events carry <see cref="StorageDocumentEvent.BeyondClockSkew"/>, which the bridge reads to leave
 /// it out of its category rooms while classic deltas and v3 clients still hear of it.
+/// So is one older than <see cref="HistoryClamp.Window"/>, as <c>dataUpdate</c> also reaches members limited to it;
+/// everybody else gets such a reading from its storage event.
 /// <c>dataUpdate</c> broadcasts are suppressed on single-record updates to avoid duplicate client refreshes.
 /// A broadcast does not throw (<see cref="ISignalRBroadcastService"/>), and a failed cache clear is logged,
 /// so nothing here fails the write that has already committed.
@@ -75,9 +78,10 @@ internal class SignalREntryEventSink : IDataEventSink<Entry>
         foreach (var entry in entries)
             await _broadcast.BroadcastStorageCreateAsync(CollectionName, StorageEvent(entry, latestCredibleMills));
 
-        var credible = entries.Where(e => e.Mills <= latestCredibleMills).ToArray();
-        if (credible.Length > 0)
-            await _broadcast.BroadcastDataUpdateAsync(credible);
+        var earliestMills = (_time.GetUtcNow() - HistoryClamp.Window).ToUnixTimeMilliseconds();
+        var pushed = entries.Where(e => e.Mills >= earliestMills && e.Mills <= latestCredibleMills).ToArray();
+        if (pushed.Length > 0)
+            await _broadcast.BroadcastDataUpdateAsync(pushed);
     }
 
     private long LatestCredibleMills() =>

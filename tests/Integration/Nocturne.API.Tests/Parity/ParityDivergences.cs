@@ -72,6 +72,9 @@ public static class ParityDivergences
     private const string UndatedDeviceIob =
         "(E) NIGHTSCOUT-COMPAT safety departure: Nightscout 15.0.9 dates a device IOB with no time of its own at the time of the request (moment(undefined) in fromDeviceStatus of lib/plugins/iob.js), so an undated IOB of an old status sorts as the newest and looks current; Nocturne dates it by its status, as Nightscout already dates an undated COB, so the dated IOB of a newer status holds.";
 
+    private const string RoleWithNoPermission =
+        "(E) Nightscout 15.0.9 creates a subject whose roles are only status-only or denied, and its token reads the status page or nothing. Nocturne has no permission for the status page alone and a token needs at least one, so it answers 400 with the reason.";
+
     /// <summary>A divergence: the test and request it applies to, and what Nocturne answers.</summary>
     /// <param name="Test">The test, as <c>{version}.{class}.{method}</c>.</param>
     /// <param name="Request">
@@ -137,6 +140,8 @@ public static class ParityDivergences
         new("V1.TimeQueryParityTests.GetSlice_InvalidStorage_ReturnsSameShape", "GET /api/v1/slice/nonexistent/date", 400, JsonValueKind.String, SliceMongoError),
         new("V1.TimeQueryParityTests.GetSlice_TreatmentsCreatedAt_ReturnsSameShape", "GET /api/v1/slice/treatments/created_at", 200, JsonValueKind.Array, SliceMongoError),
         new("V1.TimeQueryParityTests.GetSlice_WithCount_ReturnsSameShape", "GET /api/v1/slice/entries/date", 200, JsonValueKind.Array, SliceMongoError),
+        new("V2.AuthorizationParityTests.PostSubject_WithOnlyDenied_IsRefused", "POST /api/v2/authorization/subjects", 400, JsonValueKind.Object, RoleWithNoPermission),
+        new("V2.AuthorizationParityTests.PostSubject_WithOnlyStatusOnly_IsRefused", "POST /api/v2/authorization/subjects", 400, JsonValueKind.Object, RoleWithNoPermission),
         new("V2.DDataParityTests.GetDDataAt_FutureTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/*", 400, JsonValueKind.Object, InternalServerError),
         new("V2.DDataParityTests.GetDDataAt_InvalidTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/invalid", 400, JsonValueKind.Object, InternalServerError),
         new("V2.DDataParityTests.GetDDataAt_UnixTimestamp_ReturnsSameShape", "GET /api/v2/ddata/at/*", 200, JsonValueKind.Object, InternalServerError),

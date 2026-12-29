@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
@@ -120,6 +121,29 @@ public class CredentialRepositoryTests : IDisposable
         (await Passkeys().RemoveAsync(id, _stranger, CancellationToken.None)).Should().BeFalse();
         (await Passkeys().RemoveAsync(id, _holder, CancellationToken.None)).Should().BeTrue();
         (await Passkeys().CountAsync(_holder, CancellationToken.None)).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TheUseOfAPasskeyRemovedMeanwhileIsNotRecorded()
+    {
+        var id = await Passkeys().CreateAsync(Passkey(_holder, [1]), CancellationToken.None);
+        var racing = TestDbContextFactory.ForOptions(
+            new DbContextOptionsBuilder<NocturneDbContext>(_db.Options)
+                .AddInterceptors(new BeforeSave(() => Passkeys().RemoveAsync(id, _holder, CancellationToken.None)))
+                .Options,
+            _tenant);
+
+        (await new PasskeyCredentialRepository(racing).RecordUseAsync(id, 7, Now, CancellationToken.None)).Should().BeFalse();
+    }
+
+    private sealed class BeforeSave(Func<Task> act) : SaveChangesInterceptor
+    {
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            await act();
+            return result;
+        }
     }
 
     [Fact]

@@ -103,6 +103,17 @@ public class RemoteControlRegistration
     /// <summary>When the registration was last written; a legacy read of the profile document is stamped no earlier.</summary>
     [JsonPropertyName("modifiedAt")]
     public DateTime ModifiedAt { get; set; }
+
+    /// <summary>This registration with the phone it names unknown, as <see cref="Profile.WithoutPushTarget"/> leaves it out of the document.</summary>
+    public RemoteControlRegistration WithoutPushTarget()
+    {
+        var copy = (RemoteControlRegistration)MemberwiseClone();
+        copy.DeviceToken = string.Empty;
+        copy.BundleIdentifier = string.Empty;
+        copy.TeamId = null;
+        copy.ExtraFields = null;
+        return copy;
+    }
 }
 
 /// <summary>An override preset a caregiver app offers to start remotely, in Trio's shape.</summary>

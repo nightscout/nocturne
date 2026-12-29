@@ -214,6 +214,32 @@ internal class TreatmentService : ITreatmentService
 
     /// <inheritdoc />
     /// <remarks>
+    /// For a history-clamped caller the switch is looked for in a scope that reads as no one
+    /// (<see cref="TenantJobScope"/>), as its write reaches a hidden record too, and only the answer leaves it.
+    /// </remarks>
+    public async Task<bool> ReachesAProfileSwitchAsync(
+        IReadOnlyCollection<Treatment> written, IReadOnlyCollection<string> ids, bool create,
+        CancellationToken cancellationToken = default)
+    {
+        string[] named =
+        [
+            .. ids.Where(id => !string.IsNullOrWhiteSpace(id))
+                .Concat(written.SelectMany(TreatmentDecomposer.IdentitiesOf))
+                .Distinct(StringComparer.Ordinal),
+        ];
+        if (named.Length == 0)
+            return false;
+
+        if (_services?.GetService<ICategoryReadContext>() is not { IsHistoryClamped: true })
+            return await _store.NamesAProfileSwitchAsync(named, create, cancellationToken);
+
+        await using var job = TenantJobScope.Open(
+            _services, _services.GetRequiredService<ITenantAccessor>().Context, SameEventActor);
+        return await job.ServiceProvider.GetRequiredService<ITreatmentStore>().NamesAProfileSwitchAsync(named, create, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>
     /// The stored meal is found in a scope that reads as no one (<see cref="TenantJobScope"/>), and only the
     /// match decision reads it. The meal is written under its legacy id with the client ids it keeps
     /// (<see cref="TreatmentClientId.KeepStored"/>), split as <see cref="CreateV1TreatmentsAsync"/> splits it. A
@@ -251,11 +277,10 @@ internal class TreatmentService : ITreatmentService
     /// </summary>
     private static Treatment WrittenOver(Treatment treatment, Treatment stored, string? key)
     {
-        var written = treatment.ShallowCopy();
-        written.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
-        TreatmentClientId.KeepStored(written, stored);
-        written.Id = key;
-        return written;
+        var meal = OwnCopy(treatment);
+        TreatmentClientId.KeepStored(meal, stored);
+        meal.Id = key;
+        return meal;
     }
 
     /// <summary>The audit actor of the read that matches a re-sent meal to one the writer's history clamp hides.</summary>
@@ -323,6 +348,7 @@ internal class TreatmentService : ITreatmentService
     /// <summary>The treatment of <paramref name="stored"/> that <paramref name="treatment"/> is a re-send of by its <see cref="TreatmentFallbackKey"/>.</summary>
     internal static Treatment? SameEventAmong(Treatment treatment, IReadOnlyCollection<Treatment> stored)
     {
+        stored = [.. stored.Where(t => EffectiveProfileSwitch.AreAlike(treatment, t))];
         // NIGHTSCOUT-COMPAT: when no record matches the meal as it is stored, it is matched as sent,
         // with its carbs at its own time, as a meal stored whole (by the socket's dbAdd, or before the
         // split) still holds them. Nightscout keeps the re-send beside it, which counts the carbs
@@ -1088,6 +1114,29 @@ internal class TreatmentService : ITreatmentService
         return split
             ? await WriteOverAsync(id, treatment, splitPreBolus: true, mode, cancellationToken)
             : await UpdateAsync(id, treatment, mode, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Treatment? Patched(Treatment stored, JsonElement patchData)
+    {
+        var merged = OwnCopy(stored);
+        try
+        {
+            ApplyJsonPatch(merged, patchData, _processing);
+            return merged;
+        }
+        catch (UnreadablePatchException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>A copy whose unread fields can be changed without changing <paramref name="treatment"/>'s.</summary>
+    private static Treatment OwnCopy(Treatment treatment)
+    {
+        var copy = treatment.ShallowCopy();
+        copy.AdditionalProperties = treatment.AdditionalProperties is { } extra ? new(extra) : null;
+        return copy;
     }
 
     /// <inheritdoc />
