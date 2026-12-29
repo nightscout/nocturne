@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -832,18 +833,24 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         row.LegacyId is { } id && LegacyIds.KeyAfter(CarbsEventKind, id) is not null;
 
     /// <summary>
-    /// Whether <paramref name="legacyId"/> is the id of a graph point (<see cref="GraphCarbIntakeLegacyId"/>) with this time
-    /// and these carbs. Every offset a time zone can have is tried, as for <see cref="IsMealAndItsGraphPoint"/>.
+    /// Whether V2 cannot read stored carbs again, by what the ids show: carbs logged in the app, which V3 stores from the
+    /// graph under a hash. The hash of a meal without a guid looks the same, and only its time and carbs prove it, with
+    /// every offset a time zone can have tried as for <see cref="IsMealAndItsGraphPoint"/>. Carbs that nothing proves stay:
+    /// a person sees carbs that are there twice, and not those that are gone.
     /// </summary>
-    public static bool IsGraphPoint(string legacyId, DateTime timestamp, double carbs)
+    public static bool StaysInV2(KeyedCarbs row)
     {
+        if (row.SyncIdentifier is not null || LegacyIds.KeyAfter("food", row.LegacyId) is not null
+            || LegacyIds.KeyAfter("v3meal", row.LegacyId) is not null)
+            return false;
+
         for (var offset = TimeSpan.FromHours(-12); offset <= TimeSpan.FromHours(14); offset += TimeSpan.FromMinutes(15))
         {
-            if (GraphCarbIntakeLegacyId(timestamp + offset, carbs) == legacyId)
-                return true;
+            if (MealCarbIntakeLegacyId(null, row.Timestamp + offset, row.Carbs) == row.LegacyId)
+                return false;
         }
 
-        return false;
+        return true;
     }
 
     /// <summary>

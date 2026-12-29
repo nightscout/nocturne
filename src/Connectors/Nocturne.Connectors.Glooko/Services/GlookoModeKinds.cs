@@ -37,7 +37,7 @@ public static class GlookoModeKinds
 
     /// <summary>The kinds <paramref name="mode"/> reads, each with the stored ids it does not read again.</summary>
     /// <param name="mode">The mode.</param>
-    /// <param name="appCarbs">The legacy ids of stored carbs that were logged in the app, whose ids do not show it.</param>
+    /// <param name="appCarbs">The legacy ids of the stored carbs that stay in V2 (<see cref="GlookoV4TreatmentMapper.StaysInV2"/>).</param>
     internal static IReadOnlyDictionary<Type, KeptIds> ReadBy(GlookoReadMode mode, IReadOnlyList<string>? appCarbs = null)
     {
         var all = KeptIds.None;
@@ -109,6 +109,22 @@ public static class GlookoModeKinds
 
         return (new SourcePart(from, gone), new GlookoReadState(mode, from, notBefore));
     }
+
+    /// <summary>
+    ///     The kinds whose ids show the mode they were stored in, each with what the ids of each mode start with. Records of
+    ///     two modes on one day are the same records stored twice.
+    /// </summary>
+    public static readonly IReadOnlyList<(Type Kind, IReadOnlyList<IReadOnlyList<string>> Modes)> WithShownMode =
+    [
+        (typeof(CarbIntake), [PrefixesOf("food"), PrefixesOf("v3meal")]),
+        (typeof(BGCheck), [PrefixesOf("meter", "meter_raw"), PrefixesOf("v3_bg")]),
+        (typeof(SensorGlucose), [PrefixesOf("cgm", "cgm_raw"), PrefixesOf("v3"), PrefixesOf("egv", "egv_raw")]),
+        (typeof(TempBasal),
+        [
+            PrefixesOf("v2_scheduledbasal", "v2_tempbasal", "v2_suspend_basal"),
+            PrefixesOf("scheduledbasal", "tempbasal", "suspend_basal"),
+        ]),
+    ];
 
     /// <summary>
     ///     Whether a run in the mode of <paramref name="state"/> stores <paramref name="record"/>: another mode did when it is

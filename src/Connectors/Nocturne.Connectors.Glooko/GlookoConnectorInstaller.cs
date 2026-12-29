@@ -21,7 +21,7 @@ public class GlookoConnectorInstaller()
     protected override void InstallAdditional(IServiceCollection services, GlookoConnectorConfiguration config)
     {
         services.AddConnectorCredentialVerifier<GlookoCredentialVerifier>();
-        services.AddScoped<ConnectorConfigurationLoader<GlookoConnectorConfiguration>>();
+        services.TryAddScoped<ConnectorConfigurationLoader<GlookoConnectorConfiguration>>();
         services.Replace(ServiceDescriptor.Scoped<IConnectorConfigurationLoader<GlookoConnectorConfiguration>, GlookoConfigurationLoader>());
         services.AddHttpClient(GlookoAuthTokenProvider.RegionLookupClientName)
             .ConfigureConnectorClient(
