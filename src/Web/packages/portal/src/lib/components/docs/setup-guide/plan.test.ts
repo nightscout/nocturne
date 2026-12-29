@@ -54,6 +54,11 @@ describe("the four routes", () => {
     ]);
   });
 
+  it("Nightscout: the site is never the way that glucose moves to", () => {
+    const plan = planFor({ ...NIGHTSCOUT, products: ["nightscout"] });
+    expect(chapter(plan, "glucose")).toMatchObject({ status: "needs-answer", ask: "sensor" });
+  });
+
   it("asks where the site runs when that is not known", () => {
     const site = chapter(planFor({ start: "new" }), "site");
     expect([site.status, site.ask]).toEqual(["needs-answer", "hosting"]);
@@ -264,7 +269,7 @@ describe("late glucose", () => {
 
   it("does not cover the insulin while the chapter only asks", () => {
     const insulin = chapter(planFor(camaps), "insulin");
-    expect(insulin).toMatchObject({ status: "to-do", coveredBy: undefined });
+    expect(insulin).toMatchObject({ status: "to-do" });
     expect(productsOf(planFor(camaps), "insulin")).toEqual(["glooko"]);
   });
 

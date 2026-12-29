@@ -23,7 +23,7 @@ const later: MatrixSource = {
       ? {
           ...sensor,
           apps: [{ app: "libre-app" }, { app: "juggluco" }],
-          variants: [{ id: "eu", name: "EU", apps: [{ app: "xdrip" }, { app: "juggluco" }] }],
+          variants: [{ id: "eu", apps: [{ app: "xdrip" }, { app: "juggluco" }] }],
         }
       : sensor
   ),
@@ -65,6 +65,21 @@ describe("the systems that run a pump", () => {
     expect(systems.every(({ status, note }) => status === "partial" && note)).toBe(true);
     expect(matrix.ownAutomationsOf("tslim-x2")).toEqual(["Control-IQ", "Control-IQ+"]);
   });
+});
+
+it("takes the best support over the variants of a pump", () => {
+  const [pump] = today.pumps;
+  const mixed = readMatrix({
+    ...today,
+    pumps: [
+      {
+        ...pump,
+        compat: { loop: { status: "partial" } },
+        variants: [{ id: "new", compat: { loop: { status: "yes" } } }],
+      },
+    ],
+  });
+  expect(mixed.systemsFor("omnipod-dash").map(({ status }) => status)).toEqual(["yes"]);
 });
 
 describe("the fields that the matrix gets later", () => {

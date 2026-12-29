@@ -373,10 +373,11 @@ const UPLOADERS = {
   },
 } as const satisfies Record<UploaderId, Facts>;
 
-type NamedFacts = Facts & Pick<Product, "name" | "role" | "platforms">;
+type NamedFacts = Facts & Pick<Product, "id" | "name" | "role" | "platforms">;
 
-const VIEWS = {
-  "member-account": {
+const VIEWS = [
+  {
+    id: "member-account",
     name: "Member account",
     searchTerms: ["invite", "caregiver", "parent", "partner", "nurse", "teacher"],
     platforms: [],
@@ -386,7 +387,8 @@ const VIEWS = {
     support: "supported",
     lastChecked: CHECKED,
   },
-  "guest-link": {
+  {
+    id: "guest-link",
     name: "Guest link",
     searchTerms: ["clinic", "doctor", "appointment"],
     platforms: [],
@@ -396,7 +398,8 @@ const VIEWS = {
     support: "supported",
     lastChecked: CHECKED,
   },
-  "public-link": {
+  {
+    id: "public-link",
     name: "Public link",
     searchTerms: ["daycare", "classroom", "screen"],
     platforms: [],
@@ -406,7 +409,8 @@ const VIEWS = {
     support: "supported",
     lastChecked: CHECKED,
   },
-  clock: {
+  {
+    id: "clock",
     name: "Clock",
     searchTerms: ["bedside", "tablet", "nightstand"],
     platforms: ["Web"],
@@ -416,7 +420,8 @@ const VIEWS = {
     support: "supported",
     lastChecked: CHECKED,
   },
-  "browser-extension": {
+  {
+    id: "browser-extension",
     name: "Browser extension",
     searchTerms: ["Chrome", "Firefox", "toolbar"],
     platforms: ["Chrome", "Firefox"],
@@ -426,7 +431,8 @@ const VIEWS = {
     support: "supported",
     lastChecked: CHECKED,
   },
-  "windows-widget": {
+  {
+    id: "windows-widget",
     name: "Windows 11 widget",
     searchTerms: ["PC", "Widgets Board"],
     platforms: ["Windows"],
@@ -437,7 +443,8 @@ const VIEWS = {
     support: "limited",
     lastChecked: CHECKED,
   },
-  "windows-tray": {
+  {
+    id: "windows-tray",
     name: "Windows tray app",
     searchTerms: ["PC", "taskbar"],
     platforms: ["Windows"],
@@ -447,7 +454,8 @@ const VIEWS = {
     support: "not-yet",
     lastChecked: CHECKED,
   },
-  pebble: {
+  {
+    id: "pebble",
     name: "Pebble watchface",
     searchTerms: ["watch", "smartwatch"],
     platforms: ["Pebble"],
@@ -457,7 +465,8 @@ const VIEWS = {
     support: "not-yet",
     lastChecked: CHECKED,
   },
-  alexa: {
+  {
+    id: "alexa",
     name: "Alexa",
     searchTerms: ["Amazon", "Echo", "voice"],
     platforms: [],
@@ -468,7 +477,8 @@ const VIEWS = {
     support: "supported",
     lastChecked: CHECKED,
   },
-  sugarmate: {
+  {
+    id: "sugarmate",
     name: "Sugarmate",
     searchTerms: [],
     platforms: [],
@@ -478,7 +488,8 @@ const VIEWS = {
     support: "supported",
     lastChecked: CHECKED,
   },
-  nightwatch: {
+  {
+    id: "nightwatch",
     name: "Nightwatch",
     searchTerms: [],
     platforms: ["Android"],
@@ -488,7 +499,8 @@ const VIEWS = {
     support: "supported",
     lastChecked: CHECKED,
   },
-  loopfollow: {
+  {
+    id: "loopfollow",
     name: "LoopFollow",
     searchTerms: ["Loop Follow"],
     platforms: [],
@@ -498,12 +510,13 @@ const VIEWS = {
     support: "supported",
     lastChecked: CHECKED,
   },
-} as const satisfies Record<string, NamedFacts>;
+] as const satisfies readonly NamedFacts[];
 
 const CHAT = ["link-chat-account", "add-channel"] as const;
 
-const ALERTS = {
-  discord: {
+const ALERTS = [
+  {
+    id: "discord",
     name: "Discord",
     searchTerms: ["chat", "bot"],
     platforms: [],
@@ -515,7 +528,8 @@ const ALERTS = {
     ownerSetsUp: true,
     lastChecked: CHECKED,
   },
-  slack: {
+  {
+    id: "slack",
     name: "Slack",
     searchTerms: ["chat", "bot"],
     platforms: [],
@@ -527,7 +541,8 @@ const ALERTS = {
     ownerSetsUp: true,
     lastChecked: CHECKED,
   },
-  telegram: {
+  {
+    id: "telegram",
     name: "Telegram",
     searchTerms: ["chat", "bot"],
     platforms: [],
@@ -539,7 +554,8 @@ const ALERTS = {
     ownerSetsUp: true,
     lastChecked: CHECKED,
   },
-  whatsapp: {
+  {
+    id: "whatsapp",
     name: "WhatsApp",
     searchTerms: ["WA", "chat", "bot"],
     platforms: [],
@@ -551,7 +567,8 @@ const ALERTS = {
     ownerSetsUp: true,
     lastChecked: CHECKED,
   },
-  email: {
+  {
+    id: "email",
     name: "Email",
     searchTerms: ["Resend", "mail"],
     platforms: [],
@@ -563,7 +580,8 @@ const ALERTS = {
     ownerSetsUp: true,
     lastChecked: CHECKED,
   },
-  webhook: {
+  {
+    id: "webhook",
     name: "n8n or a webhook",
     searchTerms: ["automation", "IFTTT"],
     platforms: [],
@@ -574,7 +592,8 @@ const ALERTS = {
     support: "supported",
     lastChecked: CHECKED,
   },
-  sms: {
+  {
+    id: "sms",
     name: "Twilio / SMS",
     searchTerms: ["text message"],
     platforms: [],
@@ -584,7 +603,8 @@ const ALERTS = {
     support: "not-yet",
     lastChecked: CHECKED,
   },
-  imessage: {
+  {
+    id: "imessage",
     name: "iMessage",
     searchTerms: ["Apple Messages"],
     platforms: [],
@@ -594,7 +614,8 @@ const ALERTS = {
     support: "not-yet",
     lastChecked: CHECKED,
   },
-  "google-chat": {
+  {
+    id: "google-chat",
     name: "Google Chat",
     searchTerms: ["GChat"],
     platforms: [],
@@ -604,7 +625,8 @@ const ALERTS = {
     support: "not-yet",
     lastChecked: CHECKED,
   },
-  "ms-teams": {
+  {
+    id: "ms-teams",
     name: "MS Teams",
     searchTerms: ["Microsoft Teams"],
     platforms: [],
@@ -614,18 +636,22 @@ const ALERTS = {
     support: "not-yet",
     lastChecked: CHECKED,
   },
-} as const satisfies Record<string, NamedFacts>;
+] as const satisfies readonly NamedFacts[];
 
-export type ProductId = ConnectorId | UploaderId | keyof typeof VIEWS | keyof typeof ALERTS;
+export type ProductId =
+  | ConnectorId
+  | UploaderId
+  | (typeof VIEWS)[number]["id"]
+  | (typeof ALERTS)[number]["id"];
 
 /** A connector that is this slow to go stale fetches in batches (`ConnectorRegistrationAttribute`). */
 const BATCH_THRESHOLD_MINUTES = 180;
 
-const DATA_KINDS: Record<DataKind, readonly string[]> = {
-  glucose: ["Glucose"],
-  insulin: ["Boluses", "TempBasals"],
-  carbs: ["CarbIntake"],
-};
+const DATA_TYPES: readonly { readonly kind: DataKind; readonly types: readonly string[] }[] = [
+  { kind: "glucose", types: ["Glucose"] },
+  { kind: "insulin", types: ["Boluses", "TempBasals"] },
+  { kind: "carbs", types: ["CarbIntake"] },
+];
 
 const PLATFORMS = {
   Android: ["Android"],
@@ -654,8 +680,7 @@ function complete(
 export const PRODUCTS: readonly (Product & { readonly id: ProductId })[] = [
   ...CONNECTOR_SOURCES.map(({ id, name, dataTypes, activeThresholdMinutes }) => {
     const facts: Facts = CONNECTORS[id];
-    const types: readonly string[] = dataTypes;
-    const kinds = Object.keys(DATA_KINDS) as DataKind[];
+    const read: readonly string[] = dataTypes;
     return complete(id, facts, {
       name,
       platforms: [],
@@ -665,7 +690,9 @@ export const PRODUCTS: readonly (Product & { readonly id: ProductId })[] = [
       // types carries the attribute's default, glucose.
       carries:
         facts.role === undefined
-          ? kinds.filter((kind) => DATA_KINDS[kind].some((type) => types.includes(type)))
+          ? DATA_TYPES.filter(({ types }) => types.some((type) => read.includes(type))).map(
+              ({ kind }) => kind
+            )
           : [],
       late: activeThresholdMinutes >= BATCH_THRESHOLD_MINUTES,
     });
@@ -681,8 +708,8 @@ export const PRODUCTS: readonly (Product & { readonly id: ProductId })[] = [
       late: false,
     });
   }),
-  ...Object.entries<NamedFacts>({ ...VIEWS, ...ALERTS }).map(([id, facts]) =>
-    complete(id as ProductId, facts, { ...facts, direction: "out", carries: [], late: false })
+  ...[...VIEWS, ...ALERTS].map((facts) =>
+    complete(facts.id, facts, { ...facts, direction: "out", carries: [], late: false })
   ),
 ];
 
@@ -773,3 +800,7 @@ export const PUMP_ACCOUNT = {
   equil: null,
   twiist: "twiist",
 } as const satisfies Record<PumpId, ConnectorId | null>;
+
+export function isOwnAutomation(name: string): name is OwnAutomation {
+  return name in AUTOMATION_ACCOUNT;
+}

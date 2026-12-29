@@ -1,5 +1,6 @@
 import { CONNECTOR_SOURCES, UPLOADER_SOURCES } from "@nocturne/api-client/data-sources";
 import { KNOWN_OAUTH_CLIENTS } from "@nocturne/api-client/known-oauth-clients";
+import * as catalog from "osaid-compatibility-matrix";
 import { describe, expect, it } from "vitest";
 import { CONNECTORS } from "#lib/data/connectors.js";
 import { DOCS_NAV_SECTIONS } from "#lib/data/docs-nav.js";
@@ -41,9 +42,7 @@ describe("the ids", () => {
     const { pumps, sensors } = matrix;
     expect(Object.keys(PUMP_ACCOUNT).sort()).toEqual(pumps.map(({ id }) => id).sort());
     expect(Object.keys(SENSOR_ACCOUNT).sort()).toEqual(sensors.map(({ id }) => id).sort());
-    const automations = Object.keys(PUMP_ACCOUNT).flatMap((id) =>
-      matrix.ownAutomationsOf(id as keyof typeof PUMP_ACCOUNT)
-    );
+    const automations = catalog.pumps.flatMap(({ id }) => matrix.ownAutomationsOf(id));
     expect(Object.keys(AUTOMATION_ACCOUNT).sort()).toEqual([...new Set(automations)].sort());
   });
 
@@ -106,10 +105,11 @@ describe("each product", () => {
     expect(product("juggluco").carries).toEqual(["glucose"]);
     expect(product("googlehealth").carries).toEqual([]);
     expect(product("homeassistant").carries).toEqual([]);
+    expect(product("prelude").carries).toEqual([]);
   });
 
   it("is late when its connector fetches in batches", () => {
-    const late = byRole("account").filter((id) => product(id as "dexcom").late);
+    const late = PRODUCTS.filter((p) => p.role === "account" && p.late).map(({ id }) => id);
     expect(late.sort()).toEqual(["glooko", "mylife", "tandem", "tidepool"]);
   });
 });

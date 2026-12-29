@@ -14,6 +14,7 @@ import {
   SENSOR_ACCOUNT,
   SYSTEM_PRODUCTS,
   UNLISTED_SYSTEMS,
+  isOwnAutomation,
   product,
   type DataKind,
   type LimitId,
@@ -110,11 +111,14 @@ export interface SystemOption {
 /** The answers to "What runs your pump?", for the pump of the question before it. */
 export function systemOptions(pump: PumpId, matrix: Matrix = pinnedMatrix): SystemOption[] {
   return [
-    ...matrix.ownAutomationsOf(pump).map((name) => ({
-      id: name,
-      name,
-      kind: "own-automation" as const,
-    })),
+    ...matrix
+      .ownAutomationsOf(pump)
+      .filter(isOwnAutomation)
+      .map((name) => ({
+        id: name,
+        name,
+        kind: "own-automation" as const,
+      })),
     ...matrix.systemsFor(pump).map(({ id, name, status, note, docs }) => ({
       id,
       name,
@@ -396,7 +400,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       pumpAccounts: [],
       waitsFor: [],
       ...draft,
-      optional: draft.id === "turn-off-nightscout" || (stopIndex >= 0 && index > stopIndex),
+      optional: stopIndex >= 0 && index > stopIndex,
     })),
     safeToStopAfter,
     covered,

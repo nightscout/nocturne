@@ -25,8 +25,11 @@ interface LaterProfile {
   }[];
 }
 
-type MatrixDevice = Omit<Device, "variants"> &
-  LaterProfile & { readonly variants?: readonly (Variant & LaterProfile)[] };
+type Profile = Pick<Device, "compat" | "commercialAid"> & LaterProfile;
+
+/** Only what the guide reads, so that a field the matrix adds to `Device` cannot clash with it. */
+type MatrixDevice = Pick<Device, "id" | "name"> &
+  Profile & { readonly variants?: readonly (Pick<Variant, "id"> & Profile)[] };
 
 export interface MatrixApp {
   readonly id: string;
@@ -94,16 +97,16 @@ export function readMatrix(source: MatrixSource) {
       });
     },
 
-    ownAutomationsOf(id: PumpId): OwnAutomation[] {
+    ownAutomationsOf(id: PumpId): string[] {
       const device = pump(id);
       const names = [device, ...(device?.variants ?? [])].map((profile) => profile?.commercialAid);
-      return [...new Set(names.filter((name) => name !== undefined))] as OwnAutomation[];
+      return [...new Set(names.filter((name) => name !== undefined))];
     },
 
     /** The ids of the phone apps that show a sensor, over all its variants. */
     sensorApps(id: SensorId): string[] {
       const device = source.sensors.find((sensor) => sensor.id === id);
-      const profiles: LaterProfile[] = device ? [device, ...(device.variants ?? [])] : [];
+      const profiles: Profile[] = device ? [device, ...(device.variants ?? [])] : [];
       return [...new Set(profiles.flatMap((profile) => profile.apps ?? []).map(({ app }) => app))];
     },
 
