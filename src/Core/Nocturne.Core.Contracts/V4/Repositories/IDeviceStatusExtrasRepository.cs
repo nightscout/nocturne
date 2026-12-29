@@ -33,6 +33,19 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
         IReadOnlyCollection<string> uploadedIds, CancellationToken ct = default);
 
     /// <summary>
+    /// Those of <paramref name="uploadedIds"/> that a deleted row is stored under, whoever deleted it, or an erased one
+    /// blocks.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetDeletedUploadedIdsAsync(
+        IReadOnlyCollection<string> uploadedIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// Stores <paramref name="records"/> as rows already deleted, as <see cref="ILegacyKeyedRepository{TRecord}.StoreDeletedAsync"/>
+    /// does. The delete is no person's, so it holds no later upload off.
+    /// </summary>
+    Task StoreDeletedAsync(IReadOnlyCollection<DeviceStatusExtras> records, CancellationToken ct = default);
+
+    /// <summary>
     /// The deleted extras whose id is <paramref name="id"/>, or falls within the range an uploaded id names
     /// (<see cref="Models.MongoObjectId.TryGetUploadedIdRange"/>).
     /// </summary>
@@ -52,17 +65,18 @@ public interface IDeviceStatusExtrasRepository : IBulkCreateRepository<DeviceSta
 
     /// <summary>
     /// The correlation ids of the <paramref name="candidates"/> whose live row holds something else, in one query. A
-    /// row stored before its device or UTC offset was kept does not differ for the lack of it.
+    /// row stored before its device or UTC offset was kept does not differ for the lack of it. The row of a status with
+    /// no snapshot differs too when the candidate claims its source (<c>StoredDataSourceExtensions</c>).
     /// </summary>
     Task<IEnumerable<Guid>> FindChangedAsync(
         IReadOnlyCollection<DeviceStatusExtras> candidates, CancellationToken ct = default);
 
-    /// <summary>Writes each of <paramref name="models"/> onto the live row of its correlation id, if any, in one save.</summary>
+    /// <summary>Writes each of <paramref name="models"/> onto the live row of its correlation id, if any, in one save. The row keeps a source the model does not claim.</summary>
     /// <returns>The rows written.</returns>
     Task<IEnumerable<DeviceStatusExtras>> UpdateByCorrelationIdAsync(
         IReadOnlyCollection<DeviceStatusExtras> models, CancellationToken ct = default);
 
-    /// <summary>Writes <paramref name="model"/> onto the live row of its id; null when there is none.</summary>
+    /// <summary>Writes <paramref name="model"/> onto the live row of its id, which keeps its source; null when there is none.</summary>
     Task<DeviceStatusExtras?> UpdateAsync(DeviceStatusExtras model, CancellationToken ct = default);
 
     /// <summary>Delete the <see cref="DeviceStatusExtras"/> record(s) with the given correlation ID.</summary>

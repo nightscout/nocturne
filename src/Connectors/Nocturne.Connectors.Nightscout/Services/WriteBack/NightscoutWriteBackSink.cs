@@ -252,6 +252,9 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
     protected virtual Task<IReadOnlyList<UpstreamCopy>?> FindEveryCopyAsync(
         NightscoutConnectorConfiguration config, string id, CancellationToken ct) => FindHeldAsync(config, id, _ => false, ct);
 
+    /// <summary>Whether the <c>identifier</c> of <paramref name="copy"/> is what write-back sends the record <paramref name="id"/> names under.</summary>
+    protected virtual bool IsSentUnder(UpstreamCopy copy, string id) => LegacyIdCase.NamesUpstream(copy.Identifier, id);
+
     /// <summary>Whether a delete the collection offers reaches <paramref name="copy"/>.</summary>
     protected virtual bool CanRemove(UpstreamCopy copy) => true;
 
@@ -268,7 +271,7 @@ public abstract class NightscoutWriteBackSink<T> : IDataEventSink<T>
             return false;
 
         var removed = true;
-        foreach (var copy in held.Where(copy => !document.IsNocturnes || LegacyIdCase.NamesUpstream(copy.Identifier, document.Id)))
+        foreach (var copy in held.Where(copy => !document.IsNocturnes || IsSentUnder(copy, document.Id)))
         {
             if (CanRemove(copy))
             {

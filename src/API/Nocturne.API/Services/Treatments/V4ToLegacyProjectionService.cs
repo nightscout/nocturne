@@ -278,7 +278,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             return [];
 
         await using var db = await _contexts.CreateAsync(ct);
-        var rows = await FetchAsync(table => table.AtAsync(db, at, RowsPerInstant, ct));
+        var rows = new List<FetchedRecord>();
+        foreach (var table in LegacyTreatmentTables.Lookups)
+            rows.AddRange(await FetchSafe(table, t => t.AtAsync(db, at, RowsPerInstant, ct)));
+
         return await AssembleAsync(db, rows, ct, pairedWithin: StartOf);
     }
 
@@ -795,7 +798,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     public async Task<ServedByRows> GetServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        return await db.LookUpPlannedForAsync(rows.Count, token => ReadServedRowsAsync(db, _ => rows, token), ct);
+        return await db.LookUpPlannedForAsync(rows.Count, token => ReadServedRowsAsync(db, _ => rows, withGoneParts: true, token), ct);
     }
 
     /// <inheritdoc />
@@ -803,11 +806,11 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.LookUpPlannedForAsync(
-            rows.Count, token => ReadServedRowsAsync(db, table => IdsOf(rows, table), token), ct);
+            rows.Count, token => ReadServedRowsAsync(db, table => IdsOf(rows, table), withGoneParts: false, token), ct);
     }
 
     private async Task<ServedByRows> ReadServedRowsAsync(
-        NocturneDbContext db, Func<ILegacyTreatmentTable, IReadOnlyCollection<Guid>> rowsOf, CancellationToken ct)
+        NocturneDbContext db, Func<ILegacyTreatmentTable, IReadOnlyCollection<Guid>> rowsOf, bool withGoneParts, CancellationToken ct)
     {
         var none = new HashSet<Guid>();
         var groups = new List<ShownCopies>();
@@ -859,6 +862,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 shown.AddRange(await table.LiveByCorrelationAsync(db, doses, ct));
         }
 
+        IReadOnlyList<FetchedRecord> goneParts = withGoneParts ? await GonePartsAsync(db, doses, ct) : [];
         shown = [.. shown.DistinctBy(RecordId)];
         // A Note or a part of a dose is served apart only since the record it was written with is gone.
         foreach (var part in shown.Where(row => row.Record is Note || LegacyTreatmentTables.IsPartOfDose(row.Record)))
@@ -887,19 +891,60 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         var withDose = shown.Where(row => row.Record is Bolus or CarbIntake && apart.Contains(row.Id))
             .SelectMany(dose => doseParts[((IV4Record)dose.Record).CorrelationId].Select(id => (Dose: dose.Id, Part: id)))
             .ToLookup(pair => pair.Dose, pair => pair.Part);
+        var goneApart = deleted.Select(d => d.Row)
+            .Where(row => row.Record is CarbIntake || LegacyTreatmentTables.IsPartOfDose(row.Record))
+            .Concat(goneParts).SelectMany(row => new[] { Apart(row), Apart(row with { ServedAs = null }) })
+            .DistinctBy(t => (t.RecordId, t.Id)).ToList();
+        // The extended part of a dose can be a copy of a temp basal, whose legacy id a row stored since can hold too.
+        var heldSince = goneApart.Count == 0
+            ? []
+            : (await LegacyTreatmentTables.KeyedTableOf<TempBasal>()
+                .LiveByTreatmentKeyAsync(db, [.. goneApart.Select(t => t.Id!).Distinct()], ct)).Select(row => Apart(row).Id).ToHashSet();
         return new ServedByRows(treatments, RowsOf(groups), gone, inPlaceOf, folded, withDose)
         {
             CarbsApart = (await ServeAsync(db, [.. shown.Where(row => row.Record is CarbIntake && folded.Contains(row.Id))], ct))
                 .ToDictionary(RecordId, Apart),
+            GoneApart = [.. goneApart.Where(t => !heldSince.Contains(t.Id))],
         };
 
-        // Clients hold a duplicate group under the id of the copy that names it.
+        // Clients hold a duplicate group under the id of the copy that names it. When copies of it were deleted at several
+        // times, which one named it when clients were told is not known.
         static Treatment Apart(FetchedRecord row)
         {
             var treatment = row.Table.Project(row.Record, CarbFoodIndex.Empty);
             treatment.Id = row.ServedAs ?? treatment.Id;
             return treatment;
         }
+    }
+
+    /// <summary>
+    /// The deleted carb intakes and parts of doses of <paramref name="correlations"/>, a duplicate group as clients held it.
+    /// An upload stores the bolus of a meal first, so a delete can take the stored carbs before the upload comes to them.
+    /// The upload then stores new ones, and the deleted ones are none of its rows.
+    /// </summary>
+    private static async Task<IReadOnlyList<FetchedRecord>> GonePartsAsync(
+        NocturneDbContext db, IReadOnlyCollection<Guid> correlations, CancellationToken ct)
+    {
+        var gone = new List<FetchedRecord>();
+        if (correlations.Count == 0)
+            return gone;
+
+        foreach (var table in LegacyTreatmentTables.CorrelatedTables.Where(table => table.Model != typeof(Bolus)))
+        {
+            Guid[] shown =
+            [
+                .. (await table.InWindowByCorrelationAsync(db, correlations, from: null, to: null, includeDeleted: true, ct))
+                    .Where(row => row.Deleted).Select(RecordId),
+            ];
+            if (shown.Length == 0)
+                continue;
+            Guid[] deleted = [.. (await table.WithCopiesAsync(db, shown, ct)).Where(row => row.Deleted).Select(RecordId)];
+            // A copy restored since the deleted ones were read is served in the document clients hold.
+            foreach (var before in (await table.BeforeDeleteAsync(db, deleted, copies: new HashSet<Guid>(), ct)).Where(before => before.Left is null))
+                gone.AddRange([before.Shown, .. before.Hidden]);
+        }
+
+        return gone;
     }
 
     /// <inheritdoc />
@@ -980,7 +1025,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
         if (noteKeys.Count > 0)
         {
             var holders = before.Select(r => LegacyTreatmentTables.ServedKey(r.Record)).OfType<string>().ToHashSet(StringComparer.Ordinal);
-            foreach (var table in LegacyTreatmentTables.All.Where(t => t.Model != typeof(Note)))
+            foreach (var table in LegacyTreatmentTables.Lookups.Where(t => t.RecordType != nameof(Note)))
             {
                 holders.UnionWith((await table.LiveByTreatmentKeyAsync(db, noteKeys, ct))
                     .Where(r => !newlyShown.Contains(r.Id))
@@ -1136,13 +1181,13 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         await using var db = await _contexts.CreateAsync(ct);
         var forms = LegacyIdCase.LookupForms([id]);
+        var spans = await LegacyTreatmentTables.StateSpanLookup.Rows(db)
+            .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
+            .ToListAsync(ct);
         foreach (var table in LegacyTreatmentTables.StateSpanTables)
         {
-            var stored = await table.Rows(db)
-                .Where(s => s.LegacyId != null && forms.Contains(s.LegacyId))
-                .Select(s => s.Id)
-                .ToListAsync(ct);
-            if (stored.Count > 0 && (await table.ReachedAsync(db, stored, ct)).Count > 0)
+            Guid[] stored = [.. table.Of(spans).Select(s => s.Id)];
+            if (stored.Length > 0 && (await table.ReachedAsync(db, stored, ct)).Count > 0)
                 return true;
         }
 
@@ -1194,24 +1239,26 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         var found = new Dictionary<string, FetchedRecord>(StringComparer.Ordinal);
         var unresolved = ids.Distinct(StringComparer.Ordinal).ToList();
+        var spans = new List<StateSpanEntity>();
+        foreach (var chunk in unresolved.Chunk(SpanIdsPerStatement))
+        {
+            var bounds = chunk.Concat(Enumerable.Repeat(chunk[^1], SpanIdsPerStatement - chunk.Length))
+                .Select(SpanIdBounds.Of);
+            spans.AddRange(await LegacyTreatmentTables.StateSpanLookup.Named(db)
+                .Where(SpanIdBounds.MatchingAny(bounds)).ToListAsync(ct));
+        }
+
         foreach (var table in LegacyTreatmentTables.StateSpanTables)
         {
-            if (unresolved.Count == 0)
-                break;
-
-            var spans = new List<StateSpanEntity>();
-            foreach (var chunk in unresolved.Chunk(SpanIdsPerStatement))
-            {
-                var bounds = chunk.Concat(Enumerable.Repeat(chunk[^1], SpanIdsPerStatement - chunk.Length))
-                    .Select(SpanIdBounds.Of);
-                spans.AddRange(await table.Named(db).Where(SpanIdBounds.MatchingAny(bounds)).ToListAsync(ct));
-            }
+            var own = table.Of(spans).ToList();
+            if (own.Count == 0)
+                continue;
 
             var named = new Dictionary<string, Guid>(StringComparer.Ordinal);
             foreach (var id in unresolved)
             {
                 var bounds = SpanIdBounds.Of(id);
-                if (spans.Where(bounds.Matches)
+                if (own.Where(bounds.Matches)
                         .OrderBy(s => s.LegacyId == bounds.Id ? 0 : 1)
                         .ThenBy(s => s.Id.ToString("N"), StringComparer.Ordinal)
                         .FirstOrDefault() is { } span)
@@ -1311,13 +1358,14 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     private async Task<FetchedRecord?> FindStateSpanAsync(
         NocturneDbContext db, string id, CancellationToken ct, bool uploaded = false)
     {
+        var bounds = SpanIdBounds.Of(id);
+        var spans = await MatchingId(LegacyTreatmentTables.StateSpanLookup.Named(db), id).ToListAsync(ct);
         foreach (var table in LegacyTreatmentTables.StateSpanTables)
         {
-            var bounds = SpanIdBounds.Of(id);
-            var span = await MatchingId(table.Named(db), id)
+            var span = table.Of(spans)
                 .OrderBy(s => s.LegacyId == bounds.Id || s.LegacyId == bounds.UpperId ? 0 : 1)
                 .ThenBy(s => s.Id)
-                .FirstOrDefaultAsync(ct);
+                .FirstOrDefault();
 
             if (span is null)
                 continue;
@@ -1351,16 +1399,10 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     {
         await using var db = await _contexts.CreateAsync(ct);
         var table = db.Model.FindEntityType(typeof(StateSpanEntity))!.GetTableName()!;
-        var found = new List<StoredTombstone>();
-        foreach (var spans in LegacyTreatmentTables.StateSpanTables)
-        {
-            found.AddRange(await MatchingId(spans.Tombstones(db), id)
-                .Select(s => new StoredTombstone(
-                    table, s.Id, null, EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)))
-                .ToListAsync(ct));
-        }
-
-        return found;
+        return await MatchingId(LegacyTreatmentTables.StateSpanLookup.Tombstones(db), id)
+            .Select(s => new StoredTombstone(
+                table, s.Id, null, EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty)))
+            .ToListAsync(ct);
     }
 
     /// <inheritdoc />
@@ -1529,7 +1571,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
                 .OfType<string>()
                 .ToHashSet(StringComparer.Ordinal);
             var holders = new List<FetchedRecord>();
-            foreach (var table in LegacyTreatmentTables.All.Where(t => t.RecordType != nameof(Note)))
+            foreach (var table in LegacyTreatmentTables.Lookups.Where(t => t.RecordType != nameof(Note)))
                 holders.AddRange(await FetchSafe(table, t => t.LiveByTreatmentKeyAsync(db, noteKeys, ct)));
             var live = holders
                 .Select(r => LegacyTreatmentTables.ServedKey(r.Record))
@@ -1859,7 +1901,7 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             return rows;
 
         var keys = deletes.Keys.ToList();
-        foreach (var table in LegacyTreatmentTables.All.Where(t => t.RecordType != nameof(Note)))
+        foreach (var table in LegacyTreatmentTables.Lookups.Where(t => t.RecordType != nameof(Note)))
         {
             foreach (var holder in await FetchSafe(table, t => t.LiveByTreatmentKeyAsync(db, keys, ct)))
             {
@@ -1907,8 +1949,8 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc cref="LegacyTreatmentTables.GuardedAsync"/>
-    private Task<IReadOnlyList<FetchedRecord>> FetchSafe(
-        ILegacyTreatmentTable table,
-        Func<ILegacyTreatmentTable, Task<IReadOnlyList<FetchedRecord>>> fetch
-    ) => LegacyTreatmentTables.GuardedAsync(table, _logger, () => fetch(table), []);
+    private Task<IReadOnlyList<FetchedRecord>> FetchSafe<TTable>(
+        TTable table,
+        Func<TTable, Task<IReadOnlyList<FetchedRecord>>> fetch
+    ) where TTable : ILegacyTreatmentLookup => LegacyTreatmentTables.GuardedAsync(table, _logger, () => fetch(table), []);
 }

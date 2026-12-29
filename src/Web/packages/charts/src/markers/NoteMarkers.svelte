@@ -3,10 +3,11 @@
   import StickyNote from "@lucide/svelte/icons/sticky-note";
   import { getGlucoseChartContext } from "../context.svelte.js";
   import { markerKey } from "../keys.js";
+  import type { MarkerClick } from "../marker-click.js";
   import { textMarkerHover } from "../marker-hover.js";
 
   interface Props {
-    onMarkerClick?: (noteId: string) => void;
+    onMarkerClick?: MarkerClick;
   }
 
   let { onMarkerClick }: Props = $props();
@@ -25,7 +26,7 @@
       transform="translate({chartCtx.xScale(note.time)}, {y})"
       data-testid="note-marker"
       class={onMarkerClick ? "cursor-pointer" : ""}
-      onclick={onMarkerClick ? () => onMarkerClick(note.id) : undefined}
+      onclick={onMarkerClick ? () => onMarkerClick(note.id, note.time) : undefined}
       {...textMarkerHover(chartCtx, ctx, note.time)}
     >
       <circle r="10" class="fill-background stroke-muted-foreground" stroke-width="1.5" />

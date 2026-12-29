@@ -91,10 +91,23 @@ public static class QueryPlans
         else if (element.ValueKind == JsonValueKind.Array)
         {
             foreach (var item in element.EnumerateArray())
-            foreach (var d in item.Descendants(property))
-                yield return d;
+                foreach (var d in item.Descendants(property))
+                    yield return d;
         }
     }
+
+    /// <summary>The rows every node of a plan of <see cref="ExplainAnalyzeAsync"/> returned or filtered out, over all of its loops.</summary>
+    public static double RowsHandled(this JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.Array => element.EnumerateArray().Sum(RowsHandled),
+        JsonValueKind.Object => element.EnumerateObject().Sum(p => RowsHandled(p.Value))
+            + Number(element, "Actual Loops") * (Number(element, "Actual Rows")
+                + Number(element, "Rows Removed by Filter") + Number(element, "Rows Removed by Index Recheck")),
+        _ => 0,
+    };
+
+    private static double Number(JsonElement node, string name) =>
+        node.TryGetProperty(name, out var value) ? value.GetDouble() : 0;
 
     /// <summary>
     /// Every non-query command sent, in order, for a write that <see cref="ExplainAsync"/> can plan
