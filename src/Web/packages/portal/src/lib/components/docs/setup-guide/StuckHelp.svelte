@@ -131,6 +131,10 @@
     </Button>
   </div>
   <p class="mt-2 text-sm text-muted-foreground" aria-live="polite">
-    {#if copied === "failed"}The browser did not copy it. Select the text and copy it yourself.{/if}
+    {#if copied === "yes"}
+      Your question is copied. You can paste it now.
+    {:else if copied === "failed"}
+      The browser did not copy it. Select the text and copy it yourself.
+    {/if}
   </p>
 </section>

@@ -11,23 +11,25 @@
 
   const uid = $props.id();
   let shown = $state(false);
-  let image = $state<string>();
-
-  async function toggle() {
-    shown = !shown;
-    // Drawn in the browser: no other site sees the address.
-    if (shown) image = await QRCode.toDataURL(url, { width: 192, margin: 2 });
-  }
+  // Drawn in the browser: no other site sees the address.
+  const image = $derived(shown ? QRCode.toDataURL(url, { width: 192, margin: 2 }) : undefined);
 </script>
 
 <div>
-  <Button variant="ghost-muted" aria-expanded={shown} aria-controls="{uid}-code" onclick={toggle}>
+  <Button
+    variant="ghost-muted"
+    aria-expanded={shown}
+    aria-controls="{uid}-code"
+    onclick={() => (shown = !shown)}
+  >
     <QrCode aria-hidden="true" />
     {shown ? "Hide the code" : "Open it on another device"}
   </Button>
   <div id="{uid}-code">
-    {#if shown && image}
-      <img src={image} alt="A code with the address of this page" class="mt-3 size-48 rounded-lg" />
+    {#if image}
+      {#await image then src}
+        <img {src} alt="A code with the address of this page" class="mt-3 size-48 rounded-lg" />
+      {/await}
       <p class="mt-2 max-w-prose text-sm text-muted-foreground">
         Open the camera on the other device and point it at the code. It opens {url}
       </p>

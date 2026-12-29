@@ -146,7 +146,12 @@ describe("a step", () => {
       "https://sam.example.com/settings/connectors?connect=loop"
     );
     await press("Open it on another device");
-    await vi.waitFor(() => expect(document.querySelector("img[src^=data]")).not.toBeNull());
+    const code = () => document.querySelector("img[src^=data]")?.getAttribute("src");
+    await vi.waitFor(() => expect(code()).toBeTruthy());
+    const before = code();
+    await type("#docs-site", "other.example.com");
+    await vi.waitFor(() => expect(code()).toBeTruthy());
+    await vi.waitFor(() => expect(code()).not.toBe(before));
   });
 
   it("goes from the new site to its first reading at once", async () => {
@@ -215,6 +220,56 @@ describe("the end of a part", () => {
     expect(opened()).toEqual(["complete"]);
     show(CompleteScreen, {});
     expect(text()).toContain("Nightscout can stay on");
+  });
+
+  /** Everything that the plan has to do, and nothing else. */
+  function finishAll() {
+    for (const { id, steps } of guide.plan.chapters) {
+      if (id !== "turn-off-nightscout") for (const step of steps) guide.finish(step);
+    }
+    expect(guide.complete).toBe(true);
+  }
+
+  it.each<[string, Answers]>([
+    ["the insulin has no way", { ...MOVING, pump: ["medtrum-nano"], runner: ["TouchCare"] }],
+    ["a screen has no way", { ...MOVING, places: ["computer"], displays: ["windows-tray"] }],
+  ])("tells a person to leave Nightscout on when %s", (_, answers) => {
+    plan(answers);
+    finishAll();
+    for (const screen of [CompleteScreen, PlanMap]) {
+      show(screen, {});
+      expect(document.querySelector("h1")?.textContent).toContain("You did all that is possible");
+      expect(text()).toContain("Leave Nightscout on");
+      expect(text()).not.toContain("Turning it off is optional");
+      expect(text()).not.toContain("Nothing else is necessary");
+    }
+  });
+
+  it("says what is missing for a sensor that Nocturne cannot read", () => {
+    plan({ ...NEW, glucose: ["dexcom-one-plus"] });
+    finishAll();
+    show(PlanMap, {});
+    expect(text()).toContain("You did all that is possible now");
+    expect(text()).not.toContain("You left the other parts for later");
+    expect(guide.connections.connected.size).toBe(0);
+    show(WelcomeBack, {});
+    expect(text()).toContain("You did all that is possible now");
+  });
+
+  it("tells a helper that the new owner still has to accept and to set up the alerts", () => {
+    plan({ ...NEW, who: ["helper"] });
+    finishAll();
+    show(CompleteScreen, {});
+    expect(text()).toContain("Your part is done");
+    expect(text()).toContain("Do not count on an alert");
+    expect(text()).not.toContain("Your setup is complete");
+  });
+
+  it("does not say that glucose comes before the person saw a reading", () => {
+    plan({ ...NEW, start: ["nocturne"] });
+    finish("glucose");
+    expect(chapterResult(chapter("glucose"))).not.toContain("comes to Nocturne");
+    expect(guide.connections.connected.size).toBe(0);
   });
 
   it("draws the lines of what it connected one time", () => {

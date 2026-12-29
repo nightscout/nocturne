@@ -34,11 +34,16 @@ describe("the lines of the picture", () => {
   });
 
   it("are connected one by one, each with all of its own steps", () => {
+    const seen = idsOf(plan, "first-reading");
     const done = idsOf(plan, "followers");
     const clock = done.filter((id) => id.startsWith("clock/"));
     expect(clock).toHaveLength(2);
-    expect([...connections(plan, clock.slice(1)).connected]).toEqual([]);
-    expect([...connections(plan, clock).connected]).toEqual(["clock"]);
+    const connected = (ids: string[]) => connections(plan, ids).connected.has("clock");
+    expect(connected([...seen, ...clock.slice(1)])).toBe(false);
+    expect(connected([...seen, ...clock])).toBe(true);
+    // Without a reading it has nothing to show.
+    expect(connected(clock)).toBe(false);
+    expect(connections(plan, clock).ready.has("clock")).toBe(true);
     expect(at(plan, "insulin").connected).toEqual(["tandem"]);
   });
 

@@ -98,7 +98,14 @@ export interface Chapter {
   readonly alternatives: readonly ProductId[];
   /** The accounts that the maker's app of the pump sends to, when the matrix has them. */
   readonly pumpAccounts: readonly PumpAccount[];
-  readonly waitsFor: readonly ("glucose" | "late-glucose" | "insulin" | "followers" | "alerts")[];
+  readonly waitsFor: readonly (
+    | "glucose"
+    | "late-glucose"
+    | "insulin"
+    | "followers"
+    | "alerts"
+    | "new-owner"
+  )[];
   /** The person can stop before it, because glucose shows in Nocturne. */
   readonly optional: boolean;
 }
@@ -382,7 +389,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         : [
             step("make-alert-rule"),
             ...alerts.filter((id) => product(id).support !== "not-yet").flatMap(stepsOf),
-            step("test-rule", alerts),
+            // The page that makes the rules also tests them.
+            ...(alerts.length > 0 ? [step("test-rule", alerts)] : []),
           ]),
     ],
   };
@@ -489,6 +497,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const stillOnNightscout = [
     ...(alertsChapter.notYet?.length ? (["alerts"] as const) : []),
     ...(followersDraft?.notYet?.length ? (["followers"] as const) : []),
+    // Only the new owner can set up the alerts that replace the ones of Nightscout.
+    ...(handOver ? (["new-owner"] as const) : []),
   ];
 
   function senderChapters(): Draft[] {

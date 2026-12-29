@@ -82,8 +82,12 @@ export function chapterTitle(chapter: ChapterId, moves = false): string {
 }
 
 /** What is true when a chapter is finished. */
-export function chapterResult({ id, steps }: Pick<Chapter, "id" | "steps">): string {
-  const tested = steps.some(({ kind }) => kind === "test-rule");
+export function chapterResult({
+  id,
+  steps,
+  optional,
+}: Pick<Chapter, "id" | "steps" | "optional">): string {
+  const tested = steps.some(({ kind }) => kind === "make-alert-rule");
   const texts: Record<ChapterId, string> = {
     "get-ready": "You have what the next part needs.",
     site: "Your site is ready.",
@@ -92,7 +96,10 @@ export function chapterResult({ id, steps }: Pick<Chapter, "id" | "steps">): str
       : "Glucose shows in Nocturne.",
     import: "Nocturne has a copy of your history.",
     "side-by-side": "Nocturne reads from Nightscout, and Nightscout stays on.",
-    glucose: "Your glucose comes to Nocturne directly.",
+    // Before the first reading, it is only a connection.
+    glucose: optional
+      ? "Your glucose comes to Nocturne directly."
+      : "The connection is active. The next part looks for the first reading.",
     insulin: "Your insulin and carbs come to Nocturne.",
     server: "Your server is ready for the next part.",
     "more-data": "Your other data comes to Nocturne.",
@@ -117,6 +124,7 @@ export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFo
     insulin: "It waits, because Nocturne has no way to get this insulin yet.",
     followers: "It waits, because a person or a screen can use only Nightscout for now.",
     alerts: "It waits, because an alert can come only from Nightscout for now.",
+    "new-owner": "It waits for the new owner, who sets up the alerts first.",
   };
   return waitsFor[0] ? texts[waitsFor[0]] : "Nocturne has no way to get this data yet.";
 }

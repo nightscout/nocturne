@@ -24,6 +24,8 @@ export interface StepReader {
   readonly who?: "self" | "caregiver" | "helper";
   readonly phone?: "iphone" | "android" | "none";
   readonly server?: string;
+  /** The data goes to Nightscout now. */
+  readonly moves?: boolean;
 }
 
 const CONNECTORS = { path: "/settings/connectors" } as const;
@@ -215,7 +217,10 @@ function prepare(need: NeedId | undefined, { product, reader }: About): StepText
     case "carelink-account":
       return {
         title: "Find the CareLink sign-in",
-        ...account("The CareLink user name, the password and the country of the account."),
+        ...account("The CareLink user name, the password and the region of the account."),
+        body: [
+          "You sign in on the page of CareLink later. Nocturne does not get the password. Do not enter it in this guide.",
+        ],
       };
     case "tandem-account":
       return {
@@ -332,6 +337,19 @@ function setupStops(name: string | undefined, moves: boolean): StepText["stops"]
 
 const calmSetup = () => "Your site keeps what you already saved.";
 
+const isLate = ({ product }: PlanStep) => product !== undefined && productOf(product).late;
+
+/** Only a number with the correct time shows that the connection works now. */
+function seesReading(id: string, name: string): string {
+  if (id === "nightscout") {
+    return "The same number and time on both sites, or numbers that are a few minutes apart.";
+  }
+  const known = PRODUCTS.find((other) => other.id === id);
+  if (known?.late) return "A glucose number in Nocturne. It can be some hours old.";
+  const app = known?.role === "app" ? name : "the app of the sensor";
+  return `The same glucose number and time as in ${app}, or a number that is a few minutes apart.`;
+}
+
 /** The guide of the server that the person selected. */
 function installGuide(server: string | undefined): DocsPath {
   switch (server) {
@@ -345,6 +363,14 @@ function installGuide(server: string | undefined): DocsPath {
       return "/docs/installation/install-script";
   }
 }
+
+const TESTED = () => "The words “The test alert arrived. Alerts are set up.”";
+const testFixes = (): Fix[] => [
+  {
+    problem: "The test alert did not arrive",
+    fix: "Select “No” in Nocturne. It then shows a list of things to check. Send another test after that.",
+  },
+];
 
 const inviteFixes = (): Fix[] => [
   {
@@ -444,7 +470,13 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
         ...(isApp
           ? []
           : [
-              { asks: "Configure your connection", answer: "The sign-in that you prepared" },
+              {
+                asks: "Configure your connection",
+                answer:
+                  id === "carelink"
+                    ? "Your region. Select “Connect CareLink”, and sign in on the page that opens."
+                    : "The sign-in that you prepared",
+              },
               { asks: "You are in.", answer: "“Continue setting up”" },
             ]),
       ],
@@ -474,10 +506,11 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       units(),
       {
         asks: "Bringing the history across",
-        answer: "Wait, or continue. The import runs on the server.",
+        answer:
+          "Wait. When the recent data is there, the dashboard opens by itself. The older data continues on the server.",
       },
     ],
-    sees: "The last screen of the setup, with “Continue setting up”. Select it, and then come back here.",
+    sees: "The dashboard of Nocturne, or a last screen with “Continue setting up”. Then come back here.",
     calm: "Nightscout works as before.",
     fixes: [],
     stops: setupStops(name, true),
@@ -517,7 +550,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
   }),
 
-  "check-glucose": ({ product: { id, name } }) => ({
+  "check-glucose": ({ step, product: { id, name } }) => ({
     title: "Look for the first reading",
     body: [
       ...(id === "nightscout"
@@ -528,10 +561,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     device: "here",
     picture: { kind: "reading" },
     action: { label: "Open my Nocturne", path: "/" },
-    sees:
-      id === "nightscout"
-        ? "The same number on both sites, or numbers that are a few minutes apart."
-        : "A glucose number in Nocturne, with the time of the reading.",
+    sees: seesReading(id, name),
     fixes: [
       {
         problem: "There is no number",
@@ -539,8 +569,11 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
         action: { label: "Open Connectors & apps", ...CONNECTORS },
       },
       {
-        problem: "The number is old",
-        fix: `Compare the time with the time in ${name}. Nocturne shows the newest reading that it got.`,
+        problem: "The number is old, or it is a different one",
+        fix: isLate(step)
+          ? "This data arrives late. Use the app of the sensor for the glucose of now."
+          : "Do not use that number. Use the app of the sensor. Then look at the connection in Nocturne.",
+        action: { label: "Open Connectors & apps", ...CONNECTORS },
       },
     ],
   }),
@@ -548,7 +581,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     title: "Enter the last value of the meter",
     body: [
       "Nocturne cannot read a meter by itself, so you enter each value. You do not need a new measurement.",
-      "In the Treatment log, add a BG check.",
+      "In the Treatment log, select Add treatment, and then BG check.",
     ],
     device: "here",
     action: { label: "Open the Treatment log", path: "/reports/treatments" },
@@ -607,30 +640,53 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
   }),
 
-  "add-connector": ({ product: known }) => ({
-    title: `Find ${known.name} in Nocturne`,
-    body: ["The page lists what Nocturne can connect. Select Add a connection."],
-    device: "here",
-    picture: { kind: "screenshot", id: "connections-add-cloud" },
-    action: { label: "Open Connectors & apps", ...CONNECTORS },
-    sees: `The page of ${known.name}.`,
-    fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
-  }),
-  "enter-account": ({ product: { id, name } }) => ({
-    title: `Enter the sign-in for ${name}`,
-    body: ["Enter it only in Nocturne, and not in this guide. Then save it."],
-    device: "here",
-    picture:
-      id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-credentials" } : undefined,
-    action: { label: "Open Connectors & apps", ...CONNECTORS },
-    sees: `The data that you saved, on the page of ${name}.`,
-    fixes: [
-      {
-        problem: "Nocturne does not accept the sign-in",
-        fix: `Sign in to ${name} itself with the same data. If that works, enter it in Nocturne again.`,
-      },
-    ],
-  }),
+  "add-connector": ({ product: known }) =>
+    // Home Assistant shows the glucose, so the end of its step is there and not in Nocturne.
+    known.id === "homeassistant"
+      ? {
+          title: "Connect Home Assistant",
+          body: ["The page of Home Assistant in Nocturne has the steps."],
+          device: "here",
+          action: {
+            label: "Open Home Assistant in Nocturne",
+            path: "/settings/connectors/homeassistant",
+          },
+          sees: "Your glucose in Home Assistant.",
+          fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
+        }
+      : {
+          title: `Find ${known.name} in Nocturne`,
+          body: ["The page lists what Nocturne can connect. Select Add a connection."],
+          device: "here",
+          picture: { kind: "screenshot", id: "connections-add-cloud" },
+          action: { label: "Open Connectors & apps", ...CONNECTORS },
+          sees: `The page of ${known.name}.`,
+          fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
+        },
+  "enter-account": ({ product: { id, name } }) => {
+    const signsInThere = id === "carelink";
+    return {
+      title: signsInThere ? "Connect CareLink" : `Enter the sign-in for ${name}`,
+      body: signsInThere
+        ? [
+            "Select your region, and then “Connect CareLink”. You sign in on the page of CareLink, so Nocturne does not get your password.",
+          ]
+        : ["Enter it only in Nocturne, and not in this guide. Then save it."],
+      device: "here",
+      picture:
+        id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-credentials" } : undefined,
+      action: { label: "Open Connectors & apps", ...CONNECTORS },
+      sees: signsInThere
+        ? "The page of CareLink in Nocturne, with your account."
+        : `The data that you saved, on the page of ${name}.`,
+      fixes: [
+        {
+          problem: "The sign-in does not work",
+          fix: `Sign in to ${name} itself with the same data. If that works, try it from Nocturne again.`,
+        },
+      ],
+    };
+  },
   "turn-on-connector": ({ product: { id, name } }) => ({
     title: `Turn ${name} on`,
     body: ["The switch is on the same page."],
@@ -696,7 +752,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
   "create-app-token": ({ product: known }) => ({
     title: `Create a token for ${known.name}`,
     body: [
-      "A token is a password for one app. Nocturne shows it one time, so keep the page open.",
+      "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
       "Use one token for each app and phone. Then you can stop one and keep the others.",
     ],
     device: "here",
@@ -716,7 +772,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     sees: "A token with a button to copy it.",
     fixes: [LOST_TOKEN()],
   }),
-  "enter-site-in-app": ({ step, product: { id, name }, inSetup }) => {
+  "enter-site-in-app": ({ step, product: { id, name }, inSetup, reader }) => {
     const sends = step.product !== undefined && productOf(step.product).role === "app";
     const key = inSetup ? "the API key" : "the token";
     return {
@@ -727,15 +783,16 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
           : `In ${name}, open the Nightscout settings. Enter the address of your Nocturne site, and ${key} as the API secret or the token.`,
         ...(sends
           ? [
-              `This changes only where ${name} sends a copy of its data. It does not change how ${name} works.`,
+              `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,
             ]
           : []),
       ],
       device: sends ? "wearer" : "viewer",
       sees: sends ? `${name} accepts both, and shows no error.` : `A glucose number in ${name}.`,
-      calm: sends
-        ? `${name} and the pump continue to work. You can put the old address back at any time.`
-        : undefined,
+      calm:
+        sends && reader.moves
+          ? "Your therapy settings did not change. You can enter the old address and secret again at any time."
+          : undefined,
       fixes: [
         {
           problem: `${name} says that the secret or the token is wrong`,
@@ -754,7 +811,10 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       inSetup
         ? "Nocturne shows a QR code on the page that you kept open."
         : `Open ${known.name} in Nocturne. It shows a QR code.`,
-      `Scan it with the phone. ${known.name} then shows a code of 8 characters. Enter that code in Nocturne.`,
+      known.id === "rockit"
+        ? "In Rockit, open Uploads and select Add an upload. Select Scan a QR code instead, and then scan the code."
+        : `Scan it with the camera of the phone. It opens ${known.name}.`,
+      `${known.name} then shows a code of 8 characters. Enter that code in Nocturne.`,
     ],
     device: known.id === "prelude" ? "viewer" : "wearer",
     action: inSetup ? undefined : setupAction(known),
@@ -797,15 +857,17 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
   }),
   "make-alert-rule": () => ({
-    title: "Choose when Nocturne alerts you, and where",
+    title: "Set up your alerts and test them",
     body: [
       "Nocturne suggests some alerts. Set them to what you and your care team agreed.",
       "An alert in the browser shows only while Nocturne is open. To get alerts at night, select “Send somewhere else”.",
+      "Then select “Send a test alert”. The first test also saves your alerts. When it arrives, select “Yes”, or select where it arrived and then “Confirm”.",
     ],
     device: "here",
     action: { label: "Open the alert setup", path: "/setup/alerts" },
-    sees: "Your alerts, and at least one place that they go to.",
+    sees: TESTED(),
     fixes: [
+      ...testFixes(),
       {
         problem: "The page does not open",
         fix: "Only the owner of the site can open this setup. You can make a rule in Alerts.",
@@ -828,17 +890,14 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
   }),
   "test-rule": () => ({
-    title: "Send a test alert",
-    body: ["Select “Send a test alert”, and look for it in each place that you selected."],
+    title: "Send a test alert again",
+    body: [
+      "Select “Send a test alert”, and look for it in each place that you use. Then tell Nocturne where it arrived.",
+    ],
     device: "here",
     action: { label: "Open the alert setup", path: "/setup/alerts" },
-    sees: "The words “The test alert arrived. Alerts are set up.”",
-    fixes: [
-      {
-        problem: "The test alert did not arrive",
-        fix: "Make sure that the app or the address is correct. Then send the test alert again.",
-      },
-    ],
+    sees: TESTED(),
+    fixes: testFixes(),
   }),
   "link-chat-account": ({ product: { name } }) => ({
     title: `Link your ${name} account`,
@@ -910,7 +969,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
     device: "here",
     action: { label: "Open the page to hand it over", path: "/setup/sharing" },
-    sees: "The words “Waiting for them to accept.”",
+    sees: "The words “Waiting for them to accept.” They go away after the person accepts the link.",
     fixes: inviteFixes(),
   }),
   "make-clock": () => ({
@@ -945,7 +1004,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
     device: "viewer",
     action: { label: "Open my Nocturne", path: "/" },
-    sees: "The glucose number on the phone.",
+    sees: "Your Nocturne site on the phone, after you sign in.",
     fixes: [
       {
         problem: "I cannot sign in on the phone",
@@ -990,10 +1049,12 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
   }),
   "check-alerts": () => ({
     title: "Make sure that your alerts arrive",
-    body: ["The alarms of Nightscout do not continue in Nocturne by themselves."],
+    body: [
+      "The alarms of Nightscout do not continue in Nocturne by themselves. Send another test, and tell Nocturne when it arrives.",
+    ],
     device: "here",
     action: { label: "Open the alert setup", path: "/setup/alerts" },
-    sees: "A test alert, in each place that you use.",
+    sees: TESTED(),
     fixes: [
       {
         problem: "The test alert did not arrive",

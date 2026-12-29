@@ -2,10 +2,10 @@
   import { untrack } from "svelte";
   import { Button } from "@nocturne/ui/ui/button";
   import DocsHero from "#lib/components/docs/DocsHero.svelte";
+  import { endingOf } from "./ending.svelte.js";
   import { guide } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
-  import { isExtra } from "./progress.js";
   import { voice } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
 
@@ -14,20 +14,14 @@
   guide.lit = [];
 
   const asker = $derived(guide.reading.asker);
-  const nightscoutRuns = $derived(
-    guide.plan.chapters.some((chapter) => isExtra(chapter) && !guide.finished(chapter))
-  );
+  const ending = $derived(endingOf(guide));
 </script>
 
 <div class="grid grid-cols-1 items-start gap-10 py-4 lg:grid-cols-2 lg:gap-20 lg:py-10">
   <div class="min-w-0">
-    <GuideHeading size="lead">Your setup is complete</GuideHeading>
+    <GuideHeading size="lead">{ending.title}</GuideHeading>
     <div class="mt-4 max-w-prose space-y-2 text-lead text-muted-foreground">
-      <p>Nothing else is necessary. This page can stay closed now.</p>
-      {#if nightscoutRuns}
-        <p>Nightscout can stay on. Turning it off is optional.</p>
-      {/if}
-      <p>Keep the alarms of the sensor and the pump on. Nocturne does not replace them.</p>
+      {#each ending.lines as line (line)}<p>{line}</p>{/each}
     </div>
     <div class="mt-8">
       <Button size="cta" variant="outline" onclick={() => open({ kind: "map" })}>

@@ -10,6 +10,7 @@
   import { formatList } from "@nocturne/app/utils/formatting";
   import { Button } from "@nocturne/ui/ui/button";
   import { Item } from "@nocturne/ui/ui/item";
+  import { endingOf } from "./ending.svelte.js";
   import { guide } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
@@ -44,6 +45,7 @@
   const needed = $derived(waiting.filter((chapter) => !chapter.optional));
   const rest = $derived(waiting.filter((chapter) => chapter.optional));
   const openQuestions = $derived(guide.questions.filter((id) => !guide.answered(id)));
+  const ending = $derived(endingOf(guide));
   const notYet = $derived([...new Set(plan.chapters.flatMap((chapter) => chapter.notYet))]);
 
   // Read one time: the plan comes together after the last question, and is still after that.
@@ -154,7 +156,7 @@
   <div class="min-w-0">
     <GuideHeading>
       {#if guide.complete}
-        Your setup is complete
+        {ending.title}
       {:else}
         {voice(asker, "Your plan", `The plan for ${asker.name}`, "Their plan")}
       {/if}
@@ -213,10 +215,9 @@
         {/if}
       </section>
     {:else if guide.complete}
-      <p class="mt-4 max-w-prose text-lead text-muted-foreground">
-        All the parts are done. Keep the alarms of the sensor and the pump on. Nocturne does not
-        replace them.
-      </p>
+      <div class="mt-4 max-w-prose space-y-2 text-lead text-muted-foreground">
+        {#each ending.lines as line (line)}<p>{line}</p>{/each}
+      </div>
     {:else}
       <p class="mt-4 max-w-prose text-lead text-muted-foreground">
         You left the other parts for later. Everything that you finished continues to work.
@@ -239,13 +240,15 @@
     {/if}
 
     {#if rest.length > 0}
-      <p class="mt-6 max-w-prose text-lead" in:fly|global={settle(needed.length + 1)}>
-        {#if guide.glucoseShows}
-          Glucose shows in Nocturne. You can stop here for as long as you want.
-        {:else}
-          Glucose then shows in Nocturne, and you can stop there. The other parts can wait.
-        {/if}
-      </p>
+      {#if plan.safeToStopAfter}
+        <p class="mt-6 max-w-prose text-lead" in:fly|global={settle(needed.length + 1)}>
+          {#if guide.glucoseShows}
+            Glucose shows in Nocturne. You can stop here for as long as you want.
+          {:else}
+            Glucose then shows in Nocturne, and you can stop there. The other parts can wait.
+          {/if}
+        </p>
+      {/if}
       <details class="mt-8" open={restOpen}>
         <summary class="w-fit cursor-pointer rounded-sm py-2 text-lg font-semibold">
           <h2 class="inline">Later, if you want ({rest.length})</h2>

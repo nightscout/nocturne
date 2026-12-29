@@ -29,6 +29,23 @@ describe("a person who sets it up for someone else", () => {
     expect(order(plan).at(-1)).toBe("followers");
   });
 
+  it("moves no sender away from Nightscout, because only the new owner can set up the alerts", () => {
+    const moving = planFor({
+      ...NIGHTSCOUT,
+      sensor: "dexcom-g7",
+      pump: "omnipod-5",
+      system: "SmartAdjust",
+      handOver: true,
+    });
+    for (const id of ["glucose", "insulin", "turn-off-nightscout"] as const) {
+      expect(chapter(moving, id)).toMatchObject({ status: "not-yet", steps: [] });
+      expect(chapter(moving, id).waitsFor).toContain("new-owner");
+    }
+    expect(moving.chapters.flatMap(({ steps }) => steps.map(({ kind }) => kind))).not.toContain(
+      "check-alerts"
+    );
+  });
+
   it("does so after the screens and the people that they selected", () => {
     const more = planFor({ ...NEW, sensor: "dexcom-g7", handOver: true, products: ["clock"] });
     expect(stepsOf(more, "followers")).toEqual(["make-clock", "open-clock", "hand-over"]);
@@ -167,6 +184,7 @@ describe("a person with a site", () => {
       "add-connector",
       "enter-account",
       "turn-on-connector",
+      "check-active",
     ]);
     const loop = planFor({ ...SITE, pump: "omnipod-dash", system: "loop" });
     expect(stepsOf(loop, "glucose")).toEqual([
@@ -702,11 +720,7 @@ describe("device alarms", () => {
     for (const selections of starts) {
       const plan = planFor(selections);
       expect(plan.reminders).toEqual(["keep-device-alarms"]);
-      expect(stepsOf(plan, "alerts")).toEqual([
-        "keep-device-alarms",
-        "make-alert-rule",
-        "test-rule",
-      ]);
+      expect(stepsOf(plan, "alerts")).toEqual(["keep-device-alarms", "make-alert-rule"]);
     }
   });
 });

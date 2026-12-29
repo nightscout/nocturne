@@ -147,7 +147,7 @@ type Facts = Omit<
 
 const CHECKED: CheckedOn = "2026-12-29";
 
-const CONNECT = ["add-connector", "enter-account", "turn-on-connector"] as const;
+const CONNECT = ["add-connector", "enter-account", "turn-on-connector", "check-active"] as const;
 const SEND = ["create-app-token", "enter-site-in-app", "check-active"] as const;
 const SCAN = ["scan-code", "check-active"] as const;
 const READ = ["create-read-token", "enter-site-in-app"] as const;

@@ -45,6 +45,8 @@
         <p>Keep the alarms of the sensor and the pump on. Nocturne does not replace them.</p>
       {:else if next}
         <p>This part is done. To stop for now, close this page. This browser keeps your place.</p>
+      {:else if guide.complete}
+        <p>This part is done.</p>
       {:else}
         <p>This part is done. The parts that you left for later stay in your plan.</p>
       {/if}

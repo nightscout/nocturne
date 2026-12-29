@@ -4,7 +4,15 @@ import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { planOf, readAnswers, selectedOptions } from "./answers.js";
 import { pictureOf } from "./picture.svelte.js";
 import type { Chapter, PlanStep } from "./plan.js";
-import { connections, isDone, isExtra, isFinished, isLeft, type Connection } from "./progress.js";
+import {
+  connections,
+  isDone,
+  isExtra,
+  isFinished,
+  isLeft,
+  waiting,
+  type Connection,
+} from "./progress.js";
 import { question } from "./questions.svelte.js";
 import type { StepReader } from "./steps.svelte.js";
 import {
@@ -87,6 +95,8 @@ export class SetupGuide {
   private hasNewPlace = false;
 
   readonly reading = $derived(readAnswers(this.answers, this.name));
+  /** The data of the person goes to Nightscout now, so its parts move it. */
+  readonly moves = $derived(this.reading.selections.start === "nightscout");
   readonly questions = $derived(this.reading.questions);
   readonly topics = $derived(
     TOPICS.filter((topic) => this.questions.some((id) => this.question(id).topic === topic))
@@ -100,17 +110,17 @@ export class SetupGuide {
   readonly glucoseShows = $derived(this.connections.connected.has("nocturne"));
   /** Nothing is left that a person can do, except to turn Nightscout off. */
   readonly complete = $derived(
-    this.glucoseShows &&
-      this.plan.chapters.every((chapter) => isExtra(chapter) || !isLeft(chapter, this.done))
+    this.plan.chapters.every((chapter) => isExtra(chapter) || !isLeft(chapter, this.done))
   );
+  /** The parts that nobody can do yet. With one of them, the setup is at its end and not whole. */
+  readonly waiting = $derived(waiting(this.plan));
   readonly stepReader = $derived<StepReader>({
     asker: this.reading.asker,
     who: this.pick("who", ["self", "caregiver", "helper"]),
     phone: this.pick("phone", ["iphone", "android", "none"]),
     server: this.selected("server")[0]?.id,
+    moves: this.moves,
   });
-  /** The data of the person goes to Nightscout now, so its parts move it. */
-  readonly moves = $derived(this.reading.selections.start === "nightscout");
   readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);
 
   question(id: QuestionId): Question {

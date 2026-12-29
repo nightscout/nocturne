@@ -4,9 +4,11 @@
   import GuideHeading from "./GuideHeading.svelte";
   import SetupPicture from "./SetupPicture.svelte";
   import { placeText, stepText } from "./steps.svelte.js";
+  import { endingOf } from "./ending.svelte.js";
   import { guide } from "./guide.svelte.js";
   import { open } from "./open.js";
 
+  const ending = $derived(endingOf(guide));
   const question = $derived(guide.mapped ? null : guide.firstUnanswered());
   const next = $derived(guide.mapped ? guide.next : undefined);
   // A part that asks something opens on the map, which has the question.
@@ -37,7 +39,7 @@
       {:else if !next && !guide.complete}
         Your plan is still here, with the parts that you left for later.
       {:else if !next}
-        Your setup is complete. The plan is still here if you want to look at it.
+        {ending.title}. The plan is still here if you want to look at it.
       {:else if guide.glucoseShows}
         Glucose already shows in Nocturne. You can do the rest at any time.
       {:else}

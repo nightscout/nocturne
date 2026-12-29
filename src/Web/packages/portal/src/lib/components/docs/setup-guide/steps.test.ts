@@ -160,6 +160,30 @@ describe("a step on the phone of the person with the sensor", () => {
   });
 });
 
+describe("the first reading", () => {
+  const sees = (id: PlanStep["product"]) =>
+    stepText({ id: "x", kind: "check-glucose", product: id }, "first-reading", SELF).sees;
+
+  it("counts only with the number and the time of now", () => {
+    for (const id of ["dexcom", "librelinkup", "loop", "nightscout"] as const) {
+      expect(sees(id), id).toContain("same");
+      expect(sees(id), id).toContain("time");
+    }
+    expect(sees("loop")).toContain("Loop");
+    expect(sees("glooko")).toContain("hours old");
+  });
+});
+
+it("tests the alerts in the step that makes them, because a test also saves them", () => {
+  const { steps } = planFor({ start: "new", hosting: "hosted", sensor: "dexcom-g7" }).chapters.find(
+    ({ id }) => id === "alerts"
+  )!;
+  expect(steps.map(({ kind }) => kind)).toEqual(["keep-device-alarms", "make-alert-rule"]);
+  const text = stepText(steps[1], "alerts", SELF);
+  expect(text.body.join(" ")).toContain("Send a test alert");
+  expect(text.sees).toContain("The test alert arrived");
+});
+
 describe("Nocturne's own setup", () => {
   const setup = (answers: Answers, reader: StepReader = SELF) => {
     const plan = planOf(readAnswers({ hosting: ["hosted"], ...answers }), []);
