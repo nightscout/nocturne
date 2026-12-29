@@ -52,6 +52,12 @@ const WIDGET = {
   of: "the Nocturne logo of the Windows widget",
 };
 
+/** @type {File} */
+const PEBBLE = {
+  file: "../../Pebble/store/images/emery_in-range.png",
+  of: "the Nocturne watchface for Pebble",
+};
+
 /** @type {Record<string, Picture>} */
 export const PICTURES = {
   "/": { shot: "dashboard-overview", crop: [545, 265, 2335, 1535] },
@@ -230,6 +236,9 @@ export const PICTURES = {
 
   "/docs/windows-widget": WIDGET,
   "/docs/windows-widget-privacy": WIDGET,
+
+  "/docs/pebble": PEBBLE,
+  "/docs/pebble-privacy": PEBBLE,
 
   "/docs/connecting-apps/device-flow": { shot: "device-code-entry" },
   "/docs/connecting-apps/aid-app-keys": { shot: "api-token-create" },
