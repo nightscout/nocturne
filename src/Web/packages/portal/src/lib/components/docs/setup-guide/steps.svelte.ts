@@ -197,7 +197,7 @@ function prepare(need: NeedId | undefined, { product, reader }: About): StepText
         title: "Find the address and the API secret of Nightscout",
         body: [
           "Open Nightscout in the browser and copy its address. Nightscout stays on, and nothing changes there.",
-          "Nocturne asks for the API secret if the site needs one to show its data. Do not enter it in this guide.",
+          "If the site needs its API secret to show data, Nocturne needs it too. Do not enter it in this guide.",
         ],
         device: "here",
         sees: "The address and the API secret, in your password manager or on paper.",
@@ -418,7 +418,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     sees: "Your new site, with the question “Who is Nocturne for?”",
     fixes: [
       {
-        problem: "Nocturne asks for a passkey",
+        problem: "I see a message about a passkey",
         fix: "A passkey is the unlock of your phone or computer, such as your face or a PIN. Follow the message on the screen.",
       },
       {
