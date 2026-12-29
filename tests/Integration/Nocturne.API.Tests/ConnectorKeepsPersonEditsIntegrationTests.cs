@@ -77,7 +77,8 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
         Func<string, DateTime, int, double, V4RecordBase> Make,
         Func<double, JsonObject> Body,
         Func<IConnectorPublisher, V4RecordBase, Task<bool>> Publish,
-        Func<IConnectorPublisher, V4RecordBase, Task<bool>>? Redate);
+        Func<IConnectorPublisher, V4RecordBase, Task<bool>>? Redate,
+        bool SyncUpdates = true);
 
     private static readonly Dictionary<string, Kind> Kinds = new()
     {
@@ -132,7 +133,33 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
             value => new JsonObject { ["units"] = value },
             (p, r) => p.Treatments.PublishBasalInjectionsAsync([(BasalInjection)r], Source, WriteOrigin.Live),
             (p, r) => p.Treatments.RedateBasalInjectionsAsync([(BasalInjection)r], Source)),
+        ["bolus calculation"] = new(
+            "bolus_calculations", "carb_input", "/api/v4/insulin/calculations",
+            (id, at, offset, value) => new BolusCalculation { LegacyId = id, DataSource = Source, Timestamp = at, UtcOffset = offset, CarbInput = value },
+            value => new JsonObject { ["carbInput"] = value },
+            (p, r) => p.Treatments.PublishBolusCalculationsAsync([(BolusCalculation)r], Source, WriteOrigin.Live),
+            (p, r) => p.Treatments.RedateBolusCalculationsAsync([(BolusCalculation)r], Source),
+            SyncUpdates: false),
+        ["meter reading"] = new(
+            "meter_glucose", "mgdl", "/api/v4/glucose/meter",
+            (id, at, offset, value) => new MeterGlucose { LegacyId = id, DataSource = Source, Timestamp = at, UtcOffset = offset, Mgdl = value },
+            value => new JsonObject { ["mgdl"] = value },
+            (p, r) => PublishEntryAsync(p, r, "mbg", entry => entry.Mbg = ((MeterGlucose)r).Mgdl),
+            Redate: null),
+        ["calibration"] = new(
+            "calibrations", "slope", "/api/v4/glucose/calibrations",
+            (id, at, offset, value) => new Calibration { LegacyId = id, DataSource = Source, Timestamp = at, UtcOffset = offset, Slope = value },
+            value => new JsonObject { ["slope"] = value },
+            (p, r) => PublishEntryAsync(p, r, "cal", entry => entry.Slope = ((Calibration)r).Slope),
+            Redate: null),
     };
+
+    private static Task<bool> PublishEntryAsync(IConnectorPublisher publisher, V4RecordBase record, string type, Action<Entry> fill)
+    {
+        var entry = new Entry { Id = record.LegacyId, Type = type, Mills = record.Timestamp.ToMills(), UtcOffset = record.UtcOffset, DataSource = Source };
+        fill(entry);
+        return publisher.Glucose.PublishEntriesAsync([entry], Source, WriteOrigin.Live);
+    }
 
     public static TheoryData<string, bool> Cases()
     {
@@ -141,7 +168,8 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
         {
             if (kind.Redate is not null)
                 data.Add(name, true);
-            data.Add(name, false);
+            if (kind.SyncUpdates)
+                data.Add(name, false);
         }
 
         return data;
@@ -192,7 +220,19 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
     [Theory]
     [InlineData("note", SyncDataType.Notes)]
     [InlineData("basal injection", SyncDataType.BasalInjections)]
-    public async Task A_record_a_person_moved_ahead_does_not_move_the_resume_point(string name, SyncDataType type)
+    [InlineData("bolus calculation", SyncDataType.BolusCalculations)]
+    public Task A_record_a_person_moved_ahead_does_not_move_the_resume_point(string name, SyncDataType type) =>
+        ResumesFromTheEarlierRecordAsync(
+            name,
+            p => p.Treatments.GetLatestTreatmentTimestampAsync(type, Source, Stored.AddDays(1)),
+            p => p.Treatments.GetLatestTreatmentTimestampAsync(Source, Stored.AddDays(1)));
+
+    [Fact]
+    public Task A_meter_reading_a_person_moved_ahead_does_not_move_the_resume_point_of_the_readings() =>
+        ResumesFromTheEarlierRecordAsync(
+            "meter reading", p => p.Glucose.GetLatestEntryTimestampAsync(Source, Stored.AddDays(1)));
+
+    private async Task ResumesFromTheEarlierRecordAsync(string name, params Func<IConnectorPublisher, Task<DateTime?>>[] resumePoints)
     {
         var kind = Kinds[name];
         string earlier = $"resume-{Guid.NewGuid():N}", moved = $"resume-{Guid.NewGuid():N}";
@@ -206,8 +246,8 @@ public class ConnectorKeepsPersonEditsIntegrationTests(ApiIntegrationTestFixture
 
         await PublishAsync(async p =>
         {
-            (await p.Treatments.GetLatestTreatmentTimestampAsync(type, Source, Stored.AddDays(1))).Should().Be(Stored.AddHours(-1));
-            (await p.Treatments.GetLatestTreatmentTimestampAsync(Source, Stored.AddDays(1))).Should().Be(Stored.AddHours(-1));
+            foreach (var resumePoint in resumePoints)
+                (await resumePoint(p)).Should().Be(Stored.AddHours(-1));
             return true;
         });
     }
