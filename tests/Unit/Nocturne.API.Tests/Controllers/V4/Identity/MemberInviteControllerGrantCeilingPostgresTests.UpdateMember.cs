@@ -384,7 +384,8 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
         });
         UpdateMemberRequest noGlucose = new()
         {
-            DirectPermissions = [Scope.FoodRead], SeenDirectPermissions = [Scope.GlucoseRead, Scope.FoodRead],
+            DirectPermissions = [Scope.FoodRead],
+            SeenDirectPermissions = [Scope.GlucoseRead, Scope.FoodRead],
         };
 
         ShouldRefuse(
@@ -404,14 +405,16 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
 
         (await UpdateTargetAsync(controller, new UpdateMemberRequest
         {
-            DirectPermissions = [Scope.FullAccess], SeenDirectPermissions = [Scope.FullAccess],
+            DirectPermissions = [Scope.FullAccess],
+            SeenDirectPermissions = [Scope.FullAccess],
         })).Should().BeOfType<NoContentResult>();
         (await TargetPermissionsAsync()).Should().BeEquivalentTo([Scope.GlucoseRead]);
 
         ShouldRefuse(
             await UpdateTargetAsync(controller, new UpdateMemberRequest
             {
-                DirectPermissions = [Scope.FullAccess], SeenDirectPermissions = [Scope.GlucoseRead],
+                DirectPermissions = [Scope.FullAccess],
+                SeenDirectPermissions = [Scope.GlucoseRead],
             }),
             StatusCodes.Status403Forbidden, "Cannot grant '*' because the caller does not hold it.");
         ShouldRefuse(
@@ -426,7 +429,8 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
         ShouldRefuse(
             await UpdateTargetAsync(BuildController(AdministratorScopes), new UpdateMemberRequest
             {
-                DirectPermissions = [Scope.TreatmentsRead], SeenDirectPermissions = [Scope.GlucoseRead, Scope.TreatmentsRead],
+                DirectPermissions = [Scope.TreatmentsRead],
+                SeenDirectPermissions = [Scope.GlucoseRead, Scope.TreatmentsRead],
             }),
             StatusCodes.Status400BadRequest, NoPermissionLeftReason);
 
@@ -443,12 +447,14 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
         await holder.LockMembershipAsync(_tenantId, _targetSubjectId, CancellationToken.None);
         var takes = UpdateTargetAsync(OnItsOwnContexts(), new UpdateMemberRequest
         {
-            DirectPermissions = [], SeenDirectPermissions = [Scope.GlucoseRead],
+            DirectPermissions = [],
+            SeenDirectPermissions = [Scope.GlucoseRead],
         });
         await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 1, takes);
         var gives = UpdateTargetAsync(OnItsOwnContexts(), new UpdateMemberRequest
         {
-            DirectPermissions = [Scope.GlucoseRead, Scope.TreatmentsRead], SeenDirectPermissions = [Scope.GlucoseRead],
+            DirectPermissions = [Scope.GlucoseRead, Scope.TreatmentsRead],
+            SeenDirectPermissions = [Scope.GlucoseRead],
         });
         await PostgresLockWaits.UntilWaitingAsync(database.AppConnectionString, 2, takes, gives);
         await held.RollbackAsync();

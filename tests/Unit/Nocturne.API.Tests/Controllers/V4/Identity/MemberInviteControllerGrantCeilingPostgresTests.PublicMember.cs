@@ -122,7 +122,8 @@ public sealed partial class MemberInviteControllerGrantCeilingPostgresTests
 
         var result = await UpdateTargetAsync(BuildController(Scope.FullAccess), new UpdateMemberRequest
         {
-            DirectPermissions = [Scope.GlucoseRead, Scope.MembersManage], SeenDirectPermissions = [Scope.GlucoseRead],
+            DirectPermissions = [Scope.GlucoseRead, Scope.MembersManage],
+            SeenDirectPermissions = [Scope.GlucoseRead],
         });
 
         ShouldRefuse(result, StatusCodes.Status400BadRequest, $"Public access cannot be granted: {Scope.MembersManage}.");
