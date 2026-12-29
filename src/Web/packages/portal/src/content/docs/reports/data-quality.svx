@@ -44,8 +44,8 @@ Select a category to open its own page:
 - **CGM comparison**: how far apart two sensors read over the same period.
 - **Rejected uploads**: records that an uploader or a connector sent and that
   Nocturne did not store, or stored only in part, with their number. Either
-  Nocturne could not store a value in them, or the uploader was not allowed to
-  write them.
+  Nocturne could not store a value in them, or the upload was not allowed to
+  make the change.
 
 ### Gaps and late data
 

@@ -29,7 +29,7 @@ namespace Nocturne.API.Tests.Integration;
 public class UploadedSpanKeptIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
 {
-    private const string Reason = "This record is now stored as a data exclusion, and an upload cannot change that. The stored span was kept.";
+    private const string Reason = "The time span of this record is now stored as a data exclusion, and an upload cannot change that. The stored span was kept.";
 
     private readonly DateTimeOffset _at =
         DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.AddHours(-Random.Shared.Next(30, 900)).ToUnixTimeMilliseconds() / 60_000 * 60_000);

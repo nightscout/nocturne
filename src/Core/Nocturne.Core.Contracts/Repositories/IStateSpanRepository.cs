@@ -264,10 +264,9 @@ public interface IStateSpanRepository
 
     /// <summary>
     /// <see cref="DeleteStateSpanAsync(string, WriteOrigin, CancellationToken)"/> for a writer who may delete only spans
-    /// of the categories in <paramref name="writable"/>, one of which the span and every copy that goes with it have to
-    /// be stored in when they are deleted.
+    /// of the categories in <paramref name="writable"/>, one of which the span has to be stored in when it is deleted.
     /// </summary>
-    /// <exception cref="StateSpanCategoryRefusedException">One of them is in another category.</exception>
+    /// <exception cref="StateSpanCategoryRefusedException">The span is in another category.</exception>
     Task<IReadOnlyList<StateSpan>> DeleteStateSpanAsync(
         string id,
         IReadOnlySet<StateSpanCategory> writable,
@@ -726,8 +725,8 @@ public interface IStateSpanRepository
     /// Deletes an activity state span by ID, with every other copy in its duplicate group.
     /// </summary>
     /// <returns>
-    /// The spans deleted, the requested one first; empty if not found, or if it or a copy that would go with it is no
-    /// longer an activity when it is deleted.
+    /// The spans deleted, the requested one first; empty if not found, or if it is no longer an activity when it is
+    /// deleted.
     /// </returns>
     Task<IReadOnlyList<StateSpan>> DeleteActivityStateSpanAsync(
         string id,

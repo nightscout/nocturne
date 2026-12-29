@@ -558,13 +558,11 @@ internal class TreatmentService : ITreatmentService
         {
             var created = origin == WriteOrigin.Live || _telling is null ? await StoreAsync() : await _telling.TogetherAsync(StoreAsync);
             await RecordRejectedAsync(created);
-            await RecordKeptAsync(created.SpansKept);
             return refused.Count == 0 ? created : WithRefused(created, refused);
         }
         catch (TreatmentBatchFailedException failed)
         {
             await RecordRejectedAsync(failed.Written);
-            await RecordKeptAsync(failed.Written.SpansKept);
             if (failed.InnerException is OperationCanceledException canceled && cancellationToken.IsCancellationRequested)
                 ExceptionDispatchInfo.Throw(canceled);
             throw;
@@ -984,15 +982,23 @@ internal class TreatmentService : ITreatmentService
     }
 
     /// <summary>
-    /// Shows the owner the treatments whose span was left out for the one stored under their id. Their uploader is
-    /// answered as if they were stored.
+    /// What to show the owner of treatments stored <paramref name="inPart"/> and of those whose span was left out for the
+    /// one stored under their id, whose uploader is answered as if they were stored. The rejected uploads hold one reason
+    /// for an id, so a treatment that is both has them in one.
     /// </summary>
-    private Task RecordKeptAsync(IReadOnlyList<KeptSpan<Treatment>> kept) =>
-        _rejected is not null && kept.Count > 0
-            ? _rejected.RecordTreatmentsAsync(
-                [.. kept.Select(k => new BulkWriteRejection<Treatment>(k.Position, k.Record, StateSpanWriteScopeGuard.KeptReason(k.Stored)))],
-                CancellationToken.None)
-            : Task.CompletedTask;
+    private static IReadOnlyList<BulkWriteRejection<Treatment>> LeftOut(
+        IReadOnlyList<BulkWriteRejection<Treatment>> inPart, IReadOnlyList<KeptSpan<Treatment>> kept)
+    {
+        var both = inPart.Where(r => r.Change is null && r.Record.Id is { Length: > 0 }).ToLookup(r => r.Record.Id);
+        var joined = kept.Where(k => both.Contains(k.Record.Id)).Select(k => k.Record.Id).ToHashSet();
+        return
+        [
+            .. inPart.Where(r => r.Change is not null || !joined.Contains(r.Record.Id)),
+            .. kept.Select(k => new BulkWriteRejection<Treatment>(
+                k.Position, k.Record,
+                string.Join(" ", [StateSpanWriteScopeGuard.KeptReason(k.Stored), .. both[k.Record.Id].Select(r => r.Reason)]))),
+        ];
+    }
 
     /// <summary>A copy of <paramref name="treatment"/> that a write over a stored one, which takes ids it holds, does not change.</summary>
     private static Treatment AsSent(Treatment treatment)
@@ -1003,7 +1009,7 @@ internal class TreatmentService : ITreatmentService
     }
 
     private Task RecordRejectedAsync(BulkWrite<Treatment> written) =>
-        RecordRejectedAsync([.. written.Rejected, .. written.StoredInPart]);
+        RecordRejectedAsync([.. written.Rejected, .. LeftOut(written.StoredInPart, written.SpansKept)]);
 
     private Task RecordRejectedAsync(IReadOnlyList<BulkWriteRejection<Treatment>> refused) =>
         _rejected is not null && refused.Count > 0
@@ -1075,7 +1081,6 @@ internal class TreatmentService : ITreatmentService
         {
             if (string.IsNullOrEmpty(sent.Id))
                 sent.Id = id;
-            await RecordKeptAsync([new KeptSpan<Treatment>(0, sent, kept[0])]);
             if (updated is null)
                 await _told.TellWriteAsync(ToldChanges.None, [], WrittenCopies(), began);
         }
@@ -1089,13 +1094,18 @@ internal class TreatmentService : ITreatmentService
 
         var answer = kept.Count > 0 ? sent : updated!;
 
+        IReadOnlyList<KeptSpan<Treatment>> keptSpan = kept.Count > 0 ? [new(0, sent, kept[0])] : [];
         var lost = treatment.IsSentAsChange ? UnreadDoseFields.LostOfSent(treatment) : UnreadDoseFields.LeftOut(treatment);
         if (treatment.IsValid == false || lost.Count == 0)
+        {
+            await RecordRejectedAsync(LeftOut([], keptSpan));
             return answer;
+        }
+
         var inPart = treatment.IsSentAsChange
             ? TreatmentRefusal.ChangedInPart(_logger, treatment, lost)
-            : TreatmentRefusal.StoredInPart(_logger, 0, treatment);
-        await RecordRejectedAsync([inPart]);
+            : TreatmentRefusal.StoredInPart(_logger, 0, kept.Count > 0 ? sent : treatment);
+        await RecordRejectedAsync(LeftOut([inPart], keptSpan));
         return TreatmentEcho.StoredInPart(answer, inPart.Reason);
     }
 
@@ -1215,7 +1225,7 @@ internal class TreatmentService : ITreatmentService
         // Uncancellable, since the edit has committed.
         var served = held ?? await _store.GetByIdAsync(existing.Id ?? id, CancellationToken.None);
         if (kept.Count > 0)
-            await RecordKeptAsync([new KeptSpan<Treatment>(0, existing, kept[0])]);
+            await RecordRejectedAsync(LeftOut([], [new KeptSpan<Treatment>(0, existing, kept[0])]));
 
         if (served is null && kept.Count > 0)
         {

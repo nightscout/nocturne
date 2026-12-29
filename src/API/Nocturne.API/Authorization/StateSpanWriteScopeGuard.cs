@@ -56,7 +56,7 @@ internal static class StateSpanWriteScopeGuard
             StateSpanCategory.PumpConnectivity => "a pump connection status",
             _ => "a time span of another kind",
         };
-        return $"This record is now stored as {span}, and an upload cannot change that. The stored span was kept.";
+        return $"The time span of this record is now stored as {span}, and an upload cannot change that. The stored span was kept.";
     }
 
     /// <summary>
