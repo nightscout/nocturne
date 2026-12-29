@@ -483,7 +483,7 @@ export function question(id: QuestionId, asker: Asker): Question {
             description: "You install it, and the data stays on your server.",
             facts: [
               "Cost: from nothing to a monthly price for a rented server.",
-              "Time: the installation is one more part of the setup.",
+              "Time: longer than with a provider, because you install it.",
               "Later: on most servers, Nocturne updates itself. In Home Assistant, you install each update. The backups and the rest of the server are your job.",
             ],
             icon: Server,

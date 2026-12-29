@@ -51,7 +51,7 @@ export function installPlaces(): InstallPlace[] {
       title: "Proxmox VE",
       facts: [
         "Cost: none on a server that you have.",
-        "Time: the installer needs 5 to 15 minutes. The steps before it take longer.",
+        "Time: the installer needs 5 to 15 minutes, and more while it waits for the ports. The steps before it take longer.",
         "Delay: you open ports on your router before it can finish.",
         "Later: Nocturne updates itself. The backups and the rest of the server are your job.",
       ],

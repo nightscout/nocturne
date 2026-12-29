@@ -30,8 +30,11 @@
     Its measure is whether the processor, network and memory each stayed below 20 percent of
     capacity for nearly all of that week. A Nocturne server for one person does very little work by
     that yardstick. Left alone, it is likely to be stopped after its first quiet week. There are two
-    ways to prevent that. Select one. This page then shows only that option, and the command in
-    <StepRef to="step-2" number={2} /> matches it.
+    ways to prevent that.
+    {#if !guide.inSetupGuide}
+      Select one. This page then shows only that option, and the command in
+      <StepRef to="step-2" number={2} /> matches it.
+    {/if}
   </p>
   <Callout type="tip" title="Which option to choose">
     Pay As You Go suits most people. It is a single change in the Oracle console and adds nothing to

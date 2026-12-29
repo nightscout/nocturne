@@ -140,7 +140,11 @@ function lastWords(guide: SharedGuideId, ownDomain: boolean): Words {
     case "proxmox":
       return {
         title: "Run the installer again",
-        body: ["The ports are open now, so the installer can finish.", CLAIM()],
+        body: [
+          "Do this only if the installer did not end with “Done”. The ports are open now, so it can finish.",
+          SAVE_KEY(),
+          CLAIM(),
+        ],
         device: "computer",
         sees: "The word “Done” from the installer.",
         fixes: [DNS(), RUN_AGAIN(), PROVIDER()],
@@ -347,11 +351,11 @@ const WORDS: Readonly<
       ? {
           title: "Run the installer",
           body: [
-            "The ports are not open yet, so the installer can end with “Waiting for DNS” or “Installed, not answering yet”. This is correct for now.",
-            SAVE_KEY(),
+            "Keep this window open. After the container is ready, the installer shows its address, and then it waits for the ports. Go to the next step while it waits.",
+            "It waits for up to 10 minutes for the domain, and then for up to 10 minutes for the site.",
           ],
           device: "computer",
-          sees: "The address of the new container and the instance key, at the end of the installer.",
+          sees: "The words “On your router, forward ports 80 and 443”, with the address of the container.",
           fixes: [TOKEN(), RUN_AGAIN(), PROVIDER()],
         }
       : {

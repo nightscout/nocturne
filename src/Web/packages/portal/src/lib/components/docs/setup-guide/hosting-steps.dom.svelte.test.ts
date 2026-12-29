@@ -260,7 +260,13 @@ it("says that Nocturne updates itself only where Watchtower does it", () => {
       /image: ".*\/watchtower:/.test(compose) &&
       env.includes("WATCHTOWER_POLL_INTERVAL=86400") &&
       /^NOCTURNE_API_IMAGE=.*:latest$/m.test(env) &&
-      /^NOCTURNE_WEB_IMAGE=.*:latest$/m.test(env)
+      /^NOCTURNE_WEB_IMAGE=.*:latest$/m.test(env) &&
+      // Watchtower looks only at a service with its label.
+      ["nocturne-api", "nocturne-web"].every((name) =>
+        new RegExp(`^  ${name}:\\n(?:(?!^  \\S).*\\n)*?.*watchtower\\.enable: "true"`, "m").test(
+          compose
+        )
+      )
     );
   };
   const later = (place: string) =>
@@ -323,6 +329,21 @@ it("has the command of Proxmox on both of its steps, and only the short answers 
   await showStep("run-installer");
   const answers = all("article > ol, article ol")[0].textContent!;
   expect(answers).not.toContain("DuckDNS");
+});
+
+it("sends a person to the ports of Proxmox while its installer waits for them", () => {
+  const script = readFileSync(
+    resolve(import.meta.dirname, "../../../../../../../../../deploy/proxmox/proxmox-install.sh"),
+    "utf8"
+  );
+  guide.answer("server", ["proxmox"]);
+  const says = (kind: StepKind) => stepText(stepOf(kind), "get-ready", guide.stepReader);
+  const [, words] = /“([^”]+)”/.exec(says("run-installer").sees)!;
+  // The installer says this before it waits.
+  expect(script).toContain(words);
+  expect(script.indexOf("  forward_notice\n")).toBeLessThan(script.indexOf("  run_installer ||"));
+  expect(says("run-installer").body.join(" ")).toContain("Go to the next step while it waits.");
+  expect(says("install-server").body[0]).toContain("only if the installer did not end with “Done”");
 });
 
 it("stops a person with the wrong Home Assistant at the first step", () => {

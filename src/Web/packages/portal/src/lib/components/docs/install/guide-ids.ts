@@ -91,7 +91,7 @@ export function installSteps(guide: SharedGuideId, ownDomain = false): readonly 
         domain,
         check,
         { kind: "run-installer", section: "step-1-run-the-installer" },
-        // The container has no address to forward the ports to before the first run.
+        // The installer shows the address of the container, and then waits for the ports.
         { kind: "open-ports", section: "ports" },
         { kind: "install-server", section: "run-again" },
       ];
