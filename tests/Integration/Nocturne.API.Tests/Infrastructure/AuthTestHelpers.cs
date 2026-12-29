@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Auth;
@@ -486,6 +487,18 @@ public static class AuthTestHelpers
         var client = fixture.CreateHttpClient("nocturne-api", "http");
         client.DefaultRequestHeaders.Add("Authorization", $"Bearer {accessToken}");
         return client;
+    }
+
+    /// <summary>A client with a token of a new member of the main tenant that holds <paramref name="scopes"/> alone.</summary>
+    public static async Task<HttpClient> CreateTokenClientAsync(
+        ApiIntegrationTestFixture fixture, NpgsqlConnection conn, string label, params string[] scopes)
+    {
+        var (subjectId, _) = await SeedAuthenticatedSubjectAsync(conn, await GetTenantIdAsync(conn), label);
+        using var member = CreateAuthenticatedSubjectClient(fixture, await IssueSessionTokenAsync(fixture, subjectId));
+        var response = await member.PostAsJsonAsync("/api/auth/direct-grants", new { label, scopes });
+        var body = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue(body);
+        return CreateBearerClient(fixture, JsonSerializer.Deserialize<JsonElement>(body).GetProperty("token").GetString()!);
     }
 
     /// <summary>

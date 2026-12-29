@@ -12,7 +12,7 @@ import {
 import type { EntryGroup } from "#lib/components/entries/entry-group.svelte.js";
 import { noBasalScheduleLabel } from "../chart-labels.svelte.js";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { bgLabel, formatCarbDisplay, formatInsulinDisplay, bgText } from "#lib/utils/formatting.js";
+import { bgLabel, formatCarbDisplay, formatInsulinDisplay } from "#lib/utils/formatting.js";
 import { measuredMgdl, rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 import { chartSpanStateLabel } from "../chart-labels.svelte";
 
@@ -53,9 +53,6 @@ export interface InspectionContext {
     recordId?: string;
     dataSource?: string;
   };
-  nearbyBgCheck?: {
-    glucose: number;
-  };
   previousGlucoseValue?: number;
   /** Whole minutes from the reading before to this one. */
   minutesSincePrevious?: number;
@@ -77,11 +74,6 @@ export interface PointInspection {
   readonly entry: EntryGroup | null;
   readonly activeDialog: InspectionDialog;
   readonly pickerOptions: InspectionPickerOption[];
-  /**
-   * The fingerstick reading near the point, in the person's unit; it has no view of its own to
-   * open.
-   */
-  readonly bgCheckSummary: string | null;
   inspect(time: Date, glucosePoint: InspectedGlucose, dataSource?: string): void;
   inspectFromTrack(time: Date): void;
   /** Opens the details of one entry, recorded at `time`. */
@@ -194,12 +186,6 @@ export function createPointInspection(
     return opts;
   });
 
-  const bgCheckSummary = $derived(
-    context?.nearbyBgCheck
-      ? `${bgText(context.nearbyBgCheck.glucose, glucoseUnits())} ${bgLabel(glucoseUnits())}`
-      : null
-  );
-
   function gatherContext(
     time: Date,
     point: InspectedGlucose | null,
@@ -220,7 +206,6 @@ export function createPointInspection(
     const basalDelivery = finders.findActiveBasalDelivery(time);
     const nearbyBol = finders.findNearbyBolus(time);
     const nearbyCarb = finders.findNearbyCarbs(time);
-    const nearbyCheck = finders.findNearbyBgCheck(time);
     const prevPoint = finders.findPreviousGlucose(readingTime);
     const isStale = finders.isStaleBasalTime(time);
 
@@ -240,7 +225,6 @@ export function createPointInspection(
       isStaleBasal: isStale,
       nearbyBolus: bolusContext(nearbyBol),
       nearbyCarbs: carbsContext(nearbyCarb),
-      nearbyBgCheck: nearbyCheck ? { glucose: nearbyCheck.glucose } : undefined,
       // A delta from an invalid reading measures the sensor's error, and one from or to a reading past the
       // sensor's range measures its stand-in: neither is a change in glucose.
       previousGlucoseValue:
@@ -260,7 +244,7 @@ export function createPointInspection(
     const hasDelivery = basal != null || basalDelivery != null;
     const hasTreatment = nearbyBol != null || nearbyCarb != null;
 
-    if (!hasDelivery && !hasTreatment && nearbyCheck == null && !offersMore(time)) {
+    if (!hasDelivery && !hasTreatment && !offersMore(time)) {
       activeDialog = "glucose";
     } else {
       activeDialog = "picker";
@@ -333,9 +317,6 @@ export function createPointInspection(
     },
     get pickerOptions() {
       return pickerOptions;
-    },
-    get bgCheckSummary() {
-      return bgCheckSummary;
     },
     inspect,
     inspectFromTrack,

@@ -65,6 +65,31 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
         (await ScheduledRatesAsync(Main)).Should().Equal(1.0);
     }
 
+    /// <summary>No status of the pump is near the bolus, so only the profile says which rate it ran over.</summary>
+    [Fact]
+    public async Task With_no_rate_of_the_pump_a_member_sees_the_split_of_the_owner_on_every_page_and_a_share_link_sees_none()
+    {
+        await PostProfileAsync(basal: 1);
+        await PostTempAsync(_start, rate: 2, minutes: 120, type: "FAKE_EXTENDED");
+        await RunJobAsync();
+        (await ScheduledRatesAsync(Main)).Should().OnlyContain(rate => rate == null);
+        await using var conn = await OpenPostgresAsync();
+        using var member = await AuthTestHelpers.CreateTokenClientAsync(
+            Fixture, conn, "Reports member", Scope.GlucoseRead, Scope.TreatmentsRead, Scope.ReportsRead);
+        using var share = await CreateShareClientAsync();
+
+        foreach (var (client, split) in new[] { (AuthenticatedClient, (2.0, 2.0)), (member, (2.0, 2.0)), (share, (4.0, 0.0)) })
+        {
+            ClearCaches();
+            (await SplitAsync(client)).Should().Be(split);
+            (await DailySplitAsync(client)).Should().Be(split);
+            (await HourlySplitAsync(client)).Should().Be(split);
+            (await BasalAnalysisAsync(client)).Should().Be(split.Item1);
+        }
+
+        (await ScheduledRatesAsync(Main)).Should().OnlyContain(rate => rate == null, "a rate of the profile is not stored");
+    }
+
     [Fact]
     public async Task Both_uploads_are_read_back_as_sent_and_the_temp_basal_gains_its_scheduled_rate()
     {
@@ -371,6 +396,16 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
         var days = statistics!["dailyData"]!.AsArray();
         return (Math.Round(days.Sum(d => (double)d!["basal"]!) * 100) / 100, Math.Round(days.Sum(d => (double)d!["bolus"]!) * 100) / 100);
     }
+
+    private async Task<(double Basal, double Bolus)> HourlySplitAsync(HttpClient client)
+    {
+        var statistics = await client.GetFromJsonAsync<JsonObject>("/api/v4/statistics/hourly-insulin-delivery" + Window);
+        var hours = statistics!["hours"]!.AsArray();
+        return (Math.Round(hours.Sum(h => (double)h!["basal"]!) * 10) / 10, Math.Round(hours.Sum(h => (double)h!["manualBolus"]!) * 10) / 10);
+    }
+
+    private async Task<double> BasalAnalysisAsync(HttpClient client) =>
+        (double)(await client.GetFromJsonAsync<JsonObject>("/api/v4/statistics/basal-analysis" + Window))!["stats"]!["totalDelivered"]!;
 
     /// <summary>The rates of the extended bolus that the chart draws apart from the basal.</summary>
     private async Task<List<double?>> ChartBolusRatesAsync(HttpClient client)
