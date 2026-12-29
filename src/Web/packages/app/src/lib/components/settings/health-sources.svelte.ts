@@ -22,7 +22,20 @@ export function healthMetricLabel(metric: HealthSourceMetric): string {
   return metric === "steps" ? "Steps" : "Heart rate";
 }
 
+/**
+ * The connector that copies another Nocturne names the source it copied after its own name and a
+ * slash.
+ */
+const copyPrefix = "nocturne-remote-connector/";
+
+/** Whether a listed source holds records that the connector with this data source stored. */
+export function isSourceOf(source: string | undefined, connector: string): boolean {
+  return source === connector || source?.startsWith(`${connector}/`) === true;
+}
+
 export function healthSourceName(source: string | undefined): string {
+  if (source?.toLowerCase().startsWith(copyPrefix))
+    return `${healthSourceName(source.slice(copyPrefix.length))} (from the followed Nocturne)`;
   return getDataSourceDisplayName(source) ?? "Records with no source name";
 }
 

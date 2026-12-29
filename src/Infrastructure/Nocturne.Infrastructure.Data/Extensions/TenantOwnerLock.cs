@@ -78,6 +78,26 @@ internal static class TenantOwnerLock
         return isDemo;
     }
 
+    /// <summary>
+    /// Takes the subject's row <c>FOR KEY SHARE</c> when it can be had at once, and says whether it was: false when
+    /// there is no such subject, or another transaction holds the row <c>FOR UPDATE</c>.
+    /// </summary>
+    /// <remarks>
+    /// It never waits, so it cannot close a cycle and is no step of the lock order: a write may ask it for a subject it
+    /// learns of under its later locks, and does without naming one it does not get.
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">No transaction is open on the context.</exception>
+    internal static async Task<bool> TryLockSubjectRowSharedAsync(this NocturneDbContext db, Guid subjectId, CancellationToken ct)
+    {
+        if (!db.Database.IsNpgsql())
+            return await db.Subjects.AnyAsync(s => s.Id == subjectId, ct);
+
+        RequireTransaction(db);
+        return (await db.Database
+            .SqlQuery<int>($"""SELECT 1 AS "Value" FROM subjects WHERE id = {subjectId} FOR KEY SHARE SKIP LOCKED""")
+            .ToListAsync(ct)).Count > 0;
+    }
+
     private static void RequireTransaction(NocturneDbContext db)
     {
         if (db.Database.CurrentTransaction is null)

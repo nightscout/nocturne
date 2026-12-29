@@ -27,6 +27,9 @@ public sealed class ProfileActivationDto
 
     public string? EnteredBy { get; set; }
 
+    /// <summary>Whether the switch was uploaded with the flag of an announcement.</summary>
+    public bool IsAnnouncement { get; set; }
+
     public bool IsTemporary { get; set; }
 
     public long StartMills { get; set; }
@@ -45,6 +48,7 @@ public sealed class ProfileActivationDto
         DataSource = activation.DataSource,
         Notes = activation.AdditionalProperties?.GetValueOrDefault(ProfileActivation.NotesKey)?.ToString(),
         EnteredBy = activation.EnteredBy,
+        IsAnnouncement = UploadedRest.HoldsAnnouncement(activation.AdditionalProperties),
         IsTemporary = activation.IsTemporary,
         StartMills = activation.Mills,
         EndMills = activation.EndMills,

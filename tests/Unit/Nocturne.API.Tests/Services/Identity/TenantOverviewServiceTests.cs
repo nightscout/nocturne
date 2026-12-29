@@ -228,6 +228,23 @@ public partial class TenantOverviewServiceTests : TenantOverviewDatabases
     }
 
     [Fact]
+    public async Task GetOverview_aReadingExactlyOnALimitItsRuleIncludes_hasTheStatusOfTheAlert()
+    {
+        var subjectId = Guid.NewGuid();
+        var options = NewOptions();
+        var tenantId = SeedMembership(options, subjectId, "family", [Scope.GlucoseRead, Scope.AlertsRead]);
+        SeedActiveExcursion(options, tenantId, AlertRuleSeverity.Warning,
+            conditionParams: """{"schema_version":2,"operator":"<=","value":95}""");
+
+        var response = await NewService(options, new SensorGlucose { Mgdl = 95, Timestamp = DateTime.UtcNow.AddMinutes(-2) })
+            .GetOverviewAsync(subjectId, OverviewRuleSet.All, PeopleQuery.Empty);
+
+        var item = response.Tenants.Should().ContainSingle().Subject;
+        item.Status.Should().Be(GlucoseStatus.Low);
+        item.Thresholds.Should().Be(Defaults with { Low = 95 });
+    }
+
+    [Fact]
     public async Task GetOverview_otherTenantsRulesAndExcursions_doNotLeakAcrossTenants()
     {
         var subjectId = Guid.NewGuid();

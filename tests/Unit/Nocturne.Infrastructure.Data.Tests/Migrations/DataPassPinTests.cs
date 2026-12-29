@@ -178,6 +178,9 @@ public class DataPassPinTests
             share policy discrepancy_analyses: removed
             share policy discrepancy_details: removed
             """),
+        ("20261229032435_KeyTheMigrationSourceDigests", """
+            migration source digests: 081c0126c0b60182
+            """),
     ];
 
     /// <summary>
@@ -424,6 +427,9 @@ public class DataPassPinTests
             ["key ring protection"] = SourceHash(
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Security/KeyRingProtection.cs",
                 "src/Infrastructure/Nocturne.Infrastructure.Data/Security/KeyRingXmlEncryption.cs"),
+            ["migration source digests"] = SourceHash(
+                "src/API/Nocturne.API/Services/Migration/MigrationSourceHashRewrite.cs",
+                "src/Connectors/Nocturne.Connectors.Core/Utilities/HashUtils.cs"),
             ["storage parameters"] = Hash(string.Join("\n", TenantTableStorageParameters.All.Select(p => $"{p.Name}={p.Ceiling}"))),
         };
         foreach (var table in ShareRlsPolicy.TenantScopedTableNames(context.Model))

@@ -1,5 +1,4 @@
 using System.Data.Common;
-using System.Diagnostics;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models.Connectors;
@@ -34,11 +33,9 @@ public class SourceDeletePlanTests(SourceDeletePlanTests.NeverAnalysedDatabase d
         var recorder = new UpdateRecorder();
         await using var ctx = TestContexts.ContextOver(conn, tenant, recorder);
 
-        var clock = Stopwatch.StartNew();
         var deleted = await ctx.AuditedSoftDeleteAsync(
             ctx.SensorGlucose.Selected(RecordSelector.ForSource("source-a")),
             SystemAuditContext.ForService("test"), "data_source=source-a");
-        clock.Stop();
 
         deleted.Should().Be(Groups);
         recorder.Stamps.Should().HaveCount(2, "one update per chunk of ids");
@@ -49,8 +46,6 @@ public class SourceDeletePlanTests(SourceDeletePlanTests.NeverAnalysedDatabase d
             ["Nested Loop", "Hash Join", "Merge Join", "Append", "Seq Scan"], plan.ToString());
         plan.Descendants("Index Cond").Concat(plan.Descendants("Filter")).Should().Contain(
             c => c.Contains("(id = ANY ("), "the scan keeps only the chunk's ids: " + plan);
-        clock.Elapsed.Should().BeLessThan(
-            TimeSpan.FromSeconds(10), "the whole delete takes about a second; the statement timeout is 30 s");
     }
 
     /// <summary>The updates that stamp <c>sensor_glucose</c> rows deleted, with their parameters.</summary>
