@@ -163,10 +163,11 @@ internal interface IV4ToLegacyProjectionService
     Task<Treatment?> GetUploadedStateSpanTreatmentAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// Every upload stored at <paramref name="mills"/>, as <see cref="GetUploadAsync"/> gives one, those behind another copy
-    /// included.
+    /// Every upload stored at one of <paramref name="instants"/>, as <see cref="GetUploadAsync"/> gives one, those behind
+    /// another copy included. Uploads at different instants are not paired
+    /// (<see cref="GetProjectedTreatmentsAtAsync"/>).
     /// </summary>
-    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default);
+    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(IReadOnlyCollection<long> instants, CancellationToken ct = default);
 
     /// <summary>
     /// The treatment id the span each of <paramref name="ids"/> names was written under, for a span written from a

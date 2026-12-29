@@ -175,8 +175,9 @@ internal interface ILegacyTreatmentTable : ILegacyTreatmentLookup
         CancellationToken ct
     );
 
-    /// <summary>Every live record that starts exactly at <paramref name="instant"/>, non-primary copies included.</summary>
-    Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(NocturneDbContext context, DateTime instant, CancellationToken ct);
+    /// <summary>Every live record that starts exactly at one of <paramref name="instants"/>, non-primary copies included.</summary>
+    Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
+        NocturneDbContext context, IReadOnlyCollection<DateTime> instants, CancellationToken ct);
 
     /// <summary>
     /// A page of records changed at or after <paramref name="cursorMills"/>, oldest first, ending on
@@ -517,8 +518,8 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
-        NocturneDbContext context, DateTime instant, CancellationToken ct) =>
-        [.. (await Table(context).AsNoTracking().AtInstants([instant]).InObservationOrder(descending: true).ToListAsync(ct)).Select(Fetch)];
+        NocturneDbContext context, IReadOnlyCollection<DateTime> instants, CancellationToken ct) =>
+        [.. (await Table(context).AsNoTracking().AtInstants(instants).InObservationOrder(descending: true).ToListAsync(ct)).Select(Fetch)];
 
     private IQueryable<TEntity> At(NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
     {
@@ -874,8 +875,8 @@ internal sealed class LegacyStateSpanTable(
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
-        NocturneDbContext context, DateTime instant, CancellationToken ct) =>
-        [.. (await InStartOrder(Rows(context).AtInstants([instant]), descending: true).ToListAsync(ct)).Select(Fetched)];
+        NocturneDbContext context, IReadOnlyCollection<DateTime> instants, CancellationToken ct) =>
+        [.. (await InStartOrder(Rows(context).AtInstants(instants), descending: true).ToListAsync(ct)).Select(Fetched)];
 
     /// <inheritdoc />
     /// <remarks>As it runs when no copy is shown: which copies are shown is read before it.</remarks>
@@ -1271,8 +1272,8 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     /// <inheritdoc />
     /// <remarks>An activation is never linked as a duplicate.</remarks>
     public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
-        NocturneDbContext context, DateTime instant, CancellationToken ct) =>
-        [.. (await At(context, [instant]).ToListAsync(ct)).Select(row => Fetched(context, row))];
+        NocturneDbContext context, IReadOnlyCollection<DateTime> instants, CancellationToken ct) =>
+        [.. (await At(context, instants).ToListAsync(ct)).Select(row => Fetched(context, row))];
 
     private static IQueryable<ProfileActivationEntity> At(
         NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
