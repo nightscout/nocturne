@@ -90,14 +90,24 @@ public class TenantController : ControllerBase
     [RemoteCommand(Invalidates = ["GetAll", "GetById"])]
     [ProducesResponseType(typeof(TenantDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Update(
         Guid id, [FromBody] UpdateTenantRequest request, CancellationToken ct)
     {
         if (!await IsCallerTenantOwnerAsync(id, ct))
             return Forbid();
 
-        var tenant = await _tenantService.UpdateAsync(id, request.DisplayName, request.IsActive, request.AllowAccessRequests, ct);
-        return Ok(tenant);
+        try
+        {
+            return Ok(await _tenantService.UpdateAsync(id, request.DisplayName, request.IsActive, request.AllowAccessRequests, ct));
+        }
+        catch (TenantDeletionStartedException)
+        {
+            return this.ProblemWithCode(
+                TenantDeletionStartedException.Code,
+                "The deletion of this site has started, so it cannot be made active again.",
+                StatusCodes.Status409Conflict);
+        }
     }
 
     /// <inheritdoc cref="ITenantService.AddMemberAsync"/>
@@ -159,6 +169,7 @@ public class TenantController : ControllerBase
             : this.BadRequestProblem(result.ErrorDescription, title: result.ErrorDescription);
     }
 
+    /// <inheritdoc cref="ITenantService.DeleteAsync"/>
     [HttpDelete("{id:guid}")]
     [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]

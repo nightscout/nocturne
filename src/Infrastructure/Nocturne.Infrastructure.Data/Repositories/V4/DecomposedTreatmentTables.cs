@@ -348,6 +348,9 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override async Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
     {
         var rows = Under(db, legacyIds).AsNoTracking();
+        if (rows is IQueryable<BolusCalculationEntity> calculations)
+            return await CalculationsAsync(db, calculations, ct);
+
         var keyed = rows is IQueryable<TempBasalEntity> temps
             ? temps.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, e.SyncIdentifier, IsExtendedBolus = e.ExtendedBolusRate != null })
             : IsSyncKeyed
@@ -355,6 +358,22 @@ internal sealed class DecomposedTreatmentTable<T>(
             : rows.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, SyncIdentifier = (string?)null, IsExtendedBolus = false });
         return [.. (await keyed.ToListAsync(ct))
             .Select(e => new StoredGroupRow(Model, e.LegacyId!, e.CorrelationId, e.DataSource, e.SyncIdentifier, e.IsExtendedBolus))];
+    }
+
+    private async Task<List<StoredGroupRow>> CalculationsAsync(
+        NocturneDbContext db, IQueryable<BolusCalculationEntity> rows, CancellationToken ct)
+    {
+        var calculations = (await rows.ToListAsync(ct)).ConvertAll(BolusCalculationMapper.ToDomainModel);
+        if (calculations.Count == 0)
+            return [];
+
+        Guid?[] ids = [.. calculations.Select(c => (Guid?)c.Id)];
+        var boluses = (await db.Boluses.AsNoTracking().Where(b => ids.Contains(b.BolusCalculationId)).ToListAsync(ct))
+            .ConvertAll(BolusMapper.ToDomainModel);
+        return calculations.ConvertAll(c => new StoredGroupRow(
+            Model, c.LegacyId!, c.CorrelationId, c.DataSource, SyncIdentifier: null,
+            IsUploadedCalculation: TreatmentUploadedEventType.For(
+                c, boluses.Find(b => b.BolusCalculationId == c.Id && b.LegacyId == c.LegacyId)) is not null));
     }
 
     internal override async Task<IReadOnlyList<IV4Record>> StoredAtAsync(NocturneDbContext db, DateTime[] times, CancellationToken ct) =>
