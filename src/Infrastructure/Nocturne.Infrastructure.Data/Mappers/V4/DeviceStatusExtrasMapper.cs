@@ -23,6 +23,7 @@ public static class DeviceStatusExtrasMapper
             CorrelationId = model.CorrelationId,
             Timestamp = model.Timestamp,
             Device = model.Device,
+            DataSource = model.DataSource,
             UtcOffset = model.UtcOffset,
             ExtrasJson = model.Extras is { Count: > 0 }
                 ? JsonSerializer.Serialize(model.Extras)
@@ -44,6 +45,7 @@ public static class DeviceStatusExtrasMapper
             CorrelationId = entity.CorrelationId,
             Timestamp = entity.Timestamp,
             Device = entity.Device,
+            DataSource = entity.DataSource,
             UtcOffset = entity.UtcOffset,
             Extras = MapperHelpers.DeserializeJson<Dictionary<string, object?>>(
                 entity.ExtrasJson
@@ -54,7 +56,8 @@ public static class DeviceStatusExtrasMapper
     }
 
     /// <summary>
-    /// Update existing entity with data from domain model
+    /// Update existing entity with data from domain model. The data source is provenance and stays
+    /// (<see cref="Extensions.StoredDataSourceExtensions"/>).
     /// </summary>
     /// <param name="entity">The database entity to update.</param>
     /// <param name="model">The domain model containing updated data.</param>

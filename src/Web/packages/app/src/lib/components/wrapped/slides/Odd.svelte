@@ -18,13 +18,7 @@
     vessel,
     vesselFor,
   } from "../formations/odd-formations.js";
-  import {
-    columnWidth,
-    countHistogram,
-    countScale,
-    fineX,
-    ticksOn,
-  } from "../formations/trivia-formations.js";
+  import { countHistogram, countScale, fineX, ticksOn } from "../formations/trivia-formations.js";
   import SlideBody from "./SlideBody.svelte";
   import { landmarkWords, routeWords, vesselLine, vesselName, zonePlace } from "./names.svelte.js";
   import {
@@ -105,13 +99,7 @@
       style:--d="1700ms"
     >
       It came up <strong>{numberText(fav.times ?? 0)} times</strong>, more than any other number.
-      {#if (scale.fold ?? 1) > 1}
-        Each column is {shownText(columnWidth(scale), view.unit)} {view.unitLabel} wide, as tall as
-        the count of readings in it. The bright column holds {shownText(fav.value ?? 0, view.unit)}.
-      {:else}
-        Each column is one value, as tall as the count of readings that showed it.
-      {/if}
-      The dots are a sample of your readings.
+      The pink column holds {shownText(fav.value ?? 0, view.unit)}.
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.ClockMatch && slide.clockMatch}
@@ -124,6 +112,7 @@
     </p>
     <div
       class="plot clock"
+      data-square
       use:plot={{
         slide: entry,
         build: clockMatches(match.matches ?? [], (v) => shownToMgdl(v, view.unit)),
@@ -244,8 +233,8 @@
     >
       You entered it <strong>{numberText(carbs.times ?? 0)} times</strong>.
       {per === 1
-        ? "Each dot is one carb entry, stacked by size."
-        : `Each dot is about ${numberText(per)} carb entries, stacked by size.`}
+        ? "Each dot is one carb entry."
+        : `Each dot is about ${numberText(per)} carb entries.`}
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.SignatureBolus && slide.signatureBolus}
@@ -283,8 +272,8 @@
     >
       You gave it <strong>{numberText(dose.times ?? 0)} times</strong>, more than any other dose.
       {per === 1
-        ? "Each dot is one dose you gave, stacked by size."
-        : `Each dot is about ${numberText(per)} doses you gave, stacked by size.`}
+        ? "Each dot is one dose you gave."
+        : `Each dot is about ${numberText(per)} doses you gave.`}
     </p>
   </SlideBody>
 {:else if slide.kind === WrappedSlideKind.Teacup && slide.teacup}
@@ -296,7 +285,7 @@
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
       All year, your insulin came to <em>{numberText(ml, 1)} mL</em>.
     </p>
-    <div class="plot cup" use:plot={{ slide: entry, build: vessel(held.fill) }}>
+    <div class="plot cup" data-square use:plot={{ slide: entry, build: vessel(held.fill) }}>
       <svg viewBox="0 0 100 100" aria-hidden="true" class="wrapped-rise" style:--d="1600ms">
         <path d={vesselPath} class="cup-line" />
       </svg>

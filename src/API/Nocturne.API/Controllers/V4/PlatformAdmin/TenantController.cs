@@ -160,7 +160,6 @@ public class TenantController : ControllerBase
 
     /// <inheritdoc cref="ITenantService.AddMemberAsync"/>
     [HttpPost("{id:guid}/members")]
-    [RemoteCommand(Invalidates = ["GetById"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -188,7 +187,6 @@ public class TenantController : ControllerBase
 
     /// <inheritdoc cref="ITenantService.RemoveMemberAsync"/>
     [HttpDelete("{id:guid}/members/{subjectId:guid}")]
-    [RemoteCommand(Invalidates = ["GetById"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -219,7 +217,6 @@ public class TenantController : ControllerBase
 
     /// <inheritdoc cref="ITenantService.DeleteAsync"/>
     [HttpDelete("{id:guid}")]
-    [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Delete(Guid id, CancellationToken ct)
@@ -244,7 +241,6 @@ public class TenantController : ControllerBase
 
     /// <inheritdoc cref="ITenantService.ProvisionWithOwnerAsync"/>
     [HttpPost("provision")]
-    [RemoteCommand(Invalidates = ["GetAll"])]
     [ProducesResponseType(typeof(ProvisionResult), StatusCodes.Status201Created)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -306,7 +302,6 @@ public class TenantController : ControllerBase
     /// provider or the issuer is not that provider's.
     /// </summary>
     [HttpPost("{id:guid}/members/{subjectId:guid}/credentials/oidc")]
-    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
@@ -355,7 +350,6 @@ public class TenantController : ControllerBase
 
     /// <summary>Removes a passkey credential from a member subject.</summary>
     [HttpDelete("{id:guid}/members/{subjectId:guid}/credentials/passkey/{credentialId:guid}")]
-    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]
@@ -377,7 +371,6 @@ public class TenantController : ControllerBase
 
     /// <summary>Removes an OIDC identity from a member subject.</summary>
     [HttpDelete("{id:guid}/members/{subjectId:guid}/credentials/oidc/{identityId:guid}")]
-    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status404NotFound)]

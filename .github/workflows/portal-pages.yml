@@ -24,6 +24,8 @@ on:
       - 'crates/**'
       # Links into the API reference are checked against its pages.
       - 'docs/api-descriptions/**'
+      # The values file that the Kubernetes guide shows.
+      - 'deploy/helm/nocturne/ci/guide-values.yaml'
       - 'src/Web/pnpm-lock.yaml'
       - '.github/workflows/portal-pages.yml'
   # The same build without the deploy, so a page that does not prerender fails its pull request.

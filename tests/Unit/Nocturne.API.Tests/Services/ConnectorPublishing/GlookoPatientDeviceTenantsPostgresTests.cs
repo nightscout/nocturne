@@ -61,20 +61,20 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
     private PatientDeviceRepository Devices(Guid tenant) =>
         new(Context(tenant).AsFactory(), NullLogger<PatientDeviceRepository>.Instance, TimeProvider.System);
 
-    private async Task SyncAsync(Guid tenant, IPatientDeviceHistory? history = null, params PatientDevice[] sent)
+    private async Task SyncAsync(Guid tenant, params PatientDevice[] sent)
     {
         var publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(),
             Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IPatientDeviceStamper>(), history ?? Mock.Of<IPatientDeviceHistory>(h => h.ExplainAsync(It.IsAny<PatientDevice?>(), It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()) == Task.FromResult(true)), Mock.Of<IPrimaryCgm>(),
+            Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(),
             new AuditContext(),
             Mock.Of<IApsSnapshotRepository>(),
             Devices(tenant),
             Mock.Of<IPumpSnapshotRepository>(),
             Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<ITreatmentService>(),
-            Mock.Of<IDecomposedDeviceStatusKeys>(), TimeProvider.System,
-            new InMemoryConnectorStateStore(), new PublishSkipTally(),
+            Mock.Of<IDecomposedDeviceStatusKeys>(), AidConfigurationDoubles.Recorder(), TimeProvider.System,
+            new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<DevicePublisher>.Instance);
@@ -127,14 +127,11 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
             Model = "G7",
             SerialNumber = new string('x', 257),
         };
-        var history = new Mock<IPatientDeviceHistory>();
-        history.Setup(h => h.ExplainAsync(It.IsAny<PatientDevice?>(), It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
-        await SyncAsync(tenant, history.Object, refused, Sent());
+        await SyncAsync(tenant, refused, Sent());
 
         var stored = (await StoredIdsAsync(tenant)).Should().ContainSingle().Subject;
-        history.Verify(h => h.ExplainAsync(null, It.Is<PatientDevice>(d => d.Id == stored), It.IsAny<CancellationToken>()), Times.Once);
-        history.VerifyNoOtherCalls();
+        (await Devices(tenant).GetUnexplainedAsync()).Should().ContainSingle().Which.Device.Id.Should().Be(stored);
     }
 
     [Fact]

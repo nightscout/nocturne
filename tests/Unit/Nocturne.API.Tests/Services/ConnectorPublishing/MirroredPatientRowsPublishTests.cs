@@ -20,8 +20,8 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Infrastructure.Data.Services;
 using Npgsql;
-using Nocturne.Tests.Shared.Connectors;
 
 namespace Nocturne.API.Tests.Services.ConnectorPublishing;
 
@@ -38,10 +38,18 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
 
     private static readonly DateTimeOffset Now = new(2026, 5, 1, 12, 0, 0, TimeSpan.Zero);
 
+    private readonly FakeTimeProvider _clock = new(Now);
     private readonly Mock<IDeviceService> _deviceService = new();
-    private readonly Mock<IDeviceReattributionService> _reattribution = new();
+    private readonly Mock<IDeviceReattributionService> _reattribution = Matching();
     private readonly Mock<ISensorSessionInferenceRunner> _inference = new();
     private readonly Mock<IPrimaryCgm> _primaryCgm = new();
+
+    private static Mock<IDeviceReattributionService> Matching()
+    {
+        var mock = new Mock<IDeviceReattributionService>();
+        mock.Setup(r => r.ReattributeForDeviceAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>())).ReturnsAsync(0);
+        return mock;
+    }
 
     private NocturneDbContext Context(Guid tenant) => TestContexts.Context(database.AppConnectionString, tenant);
 
@@ -55,7 +63,7 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
     }
 
     private PatientDeviceRepository Devices(Guid tenant) =>
-        new(new SuppliedContextFactory(() => Context(tenant)), NullLogger<PatientDeviceRepository>.Instance, TimeProvider.System);
+        new(new SuppliedContextFactory(() => Context(tenant)), NullLogger<PatientDeviceRepository>.Instance, _clock);
 
     private DevicePublisher Publisher(Guid tenant)
     {
@@ -63,17 +71,17 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
         return new DevicePublisher(
             Mock.Of<IDeviceStatusService>(), Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(),
             new PatientDeviceHistory(
-                _deviceService.Object, _reattribution.Object, _inference.Object, accessor, NullLogger<PatientDeviceHistory>.Instance),
+                _deviceService.Object, Devices(tenant), _reattribution.Object, _inference.Object, accessor, new CategoryReadContext(), _clock, NullLogger<PatientDeviceHistory>.Instance),
             _primaryCgm.Object,
             new AuditContext(), Mock.Of<IApsSnapshotRepository>(),
             Devices(tenant),
             Mock.Of<IPumpSnapshotRepository>(), Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(),
-            Mock.Of<IDecomposedDeviceStatusKeys>(), new FakeTimeProvider(Now), new InMemoryConnectorStateStore(), new PublishSkipTally(), accessor,
+            Mock.Of<IDecomposedDeviceStatusKeys>(), AidConfigurationDoubles.Recorder(), _clock, new PublishSkipTally(), accessor,
             Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
     }
 
     private static Task<MirroredRows?> MirrorAsync(DevicePublisher publisher, IReadOnlyCollection<Guid> before, params PatientDevice[] devices) =>
-        publisher.MirrorPatientDevicesAsync(devices, before, [], DataSources.NocturneRemoteConnector);
+        publisher.MirrorPatientDevicesAsync(devices, before, DataSources.NocturneRemoteConnector);
 
     private static PatientDevice Device(
         Guid id, DeviceCategory category = DeviceCategory.InsulinPump, string? serial = null, DateOnly? end = null) => new()
@@ -131,44 +139,42 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
         storedAtReattribution.Should().Equal(2, 2);
         _inference.Verify(r => r.RunAsync(
             It.IsAny<Core.Contracts.Multitenancy.TenantContext>(),
-            It.IsAny<Func<ISensorSessionInferenceService, CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Once);
+            It.IsAny<Func<ISensorSessionInferenceService, CancellationToken, Task>>(), It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
-    public async Task ALaterSyncRedoesTheHistoryOnlyOfADeviceWhoseDatesChangedOrThatDidNotFinishBefore()
+    public async Task ALaterSyncRedoesTheHistoryOnlyOfADeviceWhoseDatesChangedOrThatNoSyncIsKnownToHaveCopied()
     {
         var tenant = await SeedTenantAsync();
-        var (kept, ended, unfinished) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
+        var (kept, ended, unlisted) = (Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7());
         (await Publisher(tenant).HasPatientDevicesAsync()).Should().BeFalse();
-        await MirrorAsync(Publisher(tenant), [], Device(kept), Device(ended), Device(unfinished));
+        await MirrorAsync(Publisher(tenant), [], Device(kept), Device(ended), Device(unlisted));
         (await Publisher(tenant).HasPatientDevicesAsync()).Should().BeTrue();
         _reattribution.Invocations.Clear();
 
         var rows = await MirrorAsync(
-            Publisher(tenant), [kept, ended], Device(kept), Device(ended, end: new DateOnly(2026, 3, 31)), Device(unfinished));
+            Publisher(tenant), [kept, ended], Device(kept), Device(ended, end: new DateOnly(2026, 3, 31)), Device(unlisted));
 
         _reattribution.Invocations.Select(i => ((PatientDevice)i.Arguments[0]!).Id).Should()
-            .BeEquivalentTo([rows!.HeldCopyOf(ended), rows.HeldCopyOf(unfinished)]);
+            .BeEquivalentTo([rows!.HeldCopyOf(ended), rows.HeldCopyOf(unlisted)]);
     }
 
+    /// <summary>The sync succeeds: the rows are stored, and the job goes through the one that is left.</summary>
     [Fact]
-    public async Task AnEditWhoseReattributionFailedIsGoneThroughAgainWhenItIsNamedAsUnfinished()
+    public async Task ACopyThatWasNotGivenItsRecordsIsListedAndTheNextSyncLeavesItToTheJob()
     {
         var tenant = await SeedTenantAsync();
         var id = Guid.CreateVersion7();
-        PatientDevice Edited() => Device(id, end: new DateOnly(2026, 3, 31));
-        await MirrorAsync(Publisher(tenant), [], Device(id));
         _reattribution
-            .SetupSequence(r => r.ReattributeForDeviceAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new NpgsqlException("down", new TimeoutException()))
-            .ReturnsAsync(1);
-        _reattribution.Invocations.Clear();
+            .Setup(r => r.ReattributeForDeviceAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new NpgsqlException("down", new TimeoutException()));
 
-        (await MirrorAsync(Publisher(tenant), [id], Edited())).Should().BeNull();
-        (await Publisher(tenant).MirrorPatientDevicesAsync([Edited()], [id], [id], DataSources.NocturneRemoteConnector))
-            .Should().NotBeNull();
+        var rows = await MirrorAsync(Publisher(tenant), [], Device(id));
+        _clock.Advance(IPatientDeviceRepository.ExplainDelay);
+        await MirrorAsync(Publisher(tenant), [id], Device(id));
 
-        _reattribution.Invocations.Should().HaveCount(2);
+        _reattribution.Invocations.Should().ContainSingle();
+        (await Devices(tenant).GetUnexplainedAsync()).Should().ContainSingle().Which.Device.Id.Should().Be(rows!.HeldCopyOf(id)!.Value);
     }
 
     [Fact]
@@ -200,17 +206,6 @@ public sealed class MirroredPatientRowsPublishTests(MirroredPatientRowsPublishTe
         await MirrorAsync(Publisher(tenant), [named, other], Cgm(named, 1), Cgm(other, -5));
 
         (await StoredAsync(tenant)).OrderBy(d => d.Rank).Select(d => d.Id).First().Should().Be(copy);
-    }
-
-    [Fact]
-    public async Task AFailedReattributionFailsThePublish()
-    {
-        var tenant = await SeedTenantAsync();
-        _reattribution
-            .Setup(r => r.ReattributeForDeviceAsync(It.IsAny<PatientDevice>(), It.IsAny<CancellationToken>()))
-            .ThrowsAsync(new NpgsqlException("down", new TimeoutException()));
-
-        (await MirrorAsync(Publisher(tenant), [], Device(Guid.CreateVersion7()))).Should().BeNull();
     }
 
     [Fact]

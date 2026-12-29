@@ -190,6 +190,10 @@ internal class TreatmentReadService : ITreatmentStore
     public Task<SplitUpload?> GetSplitUploadAsync(string legacyId, CancellationToken ct = default) => _store.GetSplitUploadAsync(legacyId, ct);
 
     /// <inheritdoc />
+    public Task<Treatment> WithBesideAsync(Treatment dose, string legacyId, CancellationToken ct = default) =>
+        _store.WithBesideAsync(dose, legacyId, ct);
+
+    /// <inheritdoc />
     public Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default) => _store.GetWholeAsync(id, ct);
 
     /// <inheritdoc />
@@ -520,9 +524,9 @@ internal class TreatmentReadService : ITreatmentStore
         _projection.GetReshapedAsync(write, besideStored, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyCollection<SentDocument>> GetDeletedDocumentsAsync(
+    public async Task<IReadOnlyCollection<DeletedDocument>> GetDeletedDocumentsAsync(
         IReadOnlyCollection<Guid> rows, bool asOneDocument, CancellationToken ct = default) =>
-        [.. (await _sentRecords.GetDeletedDocumentsAsync(rows, asOneDocument, ct)).Where(d => !d.HeldLive).Select(d => d.Document).Distinct()];
+        [.. (await _sentRecords.GetDeletedDocumentsAsync(rows, asOneDocument, ct)).Where(d => !d.HeldLive)];
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(

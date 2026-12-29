@@ -36,7 +36,7 @@ public class NightscoutDeviceStatusWriteBackSink(
     protected override string Endpoint => "/api/v1/devicestatus";
 
     /// <remarks>The copy an edit made of a status that came from upstream is all that is left of it there, so only a proven one goes.</remarks>
-    protected override async Task<IReadOnlyCollection<SentDocument>> OwnDocumentsOfAsync(DeviceStatus sent, CancellationToken ct) =>
+    protected override async Task<IReadOnlyCollection<SentDocument>> DocumentsOfAsync(DeviceStatus sent, CancellationToken ct) =>
         sent.Id is { Length: > 0 } id ? OwnDocuments(await sentIds.GetSentIdsAsync([id], ct)) : [];
 
     protected override bool IsAlreadyStored(string refusal)
@@ -52,13 +52,24 @@ public class NightscoutDeviceStatusWriteBackSink(
             return false;
 
         if (!await SendAsync(
-                config, HttpMethod.Post, new[] { UpstreamIdentityJson.Payload(item, id: null, id) }, null, ct))
+                config, HttpMethod.Post, new[] { UpstreamIdentityJson.Payload(item, id: null, IdentifierOf(item)) }, null, ct))
             return false;
 
         foreach (var old in held)
             await RemoveAsync(config, old, ct);
         return true;
     }
+
+    /// <summary>
+    /// The id a copy is found by later. A status named by the uuid of its row takes the ObjectId of that uuid as its id
+    /// once an edit adds a snapshot, so its copy goes under that from the start.
+    /// </summary>
+    private static string? IdentifierOf(DeviceStatus item) =>
+        item.AnchorId is { } row && item.Id == row.ToString() ? MongoObjectId.FromGuid(row) : item.Id;
+
+    /// <inheritdoc/>
+    protected override bool IsSentUnder(UpstreamCopy copy, string id) =>
+        base.IsSentUnder(copy, id) || (Guid.TryParse(id, out var row) && base.IsSentUnder(copy, MongoObjectId.FromGuid(row)));
 
     /// <remarks>
     /// A create goes under the ObjectId its id comes to, which up to 15.0.6 is stored as a string, and only a lookup of
@@ -85,6 +96,7 @@ public class NightscoutDeviceStatusWriteBackSink(
             .Select(item => new SentDocument(item.Id!, IsNocturnes: true))], CancellationToken.None);
 
     public Task<TResult> DeletingAsync<TResult>(
-        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default) =>
-        DeletingAsync(sentIds, ids, delete, deleted);
+        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default,
+        Action<IReadOnlyCollection<string>>? committed = null) =>
+        DeletingAsync(sentIds, ids, delete, deleted, ct, committed);
 }

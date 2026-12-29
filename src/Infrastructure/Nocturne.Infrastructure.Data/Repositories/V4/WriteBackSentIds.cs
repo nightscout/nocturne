@@ -181,9 +181,9 @@ public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts, ILog
     /// edit of such a one takes the place of the original, of which the copy is then all that is left there.
     /// </summary>
     private static bool IsOfASite(string? dataSource) =>
-        KeptSend.IsOfASite(dataSource);
+        DataSources.IsOfANightscoutSite(dataSource);
 
-    /// <remarks>The rows such a status had count when they are deleted too: an edit may have left it none but its extras, which name no source.</remarks>
+    /// <remarks>The rows such a status had count when they are deleted too: an edit may have left it none but its extras, which name no source when they were stored before it was kept.</remarks>
     protected override bool MayBeAnothers(string id, IReadOnlyList<Row> rows) => rows.Any(row => row.IsPulled);
 
     private static IQueryable<Part> Snapshots(NocturneDbContext db, bool live) =>
@@ -201,7 +201,7 @@ public sealed class DeviceStatusSentIds(INocturneDbContextFactory contexts, ILog
                 Id = e.Id,
                 LegacyId = null,
                 CorrelationId = e.CorrelationId,
-                DataSource = null,
+                DataSource = e.DataSource,
                 SentId = e.WriteBackSentId,
                 IsDeleted = e.DeletedAt != null,
                 IsSnapshot = false,

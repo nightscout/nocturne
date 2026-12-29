@@ -35,10 +35,16 @@ internal interface ITreatmentStore
     Task<Treatment?> GetHeldFoodLogAsync(string id, CancellationToken ct = default);
 
     /// <summary>
-    /// The upload stored under <paramref name="legacyId"/> as a dose and an exercise, a fingerstick or another event beside
-    /// it, or null when it is stored as one of the two.
+    /// The upload stored under <paramref name="legacyId"/> as a dose and an exercise, a temp basal, a fingerstick or another
+    /// event beside it, or null when it is stored as one of the two.
     /// </summary>
     Task<SplitUpload?> GetSplitUploadAsync(string legacyId, CancellationToken ct = default);
+
+    /// <summary>
+    /// <paramref name="dose"/> with the event stored beside it under <paramref name="legacyId"/>, as
+    /// <see cref="SplitUpload.Whole"/> has it, or itself when there is none.
+    /// </summary>
+    Task<Treatment> WithBesideAsync(Treatment dose, string legacyId, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetWholeTreatmentToEditAsync"/>
     Task<Treatment?> GetWholeToEditAsync(string id, CancellationToken ct = default);
@@ -203,7 +209,7 @@ internal interface ITreatmentStore
     /// The documents of <see cref="IWriteBackSentRecords.GetDeletedDocumentsAsync"/> to remove upstream, without those a
     /// live row holds the key of.
     /// </summary>
-    Task<IReadOnlyCollection<SentDocument>> GetDeletedDocumentsAsync(
+    Task<IReadOnlyCollection<DeletedDocument>> GetDeletedDocumentsAsync(
         IReadOnlyCollection<Guid> rows, bool asOneDocument, CancellationToken ct = default);
 
     /// <inheritdoc cref="IWriteBackSentRecords.GetStayedDocumentsAsync"/>

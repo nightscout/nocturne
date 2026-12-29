@@ -1780,6 +1780,9 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             IEnumerable<DeviceEvent> records, string source, WriteOrigin origin, CancellationToken cancellationToken = default) =>
             inner.PublishDeviceEventsAsync(records, source, origin, cancellationToken);
 
+        public Task<bool> RecordAidConfigurationAsync(Settings document, string source, CancellationToken cancellationToken = default) =>
+            inner.RecordAidConfigurationAsync(document, source, cancellationToken);
+
         public Task<bool> RedateDeviceEventsAsync(
             IEnumerable<DeviceEvent> records, string source, CancellationToken cancellationToken = default) =>
             inner.RedateDeviceEventsAsync(records, source, cancellationToken);
@@ -1793,8 +1796,8 @@ public class TandemRedateIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             inner.PublishPatientDevicesAsync(devices, source, origin, cancellationToken);
 
         public Task<MirroredRows?> MirrorPatientDevicesAsync(
-            IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, IReadOnlyCollection<Guid> unfinished, string source, CancellationToken cancellationToken = default) =>
-            inner.MirrorPatientDevicesAsync(devices, copiedBefore, unfinished, source, cancellationToken);
+            IReadOnlyList<PatientDevice> devices, IReadOnlyCollection<Guid> copiedBefore, string source, CancellationToken cancellationToken = default) =>
+            inner.MirrorPatientDevicesAsync(devices, copiedBefore, source, cancellationToken);
 
         public Task<bool> HasPatientDevicesAsync(CancellationToken cancellationToken = default) =>
             inner.HasPatientDevicesAsync(cancellationToken);

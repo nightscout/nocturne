@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -68,12 +67,10 @@ public class MigrationLockTimeoutTests(MigrationLockTimeoutTests.Databases datab
             await using (var lockTable = new NpgsqlCommand("LOCK TABLE \"__EFMigrationsHistory\" IN SHARE MODE", holder, holding))
                 await lockTable.ExecuteNonQueryAsync();
 
-            var clock = Stopwatch.StartNew();
-            var migrate = () => Migrate(oneShort);
+            var migrate = () => Task.Run(() => Migrate(oneShort)).WaitAsync(Eventually.DefaultPatience);
 
             await migrate.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("The migrations could not take a table lock in 2 attempts*");
-            clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(30));
             (await HistoryAsync(oneShort)).Should().NotContain(All[^1]);
         }
 

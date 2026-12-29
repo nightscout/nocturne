@@ -197,6 +197,14 @@ public static class UploadedRest
             fields.Remove(IsAnnouncement);
     }
 
+    /// <summary>Whether <paramref name="record"/> holds the flag of an announcement.</summary>
+    public static bool HoldsAnnouncement(IReadOnlyDictionary<string, object?>? record) =>
+        Fields(record, dose: null) is { } rest && KeptField.Bool(rest, IsAnnouncement) == true;
+
+    /// <summary><paramref name="record"/> with the flag of an announcement, for a copy whose source gives no other field of the rest.</summary>
+    public static Dictionary<string, object?> KeepAnnouncement(Dictionary<string, object?>? record) =>
+        KeptField.Add(record, Key, KeptField.Add(null, FieldsKey, KeptField.Add(null, IsAnnouncement, true)))!;
+
     /// <summary>Serves the flag of an announcement that <paramref name="record"/>, one of the records of the treatment, holds.</summary>
     public static void RestoreAnnouncement(Treatment treatment, IReadOnlyDictionary<string, object?>? record)
     {
