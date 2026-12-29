@@ -659,6 +659,9 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     /// <summary>How many of the rows <paramref name="selector"/> names a person deleted.</summary>
     public abstract Task<int> CountDeletedByPersonAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
 
+    /// <summary>The oldest event time among the live rows <paramref name="selector"/> names, or null for none.</summary>
+    public abstract Task<DateTime?> OldestAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
+
     /// <summary>The UTC days on which the source has a live row whose legacy id starts with <paramref name="idPrefix"/>.</summary>
     public abstract Task<List<DateTime>> DaysOfIdsAsync(NocturneDbContext db, string source, string idPrefix, CancellationToken ct);
 
@@ -979,6 +982,12 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     public override Task<int> CountDeletedByPersonAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct) =>
         Selected(db, selector).IncludingDeleted()
             .CountAsync(e => e.DeletedAt != null && EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), ct);
+
+    public override Task<DateTime?> OldestAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct)
+    {
+        var time = V4RecordTables.MemberName(ReadByEventTime.EventTime);
+        return Selected(db, selector).MinAsync(e => (DateTime?)EF.Property<DateTime>(e, time), ct);
+    }
 
     public override Task<List<DateTime>> DaysOfIdsAsync(NocturneDbContext db, string by, string idPrefix, CancellationToken ct)
     {

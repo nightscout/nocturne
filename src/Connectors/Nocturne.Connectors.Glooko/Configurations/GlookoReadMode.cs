@@ -29,9 +29,14 @@ public enum GlookoReadMode
 /// <param name="NotBefore">
 ///     By kind of record (<see cref="Services.GlookoModeKinds"/>), the time before which a run stores none, because another mode stored it.
 /// </param>
+/// <param name="NotReadAgain">
+///     The kinds that were turned off at the change, so their records of another mode stayed. A person is asked about one
+///     when it is turned on.
+/// </param>
 public sealed record GlookoReadState(
     [property: JsonConverter(typeof(JsonStringEnumConverter<GlookoReadMode>))] GlookoReadMode Mode,
-    DateTime? From = null, IReadOnlyDictionary<string, DateTime>? NotBefore = null)
+    DateTime? From = null, IReadOnlyDictionary<string, DateTime>? NotBefore = null,
+    IReadOnlyList<string>? NotReadAgain = null)
 {
     /// <summary>What <paramref name="stored"/> says, or null when it says nothing that can be read.</summary>
     public static GlookoReadState? Read(JsonNode? stored)

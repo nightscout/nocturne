@@ -380,6 +380,13 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
+    public virtual async Task<DateTime?> OldestAsync(RecordSelector selector, Type model, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await V4RecordTables.All.Single(t => t.Model == model).OldestAsync(db, selector, ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<IReadOnlySet<DateTime>> DaysOfIdsAsync(
         string source, Type model, string idPrefix, CancellationToken ct)
     {

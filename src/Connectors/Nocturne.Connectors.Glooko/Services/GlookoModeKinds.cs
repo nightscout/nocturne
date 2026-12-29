@@ -16,7 +16,7 @@ namespace Nocturne.Connectors.Glooko.Services;
 ///     A kind the new mode does not read stays, and so do the kinds that have one id in every mode: pump modes, profiles
 ///     and their switches, and the notes, activities, weights, steps and heart rates only SSV2 reads. A type that is
 ///     turned off is not read again either, so its records stay, and the mode stores none from before the change when it
-///     is turned on later. System events are the same: no delete of a source's records reaches them.
+///     is turned on later, until a person confirms that too (<see cref="TurnOn"/>). System events are the same: no delete of a source's records reaches them.
 /// </remarks>
 public static class GlookoModeKinds
 {
@@ -90,15 +90,16 @@ public static class GlookoModeKinds
         GlookoConnectorConfiguration settings, DateTime now, IReadOnlyList<string> appCarbs)
     {
         var mode = settings.ReadMode();
-        DateTime? from = mode is GlookoReadMode.Ssv2 ? null : GlookoConnectorService.FullWalkStart(now);
+        var from = ReadAgainFrom(mode, now);
         var gone = new Dictionary<Type, KeptIds>();
         var notBefore = new Dictionary<string, DateTime> { [nameof(SystemEvent)] = now };
+        var notReadAgain = new List<string>();
         foreach (var (kind, kept) in ReadBy(mode, appCarbs))
         {
-            if (!settings.IsDataTypeEnabled(Types[kind])
-                || (kind == typeof(SensorGlucose) && mode is GlookoReadMode.V3 && !settings.V3IncludeCgmBackfill))
+            if (!IsRead(settings, kind))
             {
                 notBefore[kind.Name] = now;
+                notReadAgain.Add(kind.Name);
                 continue;
             }
 
@@ -107,8 +108,48 @@ public static class GlookoModeKinds
                 notBefore[kind.Name] = start;
         }
 
-        return (new SourcePart(from, gone), new GlookoReadState(mode, from, notBefore));
+        return (new SourcePart(from, gone), new GlookoReadState(mode, from, notBefore, notReadAgain));
     }
+
+    /// <summary>
+    ///     The kinds that were turned off at the change to the mode of <paramref name="state"/> and that
+    ///     <paramref name="settings"/> read now, each with the time before which its records are of another mode.
+    /// </summary>
+    public static IReadOnlyDictionary<Type, DateTime> TurnedOnSince(GlookoConnectorConfiguration settings, GlookoReadState state) =>
+        Types.Keys
+            .Where(kind => state.NotReadAgain?.Contains(kind.Name) == true && IsRead(settings, kind)
+                && state.NotBefore?.ContainsKey(kind.Name) == true)
+            .ToDictionary(kind => kind, kind => state.NotBefore![kind.Name]);
+
+    /// <summary>As <see cref="Change"/>, for <paramref name="kinds"/> that are turned on after the change to the mode of <paramref name="state"/>.</summary>
+    public static (SourcePart Part, GlookoReadState State) TurnOn(
+        GlookoReadState state, IReadOnlyCollection<Type> kinds, DateTime now, IReadOnlyList<string> appCarbs)
+    {
+        var from = ReadAgainFrom(state.Mode, now);
+        var notBefore = new Dictionary<string, DateTime>(state.NotBefore ?? new Dictionary<string, DateTime>());
+        foreach (var kind in kinds)
+        {
+            if (from is { } start)
+                notBefore[kind.Name] = start;
+            else
+                notBefore.Remove(kind.Name);
+        }
+
+        var names = kinds.Select(kind => kind.Name).ToHashSet();
+        return (
+            new SourcePart(from, ReadBy(state.Mode, appCarbs).Where(read => kinds.Contains(read.Key)).ToDictionary()),
+            state with { NotBefore = notBefore, NotReadAgain = [.. (state.NotReadAgain ?? []).Where(name => !names.Contains(name))] });
+    }
+
+    /// <summary>The type of data that <paramref name="kind"/> is turned on and off by.</summary>
+    public static SyncDataType TypeOf(Type kind) => Types[kind];
+
+    private static DateTime? ReadAgainFrom(GlookoReadMode mode, DateTime now) =>
+        mode is GlookoReadMode.Ssv2 ? null : GlookoConnectorService.FullWalkStart(now);
+
+    private static bool IsRead(GlookoConnectorConfiguration settings, Type kind) =>
+        settings.IsDataTypeEnabled(Types[kind])
+        && (kind != typeof(SensorGlucose) || settings.ReadMode() is not GlookoReadMode.V3 || settings.V3IncludeCgmBackfill);
 
     /// <summary>
     ///     The kinds whose ids show the mode they were stored in, each with what the ids of each mode start with. Records of

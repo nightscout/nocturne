@@ -58,6 +58,9 @@ public interface ISourceOwnedDataReader
     /// </remarks>
     Task<PersonChanges> PersonChangesAsync(RecordSelector selector, CancellationToken ct);
 
+    /// <summary>The oldest event time among the records of <paramref name="model"/> that <paramref name="selector"/> names, or null for none.</summary>
+    Task<DateTime?> OldestAsync(RecordSelector selector, Type model, CancellationToken ct);
+
     /// <summary>
     /// The UTC days on which <paramref name="source"/> has a record of <paramref name="model"/> whose legacy id starts with
     /// <paramref name="idPrefix"/>.

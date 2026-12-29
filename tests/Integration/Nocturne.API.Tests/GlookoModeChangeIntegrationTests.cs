@@ -229,7 +229,12 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
     private Task<GlookoModeStatus> DescribeAsync(GlookoReadMode? asked = null) => ModeAsync(mode =>
         mode.DescribeAsync(asked is null ? null : asked is GlookoReadMode.V3, asked is null ? null : asked is GlookoReadMode.Ssv2, CancellationToken.None));
 
-    private Task<GlookoModeChangeOutcome> ConfirmAsync() => ModeAsync(mode => mode.ConfirmAsync(CancellationToken.None));
+    /// <param name="mode">The mode the person was asked about, or null for the one of the settings.</param>
+    private async Task<GlookoModeChangeOutcome> ConfirmAsync(GlookoReadMode? mode = null)
+    {
+        var confirmed = mode ?? (await DescribeAsync()).Asked;
+        return await ModeAsync(change => change.ConfirmAsync(confirmed, CancellationToken.None));
+    }
 
     private async Task ChangeToAsync(GlookoReadMode mode)
     {
@@ -432,21 +437,89 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain(["pump bolus recent", "meal recent", "food of meal recent"]);
     }
 
-    /// <summary>V3 reads no sensor glucose without its backfill, so what is stored stays, and turning it on later adds no copy.</summary>
+    /// <summary>
+    /// A kind the new mode does not read keeps its records. Turned on later it adds no copy of them, and is read again once
+    /// a person confirms that.
+    /// </summary>
+    [Theory]
+    [InlineData(GlookoReadMode.Ssv2, GlookoReadMode.V3, "v3IncludeCgmBackfill", "glucose", SyncDataType.Glucose)]
+    [InlineData(GlookoReadMode.V3, GlookoReadMode.Ssv2, "syncManualBG", "check", SyncDataType.ManualBG)]
+    [InlineData(GlookoReadMode.Ssv2, GlookoReadMode.V2, "syncFood", "food", SyncDataType.Food)]
+    public async Task A_kind_that_was_off_at_the_change_stays_and_is_asked_about_when_it_is_turned_on(
+        GlookoReadMode before, GlookoReadMode after, string setting, string kind, SyncDataType type)
+    {
+        async Task<List<string>> OfKindAsync() => (await StoredAsync()).Where(row => row == $"{kind} recent" || row == $"{kind} old").ToList();
+        await ConfigureAsync(before);
+        await SyncAsync();
+        var stored = await OfKindAsync();
+        await ConfigureAsync(after, settings => settings[setting] = false);
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        await SyncAsync();
+        (await OfKindAsync()).Should().BeEquivalentTo(stored);
+        (await DescribeAsync()).Should().BeEquivalentTo(new { NeedsConfirmation = false, StoredTwice = false });
+
+        await ConfigureAsync(after);
+        await SyncAsync(from: Old.AddDays(-1));
+        (await OfKindAsync()).Should().BeEquivalentTo(stored);
+        var others = await LiveIdsAsync();
+        (await DescribeAsync()).Should().BeEquivalentTo(
+            new { Asked = after, InUse = after, NeedsConfirmation = true, TurnedOn = new[] { type } });
+
+        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
+        (await LiveIdsAsync()).Should().BeEquivalentTo(others, "the bolus is of a kind the question was not about");
+        (await LiveAsync($"{kind} recent")).Should().Be(0);
+        await SyncAsync();
+        await SyncAsync(from: Old.AddDays(-1));
+
+        (await OfKindAsync()).Should().OnlyHaveUniqueItems().And.Contain($"{kind} recent");
+        (await DescribeAsync()).Should().BeEquivalentTo(new { NeedsConfirmation = false, StoredTwice = false });
+    }
+
+    private async Task<List<Guid>> LiveIdsAsync()
+    {
+        await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+        return await db.Boluses.Where(row => row.DeletedAt == null).Select(row => row.Id).ToListAsync();
+    }
+
+    /// <summary>Another person can change the settings, or confirm, while the question is open.</summary>
     [Fact]
-    public async Task Sensor_glucose_stays_when_the_new_mode_does_not_read_it()
+    public async Task An_answer_to_a_question_that_is_no_longer_asked_deletes_nothing()
+    {
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        var before = await LiveIdsAsync();
+
+        (await ConfirmAsync(GlookoReadMode.V3)).Should().Be(GlookoModeChangeOutcome.NotWaiting);
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        (await ConfirmAsync(GlookoReadMode.V2)).Should().Be(GlookoModeChangeOutcome.NotWaiting);
+
+        (await LiveIdsAsync()).Should().BeEquivalentTo(before);
+    }
+
+    /// <summary>The delete with a start date takes the rows of its own tenant only, on tables that a policy keeps apart.</summary>
+    [Fact]
+    public async Task A_change_reaches_no_record_of_another_tenant()
     {
         await ConfigureAsync(GlookoReadMode.Ssv2);
         await SyncAsync();
-        await ConfigureAsync(GlookoReadMode.V3, settings => settings["v3IncludeCgmBackfill"] = false);
-        (await ConfirmAsync()).Should().Be(GlookoModeChangeOutcome.Changed);
-        await SyncAsync();
-        (await StoredAsync()).Where(row => row.StartsWith("glucose", StringComparison.Ordinal)).Should().BeEquivalentTo(["glucose recent", "glucose old"]);
+        var other = await AuthTestHelpers.SeedTenantAsync(Fixture, $"glooko-{Guid.NewGuid():N}"[..20], "Other");
+        var id = Guid.CreateVersion7();
+        await using (var own = Fixture.CreateDbContext(Fixture.TenantId))
+        await using (var others = Fixture.CreateDbContext(other))
+        {
+            var bolus = await own.Boluses.AsNoTracking().SingleAsync(row => row.Insulin == 4 && row.Timestamp > Recent);
+            bolus.Id = id;
+            bolus.TenantId = other;
+            (bolus.DeviceId, bolus.PatientDeviceId, bolus.WriterGrantId) = (null, null, null);
+            others.Add(bolus);
+            await others.SaveChangesAsync();
+        }
 
-        await ConfigureAsync(GlookoReadMode.V3);
-        await SyncAsync(from: Old.AddDays(-1));
+        await ChangeToAsync(GlookoReadMode.V3);
 
-        (await StoredAsync()).Where(row => row.StartsWith("glucose", StringComparison.Ordinal)).Should().BeEquivalentTo(["glucose recent", "glucose old"]);
+        (await LiveAsync("pump bolus recent")).Should().Be(0);
+        await using var after = Fixture.CreateDbContext(other);
+        (await after.Boluses.Where(row => row.DeletedAt == null).Select(row => row.Id).ToListAsync()).Should().Equal(id);
     }
 
     [Theory]
@@ -537,6 +610,6 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         var described = await owner.GetFromJsonAsync<JsonNode>("/api/v4/connectors/glooko/mode?useSsv2Sync=true");
         described!["asked"]!.GetValue<string>().Should().Be("ssv2");
         described["inUse"]!.GetValue<string>().Should().Be("v3");
-        (await reader.PostAsync("/api/v4/connectors/glooko/mode/confirm", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await reader.PostAsJsonAsync("/api/v4/connectors/glooko/mode/confirm", new { mode = "ssv2" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 }

@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
@@ -5,6 +6,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Connectors.Glooko;
+using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Core.Models.Authorization;
 using OpenApi.Remote.Attributes;
 
@@ -39,18 +41,25 @@ public class GlookoModeController(IGlookoModeChange mode) : ControllerBase
         Ok(await mode.DescribeAsync(useV3Api, useSsv2Sync, cancellationToken));
 
     /// <summary>
-    /// Confirm the mode of the saved settings: delete the records it reads again, and read them in it. Nothing is deleted
-    /// when Glooko refuses the sign-in or the connector is off.
+    /// Confirm the mode of the saved settings: delete the records it reads again, so that the next sync reads them in it.
+    /// Nothing is deleted when Glooko refuses the sign-in, the connector is off or the settings ask for another mode than
+    /// the request.
     /// </summary>
+    /// <param name="request">The mode the person was asked about.</param>
     /// <param name="cancellationToken">Cancellation token</param>
     [HttpPost("confirm")]
     [RemoteCommand(Invalidates = ["GetGlookoMode", "GetServicesOverview", "GetConnections", "GetActiveDataSources", "ConnectorStatus_GetStatus", "GetConnectorDataSummary"])]
     [RequireScope(Scope.TenantSettings)]
     [EnableRateLimiting(ServiceRegistrationExtensions.ConnectorVerifyRateLimitPolicy)]
     [ProducesResponseType(typeof(GlookoModeConfirmation), StatusCodes.Status200OK)]
-    public async Task<ActionResult<GlookoModeConfirmation>> ConfirmGlookoMode(CancellationToken cancellationToken = default) =>
-        Ok(new GlookoModeConfirmation(await mode.ConfirmAsync(cancellationToken)));
+    public async Task<ActionResult<GlookoModeConfirmation>> ConfirmGlookoMode(
+        [FromBody] ConfirmGlookoModeRequest request, CancellationToken cancellationToken = default) =>
+        Ok(new GlookoModeConfirmation(await mode.ConfirmAsync(request.Mode, cancellationToken)));
 }
+
+/// <param name="Mode">The mode the person was asked about, <see cref="GlookoModeStatus.Asked"/>.</param>
+public sealed record ConfirmGlookoModeRequest(
+    [property: JsonConverter(typeof(JsonStringEnumConverter<GlookoReadMode>)), JsonRequired] GlookoReadMode Mode);
 
 /// <param name="Outcome">What became of the change.</param>
 public sealed record GlookoModeConfirmation(GlookoModeChangeOutcome Outcome);
