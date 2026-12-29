@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models;
 using Xunit;
 
@@ -39,29 +40,31 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         if (editedOver == "v1")
             await EditAsync(Treatments, 3);
         else
-            await V4Async(HttpMethod.Put, $"{Boluses}/{await BolusIdAsync("pump-copy")}", BolusOf(3));
+            await V4Async(HttpMethod.Put, $"{Boluses}/{await BolusIdAsync("pump-copy")}", OfThePump(3));
         (await HeldAsync()).Should().Equal((3, 0));
 
         await UploadAsync(over, Uploaded(2));
         await AssertNightscoutHoldsWhatIsStoredAsync((3, 0), (2, 0));
 
-        await V4Async(HttpMethod.Put, $"{Boluses}/{await BolusIdAsync("pump-copy")}", BolusOf(4));
+        await V4Async(HttpMethod.Put, $"{Boluses}/{await BolusIdAsync("pump-copy")}", OfThePump(4));
         await AssertNightscoutHoldsWhatIsStoredAsync((4, 0), (2, 0));
 
         await UploadAsync("v1 POST", Uploaded(2, isValid: false));
         await AssertNightscoutHoldsWhatIsStoredAsync((4, 0));
+
+        // Up to 15.0.6 Nightscout holds one document of a time and type.
+        JsonObject OfThePump(double units) => And(BolusOf(units), d => d["timestamp"] = Iso(_at.AddSeconds(5)));
     }
 
-    /// <summary>The app sends another amount, which is another dose. The pump's, that nobody edited, is as little sent as any of a connector.</summary>
+    /// <summary>The app sends another amount, which is another dose than the pump's.</summary>
     [Fact]
-    public async Task ADoseSentAgainWithAnotherAmount_TakesItsDocumentBack()
+    public async Task ADoseSentAgainWithAnotherAmount_LeavesThePumpsInNightscout()
     {
         await LeaveADocumentForThePumpAsync();
 
         await UploadAsync("v1 POST", Uploaded(5));
 
-        (await StoredAsync(Treatments)).Select(DoseOf).Should().BeEquivalentTo([(2d, 0d), (5d, 0d)]);
-        (await HeldAsync()).Should().Equal((5, 0));
+        await AssertNightscoutHoldsWhatIsStoredAsync((2, 0), (5, 0));
     }
 
     [Fact]
@@ -74,44 +77,53 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertNightscoutHoldsWhatIsStoredAsync((2, 0));
     }
 
-    /// <summary>A meal with the dose of the document that stayed, from the app that took it back or from another.</summary>
-    private JsonObject MealUnderANewId(string id, bool sameApp, bool? isValid = null) => And(Uploaded(2, 30, isValid), d =>
+    /// <summary>The dose of the document that stayed, with carbs, as another app reports it.</summary>
+    private JsonObject MealOfALoop(string id, bool? isValid = null) => And(Uploaded(2, 30, isValid), d =>
     {
-        (d["_id"], d["identifier"]) = (id, id);
-        if (sameApp)
-            return;
         var at = _at.AddSeconds(7);
-        (d["app"], d["enteredBy"], d["created_at"], d["date"]) = ("third-app", "third-app", Iso(at), at.ToUnixTimeMilliseconds());
+        (d["_id"], d["identifier"], d["created_at"], d["date"]) = (id, id, Iso(at), at.ToUnixTimeMilliseconds());
+        (d["app"], d["enteredBy"], d["data_source"]) = ("Loop", "loop://phone", DataSources.Loop);
     });
 
     [Theory]
-    [InlineData("v1 POST", true)]
-    [InlineData("v1 PUT", true)]
-    [InlineData("socket", true)]
-    [InlineData("v1 POST", false)]
-    public async Task AMealWrittenOntoADocumentThatStayed_TakesItsCarbsOutWhenItIsTakenBack(string over, bool sameApp)
+    [InlineData("v1 POST")]
+    [InlineData("v1 PUT")]
+    [InlineData("socket")]
+    public async Task AMealWrittenOntoADocumentThatStayed_TakesItsCarbsOutWhenItIsTakenBack(string over)
     {
         await LeaveADocumentForThePumpAsync();
         var id = MongoObjectId.NewObjectId();
-        await UploadAsync("v1 POST", MealUnderANewId(id, sameApp));
-        await AssertNightscoutHoldsWhatIsStoredAsync((2, 30));
+        await UploadAsync("v1 POST", MealOfALoop(id));
+        await AssertTotalAsync(2, 30);
+        (await HeldAsync()).Should().ContainSingle();
 
-        await TakeBackAsync(over, MealUnderANewId(id, sameApp, isValid: false));
+        await TakeBackAsync(over, MealOfALoop(id, isValid: false));
 
         await AssertNightscoutHoldsWhatIsStoredAsync((2, 0));
     }
 
-    /// <summary>The meal takes the document that stayed with it when the app sends the dose of that document again.</summary>
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task ADoseSentAgain_LeavesTheCarbsOfTheMealWrittenOntoItsDocument(bool sameApp)
+    /// <summary>The app sends the dose of the document again, which holds a meal of another app by then.</summary>
+    [Fact]
+    public async Task ADoseSentAgain_LeavesTheCarbsOfTheMealWrittenOntoItsDocument()
     {
         await LeaveADocumentForThePumpAsync();
-        await UploadAsync("v1 POST", MealUnderANewId(MongoObjectId.NewObjectId(), sameApp));
+        var id = MongoObjectId.NewObjectId();
+        await UploadAsync("v1 POST", MealOfALoop(id));
 
         await UploadAsync("v1 POST", Uploaded(2));
+        await AssertTotalAsync(2, 30);
 
-        await AssertNightscoutHoldsWhatIsStoredAsync((2, 30));
+        await TakeBackAsync("v1 POST", Uploaded(2, isValid: false));
+        await AssertTotalAsync(2, 30);
+
+        await TakeBackAsync("v1 POST", MealOfALoop(id, isValid: false));
+        await AssertTotalAsync(2, 0);
+    }
+
+    private async Task AssertTotalAsync(double insulin, double carbs)
+    {
+        var (held, served) = (await HeldAsync(), (await StoredAsync(Treatments)).Select(DoseOf).ToList());
+        (served.Sum(d => d.Insulin), served.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
+        (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((insulin, carbs));
     }
 }

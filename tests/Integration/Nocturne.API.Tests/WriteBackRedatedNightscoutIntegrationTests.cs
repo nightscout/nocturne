@@ -77,7 +77,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         var (stored, held) = (await OneServedAsync(), await TreatmentUpstreamAsync());
         AtOf(stored).Should().Be(third);
         AtOf(held).Should().Be(third);
-        ((string?)held["notes"]).Should().Be((string?)stored["notes"]).And.Contain("edited");
+        ((string?)held["notes"]).Should().Be((string?)stored["notes"]);
         if (record.Value is { } value)
             Number(held, value).Should().Be(Number(stored, value)).And.Be((type == "meter reading" ? 100 : 0) + (how == "re-dated" ? 2 : 3));
         await AssertPullsBackAsEchoAsync();

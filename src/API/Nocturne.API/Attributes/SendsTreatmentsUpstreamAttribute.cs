@@ -21,7 +21,13 @@ public sealed class SendsTreatmentsUpstreamAttribute : ActionFilterAttribute
 
         var writes = context.HttpContext.RequestServices.GetRequiredService<IV4TreatmentWrites>();
         writes.Begin();
-        await next();
-        await writes.EndAsync();
+        try
+        {
+            await next();
+        }
+        finally
+        {
+            await writes.EndAsync();
+        }
     }
 }

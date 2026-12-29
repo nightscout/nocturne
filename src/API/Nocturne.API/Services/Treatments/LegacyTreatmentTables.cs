@@ -331,6 +331,10 @@ internal abstract class LegacyKeyedRecords
     internal abstract Task<IReadOnlyList<IV4Record>> GetByLegacyIdsAsync(
         LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> legacyIds, CancellationToken ct);
 
+    /// <summary>The live records among <paramref name="ids"/>.</summary>
+    internal abstract Task<IReadOnlyList<IV4Record>> GetByIdsAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<Guid> ids, CancellationToken ct);
+
     /// <summary>Hands this table's repository to <paramref name="reader"/>, typed by its record.</summary>
     internal abstract TResult ReadRepository<TResult>(
         LegacyTreatmentRepositories repositories, IKeyedRepositoryReader<TResult> reader);
@@ -382,6 +386,10 @@ internal sealed class LegacyKeyedRecords<TRecord>(
     internal override async Task<IReadOnlyList<IV4Record>> GetByLegacyIdsAsync(
         LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> legacyIds, CancellationToken ct) =>
         [.. await repository(repositories).GetByLegacyIdsAsync(legacyIds, ct)];
+
+    internal override async Task<IReadOnlyList<IV4Record>> GetByIdsAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<Guid> ids, CancellationToken ct) =>
+        [.. await repository(repositories).GetByIdsAsync(ids, ct)];
 
     internal override TResult ReadRepository<TResult>(
         LegacyTreatmentRepositories repositories, IKeyedRepositoryReader<TResult> reader) =>

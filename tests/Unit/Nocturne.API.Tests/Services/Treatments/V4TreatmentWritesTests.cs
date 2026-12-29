@@ -333,6 +333,28 @@ public class V4TreatmentWritesTests
         _updates.Select(t => t.Insulin).Should().Equal(4, 6);
     }
 
+    /// <summary>
+    /// The edit commits while the first send is on its way, and that send looks for changes before the action of the edit
+    /// has ended. The action sends its row once it has.
+    /// </summary>
+    [Fact]
+    public async Task ARowAnActionThatHasNotEndedWrote_IsSentByThatActionAlone()
+    {
+        var edit = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(t => t.TenantId == _tenant), NullLogger<V4TreatmentChanges>.Instance);
+        edit.Begin();
+        _duringTheSend = () =>
+        {
+            _bolus.Insulin = 6;
+            edit.OnChangedAsync(RecordsChanged.Of<Bolus>(WriteOrigin.Live, updated: [_bolus]), CancellationToken.None);
+        };
+
+        await SendAsync(Carbs(DataSources.NightscoutConnector), Edited(4));
+        await _sender().SendAsync(edit);
+
+        _updates.Select(t => t.Insulin).Should().Equal(4, 6);
+    }
+
     /// <summary>The waiting action finds nothing of its row to send.</summary>
     [Fact]
     public async Task ARowAWaitingActionWrote_ThatIsDeletedSince_LeavesNoCopy()

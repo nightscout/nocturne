@@ -144,6 +144,13 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
+    /// The live copies of each record under <paramref name="keys"/> that was taken back, but for those under a key
+    /// themselves and those upstream holds in a document of their own or of the Nightscout connector's: the document of
+    /// the key had stayed for them. It answers for copies a caller's history clamp hides too.
+    /// </summary>
+    Task<IReadOnlyList<TakenBackCopy>> GetCopiesOfTakenBackAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default);
+
+    /// <summary>
     /// The key of the document upstream already holds for the stored record <paramref name="recordId"/> under another
     /// name: the legacy id of a live copy the Nightscout connector pulled into its duplicate group, or else, for a record
     /// whose own document upstream accepted no send of, the key of a copy that was taken back while this one still reported it, whose
@@ -164,6 +171,12 @@ public interface IWriteBackSentRecords : IWriteBackSends
 /// Whether a live treatment row holds that key, so the document is that row's now and is written, not removed.
 /// </param>
 public sealed record DeletedDocument(Guid Row, SentDocument Document, bool HeldLive);
+
+/// <param name="Of">The row under the key.</param>
+/// <param name="Key">The key.</param>
+/// <param name="IsSentAgain">Whether that row is live, so its record was sent again since.</param>
+/// <param name="Row">The live copy that shares its duplicate group.</param>
+public sealed record TakenBackCopy(Guid Of, string Key, bool IsSentAgain, Guid Row);
 
 /// <summary>A stored record and the documents it goes upstream as.</summary>
 /// <param name="LegacyId">The record's legacy id, which names its rows.</param>
