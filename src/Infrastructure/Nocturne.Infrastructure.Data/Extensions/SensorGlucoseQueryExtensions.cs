@@ -1,3 +1,4 @@
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities.V4;
 
@@ -28,5 +29,5 @@ public static class SensorGlucoseQueryExtensions
 
     /// <summary>Query form of <see cref="SensorGlucoseQualityRules.HasUsableValue"/>.</summary>
     public static IQueryable<SensorGlucoseEntity> WithUsableValue(this IQueryable<SensorGlucoseEntity> query) =>
-        query.Where(e => e.Mgdl > 0).Trusted();
+        query.Where(e => e.Mgdl > 0 && e.Mgdl <= ValueLimits.GlucoseMgdl).Trusted();
 }

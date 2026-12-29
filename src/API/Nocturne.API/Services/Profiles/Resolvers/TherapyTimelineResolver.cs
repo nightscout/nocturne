@@ -148,9 +148,8 @@ internal sealed class TherapyTimelineResolver : ITherapyTimelineResolver
         var dia = schedules is not null
             ? await _therapySettings.GetDIAAsync(anchorMills, ct: ct)
             : await _therapySettings.GetDIAAsync(anchorMills, profileName, ct);
-        var carbsHr = schedules is { CarbsHr: > 0 }
-            ? schedules.CarbsHr
-            : await _therapySettings.GetCarbAbsorptionRateAsync(anchorMills, profileName, ct);
+        var carbsHr = TherapySettingsResolver.SetCarbsHr(schedules?.CarbsHr)
+            ?? await _therapySettings.GetCarbAbsorptionRateAsync(anchorMills, profileName, ct);
         var timezoneId = ActiveSchedule.TimezoneAt(
             await _versions.GetPatientTimezoneAsync(_patientRecordRepo, ct),
             schedules?.Timezone,

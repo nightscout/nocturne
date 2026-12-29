@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Health;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Repositories;
@@ -22,6 +23,7 @@ internal static class ActivityDecomposerDoubles
             stateSpans ?? Mock.Of<IStateSpanRepository>(),
             sleep ?? Mock.Of<ISleepService>(),
             keys ?? Mock.Of<IDecomposedActivityKeys>(),
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance),
             time ?? TimeProvider.System,
             NullLogger<ActivityDecomposer>.Instance);
 

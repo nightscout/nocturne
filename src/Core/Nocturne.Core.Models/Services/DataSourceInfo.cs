@@ -436,7 +436,7 @@ public enum DataSourceDeleteError
     DeleteFailed,
 
     /// <summary>
-    /// A sync of the connector is still running, so nothing was deleted.
+    /// A sync of the connector, or another delete of its data, is still running, so nothing was deleted.
     /// </summary>
     SyncRunning,
 }

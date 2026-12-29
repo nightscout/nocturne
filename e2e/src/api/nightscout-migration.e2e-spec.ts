@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { eventually } from "../helpers/http.ts";
-import { seedTenant, type Tenant } from "../helpers/tenant.ts";
+import { okAsPlatformAdmin, seedTenant, type Tenant } from "../helpers/tenant.ts";
 import {
   MIGRATION_DEVICE_STATUSES,
   MIGRATION_ENTRY_COUNT,
@@ -70,7 +70,7 @@ interface V1Profile {
 }
 
 async function migrate(tenant: Tenant, nightscoutUrl = SOURCE_URL, collections = COLLECTIONS): Promise<MigrationJobStatus> {
-  const job = await tenant.api.ok<MigrationJobInfo>("POST", "/api/v4/migration/start", {
+  const job = await okAsPlatformAdmin<MigrationJobInfo>(tenant, "POST", "/api/v4/migration/start", {
     mode: 0,
     nightscoutUrl,
     nightscoutApiSecret: SOURCE_SECRET,

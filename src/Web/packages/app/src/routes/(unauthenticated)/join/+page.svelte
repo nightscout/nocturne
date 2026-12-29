@@ -57,6 +57,16 @@
   const viewer = $derived(inviteInfo?.viewer);
   const isSignedIn = $derived(Boolean(viewer?.subjectId));
   const isAlreadyMember = $derived(viewer?.isMember ?? false);
+  const wasRemoved = $derived(viewer?.wasRemovedSince ?? false);
+
+  const inviteRefusals = () => ({
+    member_invite_own:
+      "You made this invite, so you cannot accept it. Ask another member to invite you.",
+    member_invite_maker_may_not_give:
+      "The person who made this invite can no longer give this access. To join, you need a new invite.",
+    member_invite_removed_since:
+      "You were removed from this site after this invite was made. To join, you need a new invite.",
+  });
 
   // ── Invite validity ───────────────────────────────────────────────
   // An invite that can no longer be accepted comes back as an error carrying the reason, not as a
@@ -69,7 +79,8 @@
     if (inviteInfoQuery?.error)
       return describeSubmitError(
         inviteInfoQuery.error,
-        "This invite link is invalid or has expired."
+        "This invite link is invalid or has expired.",
+        inviteRefusals()
       );
     return null;
   });
@@ -89,10 +100,7 @@
       acceptError = describeSubmitError(
         err,
         "We could not add you to this instance. Try again in a moment.",
-        {
-          member_invite_own:
-            "You made this invite, so you cannot accept it. Ask another member to invite you.",
-        }
+        inviteRefusals()
       );
     } finally {
       isAccepting = false;
@@ -152,7 +160,8 @@
       passkeyError = describePasskeyError(
         err,
         "register",
-        "We could not create your account. Try again."
+        "We could not create your account. Try again.",
+        inviteRefusals()
       );
     } finally {
       isRegistering = false;
@@ -254,6 +263,18 @@
       <Card.Content>
         <Button class="w-full" size="lg" onclick={() => goHome()}>Continue to Nocturne</Button>
       </Card.Content>
+    {:else if wasRemoved}
+      <Card.Header class="space-y-1 text-center">
+        <div
+          class="mx-auto mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-destructive/10"
+        >
+          <AlertTriangle class="h-6 w-6 text-destructive" />
+        </div>
+        <Card.Title class="text-2xl font-bold">You cannot use this invite</Card.Title>
+        <Card.Description>
+          {inviteRefusals().member_invite_removed_since}
+        </Card.Description>
+      </Card.Header>
     {:else if isSignedIn}
       <!-- Signed in as someone who is not a member yet — just accept the invite -->
       <Card.Header class="space-y-1 text-center">

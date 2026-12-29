@@ -793,9 +793,10 @@ public class OidcAuthService : IOidcAuthService
         string? refreshToken, RefreshTokenSession? signedIn, Guid? providerId = null)
     {
         var presented = string.IsNullOrEmpty(refreshToken) ? null : await _refreshTokenService.FindOwnerAsync(refreshToken);
+        var ended = 0;
         foreach (var session in new[] { presented, signedIn }.OfType<RefreshTokenSession>()
                      .DistinctBy(session => (session.SubjectId, session.SessionId)))
-            await _refreshTokenService.RevokeSessionForSubjectAsync(session.SubjectId, session.SessionId, "User logout");
+            ended += await _refreshTokenService.RevokeSessionForSubjectAsync(session.SubjectId, session.SessionId, "User logout");
 
         // Get provider logout URL if requested
         string? providerLogoutUrl = null;
@@ -820,7 +821,7 @@ public class OidcAuthService : IOidcAuthService
             }
         }
 
-        return OidcLogoutResult.Succeeded(providerLogoutUrl);
+        return OidcLogoutResult.Succeeded(providerLogoutUrl, endedSession: ended > 0);
     }
 
     /// <inheritdoc />

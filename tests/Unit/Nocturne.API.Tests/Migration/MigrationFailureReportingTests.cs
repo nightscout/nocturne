@@ -246,6 +246,40 @@ public class MigrationFailureReportingTests
         log.Messages.Should().Contain(m => m.StartsWith("Could not find 'mynightscout.xyx'."));
     }
 
+    [Theory]
+    [InlineData(1_000, true)]
+    [InlineData(1_001, false)]
+    public async Task A_read_takes_an_answer_up_to_its_limit(int size, bool taken)
+    {
+        // Sent without a length, as a chunked or compressed answer is.
+        using var client = new HttpClient(new RoutedNightscout(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StreamContent(new UnsizedStream(size)),
+        }));
+
+        var text = () => MigrationJob.ReadFromSourceAsync(
+            client, "https://ns.example/x", "x", CancellationToken.None, maxBytes: 1_000);
+        var page = () => MigrationJob.ReadPageFromSourceAsync<Treatment>(
+            client, "https://ns.example/x", "x", CancellationToken.None, maxBytes: 1_000);
+
+        if (taken)
+        {
+            (await text()).Should().HaveLength(size);
+            (await page()).Should().BeEmpty();
+            return;
+        }
+
+        (await text.Should().ThrowAsync<MigrationSourceException>()).Which.Cause.Should().Be(MigrationFailureCause.Internal);
+        (await page.Should().ThrowAsync<MigrationSourceException>()).Which.Cause.Should().Be(MigrationFailureCause.Internal);
+    }
+
+    /// <summary>An empty JSON array padded to a size it does not tell.</summary>
+    private sealed class UnsizedStream(int size) : MemoryStream(
+        System.Text.Encoding.UTF8.GetBytes("[]".PadRight(size)))
+    {
+        public override bool CanSeek => false;
+    }
+
     [Fact]
     public async Task The_connection_test_reports_a_rejected_secret()
     {

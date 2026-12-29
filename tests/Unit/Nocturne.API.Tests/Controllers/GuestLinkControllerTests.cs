@@ -47,7 +47,7 @@ public class GuestLinkControllerTests : IDisposable
         _dbContext.SaveChanges();
 
         var service = new GuestLinkService(
-            _dbContext.AsFactory(), new OAuthGrantRepository(_dbContext.AsFactory()),
+            _dbContext.AsFactory(), new OAuthGrantRepository(_dbContext.AsFactory()), new LinkMaker().Members,
             new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())),
             new GrantRevocationService(new GuestSessionCacheService(new MemoryCache(new MemoryCacheOptions())), new MemoryCache(new MemoryCacheOptions())),
             TimeProvider.System,

@@ -244,6 +244,9 @@ public class TotpController : ControllerBase
         if (auth == null || !auth.IsAuthenticated || auth.SubjectId == null)
             return Problem(detail: "Authentication required", statusCode: 401, title: "Unauthorized");
 
+        if (await HttpContext.IsCallerSubjectInactiveAsync(HttpContext.RequestAborted))
+            return Challenge();
+
         // No factor-count guard: TOTP is a second factor, so removing it can never
         // lock a user out of their primary sign-in method.
         var untrusted = await _totpService.RemoveCredentialAsync(id, auth.SubjectId.Value);
