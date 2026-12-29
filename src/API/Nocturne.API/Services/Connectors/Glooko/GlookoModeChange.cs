@@ -151,12 +151,32 @@ internal sealed class GlookoModeChange(
     /// <inheritdoc />
     public async Task<GlookoModeChangeOutcome> ConfirmAsync(GlookoReadMode mode, CancellationToken ct)
     {
+        IReadOnlyList<V4TreatmentChanges.Row> sentRows = [];
+        GlookoModeChangeOutcome outcome;
+        // The row that a sync of this connector holds on any instance. What is read under it stays true until the delete.
+        var (hold, busy) = await JobRowHold.TryAsync(
+            ledger, "glooko-mode-change", $"connector:{Registration.ConnectorId}", tenant.TenantId, clock,
+            (trouble, error) => logger.LogWarning(error, "The hold of the Glooko sync had a fault: {Trouble}", trouble), ct);
+        if (busy)
+            return GlookoModeChangeOutcome.SyncRunning;
+        await using (hold)
+            (outcome, sentRows) = await ChangeAsync(mode, ct);
+
+        // Not under the hold: a slow Nightscout must not keep the import waiting.
+        await TakeBackAsync(sentRows);
+        return outcome;
+    }
+
+    /// <returns>The outcome, and the records Nightscout holds that a delete, whole or stopped, was to take.</returns>
+    private async Task<(GlookoModeChangeOutcome Outcome, IReadOnlyList<V4TreatmentChanges.Row> Sent)> ChangeAsync(
+        GlookoReadMode mode, CancellationToken ct)
+    {
         var configuration = await settings.LoadForTenantAsync(ct);
         if (!configuration.Enabled)
-            return GlookoModeChangeOutcome.ConnectorOff;
+            return (GlookoModeChangeOutcome.ConnectorOff, []);
         var inUse = await StateAsync(ct) ?? new GlookoReadState(configuration.ReadMode());
         if (configuration.ReadMode() != mode || (await WaitingAsync(configuration, inUse, ct)).Change is not { } change)
-            return GlookoModeChangeOutcome.NotWaiting;
+            return (GlookoModeChangeOutcome.NotWaiting, []);
 
         using (ConnectorCall.Enter(tenant.TenantId, configuration))
         using (PrivateAddressPermit.Enter(configuration.ApprovedOrigins))
@@ -165,20 +185,15 @@ internal sealed class GlookoModeChange(
             if (!signIn.Success)
             {
                 logger.LogInformation("The Glooko mode stays as it is, since the sign-in failed: {Reason}", signIn.Reason);
-                return GlookoModeChangeOutcome.SignInFailed;
+                return (GlookoModeChangeOutcome.SignInFailed, []);
             }
         }
 
-        // The row that a sync of this connector holds on any instance.
-        var (hold, busy) = await JobRowHold.TryAsync(
-            ledger, "glooko-mode-change", $"connector:{Registration.ConnectorId}", tenant.TenantId, clock,
-            (trouble, error) => logger.LogWarning(error, "The hold of the Glooko sync had a fault: {Trouble}", trouble), ct);
-        if (busy)
-            return GlookoModeChangeOutcome.SyncRunning;
-        await using var held = hold;
-
+        // A record of the last day goes to Nightscout again once it is read again, and that can start a day later. An older
+        // one does not, and a pull of it is a copy of the same dose from another source, unless a person changed it here.
         var (part, state) = change;
-        var written = (await records.WrittenBackAsync(RecordSelector.ForSource(Registration.DataSourceId, part), ct))
+        var written = (await records.WrittenBackAsync(
+                RecordSelector.ForSource(Registration.DataSourceId, part), clock.GetUtcNow().UtcDateTime.AddDays(-2), ct))
             .Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>().ToList();
         var sentRows = await SentAsync(written, ct);
 
@@ -192,14 +207,13 @@ internal sealed class GlookoModeChange(
             deleted: () => StoreAsync(state),
             ct);
         if (result.ErrorCode is DataSourceDeleteError.SyncRunning)
-            return GlookoModeChangeOutcome.SyncRunning;
+            return (GlookoModeChangeOutcome.SyncRunning, []);
 
-        await TakeBackAsync([.. written.Where(row => sentRows.Contains(row.Id))]);
-        if (!result.Success)
-            return GlookoModeChangeOutcome.DeleteFailed;
-
-        logger.LogInformation("Glooko is read in the mode {Mode} from now on", state.Mode);
-        return GlookoModeChangeOutcome.Changed;
+        if (result.Success)
+            logger.LogInformation("Glooko is read in the mode {Mode} from now on", state.Mode);
+        return (
+            result.Success ? GlookoModeChangeOutcome.Changed : GlookoModeChangeOutcome.DeleteFailed,
+            [.. written.Where(row => sentRows.Contains(row.Id))]);
     }
 
     /// <summary>
@@ -265,7 +279,8 @@ internal sealed class GlookoModeChange(
         var change = whole
             ? GlookoModeKinds.Change(
                 configuration, now, staying, state, await HeldAsync(GlookoModeKinds.NotRead(configuration), now, ct),
-                (await alarms.GetSystemEventsAsync(source: Registration.DataSourceId, count: 1, cancellationToken: ct))
+                (await alarms.GetSystemEventsAsync(
+                        to: now.ToMills(), source: Registration.DataSourceId, count: 1, cancellationToken: ct))
                     .FirstOrDefault())
             : GlookoModeKinds.TurnOn(state!, turnedOn, now, staying);
         return new Waiting(asked, otherMode, turnedOn, !whole, twice, change);

@@ -40,10 +40,11 @@ public sealed class GlookoConfigurationLoader(
         if (state is null || (state.Mode != asked && !state.DeleteStopped && !await HoldsRecordsAsync(ct)))
         {
             var mode = state is not null ? asked : await GlookoModeKinds.OfNewestDayAsync(
-                asked, await records.LatestTreatmentTimestampAsync(DataSources.GlookoConnector, ct),
+                configuration, await records.LatestTreatmentTimestampAsync(DataSources.GlookoConnector, ct),
                 (kind, prefix) => records.DaysOfIdsAsync(DataSources.GlookoConnector, kind, prefix, ct));
             var alarm = (await alarms.GetSystemEventsAsync(
-                source: DataSources.GlookoConnector, count: 1, cancellationToken: ct)).FirstOrDefault();
+                to: clock.GetUtcNow().ToUnixTimeMilliseconds(), source: DataSources.GlookoConnector, count: 1,
+                cancellationToken: ct)).FirstOrDefault();
             state = new GlookoReadState(mode, NotBefore: GlookoModeKinds.AlarmsNotBefore(mode, alarm, state));
             await configurations.SetVendorStateAsync(ConnectorName, ConnectorVendorStateKeys.ReadMode, state.ToJson(), ct);
         }

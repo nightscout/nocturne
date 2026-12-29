@@ -377,13 +377,14 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
-    public virtual async Task<IReadOnlyList<object>> WrittenBackAsync(RecordSelector selector, CancellationToken ct)
+    public virtual async Task<IReadOnlyList<object>> WrittenBackAsync(
+        RecordSelector selector, DateTime since, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
         await db.HoldConnectionOpenAsync(ct);
         var written = new List<object>();
         foreach (var table in TablesOf(selector))
-            written.AddRange(await table.WrittenBackAsync(db, selector, ct));
+            written.AddRange(await table.WrittenBackAsync(db, selector, since, ct));
         return written;
     }
 

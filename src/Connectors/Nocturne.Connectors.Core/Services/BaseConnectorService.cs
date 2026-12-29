@@ -889,12 +889,34 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             new() { ["count"] = records.Count.ToString(), ["dataType"] = type.ToString() },
             cancellationToken);
 
-        var success = await DispatchAsync(route, records, config, false,
-            (publisher, resolved) => (publish ?? PublishOf(route))(publisher, records, ConnectorSource, resolved, cancellationToken),
-            origin,
-            publish is null ? RedateFor(route, records, cancellationToken) : null);
+        var success = await PublishApartAsync(records, config, origin, (part, given) => DispatchAsync(route, part, config, false,
+            (publisher, resolved) => (publish ?? PublishOf(route))(publisher, part, ConnectorSource, resolved, cancellationToken),
+            given,
+            publish is null ? RedateFor(route, part, cancellationToken) : null));
         RecordPublishOutcome(result, type, records.Count, success, context);
         return success;
+    }
+
+    /// <summary>
+    ///     Whether <paramref name="record"/> is no news to alerts, followers or Nightscout although the connector stored
+    ///     others of its type before, so it is published as a backfill.
+    /// </summary>
+    protected virtual bool IsNoNews(TConfig config, object record) => false;
+
+    /// <summary>
+    ///     Publishes <paramref name="records"/> through <paramref name="publish"/>, those that are no news
+    ///     (<see cref="IsNoNews"/>) apart from the others and last. With an <paramref name="origin"/>, all under it.
+    /// </summary>
+    protected async Task<bool> PublishApartAsync<T>(
+        List<T> records, TConfig config, WriteOrigin? origin, Func<List<T>, WriteOrigin?, Task<bool>> publish) where T : class
+    {
+        var older = origin is null ? records.FindAll(record => IsNoNews(config, record)) : [];
+        if (older.Count == 0)
+            return await publish(records, origin);
+
+        var recent = records.FindAll(record => !IsNoNews(config, record));
+        var landed = recent.Count == 0 || await publish(recent, null);
+        return await publish(older, WriteOrigin.Backfill) && landed;
     }
 
     /// <summary>

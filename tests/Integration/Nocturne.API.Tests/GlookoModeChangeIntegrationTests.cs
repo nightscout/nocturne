@@ -354,6 +354,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationService>().DeleteConfigurationAsync(Connector));
 
         await ConfigureAsync(asked);
+        await ConfigureAsync(asked);
         await SyncAsync();
 
         (await StoredAsync()).Should().OnlyHaveUniqueItems();
@@ -371,8 +372,12 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         {
             db.TherapySettings.Add(new Nocturne.Infrastructure.Data.Entities.V4.TherapySettingsEntity
             {
-                Id = profile, TenantId = Fixture.TenantId, Timestamp = Old, ProfileName = "Pump",
-                DataSource = DataSources.GlookoConnector, LegacyId = "glooko_profile_old",
+                Id = profile,
+                TenantId = Fixture.TenantId,
+                Timestamp = Old,
+                ProfileName = "Pump",
+                DataSource = DataSources.GlookoConnector,
+                LegacyId = "glooko_profile_old",
             });
             await db.SaveChangesAsync();
         }
@@ -696,10 +701,18 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         (await StoredAsync()).Should().OnlyHaveUniqueItems().And.Contain("pump bolus old");
     }
 
-    /// <summary>A pull of a document left there would store the dose beside the one that is read again.</summary>
-    [Fact]
-    public async Task A_dose_that_Nightscout_holds_is_taken_back_there()
+    /// <summary>
+    /// A pull of a changed dose left there would store it beside the one that is read again, and one of the last day is sent
+    /// again. An older unchanged one stays, since it would not come back.
+    /// </summary>
+    [Theory]
+    [InlineData(7, true, true)]
+    [InlineData(1, false, true)]
+    [InlineData(7, false, false)]
+    public async Task A_dose_that_Nightscout_holds_is_taken_back_there_when_it_would_be_there_twice(int daysAgo, bool changed, bool takenBack)
     {
+        _days.Clear();
+        _days.Add(DateTime.UtcNow.Date.AddDays(-daysAgo));
         await using var nightscout = new WireRecordingServer("[]");
         await ConfigureAsync(GlookoReadMode.V3);
         await SyncAsync();
@@ -716,6 +729,9 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
         {
             var bolus = await db.Boluses.SingleAsync(dose => dose.Insulin == 4);
+            if (changed)
+                bolus.EditedFields = [nameof(Bolus.Insulin)];
+            await db.SaveChangesAsync();
             (key, row) = (bolus.LegacyId!, bolus.Id);
         }
 
@@ -728,8 +744,9 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
 
         await ChangeToAsync(GlookoReadMode.Ssv2);
 
-        nightscout.Received.Should().Contain(request =>
-            request.StartsWith("DELETE", StringComparison.Ordinal) && request.Contains(row.ToString(), StringComparison.Ordinal));
+        nightscout.Received.Any(request =>
+                request.StartsWith("DELETE", StringComparison.Ordinal) && request.Contains(row.ToString(), StringComparison.Ordinal))
+            .Should().Be(takenBack);
         await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationService>().DeleteConfigurationAsync("nightscout"));
     }
 

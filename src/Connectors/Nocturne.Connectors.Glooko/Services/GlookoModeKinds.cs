@@ -209,10 +209,14 @@ public static class GlookoModeKinds
 
     /// <summary>
     ///     The mode that the records of the newest day were stored in, for a connector that lost its state with its
-    ///     configuration. <paramref name="asked"/> unless their ids clearly show another one.
+    ///     configuration. The mode of <paramref name="settings"/> unless their ids clearly show another one.
     /// </summary>
+    /// <remarks>
+    ///     A kind these settings do not read has no newer records of theirs to compare. V2 and SSV2 differ in sensor
+    ///     glucose alone among the shown kinds, so neither is told from the other.
+    /// </remarks>
     internal static async Task<GlookoReadMode> OfNewestDayAsync(
-        GlookoReadMode asked, DateTime? newestTreatment, Func<Type, string, Task<IReadOnlySet<DateTime>>> daysOfIds)
+        GlookoConnectorConfiguration settings, DateTime? newestTreatment, Func<Type, string, Task<IReadOnlySet<DateTime>>> daysOfIds)
     {
         async Task<HashSet<DateTime>> DaysAsync(IEnumerable<(Type Kind, string Prefix)> ids)
         {
@@ -222,9 +226,11 @@ public static class GlookoModeKinds
             return days;
         }
 
+        var asked = settings.ReadMode();
+        var kinds = WithShownMode.Where(shown => IsRead(settings, shown.Kind)).ToList();
         // The second of the modes of each kind is V3, and V2 and SSV2 share the ids of the others.
-        var v3 = await DaysAsync(WithShownMode.SelectMany(shown => shown.Modes[1].Select(prefix => (shown.Kind, prefix))));
-        var others = await DaysAsync(WithShownMode.SelectMany(shown =>
+        var v3 = await DaysAsync(kinds.SelectMany(shown => shown.Modes[1].Select(prefix => (shown.Kind, prefix))));
+        var others = await DaysAsync(kinds.SelectMany(shown =>
             shown.Modes.Where((_, place) => place != 1).SelectMany(prefixes => prefixes).Select(prefix => (shown.Kind, prefix))));
         DateTime[] newest = [.. v3.Concat(others).Append(newestTreatment?.Date ?? DateTime.MinValue)];
         var (isV3, isOther) = (v3.Contains(newest.Max()), others.Contains(newest.Max()));
@@ -240,7 +246,7 @@ public static class GlookoModeKinds
                 .Select(prefix => (typeof(Bolus), prefix)),
             .. PrefixesOf(GlookoV4TreatmentMapper.CarbsEventKind).Select(prefix => (typeof(CarbIntake), prefix)),
         ]);
-        return granular.Count > 0 ? GlookoReadMode.Ssv2 : GlookoReadMode.V2;
+        return granular.Contains(newest.Max()) ? GlookoReadMode.Ssv2 : GlookoReadMode.V2;
     }
 
     /// <summary>
@@ -252,24 +258,29 @@ public static class GlookoModeKinds
         if (state?.NotBefore is not { Count: > 0 } notBefore)
             return true;
 
-        var (at, id, syncIdentifier) = record switch
-        {
-            StateSpan span => (span.StartTimestamp, span.OriginalId, null),
-            TempBasal span => (span.StartTimestamp, span.LegacyId, span.SyncIdentifier),
-            Bolus dose => (dose.Timestamp, dose.LegacyId, dose.SyncIdentifier),
-            BasalInjection dose => (dose.Timestamp, dose.LegacyId, dose.SyncIdentifier),
-            CarbIntake carbs => (carbs.Timestamp, carbs.LegacyId, carbs.SyncIdentifier),
-            BGCheck check => (check.Timestamp, check.LegacyId, check.SyncIdentifier),
-            SensorGlucose reading => (reading.Timestamp, reading.LegacyId, reading.SyncIdentifier),
-            DeviceEvent change => (change.Timestamp, change.LegacyId, change.SyncIdentifier),
-            SystemEvent alarm => (alarm.Mills.ToUtcDateTime(), alarm.OriginalId, null),
-            ConnectorFoodEntryImport food => (food.ConsumedAt.UtcDateTime, null, null),
-            _ => (DateTime.MaxValue, null, (string?)null),
-        };
+        var (at, id, syncIdentifier) = Of(record);
         var kind = record is ConnectorFoodEntryImport ? typeof(ConnectorFoodEntry) : record.GetType();
         return !notBefore.TryGetValue(kind.Name, out var from) || at >= from
             || (ReadBy(state.Mode).TryGetValue(kind, out var kept) && kept.Keeps(id, syncIdentifier));
     }
+
+    /// <summary>The event time of <paramref name="record"/>, or the end of time for one no change of the mode touches.</summary>
+    internal static DateTime TimeOf(object record) => Of(record).At;
+
+    private static (DateTime At, string? Id, string? SyncIdentifier) Of(object record) => record switch
+    {
+        StateSpan span => (span.StartTimestamp, span.OriginalId, null),
+        TempBasal span => (span.StartTimestamp, span.LegacyId, span.SyncIdentifier),
+        Bolus dose => (dose.Timestamp, dose.LegacyId, dose.SyncIdentifier),
+        BasalInjection dose => (dose.Timestamp, dose.LegacyId, dose.SyncIdentifier),
+        CarbIntake carbs => (carbs.Timestamp, carbs.LegacyId, carbs.SyncIdentifier),
+        BGCheck check => (check.Timestamp, check.LegacyId, check.SyncIdentifier),
+        SensorGlucose reading => (reading.Timestamp, reading.LegacyId, reading.SyncIdentifier),
+        DeviceEvent change => (change.Timestamp, change.LegacyId, change.SyncIdentifier),
+        SystemEvent alarm => (alarm.Mills.ToUtcDateTime(), alarm.OriginalId, null),
+        ConnectorFoodEntryImport food => (food.ConsumedAt.UtcDateTime, null, null),
+        _ => (DateTime.MaxValue, null, (string?)null),
+    };
 
     private static KeptIds Kept(params string[] kinds) =>
         new() { Prefixes = PrefixesOf(kinds) };

@@ -62,9 +62,10 @@ public interface ISourceOwnedDataReader
     Task<bool> HoldsAsync(RecordSelector selector, Type model, CancellationToken ct);
 
     /// <summary>
-    /// The live records <paramref name="selector"/> names that write-back sent to Nightscout or began to, as they are served.
+    /// The live records <paramref name="selector"/> names that write-back sent to Nightscout or began to, as they are
+    /// served: those a person edited, and of the others those from <paramref name="since"/> on.
     /// </summary>
-    Task<IReadOnlyList<object>> WrittenBackAsync(RecordSelector selector, CancellationToken ct);
+    Task<IReadOnlyList<object>> WrittenBackAsync(RecordSelector selector, DateTime since, CancellationToken ct);
 
     /// <summary>
     /// The UTC days on which <paramref name="source"/> has a record of <paramref name="model"/> whose legacy id starts with

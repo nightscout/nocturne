@@ -654,10 +654,11 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     public abstract Task<int> CountEditedAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
 
     /// <summary>
-    /// The live rows <paramref name="selector"/> names that write-back sent or began to, as models. None for a table that
-    /// deduplication does not read.
+    /// The live rows <paramref name="selector"/> names that write-back sent or began to, as models: those a person edited,
+    /// and of the others those from <paramref name="since"/> on. None for a table that deduplication does not read.
     /// </summary>
-    public abstract Task<IReadOnlyList<object>> WrittenBackAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
+    public abstract Task<IReadOnlyList<object>> WrittenBackAsync(
+        NocturneDbContext db, RecordSelector selector, DateTime since, CancellationToken ct);
 
     /// <summary>How many of the rows <paramref name="selector"/> names a person deleted.</summary>
     public abstract Task<int> CountDeletedByPersonAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
@@ -975,13 +976,19 @@ internal sealed class V4RecordTable<T> : V4RecordTable
             ? Selected(db, selector).CountAsync(e => EF.Property<string[]?>(e, nameof(IPersonEditedEntity.EditedFields)) != null, ct)
             : Task.FromResult(0);
 
-    public override async Task<IReadOnlyList<object>> WrittenBackAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct)
+    public override async Task<IReadOnlyList<object>> WrittenBackAsync(
+        NocturneDbContext db, RecordSelector selector, DateTime since, CancellationToken ct)
     {
         if (!typeof(IWriteBackFingerprinted).IsAssignableFrom(typeof(T)) || Deduplication is null)
             return [];
 
-        var ids = await Selected(db, selector)
-            .Where(e => EF.Property<string?>(e, nameof(IWriteBackFingerprinted.WriteBackSentFingerprint)) != null)
+        var time = V4RecordTables.MemberName(ReadByEventTime.EventTime);
+        var written = Selected(db, selector)
+            .Where(e => EF.Property<string?>(e, nameof(IWriteBackFingerprinted.WriteBackSentFingerprint)) != null);
+        var ids = await (typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T))
+                ? written.Where(e => EF.Property<DateTime>(e, time) >= since
+                    || EF.Property<string[]?>(e, nameof(IPersonEditedEntity.EditedFields)) != null)
+                : written.Where(e => EF.Property<DateTime>(e, time) >= since))
             .Select(e => e.Id)
             .ToArrayAsync(ct);
         return await Deduplication.LiveModelsAsync(db, ids, ct);

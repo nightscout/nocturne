@@ -981,7 +981,8 @@ public class DataSourceService : IDataSourceService
 
         if (part is not null)
             await part.Deleted();
-        else if (allowReimport)
+        else if (allowReimport && await _configurations.GetVendorStateAsync(
+            metadata.ConnectorName, ConnectorVendorStateKeys.ReadMode, CancellationToken.None) is not null)
             await _configurations.RemoveVendorStateAsync(
                 metadata.ConnectorName, ConnectorVendorStateKeys.ReadMode, CancellationToken.None);
 

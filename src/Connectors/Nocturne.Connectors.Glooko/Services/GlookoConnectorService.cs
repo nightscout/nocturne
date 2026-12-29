@@ -72,6 +72,10 @@ public class GlookoConnectorService
     protected override bool Stores(GlookoConnectorConfiguration config, object record) =>
         GlookoModeKinds.Stores(config.ReadState, record);
 
+    /// <remarks>What a change of the mode has read again was stored before.</remarks>
+    protected override bool IsNoNews(GlookoConnectorConfiguration config, object record) =>
+        config.ReadState is { Importing: true } && GlookoModeKinds.TimeOf(record) < Clock.GetUtcNow().UtcDateTime - LiveSpan;
+
     private const string SyncSucceededMessage = "Sync completed successfully";
 
     protected override Task PrepareSignInAsync(
@@ -587,8 +591,14 @@ public class GlookoConnectorService
         if (config.ReadState is { Importing: true } state)
             await WriteStateBestEffortAsync(
                 "record that the records of the mode are imported",
-                () => SetVendorStateAsync(
-                    ConnectorVendorStateKeys.ReadMode, state with { Importing = false }, cancellationToken),
+                async () =>
+                {
+                    // A delete of all the data during the run ended the state.
+                    var stored = await VendorStateAsync<GlookoReadState>(ConnectorVendorStateKeys.ReadMode, cancellationToken);
+                    if (stored is not null && JsonNode.DeepEquals(stored.ToJson(), state.ToJson()))
+                        await SetVendorStateAsync(
+                            ConnectorVendorStateKeys.ReadMode, state with { Importing = false }, cancellationToken);
+                },
                 cancellationToken);
     }
 
@@ -3099,7 +3109,8 @@ public class GlookoConnectorService
         if (records.Count == 0)
             return true;
 
-        var landed = await PublishByRouteAsync(records, config, cancellationToken);
+        var landed = await PublishApartAsync(records, config, origin: null, (part, origin) =>
+            PublishByRouteAsync(part, config, cancellationToken, origin));
         if (counted || !landed)
             RecordPublishOutcome(result, type, records.Count, landed, detail);
         return landed;
