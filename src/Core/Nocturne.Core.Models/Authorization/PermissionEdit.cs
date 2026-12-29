@@ -5,9 +5,8 @@ public static class PermissionEdit
 {
     /// <summary>
     /// <paramref name="wanted"/> when <paramref name="current"/> still holds what the editor read;
-    /// otherwise <paramref name="current"/> with only the editor's own additions and removals applied. A
-    /// caller judged on the change they asked for then writes no other: a permission someone removed
-    /// after the read stays removed, and one someone added stays.
+    /// otherwise <paramref name="current"/> with only the editor's own additions and removals applied: a
+    /// permission someone removed after the read stays removed, and one someone added stays.
     /// </summary>
     /// <remarks>
     /// A category is given as every level up to the one chosen, and a wider level gives the narrower ones by itself. So a
@@ -36,7 +35,7 @@ public static class PermissionEdit
             : [.. current.Except(read.Except(wanted)).Union(wanted.Except(read))];
 
     private static bool GivesLevel(string held, string level) =>
-        CategoryOf(held) == CategoryOf(level) && Scope.Satisfies(held, level);
+        held == level || (CategoryOf(held) == CategoryOf(level) && Scope.Satisfies(held, level));
 
-    private static string CategoryOf(string permission) => permission.Split('.')[0];
+    private static string? CategoryOf(string? permission) => permission?.Split('.')[0];
 }

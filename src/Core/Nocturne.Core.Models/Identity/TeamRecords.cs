@@ -492,9 +492,9 @@ public sealed record TeamAccessTerms(IReadOnlyList<Guid> RoleIds, bool LimitTo24
 
     /// <summary>
     /// What the owner's change leaves when <paramref name="current"/> is stored: a limit or an end they did not change
-    /// stays as it is stored, and so does each role they neither added nor removed (<see cref="PermissionEdit.RolesOnto"/>). No end
-    /// in place of the one they saw takes away that one, and not another set since when it had passed
-    /// (<paramref name="readHadEnded"/>), since the editor then offers no end to keep.
+    /// stays as it is stored, and so does each role they neither added nor removed
+    /// (<see cref="PermissionEdit.RolesOnto"/>). To save no end takes away the end they saw. When that one had passed
+    /// (<paramref name="readHadEnded"/>) the editor shows none, so another end set since stays.
     /// </summary>
     public TeamAccessTerms Onto(TeamAccessTerms current, bool readHadEnded) =>
         Read is not { } read
