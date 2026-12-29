@@ -706,7 +706,7 @@ describe("the matrix with its later fields", () => {
     ),
     algorithms: catalog.algorithms,
     cloudAccounts: [{ id: "glooko", name: "Glooko" }],
-    apps: ["sugarpixel", "sugarmate", "xdrip", "xdrip4ios"].map((id) => ({
+    apps: ["nightguard", "sugarmate", "xdrip", "xdrip4ios"].map((id) => ({
       id,
       name: id,
       roles: ["display"],
@@ -720,7 +720,7 @@ describe("the matrix with its later fields", () => {
       planFor({ ...NIGHTSCOUT, ...MOVED, followerApps: [app] }, later).chapters.flatMap((c) =>
         c.steps.map(({ id }) => id)
       );
-    const kept = idsWith("sugarpixel").filter((id) => idsWith("xdrip").includes(id));
+    const kept = idsWith("nightguard").filter((id) => idsWith("xdrip").includes(id));
     expect(kept).toContain("nightscout/stop-nightscout");
     expect(kept.filter((id) => /check-(every-app|nobody)/.test(id))).toEqual([]);
   });
@@ -744,11 +744,11 @@ describe("the matrix with its later fields", () => {
   });
 
   it("adds a follower app that only the matrix lists", () => {
-    const followerApps = ["sugarpixel", "sugarmate", "xdrip", "unknown"];
+    const followerApps = ["nightguard", "sugarmate", "xdrip", "unknown"];
     const steps = chapter(planFor({ ...SITE, followerApps }, later), "followers").steps;
     expect(steps.map(({ kind, followerApp }) => [kind, followerApp])).toEqual([
-      ["create-read-token", "sugarpixel"],
-      ["enter-site-in-app", "sugarpixel"],
+      ["create-read-token", "nightguard"],
+      ["enter-site-in-app", "nightguard"],
       ["create-read-token", "xdrip"],
       ["enter-site-in-app", "xdrip"],
     ]);

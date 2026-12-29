@@ -85,12 +85,15 @@ export type StepKind =
   | "scan-code"
   | "check-active"
   | "check-glucose"
+  | "skip-source-in-setup"
+  | "enter-meter-value"
   | "set-up-on-server"
   | "create-read-token"
   | "invite-member"
   | "create-guest-link"
   | "turn-on-public-link"
   | "make-clock"
+  | "open-on-phone"
   | "open-guide"
   | "link-chat-account"
   | "make-alert-rule"
@@ -431,6 +434,16 @@ const VIEWS = [
     lastChecked: CHECKED,
   },
   {
+    id: "phone-browser",
+    searchTerms: ["Safari", "Chrome", "website"],
+    platforms: ["Web"],
+    role: "view",
+    steps: ["open-on-phone"],
+    links: ["/docs/authentication/passkeys"],
+    support: "supported",
+    lastChecked: CHECKED,
+  },
+  {
     id: "browser-extension",
     searchTerms: ["Chrome", "Firefox", "toolbar"],
     platforms: ["Chrome", "Firefox"],
@@ -487,6 +500,17 @@ const VIEWS = [
     id: "sugarmate",
     name: "Sugarmate",
     searchTerms: [],
+    platforms: [],
+    role: "view",
+    steps: READ,
+    links: ["/docs/migrating-from-nightscout"],
+    support: "supported",
+    lastChecked: CHECKED,
+  },
+  {
+    id: "sugarpixel",
+    name: "SugarPixel",
+    searchTerms: ["Sugar Pixel", "Customtype One", "display"],
     platforms: [],
     role: "view",
     steps: READ,

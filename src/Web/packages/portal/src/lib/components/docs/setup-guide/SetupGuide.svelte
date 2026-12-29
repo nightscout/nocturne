@@ -1,0 +1,47 @@
+<script lang="ts">
+  import { afterNavigate } from "$app/navigation";
+  import { page } from "$app/state";
+  import { onMount } from "svelte";
+  import ClearPlan from "./ClearPlan.svelte";
+  import FrontPage from "./FrontPage.svelte";
+  import { guide } from "./guide.svelte.js";
+  import PlanMap from "./PlanMap.svelte";
+  import QuestionScreen from "./QuestionScreen.svelte";
+  import { screenOf } from "./screens.js";
+  import WelcomeBack from "./WelcomeBack.svelte";
+
+  onMount(() => guide.start());
+
+  // The build has no hash and no saved plan, so it renders the front page.
+  const asked = $derived(guide.started ? screenOf(page.url.hash) : screenOf(""));
+  const started = $derived(guide.started && guide.begun);
+  // Back can lead to a plan that the person deleted, or to a question that no longer applies.
+  const screen = $derived.by(() => {
+    if (asked.kind === "question" && !guide.questions.includes(asked.id)) {
+      return screenOf(started ? "#map" : "");
+    }
+    return started || asked.kind === "question" ? asked : screenOf("");
+  });
+
+  afterNavigate(({ type }) => {
+    if (type === "enter") return;
+    window.scrollTo(0, 0);
+    document.querySelector<HTMLElement>("[data-guide-heading]")?.focus({ preventScroll: true });
+  });
+</script>
+
+<!-- As tall as the window, so the site's footer does not compete with a short question. -->
+<div class="container mx-auto min-h-[calc(100svh-6rem)] max-w-5xl px-4 pb-16">
+  {#if screen.kind === "question"}
+    {#key screen.id}<QuestionScreen id={screen.id} />{/key}
+  {:else if screen.kind === "map"}
+    <PlanMap />
+  {:else if started}
+    <WelcomeBack />
+  {:else}
+    <FrontPage />
+  {/if}
+  {#if started}
+    <div class="mt-10 border-t border-border pt-4"><ClearPlan /></div>
+  {/if}
+</div>

@@ -28,7 +28,7 @@ interface LaterProfile {
 type Profile = Pick<Device, "compat" | "commercialAid" | "pairsWith"> & LaterProfile;
 
 /** Only what the guide reads, so that a field the matrix adds to `Device` cannot clash with it. */
-type MatrixDevice = Pick<Device, "id" | "name"> &
+type MatrixDevice<Id extends string> = { readonly id: Id } & Pick<Device, "name" | "maker"> &
   Profile & { readonly variants?: readonly (Pick<Variant, "id"> & Profile)[] };
 
 export interface MatrixApp {
@@ -41,8 +41,8 @@ export interface MatrixApp {
 }
 
 export interface MatrixSource {
-  readonly pumps: readonly MatrixDevice[];
-  readonly sensors: readonly MatrixDevice[];
+  readonly pumps: readonly MatrixDevice<PumpId>[];
+  readonly sensors: readonly MatrixDevice<SensorId>[];
   readonly algorithms: readonly {
     readonly id: AlgorithmId;
     readonly name: string;
