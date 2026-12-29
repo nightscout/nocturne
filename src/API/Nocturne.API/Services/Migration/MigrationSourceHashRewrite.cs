@@ -41,14 +41,11 @@ internal static class MigrationSourceHashRewrite
             services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(MigrationSourceHashRewrite)),
             ct);
 
-    /// <param name="contexts">
-    /// A factory whose contexts read as no reader: each tenant's sources are read and written through a
-    /// context pinned to it.
-    /// </param>
-    /// <param name="instanceKey">
-    /// The key the digests are keyed with. Empty only where the API starts without one (tests), and then
-    /// no source can be keyed, so the pass writes nothing.
-    /// </param>
+    /// <summary>
+    /// Keys every tenant's sources through <paramref name="contexts"/>, whose contexts read as no reader, with
+    /// <paramref name="instanceKey"/>. That is empty only where the API starts without one (tests), and then no
+    /// source can be keyed, so the pass writes nothing.
+    /// </summary>
     internal static async Task<Summary> RunAsync(
         ITenantRepository tenantRepository,
         INocturneDbContextFactory contexts,

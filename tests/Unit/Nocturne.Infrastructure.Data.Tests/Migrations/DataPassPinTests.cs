@@ -178,6 +178,9 @@ public class DataPassPinTests
             share policy discrepancy_analyses: removed
             share policy discrepancy_details: removed
             """),
+        ("20261229032435_KeyTheMigrationSourceDigests", """
+            migration source digests: 081c0126c0b60182
+            """),
     ];
 
     /// <summary>
