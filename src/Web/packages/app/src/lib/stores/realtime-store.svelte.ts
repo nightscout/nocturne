@@ -831,9 +831,10 @@ export class RealtimeStore {
       // Foreground safety net: while visible the dashboard relies solely on the realtime
       // socket. A silently-stalled socket (still "connected" but not delivering) otherwise
       // only recovers on refocus/reload. Re-check periodically; backfill once data is stale.
+      // A share host has no socket, so there each check reads.
       this.foregroundPollInterval = setInterval(() => {
         if (document.visibilityState !== "visible") return;
-        if (this.isDataStale()) {
+        if (this.config.shareHost || this.isDataStale()) {
           this.performBackfillIfNeeded(true);
         }
       }, RealtimeStore.FOREGROUND_POLL_MS);
@@ -1500,29 +1501,23 @@ export class RealtimeStore {
     return isRecord(obj) && ("device" in obj || "loop" in obj || "openaps" in obj || "pump" in obj);
   }
 
-  /**
-   * Find a v4 entry record by the treatmentId used in chart markers. Chart markers use `LegacyId ??
-   * Id.ToString()` as treatmentId, so we match against both `legacyId` and `id` on v4 records.
-   */
-  findEntryByTreatmentId(treatmentId: string): EntryRecord | undefined {
-    const bolus = this.boluses.find((b) => b.id === treatmentId || b.legacyId === treatmentId);
+  findEntryById(id: string): EntryRecord | undefined {
+    const bolus = this.boluses.find((b) => b.id === id);
     if (bolus) return { kind: "bolus", data: bolus };
 
-    const carb = this.carbIntakes.find((c) => c.id === treatmentId || c.legacyId === treatmentId);
+    const carb = this.carbIntakes.find((c) => c.id === id);
     if (carb) return { kind: "carbs", data: carb };
 
-    const bg = this.bgChecks.find((b) => b.id === treatmentId || b.legacyId === treatmentId);
+    const bg = this.bgChecks.find((b) => b.id === id);
     if (bg) return { kind: "bgCheck", data: bg };
 
-    const note = this.notes.find((n) => n.id === treatmentId || n.legacyId === treatmentId);
+    const note = this.notes.find((n) => n.id === id);
     if (note) return { kind: "note", data: note };
 
-    const de = this.deviceEvents.find((d) => d.id === treatmentId || d.legacyId === treatmentId);
+    const de = this.deviceEvents.find((d) => d.id === id);
     if (de) return { kind: "deviceEvent", data: de };
 
-    const injection = this.basalInjections.find(
-      (i) => i.id === treatmentId || i.legacyId === treatmentId
-    );
+    const injection = this.basalInjections.find((i) => i.id === id);
     if (injection) return { kind: "basalInjection", data: injection };
 
     return undefined;
@@ -1783,7 +1778,10 @@ export class RealtimeStore {
 
       if (backfilledCount > 0) {
         console.log(`[RealtimeStore] Backfilled ${backfilledCount} items`);
-        toast.success(`Synced ${backfilledCount} missed data points`);
+        // On a share host reads are how all new data arrives, so nothing was missed.
+        if (!this.config.shareHost) {
+          toast.success(`Synced ${backfilledCount} missed data points`);
+        }
       } else {
         console.log("[RealtimeStore] Backfill complete, no new data");
       }

@@ -7,6 +7,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Logging;
@@ -73,10 +74,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
     /// <inheritdoc />
     public async Task<IReadOnlyList<Core.Models.StoredTombstone>> GetTombstonesAsync(string id, CancellationToken ct = default)
     {
-        Guid low, high;
-        if (Guid.TryParse(id, out var guid))
-            (low, high) = (guid, guid);
-        else if (!Core.Models.MongoObjectId.TryGetGuidPrefixRange(id, out low, out high))
+        if (!MongoObjectId.TryGetUploadedIdRange(id, out var low, out var high))
             return [];
 
         await using var ctx = await _contextFactory.CreateAsync(ct);
@@ -87,6 +85,101 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
                 table, e.Id, e.CorrelationId, EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)))
             .ToListAsync(ct);
     }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<UploadedStatusExtras>> FindUploadedAsync(
+        IReadOnlyCollection<string> uploadedIds, CancellationToken ct = default)
+    {
+        var ranges = RangesOf(uploadedIds);
+        if (ranges.Count == 0)
+            return [];
+
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var blocking = ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking().WhereBlocksRecreation();
+        var found = await ctx.WriteWithHistoryClampLiftedAsync(token => StoredUnderAsync(ctx, blocking, ranges, token), ct);
+        return [.. found.GroupBy(row => row.UploadedId, StringComparer.Ordinal).Select(rows => rows.OrderByDescending(row => row.Live).First())];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetDeletedUploadedIdsAsync(
+        IReadOnlyCollection<string> uploadedIds, CancellationToken ct = default)
+    {
+        var ranges = RangesOf(uploadedIds);
+        if (ranges.Count == 0)
+            return new HashSet<string>();
+
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var deleted = ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking().Where(e => e.DeletedAt != null);
+        return (await StoredUnderAsync(ctx, deleted, ranges, ct))
+            .Select(row => row.UploadedId)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public async Task StoreDeletedAsync(IReadOnlyCollection<DeviceStatusExtras> records, CancellationToken ct = default)
+    {
+        if (records.Count == 0)
+            return;
+
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var deletedAt = DateTime.UtcNow;
+        foreach (var record in records)
+        {
+            var row = DeviceStatusExtrasMapper.ToEntity(record);
+            row.DeletedAt = deletedAt;
+            ctx.DeviceStatusExtras.Add(row);
+        }
+
+        await ctx.SaveChangesAsync(ct);
+    }
+
+    private static List<(string Id, Guid Low, Guid High)> RangesOf(IReadOnlyCollection<string> uploadedIds)
+    {
+        var ranges = new List<(string Id, Guid Low, Guid High)>();
+        foreach (var id in uploadedIds.Distinct(StringComparer.Ordinal))
+        {
+            if (MongoObjectId.TryGetUploadedIdRange(id, out var low, out var high))
+                ranges.Add((id, low, high));
+        }
+
+        return ranges;
+    }
+
+    /// <summary>The rows of <paramref name="stored"/>, and the blocks, whose id begins with that of one of <paramref name="ranges"/>.</summary>
+    private static async Task<List<UploadedStatusExtras>> StoredUnderAsync(
+        NocturneDbContext ctx, IQueryable<DeviceStatusExtrasEntity> stored, List<(string Id, Guid Low, Guid High)> ranges,
+        CancellationToken ct)
+    {
+        var found = new List<UploadedStatusExtras>();
+        foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
+        {
+            // One upload asks for one id, and any more are repeated to a fixed number, so the statement has two shapes.
+            var asked = chunk.Length == 1
+                ? chunk
+                : [.. chunk, .. Enumerable.Repeat(chunk[^1], LegacyWireIdLookups.OwnIdRangesPerQuery - chunk.Length)];
+            var rows = await stored
+                .Where(LegacyWireIdLookups.IdInAnyRange<DeviceStatusExtrasEntity>(asked))
+                .Select(e => new { e.Id, e.CorrelationId, Live = e.DeletedAt == null, Sent = e.WriteBackSentId != null })
+                .ToListAsync(ct);
+            found.AddRange(rows.SelectMany(row => LegacyWireIdLookups.NamesOf(row.Id, chunk)
+                .Select(id => new UploadedStatusExtras(id, row.CorrelationId, row.Live, row.Sent))));
+        }
+
+        var table = ctx.Model.FindEntityType(typeof(DeviceStatusExtrasEntity))!.GetTableName()!;
+        var byRow = ranges.ToLookup(range => range.Low.ToString()[..RowPrefixLength], range => range.Id, StringComparer.Ordinal);
+        string[] prefixes = [.. byRow.Select(ids => ids.Key)];
+        var erased = await ctx.RecreationBlocks.AsNoTracking()
+            .Where(b => b.RecordTable == table && b.KeyKind == RecreationBlockKind.Id
+                && prefixes.Contains(b.Key.Substring(0, RowPrefixLength)))
+            .Select(b => b.Key.Substring(0, RowPrefixLength))
+            .ToListAsync(ct);
+        found.AddRange(erased.SelectMany(prefix => byRow[prefix])
+            .Select(id => new UploadedStatusExtras(id, Guid.Empty, Live: false, SentUpstream: false)));
+        return found;
+    }
+
+    /// <summary>The characters of a uuid, dashes included, that hold the 24 digits an ObjectId takes.</summary>
+    private const int RowPrefixLength = 28;
 
     /// <inheritdoc />
     public async Task<DeviceStatusExtras?> GetByGuidRangeAsync(Guid low, Guid high, CancellationToken ct = default)
@@ -127,6 +220,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             return [];
 
         var ids = candidates.Select(c => c.CorrelationId).ToHashSet();
+        var alone = candidates.Where(c => c.Id != Guid.Empty).Select(c => c.CorrelationId).ToHashSet();
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var stored = (await ctx.DeviceStatusExtras.AsNoTracking()
                 .Where(e => ids.Contains(e.CorrelationId))
@@ -134,7 +228,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             .ToLookup(e => e.CorrelationId);
 
         return [.. candidates.Select(DeviceStatusExtrasMapper.ToEntity)
-            .Where(sent => stored[sent.CorrelationId].Any(held => !HoldsSame(held, sent)))
+            .Where(sent => stored[sent.CorrelationId].Any(held => !HoldsSame(held, sent) || IsClaimedBy(held, sent)))
             .Select(sent => sent.CorrelationId)
             .Distinct()];
 
@@ -143,6 +237,12 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             && (held.Device is null || held.Device == sent.Device)
             && (held.UtcOffset is null || held.UtcOffset == sent.UtcOffset)
             && JsonbStringComparer.Instance.Equals(held.ExtrasJson, sent.ExtrasJson);
+
+        // The source of a status beside a snapshot is the snapshot's, so a missing one is no reason to write its extras.
+        bool IsClaimedBy(DeviceStatusExtrasEntity held, DeviceStatusExtrasEntity sent) =>
+            alone.Contains(sent.CorrelationId)
+            && held.DataSource != sent.DataSource
+            && StoredDataSourceExtensions.UpsertClaims(held.DataSource, sent.DataSource);
     }
 
     /// <inheritdoc />
@@ -155,7 +255,13 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             .Where(e => byCorrelationId.Keys.Contains(e.CorrelationId))
             .ToListAsync(ct);
         foreach (var entity in entities)
-            DeviceStatusExtrasMapper.UpdateEntity(entity, byCorrelationId[entity.CorrelationId]);
+        {
+            var model = byCorrelationId[entity.CorrelationId];
+            DeviceStatusExtrasMapper.UpdateEntity(entity, model);
+            if (StoredDataSourceExtensions.UpsertClaims(entity.DataSource, model.DataSource))
+                entity.DataSource = model.DataSource;
+        }
+
         await ctx.SaveChangesAsync(ct);
         return entities.Select(DeviceStatusExtrasMapper.ToDomainModel);
     }

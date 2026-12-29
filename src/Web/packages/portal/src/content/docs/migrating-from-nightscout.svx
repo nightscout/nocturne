@@ -61,6 +61,8 @@ read from it. You use this list in step 4.
 Choose one:
 
 - **A managed service.** A provider runs Nocturne for you. See [Managed service](/docs/managed-service).
+  If you do not want to run your own server, you can use Nocturne.run and its
+  [migration guide](https://nocturne.run/guides/migrate-nightscout-to-nocturne).
 - **Your own server.** On a Linux server, the [install script](/docs/installation/install-script)
   does the work. The [installation guide](/docs/installation) compares it with the other methods.
 
@@ -102,6 +104,10 @@ get the new records from Nightscout.
 To also send new records from Nocturne to Nightscout, turn on **Enable write-back**. Then a person
 or an app that still reads Nightscout sees the data of the apps that you moved. Write-back
 needs the API secret.
+
+Nightscout does not give the configuration of AAPS 4 to a client that uses the API secret. To see it
+in Nocturne, make an access token with the role `readable` in the admin tools of Nightscout. Keep the
+API secret in the connector and add the token to the URL, for example `https://yoursite.example.com/?token=nocturne-0123456789abcdef`.
 
 ## Step 4: Move your apps
 

@@ -7,7 +7,6 @@ using Nocturne.API.Models.Peers;
 using Nocturne.API.Services.Peers;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Peers;
-using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 
@@ -48,7 +47,6 @@ public class PeerAdminController(
 
     /// <inheritdoc cref="PeerDirectory.SuspendAsync"/>
     [HttpPost("{id:guid}/suspend")]
-    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> Suspend(Guid id, CancellationToken ct) =>
@@ -69,7 +67,6 @@ public class PeerAdminController(
     /// was applied and the peer is as it was.
     /// </remarks>
     [HttpPost("{id:guid}/refresh")]
-    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -88,7 +85,6 @@ public class PeerAdminController(
     /// <c>blocked</c> when the peer's address is.
     /// </remarks>
     [HttpPost("{id:guid}/reinstate")]
-    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
@@ -129,7 +125,6 @@ public class PeerAdminController(
     /// Lists or blocks a server's address. An address that already has a rule gets the new one.
     /// </summary>
     [HttpPut("address-rules")]
-    [RemoteCommand]
     [ProducesResponseType(typeof(PeerAddressRule), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
     public async Task<IActionResult> SetAddressRule([FromBody] UpsertPeerAddressRuleRequest request, CancellationToken ct)
@@ -147,7 +142,6 @@ public class PeerAdminController(
     }
 
     [HttpDelete("address-rules/{id:guid}")]
-    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> RemoveAddressRule(Guid id, CancellationToken ct)
@@ -169,26 +163,27 @@ public class PeerAdminController(
     /// <summary>
     /// Blocks a signing key by its id, as <c>keyIds</c> of a peer lists it, under any address: a
     /// block on an address alone is passed by the same server under another host name or port. It
-    /// reaches a server that shows the key, a peer whose keys in use include it or descend from
-    /// it, however far back and whenever the block is made, and any document that presents it or
-    /// a key that descends from it: such a server is not pinned, such a peer is refused, and such
-    /// a document is not applied. It does not refuse a peer for a key the peer dropped or
-    /// withdrew and none of its keys in use descends from.
+    /// reaches a server that shows the key, a peer whose keys in use include it or descend from it
+    /// by the lineage this server stores, however far back and whenever the block is made, and any
+    /// document that presents it or a key that descends from it: such a server is not pinned, such
+    /// a peer is refused, and such a document is not applied. It does not refuse a peer for a key
+    /// the peer dropped or withdrew and none of its keys in use descends from, nor for a descent
+    /// that only the peer's document states: for a key with no stored parent, a refresh then
+    /// answers <c>document_blocked</c> and leaves the peer as it was.
     /// </summary>
     /// <remarks>
-    /// When a peer's key is found to be stolen, in this order: block the key, which refuses the
-    /// peer at once; suspend the peer (<see cref="Suspend"/>); when the peer serves a key the
-    /// stolen one did not announce, look at it (<see cref="ReviewIdentity"/>) and confirm that
-    /// key's id with the peer's operator by a channel other than the peer's address, since the
-    /// review shows what answers at that address and cannot tell the peer's fresh key from one
-    /// served by whoever holds the address; then reinstate the peer for it
-    /// (<see cref="Reinstate"/>), which removes the stolen key and the keys it announced from the
-    /// peer. Do not lift the block to let the peer back: that puts it back on every key the stolen
-    /// one announced. A server new to this one escapes a key block by showing a fresh key, so
-    /// block its address too.
+    /// When a peer's key is found to be stolen, in this order: block the key, which refuses at once
+    /// a peer the block reaches; suspend the peer (<see cref="Suspend"/>), which stops one it does
+    /// not reach; when the peer serves a key the stolen one did not announce, look at it
+    /// (<see cref="ReviewIdentity"/>) and confirm that key's id with the peer's operator by a
+    /// channel other than the peer's address, since the review shows what answers at that address
+    /// and cannot tell the peer's fresh key from one served by whoever holds the address; then
+    /// reinstate the peer for it (<see cref="Reinstate"/>), which removes the stolen key and the
+    /// keys it announced from the peer. Do not lift the block to let the peer back: that puts it
+    /// back on every key the stolen one announced. A server new to this one escapes a key block by
+    /// showing a fresh key, so block its address too.
     /// </remarks>
     [HttpPut("key-blocks")]
-    [RemoteCommand]
     [ProducesResponseType(typeof(PeerKeyBlock), StatusCodes.Status200OK)]
     public async Task<IActionResult> BlockKey([FromBody] UpsertPeerKeyBlockRequest request, CancellationToken ct)
     {
@@ -199,7 +194,6 @@ public class PeerAdminController(
     }
 
     [HttpDelete("key-blocks/{id:guid}")]
-    [RemoteCommand]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> UnblockKey(Guid id, CancellationToken ct)

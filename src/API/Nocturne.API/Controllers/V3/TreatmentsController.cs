@@ -211,6 +211,9 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             // By the id the client named, which may be one of a meal's carbs alone. A treatment found by its time is named
             // by its own row, as reads can serve it under the id of another source's copy.
             var target = string.IsNullOrEmpty(treatment.Id) ? existingTreatment.RecordId?.ToString() ?? existingId : treatment.Id;
+            // The match does not compare the amounts of one uploader's documents.
+            processedTreatment.LeavesCarbs = string.IsNullOrEmpty(treatment.Id)
+                && TreatmentFallbackKey.LeavesCarbs(processedTreatment) && existingTreatment.Insulin == processedTreatment.Insulin;
             Treatment? replaced;
             try
             {

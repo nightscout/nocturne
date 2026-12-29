@@ -17,6 +17,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -1085,6 +1086,56 @@ public sealed class ServedRowChangesTests : IDisposable
         _sent.Add(("delete", id));
         _v1.RemoveAll(d => d.Id == id);
         _v3.Remove(id);
+    }
+
+    /// <summary>The extended part was a copy of a temp basal, and another one is stored under the id of that since.</summary>
+    [Fact]
+    public async Task A_deleted_part_of_a_dose_does_not_take_the_document_of_a_live_temp_basal()
+    {
+        const string key = "65f0a1b2c3d4e5f6000000aa";
+        var dose = new BolusEntity { Id = Guid.CreateVersion7(), TenantId = TenantId, Timestamp = At.UtcDateTime, Insulin = 1, CorrelationId = Guid.CreateVersion7() };
+        var withdrawn = Basal(key);
+        var part = Basal(legacyId: null);
+        part.CorrelationId = dose.CorrelationId;
+        part.ExtendedBolusRate = 1;
+        part.Origin = nameof(TempBasalOrigin.ExtendedBolus);
+        withdrawn.SysCreatedAt = part.SysCreatedAt.AddDays(-1);
+        withdrawn.DeletedAt = part.DeletedAt = At.UtcDateTime;
+        withdrawn.IsDuplicate = true;
+        var live = Basal(key);
+        await using (var db = _db.CreateContext(TenantId))
+        {
+            var group = Guid.CreateVersion7();
+            db.AddRange(dose, withdrawn, part, live);
+            db.LinkedRecords.AddRange(new[] { part, withdrawn }.Select((row, i) => new LinkedRecordEntity
+            {
+                Id = Guid.CreateVersion7(),
+                TenantId = TenantId,
+                CanonicalId = group,
+                RecordType = RecordTypeKeys.Key(RecordType.TempBasal),
+                RecordId = row.Id,
+                SourceTimestamp = At.ToUnixTimeMilliseconds(),
+                DataSource = $"source-{i}",
+                IsPrimary = i == 0,
+            }));
+            await db.SaveChangesAsync();
+        }
+
+        var served = await _projection.GetServedRowsAsync([dose.Id]);
+
+        served.GoneApart.Select(t => t.Id).Should().Contain(part.Id.ToString()).And.NotContain(key);
+
+        static TempBasalEntity Basal(string? legacyId) => new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TenantId,
+            LegacyId = legacyId,
+            Rate = 1,
+            Origin = nameof(TempBasalOrigin.Algorithm),
+            Timestamp = At.UtcDateTime,
+            EndTimestamp = At.UtcDateTime.AddMinutes(30),
+            SysCreatedAt = At.UtcDateTime,
+        };
     }
 
     /// <summary>Runs before the clients receive a send.</summary>

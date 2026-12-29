@@ -59,7 +59,7 @@
         Your sensor kept count all year.
       </p>
     {/if}
-    <div class="plot year-ring" use:plot={{ slide: entry, build: yearRing(yearDays) }}>
+    <div class="plot year-ring" data-square use:plot={{ slide: entry, build: yearRing(yearDays) }}>
       <svg viewBox="0 0 100 100" aria-hidden="true" class="wrapped-rise" style:--d="1400ms">
         <circle cx="50" cy="50" r={ringRadius(view.range.low, 50)} class="band-edge" />
         <circle cx="50" cy="50" r={ringRadius(view.range.high, 50)} class="band-edge" />
@@ -239,8 +239,7 @@
       style:--d="1800ms"
     >
       At night, your loop gave <strong>{wholePercent(work.nightLoopPercent ?? 0)}</strong> of the
-      insulin. In the day, you gave <strong>{wholePercent(work.dayYouPercent ?? 0)}</strong>. Each
-      column is one hour of the day, split by who gave the insulin.
+      insulin. In the day, you gave <strong>{wholePercent(work.dayYouPercent ?? 0)}</strong>.
     </p>
   </SlideBody>
 {/if}
@@ -355,5 +354,18 @@
   strong {
     font-weight: 700;
     color: var(--story-ink);
+  }
+  @media (max-height: 600px) {
+    .year-count {
+      font-size: 30px;
+    }
+  }
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
+    .year-count {
+      font-size: min(32px, 7dvh);
+    }
+    .col-fig {
+      font-size: 34px;
+    }
   }
 </style>

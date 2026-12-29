@@ -17,7 +17,6 @@
   import {
     classifyRelayChannelRequirement,
     getInAppRecipients,
-    keepChannel,
   } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import * as Select from "#lib/components/ui/select/index.js";
@@ -69,15 +68,13 @@
     severity?: AlertRuleSeverity;
     /** Narrows the kinds that may be added to these; every kind the API offers when omitted. */
     kinds?: ChannelType[];
-    /** The stored rule the channels belong to. A stopped channel is kept on it. */
-    ruleId?: string;
     /**
-     * Keeps a stopped channel, by its id, for channels that more than one stored rule shares, and
-     * answers with the channels as they are then. Used in place of `ruleId`. Without either, no
-     * channel can be kept.
+     * Keeps a stopped channel, by its id, and answers with the channels as they are then. The page
+     * holds its save meanwhile: an answer to a save that was read before the keep can come after
+     * it. Without this, no channel can be kept.
      */
     onKeep?: (channelId: string) => Promise<AlertRuleChannelResponse[] | undefined>;
-    /** Whether the page saves the channels now, so that none can be kept meanwhile. */
+    /** Whether the page saves or keeps a channel now, so that none can be kept meanwhile. */
     busy?: boolean;
     /**
      * The rule's conditions. With them, the server says whether the rule may use only channels on
@@ -97,7 +94,6 @@
     channels = $bindable(),
     severity = AlertRuleSeverity.Warning,
     kinds,
-    ruleId,
     onKeep,
     busy = false,
     condition = null,
@@ -278,7 +274,7 @@
   function canKeep(ch: ChannelDef): boolean {
     return (
       canEdit &&
-      (ruleId !== undefined || onKeep !== undefined) &&
+      onKeep !== undefined &&
       ch.id !== undefined &&
       isStoredChannel(ch) &&
       ch.state === AlertChannelState.Stopped &&
@@ -291,13 +287,11 @@
 
   async function keep(ch: ChannelDef): Promise<void> {
     const id = ch.id;
-    if (!id) return;
+    if (!id || !onKeep) return;
     keeping = id;
     keepFailure = null;
     try {
-      const kept = onKeep
-        ? await onKeep(id)
-        : (await keepChannel({ ruleId: ruleId!, channelId: id })).channels;
+      const kept = await onKeep(id);
       // A shared channel is kept with every other copy of its address, so each row takes its answer.
       for (const row of channels) {
         const stored = kept?.find((c) => c.id !== undefined && c.id === row.id);

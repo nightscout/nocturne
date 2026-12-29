@@ -357,6 +357,7 @@ public sealed class ConnectorPollerPostgresTests(ConnectorPollerPostgresTests.Da
         services.AddScoped<IAuditContext, AuditContext>();
         services.AddScoped<ITenantAccessor, HttpContextTenantAccessor>();
         services.AddSingleton<IConnectorTokenCache>(new ConnectorTokenCache(TimeProvider.System));
+        services.AddSingleton(new SourcePace(TimeProvider.System));
         services.AddScoped(_ => Mock.Of<IConnectorConfigurationService>());
         services.AddScoped(_ => new StoredSignInHolds().Open());
         services.AddSingleton<IConnectorSignInNotices>(new RecordingSignInNotices());

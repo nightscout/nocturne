@@ -2,6 +2,7 @@ using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Identity;
@@ -13,8 +14,8 @@ namespace Nocturne.Infrastructure.Data.Services;
 
 /// <summary>
 /// The one writer of a membership's access: it alone adds or removes a <c>tenant_members</c> row or
-/// its role links, and sets the row's direct permissions, 24-hour limit, end date, next lapse and
-/// invite. Each change is made to a reason (<c>tenant_member_reasons</c>), after which the row and its
+/// its role links, and sets the row's direct permissions, 24-hour limit, end date, next lapse,
+/// pause and invite. The pause is the row's own (<see cref="SetPauseAsync"/>). Each other change is made to a reason (<c>tenant_member_reasons</c>), after which the row and its
 /// role links are projected to the sum of the member's reasons in force
 /// (<see cref="MembershipSum.InForceAt"/>), on the same context, so one save commits both.
 /// </summary>
@@ -59,6 +60,11 @@ namespace Nocturne.Infrastructure.Data.Services;
 /// Every method that gives a member roles or permissions asks <see cref="RefuseRemoteAdministrationAsync"/>
 /// first, so no reason of any kind gives a remote account more than data permissions.
 /// </para>
+/// <para>
+/// No change to a reason lifts a pause. A paused member whose last reason is a team's loses the row, and the pause
+/// with it, so their removal stores a stop in its place (<see cref="StopPausedStaffAsync"/>): the team that adds them
+/// again gives no access, and a direct membership that they join later starts paused.
+/// </para>
 /// </remarks>
 internal static class MembershipReasons
 {
@@ -69,12 +75,14 @@ internal static class MembershipReasons
     /// </summary>
     /// <exception cref="RemoteAccountAccessException"><see cref="RefuseRemoteAdministrationAsync"/> refuses <paramref name="direct"/>.</exception>
     /// <exception cref="RelayOnlyOwnerException"><see cref="RefuseRelayOnlyOwnerAsync"/> refuses <paramref name="direct"/>.</exception>
+    /// <exception cref="PausedOwnerException"><see cref="RefusePausedOwnerAsync"/> refuses <paramref name="direct"/>.</exception>
     public static async Task AddNewMemberAsync(
         NocturneDbContext db, TenantMemberEntity member, MembershipGrant direct, Guid? createdFromInviteId,
         MembershipJoinHow how, Guid? by, MemberAccessSource? source, CancellationToken ct)
     {
         await RefuseRemoteAdministrationAsync(db, member.TenantId, member.SubjectId, direct.RoleIds, direct.DirectPermissions, ct);
         await RefuseRelayOnlyOwnerAsync(db, member.SubjectId, direct.RoleIds, ct);
+        await RefusePausedOwnerAsync(db, member, direct.RoleIds, ct);
         MemberAccessAudit.StageJoined(db, member.TenantId, member.SubjectId, how, createdFromInviteId, by, team: null, source);
         db.TenantMembers.Add(member);
         var reason = Described(db, NewReason(db, member.Id, MembershipReasonKind.Direct, sourceId: null, direct, createdFromInviteId));
@@ -92,6 +100,7 @@ internal static class MembershipReasons
     /// <exception cref="InvalidOperationException">The member already holds a direct reason.</exception>
     /// <exception cref="RemoteAccountAccessException"><see cref="RefuseRemoteAdministrationAsync"/> refuses <paramref name="direct"/>.</exception>
     /// <exception cref="RelayOnlyOwnerException"><see cref="RefuseRelayOnlyOwnerAsync"/> refuses <paramref name="direct"/>.</exception>
+    /// <exception cref="PausedOwnerException"><see cref="RefusePausedOwnerAsync"/> refuses <paramref name="direct"/>.</exception>
     public static async Task AddDirectReasonAsync(
         NocturneDbContext db, TenantMemberEntity member, MembershipGrant direct, Guid? createdFromInviteId,
         string? label, string? username, MembershipJoinHow how, Guid? by, MemberAccessSource? source, DateTime now,
@@ -101,6 +110,7 @@ internal static class MembershipReasons
         await RefuseRelayOnlyOwnerAsync(db, member.SubjectId, direct.RoleIds, ct);
         if ((await AlignedAsync(db, member, now, ct)).Any(r => r.Kind == MembershipReasonKind.Direct))
             throw new InvalidOperationException($"Member {member.Id} already holds a direct reason.");
+        await RefusePausedOwnerAsync(db, member, direct.RoleIds, ct);
 
         member.Label = label ?? member.Label;
         member.Username = username ?? member.Username;
@@ -224,12 +234,46 @@ internal static class MembershipReasons
             db, member.TenantId, member.SubjectId, MembershipEndHow.Team, new MemberAccessTeam(access.TeamId, access.Team!.Name), source);
         if (reasons.Count == 1)
         {
+            await StopPausedStaffAsync(db, member, ct);
             RemoveReasonsAndRow(db, member);
             return null;
         }
 
         RemoveReason(db, reason);
         return Project(db, member, now);
+    }
+
+    /// <summary>
+    /// Stages, for a paused member about to lose the row with their last team reason, the site's stop of them
+    /// (<see cref="TeamSiteBlockEntity"/>), as whoever paused them. One that stands already keeps its maker and takes
+    /// the pause over.
+    /// </summary>
+    /// <remarks>
+    /// The caller holds the member's subject row, which the stop names (<see cref="MembershipLock"/>). It learns who
+    /// paused them too late to lock that row in order, so it does not wait for it: while another transaction holds
+    /// the row, to delete the account or end its sessions, the stop names no one.
+    /// </remarks>
+    private static async Task StopPausedStaffAsync(NocturneDbContext db, TenantMemberEntity member, CancellationToken ct)
+    {
+        if (member.PausedAt is null)
+            return;
+        if (await db.TeamSiteBlocks.FirstOrDefaultAsync(b => b.TenantId == member.TenantId && b.SubjectId == member.SubjectId, ct) is { } standing)
+        {
+            standing.PausedAt ??= member.PausedAt;
+            return;
+        }
+
+        var pausedBy = member.PausedBySubjectId is { } id && await db.TryLockSubjectRowSharedAsync(id, ct) ? id : (Guid?)null;
+        db.TeamSiteBlocks.Add(new TeamSiteBlockEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = member.TenantId,
+            SubjectId = member.SubjectId,
+            CreatedBySubjectId = pausedBy,
+            PausedAt = member.PausedAt,
+        });
+        TeamAudit.StageStaffBlock(
+            db, AuthAuditEventType.TeamStaffBlocked, member.TenantId, member.SubjectId, new MemberAccessSource(pausedBy));
     }
 
     /// <summary>
@@ -289,6 +333,22 @@ internal static class MembershipReasons
             && !await db.WorkingIdentitiesBesideRelay().AnyAsync(i => i.SubjectId == subjectId, ct)
             && await db.RelayIdentitiesOfCurrentClient().AnyAsync(i => i.SubjectId == subjectId, ct))
             throw new RelayOnlyOwnerException(subjectId);
+    }
+
+    /// <summary>
+    /// Refuses the owner role to a paused member: an owner cannot be paused (<see cref="SetPauseAsync"/>), so nobody
+    /// could find the site without an owner who has access.
+    /// </summary>
+    /// <remarks>Read once the member's lock is held, which every pause takes.</remarks>
+    /// <exception cref="PausedOwnerException">The member is paused and the roles give the owner role.</exception>
+    private static async Task RefusePausedOwnerAsync(
+        NocturneDbContext db, TenantMemberEntity member, IEnumerable<Guid> roleIds, CancellationToken ct)
+    {
+        var given = roleIds.ToList();
+        if (member.PausedAt is not null
+            && given.Count > 0
+            && await db.TenantRoles.AnyAsync(r => given.Contains(r.Id) && r.Slug == RoleSeeds.Owner, ct))
+            throw new PausedOwnerException(member.SubjectId);
     }
 
     /// <summary>
@@ -431,12 +491,26 @@ internal static class MembershipReasons
         return Project(db, member, now);
     }
 
+    /// <summary>Pauses the membership as <paramref name="pause"/> says, or resumes it when null. Takes the member's lock.</summary>
+    /// <remarks>
+    /// The pause is of the whole membership, so no reason changes and the row is not projected. The caller refuses an
+    /// owner and a system subject, under the locks that hold the member's roles still.
+    /// </remarks>
+    public static async Task SetPauseAsync(
+        NocturneDbContext db, TenantMemberEntity member, MembershipPause? pause, CancellationToken ct)
+    {
+        await LockAndLoadAsync(db, member, ct);
+        member.PausedAt = pause?.At;
+        member.PausedBySubjectId = pause?.By;
+    }
+
     /// <summary>
     /// Takes <paramref name="removedRoleIds"/> from the member's direct reason, then gives it
     /// <paramref name="addedRoleIds"/>.
     /// </summary>
     /// <exception cref="RemoteAccountAccessException"><see cref="RefuseRemoteAdministrationAsync"/> refuses <paramref name="addedRoleIds"/>.</exception>
     /// <exception cref="RelayOnlyOwnerException"><see cref="RefuseRelayOnlyOwnerAsync"/> refuses <paramref name="addedRoleIds"/>.</exception>
+    /// <exception cref="PausedOwnerException"><see cref="RefusePausedOwnerAsync"/> refuses <paramref name="addedRoleIds"/>.</exception>
     public static async Task ReplaceRolesAsync(
         NocturneDbContext db, TenantMemberEntity member, IReadOnlyCollection<Guid> removedRoleIds,
         IReadOnlyCollection<Guid> addedRoleIds, DateTime now, CancellationToken ct)
@@ -444,6 +518,7 @@ internal static class MembershipReasons
         await RefuseRemoteAdministrationAsync(db, member.TenantId, member.SubjectId, addedRoleIds, directPermissions: null, ct);
         await RefuseRelayOnlyOwnerAsync(db, member.SubjectId, addedRoleIds, ct);
         var direct = await DirectReasonAsync(db, member, now, ct);
+        await RefusePausedOwnerAsync(db, member, addedRoleIds, ct);
         db.TenantMemberReasonRoles.RemoveRange(RolesOf(db, direct.Id).Where(rr => removedRoleIds.Contains(rr.TenantRoleId)));
         foreach (var roleId in addedRoleIds)
             db.TenantMemberReasonRoles.Add(NewReasonRole(direct.Id, roleId));

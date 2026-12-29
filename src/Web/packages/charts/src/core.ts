@@ -8,6 +8,7 @@ export * from "./thresholds.js";
 export * from "./format.js";
 export * from "./labels.js";
 export * from "./keys.js";
+export type { MarkerClick } from "./marker-click.js";
 export * from "./options.js";
 export * from "./predictions.js";
 export * from "./staleness.js";
