@@ -103,9 +103,11 @@ describe("the sitemap", () => {
     const address = /docs\/setup-guide(?!\/)/;
     const linking = readdirSync(src, { recursive: true, encoding: "utf8" })
       .map((name) => name.replaceAll("\\", "/"))
-      .filter((name) => /\.(?:svelte|svx|ts)$/.test(name) && !name.includes("setup-guide/"))
+      .filter(
+        (name) => /\.(?:svelte|svx|ts)$/.test(name) && !/setup-guide\/|\.test\.ts$/.test(name)
+      )
       .filter((name) => readFileSync(resolve(src, name), "utf8").match(address));
-    expect(linking.sort()).toEqual(["lib/seo/pages.ts", "lib/seo/seo.test.ts"]);
+    expect(linking.sort()).toEqual(["lib/seo/pages.ts"]);
   });
 
   it("has the blog only while a post is listed, and search skips the empty blog", () => {
