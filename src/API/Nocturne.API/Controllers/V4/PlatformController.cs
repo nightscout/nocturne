@@ -43,7 +43,7 @@ public class PlatformController : ControllerBase
     }
 
     /// <summary>
-    /// Returns all tenants the authenticated subject is a member of.
+    /// Returns all tenants the authenticated subject is a member of. A credential issued for one tenant lists only that one.
     /// </summary>
     [HttpGet("tenants")]
     [ProducesResponseType(typeof(List<TenantDto>), StatusCodes.Status200OK)]
@@ -55,7 +55,9 @@ public class PlatformController : ControllerBase
             return Unauthorized();
 
         var tenants = await _tenantService.GetTenantsForSubjectAsync(authContext.SubjectId.Value, ct);
-        return Ok(tenants);
+        return Ok(SessionCredentials.IsSession(authContext.AuthType)
+            ? tenants
+            : tenants.Where(t => t.Id == authContext.TenantId).ToList());
     }
 
     /// <summary>
@@ -77,6 +79,9 @@ public class PlatformController : ControllerBase
         var authContext = HttpContext.GetAuthContext();
         if (authContext?.SubjectId == null)
             return Unauthorized();
+
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
 
         if (string.IsNullOrWhiteSpace(request.Slug) || string.IsNullOrWhiteSpace(request.DisplayName))
             return this.BadRequestProblem("Slug and display name are required");

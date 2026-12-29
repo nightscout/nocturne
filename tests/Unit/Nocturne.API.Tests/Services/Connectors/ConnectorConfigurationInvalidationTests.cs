@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
@@ -76,6 +77,8 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [new RecordingInvalidator(_invalidated), nudge],
             TimeProvider.System,
@@ -124,13 +127,51 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
     [Fact]
     public async Task SaveRuntimeSecretsAsync_StoresTheSecretsAndEmptiesNoCacheNorNudgesThePoller()
     {
-        await _service.SaveRuntimeSecretsAsync(ConnectorName, new Dictionary<string, string> { ["refresh_token"] = "rotated" });
+        await _configurations.SetActiveAsync(CanonicalName, isActive: true, modifiedBy: null, default);
+
+        await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" });
 
         (await _service.GetSecretsAsync(ConnectorName)).Should().Contain("refresh_token", "rotated");
         (await _configurations.FindAsync(CanonicalName, default))!.ModifiedBy
             .Should().Be(IConnectorConfigurationService.RuntimeModifiedBy);
         _invalidated.Should().BeEmpty();
         _nudged.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SaveRuntimeSecretsAsync_CreatesNothingForAConnectorWithNoConfiguration()
+    {
+        (await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" }))
+            .Should().BeFalse();
+
+        (await _configurations.FindAsync(CanonicalName, default)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task SaveRuntimeSecretsAsync_KeepsSecretsChangedSinceTheRunReadThem()
+    {
+        var read = new Dictionary<string, string> { ["password"] = "old" };
+        await _service.SaveSecretsAsync(ConnectorName, new() { ["password"] = "new" }, modifiedBy: "owner", saver: null);
+
+        (await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, read, new Dictionary<string, string>(read) { ["refresh_token"] = "rotated" }))
+            .Should().BeFalse();
+
+        (await _service.GetSecretsAsync(ConnectorName)).Should().BeEquivalentTo(new Dictionary<string, string> { ["password"] = "new" });
+        (await _configurations.FindAsync(CanonicalName, default))!.ModifiedBy.Should().Be("owner");
+    }
+
+    [Fact]
+    public async Task SaveRuntimeSecretsAsync_OfSecretsTheConnectorAlreadyHolds_WritesNothingAndSaysItHoldsThem()
+    {
+        var held = new Dictionary<string, string> { ["refresh_token"] = "rotated" };
+        await _service.SaveSecretsAsync(ConnectorName, held, modifiedBy: "owner", saver: null);
+
+        (await _service.SaveRuntimeSecretsAsync(ConnectorName, new Dictionary<string, string>(), held)).Should().BeTrue();
+
+        (await _configurations.FindAsync(CanonicalName, default))!.ModifiedBy.Should().Be("owner");
     }
 
     [Fact]
@@ -163,7 +204,8 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
         await _service.SetActiveAsync(ConnectorName, isActive: true);
         await HoldAsync();
 
-        await _service.SaveRuntimeSecretsAsync(ConnectorName, new Dictionary<string, string> { ["refresh_token"] = "rotated" });
+        await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" });
 
         (await HeldAsync()).Should().BeTrue();
     }
@@ -176,6 +218,19 @@ public class ConnectorConfigurationInvalidationTests : IDisposable
 
     private async Task<bool> HeldAsync() =>
         await _configurations.GetVendorStateAsync(CanonicalName, ConnectorVendorStateKeys.SignInHold, default) is not null;
+
+    [Fact]
+    public async Task SaveRuntimeSecretsAsync_LeavesADeletedConnectorDeleted()
+    {
+        await _service.SaveConfigurationAsync(ConnectorName, JsonDocument.Parse("{\"enabled\":true}"));
+        await _service.DeleteConfigurationAsync(ConnectorName);
+
+        var stored = await _service.SaveRuntimeSecretsAsync(
+            ConnectorName, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["refresh_token"] = "rotated" });
+
+        stored.Should().BeFalse();
+        (await _configurations.FindAsync(CanonicalName, default)).Should().BeNull();
+    }
 
     [Fact]
     public async Task SetActiveAsync_InvalidatesForTheTenant()

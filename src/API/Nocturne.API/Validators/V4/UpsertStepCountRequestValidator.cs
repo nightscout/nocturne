@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Constants;
 
@@ -15,6 +16,8 @@ public class UpsertStepCountRequestValidator : AbstractValidator<UpsertStepCount
     public UpsertStepCountRequestValidator()
     {
         RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.Metric).WithinLimit(ValueLimits.Steps);
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).MaximumLength(RecordColumnLengths.HealthSampleLabel);
         RuleFor(x => x.App).MaximumLength(RecordColumnLengths.HealthSampleLabel);
         RuleFor(x => x.DataSource).WithinProvenance();

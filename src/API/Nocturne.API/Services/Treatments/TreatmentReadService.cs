@@ -55,6 +55,13 @@ internal class TreatmentReadService : ITreatmentStore
     /// </summary>
     internal int MaxFilterFetch { get; set; } = 100_000;
 
+    /// <summary>
+    /// The deepest page start of a read by time. The merged tables cannot skip in the database, so a page
+    /// costs every treatment before it. A client reads further back with a find on <c>created_at</c>, whose
+    /// cost does not grow.
+    /// </summary>
+    internal const int MaxSkip = 100_000;
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<Treatment>> QueryAsync(TreatmentQuery query, CancellationToken ct = default)
     {
@@ -111,6 +118,10 @@ internal class TreatmentReadService : ITreatmentStore
     private async Task<IReadOnlyList<Treatment>> QueryByTimeRangeAsync(
         FindQuery find, int count, int skip, bool descending, CancellationToken ct)
     {
+        if (skip > MaxSkip)
+            throw new InputRefusedException(
+                $"At most {MaxSkip} treatments can be skipped. Use a find on created_at to read older ones.");
+
         var limit = (int)Math.Min((long)count + skip, int.MaxValue);
         var projected = await FetchWindowAsync(find, limit, descending, ct);
 
@@ -140,7 +151,7 @@ internal class TreatmentReadService : ITreatmentStore
     {
         var (matching, truncated) = await FindFilteredFetch.MatchWindowAsync<Treatment>(
             async limit => (await FetchWindowAsync(find, limit, descending, ct)).ToList(),
-            find.Matches, (long)count + skip, MaxFilterFetch);
+            find.Matches, (long)count + skip, MaxFilterFetch, ct);
 
         if (truncated)
             _logger.LogWarning(
@@ -196,6 +207,10 @@ internal class TreatmentReadService : ITreatmentStore
     /// <inheritdoc />
     public Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default) =>
         _projection.GetUploadsAtAsync(mills, ct);
+
+    /// <inheritdoc />
+    public Task<bool> NamesAProfileSwitchAsync(IReadOnlyCollection<string> ids, bool create, CancellationToken ct = default) =>
+        _store.NamesAProfileSwitchAsync(ids, create, ct);
 
     /// <inheritdoc />
     public Task<string> GetCurrentIdAsync(string id, CancellationToken ct = default) => _store.GetCurrentIdAsync(id, ct);

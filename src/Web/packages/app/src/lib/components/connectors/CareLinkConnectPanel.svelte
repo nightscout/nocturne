@@ -61,6 +61,8 @@
       server: CareLinkRegion;
       username?: string | null;
       country?: string | null;
+      /** The person typed the name, because CareLink gave none. */
+      typed?: boolean;
     }) => void;
     // Called when the person comes back to this page after they made a desktop link code. The app
     // stores the account without this page.
@@ -136,7 +138,12 @@
   function finish(res: { username?: string | null; country?: string | null }) {
     connectedUsername = res.username ?? null;
     phase = "done";
-    onConnected?.({ server: region, username: res.username, country: res.country });
+    onConnected?.({
+      server: region,
+      username: res.username,
+      country: res.country,
+      ...(signedInUsername ? {} : { typed: true }),
+    });
   }
 
   async function acceptAccount() {

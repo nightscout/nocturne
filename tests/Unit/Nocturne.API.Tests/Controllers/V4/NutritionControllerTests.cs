@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Authorization;
+using Nocturne.API.Extensions;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -50,6 +52,26 @@ public class NutritionControllerTests
         var result = await CreateController().GetMeals(from, to, true);
 
         ((OkObjectResult)result.Result!).Value.Should().BeEquivalentTo(events);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetMeals_CarriesTheConnectorEntries_OnlyWithTheFoodScope(bool food)
+    {
+        _mealReadMock
+            .Setup(m => m.GetMealsAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<bool?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new MealEvent { TotalCarbs = 30, Foods = [new TreatmentFood()], ConnectorEntries = [new ConnectorFoodEntry()] }]);
+        var controller = CreateController();
+        controller.HttpContext.SetGrantedScopes(Scope.Normalize(
+            [Scope.TreatmentsRead, .. food ? new[] { Scope.FoodRead } : []]));
+
+        var result = await controller.GetMeals();
+
+        var meal = ((OkObjectResult)result.Result!).Value.Should().BeOfType<MealEvent[]>().Which.Single();
+        meal.ConnectorEntries.Should().HaveCount(food ? 1 : 0);
+        meal.TotalCarbs.Should().Be(30);
+        meal.Foods.Should().ContainSingle("a food line is part of the treatment");
     }
 
     [Fact]

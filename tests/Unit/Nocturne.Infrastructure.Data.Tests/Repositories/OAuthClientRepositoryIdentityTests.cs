@@ -70,14 +70,14 @@ public class OAuthClientRepositoryIdentityTests : IDisposable
     }
 
     [Fact]
-    public async Task AnUnverifiedClientWithAKnownSoftwareIdKeepsItsOwnIdentity()
+    public async Task AnUnverifiedClientWithAKnownSoftwareIdKeepsItsOwnIdentityWithWebAddressesAlone()
     {
         await StoreAsync("self", isKnown: false);
 
         var client = (await Clients().FindByClientIdAsync("self", CancellationToken.None))!;
 
         (client.DisplayName, client.ClientName, client.ClientUri, client.LogoUri)
-            .Should().Be(("Stale display", "Stale name", "https://stale.example", "/logos/stale.svg"));
+            .Should().Be(("Stale display", "Stale name", "https://stale.example", (string?)null));
     }
 
     [Fact]

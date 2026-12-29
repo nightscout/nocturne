@@ -24,4 +24,10 @@ public sealed class OutboundRefusedException(string message, bool isFinal = fals
     /// True when sending the request again is refused the same way, so a caller does not retry it.
     /// </summary>
     public bool IsFinal { get; } = isFinal;
+
+    /// <summary>
+    /// True when the address is on the server's own network and <see cref="IPrivateAddressRule"/> does not
+    /// permit it, which a platform administrator can change.
+    /// </summary>
+    public bool IsPrivateAddress { get; init; }
 }

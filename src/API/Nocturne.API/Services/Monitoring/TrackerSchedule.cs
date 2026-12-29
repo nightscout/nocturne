@@ -21,17 +21,20 @@ public static class TrackerSchedule
     public static int? OffsetMinutes(TrackerMode mode, int? lifespanHours, int thresholdHours)
     {
         if (mode == TrackerMode.Event || thresholdHours >= 0)
-            return thresholdHours * 60;
+            return Minutes(thresholdHours);
 
         if (lifespanHours is not { } lifespan)
             return null;
 
-        return (lifespan + thresholdHours) * 60;
+        return Minutes((long)lifespan + thresholdHours);
     }
+
+    private static int Minutes(long hours) => (int)Math.Clamp(hours * 60, int.MinValue, int.MaxValue);
 
     /// <summary>
     /// The instant <paramref name="threshold"/> fires for <paramref name="instance"/>, or null when it
-    /// never can: a misconfigured negative threshold, or an Event instance with no scheduled time.
+    /// never can: a misconfigured negative threshold, an Event instance with no scheduled time, or an
+    /// instant past the last date there is.
     /// </summary>
     public static DateTime? FiresAt(TrackerInstance instance, TrackerNotificationThreshold threshold)
     {
@@ -41,7 +44,7 @@ public static class TrackerSchedule
             return null;
 
         return OffsetMinutes(definition.Mode, definition.LifespanHours, threshold.Hours) is { } minutes
-            ? referenceAt.AddMinutes(minutes)
+            ? referenceAt.AddHoursOrNull(minutes / 60)
             : null;
     }
 
@@ -106,7 +109,7 @@ public static class TrackerSchedule
         if (lifespanHours is not { } lifespan || lifespan <= 0)
             return CompletionReason.Completed;
 
-        return endedAt - startedAt >= TimeSpan.FromHours(lifespan)
+        return (endedAt - startedAt).TotalHours >= lifespan
             ? CompletionReason.Expired
             : CompletionReason.ReplacedEarly;
     }

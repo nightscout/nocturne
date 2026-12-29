@@ -1104,7 +1104,7 @@ public class V4WriteScopeGatingTests
             controller,
             actionName,
             new HashSet<string>(grantedScopes),
-            authenticated ? new AuthContext { IsAuthenticated = true } : null);
+            authenticated ? new AuthContext { IsAuthenticated = true, AuthType = AuthType.SessionCookie } : null);
 
     private static DefaultHttpContext NewHttpContext(bool authenticated, string[] grantedScopes)
     {

@@ -86,7 +86,7 @@ public class CobCalculator(
         // Insulin activity for the dynamic carb-delay calc comes from the full IOB total
         // (boluses + temp basals + device snapshots). Carbs still absorbing ask for times after the
         // requested one, and a temp still running has delivered nothing past it.
-        async Task<InsulinActivity> ActivityAt(long t) =>
+        async Task<InsulinActivity> TotalActivityAt(long t) =>
             ActivityOf(
                 await iobCalculator.CalculateTotalAsync(
                     boluses ?? [],
@@ -97,6 +97,15 @@ public class CobCalculator(
                     ct: ct
                 )
             );
+
+        if (carbIntakes.Any(c => IsOnBoard(c, time) && !ValueLimits.IsWithin(c.Carbs, ValueLimits.Grams)))
+            return null;
+
+        var steps = InsulinActivitySteps.AreNeeded(carbIntakes.Count, boluses?.Count, tempBasals?.Count)
+            ? new InsulinActivitySteps(time)
+            : null;
+        async Task<InsulinActivity> ActivityAt(long t) =>
+            steps is null ? await TotalActivityAt(t) : await steps.AtAsync(t, TotalActivityAt);
 
         var acc = new Accumulator();
         var missing = new SortedSet<MissingTherapySetting>();
@@ -174,7 +183,7 @@ public class CobCalculator(
     {
         // Every value comes from the in-memory timeline, so the tick loop makes no DB round trips.
         // The bolus plus net basal activity the async IOB total gives, computed in-memory.
-        InsulinActivity ActivityAt(long t)
+        InsulinActivity TotalActivityAt(long t)
         {
             var therapy = timeline.SnapshotAt(t);
             if (settled is null)
@@ -186,6 +195,32 @@ public class CobCalculator(
         InsulinActivity Calculated(long t, TherapySnapshot therapy) =>
             ActivityOf(iobCalculator.FromBoluses(boluses ?? [], therapy, t, deliveredUntil: time))
             + ActivityOf(iobCalculator.FromTempBasals(tempBasals ?? [], therapy, scheduledUnder, t, deliveredUntil: time));
+
+        if (carbIntakes.Any(c => IsOnBoard(c, time) && !ValueLimits.IsWithin(c.Carbs, ValueLimits.Grams)))
+            return null;
+
+        var steps = InsulinActivitySteps.AreNeeded(carbIntakes.Count, boluses?.Count, tempBasals?.Count)
+            ? new InsulinActivitySteps(time)
+            : null;
+        InsulinActivity ActivityAt(long t) =>
+            steps is null ? TotalActivityAt(t) : steps.At(t, at =>
+            {
+                var therapy = timeline.SnapshotAt(at);
+                return ActivityOf(DosesFor(therapy.Dia), therapy.FindSensitivityAt(at), at);
+            });
+
+        // The profiles in force over the window can set different insulin action times.
+        var dosesByDia = new List<(double? Dia, List<ActingDose> Doses)>();
+        List<ActingDose> DosesFor(double? dia)
+        {
+            var held = dosesByDia.FindIndex(d => d.Dia == dia);
+            if (held >= 0)
+                return dosesByDia[held].Doses;
+            var doses = ActingDose.Joined(IobCalculator.Doses(
+                boluses ?? [], tempBasals ?? [], dia, scheduledUnder, carbIntakes.Min(c => c.Mills), time));
+            dosesByDia.Add((dia, doses));
+            return doses;
+        }
 
         var acc = new Accumulator();
         var missing = new SortedSet<MissingTherapySetting>();
@@ -275,7 +310,7 @@ public class CobCalculator(
 
     /// <param name="IobKnown">The IOB the activity belongs to is known; false means no insulin action time is set.</param>
     /// <param name="Value">The insulin activity; null when the IOB is unknown or no sensitivity is set at that instant.</param>
-    private readonly record struct InsulinActivity(bool IobKnown, double? Value)
+    internal readonly record struct InsulinActivity(bool IobKnown, double? Value)
     {
         public static InsulinActivity operator +(InsulinActivity a, InsulinActivity b) =>
             new(a.IobKnown && b.IobKnown, a.Value + b.Value);
@@ -288,6 +323,24 @@ public class CobCalculator(
     private static InsulinActivity ActivityOf(IobResult iob) =>
         new(iob.Iob is not null, iob.ReportedByDevice ? 0.0 : iob.Activity);
 
+    /// <summary>The activity <see cref="ActivityOf(IobResult)"/> gives, of insulin held as <paramref name="doses"/>.</summary>
+    private static InsulinActivity ActivityOf(List<ActingDose> doses, double? sensitivity, long time)
+    {
+        var activity = 0.0;
+        foreach (var dose in doses)
+        {
+            if (dose.Mills > time)
+                continue;
+            if (dose.Dia is null || dose.IsUnknownAt(time))
+                return new InsulinActivity(false, null);
+            if (double.IsNaN(dose.Units))
+                continue;
+            activity += IobCalculator.UnitActivity(dose, time);
+        }
+
+        return new InsulinActivity(true, sensitivity * activity);
+    }
+
     private sealed class Accumulator
     {
         public double TotalCob;
@@ -298,6 +351,10 @@ public class CobCalculator(
 
     private static List<CarbIntake> SortedByTime(List<CarbIntake>? carbIntakes) =>
         (carbIntakes ?? []).OrderBy(c => c.Mills).ToList();
+
+    /// <summary>A decay slower than <see cref="ValueLimits.Minutes"/> is one that does not end, and its end may be no date.</summary>
+    private static DateTimeOffset Later(DateTimeOffset time, double minutes) =>
+        time.AddMinutes(double.IsNaN(minutes) ? 0 : Math.Clamp(minutes, -ValueLimits.Minutes, ValueLimits.Minutes));
 
     private static bool IsOnBoard(CarbIntake carbIntake, long time) =>
         carbIntake.Carbs > 0 && carbIntake.Mills < time;
@@ -313,8 +370,8 @@ public class CobCalculator(
         (mills - time) / 1000.0 / 60.0 / 60.0;
 
     private static double CarbsPerHour(CarbIntake carbIntake, double profileRate) =>
-        carbIntake.AbsorptionTime.HasValue
-            ? carbIntake.Carbs / (carbIntake.AbsorptionTime.Value / 60.0)
+        carbIntake.AbsorptionTime is >= 0 and <= ValueLimits.AbsorptionMinutes and var minutes
+            ? carbIntake.Carbs / (minutes / 60.0)
             : profileRate;
 
     private static (CobCalcResult Calc, double DecaysInHr)? Begin(
@@ -346,7 +403,7 @@ public class CobCalculator(
         if (delayMinutes <= 0)
             return decaysInHr;
 
-        cCalc.DecayedBy = cCalc.DecayedBy.AddMinutes(delayMinutes);
+        cCalc.DecayedBy = Later(cCalc.DecayedBy, delayMinutes);
         return HoursUntil(cCalc.DecayedBy.ToUnixTimeMilliseconds(), currentTime);
     }
 
@@ -414,7 +471,7 @@ public class CobCalculator(
             lastDecayedBy > 0 ? (lastDecayedBy - carbIntake.Mills) / 1000.0 / 60.0 : 0.0;
 
         var additionalMinutes = Math.Max(delay, minutesleft) + (carbIntake.Carbs / carbsMin);
-        decayedBy = decayedBy.AddMinutes(additionalMinutes);
+        decayedBy = Later(decayedBy, additionalMinutes);
 
         var initialCarbs =
             delay > minutesleft
