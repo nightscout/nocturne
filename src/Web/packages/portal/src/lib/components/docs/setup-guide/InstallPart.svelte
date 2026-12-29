@@ -1,7 +1,7 @@
 <script lang="ts">
   import DocsSiteField from "#lib/components/docs/site/DocsSiteField.svelte";
   import InstallSections from "./InstallSections.svelte";
-  import { INSTALL_PARTS } from "./installations.js";
+  import { INSTALL_PARTS } from "./installations.svelte.js";
   import type { StepText } from "./types.js";
 
   interface Props {
@@ -10,7 +10,9 @@
 
   let { install }: Props = $props();
 
-  const parts = $derived(INSTALL_PARTS[install.guide]());
+  // The text of a step is a new object after each change of the plan. Only another guide loads again.
+  const id = $derived(install.guide);
+  const parts = $derived(INSTALL_PARTS[id]());
 </script>
 
 <div class="mt-8">

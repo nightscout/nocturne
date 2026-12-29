@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, type Component } from "svelte";
+  import type { Component } from "svelte";
   import DocsProse from "#lib/components/docs/DocsProse.svelte";
   import { useInstallGuide } from "#lib/components/docs/install/guide.svelte.js";
   import type { SharedGuideId } from "#lib/components/docs/install/guide-ids.js";
@@ -7,7 +7,7 @@
     installSections,
     sectionHeading,
   } from "#lib/components/docs/install/install-guides.svelte.js";
-  import { installationOf } from "./installations.js";
+  import { installationOf } from "./installations.svelte.js";
 
   interface Props {
     guide: SharedGuideId;
@@ -21,7 +21,6 @@
   // A new guide is a new screen.
   // svelte-ignore state_referenced_locally
   const installation = useInstallGuide(installationOf(guide, envTemplate));
-  onMount(() => installation.start());
 
   const sections = $derived(
     installSections(guide, installation).filter((section) => section.part === part)

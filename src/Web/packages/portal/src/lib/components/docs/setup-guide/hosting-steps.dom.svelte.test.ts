@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { flushSync } from "svelte";
+import { flushSync, tick } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { goto } from "$app/navigation";
 import { INSTALL_PLACE_IDS, suggestedGuide } from "#lib/components/docs/install/guide-ids.js";
@@ -40,6 +40,9 @@ async function showStep(kind: StepKind) {
     flushSync();
     expect(document.querySelector("[role=status]")).toBeNull();
   });
+  // The sections start after they are on the screen, and then show what they made.
+  flushSync();
+  await tick();
 }
 
 beforeEach(() => {
@@ -148,6 +151,23 @@ describe("the keys of Portainer", () => {
     await showStep("install-server");
     expect(keys()).toEqual(made);
     expect(field().textContent).toContain(shown);
+
+    await type("#docs-site", "other.example.com");
+    expect(all("pre code")[0].textContent).toContain("BASE_DOMAIN=other.example.com");
+    expect(keys()).toEqual(made);
+    // The saved file has the old domain.
+    expect(field().textContent).not.toMatch(KEY);
+  });
+
+  it("do not load again when the plan changes", async () => {
+    await makeKeys();
+    const section = document.querySelector("article")!;
+    guide.finish(stepOf("get-domain"));
+    guide.answer("who", ["caregiver"]);
+    guide.call("Sam");
+    flushSync();
+    await tick();
+    expect(document.querySelector("article")).toBe(section);
   });
 
   it("are new after the plan is cleared", async () => {
@@ -177,6 +197,15 @@ describe("the keys of Portainer", () => {
 });
 
 describe("the new site", () => {
+  it("needs a new installation on another server, and keeps the domain", () => {
+    guide.answer("server", ["linux"]);
+    guide.finish(stepOf("get-domain"));
+    guide.finish(stepOf("install-server"));
+    guide.answer("server", ["portainer"]);
+    expect(guide.isDone(stepOf("get-domain"))).toBe(true);
+    expect(guide.isDone(stepOf("install-server"))).toBe(false);
+  });
+
   it("opens directly after the installation, because the first person can claim it", async () => {
     docsSite.set("example.com");
     await showStep("install-server");

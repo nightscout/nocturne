@@ -17,18 +17,29 @@ export const INSTALL_PARTS: Readonly<Record<SharedGuideId, () => Promise<Install
   "home-assistant": () => import("../install/home-assistant/bodies.js"),
 };
 
+interface Installation {
+  readonly guide: InstallGuide;
+  readonly stop: () => void;
+}
+
 /** Kept until the page closes, so that a screen that opens again has the same keys. */
-const installations = new Map<SharedGuideId, InstallGuide>();
+let installations: Partial<Record<SharedGuideId, Installation>> = {};
+
+function begin(id: SharedGuideId, envTemplate?: string): Installation {
+  let guide!: InstallGuide;
+  // Without a root of its own, the first screen owns the guide, and its keys file stops to follow
+  // the domain when that screen closes.
+  const stop = $effect.root(() => {
+    guide = new InstallGuide({ id, envTemplate, inSetupGuide: true });
+  });
+  return { guide, stop };
+}
 
 export function installationOf(id: SharedGuideId, envTemplate?: string): InstallGuide {
-  let installation = installations.get(id);
-  if (!installation) {
-    installation = new InstallGuide({ id, envTemplate, inSetupGuide: true });
-    installations.set(id, installation);
-  }
-  return installation;
+  return (installations[id] ??= begin(id, envTemplate)).guide;
 }
 
 export function forgetInstallations(): void {
-  installations.clear();
+  for (const { stop } of Object.values(installations)) stop();
+  installations = {};
 }

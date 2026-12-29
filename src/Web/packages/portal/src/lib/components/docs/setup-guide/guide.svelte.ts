@@ -3,7 +3,7 @@ import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { planOf, readAnswers, selectedOptions } from "./answers.js";
-import { forgetInstallations } from "./installations.js";
+import { forgetInstallations } from "./installations.svelte.js";
 import { pictureOf } from "./picture.svelte.js";
 import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
 import { product } from "./products.js";
