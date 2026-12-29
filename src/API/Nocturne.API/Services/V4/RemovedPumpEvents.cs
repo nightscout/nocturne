@@ -555,7 +555,7 @@ internal sealed class RemovedPumpEvents(
             if (covered.Count > 0)
             {
                 await foldAgain([.. covered.Select(e => e.Id)]);
-                // The fold of events reads no statuses, so one that a status ends is open or ends too late.
+                // The fold of events does not end what it opens at a status, so one that a status ends is open or ends too late.
                 var keys = covered.SelectMany(e => e.Keys).ToHashSet(StringComparer.Ordinal);
                 await EndAtTheNextRecordAsync(
                     start, end ?? DateTime.MaxValue,

@@ -99,7 +99,7 @@ internal interface IPumpTransitionRecords
     /// <summary>When the stored suspends already read, the batch's among them, are dated.</summary>
     IReadOnlyCollection<DateTime> Suspends { get; }
 
-    /// <summary>The runs of suspended statuses around the transitions that a resume event ended.</summary>
+    /// <summary>The runs of suspended statuses around the transitions that a resume event is dated inside.</summary>
     IReadOnlyCollection<ResumedRun> ResumedRuns { get; }
 
     /// <summary>

@@ -400,15 +400,18 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
 
     /// <summary>
     /// The suspends of <paramref name="transitions"/> folded again past the end of a suspension that a resume of
-    /// <paramref name="transitions"/> cuts. That end covered them, as the one an expiry gave does and the one of a pump
-    /// clock that is behind, so the suspends then open on their own, and the snapshot that would end them is stored.
+    /// <paramref name="transitions"/> cuts, or that it is dated after. That end covered them, as the one an expiry gave
+    /// does, the one of a pump clock that is behind, and the one a resume event gave (<see cref="ResumedRun"/>), so the
+    /// suspends then open on their own, and the snapshot that would end them is stored. Also those whose span was ended at
+    /// its own start while they repeated a suspension (<see cref="PumpSuspensionFold.WasRepeated"/>).
     /// </summary>
     private static HashSet<PumpTransition.Suspend> PastACutEnd(
         List<PumpTransition> transitions, List<StateSpan> pumpModes, Func<StateSpan, PumpModeSpanClock.Transition?> openerOf) =>
         [
-            .. transitions.OfType<PumpTransition.Suspend>().Where(s => s.FoldedAgain
-                && ExpiredSuspensions.LatestBefore(s.Clock, pumpModes, openerOf) is { } latest && latest.EndTimestamp <= s.At
-                && transitions.OfType<PumpTransition.Resume>().Any(r => PumpSuspensionFold.IsInside(r, latest))),
+            .. transitions.OfType<PumpTransition.Suspend>().Where(s => (s.FoldedAgain
+                    && ExpiredSuspensions.LatestBefore(s.Clock, pumpModes, openerOf) is { } latest && latest.EndTimestamp <= s.At
+                    && transitions.OfType<PumpTransition.Resume>().Any(r => r.At > latest.StartTimestamp && r.At <= s.At))
+                || pumpModes.Any(p => PumpSuspensionFold.WasRepeated(s, p))),
         ];
 
     private static bool HoldsASuspensionAt(SpanState spans, DateTime at) =>
@@ -628,20 +631,8 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             if (resumes.Count == 0)
                 return;
 
-            var runs = new List<ResumedRun>();
-            foreach (var status in suspended.DistinctBy(t => t.SentAt).OrderBy(t => t.SentAt))
-            {
-                if (await ResumedRun.AroundAsync(
-                        snapshots, status.SentAt!.Value,
-                        after => Task.FromResult(resumes.Where(e => e.Timestamp > after).MinBy(e => e.Timestamp)), storedBy, ct) is { } run
-                    && runs.All(r => !r.Keys.SetEquals(run.Keys)))
-                    runs.Add(run);
-            }
-
-            if (runs.Count == 0)
-                return;
-            ResumedRuns = runs;
-            await PumpSuspensionFold.ReadSpansAsync(corrections, spans, [.. runs.SelectMany(r => r.Keys)], [], [], ct);
+            ResumedRuns = await ResumedRun.ReadAsync(
+                snapshots, corrections, suspended.Select(t => t.SentAt!.Value), _ => Task.FromResult(resumes), spans, storedBy, ct);
         }
 
         /// <remarks>
@@ -674,7 +665,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         /// status next after any other late one is folded again with it. Also of one whose run a resume event ended.
         /// </remarks>
         public PumpModeSpanClock.Transition? StoredResumeOf(PumpTransition.Suspend suspend) =>
-            ResumedRuns.FirstOrDefault(r => r.Keys.Contains(suspend.Key))?.Resume
+            ResumedRuns.FirstOrDefault(r => r.Holds(suspend.Key))?.Resume
                 ?? (_storedResumes.TryGetValue(suspend, out var resume) ? resume : null);
 
         /// <summary>
@@ -690,7 +681,7 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
             IReadOnlyCollection<PumpTransition> transitions, IReadOnlySet<PumpTransition.Suspend> counted, SpanState spans,
             CancellationToken ct)
         {
-            var held = spans[StateSpanCategory.PumpMode].Select(s => s.OriginalId).OfType<string>().ToHashSet(StringComparer.Ordinal);
+            var held = spans[StateSpanCategory.PumpMode].Where(s => s.EndTimestamp != s.StartTimestamp).Select(s => s.OriginalId).OfType<string>().ToHashSet(StringComparer.Ordinal);
             var newest = reported.Snapshots.Select(p => p.Timestamp).DefaultIfEmpty().Max();
             var followed = transitions.OfType<PumpTransition.Suspend>()
                 .Where(s => !held.Contains(s.Key) && (counted.Contains(s) || snapshotOf[s].Timestamp < newest))

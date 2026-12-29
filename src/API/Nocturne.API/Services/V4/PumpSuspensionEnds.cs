@@ -7,7 +7,8 @@ namespace Nocturne.API.Services.V4;
 /// holds. A stored record ends a suspension: the store, at the start of the first suspension that follows
 /// it (<see cref="StateSpanSuccessionRule.Follows"/>), a resume (<see cref="PumpModeSpanClock.Transition.Ended"/>), or
 /// its expiry (<see cref="StateSpanMetadataExtensions.EndedByExpiry"/>).
-/// Any other end (<see cref="EndedByARecord"/>), as one a person set, is no record's, and no fold moves it. A late
+/// Any other end (<see cref="EndedByARecord"/>), as one a person set, is no record's, and no fold moves it, but a resume
+/// event moves one that a status gave (<see cref="MayBeCut"/>). A late
 /// resume dated inside a suspension a record ended cuts it at its own time (<see cref="PumpModeSpanClock.CutEnd"/>), and a suspension opened inside that
 /// cut takes the end the record gave, unless the store ends it sooner, and is then ended by that record too. A resume
 /// reaches only a suspension that is open at its time (<see cref="OpenAt"/>). A suspension a transition opens inside

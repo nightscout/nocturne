@@ -456,12 +456,65 @@ public class PumpSuspensionFoldSequenceTests
     [InlineData("1 s0 | 151 s150 | 161 r160 | 171 s170 | 180 R60 | 181 r180", "0-60 170-180")]
     [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 | 181 R90", "0-60")]
     [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R90 | 181 R60", "0-60")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 R90", "0-60")]
     [InlineData("1 s0 | 2881 u2880 | 2882 R60", "0-60")]
     [InlineData("1 S0 | 11 s10 | 161 r160 | 180 R60", "0-60")]
     [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 S60", "0-60 60-160")]
     [InlineData("1 s0 | 151 s150 | 161 r160 | 170 S100 | 180 R60", "0-60 100-160")]
     public async Task ALateResumeEvent_CutsASuspensionThatStatusesEnded_AndNoStatusSuspendsThatTimeAgain(string arrivals, string expected) =>
         Text(Suspending(await SpansOfAsync(arrivals))).Should().Be(expected);
+
+    /// <summary>
+    /// What the statuses report after the resume event and a delivering status is a suspension of its own, in any order of
+    /// arrival, and so is one that a suspend event reports. It ends where the records end it.
+    /// </summary>
+    [Theory]
+    [InlineData("1 s0 | 11 s10 | 21 R20 | 46 s45 | 71 r70 | 80 S40", "0-20 40-70")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 | 190 S100", "0-60 100-160")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 | 190 S100 | 200 R130", "0-60 100-130")]
+    [InlineData("1 s0 | 61 R60 | 101 s100 | 161 r160 | 170 r70", "0-60 100-160")]
+    [InlineData("1 s0 | 101 s100 | 161 r160 | 170 R60 | 180 r70", "0-60 100-160")]
+    [InlineData("101 s100 | 161 r160 | 170 R60 | 180 s0 | 190 r70", "0-60 100-160")]
+    [InlineData("101 s100 | 161 r160 | 170 R60 | 180 r70 | 190 s0", "0-60 100-160")]
+    [InlineData("1 r-5 | 2 S0 | 21 r20 | 101 s100 | 161 r160 | 180 R60", "0-60 100-160")]
+    [InlineData("1 s0 | 6 s5 | 8 R7 | 31 r30 | 41 s40 | 46 s45 | 71 r70", "0-7 40-70")]
+    public async Task ASuspensionAfterAResumeEvent_IsOneOfItsOwn(string arrivals, string expected) =>
+        Text(Joined(Suspending(await SpansOfAsync(arrivals)))).Should().Be(expected);
+
+    /// <summary>With no delivering status between, a suspended status after the resume event reports nothing new.</summary>
+    [Fact]
+    public async Task ASuspensionAfterAResumeEvent_WithNoDeliveringStatusBetween_IsNotSeen() =>
+        Text(Suspending(await SpansOfAsync("1 s0 | 6 s5 | 8 R7 | 41 s40 | 46 s45 | 71 r70"))).Should().Be("0-7");
+
+    /// <summary>A resume event that arrived before the statuses of a suspension were sent ended the one before it.</summary>
+    [Theory]
+    [InlineData("1 S0 | 31 R30 | 33 r32@17 | 41 s40@25 | 101 r100@85", "0-30 40-85")]
+    [InlineData("1 S0 | 60 R62 | 61 r60 | 62 s61 | 66 s65 | 101 r100", "0-62 65-100")]
+    public async Task AResumeEventBeforeASuspension_DoesNotEndIt_WhenAClockIsWrong(string arrivals, string expected) =>
+        Text(Suspending(await SpansOfAsync(arrivals))).Should().Be(expected);
+
+    public static TheoryData<string, string> OrdersWithASecondSuspension
+    {
+        get
+        {
+            var data = new TheoryData<string, string>();
+            foreach (var order in Permutations(["s0", "R60", "r70", "s100", "r160"]))
+                data.Add(string.Join(' ', order), "0-60 100-160");
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(OrdersWithASecondSuspension))]
+    public async Task ASecondSuspensionOfTheStatuses_StaysInEveryOrder(string arrivals, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        foreach (var (arrival, order) in arrivals.Split(' ').Select((a, i) => (a, i)))
+            await pump.ArriveAsync(300 + (10 * order), arrival);
+
+        Text(Joined(Suspending(await pump.SuspensionsAsync()))).Should().Be(expected);
+    }
 
     public static TheoryData<string> OrdersOfStatusesAndAResume =>
         [.. Permutations(["s0", "s50", "s100", "r120", "R60"]).Select(order => string.Join(' ', order))];

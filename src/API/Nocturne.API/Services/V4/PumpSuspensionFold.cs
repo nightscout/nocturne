@@ -18,10 +18,10 @@ namespace Nocturne.API.Services.V4;
 /// <see cref="PumpModeSpanClock.ReachedAgain"/> says. The open suspensions are read again after each end, since one
 /// ended at its own start releases what the store ended there. A resume that reaches none cuts the suspension it is
 /// dated inside, when a stored record gave that one its end (<see cref="PumpSuspensionEnds"/>), and the stored suspends
-/// dated inside the cut then open. An end a person set stays.</para>
-/// <para>A resume event also cuts a suspension that a status ended, and a status does not cut one that a resume event
-/// ended (<see cref="PumpSuspensionEnds.MayBeCut"/>): the event says when the pump resumed, a status only that it did. The
-/// suspended statuses past a resume event repeat the suspension it ended (<see cref="ResumedRun"/>).</para>
+/// dated inside the cut then open. A resume event cuts one that a status ended too, but a status does not cut one that a
+/// resume event ended (<see cref="PumpSuspensionEnds.MayBeCut"/>): the event says when the pump resumed, a status only that
+/// it did. The suspended statuses past a resume event repeat the suspension it ended (<see cref="ResumedRun"/>). An end a
+/// person set stays.</para>
 /// <para>A suspend event sent again whose span a person deleted ends no suspension that started before it, and covers no
 /// stored suspend that opens again. It still ends one dated ahead of it, at that one's own start, as any suspend that
 /// arrives does. Its span still goes to the store, which refuses and counts it.</para>
@@ -309,7 +309,7 @@ internal sealed class PumpSuspensionFold
 
         // Writing a span its suspend already opened again would reopen a suspension a later resume ended.
         var keyed = KeyedTo(_pumpModes, suspend);
-        var vacated = keyed is not null && _vacated.Contains(keyed);
+        var vacated = keyed is not null && (_vacated.Contains(keyed) || WasRepeated(suspend, keyed));
         if (keyed is not null && !vacated && (!suspend.MayMove || _ends.EndOf(keyed) is not null))
             return new(suspend, []);
 
@@ -577,7 +577,7 @@ internal sealed class PumpSuspensionFold
         if (PumpModeSpanClock.EndAt(span, resume, prior.Clock) is not { } end
             || StateSpanSuccessionRule.EndsNothing(nameof(StateSpanCategory.PumpMode), opensAt, end))
             return null;
-        if (_resumedRuns.FirstOrDefault(r => r.Keys.Contains(prior.Key)) is { } run)
+        if (_resumedRuns.FirstOrDefault(r => r.Holds(prior.Key)) is { } run)
             end = TimeBounds.Earlier(end, PumpModeSpanClock.EndAt(span, run.Resume, prior.Clock));
         span.EndTimestamp = TimeBounds.Earlier(end, _ends.FirstStoredAfter(span));
         if (corrected)
@@ -603,6 +603,15 @@ internal sealed class PumpSuspensionFold
             End(span, span.StartTimestamp);
         return repeated;
     }
+
+    /// <summary>
+    /// Whether <paramref name="span"/>, opened by the status of <paramref name="suspend"/>, was ended at its own start
+    /// because that status repeated a suspension (<see cref="EndRepeated"/>). It opens again when the status no longer
+    /// does. One a pump clock dated ahead stays ended.
+    /// </summary>
+    public static bool WasRepeated(PumpTransition.Suspend suspend, StateSpan span) =>
+        suspend.RepeatsAState && span.OriginalId == suspend.Key && span.EndTimestamp == span.StartTimestamp
+        && !(suspend.Clock.ArrivedAt is { } arrived && AlertReadings.AheadOfArrival(span.StartTimestamp, arrived));
 
     private static StateSpan SpanOf(PumpTransition.Suspend suspend, DateTime opensAt, string key, string? source) => new()
     {
