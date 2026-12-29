@@ -228,8 +228,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var (configJson, encryptedAddressesJson) =
             ConnectorAddressStore.Seal(_encryptionService, ConnectorAddresses.Of(canonicalName), configuration, carried);
 
+        var reading = await UnstoredReadingAsync(canonicalName, ct);
         if (await save(canonicalName, configJson, encryptedAddressesJson) is not { } entity)
             return null;
+
+        await StoreReadingAsync(canonicalName, reading, ct);
 
         _logger.LogInformation("Saved configuration for connector {ConnectorName}", connectorName);
         return await AnnounceSavedConfigurationAsync(entity, approvedOrigins, modifiedBy, ct);
@@ -249,10 +252,27 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         var (configJson, encryptedAddressesJson) =
             ConnectorAddressStore.Seal(_encryptionService, ConnectorAddresses.Of(canonicalName), configuration, carried: null);
 
+        var reading = await UnstoredReadingAsync(canonicalName, ct);
         var entity = await _configurations.SaveConfigurationWithSecretsAsync(
             canonicalName, configJson, encryptedAddressesJson, EncryptedJson(secrets), modifiedBy, ct);
+        await StoreReadingAsync(canonicalName, reading, ct);
         _logger.LogInformation("Saved configuration and secrets for connector {ConnectorName}", connectorName);
         await AnnounceSavedConfigurationAsync(entity, approvedOrigins: null, modifiedBy, ct);
+    }
+
+    /// <summary>
+    /// How the connector reads its source under the settings that a save replaces, when no sync has stored that yet
+    /// (<see cref="ConnectorVendorStateKeys.ReadMode"/>). The new settings may ask for another way.
+    /// </summary>
+    private async Task<JsonNode?> UnstoredReadingAsync(string connectorName, CancellationToken ct) =>
+        await _configurations.GetVendorStateAsync(connectorName, ConnectorVendorStateKeys.ReadMode, ct) is null
+            ? (await StoredConfigurationAsync(connectorName, ct))?.AskedReading()
+            : null;
+
+    private async Task StoreReadingAsync(string connectorName, JsonNode? reading, CancellationToken ct)
+    {
+        if (reading is not null)
+            await _configurations.SetVendorStateAsync(connectorName, ConnectorVendorStateKeys.ReadMode, reading, ct);
     }
 
     private async Task<StoredConnectorConfiguration> AnnounceSavedConfigurationAsync(

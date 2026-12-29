@@ -143,6 +143,9 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
             ReadAs(state.Mode);
     }
 
+    /// <inheritdoc />
+    public override JsonNode AskedReading() => new GlookoReadState(ReadMode()).ToJson();
+
     /// <summary>
     ///     The whole history on SSV2, whose cursors start at the account's first record. The
     ///     windowed V2/V3 path reads the registration's <see cref="GlookoConstants.FullWalkMonths"/>.

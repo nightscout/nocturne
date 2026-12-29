@@ -261,6 +261,11 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     }
 
     /// <summary>
+    ///     What <see cref="GoOnReading"/> takes to read as these settings ask. Null for a connector with one way.
+    /// </summary>
+    public virtual JsonNode? AskedReading() => null;
+
+    /// <summary>
     ///     Where a re-correction of already-imported data starts when this configuration has the
     ///     connector read local clock time through the tenant's time zone history, or null when it does
     ///     not. A connector that reads the history overrides it.
