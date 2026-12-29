@@ -20,8 +20,8 @@ export interface InstallSection {
   readonly onlyInSetupGuide?: true;
 }
 
-type Reader = Pick<InstallGuide, "host" | "duckDns">;
-const UNKNOWN: Reader = { host: null, duckDns: false };
+type Reader = Pick<InstallGuide, "host" | "duckDns" | "inSetupGuide">;
+const UNKNOWN: Reader = { host: null, duckDns: false, inSetupGuide: false };
 
 const needs = (title = "Before you start"): InstallSection => ({
   id: "before-you-start",
@@ -29,9 +29,12 @@ const needs = (title = "Before you start"): InstallSection => ({
   part: "domain",
 });
 
-/** A person with a domain of another provider does not need it. */
-function duckDns({ host, duckDns: chosen }: Reader, only?: true): InstallSection[] {
-  if (host && !chosen) return [];
+/**
+ * A person with a domain of another provider does not need it. In the setup guide it stays, because
+ * the field for the domain is above it, and a part of a DuckDNS name is a valid domain too.
+ */
+function duckDns({ host, duckDns: chosen, inSetupGuide }: Reader, only?: true): InstallSection[] {
+  if (host && !chosen && !inSetupGuide) return [];
   const title = only
     ? "A free domain from DuckDNS"
     : chosen

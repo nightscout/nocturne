@@ -9,7 +9,7 @@
 <DuckDnsSteps />
 <p class="text-muted-foreground mb-8">
   {#if guide.duckDns && guide.inSetupGuide}
-    Keep the token ready. The installer asks for it on the next screen.
+    Keep the token ready. You enter it in the installer on the next screen.
   {:else if guide.duckDns}
     The installer uses the token in <StepLink to="step-2">Step 2</StepLink>.
   {:else if guide.inSetupGuide}

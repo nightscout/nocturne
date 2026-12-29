@@ -460,7 +460,7 @@ const installFixes = (guide: SharedGuideId): Fix[] =>
     : [
         {
           problem: "The installer says “Waiting for DNS” or “Installed, not answering yet”",
-          fix: "Make sure that the domain points to the server, and that ports 80 and 443 are open. Then run the same command again.",
+          fix: "Make sure that the domain points to the server, and that ports 80 and 443 are open if Nocturne serves HTTPS. Then run the same command again.",
         },
         {
           problem: "The installer stops with an error",
@@ -533,6 +533,10 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
         `This page has all that you need for this step. In the installation guide, start at “${from}” and stop before “${until}”.`,
         ...(guide === "portainer"
           ? ["The installation guide makes other keys. Use only one of the two pages for the keys."]
+          : []),
+        // Its container has no address to forward the ports to before the first run.
+        ...(guide === "proxmox"
+          ? ["Do Step 1 and Step 2. Then run the command again, until it ends with “Done”."]
           : []),
         "Save the keys that you get in a password manager.",
         "Then open your new site immediately. The first person who opens it can create the owner account.",
@@ -1119,7 +1123,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
                 title: "Nocturne Relay",
                 body: [
                   "You make no app. You connect your server to your Nocturne account, which needs a plan with the relay.",
-                  "Each alert goes through the relay. If the relay stops, only your fallback channels and the app get the alert. Set those channels in Alerts.",
+                  "Each alert goes through the relay. If the relay stops, the alert goes to your fallback channels and the app. Set those channels in Alerts.",
                 ],
                 action: {
                   label: "Open the integrations",

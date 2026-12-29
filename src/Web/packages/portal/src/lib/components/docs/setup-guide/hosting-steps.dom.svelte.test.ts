@@ -218,6 +218,9 @@ describe("the field for the domain", () => {
     });
     await tick();
     expect(docsSite.input).toBe("nocturne.");
+    // A part of the name is a valid domain, and the help for the name stays.
+    await type("#docs-site", "nocturne.yo");
+    expect(docsSite.host).toBe("nocturne.yo");
     expect(text()).toContain("nocturne.yourname.duckdns.org");
   });
 });

@@ -147,6 +147,7 @@ describe("the pages of the installation guides", () => {
       const sections = installSections(id, {
         host: docsSite.host,
         duckDns: host.endsWith("duckdns.org"),
+        inSetupGuide: false,
       }).filter(({ onlyInSetupGuide }) => !onlyInSetupGuide);
       const headings = all("h2").map((el) => [el.id, oneLine(el)]);
       expect(headings.slice(0, sections.length), host).toEqual(
