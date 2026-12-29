@@ -21,7 +21,7 @@ namespace Nocturne.API.Controllers.V4.Devices;
 /// </remarks>
 [ApiController]
 [System.ComponentModel.DisplayName("Site Rotation")]
-[Tags("Site Rotation")]
+[Tags("Devices")]
 [Route("api/v4/site-rotation")]
 [RequireScope(Scope.DevicesRead)]
 [DenyNoAccountViewer]

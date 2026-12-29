@@ -274,6 +274,11 @@ internal sealed class V4TreatmentWrites(
 
         await AgainAsync(typeof(Bolus), [], repositories.Boluses.GetByIdsAsync);
         await AgainAsync(typeof(CarbIntake), changes.CarbsWithFoods.Keys, repositories.CarbIntakes.GetByIdsAsync);
+        if (!changes.EventsWithSites.IsEmpty)
+        {
+            foreach (var row in (await repositories.DeviceEvents.GetByIdsAsync([.. changes.EventsWithSites.Keys], ct)).Select(V4TreatmentChanges.RowOf).OfType<Row>())
+                changes.Written[row.Id] = row;
+        }
 
         async Task AgainAsync<T>(Type model, IEnumerable<Guid> more, Func<IReadOnlyCollection<Guid>, CancellationToken, Task<IReadOnlyList<T>>> read)
             where T : class, IV4Record

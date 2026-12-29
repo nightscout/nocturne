@@ -5,6 +5,7 @@ using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models.Responses;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -25,11 +26,12 @@ namespace Nocturne.API.Controllers.V4.Devices;
 /// </remarks>
 [ApiController]
 [System.ComponentModel.DisplayName("Site Placements")]
-[Tags("Site Rotation")]
+[Tags("Devices")]
 [Route("api/v4/observations/site-placements")]
 [RequireScope(Scope.DevicesRead)]
 [DenyNoAccountViewer]
 [ErrorEnvelope]
+[SendsTreatmentsUpstream]
 [Produces("application/json")]
 [ClientPropertyName("sitePlacements")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
@@ -247,8 +249,14 @@ public class SitePlacementController(
     /// Runs <paramref name="write"/> so that v1 and v3 clients, and a followed Nightscout, are told of the treatments
     /// whose <c>location</c> and <c>arrow</c> it changes.
     /// </summary>
-    private Task<T> AnnouncingAsync<T>(SitePlacement placement, Func<Task<T>> write, CancellationToken ct) =>
-        this.AnnouncingRowsAsync(typeof(DeviceEvent), () => placements.GetEventsServingAsync(placement, ct), write, ct);
+    private async Task<T> AnnouncingAsync<T>(SitePlacement placement, Func<Task<T>> write, CancellationToken ct)
+    {
+        var written = await this.AnnouncingRowsAsync(typeof(DeviceEvent), () => placements.GetEventsServingAsync(placement, ct), write, ct);
+        var upstream = HttpContext.RequestServices?.GetService<IV4TreatmentWrites>();
+        foreach (var deviceEvent in new[] { placement.DeviceEventId, (written as SitePlacement)?.DeviceEventId }.OfType<Guid>().Distinct())
+            upstream?.SiteWritten(deviceEvent);
+        return written;
+    }
 
     /// <summary>
     /// <paramref name="placement"/> as this caller may see it. A site takes its source from its event, which for a

@@ -42,6 +42,9 @@ internal sealed class V4TreatmentChanges(
     /// <summary>The carb intakes whose foods were written, which give the treatment they are served as its food type, fat and protein.</summary>
     public ConcurrentDictionary<Guid, byte> CarbsWithFoods { get; } = new();
 
+    /// <summary>The device events whose site was written, which gives the treatment they are served as its location and arrow.</summary>
+    public ConcurrentDictionary<Guid, byte> EventsWithSites { get; } = new();
+
     /// <summary>
     /// The rows whose dose or time a v1 or v3 write gave, of which only those in one of its meals are sent; null for a V4
     /// action, whose <see cref="Written"/> holds them all.
@@ -79,7 +82,7 @@ internal sealed class V4TreatmentChanges(
     /// <summary>Whether what the scope writes is kept, which it is only during a V4 action.</summary>
     private bool _collecting;
 
-    private bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty && CarbsWithFoods.IsEmpty;
+    private bool IsEmpty => Written.IsEmpty && Deleted.IsEmpty && LeftGroups.IsEmpty && CarbsWithFoods.IsEmpty && EventsWithSites.IsEmpty;
 
     public void Begin() => _collecting = true;
 
@@ -171,6 +174,12 @@ internal sealed class V4TreatmentChanges(
     {
         if (_collecting)
             CarbsWithFoods[carbIntakeId] = 0;
+    }
+
+    public void SiteWritten(Guid deviceEventId)
+    {
+        if (_collecting)
+            EventsWithSites[deviceEventId] = 0;
     }
 
     public RecordChangeStage Stage => RecordChangeStage.HandOff;
