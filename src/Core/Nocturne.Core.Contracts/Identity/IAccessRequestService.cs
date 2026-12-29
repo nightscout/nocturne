@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Identity;
 
 namespace Nocturne.Core.Contracts.Identity;
 
@@ -17,11 +18,14 @@ public enum ApproveAccessRequestOutcome
     /// <summary>The access would end on a date and gives the owner role.</summary>
     OwnerAccessEnds,
 
-    /// <summary>The request was made on another tenant (<see cref="IAccessRequestService.IsMadeOnAsync"/>).</summary>
-    MadeElsewhere,
+    /// <summary>The caller named another tenant than the one the request was made on.</summary>
+    SiteMismatch,
 
-    /// <summary>Nothing tells which of the server's tenants the request was made on.</summary>
-    SiteUnknown,
+    /// <summary>Nothing tells which tenant the request was made on, or it is gone, so the caller must name one.</summary>
+    SiteRequired,
+
+    /// <summary>The tenant the caller named does not exist, or is being deleted.</summary>
+    SiteNotFound,
     AlreadyMember,
 }
 
@@ -29,28 +33,43 @@ public enum ApproveAccessRequestOutcome
 /// <param name="Refusal">Why the roles or direct permissions were refused, set with <see cref="ApproveAccessRequestOutcome.GrantRefused"/>.</param>
 public record ApproveAccessRequestResult(ApproveAccessRequestOutcome Outcome, RoleGrantRefusal? Refusal = null);
 
+/// <param name="Requester">The pending subject.</param>
+/// <param name="Site">The tenant they asked to join; null when it is not known or is gone.</param>
+public sealed record PendingAccessRequest(SubjectRecord Requester, TenantRecord? Site);
+
 /// <summary>
 /// Actions the access requests a person leaves by signing up on a tenant host: a subject held
 /// pending until a platform admin approves it.
 /// </summary>
+/// <remarks>
+/// A request is for the tenant it was made on, whichever address the administrator answers it from, and nothing
+/// here reads the request's own tenant. That tenant is the one the subject names. A subject from before it named
+/// one has the tenant of its pending membership request, or the only tenant of a server that has one.
+/// </remarks>
 public interface IAccessRequestService
 {
+    /// <summary>The pending requests, newest first.</summary>
+    Task<IReadOnlyList<PendingAccessRequest>> ListPendingAsync(CancellationToken ct = default);
+
     /// <summary>
-    /// Whether <paramref name="requester"/> asked to join <paramref name="tenantId"/>: only there can the request
-    /// be approved into a membership. A request that names no tenant was made on the one tenant of a server that has
-    /// one.
+    /// The tenant an answer to the request acts on: the one it was made on, or <paramref name="chosenTenantId"/> when
+    /// that is not known or is gone.
     /// </summary>
-    Task<bool> IsMadeOnAsync(SubjectRecord requester, Guid tenantId, CancellationToken ct = default);
+    /// <param name="subjectId">The pending subject.</param>
+    /// <param name="chosenTenantId">The tenant the caller names; null for the request's own.</param>
+    /// <param name="ct">Cancels the read.</param>
+    /// <returns>The tenant, or why there is none.</returns>
+    Task<(Guid? TenantId, ApproveAccessRequestOutcome? Refusal)> ResolveSiteAsync(
+        Guid subjectId, Guid? chosenTenantId, CancellationToken ct = default);
 
     /// <summary>
     /// Approves the pending subject and adds it to the tenant, in one commit: a membership that
     /// cannot be written leaves the subject pending. The subject's pending membership request on
     /// that tenant is decided as approved in the same commit. The owners' notifications for the
-    /// request are archived after the commit. With no tenant the subject is approved and joins
-    /// none; a request it filed stays pending for that tenant's owner to decide.
+    /// request are archived after the commit.
     /// </summary>
     /// <param name="subjectId">The pending subject.</param>
-    /// <param name="tenantId">The tenant the subject joins; null to approve without joining one.</param>
+    /// <param name="tenantId">The tenant the subject joins, which <see cref="ResolveSiteAsync"/> must still give.</param>
     /// <param name="roleIds">
     /// The roles the membership has. Empty is allowed only with direct permissions.
     /// </param>
@@ -72,7 +91,7 @@ public interface IAccessRequestService
     /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the approval was judged on.</exception>
     Task<ApproveAccessRequestResult> ApproveAsync(
         Guid subjectId,
-        Guid? tenantId,
+        Guid tenantId,
         List<Guid> roleIds,
         List<string>? directPermissions,
         bool limitTo24Hours,

@@ -100,12 +100,6 @@ public class OidcProviderEntity : IEntityTimestamped
     public string ClaimMappingsJson { get; set; } = "{}";
 
     /// <summary>
-    /// Default roles to assign to users from this provider (stored as JSON array)
-    /// </summary>
-    [Column("default_roles", TypeName = "jsonb")]
-    public List<string> DefaultRoles { get; set; } = new() { "readable" };
-
-    /// <summary>
     /// Whether this provider is enabled and available for authentication
     /// </summary>
     [Column("is_enabled")]

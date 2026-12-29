@@ -544,7 +544,6 @@ public class OidcAuthService : IOidcAuthService
             idTokenClaims.Email,
             idTokenClaims.EmailVerified == true,
             idTokenClaims.Name ?? idTokenClaims.PreferredUsername,
-            provider.DefaultRoles,
             idTokenClaims.AccountName,
             provider.IsNocturneRelay ? idTokenClaims.Idp : null
         );

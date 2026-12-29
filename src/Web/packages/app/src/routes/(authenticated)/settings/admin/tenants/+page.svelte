@@ -17,6 +17,7 @@
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
+  import * as Select from "#lib/components/ui/select/index.js";
   import { Switch } from "#lib/components/ui/switch/index.js";
   import Building2 from "@lucide/svelte/icons/building-2";
   import Pencil from "@lucide/svelte/icons/pencil";
@@ -29,13 +30,9 @@
   import { Debounced } from "runed";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import * as tenantRemote from "#lib/api/generated/tenants.generated.remote.js";
-  import {
-    createTenant,
-    getMyTenants,
-    validateSlug,
-  } from "#lib/api/generated/myTenants.generated.remote.js";
+  import { validateSlug } from "#lib/api/generated/myTenants.generated.remote.js";
   import { setPlatformAdmin } from "#lib/api/generated/subjectAdmins.generated.remote.js";
-  import type { TenantDetailDto, TenantDto, TenantMemberDto } from "#lib/api/index.js";
+  import type { ListedTenantDto, TenantDetailDto, TenantMemberDto } from "#lib/api/index.js";
   import { getTransitionStatus } from "#lib/api/generated/platforms.generated.remote.js";
   import { get as getDatabaseCapacity } from "#lib/api/generated/databaseCapacities.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
@@ -44,15 +41,6 @@
   import { page } from "$app/state";
   import { SHELL_DATA_KEY } from "#lib/constants/shell-data.js";
   import { fresh } from "#lib/api/fresh-query.js";
-
-  // A host that names no tenant (the apex of a single-tenant install) falls back to the first
-  // tenant the API lists.
-  const myTenantsQuery = getMyTenants({ reachableOnly: true });
-  const currentTenantId = $derived.by(() => {
-    const reachable = myTenantsQuery.current;
-    if (!reachable) return undefined;
-    return (reachable.find((t) => t.slug === page.data.tenantSlug) ?? reachable[0])?.id;
-  });
 
   // Transition status
   const transitionQuery = getTransitionStatus();
@@ -79,13 +67,13 @@
 
   // Edit dialog state
   let isEditDialogOpen = $state(false);
-  let editTarget = $state<TenantDto | null>(null);
+  let editTarget = $state<ListedTenantDto | null>(null);
   let editDisplayName = $state("");
   let editIsActive = $state(true);
   let editSaving = $state(false);
   let editError = $state<string | null>(null);
 
-  function openEditDialog(target: TenantDto) {
+  function openEditDialog(target: ListedTenantDto) {
     editTarget = target;
     editDisplayName = target.displayName ?? "";
     editIsActive = target.isActive ?? true;
@@ -106,9 +94,7 @@
         },
       });
       isEditDialogOpen = false;
-      if (editTarget.id === currentTenantId) {
-        queueMicrotask(loadCurrentTenant);
-      }
+      if (editTarget.id === pickedTenantId) void loadPickedTenant(pickedTenantId);
       void invalidate(SHELL_DATA_KEY);
     } catch (err) {
       editError = describeSubmitError(err, "Could not save the tenant. Try again.");
@@ -117,42 +103,35 @@
     }
   }
 
-  // The platform administrators card lists the members of the tenant being viewed. Platform
-  // admin is an instance-wide capability granted per subject.
-  let membersLoading = $state(true);
+  // Platform admin is an instance-wide capability granted per subject. The card reads the members of
+  // the site that is picked and starts with none, so it never shows the open site without saying so.
+  const pickableTenants = $derived(tenants.filter((t) => t.canManage));
+  let pickedTenantId = $state<string>();
+  let membersLoading = $state(false);
   let membersError = $state<string | null>(null);
   let currentTenant = $state<TenantDetailDto | null>(null);
 
-  async function loadCurrentTenant() {
-    if (!currentTenantId) {
-      membersError = "Could not find the tenant that you are viewing.";
-      membersLoading = false;
-      return;
-    }
+  function pickTenant(id: string) {
+    pickedTenantId = id;
+    currentTenant = null;
+    platformAdminError = null;
+    void loadPickedTenant(id);
+  }
 
+  async function loadPickedTenant(id: string) {
     membersLoading = true;
     membersError = null;
     try {
-      currentTenant = await fresh(tenantRemote.getById(currentTenantId));
+      const read = await fresh(tenantRemote.getById(id));
+      if (pickedTenantId === id) currentTenant = read;
     } catch (err) {
-      membersError = remoteErrorMessage(err, "Could not load the members of this tenant.");
+      if (pickedTenantId === id) {
+        membersError = remoteErrorMessage(err, "Could not load the members of this tenant.");
+      }
     } finally {
-      membersLoading = false;
+      if (pickedTenantId === id) membersLoading = false;
     }
   }
-
-  $effect(() => {
-    // Deferred so this effect does not track what the load reads.
-    if (myTenantsQuery.error) {
-      membersError = remoteErrorMessage(
-        myTenantsQuery.error,
-        "Could not find the tenant that you are viewing."
-      );
-      membersLoading = false;
-    } else if (myTenantsQuery.current !== undefined) {
-      queueMicrotask(loadCurrentTenant);
-    }
-  });
 
   let platformAdminError = $state<string | null>(null);
   let platformAdminSavingId = $state<string | null>(null);
@@ -263,7 +242,7 @@
     creating = true;
     createError = null;
     try {
-      await createTenant({
+      await tenantRemote.create({
         slug: normalizedSlug,
         displayName: displayName.trim(),
       });
@@ -337,7 +316,8 @@
     <CardHeader>
       <CardTitle>All tenants</CardTitle>
       <CardDescription>
-        Change the name or the status of a tenant. An inactive tenant refuses all requests.
+        Change the name or the status of a tenant that you own. An inactive tenant refuses all
+        requests.
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-3">
@@ -365,7 +345,7 @@
                 {:else}
                   <Badge variant="destructive">Inactive</Badge>
                 {/if}
-                {#if row.id === currentTenantId}
+                {#if row.slug === page.data.tenantSlug}
                   <Badge variant="outline">Viewing</Badge>
                 {/if}
               </div>
@@ -375,16 +355,18 @@
                 Created {row.sysCreatedAt ? formatNumericDate(new Date(row.sysCreatedAt)) : "---"}
               </p>
             </div>
-            <Button
-              variant="outline"
-              size="sm"
-              class="shrink-0"
-              onclick={() => openEditDialog(row)}
-              aria-label={`Edit ${row.displayName}`}
-            >
-              <Pencil class="mr-2 h-4 w-4" />
-              Edit
-            </Button>
+            {#if row.canManage}
+              <Button
+                variant="outline"
+                size="sm"
+                class="shrink-0"
+                onclick={() => openEditDialog(row)}
+                aria-label={`Edit ${row.displayName}`}
+              >
+                <Pencil class="mr-2 h-4 w-4" />
+                Edit
+              </Button>
+            {/if}
           </div>
         {/each}
       {/if}
@@ -398,21 +380,27 @@
         Platform administrators
       </CardTitle>
       <CardDescription>
-        A platform administrator can manage all tenants on this instance. This list shows the
-        members of the tenant that you are viewing. To see the members of a different tenant, switch
-        to that tenant.
+        A platform administrator can manage all tenants on this instance. Select a tenant to see its
+        members. The list has only the tenants that you own, because only an owner can see the
+        members.
       </CardDescription>
     </CardHeader>
     <CardContent class="space-y-3">
-      {#if currentTenant}
-        <p class="text-sm">
-          Members of <span class="font-medium">{currentTenant.displayName}</span> (<span
-            class="font-mono"
-          >
-            {currentTenant.slug}
-          </span>)
-        </p>
-      {/if}
+      <div class="space-y-2">
+        <Label for="platform-admin-tenant">Tenant</Label>
+        <Select.Root type="single" value={pickedTenantId ?? ""} onValueChange={pickTenant}>
+          <Select.Trigger id="platform-admin-tenant" class="w-full">
+            {pickableTenants.find((t) => t.id === pickedTenantId)?.displayName ?? "Select a tenant"}
+          </Select.Trigger>
+          <Select.Content>
+            {#each pickableTenants as t (t.id)}
+              <Select.Item value={t.id ?? ""} label={t.displayName}>
+                {t.displayName} ({t.slug})
+              </Select.Item>
+            {/each}
+          </Select.Content>
+        </Select.Root>
+      </div>
       {#if platformAdminError}
         <Alert.Root variant="destructive">
           <AlertTriangle class="h-4 w-4" />
@@ -428,7 +416,7 @@
           <AlertTriangle class="h-4 w-4" />
           <Alert.Description>{membersError}</Alert.Description>
         </Alert.Root>
-      {:else if manageableMembers.length === 0}
+      {:else if currentTenant && manageableMembers.length === 0}
         <p class="text-sm text-muted-foreground">This tenant has no members.</p>
       {:else}
         {#each manageableMembers as member (member.subjectId)}

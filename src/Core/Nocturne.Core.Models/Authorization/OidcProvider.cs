@@ -76,11 +76,6 @@ public class OidcProvider
     /// </summary>
     public Dictionary<string, string> ClaimMappings { get; set; } = new();
 
-    /// <summary>
-    /// Default roles to assign to new users from this provider
-    /// </summary>
-    public List<string> DefaultRoles { get; set; } = new() { "readable" };
-
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>

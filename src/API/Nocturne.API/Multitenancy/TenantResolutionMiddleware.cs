@@ -258,6 +258,14 @@ public class TenantResolutionMiddleware
         // The servers this one has linked with, and the operator's lists of them, belong to the
         // instance and to no tenant.
         new TenantlessPath("/api/v4/admin/peers", Prefix: true),
+        // The server's own administration: who may administer it, who asks to join a site of it, how
+        // people sign in to it, its jobs, its database and a connector re-sync on any site by id.
+        new TenantlessPath("/api/v4/admin/access-requests", Prefix: true),
+        new TenantlessPath("/api/v4/admin/connectors/", Prefix: true),
+        new TenantlessPath("/api/v4/admin/database-capacity", HttpMethods.Get),
+        new TenantlessPath("/api/v4/admin/jobs", HttpMethods.Get),
+        new TenantlessPath("/api/v4/admin/oidc-providers", Prefix: true),
+        new TenantlessPath("/api/v4/admin/subjects/", HttpMethods.Put, Prefix: true),
         new TenantlessPath("/api/v4/admin/platform-policy", Prefix: true),
         new TenantlessPath("/api/v4/admin/platform-settings", Prefix: true),
         new TenantlessPath("/api/v4/admin/relay", Prefix: true),

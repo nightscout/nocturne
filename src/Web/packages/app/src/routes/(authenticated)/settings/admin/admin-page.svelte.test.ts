@@ -20,7 +20,6 @@ const provider = {
   clientId: "client",
   isEnabled: true,
   scopes: ["openid"],
-  defaultRoles: ["readable"],
   displayOrder: 0,
 };
 
@@ -37,9 +36,6 @@ vi.mock("#lib/api/generated/oidcProviderAdmins.generated.remote.js", () => ({
   remove: (arg: unknown) => remoteCommand(mocks.remove)(arg),
 }));
 
-vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
-  getRoles: () => remoteQuery(() => []),
-}));
 
 vi.mock("#lib/api/generated/platformSettings.generated.remote.js", () => ({
   getAll: () => remoteQuery(() => []),

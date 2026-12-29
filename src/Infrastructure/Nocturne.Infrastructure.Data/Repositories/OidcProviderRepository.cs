@@ -111,8 +111,6 @@ public class OidcProviderRepository : IOidcProviderRepository
             entity.Scopes = [.. provider.Scopes];
         if (provider.ClaimMappingsJson is not null)
             entity.ClaimMappingsJson = provider.ClaimMappingsJson;
-        if (provider.DefaultRoles is not null)
-            entity.DefaultRoles = [.. provider.DefaultRoles];
 
         lease.Context.OidcProviders.Add(entity);
         await SaveAsync(lease.Context, ct);
@@ -142,7 +140,6 @@ public class OidcProviderRepository : IOidcProviderRepository
         }
         entity.Scopes = [.. edit.Scopes];
         entity.ClaimMappingsJson = edit.ClaimMappingsJson;
-        entity.DefaultRoles = [.. edit.DefaultRoles];
         entity.IsEnabled = edit.IsEnabled;
         entity.DisplayOrder = edit.DisplayOrder;
         entity.Icon = edit.Icon;
@@ -284,7 +281,6 @@ public class OidcProviderRepository : IOidcProviderRepository
                     target.ClientSecretUnreadable = false;
                     target.Scopes = ["openid", "email", "profile"];
                     target.ClaimMappingsJson = "{}";
-                    target.DefaultRoles = [];
                     target.IsEnabled = enabled;
                     target.DisplayOrder = int.MaxValue;
                     target.UpdatedAt = now;
@@ -360,7 +356,6 @@ public class OidcProviderRepository : IOidcProviderRepository
             entity.IsEnabled = config.IsEnabled;
             entity.DisplayOrder = config.DisplayOrder;
             entity.Scopes = [.. config.Scopes ?? []];
-            entity.DefaultRoles = [.. config.DefaultRoles ?? []];
             entity.Icon = config.Icon;
             entity.ButtonColor = config.ButtonColor;
             entity.TrustEmailForAccountMatching = config.TrustEmailForAccountMatching;
@@ -497,7 +492,6 @@ public class OidcProviderRepository : IOidcProviderRepository
         p.DiscoveryCachedAt,
         [.. p.Scopes],
         p.ClaimMappingsJson,
-        [.. p.DefaultRoles],
         p.IsEnabled,
         p.DisplayOrder,
         p.Icon,

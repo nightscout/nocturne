@@ -22,6 +22,11 @@ namespace Nocturne.API.Controllers.V4.PlatformAdmin;
 /// <c>POST /api/auth/passkey/access-request/complete</c> ceremony. Admins with the
 /// <c>platform_admin</c> role can list pending requests, approve them (activating the subject
 /// and adding them as a tenant member), or reject them (deleting the subject record).
+/// <para>
+/// Every address of the server serves these, so an action takes the site from the access request
+/// (<see cref="IAccessRequestService"/>) and what the caller may give there from
+/// <see cref="SiteApprover"/>, and reads neither from the HTTP request.
+/// </para>
 /// </remarks>
 /// <seealso cref="ISubjectDeletion"/>
 /// <seealso cref="IAccessRequestService"/>
@@ -35,8 +40,7 @@ public class AccessRequestController(
     ISubjectRepository subjects,
     ISubjectDeletion subjectDeletion,
     IAccessRequestService accessRequests,
-    ITenantAccessor tenantAccessor,
-    ITenantRepository tenants,
+    ITenantRoleService tenantRoles,
     ILogger<AccessRequestController> logger) : ControllerBase
 {
     [HttpGet]
@@ -44,28 +48,43 @@ public class AccessRequestController(
     [ProducesResponseType(typeof(List<AccessRequestDto>), StatusCodes.Status200OK)]
     public async Task<ActionResult<List<AccessRequestDto>>> GetPendingRequests(CancellationToken ct)
     {
-        var pending = await subjects.ListPendingAccessRequestsAsync(ct);
-
-        var here = tenantAccessor.Context?.TenantId;
-        var requests = new List<(SubjectRecord Subject, bool CanApproveHere, Guid? Site)>();
-        foreach (var subject in pending)
+        return Ok((await accessRequests.ListPendingAsync(ct)).Select(r => new AccessRequestDto
         {
-            var madeHere = here is { } tenant && await accessRequests.IsMadeOnAsync(subject, tenant, ct);
-            requests.Add((subject, madeHere || here is null, madeHere ? here : subject.AccessRequestTenantId));
-        }
-
-        var siteIds = requests.Select(r => r.Site).OfType<Guid>().Distinct().ToList();
-        var names = (await tenants.GetManyAsync(siteIds, ct)).ToDictionary(t => t.Id, t => t.DisplayName);
-
-        return Ok(requests.Select(r => new AccessRequestDto
-        {
-            SubjectId = r.Subject.Id,
-            Name = r.Subject.Name,
-            Message = r.Subject.AccessRequestMessage,
-            CreatedAt = r.Subject.CreatedAt,
-            SiteName = r.Site is { } site ? names.GetValueOrDefault(site) : null,
-            CanApproveHere = r.CanApproveHere,
+            SubjectId = r.Requester.Id,
+            Name = r.Requester.Name,
+            Message = r.Requester.AccessRequestMessage,
+            CreatedAt = r.Requester.CreatedAt,
+            SiteId = r.Site?.Id,
+            SiteName = r.Site?.DisplayName,
         }).ToList());
+    }
+
+    /// <summary>
+    /// The roles of the site a request is for, and what of them and of the direct permissions the caller may give there.
+    /// </summary>
+    /// <param name="subjectId">The person who asks for access.</param>
+    /// <param name="tenantId">The site, for a request whose own site is not known or is gone.</param>
+    /// <param name="ct">Cancels the read.</param>
+    [HttpGet("{subjectId:guid}/roles")]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(AccessRequestGrantOptions), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public async Task<ActionResult<AccessRequestGrantOptions>> GetGrantOptions(
+        Guid subjectId, [FromQuery] Guid? tenantId, CancellationToken ct)
+    {
+        var (site, refusal) = await accessRequests.ResolveSiteAsync(subjectId, tenantId, ct);
+        if (site is not { } siteId)
+            return SiteRefusal(refusal);
+
+        var approver = await SiteApprover.OnAsync(HttpContext, siteId, ct);
+        var roles = await tenantRoles.GetRolesAsync(siteId, approver.Ceiling.Scopes, ct);
+        return Ok(new AccessRequestGrantOptions(
+            roles.Select(r => new AccessRequestRole(r.Id, r.Name, r.Description, r.CanGrant)).ToList(),
+            Scope.AtomsAbove(approver.Ceiling.Scopes),
+            approver.DataOnly,
+            approver.Ceiling.HistoryClamped));
     }
 
     /// <inheritdoc cref="IAccessRequestService.ApproveAsync"/>
@@ -81,32 +100,34 @@ public class AccessRequestController(
         [FromBody] ApproveAccessRequestRequest request,
         CancellationToken ct)
     {
-        // The route is also served at the server's own address, where no tenant is resolved.
-        if (await HttpContext.IsCallerInactiveAsync(ct) || await HttpContext.IsSessionCallerInactiveAsync(ct))
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
             return Challenge();
 
-        if (HttpContext.CallerGrantCeiling() is not { } ceiling)
-            return this.CallerAccessFromTeamProblem();
+        var (site, refusal) = await accessRequests.ResolveSiteAsync(subjectId, request.TenantId, ct);
+        if (site is not { } siteId)
+            return SiteRefusal(refusal);
+
+        var approver = await SiteApprover.OnAsync(HttpContext, siteId, ct);
 
         ApproveAccessRequestResult result;
         try
         {
             result = await accessRequests.ApproveAsync(
                 subjectId,
-                tenantAccessor.Context?.TenantId,
+                siteId,
                 request.RoleIds,
                 request.DirectPermissions,
-                HttpContext.InheritGivenHistoryClamp(request.LimitTo24Hours),
-                HttpContext.InheritAccessEnd(null),
-                ceiling.Scopes,
+                request.LimitTo24Hours || approver.Ceiling.HistoryClamped,
+                approver.Ceiling.AccessEndsAt,
+                approver.Ceiling.Scopes,
                 HttpContext.GetSubjectId(),
-                HttpContext.MemberCaller(),
+                approver.Caller,
                 ct);
         }
         catch (CallerAccessLoweredException lowered)
         {
-            return (ActionResult)await this.JudgeAgainAsync(
-                lowered, requiredScope: null, async () => await Approve(subjectId, request, ct));
+            // The approver is read again from their membership, so the action judges what they hold now.
+            return lowered.StillMember ? await Approve(subjectId, request, ct) : Challenge();
         }
 
         switch (result.Outcome)
@@ -115,10 +136,10 @@ public class AccessRequestController(
                 return Ok();
             case ApproveAccessRequestOutcome.NothingGranted:
                 return this.BadRequestProblem("At least one role or direct permission is required");
-            case ApproveAccessRequestOutcome.GrantRefused when result.Refusal is { } refusal:
-                var exceedsCaller = refusal.Code == GrantCeilingViolation.ExceedsGranter;
+            case ApproveAccessRequestOutcome.GrantRefused when result.Refusal is { } grantRefusal:
+                var exceedsCaller = grantRefusal.Code == GrantCeilingViolation.ExceedsGranter;
                 return Problem(
-                    detail: refusal.Description,
+                    detail: grantRefusal.Description,
                     statusCode: exceedsCaller ? 403 : 400,
                     title: exceedsCaller ? "Forbidden" : "Bad Request");
             case ApproveAccessRequestOutcome.ExemptFromHistoryClamp:
@@ -127,19 +148,25 @@ public class AccessRequestController(
                 return this.BadRequestProblem(AccessEndRequest.OwnerDetail);
             case ApproveAccessRequestOutcome.AlreadyMember:
                 return Problem(detail: "The subject is already a member.", statusCode: 409, title: "Conflict");
-            case ApproveAccessRequestOutcome.MadeElsewhere:
-                return Problem(
-                    detail: "This request was made on another site. Approve it there.", statusCode: 409, title: "Conflict");
-            case ApproveAccessRequestOutcome.SiteUnknown:
-                return Problem(
-                    detail: "It is not known which site this request was made on. The person must request access again.",
-                    statusCode: 409, title: "Conflict");
-            case ApproveAccessRequestOutcome.NotFound:
-                return NotFound();
             default:
-                throw new ArgumentOutOfRangeException(nameof(result));
+                return SiteRefusal(result.Outcome);
         }
     }
+
+    /// <summary>The answer to a request that <see cref="IAccessRequestService.ResolveSiteAsync"/> gives no site for.</summary>
+    private ActionResult SiteRefusal(ApproveAccessRequestOutcome? outcome) => outcome switch
+    {
+        ApproveAccessRequestOutcome.NotFound => NotFound(),
+        ApproveAccessRequestOutcome.SiteRequired => this.ProblemWithCode(
+            "site_required",
+            "It is not known which site this request was made on, or the site is gone. Select a site.",
+            StatusCodes.Status400BadRequest),
+        ApproveAccessRequestOutcome.SiteNotFound => this.ProblemWithCode(
+            "site_not_found", "The selected site does not exist.", StatusCodes.Status400BadRequest),
+        ApproveAccessRequestOutcome.SiteMismatch => this.ProblemWithCode(
+            "site_mismatch", "This request was made on another site.", StatusCodes.Status409Conflict),
+        _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, null),
+    };
 
     /// <summary>
     /// Denies a pending access request by deleting its subject, with what they made
@@ -188,11 +215,27 @@ public class AccessRequestDto
     public DateTime CreatedAt { get; set; }
 
     /// <summary>The site the person asked to join; null when it is not known or no longer exists.</summary>
-    public string? SiteName { get; set; }
+    public Guid? SiteId { get; set; }
 
-    /// <summary>Whether the request can be approved on this host: it was made on its site, or the host has none.</summary>
-    public bool CanApproveHere { get; set; }
+    /// <summary>The name of that site.</summary>
+    public string? SiteName { get; set; }
 }
+
+/// <param name="Roles">Every role of the site.</param>
+/// <param name="RefusedPermissions">The permissions the caller may not give directly.</param>
+/// <param name="DataOnly">
+/// Whether the caller gives access to data only, because they have no access of their own to the site. An owner of the
+/// site approves a request for more.
+/// </param>
+/// <param name="LimitedTo24Hours">Whether what the caller gives reads only the last 24 hours.</param>
+public sealed record AccessRequestGrantOptions(
+    IReadOnlyList<AccessRequestRole> Roles, IReadOnlyList<string> RefusedPermissions, bool DataOnly, bool LimitedTo24Hours);
+
+/// <param name="Id">The role.</param>
+/// <param name="Name">Its name on the site.</param>
+/// <param name="Description">What the site says it is for.</param>
+/// <param name="CanGrant">Whether the caller may give it.</param>
+public sealed record AccessRequestRole(Guid Id, string Name, string? Description, bool CanGrant);
 
 public class ApproveAccessRequestRequest
 {
@@ -203,4 +246,10 @@ public class ApproveAccessRequestRequest
     /// Restricts the new member's reads to the last 24 hours of data, as on a share or invite.
     /// </summary>
     public bool LimitTo24Hours { get; set; }
+
+    /// <summary>
+    /// The site the person gets access to, for a request whose own site is not known or no longer exists. Any
+    /// other site than the one that was asked for is refused.
+    /// </summary>
+    public Guid? TenantId { get; set; }
 }

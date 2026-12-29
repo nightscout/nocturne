@@ -16,7 +16,6 @@
   import Bot from "@lucide/svelte/icons/bot";
   import ListChecks from "@lucide/svelte/icons/list-checks";
   import Send from "@lucide/svelte/icons/send";
-  import * as rolesRemote from "#lib/api/generated/roles.generated.remote.js";
   import * as oidcRemote from "#lib/api/generated/oidcProviderAdmins.generated.remote.js";
   import * as platformSettingsRemote from "#lib/api/generated/platformSettings.generated.remote.js";
   import * as jobLedgerRemote from "#lib/api/generated/jobLedgers.generated.remote.js";
@@ -31,7 +30,6 @@
   import { runProviderAction } from "#lib/components/admin/provider-action.svelte.js";
   import { remoteErrorMessage } from "#lib/api/remote-error.js";
   import type {
-    TenantRoleDto,
     OidcProviderResponse,
     PlatformSettingsSummary,
     CreateOidcProviderRequest,
@@ -53,7 +51,6 @@
   let loading = $state(true);
   let error = $state<string | null>(null);
 
-  let roles = $state<TenantRoleDto[]>([]);
   let platformSettings = $state<PlatformSettingsSummary[]>([]);
   let relayStatus = $state<RelayStatus | null>(null);
 
@@ -204,12 +201,8 @@
     loading = true;
     error = null;
     try {
-      const [rols, platformSettingsList] = await Promise.all([
-        fresh(rolesRemote.getRoles()),
-        fresh(platformSettingsRemote.getAll()),
-      ]);
+      const platformSettingsList = await fresh(platformSettingsRemote.getAll());
       await loadOidcData();
-      roles = rols || [];
       platformSettings = platformSettingsList ?? [];
     } catch (err) {
       console.error("Failed to load admin data:", err);
@@ -401,7 +394,6 @@
   <OidcProviderDialog
     bind:open={isProviderDialogOpen}
     bind:editingProvider
-    {roles}
     onSave={saveProvider}
     onCancel={() => {}}
   />

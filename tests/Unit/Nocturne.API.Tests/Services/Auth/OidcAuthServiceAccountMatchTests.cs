@@ -153,7 +153,7 @@ public class OidcAuthServiceAccountMatchTests
             _time.GetUtcNow().UtcDateTime, _time.GetUtcNow().UtcDateTime + PendingIdentityLinkService.Lifetime));
         _subjectService.Verify(s => s.FindOrCreateFromOidcAsync(
             It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<bool>(),
-            It.IsAny<string?>(), It.IsAny<IEnumerable<string>?>(), It.IsAny<OidcAccountName?>()), Times.Never, "no account is created");
+            It.IsAny<string?>(), It.IsAny<OidcAccountName?>()), Times.Never, "no account is created");
         _subjectService.Verify(s => s.AttachOidcIdentityAsync(
             It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(),
             It.IsAny<bool>(), It.IsAny<OidcAccountName?>(), It.IsAny<string?>(), It.IsAny<OidcLinkAudit?>()), Times.Never, "nothing is linked before the account's owner answers");
