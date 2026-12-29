@@ -9,10 +9,10 @@
     eventType?: DeviceEventType;
     renewal?: LegacyConsumableKind;
     color: string;
-    treatmentId?: string;
+    recordId?: string;
     /** Inferred from a warm-up gap rather than recorded; drawn with a dashed ring. */
     isInferred?: boolean;
-    onMarkerClick?: (treatmentId: string) => void;
+    onMarkerClick?: (recordId: string) => void;
   }
 
   let {
@@ -21,7 +21,7 @@
     eventType,
     renewal,
     color,
-    treatmentId,
+    recordId,
     isInferred = false,
     onMarkerClick,
   }: Props = $props();
@@ -30,7 +30,7 @@
   const ink = $derived(markerInk(chart, color));
 
   const handleClick = $derived(
-    treatmentId && onMarkerClick ? () => onMarkerClick(treatmentId) : undefined
+    recordId && onMarkerClick ? () => onMarkerClick(recordId) : undefined
   );
 </script>
 
