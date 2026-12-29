@@ -95,6 +95,25 @@ describe("IobCobTrack with an IOB range the server sent empty", () => {
   });
 });
 
+describe("IobCobTrack where the amount on board is not known", () => {
+  const known = (value: number) =>
+    [0, 30, 60, 90, 120, 150, 180].map((m) => ({
+      time: minutes(m),
+      value: m === 90 ? null : value,
+    }));
+
+  it.each([
+    ["COB", { cobData: known(30), maxCob: 30 }, "path.fill-carbs\\/40"],
+    ["IOB", { iobData: known(2) }, "path.fill-iob-basal\\/60"],
+  ])("leaves a gap in the %s area, not a fall to 0", async (_, series, selector) => {
+    const { container } = await render(Harness, { minIob: 0, maxIob: 2, ...series });
+
+    const stretches = () =>
+      container.querySelector(selector)?.getAttribute("d")?.match(/M/g)?.length;
+    await expect.poll(stretches).toBe(2);
+  });
+});
+
 describe("IobCobTrack carb markers", () => {
   it("renders a meal and its offset marker that share one treatmentId", async () => {
     const { container } = await render(Harness, { carbMarkers: [meal, offset] });
@@ -218,6 +237,19 @@ describe("IobCobTrack Nightscout bubbles", () => {
     const y = Number(/translate\([^,]+,\s*([-\d.]+)\)/.exec(group.getAttribute("transform")!)![1]);
     const nearest = computeNightscoutTrackLayout(300, 400, 1).glucose.axisScale(140);
     expect(y).toBeCloseTo(nearest, 0);
+  });
+
+  it("pins an entry after the last reading to that reading", async () => {
+    const { container } = await render(Harness, {
+      variant: "nightscout",
+      glucoseData: [reading(0, 100), reading(55, 120), reading(60, 140)],
+      carbMarkers: [{ time: minutes(61), carbs: 20, treatmentId: "meal3" }],
+    });
+
+    await vi.waitFor(() => expect(halves(container).carbs).toHaveLength(1));
+    const group = halves(container).carbs[0].parentElement!;
+    const y = Number(/translate\([^,]+,\s*([-\d.]+)\)/.exec(group.getAttribute("transform")!)![1]);
+    expect(y).toBeCloseTo(computeNightscoutTrackLayout(300, 400, 1).glucose.axisScale(140), 0);
   });
 
   it("opens the entry when its pie is clicked", async () => {

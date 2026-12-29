@@ -1,21 +1,23 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import type { ChatIdentityLinkResponse } from "@nocturne/api-client";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const held = vi.hoisted(() => ({
   links: [] as unknown[],
+  unread: undefined as unknown,
   config: {} as Record<string, unknown>,
   setDefault: vi.fn(),
+  updateLink: vi.fn(),
   initiateDiscordLink: vi.fn(),
   initiateRelayDiscord: vi.fn(),
 }));
 
 vi.mock("#lib/api/generated/chatIdentities.generated.remote.js", () => ({
-  getLinks: () => remoteQuery(() => held.links),
+  getLinks: () => held.unread ?? remoteQuery(() => held.links),
   setDefault: held.setDefault,
-  updateLink: vi.fn(),
+  updateLink: held.updateLink,
   revokeLink: vi.fn(),
 }));
 
@@ -56,6 +58,7 @@ beforeEach(() => {
   held.links = [];
   held.config = { discordApplicationId: null, isOauthConfigured: false, relay: null };
   held.setDefault.mockReset().mockResolvedValue(undefined);
+  held.updateLink.mockReset().mockResolvedValue(undefined);
   held.initiateDiscordLink.mockReset();
   held.initiateRelayDiscord.mockReset();
 });
@@ -126,6 +129,43 @@ describe("the chat accounts page", () => {
   });
 });
 
+describe("the edit of a chat account", () => {
+  async function edit(field: string, text: string) {
+    held.links = [link("telegram")];
+    await render(ChatAccountsPage, {});
+    await row("telegram").getByTitle("Edit").click();
+    await page.getByLabelText(field).fill(text);
+  }
+  const save = page.getByRole("button", { name: "Save" });
+
+  it.each([
+    ["Label", "Enter a label."],
+    ["Display name", "Enter a display name."],
+  ])("holds the save of a cleared %s, and says why", async (field, reason) => {
+    await edit(field, " ");
+
+    await expect.element(page.getByText(reason)).toBeVisible();
+    await expect.element(save).toBeDisabled();
+
+    await page.getByLabelText(field).fill("lily");
+
+    await expect.element(page.getByText(reason)).not.toBeInTheDocument();
+    await expect.element(save).toBeEnabled();
+    expect(held.updateLink).not.toHaveBeenCalled();
+  });
+
+  it("saves both texts, without the space around them", async () => {
+    await edit("Display name", " Lily ");
+    await save.click();
+
+    expect(held.updateLink).toHaveBeenCalledExactlyOnceWith({
+      id: "link-telegram",
+      request: { label: "label-telegram", displayName: "Lily" },
+    });
+    await expect.element(save).not.toBeInTheDocument();
+  });
+});
+
 describe("the Discord section", () => {
   it("starts the link, and says why it could not", async () => {
     held.config.isOauthConfigured = true;
@@ -159,5 +199,27 @@ describe("the Discord section", () => {
     await expect
       .element(page.getByRole("link", { name: "Open Discord invite" }))
       .toHaveAttribute("href", expect.stringContaining("client_id=1100000000000000001"));
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    held.unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    held.unread = pendingQuery();
+    await render(ChatAccountsPage, {});
+
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+    expect(page.getByText("No chat accounts linked yet").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    held.unread = remoteQueryError(new Error("no answer"));
+    await render(ChatAccountsPage, {});
+
+    await expect.element(page.getByText(/Could not load the chat accounts/)).toBeVisible();
+    expect(page.getByText("No chat accounts linked yet").elements()).toHaveLength(0);
   });
 });

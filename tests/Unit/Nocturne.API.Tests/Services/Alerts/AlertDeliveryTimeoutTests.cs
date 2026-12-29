@@ -49,6 +49,34 @@ public class AlertDeliveryTimeoutTests
     }
 
     [Fact]
+    public async Task Webhook_sender_takes_the_status_as_the_answer_and_does_not_read_the_body()
+    {
+        var sender = WebhookTestHarness.Sender(new AnswersWithABodyThatFails());
+
+        var failures = await sender.SendAsync([WebhookTestHarness.Url], "{}", null, CancellationToken.None);
+
+        failures.Should().BeEmpty();
+    }
+
+    private sealed class AnswersWithABodyThatFails : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(new HttpResponseMessage { Content = new FailingContent() });
+
+        private sealed class FailingContent : HttpContent
+        {
+            protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context) =>
+                throw new HttpRequestException("The body was read.");
+
+            protected override bool TryComputeLength(out long length)
+            {
+                length = 0;
+                return false;
+            }
+        }
+    }
+
+    [Fact]
     public async Task Webhook_sender_reports_a_target_that_does_not_answer_as_failed()
     {
         var sender = WebhookTestHarness.Sender(new NeverAnswers(), ShortLimit);
@@ -211,6 +239,19 @@ public class AlertDeliveryTimeoutTests
         var row = await seam.RowAsync();
         row.Status.Should().Be("failed");
         row.LastError.Should().Be("400: Invalid alert dispatch");
+    }
+
+    [Fact]
+    public async Task A_chat_dispatch_the_web_app_accepted_stays_pending_until_the_bot_reports_it()
+    {
+        var channel = new AlertRuleChannelSnapshot(
+            Guid.NewGuid(), Guid.NewGuid(), ChannelType.DiscordChannel, "123456789012345678", null, 0);
+        var seam = await SeamAsync(chatBot: new Scripted());
+
+        await seam.Service.DispatchAsync(seam.InstanceId, [channel], Payload(), CancellationToken.None);
+
+        var row = await seam.RowAsync();
+        (row.Status, row.DeliveredAt, row.LastError).Should().Be(("pending", null, null));
     }
 
     private sealed class RefusesDispatch : HttpMessageHandler

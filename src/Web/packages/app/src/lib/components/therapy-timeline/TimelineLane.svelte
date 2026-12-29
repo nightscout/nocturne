@@ -41,7 +41,7 @@
     /** Whether the line holds its value until the next point. */
     step?: boolean;
     dash?: string;
-    /** The points no line reaches, each drawn as a dot. */
+    /** The points of the runs too short for a line, each drawn as a dot. */
     dots?: { points: LanePoint[]; class: string };
   }
 

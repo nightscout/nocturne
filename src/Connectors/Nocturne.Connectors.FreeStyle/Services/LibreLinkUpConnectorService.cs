@@ -45,13 +45,16 @@ public class LibreConnectorService(
     private LibreUserConnection? _selectedConnection;
 
     /// <summary>Why the last connections lookup failed; null when it was answered.</summary>
-    private ConnectorSyncReason? _connectionsFailure;
+    private FetchFailure? _connectionsFailure;
+
+    /// <summary>
+    ///     Why the last connections lookup named nobody to read, and the detail for the log; null when it chose
+    ///     a person or was not answered.
+    /// </summary>
+    private (ConnectorSyncReason Reason, string Error)? _nobodyChosen;
 
     /// <summary>Whether the last connections lookup was refused with a 401, LibreLinkUp's answer to a session it ended.</summary>
     private bool _connectionsRefusedSession;
-
-    /// <summary>Whether the run has replaced a refused session; see <see cref="SignInAgainAsync"/>.</summary>
-    private bool _signedInAgain;
 
     private Dictionary<string, string>? RequestHeaders
     {
@@ -75,6 +78,8 @@ public class LibreConnectorService(
     }
 
     public override string ServiceName => "LibreLinkUp";
+
+    protected override bool RefusesSession(HttpRequestException ex) => ex.StatusCode == HttpStatusCode.Unauthorized;
 
     private async Task ApplyTokenAsync(
         LibreLinkUpConnectorConfiguration config, string token, CancellationToken cancellationToken)
@@ -121,35 +126,33 @@ public class LibreConnectorService(
             return null;
         }
 
-        var url = _serverResolver.BuildUrl(config,
-            string.Format(LibreLinkUpConstants.ApiPaths.GraphData, _selectedConnection.PatientId));
-
         var result = await ExecuteWithRetryAsync(
-            async () => await FetchSensorGlucoseCoreAsync(url, since, cancellationToken),
+            // A new sign-in chooses the person again, and can find nobody to read.
+            async () => _selectedConnection is { } person
+                ? await FetchSensorGlucoseCoreAsync(
+                    _serverResolver.BuildUrl(config,
+                        string.Format(LibreLinkUpConstants.ApiPaths.GraphData, person.PatientId)),
+                    since,
+                    cancellationToken)
+                : null,
             () => SignInAgainAsync(config, session, cancellationToken),
             maxRetries: config.MaxRetryAttempts,
             operationName: "FetchSensorGlucoseData",
             cancellationToken: cancellationToken
         );
 
+        if (result is null && _connectionsFailure is { } lookupFailure)
+            NoteRequestFailure(lookupFailure);
         return result;
     }
 
     /// <summary>
-    ///     Replaces a session LibreLinkUp refused, whichever request it refused, once in a run: a
-    ///     refusal of the new session is not about the session.
+    ///     Replaces a session LibreLinkUp refused, whichever request it refused, and chooses the person again.
     /// </summary>
     /// <returns>Whether the sign-in was accepted.</returns>
-    /// <exception cref="SourceRefusedAccessException">The run had already signed in again.</exception>
     private async Task<bool> SignInAgainAsync(
         LibreLinkUpConnectorConfiguration config, TokenSession session, CancellationToken cancellationToken)
     {
-        if (_signedInAgain)
-            throw new SourceRefusedAccessException(
-                AccessRefusedMessage,
-                new HttpRequestException("LibreLinkUp refused a new session", null, HttpStatusCode.Unauthorized));
-
-        _signedInAgain = true;
         _selectedConnection = null;
         if (!await session.ReauthenticateAsync())
             return false;
@@ -186,7 +189,6 @@ public class LibreConnectorService(
             return result;
         }
 
-        _signedInAgain = false;
         if (session.Token != _bearerToken || _selectedConnection == null)
         {
             _logger.LogInformation("Token renewed or missing connection, loading the account's connections");
@@ -203,6 +205,12 @@ public class LibreConnectorService(
 
             if (sensorGlucose == null)
             {
+                if (_nobodyChosen is { } nobody)
+                {
+                    RecordNamedFailure(result, nobody.Reason, nobody.Error);
+                    return result;
+                }
+
                 RecordFetchFailure(result, SyncDataType.Glucose, activeTypes);
                 RecordFetchFailure(result, SyncDataType.DeviceEvents, activeTypes);
                 return result;
@@ -227,6 +235,8 @@ public class LibreConnectorService(
         LibreLinkUpConnectorConfiguration config, CancellationToken cancellationToken)
     {
         _connectionsFailure = null;
+        _nobodyChosen = null;
+        _selectedConnection = null;
         _connectionsRefusedSession = false;
         try
         {
@@ -238,42 +248,73 @@ public class LibreConnectorService(
             if (!response.IsSuccessStatusCode)
             {
                 _logger.LogWarning("Failed to load LibreLinkUp connections: {StatusCode}", response.StatusCode);
-                _connectionsFailure = ConnectorFaults.ReasonOf(response.StatusCode);
+                _connectionsFailure = FetchFailure.Of(response.StatusCode);
                 _connectionsRefusedSession = response.StatusCode == HttpStatusCode.Unauthorized;
                 return;
             }
 
             var connectionsResponse = await DeserializeResponseAsync<LibreConnectionsResponse>(response);
 
-            var connections = ConnectorFaults.NonNullRecords(
-                connectionsResponse?.Data, _logger, ConnectorSource, "LibreLinkUp connection");
-            if (connections.Count == 0)
+            if (connectionsResponse?.Data is not { } followed)
             {
-                _logger.LogWarning("No LibreLinkUp connections found");
+                _logger.LogWarning("The LibreLinkUp connections answer holds no list");
+                _connectionsFailure = ConnectorSyncReason.AnswerUnreadable;
                 return;
             }
 
-            if (!string.IsNullOrEmpty(config.PatientId))
-                _selectedConnection = connections.FirstOrDefault(c =>
-                    c.PatientId == config.PatientId
-                );
+            var connections = ConnectorFaults.NonNullRecords(
+                followed, _logger, ConnectorSource, "LibreLinkUp connection");
 
-            if (_selectedConnection == null)
+            // LibreLinkUp shows its user a name and never the id, so the setting may hold either.
+            (_selectedConnection, var problem) = LinkedPerson.Choose(
+                connections, config.PatientId, c => c.PatientId, c => $"{c.FirstName} {c.LastName}");
+
+            if (_selectedConnection is { PatientId.Length: > 0 } listed)
+                problem = await KeepPersonAsync(
+                    new ListedPerson(listed.PatientId, $"{listed.FirstName} {listed.LastName}".Trim()),
+                    named: !string.IsNullOrWhiteSpace(config.PatientId), cancellationToken);
+
+            if (problem is { } reason)
             {
-                _selectedConnection = connections[0];
-                _logger.LogInformation(
-                    "Selected LibreLinkUp connection: {PatientName} ({PatientId})",
-                    _selectedConnection.FirstName + " " + _selectedConnection.LastName,
-                    _selectedConnection.PatientId
-                );
+                _selectedConnection = null;
+                _nobodyChosen = (reason, NobodyChosenError(reason, connections));
             }
+            else if (_selectedConnection is { } chosen)
+                _logger.LogInformation("Selected LibreLinkUp connection {PatientId}", chosen.PatientId);
         }
         catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken))
         {
-            _connectionsFailure = ConnectorFaults.ReasonOf(ex);
+            _connectionsFailure = FetchFailure.Of(ex);
             if (!TrackIfRefused(ex, "The connections lookup"))
                 _logger.LogError(ex, "Error loading LibreLinkUp connections");
         }
+    }
+
+    /// <summary>
+    ///     What the failure says of a list that holds no one person to read (<see cref="LinkedPerson"/>).
+    /// </summary>
+    /// <remarks>
+    ///     It names the followed people by id alone: it is stored with the connector's health and served
+    ///     with it. Their names go to the log, so an id can be told from another.
+    /// </remarks>
+    private string NobodyChosenError(ConnectorSyncReason reason, IReadOnlyList<LibreUserConnection> connections)
+    {
+        foreach (var person in connections)
+            _logger.LogInformation(
+                "The LibreLinkUp account follows {PatientName}, patient ID {PatientId}",
+                person.FirstName + " " + person.LastName,
+                person.PatientId);
+
+        return reason switch
+            {
+                ConnectorSyncReason.PatientNotFound => "This LibreLinkUp account does not follow the configured person. ",
+                ConnectorSyncReason.OtherPersonListed =>
+                    "The person this LibreLinkUp account follows is not the one whose data is stored. ",
+                _ => "The settings do not say which of the people this LibreLinkUp account follows to read. ",
+            }
+            + (connections.Count == 0
+                ? "It follows nobody."
+                : "It follows: " + string.Join(", ", connections.Select(c => c.PatientId)) + ".");
     }
 
     private async Task<List<SensorGlucose>?> FetchSensorGlucoseCoreAsync(

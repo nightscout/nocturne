@@ -42,7 +42,8 @@ public class MutationAuditLogEntityTests
             Guid.NewGuid(), context, "Entry", Guid.NewGuid(), "update", "{}", DateTime.UtcNow);
 
         var actorProperties = typeof(IAuditContext).GetProperties()
-            .Where(p => p.Name is not (nameof(IAuditContext.IsSystem) or nameof(IAuditContext.WriterGrantId)))
+            .Where(p => p.Name is not (nameof(IAuditContext.IsSystem) or nameof(IAuditContext.WriterGrantId)
+                or nameof(IAuditContext.IsPlatformAdmin)))
             .Where(p => !RecordedByTheAuthAuditOnly.Contains(p.Name))
             .ToList();
         actorProperties.Should().NotBeEmpty();

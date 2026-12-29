@@ -26,6 +26,20 @@ describe("applySecurityHeaders", () => {
     expect(apply("/", { isShareHost: true }).get("X-Content-Type-Options")).toBe("nosniff");
   });
 
+  it("lets no shared cache keep a response that names no cache of its own", () => {
+    for (const path of ["/alerts/x.css", "/api/v1/entries/sgv.csv", "/"]) {
+      expect(apply(path).get("Cache-Control")).toBe("private, no-cache");
+      expect(apply(path, { isShareHost: true }).get("Cache-Control")).toBe("private, no-cache");
+      expect(apply(path, { isWrappedHost: true }).get("Cache-Control")).toBe("private, no-cache");
+    }
+  });
+
+  it("keeps the cache a response names", () => {
+    for (const cache of ["public, max-age=60", "private, max-age=60", "no-store"]) {
+      expect(apply("/x", { initial: { "Cache-Control": cache } }).get("Cache-Control")).toBe(cache);
+    }
+  });
+
   it("forbids framing the signed-in app when no frame ancestors are configured", () => {
     const headers = apply("/settings/alerts");
     expect(headers.get("X-Frame-Options")).toBe("DENY");

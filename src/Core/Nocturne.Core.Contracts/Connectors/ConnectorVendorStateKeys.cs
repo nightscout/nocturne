@@ -15,4 +15,16 @@ public static class ConnectorVendorStateKeys
     /// Clearing the vendor state ends it.
     /// </summary>
     public const string SignInHold = "sign-in-hold";
+
+    /// <summary>
+    /// Whether a profile ever came from the source, for a connector whose source may serve none. Absent until the
+    /// connector has asked for profiles once.
+    /// </summary>
+    public const string ProfileCame = "profile-came";
+
+    /// <summary>
+    /// The origins of the addresses a platform administrator saved (<c>ApprovedAddresses</c>). Clearing the
+    /// vendor state keeps it: it belongs to the configuration, not to a run.
+    /// </summary>
+    public const string ApprovedAddresses = "approved-addresses";
 }

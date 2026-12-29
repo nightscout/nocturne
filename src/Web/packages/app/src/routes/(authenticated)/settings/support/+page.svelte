@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import {
     Card,
     CardContent,
@@ -44,6 +45,7 @@
   let additionalDetails = $state("");
   const copy = createCopyFeedback();
 
+  const isDemo = $derived(page.data.refusedAsDemoSubject === true);
   let dialogOpen = $state(false);
   let selectedTemplate = $state("bug");
 
@@ -214,7 +216,7 @@
                 peak={0.6}
                 class="rounded-lg border border-border transition-colors hover:not-disabled:border-primary/50 hover:not-disabled:bg-accent/50 disabled:cursor-not-allowed disabled:opacity-60"
                 contentClass="flex flex-col items-center gap-4 p-4"
-                disabled={option.template === "account" && supportConfig === undefined}
+                disabled={isDemo || (option.template === "account" && supportConfig === undefined)}
                 onclick={() =>
                   handleSupportAction(option.template, supportConfig?.accountBilling?.mode)
                 }
@@ -236,6 +238,12 @@
           {/each}
         </div>
       </DropGroup>
+
+      {#if isDemo}
+        <p class="text-center text-sm text-muted-foreground">
+          You cannot send a report in the demo.
+        </p>
+      {/if}
 
       <div class="flex justify-center pt-2">
         <a href="https://discord.gg/xWYz9fFWrj" target="_blank" rel="noopener noreferrer">
@@ -423,4 +431,11 @@
   </Card>
 </div>
 
-<IssueCreatorDialog bind:open={dialogOpen} template={selectedTemplate} {useOperatorSupport} />
+<IssueCreatorDialog
+  bind:open={dialogOpen}
+  template={selectedTemplate}
+  {useOperatorSupport}
+  supportConfigRead={supportConfig !== undefined}
+  reporterShared={supportConfig?.reporterShared ?? false}
+  supportContactEmail={supportConfig?.supportContactEmail}
+/>

@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.API.Services.Realtime;
@@ -21,6 +22,7 @@ public class NotificationV1Service : INotificationV1Service
     private readonly ITenantAccessor _tenantAccessor;
     private readonly LegacyAlarmSnoozeStore _snoozes;
     private readonly LegacyNotificationStore _notifications;
+    private readonly IDocumentProcessingService _documents;
     private readonly TimeProvider _time;
 
     public NotificationV1Service(
@@ -30,6 +32,7 @@ public class NotificationV1Service : INotificationV1Service
         ITenantAccessor tenantAccessor,
         LegacyAlarmSnoozeStore snoozes,
         LegacyNotificationStore notifications,
+        IDocumentProcessingService documents,
         TimeProvider timeProvider
     )
     {
@@ -39,12 +42,19 @@ public class NotificationV1Service : INotificationV1Service
         _tenantAccessor = tenantAccessor;
         _snoozes = snoozes;
         _notifications = notifications;
+        _documents = documents;
         _time = timeProvider;
     }
 
-    public async Task<NotificationAckResponse> AckNotificationAsync(
+    public Task<NotificationAckResponse> AckNotificationAsync(
         NotificationAckRequest request,
         CancellationToken cancellationToken = default
+    ) => AckNotificationAsync(request, _time.GetUtcNow(), cancellationToken);
+
+    private async Task<NotificationAckResponse> AckNotificationAsync(
+        NotificationAckRequest request,
+        DateTimeOffset now,
+        CancellationToken cancellationToken
     )
     {
         try
@@ -55,10 +65,10 @@ public class NotificationV1Service : INotificationV1Service
                 request.Group
             );
 
-            var currentTime = _time.GetUtcNow().ToUnixTimeMilliseconds();
+            var currentTime = now.ToUnixTimeMilliseconds();
             var silenceTime = request.Time ?? NotificationAckRequest.DefaultSilenceTimeMs;
 
-            if (!_snoozes.TrySnooze(_tenantAccessor.TenantId, request.Level, request.Group, silenceTime))
+            if (!_snoozes.TrySnooze(_tenantAccessor.TenantId, request.Level, request.Group, silenceTime, now))
             {
                 var message =
                     $"Alarm has already been snoozed, don't snooze it again, level: {request.Level}, group: {request.Group}";
@@ -104,6 +114,7 @@ public class NotificationV1Service : INotificationV1Service
                         Group = request.Group,
                         Time = request.Time,
                     },
+                    now,
                     cancellationToken
                 );
             }
@@ -211,6 +222,10 @@ public class NotificationV1Service : INotificationV1Service
                     }
                 );
             }
+
+            // The admin page of Nightscout shows both texts as markup.
+            notification.Title = _documents.SanitizeHtml(notification.Title);
+            notification.Message = _documents.SanitizeHtml(notification.Message);
 
             // Implement legacy adminnotifies.addNotify() behavior
             notification.Title = string.IsNullOrEmpty(notification.Title)

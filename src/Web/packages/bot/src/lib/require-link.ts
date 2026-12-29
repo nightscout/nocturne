@@ -1,6 +1,7 @@
 import type { ActionEvent, SlashCommandEvent } from "chat";
 import { getUnscopedApi, runWithResolvedLink, type ResolvedLink } from "./request-context.js";
 import { decodeActionValue, encodeTenantKey } from "./action-value.js";
+import { withoutMentions } from "./mentions.js";
 import type { DirectoryCandidate } from "../types.js";
 import { platformName } from "../platforms/display-names.js";
 import { defaultLinkSetting } from "../platforms/registry.js";
@@ -91,7 +92,9 @@ async function withResolvedLink<T>(
   explain: (message: string) => Promise<unknown>,
   callback: (link: ResolvedLink) => Promise<T>
 ): Promise<T | null> {
-  const candidates = await getUnscopedApi().directory.resolve(input.platform, input.platformUserId);
+  const candidates = (
+    await getUnscopedApi().directory.resolve(input.platform, input.platformUserId)
+  )?.map((candidate) => ({ ...candidate, displayName: withoutMentions(candidate.displayName) }));
 
   if (!candidates || candidates.length === 0) {
     await explain(
@@ -147,8 +150,12 @@ async function withResolvedLink<T>(
  *   bot.onSlashCommand("/bg", async (event) => {
  *     await requireLink(event, async (link) => {
  *       const api = getApi(); // scoped to link.tenantSlug
- *       const result = await api.sensorGlucose.getTrusted(undefined, undefined, 1);
- *       await event.channel.post(`Latest BG for ${link.displayName}: ${result.data?.[0]?.mgdl}`);
+ *       const result = await api.sensorGlucose.getLatestAsLinkedMember(link.id, {
+ *         platform: event.adapter.name,
+ *         platformUserId: event.user.userId,
+ *       });
+ *       if (result.permitted)
+ *         await event.channel.post(`Latest BG for ${link.displayName}: ${result.data?.sgv}`);
  *     });
  *   });
  *

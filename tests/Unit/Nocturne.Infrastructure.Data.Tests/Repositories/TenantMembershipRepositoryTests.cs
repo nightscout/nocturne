@@ -599,7 +599,7 @@ public class TenantMembershipRepositoryTests : IDisposable
     {
         var created = await Members().CreateRoleAsync(new NewTenantRole(_tenant, "Night Shift", "night-shift", "d", ["glucose.read"], IsSystem: false), CancellationToken.None);
         created.Should().BeEquivalentTo(new { TenantId = _tenant, Name = "Night Shift", Slug = "night-shift", Description = "d", IsSystem = false, MemberCount = 0 });
-        var member = await JoinAsync(await SubjectAsync("Nurse"), created.Id);
+        var member = await JoinAsync(await SubjectAsync("Nurse"), created.Id, _caretakerRole);
 
         var updated = await EditRoleAsync(_tenant, created.Id, new TenantRoleEdit("Nights", "nights", null, ["glucose.read", "treatments.read"]));
         updated.Outcome.Should().Be(RoleChangeOutcome.Changed);
@@ -610,7 +610,7 @@ public class TenantMembershipRepositoryTests : IDisposable
 
         (await Members().DeleteRoleAsync(_tenant, created.Id, caller: null, Now, CancellationToken.None)).Should().Be(RoleChangeOutcome.Changed);
         (await Members().GetRoleAsync(_tenant, created.Id, CancellationToken.None)).Should().BeNull();
-        (await Members().GetMemberAsync(_tenant, member.Id, CancellationToken.None))!.Roles.Should().BeEmpty();
+        (await Members().GetMemberAsync(_tenant, member.Id, CancellationToken.None))!.Roles.Select(r => r.RoleId).Should().Equal(_caretakerRole);
         (await Members().DeleteRoleAsync(_tenant, created.Id, caller: null, Now, CancellationToken.None)).Should().Be(RoleChangeOutcome.NotFound);
     }
 

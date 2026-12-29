@@ -2,6 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { afterEach, beforeEach, describe, it, expect } from "vitest";
 import { page as pageState } from "$app/state";
+import { MissingTherapySetting } from "@nocturne/api-client";
 import { timeFormat } from "#lib/stores/appearance-store.svelte.js";
 import type { IOBPillData } from "#lib/types/status-pills.js";
 import IOBPill from "./IOBPill.svelte";
@@ -42,6 +43,19 @@ describe("IOBPill with an extended bolus", () => {
   });
 });
 
+it("says beside a last bolus too that the IOB counts an extended bolus whole", async () => {
+  await render(IOBPill, {
+    data: iobPill({
+      lastBolus: { mills: Date.now(), insulin: 1.5 },
+      extendedBolusCountedWhole: true,
+    }),
+  });
+
+  await page.getByRole("button", { name: /IOB/ }).click();
+  await expect.element(page.getByText("Last bolus")).toBeVisible();
+  await expect.element(page.getByText(/Counted as given all at once/)).toBeVisible();
+});
+
 describe("IOBPill last bolus time", () => {
   const at = new Date(2026, 0, 15, 14, 30).getTime();
   const withBolus = (): IOBPillData => iobPill({ lastBolus: { mills: at, insulin: 1.5 } });
@@ -75,7 +89,10 @@ describe("IOBPill with no insulin action time", () => {
 
   it("gives a reader who cannot set it the reason and no instruction", async () => {
     pageState.data = { effectivePermissions: ["glucose.read", "therapy.read"] };
-    await render(IOBPill, { data: null, noInsulinActionTime: true });
+    await render(IOBPill, {
+      data: null,
+      iobMissingSettings: [MissingTherapySetting.InsulinActionTime],
+    });
 
     await page.getByRole("button", { name: /IOB/ }).click();
     await expect.element(page.getByText("No insulin action time")).toBeVisible();
@@ -85,7 +102,7 @@ describe("IOBPill with no insulin action time", () => {
   it("shows no number and gives the reason", async () => {
     const { container } = await render(IOBPill, {
       data: null,
-      noInsulinActionTime: true,
+      iobMissingSettings: [MissingTherapySetting.InsulinActionTime],
     });
 
     await expect.element(page.getByText("--", { exact: true })).toBeVisible();
@@ -106,7 +123,10 @@ describe("IOBPill with no insulin action time", () => {
   });
 
   it("shows a device's own IOB, which does not need an insulin action time", async () => {
-    await render(IOBPill, { data: iobPill({}), noInsulinActionTime: true });
+    await render(IOBPill, {
+      data: iobPill({}),
+      iobMissingSettings: [MissingTherapySetting.InsulinActionTime],
+    });
 
     await expect.element(page.getByText("1.25U")).toBeVisible();
   });

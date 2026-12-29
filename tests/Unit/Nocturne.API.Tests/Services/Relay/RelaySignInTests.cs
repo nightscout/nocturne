@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
 using Moq;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.PlatformAdmin;
 using Nocturne.API.Models.Relay;
@@ -256,7 +257,10 @@ public class RelaySignInTests : IAsyncLifetime
     public async Task TheAdministratorsSwitchWritesTheRelayRowAtOnce()
     {
         var clientId = Guid.Parse(await _rig.ConnectAsync()).ToString("D");
-        var controller = new RelayAdminController(_rig.Status, _rig.Connector, _rig.SignInSwitch, _rig.SignIn, _rig.PlanCheck, _rig.Store);
+        var controller = new RelayAdminController(_rig.Status, _rig.Connector, _rig.SignInSwitch, _rig.SignIn, _rig.PlanCheck, _rig.Store)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
 
         (await controller.SetRelaySignIn(new RelaySignInSwitchRequest { On = false }, CancellationToken.None))
             .Should().BeOfType<NoContentResult>();
@@ -276,8 +280,8 @@ public class RelaySignInTests : IAsyncLifetime
             .ReturnsAsync(Row(relayRow, OidcProvider.NocturneRelayType));
         string? cached = null;
         _rig.Providers
-            .Setup(p => p.CacheDiscoveryDocumentAsync(relayRow, It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
-            .Callback((Guid _, string json, DateTime _, CancellationToken _) => cached = json)
+            .Setup(p => p.CacheDiscoveryDocumentAsync(relayRow, _rig.SignIn.Issuer, It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Callback((Guid _, string _, string json, DateTime _, CancellationToken _) => cached = json)
             .ReturnsAsync(true);
 
         await _rig.SignIn.ReconcileProviderAsync(_rig.Store.Current, CancellationToken.None);
@@ -306,7 +310,7 @@ public class RelaySignInTests : IAsyncLifetime
         await _rig.SignIn.ReconcileProviderAsync(_rig.Store.Current, CancellationToken.None);
         _rig.Discovery.Requests.Should().HaveCount(2);
         _rig.Providers.Verify(
-            p => p.CacheDiscoveryDocumentAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
+            p => p.CacheDiscoveryDocumentAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()),
             Times.Once);
 
         _rig.Time.Advance(RelaySignIn.DiscoveryRefresh);

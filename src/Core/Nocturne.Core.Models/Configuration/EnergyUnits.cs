@@ -8,25 +8,17 @@ public static class EnergyUnits
 {
     internal static readonly HashSet<string> Allowed = UserDisplayPreferences.AllowedOf<EnergyUnitPreference>();
 
-    private static readonly string Kilojoules = EnumWireNames<EnergyUnitPreference>.Of(EnergyUnitPreference.Kilojoules);
-    private static readonly string Kilocalories = EnumWireNames<EnergyUnitPreference>.Of(EnergyUnitPreference.Kilocalories);
-
     /// <summary>
-    /// Regions whose food labels lead with kilojoules. Display languages carry no region, so an
-    /// empty region format never selects one.
+    /// The unit a person who follows their region is shown: kilojoules where food labels lead with
+    /// them. Display languages carry no region, so an empty region format never selects kilojoules.
     /// </summary>
-    private static readonly HashSet<string> KilojouleRegions = new(StringComparer.Ordinal)
+    public static EnergyUnitPreference OfRegion(RegionFormatPreference regionFormat) => regionFormat switch
     {
-        EnumWireNames<RegionFormatPreference>.Of(RegionFormatPreference.EnAu),
-        EnumWireNames<RegionFormatPreference>.Of(RegionFormatPreference.EnNz),
-        EnumWireNames<RegionFormatPreference>.Of(RegionFormatPreference.EnZa),
+        RegionFormatPreference.EnAu or RegionFormatPreference.EnNz or RegionFormatPreference.EnZa =>
+            EnergyUnitPreference.Kilojoules,
+        _ => EnergyUnitPreference.Kilocalories,
     };
-
-    /// <summary>The unit to display: the unit the user chose, else the default for their region format.</summary>
-    public static string Resolve(string? energyUnit, string? regionFormat) =>
-        !string.IsNullOrEmpty(energyUnit) && Allowed.Contains(energyUnit)
-            ? energyUnit
-            : regionFormat is not null && KilojouleRegions.Contains(regionFormat)
-                ? Kilojoules
-                : Kilocalories;
 }
+
+/// <summary>A region format and the energy unit a person who follows it is shown.</summary>
+public sealed record RegionEnergyUnit(RegionFormatPreference RegionFormat, EnergyUnitPreference EnergyUnit);

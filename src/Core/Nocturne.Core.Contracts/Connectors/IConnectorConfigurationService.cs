@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Configuration;
@@ -101,6 +102,9 @@ public class ConnectorConfigurationResponse
     /// <summary>Why the most recent sync failed, which the web app words.</summary>
     public ConnectorSyncReason? LastErrorReason { get; set; }
 
+    /// <summary>The read that <see cref="LastErrorReason"/> is about, when it is about one.</summary>
+    public ConnectorFailedRead? LastErrorRead { get; set; }
+
     public DateTime? LastErrorAt { get; set; }
 
     public bool IsHealthy { get; set; } = true;
@@ -117,6 +121,13 @@ public class ConnectorConfigurationResponse
     /// without an encryption key. Each unreadable address reads blank in <see cref="Configuration"/>.
     /// </summary>
     public IReadOnlyList<string> UnreadableAddresses { get; set; } = [];
+
+    /// <summary>
+    /// The origins of <see cref="Configuration"/> that are on a private network and that a platform administrator
+    /// approved with a save, so the connector may reach them on a server with several sites.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyCollection<string> ApprovedOrigins { get; set; } = [];
 }
 
 public class ConnectorStatusInfo
@@ -182,6 +193,11 @@ public interface IConnectorConfigurationService
     /// again as it is, for an optional address the save leaves out. An address the document names
     /// replaces its carried ciphertext.
     /// </param>
+    /// <param name="approvedOrigins">
+    /// The origins the caller says the connector may reach on a private network. Those of the document are approved
+    /// when a platform administrator saves; from anyone else they count for nothing. An origin that was
+    /// approved before and is still in the document stays approved.
+    /// </param>
     /// <param name="ct">Cancels the operation</param>
     /// <returns>The row the save wrote, as <see cref="GetStoredAsync"/> gives it</returns>
     /// <exception cref="SecretEncryptionNotConfiguredException">
@@ -192,6 +208,44 @@ public interface IConnectorConfigurationService
         JsonDocument configuration,
         string? modifiedBy = null,
         IReadOnlyCollection<UnreadableAddress>? carried = null,
+        IReadOnlyCollection<string>? approvedOrigins = null,
+        CancellationToken ct = default);
+
+    /// <summary>
+    /// <see cref="SaveConfigurationAsync"/> for a change judged against <paramref name="read"/>, what
+    /// <see cref="GetStoredAsync"/> gave; null, with nothing saved, when the row has been written or deleted since,
+    /// or was made since when <paramref name="read"/> is null.
+    /// </summary>
+    Task<StoredConnectorConfiguration?> SaveConfigurationUnchangedAsync(
+        string connectorName,
+        JsonDocument configuration,
+        StoredConnectorConfiguration? read,
+        string? modifiedBy,
+        IReadOnlyCollection<UnreadableAddress>? carried,
+        IReadOnlyCollection<string>? approvedOrigins,
+        CancellationToken ct);
+
+    /// <summary>
+    /// The origins of <paramref name="configuration"/>, with its addresses in full, that a save by this caller has to
+    /// approve: those on a private network that are not approved in <paramref name="stored"/>. None for a caller who
+    /// is no platform administrator, whose save approves nothing, and none on a server with one site, where a
+    /// connector may reach them without an approval.
+    /// </summary>
+    Task<IReadOnlyList<string>> GetOriginsToApproveAsync(
+        string connectorName, JsonDocument configuration, StoredConnectorConfiguration? stored, CancellationToken ct);
+
+    /// <summary>
+    /// Saves a configuration and the secrets that belong to it in one write, for a sign-in whose tokens
+    /// work only with the account and region the configuration names. Each is stored as
+    /// <see cref="SaveConfigurationAsync"/> and <see cref="SaveSecretsAsync"/> store it, but no secret is
+    /// adopted as a credential.
+    /// </summary>
+    /// <exception cref="SecretEncryptionNotConfiguredException">Thrown when secret encryption is not configured.</exception>
+    Task SaveConfigurationWithSecretsAsync(
+        string connectorName,
+        JsonDocument configuration,
+        Dictionary<string, string> secrets,
+        string? modifiedBy,
         CancellationToken ct = default);
 
     /// <summary>
@@ -230,9 +284,26 @@ public interface IConnectorConfigurationService
     /// no cache, nudges no poller, broadcasts no change and adopts no legacy grant: the writer already
     /// holds the values. An emptied token cache would make the next sync refresh again, and a nudge
     /// would run that sync a minute later.
+    /// <para>
+    /// A run writes only over the secrets it read. When the stored ones have changed since, someone saved
+    /// or deleted them while the run was going, or another run was first, and that write stays. A connector
+    /// whose configuration was deleted during the run stays deleted.
+    /// </para>
     /// </summary>
+    /// <param name="connectorName">The connector name</param>
+    /// <param name="readSecrets">The secrets the run read, or those of its own last write</param>
+    /// <param name="secrets">The whole secrets document to store</param>
+    /// <param name="ct">Cancels the operation</param>
+    /// <returns>
+    /// Whether the connector now holds <paramref name="secrets"/>; false when it holds others, or no longer
+    /// has a configuration, and nothing was written.
+    /// </returns>
     /// <exception cref="SecretEncryptionNotConfiguredException">Thrown when secret encryption is not configured.</exception>
-    Task SaveRuntimeSecretsAsync(string connectorName, Dictionary<string, string> secrets, CancellationToken ct = default);
+    Task<bool> SaveRuntimeSecretsAsync(
+        string connectorName,
+        IReadOnlyDictionary<string, string> readSecrets,
+        Dictionary<string, string> secrets,
+        CancellationToken ct = default);
 
     /// <summary>The <c>modifiedBy</c> of a write a connector makes during its own run.</summary>
     const string RuntimeModifiedBy = "connector-runtime";
@@ -262,6 +333,20 @@ public interface IConnectorConfigurationService
     Task<bool> DeleteConfigurationAsync(string connectorName, CancellationToken ct = default);
 
     /// <summary>
+    /// Whether the tenant's connectors start without the server's own settings (<c>CONNECT_{NAME}_*</c>), which hold
+    /// one account: they are for the only site of a server, and with several sites each enters its own. The switch
+    /// that turns a connector off for the server holds for every site.
+    /// </summary>
+    Task<bool> LeavesOutInstanceSettingsAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// Lets the connector store the data of the person its account lists in place of the one whose data the site
+    /// holds (<see cref="FollowedPerson"/>).
+    /// </summary>
+    /// <returns><c>false</c> when the connector does not wait for an answer about <paramref name="personId"/>.</returns>
+    Task<bool> AcceptOtherPersonAsync(string connectorName, string personId, CancellationToken ct = default);
+
+    /// <summary>
     /// The values a running connector actually uses, including those resolved from environment
     /// variables. Secrets are left out, and an address is in its shown form only.
     /// </summary>
@@ -274,6 +359,12 @@ public interface IConnectorConfigurationService
     /// connector is unknown.
     /// </summary>
     Task<ConnectorHistoryReach?> GetHistoryReachAsync(string connectorName, CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether the connector has asked its source for profiles and none ever came
+    /// (<see cref="ConnectorVendorStateKeys.ProfileCame"/>). False while its profiles are turned off.
+    /// </summary>
+    Task<bool> NoProfileCameAsync(string connectorName, CancellationToken ct = default);
 
     /// <summary>
     /// The tenant's enabled connectors that read local clock time through its time zone history under
@@ -296,6 +387,7 @@ public interface IConnectorConfigurationService
     /// <param name="lastSuccessfulSync">When the connector last successfully completed a sync</param>
     /// <param name="lastErrorMessage">The detail of the most recent failure, for logs</param>
     /// <param name="lastErrorReason">Why the most recent failure happened; cleared with an empty <paramref name="lastErrorMessage"/>, and both are cleared by a healthy write that passes neither</param>
+    /// <param name="lastErrorRead">The read <paramref name="lastErrorReason"/> is about; stored and cleared with it</param>
     /// <param name="lastErrorAt">When the error occurred</param>
     /// <param name="isHealthy">Current health status</param>
     /// <param name="ct">Cancels the operation</param>
@@ -305,6 +397,7 @@ public interface IConnectorConfigurationService
         DateTime? lastSuccessfulSync = null,
         string? lastErrorMessage = null,
         ConnectorSyncReason? lastErrorReason = null,
+        ConnectorFailedRead? lastErrorRead = null,
         DateTime? lastErrorAt = null,
         bool? isHealthy = null,
         CancellationToken ct = default

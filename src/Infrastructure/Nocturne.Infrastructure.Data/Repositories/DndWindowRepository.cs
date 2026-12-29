@@ -73,6 +73,17 @@ public class DndWindowRepository : IDndWindowRepository
 
     private DateTime Now => _time.GetUtcNow().UtcDateTime;
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DndScope>> GetUsedNarrowScopesAsync(CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await lease.Context.DndWindows.AsNoTracking()
+            .Where(w => w.Scope != DndScope.All)
+            .Select(w => w.Scope)
+            .Distinct()
+            .ToListAsync(ct);
+    }
+
     /// <inheritdoc/>
     public virtual async Task<IReadOnlyList<DndWindowRecord>> GetActiveAsync(DndScope? scope, CancellationToken ct)
     {

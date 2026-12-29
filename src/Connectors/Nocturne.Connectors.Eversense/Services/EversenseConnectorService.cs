@@ -41,28 +41,6 @@ public class EversenseConnectorService
 
     public override string ServiceName => "Eversense Now";
 
-    /// <summary>
-    ///     Selects the appropriate patient from the patient list.
-    ///     If only one patient, auto-selects. If multiple, matches by username (case-insensitive).
-    /// </summary>
-    public static EversensePatientDatum? SelectPatient(
-        IReadOnlyList<EversensePatientDatum> patients,
-        string? patientUsername)
-    {
-        if (patients.Count == 0)
-            return null;
-
-        if (patients.Count == 1)
-            return patients[0];
-
-        // Multiple patients require a configured username
-        if (string.IsNullOrEmpty(patientUsername))
-            return null;
-
-        return patients.FirstOrDefault(p =>
-            string.Equals(p.UserName, patientUsername, StringComparison.OrdinalIgnoreCase));
-    }
-
     /// <inheritdoc />
     protected override bool NeedsSignIn(SyncRequest request, EversenseConnectorConfiguration config) =>
         ResolveActiveTypes(request, config).Contains(SyncDataType.Glucose);
@@ -117,17 +95,26 @@ public class EversenseConnectorService
                 ConnectorSource,
                 patients.Count);
 
-            var patient = SelectPatient(patients, config.PatientUsername);
+            var (patient, problem) = LinkedPerson.Choose(
+                patients, config.PatientUsername, IdOf, p => p.UserName);
 
             if (patient == null)
             {
-                // Multiple followed patients and none matched the configured username.
                 result.Success = false;
-                result.Reason = ConnectorSyncReason.EversenseFollowsSeveral;
+                result.Reason = problem == ConnectorSyncReason.PatientNotChosen
+                    ? ConnectorSyncReason.EversenseFollowsSeveral
+                    : problem;
                 result.Errors.Add(
-                    "This Eversense account follows multiple people (" +
-                    string.Join(", ", patients.Select(p => p.UserName)) +
-                    "). Set the patient username to the one you want to sync, then sync again.");
+                    $"No one person to sync is named among the people this Eversense account follows ({patients.Count}). " +
+                    "Set the patient username to the one you want to sync, then sync again.");
+                return result;
+            }
+
+            if (await KeepPersonAsync(
+                    new ListedPerson(IdOf(patient) ?? "", patient.UserName),
+                    named: !string.IsNullOrWhiteSpace(config.PatientUsername), cancellationToken) is { } other)
+            {
+                RecordFetchFailure(result, "The Eversense account now follows a different person", other);
                 return result;
             }
 
@@ -153,6 +140,9 @@ public class EversenseConnectorService
 
         return result;
     }
+
+    private static string? IdOf(EversensePatientDatum patient) =>
+        patient.UserId > 0 ? patient.UserId.ToString(CultureInfo.InvariantCulture) : patient.UserName;
 
     /// <summary>
     ///     The span of one history request. Kept to a day so a long catch-up is many small reads
@@ -332,12 +322,12 @@ public class EversenseConnectorService
                     continue;
                 }
 
-                failure = RequestFailure;
+                failure = RequestFailure.Reason;
             }
             // The retry loop throws once its attempts are spent.
             catch (Exception ex) when (ConnectorFaults.IsSourceFailure(ex, cancellationToken) && !ConnectorFaults.IsFinalRefusal(ex))
             {
-                failure = ConnectorFaults.ReasonOf(ex) ?? RequestFailure;
+                failure = ConnectorFaults.ReasonOf(ex) ?? RequestFailure.Reason;
             }
 
             failures = failure == ConnectorSyncReason.RateLimited ? FailedWindowLimit : failures + 1;

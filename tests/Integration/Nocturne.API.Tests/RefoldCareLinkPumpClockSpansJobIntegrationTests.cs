@@ -241,11 +241,11 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : PumpModeRefoldInt
     }
 
     /// <summary>
-    /// A run cancelled or stopped by a lost lease after folding uploads and before carrying them leaves no
-    /// failed attempt; the run after it still carries the note and the arrival of every span it folds again.
+    /// A span an upload opened again after the reset holds nothing of the row it replaced. The rebuild, whose fold
+    /// finds it stored, gives it the note and the arrival.
     /// </summary>
     [Fact]
-    public async Task A_run_after_one_interrupted_before_carrying_still_carries_every_span()
+    public async Task A_span_opened_again_since_the_reset_is_carried_when_its_record_is_folded()
     {
         var offset = TimeSpan.FromHours(1);
         var tenant = await HistoryAsync(offset);
@@ -266,6 +266,46 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : PumpModeRefoldInt
         manual.Start.Should().Be(M1);
         (await NoteOfAsync(tenant, manual.Id)).Should().Be("site change");
         (await CreatedAtAsync(tenant, manual.Id)).Should().Be(M1.AddSeconds(30), "the span reads as arriving with its snapshot");
+    }
+
+    /// <summary>
+    /// The rebuild after a clock correction, stopped once a transaction committed and run again: the loop-mode span and
+    /// the suspension each keep the note and the arrival, and the suspension, whose resume was deleted, the end its
+    /// replaced row had, moved once.
+    /// </summary>
+    [Theory]
+    [InlineData(nameof(IStateSpanRepository.ResetPumpModeSpansAsync), 1)]
+    [InlineData(nameof(IDeviceStatusService.ReplayPumpModesAsync), 1)]
+    [InlineData(nameof(IDeviceStatusService.ReplayPumpModesAsync), 2)]
+    [InlineData(nameof(IDeviceStatusService.ReplayPumpModesAsync), 3)]
+    [InlineData(nameof(IStateSpanRepository.CarryPumpModeSpansFromAsync), 1)]
+    [InlineData(nameof(IStateSpanRepository.KeepPumpModeSpanEndsAsync), 1)]
+    public async Task A_rebuild_of_status_spans_stopped_and_run_again_keeps_notes_arrivals_and_moved_ends(string step, int call)
+    {
+        var manualAt = A1.AddMinutes(5);
+        var tenant = await StoreAsync(
+            TimeSpan.FromHours(1),
+            ("a1", A1, Automatic, false), ("m1", manualAt, Manual, false), ("s1", S1, Manual, true), ("r1", R1, Manual, false));
+        foreach (var span in (await PumpModeSpansAsync(tenant)).Where(s => s.State != Automatic))
+            await NoteAsync(tenant, span.Id);
+        await using (var conn = await OpenPostgresAsync())
+        {
+            (await conn.ExecuteAsync(
+                "UPDATE pump_snapshots SET deleted_at = now() WHERE tenant_id = @tenant AND timestamp = @at",
+                ("tenant", tenant.TenantId), ("at", R1))).Should().Be(1);
+        }
+
+        var calls = 0;
+        await RunFailingOnceAsync(Job(), tenant, _ => false, stopsAfter: method => method.Name == step && ++calls == call);
+
+        var spans = await PumpModeSpansAsync(tenant);
+        spans.Select(s => (s.State, s.Start, s.End)).Should().Equal(
+            (Automatic, A1, manualAt), (Manual, manualAt, (DateTime?)null), (Suspended, S1, R1));
+        foreach (var (span, noted) in spans.Zip(new[] { false, true, true }))
+        {
+            (await NoteOfAsync(tenant, span.Id)).Should().Be(noted ? "site change" : null);
+            (await CreatedAtAsync(tenant, span.Id)).Should().Be(span.Start.AddSeconds(30));
+        }
     }
 
     [Fact]
@@ -367,14 +407,10 @@ public class RefoldCareLinkPumpClockSpansJobIntegrationTests : PumpModeRefoldInt
         await store.ResetPumpModeSpansAsync(from, WriteOrigin.Live, spans);
         foreach (var record in await statuses.GetPumpSuspensionInputsAsync(from, null, 1_000))
         {
-            var opened = new Dictionary<string, DateTime>(await statuses.ReplayPumpModesAsync([record.Id], WriteOrigin.Live))
-            {
-                [PumpSuspensionSpanKeys.OfStatus(record.Id)] = record.ArrivedAt,
-                [PumpModeSpanKeys.Of(record.Id)] = record.ArrivedAt,
-            };
-            await store.CarryPumpModeSpansAsync(opened, WriteOrigin.Live, spans);
+            await statuses.ReplayPumpModesAsync([record.Id], WriteOrigin.Live, rebuilt: spans);
         }
 
+        await store.CarryPumpModeSpansFromAsync(from, WriteOrigin.Live, spans);
         await store.KeepPumpModeSpanEndsAsync(from, WriteOrigin.Live, spans, moveWithStart: true);
     }
 

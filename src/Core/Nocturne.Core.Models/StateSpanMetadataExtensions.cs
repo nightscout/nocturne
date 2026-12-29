@@ -63,6 +63,62 @@ public static class StateSpanMetadataExtensions
     public const string UploadedDurationKey = "duration";
 
     /// <summary>
+    /// <paramref name="metadata"/> without the length the span was uploaded with, for a span that has another length now:
+    /// v1 and v3 serve that length ahead of the span's bounds.
+    /// </summary>
+    public static Dictionary<string, object>? WithoutUploadedLength(this Dictionary<string, object>? metadata) =>
+        metadata?.Where(field => field.Key is not (UploadedDurationKey or UploadedLength.ExactKey))
+            .ToDictionary(field => field.Key, field => field.Value);
+
+    /// <summary>
+    /// Metadata key for the end, in Unix milliseconds, that a suspension of the pump got although no status says when
+    /// the pump resumed: none said suspended for more than a day, or for a while before one said delivering.
+    /// </summary>
+    /// <remarks>
+    /// Only what ends a suspension by the pump statuses writes it (<see cref="MarkExpired"/>), with the end: the folds, their
+    /// rebuild, and the delete or move of a suspend or resume. Two read it, through
+    /// <see cref="EndedByExpiry"/>. The readers of insulin delivery (<see cref="PumpSuspensions"/>) end such a suspension
+    /// at a delivery inside it, as they do an open one, so the end does not lower insulin on board. The fold takes the end for
+    /// its own, not a person's. Any other end does not match the value, so nothing has to clear it. A v4 write can
+    /// neither set nor remove it (<see cref="WithExpiredEndOf"/>), and a pump mode span is no Nightscout record, so
+    /// it is not sent there.
+    /// </remarks>
+    public const string ExpiredEndKey = "expiredEnd";
+
+    /// <summary>Records under <see cref="ExpiredEndKey"/> that <paramref name="span"/> expired at the end it has.</summary>
+    public static void MarkExpired(this StateSpan span)
+    {
+        if (span.EndMills is { } end)
+            (span.Metadata ??= [])[ExpiredEndKey] = end;
+    }
+
+    /// <summary>Takes back <see cref="MarkExpired"/>.</summary>
+    public static void UnmarkExpired(this StateSpan span) => span.Metadata?.Remove(ExpiredEndKey);
+
+    /// <summary>Whether <see cref="ExpiredEndKey"/> holds the end <paramref name="span"/> has.</summary>
+    public static bool EndedByExpiry(this StateSpan span) =>
+        span.EndMills is { } end && span.Metadata.TryReadDecimal(ExpiredEndKey) == end;
+
+    /// <summary>
+    /// <paramref name="sent"/>, the metadata a client sends for a span, with the <see cref="ExpiredEndKey"/> of
+    /// <paramref name="stored"/>, the metadata the span has, in place of its own.
+    /// </summary>
+    public static Dictionary<string, object>? WithExpiredEndOf(
+        this Dictionary<string, object>? sent, IReadOnlyDictionary<string, object>? stored)
+    {
+        object? held = null;
+        stored?.TryGetValue(ExpiredEndKey, out held);
+        if (held is null && sent?.ContainsKey(ExpiredEndKey) != true)
+            return sent;
+
+        var kept = sent is null ? [] : new Dictionary<string, object>(sent);
+        kept.Remove(ExpiredEndKey);
+        if (held is not null)
+            kept[ExpiredEndKey] = held;
+        return kept;
+    }
+
+    /// <summary>
     /// The duration a write sent for <paramref name="treatment"/>, now or when it was stored, or null when
     /// it holds one a read computed or that derives from insulin and rate: only a duration a write sent is
     /// kept as uploaded, since a computed one serves whole and must follow its span.
@@ -76,7 +132,7 @@ public static class StateSpanMetadataExtensions
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="decimal"/>; returns <see langword="null"/>
-    /// if missing, non-finite, or unparseable. Numeric strings are parsed with
+    /// if missing, past what a decimal holds, or unparseable. Numeric strings are parsed with
     /// <see cref="CultureInfo.InvariantCulture"/>.
     /// </summary>
     public static decimal? TryReadDecimal(this IDictionary<string, object>? metadata, string key)
@@ -85,6 +141,14 @@ public static class StateSpanMetadataExtensions
         if (!metadata.TryGetValue(key, out var v) || v is null) return null;
         return CoerceDecimal(v);
     }
+
+    /// <summary>As <see cref="TryReadDecimal"/>, without its fraction; null when no <see cref="int"/> holds it.</summary>
+    public static int? TryReadInt32(this IDictionary<string, object>? metadata, string key) =>
+        metadata.TryReadInt64(key) is >= int.MinValue and <= int.MaxValue and var value ? (int)value : null;
+
+    /// <summary>As <see cref="TryReadDecimal"/>, without its fraction; null when no <see cref="long"/> holds it.</summary>
+    public static long? TryReadInt64(this IDictionary<string, object>? metadata, string key) =>
+        metadata.TryReadDecimal(key) is >= long.MinValue and <= long.MaxValue and var value ? (long)value : null;
 
     /// <summary>
     /// Reads <paramref name="key"/> as a <see cref="double"/> with every digit it was stored with, by
@@ -188,11 +252,14 @@ public static class StateSpanMetadataExtensions
         return names;
     }
 
+    /// <summary>Just below <see cref="decimal.MaxValue"/>, so that every number up to it converts.</summary>
+    private const double LargestDecimal = 7.9e28;
+
     private static decimal? CoerceDecimal(object v) => v switch
     {
         decimal d => d,
-        double dbl when double.IsFinite(dbl) => dbl.ToDecimal(),
-        float f when float.IsFinite(f) => f.ToDecimal(),
+        double dbl when ValueLimits.IsWithin(dbl, LargestDecimal) => dbl.ToDecimal(),
+        float f when ValueLimits.IsWithin(f, LargestDecimal) => f.ToDecimal(),
         int i => i,
         long l => l,
         string s when decimal.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var p) => p,

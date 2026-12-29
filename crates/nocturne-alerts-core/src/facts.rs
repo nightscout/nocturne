@@ -651,6 +651,7 @@ mod tests {
             }),
             iob_units: insulin.then(|| Decimal::from(3)),
             last_bolus_at: insulin.then(|| ago(30)),
+            last_bolus_unknown: insulin,
             active_temp_basal: insulin.then(|| TempBasalSnapshot {
                 rate: Decimal::from(2),
                 scheduled_rate: Some(Decimal::ONE),
@@ -659,6 +660,7 @@ mod tests {
             active_temp_basal_unknown: insulin,
             cob_grams: carbs.then(|| Decimal::from(20)),
             last_carb_at: carbs.then(|| ago(30)),
+            last_carb_unknown: carbs,
             last_fluid_at: has(F::Fluid).then(|| ago(30)),
             reservoir_units: pump.then(|| Decimal::from(10)),
             reservoir_is_lower_bound: pump,
@@ -720,7 +722,6 @@ mod tests {
             sleep_session_active: has(F::Sleep),
             sleep_session_unknown: has(F::Sleep),
             active_trackers_unknown: has(F::Trackers),
-            active_alerts_unknown: has(F::ActiveAlerts),
             active_alerts: if has(F::ActiveAlerts) {
                 HashMap::from([(
                     ALERT_ID,
@@ -729,11 +730,13 @@ mod tests {
                         triggered_at: ago(30),
                         acknowledged_at: None,
                         unacknowledged_since: None,
+                        delivered_at: Some(ago(29)),
                     },
                 )])
             } else {
                 HashMap::new()
             },
+            active_alerts_unknown: has(F::ActiveAlerts),
             active_do_not_disturb: span(F::DoNotDisturb),
             active_do_not_disturb_unknown: has(F::DoNotDisturb),
             tenant_time_zone_id: has(F::TimeZone).then(|| "Australia/Sydney".to_owned()),

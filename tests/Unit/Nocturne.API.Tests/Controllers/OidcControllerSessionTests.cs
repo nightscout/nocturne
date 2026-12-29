@@ -155,6 +155,26 @@ public class OidcControllerSessionTests
         return subjects.Object;
     }
 
+    [Theory]
+    [InlineData(AuthType.PlatformAccess, null, true)]
+    [InlineData(AuthType.OAuthAccessToken, Scope.GlucoseRead, false)]
+    [InlineData(AuthType.OAuthAccessToken, Scope.IdentityRead, true)]
+    public async Task TheEmailAddressIsForThePersonAndForAnAppThatMayReadIt(AuthType type, string? scope, bool read)
+    {
+        foreach (var inToken in new[] { "me@example.test", null })
+        {
+            var session = await GetSession(new UserDisplayPreferences(), tenantId: null, caller =>
+            {
+                caller.AuthType = type;
+                caller.Scopes = scope is null ? [] : [scope];
+                caller.Email = inToken;
+            });
+
+            session.IsAuthenticated.Should().BeTrue();
+            session.Email.Should().Be(read ? "me@example.test" : null);
+        }
+    }
+
     private async Task<SessionInfo> GetSession(
         UserDisplayPreferences own,
         Guid? tenantId,
@@ -163,7 +183,7 @@ public class OidcControllerSessionTests
         Action<HttpContext>? request = null)
     {
         _authService.Setup(a => a.GetUserInfoAsync(SubjectId))
-            .ReturnsAsync(new OidcUserInfo { SubjectId = SubjectId, Preferences = own });
+            .ReturnsAsync(new OidcUserInfo { SubjectId = SubjectId, Email = "me@example.test", Preferences = own });
         _tenantMemberService.Setup(t => t.GetMemberRoleNamesAsync(SubjectId, TenantId, It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 

@@ -65,6 +65,23 @@ public class OAuthClientServiceRegistrationTests : IDisposable
     }
 
     [Fact]
+    public async Task Register_KeepsOnlyWebAddresses()
+    {
+        using var context = NewContext();
+        var service = CreateService(context);
+
+        var kept = await service.RegisterClientAsync(
+            null, "Registrant", "https://registrant.example", "https://registrant.example/logo.svg",
+            ["https://registrant.example/cb"], "glucose.read", null);
+        var dropped = await service.RegisterClientAsync(
+            null, "Registrant", "javascript:void(0)", "/logos/trio.jpg",
+            ["https://registrant.example/cb"], "glucose.read", null);
+
+        (kept.ClientUri, kept.LogoUri).Should().Be(("https://registrant.example", "https://registrant.example/logo.svg"));
+        (dropped.ClientUri, dropped.LogoUri).Should().Be((null, null));
+    }
+
+    [Fact]
     public async Task Register_WithTheDirectoryCallback_GetsTheDirectoryIdentity()
     {
         using var context = NewContext();

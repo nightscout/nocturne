@@ -39,6 +39,15 @@ public class SoftDeleteCleanupTablesTests
     }
 
     [Fact]
+    public void SoftDeletableTables_KeepSystemDeletesOfEveryPatientRecordTable()
+    {
+        using var context = Context();
+
+        SoftDeleteCleanupJob.SoftDeletableTables(context.Model).Where(t => !t.UserDeletesOnly).Select(t => t.Table)
+            .Should().Equal("goals", "report_specs");
+    }
+
+    [Fact]
     public void V3CollectionTables_AreTheTablesBehindTheV3Collections()
     {
         using var context = Context();

@@ -54,13 +54,16 @@ public class NotificationsController : ControllerBase
     /// <remarks>
     /// The body is read by hand because Nightscout's careportal posts it form-urlencoded while
     /// NightscoutKit posts JSON, and a <c>[FromBody]</c> parameter accepts only the latter.
+    /// <para>
+    /// The command doses or changes dosing, so it needs the treatment scope besides the notification one.
+    /// </para>
     /// </remarks>
     /// <response code="200">The push was accepted by APNs; the body is <c>OK</c>.</response>
     /// <response code="400">The body is not valid JSON or form data.</response>
     /// <response code="500">Nothing was pushed; the body is the reason.</response>
     [HttpPost("loop")]
     [Authorize]
-    [RequireScope(Scope.AlertsReadWrite)]
+    [RequireScope(true, Scope.AlertsReadWrite, Scope.TreatmentsReadWrite)]
     [NightscoutEndpoint("/api/v2/notifications/loop")]
     [Consumes("application/json", "application/x-www-form-urlencoded")]
     [Produces("text/plain")]
@@ -125,7 +128,11 @@ public class NotificationsController : ControllerBase
 
     /// <summary>
     /// Process a generic V2 notification
-    /// Provides a generic endpoint for processing various notification types
+    /// Provides a generic endpoint for processing various notification types.
+    /// An alarm (level 1 or 2) whose level and group an ack silenced waits until the silence ends:
+    /// the answer is 200 with <c>data.silenced_until</c>, and the newest one of that level and group is sent then,
+    /// unless a <c>clear</c> of the group at that level, a higher one or none comes first. Of a group with both
+    /// levels waiting, only level 2 is sent.
     /// </summary>
     /// <param name="notification">Notification data to process</param>
     /// <param name="cancellationToken">Cancellation token</param>

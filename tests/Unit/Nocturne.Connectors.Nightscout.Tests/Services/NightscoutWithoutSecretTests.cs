@@ -1,14 +1,19 @@
 using System.Net;
 using System.Text;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Configuration;
+using Nocturne.Core.Models.Connectors;
 using Xunit;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -113,6 +118,36 @@ public class NightscoutWithoutSecretTests
         handler.CarriedApiSecret.Should().ContainSingle().Which.Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(null, ConnectorSyncReason.OwnAddressNeedsOwnSecret)]
+    [InlineData("my-secret", ConnectorSyncReason.SignInSecretRefused)]
+    public async Task A_refusal_at_the_sites_own_address_says_whose_secret_is_missing(string? secret, ConnectorSyncReason expected)
+    {
+        var stored = new Mock<IConnectorConfigurationService>();
+        stored.Setup(s => s.GetConfigurationAsync("Nightscout", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ConnectorConfigurationResponse
+            {
+                ConnectorName = "Nightscout",
+                Configuration = JsonDocument.Parse($$"""{"enabled":true,"url":"{{PrefixedUrl}}"}"""),
+            });
+        stored.Setup(s => s.GetSecretsAsync("Nightscout", It.IsAny<CancellationToken>()))
+            .ReturnsAsync(secret is null ? [] : new Dictionary<string, string> { ["apiSecret"] = secret });
+        var config = await new ConnectorConfigurationLoader<NightscoutConnectorConfiguration>(
+                new ConnectorRegistration<NightscoutConnectorConfiguration>(
+                    new NightscoutConnectorConfiguration { Url = "https://instance.example", ApiSecret = "instance-secret" }, "Nightscout"),
+                stored.Object,
+                NullLogger<ConnectorConfigurationLoader<NightscoutConnectorConfiguration>>.Instance,
+                TimeProvider.System)
+            .LoadForTenantAsync(CancellationToken.None);
+        var handler = new RecordingHttpMessageHandler(HttpStatusCode.Unauthorized);
+
+        var result = await NewService(handler).SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, config, CancellationToken.None);
+
+        result.Reason.Should().Be(expected);
+        handler.CarriedApiSecret.Should().ContainSingle().Which.Should().Be(secret is not null);
+    }
+
     private static RecordingHttpMessageHandler AnswersEveryReadWithNothing() => new()
     {
         Respond = _ => new HttpResponseMessage(HttpStatusCode.OK)
@@ -132,7 +167,7 @@ public class NightscoutWithoutSecretTests
             NullLogger<NightscoutConnectorService>.Instance,
             Mock.Of<IRetryDelayStrategy>(),
             registration.Object,
-            new NightscoutLookups(),
+            new RecordLookups(),
             SettableTenantAccessor.Resolved(),
             publisher: null, timeProvider: TimeProvider.System);
     }

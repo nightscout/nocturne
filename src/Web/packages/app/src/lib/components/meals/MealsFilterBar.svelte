@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import DateRangePicker from "#lib/components/ui/date-range-picker.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Input } from "#lib/components/ui/input/index.js";
@@ -64,6 +65,7 @@
   <Card.Content class="@container space-y-4 p-4">
     <!-- Row 1: Date picker inline -->
     <DateRangePicker defaultDays={1} onDateChange={handleDateChange} />
+    <TimeZoneLine />
 
     <!-- Row 2: All filter controls -->
     <div class="flex flex-col gap-4 @lg:flex-row @lg:items-center @lg:justify-between">

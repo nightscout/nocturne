@@ -231,7 +231,7 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
     UseSsv2Sync: {
       label: "Use Granular Sync (Experimental)",
       description:
-        "Sync each kind of data from its own Glooko feed, resuming where the last sync stopped instead of re-reading a date window. Imports pen injections, app-logged doses, extended boluses and more. Replaces the V3 API setting when on.",
+        "Sync each kind of data from its own Glooko feed, resuming where the last sync stopped instead of re-reading a date window. Imports pen injections, app-logged doses, extended boluses and more. It also imports daily steps and resting heart rate. Replaces the V3 API setting when on.",
     },
     V3IncludeCgmBackfill: {
       label: "Include CGM backfill",
@@ -248,7 +248,8 @@ function propertyLabels(): Record<ConnectorPropertyKeyName, PropertyLabels> {
     },
     EnableMealCarbConsolidation: {
       label: "Consolidate meal carbs",
-      description: "Combine multiple carb entries from the same meal",
+      description:
+        "Join a carb entry to the bolus of the same meal. If this is off, Nocturne can count the carbs of one meal twice.",
     },
     AppPlatform: {
       label: "App platform",
@@ -347,12 +348,36 @@ function connectorPropertyLabels(
           },
         },
       };
+    case "librelinkup":
+      return {
+        PatientId: {
+          label: "Patient ID (optional)",
+          description:
+            "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the full name of the person whose data you want, as LibreLinkUp shows it.",
+        },
+      };
+    case "carelink":
+      return {
+        PatientId: {
+          label: "Patient ID (optional)",
+          description:
+            "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want.",
+        },
+      };
     case "mylife":
       return {
         PatientId: {
           label: "Patient ID (optional)",
           description:
             "Keep this empty if the account shows only one person. If the account shows more than one person, enter the email address or the mylife patient ID of the person whose data you want.",
+        },
+      };
+    case "twiist":
+      return {
+        PatientId: {
+          label: "Patient ID (optional)",
+          description:
+            "Keep this empty if the account follows only one person. If the account follows more than one person, enter the Twiist patient ID of the person whose data you want.",
         },
       };
     default:

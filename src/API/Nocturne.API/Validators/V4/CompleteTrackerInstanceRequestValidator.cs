@@ -14,5 +14,6 @@ public class CompleteTrackerInstanceRequestValidator : AbstractValidator<Complet
     {
         RuleFor(x => x.CompletionNotes).MaximumLength(ColumnLengths.TrackerInstance.CompletionNotes);
         RuleFor(x => x.CompleteTreatmentId).MaximumLength(ColumnLengths.TrackerInstance.CompleteTreatmentId);
+        RuleFor(x => x.CompletedAt).WithinCalendar();
     }
 }

@@ -57,8 +57,11 @@ public class GlookoSystemEventMapperV3AlarmTests
 
     [Theory]
     [InlineData("hazard", SystemEventType.Hazard)]
+    [InlineData("HAZARD", SystemEventType.Hazard)]
     [InlineData("warning", SystemEventType.Warning)]
     [InlineData("info", SystemEventType.Info)]
+    [InlineData("information", SystemEventType.Info)]
+    [InlineData("informational", SystemEventType.Info)]
     [InlineData("critical", SystemEventType.Alarm)] // unknown severity string → most severe default
     public void Transform_MapsSeverityToEventType(string severity, SystemEventType expected)
     {
@@ -85,12 +88,52 @@ public class GlookoSystemEventMapperV3AlarmTests
     [Theory]
     [InlineData("Cartridge Empty", SystemEventType.Alarm)]
     [InlineData("Low Reservoir", SystemEventType.Warning)]
+    [InlineData("Sensor expired", SystemEventType.Warning)]
+    [InlineData("Replace battery", SystemEventType.Warning)]
     [InlineData("Pump paired", SystemEventType.Info)]
-    public void Transform_WithoutSeverity_AnEmptyOrLowPumpIsNotJustInformation(string name, SystemEventType expected)
+    public void Transform_WithoutSeverity_TheNameTellsTheKind(string name, SystemEventType expected)
     {
         var events = _mapper.TransformV3ToSystemEvents(Response(Alarm(name, severity: null)));
 
         events.Should().ContainSingle().Which.EventType.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("name")]
+    [InlineData("label")]
+    [InlineData("alarmType")]
+    [InlineData("alarmDescription")]
+    public void Transform_WithoutSeverity_TheKindComesFromTheTextThatIsStored(string field)
+    {
+        var alarm = Alarm(field == "name" ? "Occlusion" : " ", severity: null);
+        alarm.Label = field == "label" ? "Occlusion" : null;
+        alarm.AlarmType = field == "alarmType" ? "Occlusion" : null;
+        alarm.Data = field == "alarmDescription" ? new GlookoV3AlarmData { AlarmDescription = "Occlusion" } : null;
+
+        var stored = _mapper.TransformV3ToSystemEvents(Response(alarm)).Should().ContainSingle().Which;
+
+        (stored.Description, stored.EventType).Should().Be(("Occlusion", SystemEventType.Alarm));
+    }
+
+    [Fact]
+    public void Transform_TwoAlarmsInOneSecond_AreTwoEventsWhateverTheirOrder()
+    {
+        GlookoV3AlarmDataPoint[] alarms =
+        [
+            Alarm("Occlusion", "hazard", x: 100), Alarm("Low Battery", "warning", x: 100),
+            Alarm("Low Battery", "hazard", x: 100), Alarm("Low Battery", "warning", x: 100), Alarm("Occlusion", "hazard", x: 101),
+        ];
+        (string?, string?, SystemEventType)[] expected =
+        [
+            ("glooko_alarm_100", "Low Battery", SystemEventType.Hazard),
+            ("glooko_alarm_100_1", "Low Battery", SystemEventType.Warning),
+            ("glooko_alarm_100_2", "Occlusion", SystemEventType.Hazard),
+            ("glooko_alarm_101", "Occlusion", SystemEventType.Hazard),
+        ];
+
+        foreach (var sent in new[] { alarms, [.. alarms.Reverse()] })
+            _mapper.TransformV3ToSystemEvents(Response(sent)).Select(e => (e.OriginalId, e.Code, e.EventType))
+                .Should().BeEquivalentTo(expected);
     }
 
     [Fact]
@@ -108,5 +151,28 @@ public class GlookoSystemEventMapperV3AlarmTests
         e.Code.Should().Be("occlusion");
         e.Description.Should().Be("Pump occluded");
         e.EventType.Should().Be(SystemEventType.Alarm);
+    }
+
+    [Theory]
+    [InlineData("OCCLUSION", null, "OCCLUSION", SystemEventType.Alarm)]
+    [InlineData(null, "CARTRIDGE_EMPTY", "CARTRIDGE_EMPTY", SystemEventType.Alarm)]
+    [InlineData(null, "LOW_INSULIN", "LOW_INSULIN", SystemEventType.Warning)]
+    [InlineData(null, "SENSOR_FAILED", "SENSOR_FAILED", SystemEventType.Warning)]
+    public void Transform_WithoutNameAndSeverity_ReadsTheTypeOrTheCode(
+        string? type, string? code, string expectedCode, SystemEventType expected)
+    {
+        var alarm = _mapper.TransformV3ToSystemEvents(Response(new GlookoV3AlarmDataPoint
+        {
+            X = 1_783_982_636, AlarmType = type, Data = new GlookoV3AlarmData { AlarmCode = code },
+        })).Should().ContainSingle().Subject;
+
+        (alarm.Code, alarm.EventType).Should().Be((expectedCode, expected));
+    }
+
+    [Fact]
+    public void Transform_WithoutAName_TakesTheLabelAsTheCode()
+    {
+        _mapper.TransformV3ToSystemEvents(Response(new GlookoV3AlarmDataPoint { X = 1_783_982_636, Label = "Occlusion" }))
+            .Should().ContainSingle().Which.Code.Should().Be("Occlusion");
     }
 }

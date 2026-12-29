@@ -134,6 +134,9 @@ public class RecoveryEmailController(
         if (OwnAccountCaller.SubjectId(HttpContext) is not { } subjectId)
             return Forbid();
 
+        if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
+            return Challenge();
+
         return await ChangeEmailAsync(subjectId, null) ? NoContent() : Forbid();
     }
 

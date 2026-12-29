@@ -55,6 +55,14 @@ public static class SharedPostgres
     /// </summary>
     public const string ServerVariable = "NOCTURNE_TEST_PG";
 
+    /// <summary>
+    /// The planner setting the shipped PostgreSQL runs with, which every database of this class gets, so a
+    /// plan test sees the plan an installation runs. No test plans at PostgreSQL's default of 4, which an
+    /// external database may keep: a second run of every plan test is not worth its time. It is set on each database and not on the server, so it
+    /// also holds on a server that was started before or by someone else.
+    /// </summary>
+    public const string RandomPageCost = "1.1";
+
     /// <summary>PostgreSQL's identifier limit; a longer database name is silently truncated.</summary>
     private const int MaxIdentifierBytes = 63;
 
@@ -155,7 +163,7 @@ public static class SharedPostgres
 
     private static async Task<Server> StartContainerAsync()
     {
-        var container = new PostgreSqlBuilder("postgres:17.12")
+        var container = new PostgreSqlBuilder(TestImages.Postgres)
             .WithDatabase(EmptyTemplate)
             .WithUsername("postgres")
             .WithPassword(SuperPassword)
@@ -169,7 +177,7 @@ public static class SharedPostgres
                 "-c", "shared_buffers=64MB", "-c", "max_connections=300", "-c", "jit=off")
             .Build();
 
-        await container.StartAsync();
+        await ContainerStart.WithinLimitAsync("The shared test Postgres container", container.StartAsync);
         return new Server(
             new NpgsqlConnectionStringBuilder
             {
@@ -398,7 +406,9 @@ public static class SharedPostgres
 
             var sql = string.Join('\n', script[(start + open.Length)..end]
                 .Split('\n')
-                .Where(line => !line.TrimStart().StartsWith("--", StringComparison.Ordinal)));
+                .Where(line => !line.TrimStart().StartsWith("--", StringComparison.Ordinal)
+                    // psql's own command; Substitute supplies the variable it sets.
+                    && !line.StartsWith(@"\getenv ", StringComparison.Ordinal)));
 
             var roles = new List<(string, string)>();
             var perDatabase = new List<string>();
@@ -480,7 +490,7 @@ public static class SharedPostgres
                 Username = user,
                 Password = password,
                 IncludeErrorDetail = true,
-                // Nothing drops a finished fixture's database, so its pools' idle connections hold
+                // Only a MigratedDatabase is dropped when its fixture is done. The idle connections to any other hold
                 // server slots until pruned. Three pruning samples, so one idle between leases is kept.
                 ConnectionIdleLifetime = 30,
             }.ConnectionString;
@@ -542,13 +552,14 @@ public static class SharedPostgres
                 await conn.OpenAsync();
                 // FILE_COPY rather than the default WAL_LOG, which writes every page of the template
                 // through the WAL; with fsync off the copy and its checkpoint cost next to nothing.
-                // Database-level grants live on the database object, which a template copy does
-                // not carry; everything inside it (schema owner, default privileges) it does.
+                // Database-level grants and settings live on the database object, which a template copy
+                // does not carry; everything inside it (schema owner, default privileges) it does.
                 await using var cmd = new NpgsqlCommand(
                     $"""
                     CREATE DATABASE "{name}" TEMPLATE "{template}" OWNER nocturne_migrator STRATEGY = FILE_COPY;
                     GRANT CONNECT ON DATABASE "{name}" TO nocturne_app;
                     GRANT CONNECT ON DATABASE "{name}" TO nocturne_web;
+                    ALTER DATABASE "{name}" SET random_page_cost = {RandomPageCost};
                     """,
                     conn);
                 await cmd.ExecuteNonQueryAsync();

@@ -7,6 +7,7 @@ export {
   type PlatformCredentials,
 } from "./bot.js";
 export { AlertDeliveryHandler } from "./alerts/deliver.js";
+export { reportOutcome, type OutcomeReport } from "./lib/alert-report.js";
 export { AlertCard, AcknowledgedCard, ActiveAlertsCard } from "./cards/alert.js";
 export { GlucoseCard } from "./cards/glucose.js";
 export { registerAllCommands } from "./commands/index.js";
@@ -23,6 +24,7 @@ export {
 export type { BotRequestContext, ResolvedLink } from "./lib/request-context.js";
 export { requireLink, requireLinkForAction } from "./lib/require-link.js";
 export { errorMessage, fitFailureError } from "./lib/error-message.js";
+export { unsentFailureOf } from "./lib/send-failure.js";
 export { platformHandle } from "./lib/platform-handle.js";
 export {
   platformModule,
@@ -42,8 +44,11 @@ export { formatGlucose, trendArrow, TREND_ARROWS } from "./lib/format.js";
 export type {
   BotApiClient,
   ChatAlertDispatch,
+  ChatRelayNoticeDispatch,
   AlertPayload,
   DirectoryCandidate,
   AcknowledgementOutcome,
   AcknowledgementResult,
+  ChatAccount,
+  LinkedMemberRead,
 } from "./types.js";

@@ -11,12 +11,13 @@ using Nocturne.Core.Models.Widget;
 namespace Nocturne.API.Services.Analytics;
 
 /// <param name="Piece">
-/// The piece of a temp basal record that delivers, or of a suspension with no record over it: 0 U/h, with the scheduled
+/// The piece of a temp basal record that delivers, or of a suspension where no record does: 0 U/h, with the scheduled
 /// rate beside it. Null when none does.
 /// </param>
 /// <param name="IsUnknown">
 /// Whether what runs is not known: the piece has no known rate, or none runs and the last one ended only because
-/// <see cref="TempBasal.MaxDuration"/> passed, with no record of its end. False with no piece means no temp basal runs.
+/// <see cref="TempBasal.MaxDuration"/> passed, with no record of its end, or one that the reader may not see could run
+/// (<see cref="VisibleHistory.BasalReadableFrom"/>). False with no piece means no temp basal runs.
 /// </param>
 public readonly record struct RunningTempBasal(TempBasal? Piece, bool IsUnknown);
 
@@ -29,7 +30,10 @@ public readonly record struct RunningTempBasal(TempBasal? Piece, bool IsUnknown)
 /// <remarks>
 /// A share is served the piece of a temp basal record or nothing. The database hides the suspensions and the
 /// schedule from it, so an enacted temp could be one the pump did not run, and a time no record covers is unknown.
-/// A suspension fills only the time no record covers, so the piece of a record is the one its owner is served.
+/// A suspension fills only the time no record of a known rate covers, so the rate of a record is the one its owner is
+/// served, and where the owner is served a suspension over a record of no known rate, the share gets nothing. An
+/// extended bolus that another source reports as a bolus differs (<see cref="ExtendedBolusCopies"/>): without the
+/// schedule a share cannot tell that the two are one, so it is served a record that reports no scheduled rate as it is.
 /// A share limited to the last 24 hours does not see a record that began before them. Where two sources overlap,
 /// that can change which one <see cref="StatisticsService.ClipOverlappingTempBasals"/> ranks first, so its rate
 /// can be the other source's, as for a history-clamped member.
@@ -38,6 +42,7 @@ public sealed class CurrentBasalReader(
     InsulinDeliveryReader insulinDelivery,
     IApsSnapshotRepository apsSnapshots,
     ICategoryReadContext categoryReadContext,
+    TimeProvider timeProvider,
     ILogger<CurrentBasalReader> logger)
 {
     /// <summary>How far back a temp basal still marks the tenant as a pump user.</summary>
@@ -84,8 +89,11 @@ public sealed class CurrentBasalReader(
         var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken);
         if (PieceAt(tempBasals, suspensions, now) is not { } piece)
         {
+            var visibleFrom = categoryReadContext.HistoryVisibleFrom(timeProvider.GetUtcNow().ToUnixTimeMilliseconds());
             return new RunningTempBasal(
-                null, await EndedOnlyByTheCapAsync(tempBasals, suspensions, now, cancellationToken));
+                null,
+                now < VisibleHistory.BasalReadableFrom(visibleFrom)
+                || await EndedOnlyByTheCapAsync(tempBasals, suspensions, now, cancellationToken));
         }
 
         piece.ScheduledRate ??= await ReadScheduledRateAsync(now, cancellationToken);
@@ -95,23 +103,28 @@ public sealed class CurrentBasalReader(
 
     /// <summary>
     /// The stored temp basal records to end at <paramref name="at"/> so that none delivers then: the one that delivers,
-    /// then the one of another source that would take over from it, and so on. Empty when none delivers, as while only a
-    /// suspension covers it.
+    /// then the one of another source that would take over from it, and so on. While a suspension stands over them, the
+    /// ones that have an end and no known rate count too, because they run on after the resume. Empty when there is none.
     /// </summary>
-    public async Task<IReadOnlyList<TempBasal>> ReadRunningRecordsAsync(DateTime at, CancellationToken cancellationToken)
-    {
-        var now = at.ToMills();
-        var (tempBasals, suspensions) = await ReadRecordsAsync(ActingWindowStart(now), now, cancellationToken);
-        var running = new List<TempBasal>();
-        while (running.Count < tempBasals.Count
-            && PieceAt(tempBasals, suspensions, now) is { } piece
-            && RecordOf(piece, tempBasals) is { } record)
-        {
-            running.Add(record);
-            tempBasals[tempBasals.IndexOf(record)] = record.WithSpan(record.StartMills, now);
-        }
+    public async Task<IReadOnlyList<TempBasal>> ReadRunningRecordsAsync(DateTime at, CancellationToken cancellationToken) =>
+        (await ReadRunningRecordsBetweenAsync(at, at, cancellationToken))(at);
 
-        return running;
+    /// <summary>
+    /// <see cref="ReadRunningRecordsAsync"/> at any instant from <paramref name="first"/> to <paramref name="last"/>, from
+    /// one read. An end the caller gives a record it got counts at the instants it asks for next.
+    /// </summary>
+    public async Task<Func<DateTime, IReadOnlyList<TempBasal>>> ReadRunningRecordsBetweenAsync(
+        DateTime first, DateTime last, CancellationToken cancellationToken)
+    {
+        var (tempBasals, suspensions) = await ReadRecordsAsync(
+            ActingWindowStart(first.ToMills()), last.ToMills(), cancellationToken, stored: true);
+        return at =>
+        {
+            var now = at.ToMills();
+            var from = StatisticsService.TempBasalReadStart(ActingWindowStart(now).ToUtcDateTime()).ToMills();
+            return StatisticsService.RecordsDeliveringAt(
+                tempBasals.Where(t => t.StartMills >= from && t.StartMills <= now), suspensions, now);
+        };
     }
 
     /// <summary>
@@ -125,7 +138,7 @@ public sealed class CurrentBasalReader(
         try
         {
             return await ReadAsync(
-                inputs.TempBasals, inputs.Suspensions, () => newestCycle, now, cancellationToken);
+                WithoutExtendedBoluses(inputs.TempBasals), inputs.Suspensions, () => newestCycle, now, cancellationToken);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -145,15 +158,21 @@ public sealed class CurrentBasalReader(
         StatisticsService.DeliveredWithin(temps, PumpSuspensions.None, now.ToUtcDateTime() - PumpLookback, now).Count > 0;
 
     private async Task<(List<TempBasal> TempBasals, PumpSuspensions Suspensions)> ReadRecordsAsync(
-        long windowStart, long now, CancellationToken cancellationToken)
+        long windowStart, long now, CancellationToken cancellationToken, bool stored = false)
     {
         var (from, to) = (windowStart.ToUtcDateTime(), now.ToUtcDateTime());
-        var tempBasals = (await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken)).ToList();
+        var tempBasals = WithoutExtendedBoluses(stored
+            ? await insulinDelivery.ReadStoredTempBasalsAsync(from, to, cancellationToken)
+            : await insulinDelivery.ReadTempBasalsAsync(from, to, cancellationToken));
         var suspensions = categoryReadContext.IsShare
             ? PumpSuspensions.None
             : await insulinDelivery.ReadPumpSuspensionsAsync(from, to, cancellationToken);
         return (tempBasals, suspensions);
     }
+
+    /// <summary>An extended bolus the pump gives beside its basal does not change the basal that runs.</summary>
+    private static List<TempBasal> WithoutExtendedBoluses(IEnumerable<TempBasal> temps) =>
+        [.. temps.Where(t => t.ExtendedBolusRate is null)];
 
     private static long ActingWindowStart(long now) => now - IIobCobReader.InsulinLookbackHours * LocalSlotBinning.HourMs;
 
@@ -178,7 +197,8 @@ public sealed class CurrentBasalReader(
             .FirstOrDefault(p => p.StartMills <= now && p.EndMills > now);
 
     private static TempBasal? RecordOf(TempBasal piece, List<TempBasal> records) =>
-        records.Find(t => t.Id == piece.Id && t.StartMills == piece.RecordStartMills);
+        records.Find(t => t.Id == piece.Id && t.RecordStartMills == piece.RecordStartMills
+            && (t.EndMills is null || t.EndMills > piece.StartMills));
 
     /// <summary>
     /// Whether the last piece before <paramref name="now"/>, where none runs, ended because
@@ -280,23 +300,36 @@ public sealed class CurrentBasalReader(
 
         basal.ScheduledRate = basal.ScheduledRate is { } own ? ScaledRounding.Round(own, RateDigits) : null;
         basal.Rate = ScaledRounding.Round(basal.Rate, RateDigits);
-        basal.ProfileName = ProfileAt(schedule, now);
+        basal.ProfileName = ProfileAt(schedule, now) is { } profile ? ProfileDisplayName.Of(profile) : null;
         basal.HoldsUntilMills = Math.Min(
             basal.EndMills ?? long.MaxValue, NextScheduleChange(schedule, scheduled, now, holdLimit) ?? holdLimit);
         return basal;
     }
 
-    private static V4BasalStatus BasalOfRecord(TempBasal piece, double rate, List<TempBasal> records) =>
-        new()
+    private static V4BasalStatus BasalOfRecord(TempBasal piece, double rate, List<TempBasal> records)
+    {
+        var isExtendedBolus = piece.Origin == TempBasalOrigin.ExtendedBolus;
+        return new V4BasalStatus
         {
             Rate = ScaledRounding.Round(rate, RateDigits),
-            // An installed widget drops a whole summary that names an origin it does not know
-            Origin = piece.Origin == TempBasalOrigin.ExtendedBolus
-                ? BasalDeliveryOrigin.Manual
-                : piece.Origin.ToDeliveryOrigin(),
+            Origin = isExtendedBolus ? BasalDeliveryOrigin.Manual : piece.Origin.ToDeliveryOrigin(),
+            IsExtendedBolus = isExtendedBolus,
             StartMills = piece.RecordStartMills,
-            EndMills = RecordOf(piece, records)?.EndMills,
+            EndMills = RecordOf(piece, records) is { } record ? record.EndMills ?? EndFromACopy(record, records) : null,
         };
+    }
+
+    /// <summary>
+    /// The end that another source's copy gives <paramref name="open"/>, a record with no end that runs now; null when
+    /// none does. See <see cref="StatisticsService.ClipOverlappingTempBasals"/>.
+    /// </summary>
+    private static long? EndFromACopy(TempBasal open, List<TempBasal> records)
+    {
+        var longest = open.StartMills + CapMills;
+        var end = StatisticsService.ClipOverlappingTempBasals(records, PumpSuspensions.None, longest)
+            .Last(p => p.Id == open.Id && p.RecordStartMills == open.StartMills).EndMills;
+        return end < longest ? end : null;
+    }
 
     private static string? ProfileAt(ProfileBasalSchedule schedule, long mills) =>
         schedule.Segments.FirstOrDefault(s => s.StartMills <= mills && s.EndMills > mills).ProfileName;

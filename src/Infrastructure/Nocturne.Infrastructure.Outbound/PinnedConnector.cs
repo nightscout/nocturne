@@ -43,9 +43,15 @@ public sealed class PinnedConnector(
         if (addresses.Count == 0)
             throw new HttpRequestException($"Refusing to reach '{host}': the name did not resolve.");
 
+        var policy = Policy is OutboundAddressPolicy.PublicUnlessPermitted
+            && context.InitialRequestMessage.Options.TryGetValue(PrivateAddressPermit.RequestOption, out var permitted)
+            && permitted
+                ? OutboundAddressPolicy.NotLinkLocal
+                : Policy;
+
         foreach (var address in addresses)
         {
-            if (OutboundDestination.IsAllowed(address, Policy))
+            if (OutboundDestination.IsAllowed(address, policy))
                 continue;
 
             throw new HttpRequestException(

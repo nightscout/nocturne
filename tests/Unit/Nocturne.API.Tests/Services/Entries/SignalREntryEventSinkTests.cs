@@ -95,6 +95,19 @@ public class SignalREntryEventSinkTests
     }
 
     [Fact]
+    public async Task OnCreatedAsync_ReadingOlderThanTheHistoryClamp_IsSentOnlyInItsStorageEvent()
+    {
+        var atEdge = Reading("sgv", Now.AddHours(-24));
+        var older = Reading("sgv", Now.AddHours(-24).AddSeconds(-1));
+
+        await _sut.OnCreatedAsync([atEdge, older]);
+
+        DataUpdates().Should().ContainSingle().Which.Should().Equal(atEdge);
+        Sent(nameof(ISignalRBroadcastService.BroadcastStorageCreateAsync))
+            .Select(e => e.Doc).Should().Equal(atEdge, older);
+    }
+
+    [Fact]
     public async Task OnCreatedAsync_TheBoundFollowsTheClock()
     {
         var reading = Reading("sgv", Now.AddHours(3));
@@ -162,6 +175,18 @@ public class SignalREntryEventSinkTests
         await _sut.OnWrittenAsync([Reading("cal", new DateTime(2023, 6, 15, 12, 0, 0, DateTimeKind.Utc))]);
 
         ClearedFamilies().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task OnBulkDeletedAsync_CacheFailure_StillTellsClients()
+    {
+        _cache.Setup(c => c.RemoveFamilyAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException("cache down"));
+
+        await _sut.OnBulkDeletedAsync(5);
+
+        _broadcast.Verify(b => b.BroadcastStorageDeleteAsync(
+            "entries", It.Is<StorageBulkDeleteEvent>(e => e.DeletedCount == 5)), Times.Once);
     }
 
     [Fact]

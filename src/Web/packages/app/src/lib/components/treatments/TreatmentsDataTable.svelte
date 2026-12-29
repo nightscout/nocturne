@@ -32,6 +32,7 @@
 </script>
 
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { cn } from "#lib/utils/index.js";
   import { distinct } from "#lib/utils/collections.js";
@@ -43,7 +44,13 @@
   import ArrowUp from "@lucide/svelte/icons/arrow-up";
   import ArrowDown from "@lucide/svelte/icons/arrow-down";
   import Trash2 from "@lucide/svelte/icons/trash-2";
-  import { formatDateTimeCompact, formatList, bgLabel, bgText } from "#lib/utils/formatting.js";
+  import {
+    formatDateTimeCompact,
+    formatInsulinDisplay,
+    formatList,
+    bgLabel,
+    bgText,
+  } from "#lib/utils/formatting.js";
   import { LOG_CATEGORIES } from "#lib/constants/entry-categories.js";
   import DataTableToolbar from "./DataTableToolbar.svelte";
   import DataTablePagination from "./DataTablePagination.svelte";
@@ -59,6 +66,8 @@
   }
 
   let { rows, onDelete, onBulkDelete, onRowClick }: Props = $props();
+
+  const zone = getRecordZone();
 
   // Table state
   let sorting = $state<SortingState>([{ id: "time", desc: true }]);
@@ -119,16 +128,20 @@
     return unit ? `${formatted}${unit}` : formatted;
   }
 
+  function formatUnits(units: number | undefined): string {
+    return units == null ? "\u2014" : `${formatInsulinDisplay(units)}U`;
+  }
+
   function formatMills(mills: number | undefined): string {
     if (!mills) return "\u2014";
-    return formatDateTimeCompact(new Date(mills).toISOString());
+    return formatDateTimeCompact(mills, zone.current);
   }
 
   /** Get the primary value column content for an entry record */
   function getPrimaryValue(record: LogRecord): string {
     switch (record.kind) {
       case "bolus":
-        return formatNumber(record.data.insulin, "U");
+        return formatUnits(record.data.insulin);
       case "carbs":
         return formatNumber(record.data.carbs, "g");
       case "bgCheck":
@@ -142,7 +155,7 @@
       case "deviceEvent":
         return record.data.eventType ? getDeviceEventTypeLabel(record.data.eventType) : "\u2014";
       case "basalInjection":
-        return formatNumber(record.data.units, "U");
+        return formatUnits(record.data.units);
       case "override":
       case "temporaryTarget":
         return spanName(record.data);
@@ -420,10 +433,10 @@
     enableRowSelection: true,
   });
 
-  // Selected rows
-  let selectedRows = $derived.by(() => {
-    return table.getSelectedRowModel().rows.map((row) => row.original);
-  });
+  // A row the filters hide stays selected, and only counts again once it is shown.
+  const selectedRows = $derived(
+    table.getFilteredSelectedRowModel().rows.map((row) => row.original)
+  );
 
   const visibleRows = $derived(
     print.active ? table.getPrePaginationRowModel().rows : table.getRowModel().rows
@@ -692,7 +705,7 @@
   <div class="print:hidden">
     <DataTablePagination
       {table}
-      selectedCount={table.getFilteredSelectedRowModel().rows.length}
+      selectedCount={selectedRows.length}
       totalCount={table.getFilteredRowModel().rows.length}
     />
   </div>
