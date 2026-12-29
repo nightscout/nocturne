@@ -35,7 +35,7 @@ export interface Selections {
   /** Ignored when the pump does not offer it, so that a changed pump asks again. */
   system?: SystemId;
   products?: readonly ProductId[];
-  /** Follower apps that only the matrix lists, by their id there. */
+  /** Follower apps of the matrix, by their id there. */
   followerApps?: readonly string[];
 }
 
@@ -215,7 +215,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const candidates = unique(
     [ofSystem, ...withRole("app"), ofSensor, ...withRole("account")].filter((id) => id !== null)
   );
-  // The maker's account of a pump has only the glucose of the sensors that the pump reads.
+  // The maker's account of a pump has only the glucose of the sensors that the pump reads. A late one
+  // that the person uses can collect from other makers too.
   const pumpHasGlucose =
     !pump ||
     !sensor ||
@@ -225,7 +226,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     matrix.pumpReads(pump, sensor);
   const glucose = onePath(
     "glucose",
-    candidates.filter((id) => pumpHasGlucose || id !== ofSystem || selected.includes(id))
+    candidates.filter((id) => pumpHasGlucose || id !== ofSystem || (selected.includes(id) && product(id).late))
   );
   const insulin = onePath("insulin", candidates);
   const carbs = onePath("carbs", candidates);

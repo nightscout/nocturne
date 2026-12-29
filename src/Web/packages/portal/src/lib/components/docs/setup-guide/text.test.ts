@@ -14,6 +14,10 @@ describe("stepText", () => {
     );
   });
 
+  it("turns write-back on, so that Nightscout still shows the data of an app that moved", () => {
+    expect(stepText("turn-on-write-back")).toContain("turn on Enable write-back");
+  });
+
   it("checks the apps, the followers and the alerts before Nightscout stops", () => {
     expect(stepText("check-every-app")).toMatch(/shows Active.*who follows you can open Nocturne/);
     expect(stepText("check-alerts")).toContain("alert rules in Nocturne reach you");

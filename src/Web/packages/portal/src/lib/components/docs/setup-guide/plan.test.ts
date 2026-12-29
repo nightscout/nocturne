@@ -134,6 +134,11 @@ describe("what runs the pump", () => {
       expect(productsOf(plan, "glucose")).toEqual(["dexcom"]);
       expect(productsOf(plan, "insulin")).toEqual([account]);
       expect(plan.covered).toEqual([]);
+
+      const products = [account, "dexcom"] as const;
+      const picked = planFor({ ...NEW, sensor: "dexcom-g6", pump, system, products });
+      expect(productsOf(picked, "glucose")).toEqual(["dexcom"]);
+      expect(picked.covered).toEqual([]);
     }
   });
 

@@ -59,7 +59,7 @@ public class ApiClientGenerationInputsTests
     }
 
     [Theory]
-    [InlineData(ClientStep, ClientStamp, "$(TargetRefPath)", "nswag.json", "$(_NSwagVersionFile)", "@(_CredentialListFile)")]
+    [InlineData(ClientStep, ClientStamp, "$(TargetRefPath)", "nswag.json", "$(_NSwagVersionFile)", "@(_CredentialListFile)", "@(_DataSourceListFile)")]
     [InlineData(ZodStep, ZodStamp, ClientStamp, "@(_ZodGeneratorFile)")]
     [InlineData(ConstantsStep, ConstantsStamp, ClientStamp, "@(_ApiConstantsGeneratorFile)")]
     [InlineData(RemoteStep, RemoteStamp, ClientStamp, "$(_RemoteCodegenConfigFile)", "$(_RemoteCodegenVersionFile)")]
@@ -110,6 +110,29 @@ public class ApiClientGenerationInputsTests
             "$(IntermediateOutputPath)page-route-ids.txt");
         files.Take(2).Should().AllSatisfy(file => File.Exists(Path.Combine(ProjectDirectory, file)).Should().BeTrue());
         Project.Descendants("_PageRouteIdsFile").Single().Value.Should().Be(files[2]);
+    }
+
+    [Fact]
+    public void TheClientStepReadsTheFilesThatNameTheDataSources()
+    {
+        var files = Files(Project.Descendants("_DataSourceListFile").Single(), "Include");
+
+        files.Should().Equal(
+            "OpenApi/DataSourcesDocumentProcessor.cs",
+            "Services/Connectors/DataSourceService.cs",
+            "../../Core/Nocturne.Core.Constants/DataSourceNames.cs",
+            "../../Connectors/*/Configurations/*ConnectorConfiguration.cs");
+        files.Take(3).Should().AllSatisfy(file => File.Exists(Path.Combine(ProjectDirectory, file)).Should().BeTrue());
+
+        var registrations = Directory
+            .GetFiles(Path.Combine(ProjectDirectory, "../../Connectors"), "*.cs", SearchOption.AllDirectories)
+            .Where(file => File.ReadLines(file).Any(line => line.StartsWith("[ConnectorRegistration(", StringComparison.Ordinal)))
+            .ToList();
+        registrations.Should().HaveCountGreaterThan(10).And.AllSatisfy(file =>
+        {
+            file.Should().EndWith("ConnectorConfiguration.cs");
+            Path.GetFileName(Path.GetDirectoryName(file)).Should().Be("Configurations");
+        });
     }
 
     [Fact]
