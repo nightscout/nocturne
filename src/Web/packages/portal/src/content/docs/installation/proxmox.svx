@@ -8,9 +8,7 @@ installSteps:
 ---
 
 <script>
-  import Needs from '#lib/components/docs/install/proxmox/needs.svx';
-  import RunInstaller from '#lib/components/docs/install/proxmox/run-installer.svx';
-  import ConnectToInternet from '#lib/components/docs/install/proxmox/connect-to-internet.svx';
+  import Section from '#lib/components/docs/install/proxmox/Section.svelte';
 </script>
 
 # Proxmox VE
@@ -26,15 +24,15 @@ the Proxmox web interface.
 
 ## Before you start
 
-<Needs />
+<Section id="before-you-start" />
 
 ## Step 1: Run the installer
 
-<RunInstaller />
+<Section id="step-1-run-the-installer" />
 
 ## Step 2: Connect Nocturne to the internet
 
-<ConnectToInternet />
+<Section id="step-2-connect-nocturne-to-the-internet" />
 
 ## Step 3: Create your first site
 

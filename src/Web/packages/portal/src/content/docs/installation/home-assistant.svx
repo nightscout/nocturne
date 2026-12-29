@@ -10,11 +10,7 @@ installSteps:
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
-  import Kinds from '#lib/components/docs/install/home-assistant/kinds.svx';
-  import Needs from '#lib/components/docs/install/home-assistant/needs.svx';
-  import AddRepository from '#lib/components/docs/install/home-assistant/add-repository.svx';
-  import SetOptions from '#lib/components/docs/install/home-assistant/set-options.svx';
-  import StartApp from '#lib/components/docs/install/home-assistant/start-app.svx';
+  import Section from '#lib/components/docs/install/home-assistant/Section.svelte';
 </script>
 
 # Home Assistant
@@ -23,23 +19,23 @@ The Nocturne app runs all of Nocturne on Home Assistant: the database, the API, 
 web app and the HTTPS server. It keeps its data in the app, and Home Assistant
 backups include it.
 
-<Kinds />
+<Section id="kinds" />
 
 ## Before you start
 
-<Needs />
+<Section id="needs" />
 
 ## Step 1: Add the repository
 
-<AddRepository />
+<Section id="step-1-add-the-repository" />
 
 ## Step 2: Set the options
 
-<SetOptions />
+<Section id="step-2-set-the-options" />
 
 ## Step 3: Start the app
 
-<StartApp />
+<Section id="step-3-start-the-app" />
 
 ## Step 4: Create your first site
 
