@@ -289,7 +289,7 @@
                 index={thumb.index}
                 aria-label={focusLabel(thumb.index)}
                 aria-valuetext={`${formatted(thumb.value)}${tail}`}
-                class="relative z-10 block h-7 w-2.5 cursor-ew-resize rounded-sm border-2 border-foreground bg-background shadow-md before:absolute before:-inset-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
+                class="relative z-10 block h-7 w-2.5 cursor-ew-resize rounded-sm border-2 border-foreground bg-background shadow-md before:absolute before:-inset-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring"
               />
             {:else}
               {@const boundary = scale.boundaries[thumb.index - 2]}
@@ -297,7 +297,7 @@
                 index={thumb.index}
                 aria-label={`${metricLabel} color boundary ${thumb.index - 1}`}
                 aria-valuetext={`${formatted(thumb.value)}${tail}`}
-                class="relative z-20 block size-4 cursor-pointer rounded-full border-2 border-foreground bg-(--pin) shadow-sm before:absolute before:-inset-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring/50"
+                class="relative z-20 block size-4 cursor-pointer rounded-full border-2 border-foreground bg-(--pin) shadow-sm before:absolute before:-inset-3 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-ring"
                 style="--pin: {rampColor(scale.ramp, boundary.position)}"
               />
             {/if}
