@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { SetupHubStatus } from "#lib/api/index.js";
 
@@ -34,6 +34,21 @@ vi.mock("#lib/api/generated/tenantSettings.generated.remote.js", () => ({
     remoteQuery(() => ({ glucoseUnits: "mmol", timezone: "Pacific/Auckland" })),
   setUnitsAndTimezone: tenant.setUnits,
 }));
+const sources = vi.hoisted(() => ({
+  overview: undefined as unknown,
+  afterRefresh: undefined as unknown,
+  asked: vi.fn(),
+}));
+vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
+  getServicesOverview: () => {
+    sources.asked();
+    return remoteQuery(() => sources.overview, {
+      refresh: () => {
+        sources.overview = sources.afterRefresh ?? sources.overview;
+      },
+    });
+  },
+}));
 const members = vi.hoisted(() => ({ stepDown: vi.fn(), goto: vi.fn() }));
 vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
   stepDown: members.stepDown,
@@ -65,6 +80,10 @@ import {
   SetupHubItemState,
   TherapyCalculation,
 } from "#lib/api/index.js";
+import { page as appPage } from "$app/state";
+import type { PlanProductId } from "#lib/constants/setup-plan.js";
+import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+import { writePlan } from "#lib/setup-plan/plan-storage.js";
 import SetupHub from "./SetupHub.svelte";
 import { words } from "#lib/test-utils/words.js";
 
@@ -370,6 +389,121 @@ describe("SetupHub", () => {
 
       await vi.waitFor(() => expect(members.stepDown).toHaveBeenCalled());
       await vi.waitFor(() => expect(members.goto).toHaveBeenCalledWith("/"));
+    });
+  });
+});
+
+describe("the plan of a setup guide link", () => {
+  beforeEach(() => {
+    hub.status = hubWith(3);
+    writePlan({ ids: ["dexcom"] });
+  });
+  afterEach(() => {
+    sources.afterRefresh = undefined;
+    writePlan(null);
+    appPage.data = {};
+  });
+
+  it("is asked of the owner", async () => {
+    appPage.data = { effectivePermissions: ["*"] };
+    await render(SetupHub);
+
+    await expect.element(page.getByTestId("plan-question")).toBeVisible();
+  });
+
+  it("is asked of nobody else", async () => {
+    appPage.data = { effectivePermissions: ["tenant.settings"] };
+    await render(SetupHub);
+
+    await expect.element(page.getByTestId("hub-progress")).toBeVisible();
+    expect(page.getByTestId("plan-question").elements()).toHaveLength(0);
+  });
+
+  describe("in use on a site whose list has no row to connect data", () => {
+    const use = (...ids: PlanProductId[]) => {
+      hub.status = {
+        ...hubWith(3),
+        items: hubWith(3).items!.filter(({ key }) => key !== SetupHubItemKey.ConnectData),
+      };
+      appPage.data = { effectivePermissions: ["*"], user: { subjectId: "subject-1" } };
+      writePlan({ ids, acceptedBy: "subject-1" });
+    };
+    const left = () => page.getByRole("group", { name: "Your plan" });
+
+    it("has a way to the second source after the first is connected, with nothing in the address", async () => {
+      use("dexcom", "glooko");
+      sources.overview = {
+        availableConnectors: [{ id: "dexcom", isConfigured: true }, { id: "glooko" }],
+      };
+      await render(SetupHub);
+
+      const link = left().getByRole("link", { name: "Connect Glooko" });
+      await expect.element(link).toHaveAttribute("href", "/setup/connect-data");
+      expect(left().getByRole("link").elements()).toHaveLength(1);
+      await link.click();
+      expect(members.goto).toHaveBeenCalledWith("/setup/connect-data", {
+        state: { connectSource: "glooko" },
+      });
+    });
+
+    it("has a way to an app whose readings only came with Nightscout", async () => {
+      use("nightscout", "loop");
+      sources.overview = {
+        availableConnectors: [{ id: "nightscout", isConfigured: true }],
+        activeDataSources: [{ sourceType: "loop", connectorId: "nightscout" }],
+      };
+      await render(SetupHub);
+
+      await expect.element(left().getByRole("link", { name: "Connect Loop" })).toBeVisible();
+      expect(left().element().textContent).not.toContain("Nightscout");
+    });
+
+    it("leads to sharing and alerts, and names what the guide has", async () => {
+      use("dexcom", "guest-link", "email", "clock");
+      sources.overview = { availableConnectors: [{ id: "dexcom", isConfigured: true }] };
+      await render(SetupHub);
+
+      await expect
+        .element(left().getByRole("link", { name: "Sharing" }))
+        .toHaveAttribute("href", "/setup/sharing");
+      await expect
+        .element(left().getByRole("link", { name: "Alerts" }))
+        .toHaveAttribute("href", "/setup/alerts");
+      await expect.element(left()).toMatchTextContent(/Do these from the guide: A clock/);
+      expect(left().element().textContent).not.toContain("Still in your plan");
+    });
+
+    it("says that nothing is left when it is all connected", async () => {
+      use("dexcom");
+      sources.overview = { availableConnectors: [{ id: "dexcom", isConfigured: true }] };
+      await render(SetupHub);
+
+      await expect
+        .element(left())
+        .toMatchTextContent("This setup has nothing more to do from your plan.");
+    });
+
+    it("has no link to a source that was connected after the list was last read", async () => {
+      use("glooko", "loop");
+      sources.overview = { availableConnectors: [{ id: "glooko" }] };
+      sources.afterRefresh = { availableConnectors: [{ id: "glooko", isConfigured: true }] };
+      await render(SetupHub);
+
+      await expect.element(left().getByRole("link", { name: "Connect Loop" })).toBeVisible();
+      expect(left().getByRole("link", { name: "Connect Glooko" }).elements()).toHaveLength(0);
+    });
+
+    it("reads the sources only after the yes", async () => {
+      use("dexcom");
+      writePlan({ ids: ["dexcom"] });
+      guidePlan.restore();
+      sources.asked.mockClear();
+      await render(SetupHub);
+      await expect.element(page.getByTestId("plan-question")).toBeVisible();
+      expect(sources.asked).not.toHaveBeenCalled();
+
+      await page.getByRole("button", { name: "Use this plan" }).click();
+      await vi.waitFor(() => expect(sources.asked).toHaveBeenCalled());
     });
   });
 });

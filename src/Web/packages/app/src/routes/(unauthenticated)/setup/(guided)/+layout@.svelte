@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
@@ -25,11 +26,14 @@
     alertsProblemText,
   } from "#lib/setup-hub/alerts-problem.svelte.js";
   import { setupHubItems } from "#lib/setup-hub/items.svelte.js";
+  import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
   import SetupChrome from "../SetupChrome.svelte";
 
   let { children } = $props();
 
   warmEngineWhenDue();
+
+  onMount(() => guidePlan.restore());
 
   const key = $derived<SetupHubItemKey>(page.data.item);
   const view = $derived(setupHubItems()[key]);

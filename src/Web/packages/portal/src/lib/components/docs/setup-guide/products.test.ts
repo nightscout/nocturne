@@ -1,4 +1,5 @@
 import { CONNECTOR_SOURCES, UPLOADER_SOURCES } from "@nocturne/api-client/data-sources";
+import { PLAN_PRODUCT_IDS } from "@nocturne/app/constants/setup-plan";
 import { KNOWN_OAUTH_CLIENTS } from "@nocturne/api-client/known-oauth-clients";
 import * as catalog from "osaid-compatibility-matrix";
 import { describe, expect, it } from "vitest";
@@ -23,6 +24,10 @@ const byRole = (...roles: string[]) =>
 describe("the ids", () => {
   it("are unique", () => {
     expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it("are the ids that a plan link can bring into the app", () => {
+    expect([...ids].sort()).toEqual([...PLAN_PRODUCT_IDS].sort());
   });
 
   it("hold every connector and uploader app of Nocturne, and nothing else that brings data", () => {

@@ -14,6 +14,8 @@
   import Apple from "@lucide/svelte/icons/apple";
   import { EmptyState } from "#lib/components/shared/index.js";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
+  import { connectedSources } from "#lib/setup-plan/plan-marks.js";
+  import { SET_UP_ELSEWHERE } from "./set-up-elsewhere.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
 
   interface Props {
@@ -30,6 +32,8 @@
      * refuses it.
      */
     signInRequiredForApps?: boolean;
+    /** The ids of the connectors and apps in the person's plan. They come first and have a mark. */
+    planned?: ReadonlySet<string>;
   }
 
   const {
@@ -42,12 +46,21 @@
     onSelectUploader,
     onSkip,
     signInRequiredForApps = false,
+    planned = new Set(),
   }: Props = $props();
 
-  // Each of these is set up on its own page, not through the credential form this view leads to.
-  const SET_UP_ELSEWHERE = new Set(["googlehealth", "oura"]);
+  const isPlanned = (id: string | undefined) => planned.has(id ?? "");
+  const connected = $derived(connectedSources(connectors, dataSources));
+
+  function plannedFirst<T extends { id?: string }>(items: T[]): T[] {
+    return [
+      ...items.filter((item) => isPlanned(item.id)),
+      ...items.filter((item) => !isPlanned(item.id)),
+    ];
+  }
+
   const offeredConnectors = $derived(
-    connectors.filter((connector) => !SET_UP_ELSEWHERE.has(connector.id ?? ""))
+    plannedFirst(connectors.filter((connector) => !SET_UP_ELSEWHERE.has(connector.id ?? "")))
   );
 
   type PlatformFilter = "all" | UploaderPlatform;
@@ -82,11 +95,17 @@
     }
     return categoryOrder
       .filter((cat) => groups[cat]?.length)
-      .map((cat) => ({ category: cat, label: categoryLabels[cat] ?? cat, apps: groups[cat] }));
+      .map((cat) => ({
+        category: cat,
+        label: categoryLabels[cat] ?? cat,
+        apps: plannedFirst(groups[cat]!),
+      }));
   });
 
   function isDetected(appId: string | undefined): boolean {
     if (!appId) return false;
+    // Else a planned app looks done as soon as a connector copies readings that it once made.
+    if (isPlanned(appId)) return connected.has(appId.toLowerCase());
     return dataSources.some((ds) => ds.sourceType?.toLowerCase() === appId.toLowerCase());
   }
 
@@ -149,6 +168,9 @@
               <div class="flex-1 min-w-0">
                 <div class="flex items-center gap-2 flex-wrap">
                   <span class="font-medium">{connector.name}</span>
+                  {#if isPlanned(connector.id)}
+                    <Badge>In your plan</Badge>
+                  {/if}
                   {#if configured}
                     <Badge variant="success">Connected</Badge>
                   {/if}
@@ -230,6 +252,9 @@
                       <div class="flex-1 min-w-0">
                         <div class="flex items-center gap-2 flex-wrap">
                           <span class="font-medium">{app.name}</span>
+                          {#if isPlanned(app.id)}
+                            <Badge>In your plan</Badge>
+                          {/if}
                           <Badge variant="outline">
                             {getPlatformLabel(app.platform)}
                           </Badge>
