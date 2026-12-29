@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
@@ -61,8 +62,16 @@ public class LegacySocketController(LegacySocketWriteService writes) : Controlle
             socketEvent,
             request.Message,
             request.Authorized,
-            LegacySocketPermissions.Of(HttpContext.GetGrantedScopes(), HttpContext.IsAuthenticated()),
+            Permissions(),
             cancellationToken));
+    }
+
+    private LegacySocketPermissions Permissions()
+    {
+        var permissions = LegacySocketPermissions.Of(HttpContext.GetGrantedScopes(), HttpContext.IsAuthenticated());
+        return HttpContext.IsAuthenticated()
+            ? permissions with { WriteScopes = ProfileSwitchWriteScopeGuard.WriteScopesOf(HttpContext) }
+            : permissions;
     }
 }
 

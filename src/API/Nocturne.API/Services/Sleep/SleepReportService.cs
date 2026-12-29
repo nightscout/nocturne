@@ -24,6 +24,11 @@ namespace Nocturne.API.Services.Sleep;
 /// </remarks>
 public class SleepReportService : ISleepReportService
 {
+    /// <summary>
+    /// The most of one session glucose is read for. A longer one is no night but a record left open.
+    /// </summary>
+    internal static readonly TimeSpan LongestNight = TimeSpan.FromHours(24);
+
     private readonly ISleepSessionRepository _sessions;
     private readonly ISensorGlucoseRepository _glucose;
     private readonly IPatientRecordRepository _patientRecord;
@@ -128,7 +133,8 @@ public class SleepReportService : ISleepReportService
         SleepSession session,
         CancellationToken ct)
     {
-        var glucoseReadings = await ReadCanonicalGlucoseAsync(session.StartTime, session.EndTime, ct);
+        var (glucoseFrom, glucoseTo) = GlucoseWindow(session, session.StartTime);
+        var glucoseReadings = await ReadCanonicalGlucoseAsync(glucoseFrom, glucoseTo, ct);
 
         var thresholds = new GlycemicThresholds();
         var stages    = session.Stages ?? [];
@@ -151,6 +157,13 @@ public class SleepReportService : ISleepReportService
             DawnPhenomenon = dawn,
             WakeEvents     = wakeEvents,
         };
+    }
+
+    private static (DateTime From, DateTime To) GlucoseWindow(SleepSession session, DateTime earliest)
+    {
+        var from = session.StartTime < earliest ? earliest : session.StartTime;
+        var to = session.EndTime - from > LongestNight ? from + LongestNight : session.EndTime;
+        return (from, to < from ? from : to);
     }
 
     /// <inheritdoc/>
@@ -189,21 +202,21 @@ public class SleepReportService : ISleepReportService
             ? SleepReportCalculator.DeduplicateToOnePerNight(allSessions)
             : (IReadOnlyList<SleepSession>)allSessions.ToList();
 
-        var glucoseFrom = sessions.Min(s => s.StartTime);
-        var glucoseTo   = sessions.Max(s => s.EndTime);
-
-        var allGlucose = await ReadCanonicalGlucoseAsync(glucoseFrom, glucoseTo, ct);
+        // A session that began before the range is read from a night before it at the earliest.
+        var earliest = from - DateTime.MinValue > LongestNight ? from - LongestNight : from;
+        var windows = sessions.Select(s => (Session: s, Glucose: GlucoseWindow(s, earliest))).ToList();
+        var allGlucose = await ReadCanonicalGlucoseAsync(
+            windows.Min(w => w.Glucose.From), windows.Max(w => w.Glucose.To), ct);
 
         // Slice the (date-range-bounded) glucose set per night so each night's
         // computation scans only its own window, not every reading in the range.
         var thresholds = new GlycemicThresholds();
-        var nights = sessions
-            .Select(s =>
+        var nights = windows
+            .Select(w =>
             {
-                var nightGlucose = allGlucose
-                    .Where(g => g.Timestamp >= s.StartTime && g.Timestamp <= s.EndTime)
-                    .ToList();
-                return SleepReportCalculator.ComputeNightSummary(s, nightGlucose, thresholds);
+                var first = SortedSearch.FirstEndingAfter(allGlucose, w.Glucose.From.Ticks - 1, static g => g.Timestamp.Ticks);
+                var nightGlucose = allGlucose.Skip(first).TakeWhile(g => g.Timestamp <= w.Glucose.To).ToList();
+                return SleepReportCalculator.ComputeNightSummary(w.Session, nightGlucose, thresholds);
             })
             .ToList();
         var summary = SleepReportCalculator.ComputeTrendsSummary(nights, daysInRange, referenceRanges);

@@ -27,7 +27,16 @@ function servingTenant(server: SocketIOServer): SocketIOServer {
 const HOST = "rhys.nocturne.run";
 
 function grant(extra: Partial<RealtimeGrant> = {}): RealtimeGrant {
-  return { tenantRelay: true, categories: [], historyClamped: false, mayAck: false, ...extra };
+  return {
+    tenantRelay: true,
+    categories: [],
+    trackers: false,
+    connectors: false,
+    notificationKinds: [],
+    historyClamped: false,
+    mayAck: false,
+    ...extra,
+  };
 }
 
 function admission(body: unknown) {
@@ -300,7 +309,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
   });
 
   it("drops a /storage collection the token can no longer read, and disconnects once none is left", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers() });
     vi.stubGlobal("fetch", fetchMock);
     const server = makeServer();
     const socket = admittedSocket();
@@ -310,7 +319,11 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
     });
 
     fetchMock.mockImplementation((url: URL) =>
-      Promise.resolve(String(url).includes("/treatments") ? refused : { ok: true, status: 200 })
+      Promise.resolve(
+        String(url).includes("/treatments")
+          ? refused
+          : { ok: true, status: 200, headers: new Headers() }
+      )
     );
     await server.readmit(socket as never);
 
@@ -327,6 +340,47 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
     expect(socket.disconnect).toHaveBeenCalledWith(true);
   });
 
+  const lastDayOnly = {
+    ok: true,
+    status: 200,
+    headers: new Headers({ "X-Nocturne-History-Clamped": "true" }),
+  };
+
+  it("admits no /storage socket on a token that reads the last day only", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(lastDayOnly));
+    const socket = admittedSocket();
+    const ack = vi.fn();
+
+    await makeServer().handleStorageSubscribe(
+      socket as never,
+      { accessToken: "aaps", collections: ["entries"] },
+      ack
+    );
+
+    expect(ack).toHaveBeenCalledWith({
+      success: false,
+      message: "Unauthorized to receive any collection",
+    });
+    expect(socket.join).not.toHaveBeenCalled();
+  });
+
+  it("drops the /storage collections of a token that was limited to the last day", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers() });
+    vi.stubGlobal("fetch", fetchMock);
+    const server = makeServer();
+    const socket = admittedSocket();
+    await server.handleStorageSubscribe(socket as never, {
+      accessToken: "aaps",
+      collections: ["entries"],
+    });
+
+    fetchMock.mockResolvedValue(lastDayOnly);
+    await server.readmit(socket as never);
+
+    expect(socket.leave.mock.calls.map(([room]) => room)).toEqual(["storage:rhys:entries"]);
+    expect(socket.disconnect).toHaveBeenCalledWith(true);
+  });
+
   it("joins a /storage collection whose probe went unanswered once the API answers", async () => {
     vi.useFakeTimers();
     const fetchMock = vi
@@ -336,7 +390,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
           ? Promise.reject(
               new DOMException("The operation was aborted due to timeout", "TimeoutError")
             )
-          : Promise.resolve({ ok: true, status: 200 })
+          : Promise.resolve({ ok: true, status: 200, headers: new Headers() })
       );
     vi.stubGlobal("fetch", fetchMock);
     const server = makeServer();
@@ -351,7 +405,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
     expect(ack).toHaveBeenCalledWith({ success: true, collections: ["entries"] });
     expect(socket.join.mock.calls.map(([room]) => room)).toEqual(["storage:rhys:entries"]);
 
-    fetchMock.mockResolvedValue({ ok: true, status: 200 });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, headers: new Headers() });
     await vi.advanceTimersByTimeAsync(UNANSWERED_COLLECTION_RETRY_MS);
 
     expect(socket.join.mock.calls.map(([room]) => room)).toEqual([
@@ -383,7 +437,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
     expect(socket.join).not.toHaveBeenCalled();
     expect(socket.disconnect).not.toHaveBeenCalled();
 
-    fetchMock.mockResolvedValue({ ok: true, status: 200 });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, headers: new Headers() });
     await server.readmit(socket as never);
     expect(socket.join.mock.calls.map(([room]) => room)).toEqual([
       "storage:rhys:entries",
@@ -392,7 +446,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
   });
 
   it("keeps a /storage socket in its rooms while the API gives no answer, and re-checks it after", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers() });
     vi.stubGlobal("fetch", fetchMock);
     const server = makeServer();
     const socket = admittedSocket();
@@ -422,7 +476,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
       collections: ["entries"],
     });
 
-    fetchMock.mockResolvedValue({ ok: true, status: 200 });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, headers: new Headers() });
     await server.readmit(socket as never);
     expect(socket.disconnect).not.toHaveBeenCalled();
 
@@ -454,7 +508,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
       Promise.resolve(answers[init.headers.Authorization.slice("Bearer ".length)]);
 
   it("re-checks each /storage collection on the token that last subscribed to it", async () => {
-    const ok = { ok: true, status: 200 };
+    const ok = { ok: true, status: 200, headers: new Headers() };
     const fetchMock = vi.fn().mockResolvedValue(ok);
     vi.stubGlobal("fetch", fetchMock);
     const server = makeServer();
@@ -476,7 +530,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
   });
 
   it("holds a /storage collection on its proven token until the API grants the new one", async () => {
-    const ok = { ok: true, status: 200 };
+    const ok = { ok: true, status: 200, headers: new Headers() };
     const fetchMock = vi.fn().mockResolvedValue(ok);
     vi.stubGlobal("fetch", fetchMock);
     const server = makeServer();
@@ -508,7 +562,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
   });
 
   it.each([
-    ["/storage", "handleStorageSubscribe", { ok: true, status: 200 }],
+    ["/storage", "handleStorageSubscribe", { ok: true, status: 200, headers: new Headers() }],
     [
       "/alarm",
       "handleAlarmSubscribe",
@@ -542,7 +596,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
 
   it("does not put off the re-check of a /storage collection when the socket subscribes to another", async () => {
     vi.useFakeTimers();
-    const ok = { ok: true, status: 200 };
+    const ok = { ok: true, status: 200, headers: new Headers() };
     const fetchMock = vi.fn().mockResolvedValue(ok);
     vi.stubGlobal("fetch", fetchMock);
     const server = makeServer();
@@ -567,7 +621,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
 
   it("asks again soon for a joined /storage collection whose new token went unanswered", async () => {
     vi.useFakeTimers();
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 });
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200, headers: new Headers() });
     vi.stubGlobal("fetch", fetchMock);
     const server = makeServer();
     const socket = admittedSocket();
@@ -588,7 +642,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
   });
 
   it.each([
-    ["/storage", "handleStorageSubscribe", { ok: true, status: 200 }],
+    ["/storage", "handleStorageSubscribe", { ok: true, status: 200, headers: new Headers() }],
     ["/alarm", "handleAlarmSubscribe", admission({ tenantRelay: true })],
   ] as const)(
     "holds a %s socket on the last token it sent, whichever is answered last, and through a re-check meanwhile",
@@ -635,7 +689,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
   );
 
   it.each([
-    ["/storage", "handleStorageSubscribe", { ok: true, status: 200 }],
+    ["/storage", "handleStorageSubscribe", { ok: true, status: 200, headers: new Headers() }],
     ["/alarm", "handleAlarmSubscribe", admission({ tenantRelay: true })],
   ] as const)(
     "refuses a %s token that no header can carry, on a first subscribe and a later one",
@@ -734,7 +788,7 @@ describe("SocketIOServer re-admission of a socket admitted on its own credential
     });
     await vi.advanceTimersByTimeAsync(UNANSWERED_COLLECTION_RETRY_MS);
 
-    fetchMock.mockResolvedValue({ ok: true, status: 200 });
+    fetchMock.mockResolvedValue({ ok: true, status: 200, headers: new Headers() });
     await vi.advanceTimersByTimeAsync(UNANSWERED_COLLECTION_RETRY_MS);
 
     expect(socket.join.mock.calls).toEqual([["storage:rhys:entries"]]);

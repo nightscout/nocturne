@@ -322,9 +322,15 @@ public record SensorContext
     [ReplayFact("time_since_last_carb_minutes", Scope.TreatmentsRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
     public DateTime? LastCarbAt { get; init; }
 
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for <see cref="LastCarbAt"/>.</summary>
+    public bool LastCarbUnknown { get; init; }
+
     /// <summary>Timestamp of the latest insulin-bearing treatment, or null when none observed.</summary>
     [ReplayFact("time_since_last_bolus_minutes", Scope.TreatmentsRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
     public DateTime? LastBolusAt { get; init; }
+
+    /// <summary>As <see cref="ActiveOverrideUnknown"/>, for <see cref="LastBolusAt"/>.</summary>
+    public bool LastBolusUnknown { get; init; }
 
     /// <summary>Timestamp of the latest fluid intake with a volume, or null when none observed.</summary>
     [ReplayFact("time_since_last_fluid_minutes", Scope.FoodRead, decimals: 0, conversion: ReplayFactConversion.MinutesSinceNow)]
@@ -382,13 +388,20 @@ public record SensorContext
     public bool SleepSessionUnknown { get; init; }
 
     /// <summary>
-    /// Whether a fact whose absence is an answer could not be read, so a rule that reads it is decided
-    /// without it and is worth deciding again. It is not sent to the engine.
+    /// Whether the read of a fact failed that the engine reads as unknown whenever it is absent, so that the
+    /// fact needs no mark of its own (docs/alerts/engine-semantics.md §4 names the facts left out). It is not sent to the
+    /// engine.
+    /// </summary>
+    public bool AbsentFactUnread { get; init; }
+
+    /// <summary>
+    /// Whether a fact could not be read, so a rule that reads it is decided without it and is worth deciding
+    /// again. It is not sent to the engine.
     /// </summary>
     public bool HasUnreadFacts =>
         ActiveOverrideUnknown || ActivePumpSuspensionUnknown || ActiveDoNotDisturbUnknown
         || ActivePumpModesUnknown || ActiveStateSpansUnknown.Count > 0 || SleepSessionUnknown
-        || ActiveTrackersUnknown || ActiveAlertsUnknown;
+        || ActiveAlertsUnknown || ActiveTrackersUnknown || LastCarbUnknown || LastBolusUnknown || AbsentFactUnread;
 
     /// <summary>
     /// The active tracker instance per tracker definition. Populated by the enricher for every

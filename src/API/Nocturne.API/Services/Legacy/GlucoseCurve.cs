@@ -16,7 +16,7 @@ internal sealed class GlucoseCurve
     public GlucoseCurve(IEnumerable<Entry> sgvs) =>
         _readings = [.. sgvs
             .Select(e => (e.Mills, Mgdl: e.GlucoseMgdl()))
-            .Where(r => r.Mgdl > ErrorCodeCeiling)
+            .Where(r => r.Mgdl is > ErrorCodeCeiling and <= ValueLimits.GlucoseMgdl)
             .OrderBy(r => r.Mills)];
 
     public double MgdlAt(long mills)

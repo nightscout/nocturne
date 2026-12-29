@@ -95,7 +95,8 @@ public class ActivityController : ControllerBase
         offset = V4ReadLimits.ClampOffset(offset);
         limit = V4ReadLimits.ClampMergedPage(limit, offset);
 
-        var records = await _activityService.GetShownActivitiesAsync(limit, offset, from, to, cancellationToken);
+        var records = await _activityService.GetShownActivitiesAsync(
+            ActivityReadScopeGuard.GrantedCategories(HttpContext), limit, offset, from, to, cancellationToken);
         var visible = ActivityReadScopeGuard.Filter(
             records, _activityDecomposer, HttpContext.GetGrantedScopes());
 

@@ -8,6 +8,7 @@ using Moq;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Models.OAuth;
 using Nocturne.API.Services.Auth;
+using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -68,7 +69,7 @@ public class GuestLinkGrantListingTests : IDisposable
         var revocation = new GrantRevocationService(sessionCache, new MemoryCache(new MemoryCacheOptions()));
 
         var guestLinks = await new GuestLinkService(
-                _dbContext.AsFactory(), new OAuthGrantRepository(_dbContext.AsFactory()), sessionCache, revocation, TimeProvider.System, NullLogger<GuestLinkService>.Instance)
+                _dbContext.AsFactory(), new OAuthGrantRepository(_dbContext.AsFactory()), new LinkMaker().Members, sessionCache, revocation, TimeProvider.System, NullLogger<GuestLinkService>.Instance)
             .GetGuestLinksAsync(_dataOwnerId);
 
         var grantService = new OAuthGrantService(

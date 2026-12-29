@@ -301,4 +301,20 @@ public class AvatarControllerUploadTests
         }
         return ~crc;
     }
+
+    [Fact]
+    public async Task AnAvatar_IsStoredByTheCallersOwnCacheOnly()
+    {
+        var subject = Guid.NewGuid();
+        _store.Setup(s => s.GetAsync(subject, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AvatarData(new MemoryStream([1]), "image/webp", 1));
+        var controller = new AvatarController(_store.Object, NullLogger<AvatarController>.Instance)
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+
+        await controller.Get(subject, CancellationToken.None);
+
+        controller.Response.Headers.CacheControl.ToString().Should().Be("private, max-age=86400");
+    }
 }

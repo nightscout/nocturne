@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
@@ -17,8 +18,8 @@ public enum RecoveryEligibility
     NotLockedOut,
 
     /// <summary>
-    /// Locked out, but the account reaches beyond the tenant (an instance administrator, or a
-    /// member of another tenant), so only the operator may recover it.
+    /// Locked out, but the account reaches beyond the tenant (an instance administrator, a member
+    /// of another tenant, or a member of a team), so only the operator may recover it.
     /// </summary>
     OperatorOnly,
 
@@ -38,7 +39,8 @@ public enum RecoveryEligibility
 /// is a stronger grant, so their recovery code is bound to the member only
 /// (<see cref="AdmitsOperatorRecoveryAsync"/>), locked out or not.
 /// </remarks>
-public sealed class MemberRecoveryEligibility(ITenantMemberService tenantMembers, IAccountLinkRoute linkRoute)
+public sealed class MemberRecoveryEligibility(
+    ITenantMemberService tenantMembers, ITeamRepository teams, IAccountLinkRoute linkRoute)
 {
     /// <param name="db">A context on <paramref name="tenantId"/> that is not share-flagged
     /// (<see cref="OrphanedSubjectFilter.OrphanedSubjectsOf"/>).</param>
@@ -55,7 +57,7 @@ public sealed class MemberRecoveryEligibility(ITenantMemberService tenantMembers
     }
 
     /// <summary>
-    /// <see cref="CheckAsync"/> without the member's other tenants, read on <paramref name="db"/> alone. Those take a
+    /// <see cref="CheckAsync"/> without the member's other tenants and teams, read on <paramref name="db"/> alone. Those take a
     /// connection of their own, which a caller that holds locks on <paramref name="db"/> must not wait for, so it
     /// calls <see cref="CheckAsync"/> before it takes them.
     /// </summary>
@@ -106,13 +108,14 @@ public sealed class MemberRecoveryEligibility(ITenantMemberService tenantMembers
         subject is { HoldsStanding: true }
         && await tenantMembers.IsMemberAsync(subject.Id, tenantId, ct);
 
-    /// <summary>Whether the account is an instance administrator or a member of another tenant.</summary>
+    /// <summary>Whether the account is an instance administrator, or a member of another tenant or of a team.</summary>
     public async Task<bool> IsOperatorOnlyAsync(
         Guid tenantId, Guid subjectId, bool isPlatformAdmin, CancellationToken ct = default) =>
         isPlatformAdmin || await BelongsElsewhereAsync(tenantId, subjectId, ct);
 
     private async Task<bool> BelongsElsewhereAsync(Guid tenantId, Guid subjectId, CancellationToken ct) =>
-        (await tenantMembers.GetTenantIdsForSubjectAsync(subjectId, ct)).Any(t => t != tenantId);
+        (await tenantMembers.GetTenantIdsForSubjectAsync(subjectId, ct)).Any(t => t != tenantId)
+        || (await teams.GetTeamsOfAsync(subjectId, ct)).Count > 0;
 }
 
 /// <summary>A member who cannot sign in, as <see cref="MemberRecoveryEligibility.ListLockedOutAsync"/> lists them.</summary>

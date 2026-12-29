@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.Notifications;
 using Nocturne.Core.Contracts.Identity;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.API.Services.Realtime;
@@ -21,6 +22,7 @@ public class NotificationV1Service : INotificationV1Service
     private readonly ITenantAccessor _tenantAccessor;
     private readonly LegacyAlarmSnoozeStore _snoozes;
     private readonly LegacyNotificationStore _notifications;
+    private readonly IDocumentProcessingService _documents;
     private readonly TimeProvider _time;
 
     public NotificationV1Service(
@@ -30,6 +32,7 @@ public class NotificationV1Service : INotificationV1Service
         ITenantAccessor tenantAccessor,
         LegacyAlarmSnoozeStore snoozes,
         LegacyNotificationStore notifications,
+        IDocumentProcessingService documents,
         TimeProvider timeProvider
     )
     {
@@ -39,6 +42,7 @@ public class NotificationV1Service : INotificationV1Service
         _tenantAccessor = tenantAccessor;
         _snoozes = snoozes;
         _notifications = notifications;
+        _documents = documents;
         _time = timeProvider;
     }
 
@@ -218,6 +222,10 @@ public class NotificationV1Service : INotificationV1Service
                     }
                 );
             }
+
+            // The admin page of Nightscout shows both texts as markup.
+            notification.Title = _documents.SanitizeHtml(notification.Title);
+            notification.Message = _documents.SanitizeHtml(notification.Message);
 
             // Implement legacy adminnotifies.addNotify() behavior
             notification.Title = string.IsNullOrEmpty(notification.Title)

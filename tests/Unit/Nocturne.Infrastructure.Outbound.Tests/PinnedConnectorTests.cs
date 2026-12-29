@@ -108,15 +108,45 @@ public class PinnedConnectorTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Allows_ALoopbackAddressUnderTheConnectorPolicy()
+    public async Task Allows_ALoopbackAddressUnderTheOperatorPolicy()
     {
         // Positive control for the case above, and the deliberate difference between the two
-        // policies: a connector pointed at a service on the same box is a supported setup.
+        // policies: an identity provider on the same box is a supported setup.
         var client = BuildClient(OutboundAddressPolicy.NotLinkLocal, ResolvesTo("127.0.0.1"));
 
         var response = await client.GetAsync($"http://nightscout.invalid:{Port}/");
 
         response.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [InlineData(null)]
+    public async Task APrivateAddress_TakesThePermitOfTheRequest_UnderTheConnectorPolicy(bool? permit)
+    {
+        var client = BuildClient(OutboundAddressPolicy.PublicUnlessPermitted, ResolvesTo("127.0.0.1"));
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"http://nightscout.invalid:{Port}/");
+        if (permit is { } given)
+            request.Options.Set(PrivateAddressPermit.RequestOption, given);
+
+        var act = async () => await client.SendAsync(request);
+
+        if (permit is true)
+            await act.Should().NotThrowAsync();
+        else
+            await act.Should().ThrowAsync<HttpRequestException>();
+        _server.Connections.Should().Be(permit is true ? 1 : 0);
+    }
+
+    [Fact]
+    public async Task ThePermit_LeavesLinkLocalRefused()
+    {
+        var client = BuildClient(OutboundAddressPolicy.PublicUnlessPermitted, ResolvesTo("169.254.169.254"));
+        using var request = new HttpRequestMessage(HttpMethod.Get, "http://nightscout.invalid/");
+        request.Options.Set(PrivateAddressPermit.RequestOption, true);
+
+        await FluentActions.Awaiting(() => client.SendAsync(request)).Should().ThrowAsync<HttpRequestException>();
     }
 
     private static HttpClient BuildClient(

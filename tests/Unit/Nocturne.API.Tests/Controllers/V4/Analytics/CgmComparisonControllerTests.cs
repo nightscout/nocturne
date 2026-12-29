@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Http;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.API.Extensions;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Base;
@@ -26,7 +29,11 @@ public class CgmComparisonControllerTests
 
     public CgmComparisonControllerTests()
     {
-        _controller = new CgmComparisonController(_glucose.Object, _devices.Object, TenantClockDoubles.In("Europe/London"));
+        _controller = new CgmComparisonController(_glucose.Object, _devices.Object, TenantClockDoubles.In("Europe/London"))
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
+        _controller.HttpContext.SetGrantedScopes(Scope.Normalize([Scope.ReportsRead, Scope.GlucoseRead]));
     }
 
     private void RegisterDevice(Guid id, string model, DeviceCategory category = DeviceCategory.CGM) =>
@@ -60,6 +67,23 @@ public class CgmComparisonControllerTests
             It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(),
             It.IsAny<DateTime?>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>(), It.IsAny<Guid?>(), It.IsAny<GlucoseStreams>()),
             Times.Never);
+
+    [Fact]
+    public async Task Compare_carries_the_matched_readings_only_with_the_glucose_scope()
+    {
+        RegisterTwoCgms();
+        var read = (await _controller.Compare(DeviceA, DeviceB, Start, End)).Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<CgmComparisonResult>().Subject;
+        _controller.HttpContext.SetGrantedScopes(Scope.Normalize([Scope.ReportsRead]));
+
+        var narrowed = (await _controller.Compare(DeviceA, DeviceB, Start, End)).Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<CgmComparisonResult>().Subject;
+
+        read.Pairs.Should().ContainSingle();
+        narrowed.Pairs.Should().BeEmpty();
+        narrowed.Metrics.Should().BeEquivalentTo(read.Metrics);
+        narrowed.ReadingCountA.Should().Be(1);
+    }
 
     [Fact]
     public async Task Compare_with_missing_dates_returns_bad_request_without_reading()
@@ -135,7 +159,10 @@ public class CgmComparisonControllerTests
     [Fact]
     public async Task Compare_counts_utc_days_when_the_tenant_has_no_zone()
     {
-        var controller = new CgmComparisonController(_glucose.Object, _devices.Object, TenantClockDoubles.In(null));
+        var controller = new CgmComparisonController(_glucose.Object, _devices.Object, TenantClockDoubles.In(null))
+        {
+            ControllerContext = _controller.ControllerContext,
+        };
         RegisterTwoCgms();
 
         var accepted = await controller.Compare(

@@ -51,6 +51,7 @@ public sealed class AccessRequestServiceTests : IDisposable
         _service = new AccessRequestService(
             new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
             new TenantMembershipRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off),
+            new TenantRepository(_dbContext.AsFactory()),
             _roles.Object,
             TimeProvider.System,
             _log,
@@ -139,6 +140,33 @@ public sealed class AccessRequestServiceTests : IDisposable
         subject.IsActive.Should().BeFalse();
         subject.ApprovalStatus.Should().Be("Pending");
         (await _dbContext.TenantMembers.AnyAsync(m => m.SubjectId == requestorId)).Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task Approve_ofARequestMadeOnAnotherSite_writesNothing()
+    {
+        var requestorId = await SeedPendingRequestAsync(madeOn: Guid.CreateVersion7());
+
+        var result = await Approve(requestorId, directPermissions: ["glucose.read"]);
+
+        result.Outcome.Should().Be(ApproveAccessRequestOutcome.MadeElsewhere);
+        await ShouldBeLeftPendingAsync(requestorId);
+    }
+
+    [Theory]
+    [InlineData(true, true, ApproveAccessRequestOutcome.Approved)]
+    [InlineData(false, true, ApproveAccessRequestOutcome.SiteUnknown)]
+    [InlineData(false, false, ApproveAccessRequestOutcome.Approved)]
+    public async Task Approve_ofARequestThatKeptNoSite_goesByTheMembershipRequestOrTheOnlySite(
+        bool filedHere, bool severalSites, ApproveAccessRequestOutcome expected)
+    {
+        if (severalSites)
+            _dbContext.Tenants.Add(new TenantEntity { Id = Guid.CreateVersion7(), Slug = "other", DisplayName = "Other" });
+        var requestorId = await SeedPendingRequestAsync(madeOn: Guid.Empty);
+        if (filedHere)
+            await FileRequestAsync(requestorId);
+
+        (await Approve(requestorId, directPermissions: ["glucose.read"])).Outcome.Should().Be(expected);
     }
 
     [Fact]
@@ -358,7 +386,9 @@ public sealed class AccessRequestServiceTests : IDisposable
         DateTime? accessEndsAt = null) =>
         _service.ApproveAsync(subjectId, _tenantId, roleIds ?? [], directPermissions, limitTo24Hours, accessEndsAt, Granter, Approver, caller: null);
 
-    private async Task<Guid> SeedPendingRequestAsync(string approvalStatus = "Pending", string? username = null)
+    /// <param name="madeOn">The site of the request: this one when null, and not known when empty.</param>
+    private async Task<Guid> SeedPendingRequestAsync(
+        string approvalStatus = "Pending", string? username = null, Guid? madeOn = null)
     {
         var subjectId = Guid.CreateVersion7();
         _dbContext.Subjects.Add(new SubjectEntity
@@ -368,6 +398,7 @@ public sealed class AccessRequestServiceTests : IDisposable
             Username = username,
             IsActive = false,
             ApprovalStatus = approvalStatus,
+            AccessRequestTenantId = madeOn == Guid.Empty ? null : madeOn ?? _tenantId,
         });
         await _dbContext.SaveChangesAsync();
         return subjectId;

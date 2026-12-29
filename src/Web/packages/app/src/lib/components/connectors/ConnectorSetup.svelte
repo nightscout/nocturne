@@ -26,6 +26,12 @@
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
+  import {
+    addressesToApprove,
+    addressHost,
+    privateAddressMessages,
+  } from "#lib/connectors/private-address.svelte.js";
+  import { ConfirmDialog } from "#lib/components/ui/confirm-dialog/index.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
@@ -209,20 +215,44 @@
   const isMyLife = $derived(connectorInfo?.id?.toLowerCase() === "mylife");
   const isTidepool = $derived(connectorInfo?.id?.toLowerCase() === "tidepool");
 
+  /** Whether the last CareLink sign-in put another username in the form. */
+  let careLinkNameReplaced = $state(false);
+  /** Whether a CareLink sign-in waits for the save that completes the setup. */
+  let careLinkSignedIn = $state(false);
+  let configForm = $state<ReturnType<typeof ConnectorConfigForm>>();
+
   function onCareLinkConnected(info: {
     server: "EU" | "US";
     username?: string | null;
     country?: string | null;
+    typed?: boolean;
   }) {
-    // The server has already stored these beside the tokens they belong to. Leaving a stale value in
-    // the form would let the next save put the old account or region back, and CareLink refuses
-    // those tokens for it.
-    configuration = {
-      ...configuration,
-      server: info.server,
-      ...(info.username ? { username: info.username } : {}),
-      ...(info.country ? { countryCode: info.country.toLowerCase() } : {}),
-    };
+    const entered = String(configuration.username ?? "").trim();
+    careLinkNameReplaced =
+      !info.typed &&
+      !!info.username &&
+      !!entered &&
+      entered.toLowerCase() !== info.username.toLowerCase();
+
+    const account: Record<string, unknown> = { server: info.server };
+    if (info.username) account.username = info.username;
+    if (info.country) account.countryCode = info.country.toLowerCase();
+    takeCareLinkAccount(account);
+  }
+
+  /**
+   * Shows an account that the server has stored beside its token. An older value left in the form
+   * would be saved over it, and the token would not be used.
+   */
+  function takeCareLinkAccount(account: Record<string, unknown>) {
+    careLinkSignedIn = true;
+    if (configForm) configForm.takeStored(account);
+    else configuration = { ...configuration, ...account };
+  }
+
+  function forgetCareLinkSignIn() {
+    careLinkNameReplaced = false;
+    careLinkSignedIn = false;
   }
 
   /** The stored CareLink account the form last took. */
@@ -235,7 +265,11 @@
     const { server, username, countryCode } = storedConfiguration;
     const account = JSON.stringify([server, username, countryCode]);
     if (takenAccount !== undefined && takenAccount !== account && username) {
-      configuration = { ...untrack(() => configuration), server, username, countryCode };
+      untrack(() => {
+        const shown = [configuration.server, configuration.username, configuration.countryCode];
+        if (JSON.stringify(shown) !== account)
+          takeCareLinkAccount({ server, username, countryCode });
+      });
     }
     takenAccount = account;
   });
@@ -311,6 +345,7 @@
       configuration = getDefaultsFromSchema(s);
     }
     secrets = {};
+    forgetCareLinkSignIn();
     seededConnectorId = id;
   });
 
@@ -333,6 +368,38 @@
 
   let fieldErrors = $state<Record<string, string[]>>({});
 
+  // --- Approval of private addresses ---
+  /** The addresses the dialog asks about, which the server named, and what waits for the answer. */
+  let approval = $state<{ origins: string[]; answer: (approved: boolean) => void } | null>(null);
+
+  function askApproval(origins: string[]): Promise<boolean> {
+    return new Promise((resolve) => {
+      approval = { origins, answer: resolve };
+    });
+  }
+
+  function answerApproval(approved: boolean) {
+    const asked = approval;
+    approval = null;
+    asked?.answer(approved);
+  }
+
+  /** Saves, and asks once when the server wants an address approved. False when the answer is no. */
+  async function saveWithApproval(
+    connectorName: string,
+    request: Record<string, unknown>
+  ): Promise<boolean> {
+    try {
+      await saveConfiguration({ connectorName, request });
+    } catch (e) {
+      const origins = addressesToApprove(e);
+      if (!origins) throw e;
+      if (!(await askApproval(origins))) return false;
+      await saveConfiguration({ connectorName, request, approvedOrigins: origins });
+    }
+    return true;
+  }
+
   // --- Configuration save ---
   async function handleSave(
     config: Record<string, unknown>,
@@ -350,10 +417,10 @@
     fieldErrors = {};
 
     try {
-      await saveConfiguration({
-        connectorName: connectorInfo.id,
-        request: config,
-      });
+      if (!(await saveWithApproval(connectorInfo.id, config))) {
+        message.error("Nocturne did not save the connector. Your changes are still in this form.");
+        return false;
+      }
 
       if (Object.keys(newSecrets).length > 0) {
         const saved = await saveSecrets({
@@ -376,13 +443,16 @@
 
       // Secrets are write-only — drop the entered values once they're stored.
       secrets = {};
+      forgetCareLinkSignIn();
       message.success("Configuration saved", { wash: true });
 
       if (primaryAction === "save-and-finish") onComplete?.();
     } catch (e) {
       confirmIdentity.askAfterRefusal(e);
       fieldErrors = errorFields(e) ?? {};
-      message.error(describeSubmitError(e, "Failed to save configuration"));
+      message.error(
+        describeSubmitError(e, "Failed to save configuration", privateAddressMessages())
+      );
       throw e;
     }
 
@@ -416,9 +486,30 @@
     seededConnectorId = undefined;
     configuration = {};
     secrets = {};
+    forgetCareLinkSignIn();
     message.clear();
   }
 </script>
+
+<ConfirmDialog
+  open={approval !== null}
+  onOpenChange={(open) => {
+    if (!open) answerApproval(false);
+  }}
+  title="Allow a private address?"
+  confirmLabel="Allow and save"
+  onConfirm={() => answerApproval(true)}
+>
+  {#snippet description()}
+    This connector uses an address on the private network of the server. Allow it only if you know
+    this address.
+  {/snippet}
+  <ul class="space-y-1" data-testid="private-addresses">
+    {#each approval?.origins ?? [] as origin (origin)}
+      <li class="break-all font-mono text-sm">{addressHost(origin)}</li>
+    {/each}
+  </ul>
+</ConfirmDialog>
 
 <!-- SELECTION STEP -->
 {#if step === "selection"}
@@ -537,6 +628,16 @@
             </span>
           </p>
         {/if}
+        {#if careLinkNameReplaced}
+          <p
+            class="flex items-start gap-2 text-sm text-muted-foreground"
+            data-testid="carelink-name-replaced"
+            role="status"
+          >
+            <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span>CareLink gave this username. It replaces the name that you entered.</span>
+          </p>
+        {/if}
         {#if secretInUseStopsAt}
           <p
             class="flex items-start gap-2 text-sm text-muted-foreground"
@@ -560,6 +661,7 @@
           <SettingsPageSkeleton cardCount={1} />
         {:else if seededConnectorId === activeId}
           <ConnectorConfigForm
+            bind:this={configForm}
             connectorId={activeId}
             {schema}
             bind:configuration
@@ -574,6 +676,7 @@
             {storedConfiguration}
             {fieldErrors}
             {variant}
+            needsSave={careLinkSignedIn && primaryAction === "save-and-finish"}
             onSave={handleSave}
           />
         {:else}

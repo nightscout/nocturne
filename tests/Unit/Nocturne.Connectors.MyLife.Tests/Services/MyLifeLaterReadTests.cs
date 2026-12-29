@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
@@ -11,6 +12,7 @@ using Nocturne.Connectors.MyLife.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
 using Nocturne.Tests.Shared.Logging;
@@ -678,6 +680,25 @@ public class MyLifeLaterReadTests
         SyncDataType.Glucose, SyncDataType.Boluses, SyncDataType.CarbIntake, SyncDataType.ManualBG,
         SyncDataType.BolusCalculations, SyncDataType.Notes, SyncDataType.DeviceEvents, SyncDataType.StateSpans,
     ];
+
+    [Theory]
+    [InlineData("", ConnectorSyncReason.OtherPersonListed)]
+    [InlineData("patient-1", null)]
+    public async Task Another_patient_of_the_account_is_read_only_when_the_settings_name_them(
+        string patientId, ConnectorSyncReason? expected)
+    {
+        await _store.State.SetVendorAsync(
+            "any", FollowedPerson.VendorStateKey,
+            JsonSerializer.SerializeToNode(new FollowedPerson(new ListedPerson("patient-0", null), null)));
+        _source.Add(Carbs(Nine, 30));
+        var config = Config();
+        config.PatientId = patientId;
+
+        var result = await _service.SyncDataAsync(config, CancellationToken.None);
+
+        result.Reason.Should().Be(expected);
+        CarbRows().Should().HaveCount(expected is null ? 1 : 0);
+    }
 
     private List<T> Rows<T>() => [.. _store.Stored.Values.OfType<T>()];
 

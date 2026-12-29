@@ -107,7 +107,7 @@ internal static class ProfileActivationLegacyFields
             EndTimestamp = span.IsEffective ? EffectiveEnd(span, startMills) : null,
             App = span.App,
             EnteredBy = metadata.TryReadString(UploadedAppFields.EnteredByKey),
-            UtcOffset = (int?)metadata.TryReadDecimal(StateSpanMetadataExtensions.UtcOffsetKey),
+            UtcOffset = metadata.TryReadInt32(StateSpanMetadataExtensions.UtcOffsetKey),
             Snapshot = ProfileActivationSnapshots.From(span.ProfileJson, InsulinOf(metadata)),
             SnapshotIsCustomized = span.IsEffective,
             AdditionalProperties = residue.Count > 0 ? residue : null,
@@ -229,7 +229,7 @@ internal static class ProfileActivationLegacyFields
             InsulinName = metadata.TryReadString(InsulinNameKey) ?? string.Empty,
             Dia = (double)dia,
             Peak = (int)peak,
-            Concentration = (int?)metadata.TryReadDecimal(InsulinConcentrationKey),
+            Concentration = metadata.TryReadInt32(InsulinConcentrationKey),
             Curve = metadata.TryReadString(InsulinCurveKey),
         };
     }
