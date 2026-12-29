@@ -204,7 +204,7 @@ public partial class DeviceStatusBatchEquivalenceTests : ApiIntegrationTestBase
                 .Select(row => new JsonObject(row
                     .Where(p => !Unnormalised.Contains(p.Key) && !p.Key.StartsWith("sys_", StringComparison.Ordinal))
                     .OrderBy(p => p.Key, StringComparer.Ordinal)
-                    .Select(p => KeyValuePair.Create(p.Key, Renamed(p.Value)))).ToJsonString())
+                    .Select(p => KeyValuePair.Create(p.Key, DecomposedRows.Compared(p.Key, p.Value, Renamed)))).ToJsonString())
                 .Order(StringComparer.Ordinal)
                 .ToList());
 
