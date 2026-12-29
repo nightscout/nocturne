@@ -226,7 +226,9 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     matrix.pumpReads(pump, sensor);
   const glucose = onePath(
     "glucose",
-    candidates.filter((id) => pumpHasGlucose || id !== ofSystem || (selected.includes(id) && product(id).late))
+    candidates.filter(
+      (id) => pumpHasGlucose || id !== ofSystem || (selected.includes(id) && product(id).late)
+    )
   );
   const insulin = onePath("insulin", candidates);
   const carbs = onePath("carbs", candidates);
