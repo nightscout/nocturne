@@ -141,6 +141,10 @@
     permissionsQuery.current?.refusedAsDemoSubject !== true &&
       satisfiesScope(permissionsQuery.current?.scopes ?? [], "therapy.readwrite")
   );
+  const canManageSite = $derived(
+    permissionsQuery.current?.refusedAsDemoSubject !== true &&
+      satisfiesScope(permissionsQuery.current?.scopes ?? [], "tenant.settings")
+  );
 
   // --- Reactive queries ---
   const servicesOverviewQuery = getServicesOverview();
@@ -614,7 +618,7 @@
         />
       {/if}
 
-      {#if isGlookoXt && canManage}
+      {#if isGlookoXt && canManageSite}
         <GlookoXtConnectPanel
           email={typeof configuration.email === "string" ? configuration.email : ""}
           onConnected={(email) => (configuration = { ...configuration, email })}
