@@ -63,7 +63,9 @@ vi.mock("#lib/api/generated/systems.generated.remote.js", async () =>
   (await import("#lib/test-stubs/kit-remote.js")).remoteModule({ queries: ["getChannelStatuses"] })
 );
 vi.mock("#lib/api/generated/clientDevices.generated.remote.js", async () =>
-  (await import("#lib/test-stubs/kit-remote.js")).remoteModule({ queries: ["getCapabilityCatalog"] })
+  (await import("#lib/test-stubs/kit-remote.js")).remoteModule({
+    queries: ["getCapabilityCatalog"],
+  })
 );
 vi.mock("#lib/api/generated/trackers.generated.remote.js", async () =>
   (await import("#lib/test-stubs/kit-remote.js")).remoteModule({ queries: ["getDefinitions"] })
@@ -75,7 +77,9 @@ vi.mock("#lib/api/generated/tenantAlertSettings.generated.remote.js", async () =
   })
 );
 vi.mock("#lib/api/generated/uiSettings.generated.remote.js", async () => ({
-  ...(await (await import("#lib/test-stubs/kit-remote.js")).remoteModule({
+  ...(await (
+    await import("#lib/test-stubs/kit-remote.js")
+  ).remoteModule({
     queries: ["getEffectiveAlarm"],
   })),
 }));
@@ -122,6 +126,7 @@ const alert = (id: string, over: object = {}) => ({
   ...over,
 });
 
+/** Longer than the 400 ms an effect waits for the person to stop editing. */
 const settle = (ms = 700) => new Promise((resolve) => setTimeout(resolve, ms));
 const count = (name: string) => sent.filter((s) => s === name).length;
 
@@ -200,10 +205,10 @@ describe("the alerts list", () => {
     await expect.element(page.getByText("Alert rules", { exact: true })).toBeInTheDocument();
     answers.getActiveAlerts = [alert("d", { severity: "critical" }), alert("e")];
     refreshEveryQuery();
-    await settle();
+    await settle(100);
     answers.getActiveAlerts = [];
     refreshEveryQuery();
-    await settle();
+    await settle(100);
 
     expect(run.errors).toEqual([]);
     expect(count("getActiveAlerts")).toBeGreaterThan(2);
@@ -219,7 +224,7 @@ describe("the other alerts pages", () => {
     await open(component);
     await expect.element(page.getByRole("heading", { name: heading }).first()).toBeVisible();
     refreshEveryQuery();
-    await settle();
+    await settle(100);
 
     expect(run.errors).toEqual([]);
   });
@@ -230,16 +235,19 @@ describe("the other alerts pages", () => {
   it.each([
     ["no channel", false, 0],
     ["a channel", true, 1],
-  ])("settles on the new alert's delivery step while %s goes through the relay", async (_which, viaRelay, asked) => {
-    answers.getChannelStatuses = relay(viaRelay);
-    await open(NewAlertPage);
-    await page.getByTestId("alert-type-low").click();
-    await page.getByRole("button", { name: "Next" }).click();
-    await expect.element(page.getByRole("heading", { name: "Where it goes" })).toBeVisible();
-    await settle();
+  ])(
+    "settles on the new alert's delivery step while %s goes through the relay",
+    async (_which, viaRelay, asked) => {
+      answers.getChannelStatuses = relay(viaRelay);
+      await open(NewAlertPage);
+      await page.getByTestId("alert-type-low").click();
+      await page.getByRole("button", { name: "Next" }).click();
+      await expect.element(page.getByRole("heading", { name: "Where it goes" })).toBeVisible();
+      await settle();
 
-    expect(outcome("classifyRelayChannelRequirement")).toEqual({ errors: [], asked });
-  });
+      expect(outcome("classifyRelayChannelRequirement")).toEqual({ errors: [], asked });
+    }
+  );
 });
 
 describe("the rule editor", () => {
