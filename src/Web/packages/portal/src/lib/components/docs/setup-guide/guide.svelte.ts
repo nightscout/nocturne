@@ -132,16 +132,20 @@ export class SetupGuide {
     TOPICS.filter((topic) => this.opening.some((id) => this.question(id).topic === topic))
   );
   readonly plan = $derived(planOf(this.reading, this.done));
-  /** A test alert arrived, so the alerts work without a chat app too. */
-  private readonly hasRule = $derived(
-    this.plan.chapters.some(({ steps }) =>
-      steps.some((step) => step.kind === "make-alert-rule" && this.isDone(step))
-    )
+  /**
+   * A test alert arrived, so the alerts work without a chat app too. A caregiver can need the app
+   * for the test alert itself.
+   */
+  private readonly canAskChat = $derived(
+    this.reading.selections.caregiver === true ||
+      this.plan.chapters.some(({ steps }) =>
+        steps.some((step) => step.kind === "make-alert-rule" && this.isDone(step))
+      )
   );
   /** The questions that a person can answer now. */
   readonly questions = $derived(
     this.reading.questions.filter(
-      (id) => id !== "chat" || (this.mapped && (this.hasRule || this.answered(id)))
+      (id) => id !== "chat" || (this.mapped && (this.canAskChat || this.answered(id)))
     )
   );
   /** "Set up alerts" asks this one time. */

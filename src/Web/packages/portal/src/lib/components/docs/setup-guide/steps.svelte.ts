@@ -1015,11 +1015,13 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "make-alert-rule": () => ({
+  "make-alert-rule": ({ reader: { who } }) => ({
     title: "Set up the alerts and test them",
     body: [
       "Nocturne suggests some alerts. Set them to what you agreed with the care team.",
-      "An alert in the browser shows only while Nocturne is open. To get alerts at night, select “Send somewhere else”.",
+      who === "caregiver"
+        ? "An alert in the browser shows only while Nocturne is open. That is not sufficient for a caregiver, so select “Send somewhere else” and add email or a chat app."
+        : "An alert in the browser shows only while Nocturne is open. To get alerts at night, select “Send somewhere else”.",
       "Then select “Send a test alert”. The first test also saves the alerts. When it arrives, select “Yes”, or select where it arrived and then “Confirm”.",
     ],
     device: "here",
@@ -1027,6 +1029,15 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: TESTED(),
     fixes: [
       ...testFixes(),
+      ...(who === "caregiver"
+        ? [
+            {
+              problem: "I have no channel that works while Nocturne is closed",
+              fix: "A chat app is such a channel. Select one, and the plan shows how to set it up. Then come back to this step.",
+              action: { label: "Select a chat app", question: "chat" },
+            } as const,
+          ]
+        : []),
       {
         problem: "The page does not open",
         fix: "Only the owner of the site can open this setup. You can make a rule in Alerts.",
@@ -1039,8 +1050,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     body: [
       `${name}, its bot or Nocturne Relay can stop. An urgent low must then reach you in another way, so add that way first.`,
       "In Alerts, open the alert for the urgent low. Select “Add channel”, add one of the two below, and save. Then select “Send a test alert”.",
-      "In-app does not count, because it wakes nobody. It shows only while Nocturne is open.",
-      `With Nocturne Relay, you cannot add ${name} to an urgent low before this.`,
+      "In-app is not such a way, because it wakes nobody. It shows only while Nocturne is open.",
+      "Nocturne accepts In-app beside a channel on Nocturne Relay, so do not wait for a warning.",
     ],
     device: "here",
     ways: [
@@ -1102,7 +1113,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         ? [
             {
               problem: "Nocturne tells me to add a channel without the relay first",
-              fix: "This is necessary for an urgent low. Add email or your own bot in another chat app, and then add Discord.",
+              fix: "An urgent low needs that channel. Add email or your own bot in another chat app, because In-app wakes nobody. Then add Discord.",
             },
           ]
         : []),
@@ -1117,10 +1128,13 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     body: [
       id === "discord"
         ? "On the page, select “Link my Discord account”. If that button is not there, send /connect to the bot in Discord, and open the link that it sends."
-        : `In ${name}, send /connect to the Nocturne bot. Open the link that it sends, and select “Connect”.`,
-      hosting === "hosted"
-        ? "Your provider can tell you the name of the bot."
-        : "The bot is the one that is set up on your server.",
+        : `In ${name}, send /connect to the Nocturne bot. Open the link that it sends.`,
+      "If the page shows “Which Nocturne instance?”, enter the first part of the address of your site. For myfamily.example.com, that is myfamily. Then select “Connect”.",
+      hosting === undefined
+        ? "The person or the provider that runs the server can tell you the name of the bot."
+        : hosting === "hosted"
+          ? "Your provider can tell you the name of the bot."
+          : "The bot is the one that is set up on your server.",
     ],
     device: "here",
     action: OPEN_CHAT_ACCOUNTS(),
@@ -1132,7 +1146,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
       {
         problem: "The link does not work, or it opens another site",
-        fix: "The link works for 10 minutes. If the server has more than one site, write the first part of the address of your site after the command, for example /connect myfamily.",
+        fix: "The link works for 10 minutes. Send the command again, with the first part of the address of your site after it, for example /connect myfamily.",
       },
     ],
   }),
@@ -1443,9 +1457,12 @@ export function chapterLimits({ limits, steps }: Pick<Chapter, "limits" | "steps
 
 /** What a person needs for a chapter. */
 export function chapterNeeds({ needs, steps }: Pick<Chapter, "needs" | "steps">): string[] {
-  return needs.map((need) => {
-    const by = steps.find((step) => step.product && productOf(step.product).needs.includes(need));
-    return needText(need, by ? stepProduct(by).name : "Nocturne");
+  return needs.flatMap((need) => {
+    const by = steps.filter((step) => step.product && productOf(step.product).needs.includes(need));
+    const names = by.length > 0 ? by.map((step) => stepProduct(step).name) : ["Nocturne"];
+    return names
+      .map((name) => needText(need, name))
+      .filter((text, index, all) => all.indexOf(text) === index);
   });
 }
 

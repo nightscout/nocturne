@@ -10,7 +10,7 @@ import { CHAT_APPS, PRODUCTS, product } from "./products.js";
 import type { StepKind } from "./products.js";
 import QuestionScreen from "./QuestionScreen.svelte";
 import StepScreen from "./StepScreen.svelte";
-import { stepText, type StepReader } from "./steps.svelte.js";
+import { chapterNeeds, stepText, type StepReader } from "./steps.svelte.js";
 import type { Answers, QuestionId } from "./types.js";
 
 const OWN: Answers = {
@@ -173,6 +173,34 @@ describe("the question about a chat app", () => {
     expect(chapter("more-alerts")).toBeUndefined();
   });
 
+  it("says which finished part a removed app opens again", async () => {
+    plan();
+    finish("alerts");
+    guide.answer("chat", ["telegram", "slack"]);
+    finish("server", "alerts");
+    ask();
+    await press("Telegram");
+    expect(text()).toContain("This changes parts that you finished: Set up alerts.");
+  });
+
+  it("leads a caregiver out of a test alert that needs a chat app", async () => {
+    plan({ who: ["caregiver"], hosting: ["hosted"] });
+    const rule = chapter("alerts")!.steps.find(({ kind }) => kind === "make-alert-rule")!;
+    show(StepScreen, { place: guide.find(rule.id)!, stuck: true });
+    await press("Select a chat app");
+    expect(lastOpened()).toBe("chat");
+    ask();
+    await press("Telegram");
+    await press("Continue");
+    expect(lastOpened()).toBe("step/telegram/link-chat-account");
+    expect(chapter("alerts")!.steps.map(({ kind }) => kind)).toEqual([
+      "keep-device-alarms",
+      "link-chat-account",
+      "make-alert-rule",
+      "add-channel",
+    ]);
+  });
+
   it("does not offer another app after the last one, or to a person who wants none", () => {
     plan();
     finish("alerts");
@@ -222,6 +250,16 @@ describe("the steps of a chat app", () => {
     }
   });
 
+  it("name what each of the later apps needs", () => {
+    plan();
+    finish("alerts");
+    guide.answer("chat", ["discord", "telegram", "whatsapp"]);
+    const needs = chapterNeeds(chapter("more-alerts")!);
+    expect(needs).toContain("A Telegram account");
+    expect(needs).toContain("A WhatsApp account");
+    expect(needs).toHaveLength(4);
+  });
+
   it("have help for more than a page that does not open", () => {
     for (const { id } of PRODUCTS.filter(
       ({ role, ownerSetsUp }) => role === "alert" && ownerSetsUp
@@ -247,7 +285,7 @@ describe("the steps of a chat app", () => {
     showStep("add-channel-without-relay");
     expect(control("Open the email guide")?.getAttribute("href")).toBe("/docs/alerts/email");
     expect(control("Open Alerts")).toBeDefined();
-    expect(text()).toContain("it wakes nobody");
+    expect(text()).toContain("because it wakes nobody");
     expect(document.querySelectorAll("#docs-site")).toHaveLength(1);
   });
 });

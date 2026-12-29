@@ -45,15 +45,14 @@
       current.options.some((option) => option.id === answer)
     )
   );
-  // One more chat app only adds steps, so it takes nothing back.
-  const undone = $derived(editing && !inPart ? guide.undoneBy(id, chosen) : []);
+  /** The part asks it now, and nobody changes an old answer. */
+  const asked = untrack(() => id === "chat" && guide.asksChat);
+  const undone = $derived(editing && !asked ? guide.undoneBy(id, chosen) : []);
   const forOther = $derived(
     editing
       ? id === "who" && (chosen.includes("caregiver") || chosen.includes("helper"))
       : id === "who" && !guide.reading.asker.self
   );
-  /** The part asks it now, and nobody changes an old answer. */
-  const asked = untrack(() => id === "chat" && guide.asksChat);
   const topic = $derived(guide.topics.findIndex((topic) => topic === current.topic) + 1);
   /** How much of this part's bar is full: a follow-up question fills the next piece of it. */
   const share = $derived.by(() => {

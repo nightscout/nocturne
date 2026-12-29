@@ -68,6 +68,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
         )[0],
     pump: answeredInsulin && !usesPump ? "none" : pump,
     handOver: chose(answers, "who", "helper"),
+    caregiver: chose(answers, "who", "caregiver"),
     system: pump && systemOptions(pump, matrix).find(({ id }) => chose(answers, "runner", id))?.id,
     products: [...new Set(followers)],
   };

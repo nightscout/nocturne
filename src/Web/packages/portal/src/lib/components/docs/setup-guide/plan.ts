@@ -45,6 +45,8 @@ export interface Selections {
   ownDomain?: boolean;
   /** The person sets it up for someone else, who then owns the site and chooses its alerts. */
   handOver?: boolean;
+  /** The alerts are about someone else, so Nocturne wants a channel that works while it is closed. */
+  caregiver?: boolean;
   /** Missing means not answered, and "none" that only a meter measures glucose. */
   sensor?: SensorId | "none";
   /** Missing means not answered, and "none" that there is no pump. */
@@ -228,7 +230,7 @@ function chapterOf(
 }
 
 export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): Plan {
-  const { start, hosting, hasSite = false, handOver = false } = selections;
+  const { start, hosting, hasSite = false, handOver = false, caregiver = false } = selections;
   const onlyMeter = selections.sensor === "none";
   const sensor = selections.sensor === "none" ? undefined : selections.sensor;
   const pumpIsOpen = selections.pump === undefined;
@@ -383,6 +385,9 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     ...(id === onRelay ? [step("add-channel-without-relay", [id], { product: id })] : []),
     ...stepsOf(id),
   ];
+  const ofFirstAlert = firstAlert ? stepsOfAlert(firstAlert) : [];
+  // The test alert of a caregiver goes to the chat app, so its account comes first.
+  const beforeRule = (kind: StepKind) => caregiver && kind === "link-chat-account";
   const mainAlerts = alerts.filter((id) => !moreAlerts.includes(id));
   const ofMainAlerts = chapterOf("alerts", mainAlerts);
   const alertsChapter: Draft = {
@@ -391,8 +396,9 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     limits: [...noGlucoseAlerts, ...(firstAlert ? (ofMainAlerts.limits ?? []) : [])],
     steps: [
       step("keep-device-alarms"),
+      ...ofFirstAlert.filter(({ kind }) => beforeRule(kind)),
       ...(makesRules ? [step("make-alert-rule")] : []),
-      ...(firstAlert ? stepsOfAlert(firstAlert) : []),
+      ...ofFirstAlert.filter(({ kind }) => !beforeRule(kind)),
     ],
   };
   /** A part with the steps of every place is too long, and one more place would open it again. */

@@ -135,7 +135,9 @@ export interface Way {
 export interface Fix {
   readonly problem: string;
   readonly fix: string;
-  readonly action?: { readonly label: string; readonly path: AppPath };
+  readonly action?:
+    | { readonly label: string; readonly path: AppPath }
+    | { readonly label: string; readonly question: QuestionId };
 }
 
 /** What the screen of a step says. The plan decides which steps there are, and in what order. */
