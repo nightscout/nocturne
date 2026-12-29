@@ -86,7 +86,13 @@ Leave all other rows at **No access**, with two exceptions for client control.
 If this phone controls other AAPS phones, also set **Nightscout settings** to **Full access** on its key.
 The paired phones write their commands as settings, and this phone gets each command when it is written.
 Without this permission, the phone gets no commands and shows no error.
-This permission also shows the pairing keys of the paired phones. Give it only to the key of the phone that controls them.
+
+A phone that you pair with a PIN also needs **Nightscout settings** set to **Full access**, and **Therapy settings** set to **Read & write**.
+Without them, the phone cannot find the pairing or get the answers to its commands.
+In **Connectors & apps**, the **Configure AndroidAPS** box makes a QR code for a client phone. If **Let this phone send commands to your AAPS phone** is on, its token has these permissions.
+
+**Full access** to **Nightscout settings** shows the pairing keys of all paired phones.
+Give it only to the phone that controls the others and to the phones that you pair with it.
 
 AAPS also calls `/api/v3/status` and `/api/v3/lastModified`.
 Any valid key can call both.

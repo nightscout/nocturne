@@ -1,8 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -30,6 +32,16 @@ public class AapsClientTokenIntegrationTests(ApiIntegrationTestFixture fixture, 
     /// <summary><c>ClientTokens.ROLE_PERMISSIONS</c> of AAPS.</summary>
     private static readonly string[] ClientPermissions =
         ["*:*:read", "api:settings:admin", "api:settings:create", "api:settings:update", "notifications:*:ack"];
+
+    /// <summary>
+    /// What <c>AapsClientSetupCode.svelte</c> puts in the token of its QR code, with the switch for commands off and on.
+    /// </summary>
+    private static readonly string[] FollowerScopes = [Scope.HealthRead];
+    private static readonly string[] CommandScopes = [Scope.HealthRead, Scope.TherapyReadWrite, Scope.SettingsAdmin];
+
+    private const string Settings = "/api/v3/settings";
+    private const string Offer = "aaps_clientcontrol_offer_tablet";
+    private const string Hello = "aaps_clientcontrol_hello_tablet";
 
     public enum Master
     {
@@ -105,6 +117,65 @@ public class AapsClientTokenIntegrationTests(ApiIntegrationTestFixture fixture, 
 
         using var ownerB = Bearer(tenants.SlugB, tenants.OwnerTokenB);
         (await SendAsync(ownerB.GetAsync(Subjects))).AsArray().Should().BeEmpty();
+    }
+
+    /// <summary>
+    /// The requests of <c>PairingOfferFetcher</c>, <c>ClientControlPublisher</c> and <c>ClientControlRoundTrip</c>, and
+    /// the read the bridge admits a <c>/storage</c> socket to the live settings with (<c>probeAccessToken</c>).
+    /// </summary>
+    [Fact]
+    public async Task The_token_of_the_Nocturne_QR_code_pairs_with_the_PIN()
+    {
+        await using var tenants = await TwoTenantsAsync();
+        using var master = await SignInAsync(tenants.SlugA, await TokenAsync(tenants.SlugA, [Scope.HealthReadWrite, Scope.SettingsAdmin]));
+        await PutAsync(master, Offer, new { offer = new { wrappedB64 = "c2VjcmV0" } });
+        var token = await TokenAsync(tenants.SlugA, CommandScopes);
+        using var client = await SignInAsync(tenants.SlugA, token);
+
+        // AAPS asks for each settings right on its own, at a path Nocturne does not serve, unless all six read "crud".
+        var permissions = (await SendAsync(client.GetAsync("/api/v3/status")))["result"]!["apiPermissions"]!;
+        foreach (var collection in new[] { "devicestatus", "entries", "food", "profile", "settings", "treatments" })
+            permissions[collection]!.GetValue<string>().Should().Be("crud", collection);
+
+        var listed = (await SendAsync(client.GetAsync($"{Settings}?limit=500")))["result"]!.AsArray();
+        listed.Single(doc => Text(doc!, "identifier") == Offer)!["offer"]!["wrappedB64"]!.GetValue<string>().Should().Be("c2VjcmV0");
+
+        await PutAsync(client, Hello, new { envelope = new { type = "hello" } });
+        (await SendAsync(master.GetAsync($"{Settings}/{Hello}")))["result"]!["envelope"]!["type"]!.GetValue<string>().Should().Be("hello");
+
+        using var socket = Bearer(tenants.SlugA, token);
+        var admitted = await socket.GetAsync($"{Settings}?limit=1");
+        admitted.StatusCode.Should().Be(HttpStatusCode.OK);
+        admitted.Headers.Contains(ServiceNames.Headers.HistoryClamped).Should().BeFalse("the bridge refuses a limited reader");
+
+        const string ack = "aaps_clientcontrol_ack_tablet";
+        await PutAsync(master, ack, new { ack = new { counter = 1 } });
+        await SendAsync(client.GetAsync($"{Settings}/{ack}"));
+
+        await IsRefusedTokensAsync(client);
+    }
+
+    [Fact]
+    public async Task The_token_of_the_Nocturne_QR_code_without_commands_cannot_list_or_write_settings()
+    {
+        await using var tenants = await TwoTenantsAsync();
+        using var master = await SignInAsync(tenants.SlugA, await TokenAsync(tenants.SlugA, [Scope.HealthReadWrite, Scope.SettingsAdmin]));
+        await PutAsync(master, Offer, new { offer = new { wrappedB64 = "c2VjcmV0" } });
+        using var client = await SignInAsync(tenants.SlugA, await TokenAsync(tenants.SlugA, FollowerScopes));
+
+        await SendAsync(client.GetAsync(Entries));
+        (await client.GetAsync($"{Settings}?limit=500")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.PutAsJsonAsync($"{Settings}/{Hello}", new { date = 1, app = "AAPS" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    /// <summary>Writes a settings document as AAPS does, whose <c>date</c> is a constant.</summary>
+    private static Task<JsonNode> PutAsync(HttpClient phone, string identifier, object content)
+    {
+        var doc = JsonSerializer.SerializeToNode(content)!.AsObject();
+        doc["date"] = 946_684_800_001;
+        doc["utcOffset"] = 0;
+        doc["app"] = "AAPS";
+        return SendAsync(phone.PutAsJsonAsync($"{Settings}/{identifier}", doc));
     }
 
     /// <summary>The requests of <c>ClientTokens.tokenFor</c>, in its order and with its bodies.</summary>
