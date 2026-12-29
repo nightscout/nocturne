@@ -547,8 +547,8 @@ public class MemberInviteController : ControllerBase
     /// <summary>
     /// Sets what a team's access to the current tenant gives: its roles, the 24-hour limit and the end, sent
     /// whole. With <c>seen</c>, only what differs from it is changed, and the rest stays as it is stored. Bounded by the
-    /// caller's own access and credential, as an approval is, and not by the link the access was made from. No staff member is sent back to waiting, and each staff decision and the switch
-    /// stay as they are. Only an owner may.
+    /// caller's own access and credential, as an approval is, and not by the link the access was made from. No staff
+    /// member is sent back to waiting, and each staff decision and the switch stay as they are. Only an owner may.
     /// </summary>
     [HttpPut("team-access/{teamId:guid}")]
     [RequireScope(Scope.MembersManage)]
