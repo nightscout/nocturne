@@ -26,18 +26,14 @@ public sealed class GlookoXtConnectControllerTests
 
     public GlookoXtConnectControllerTests()
     {
-        _config.Setup(c => c.SaveSecretsAsync(
-                "glookoxt", It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(), It.IsAny<ConnectorSecretSaver?>(),
-                It.IsAny<CancellationToken>()))
-            .Callback((string _, Dictionary<string, string> secrets, string? _, ConnectorSecretSaver? _, CancellationToken _) =>
+        _config.Setup(c => c.SaveConfigurationWithSecretsAsync(
+                "glookoxt", It.IsAny<JsonDocument>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<string?>(),
+                CancellationToken.None))
+            .Callback((string _, JsonDocument saved, Dictionary<string, string> secrets, string? _, CancellationToken _) =>
             {
+                _settings = saved.RootElement.Clone();
                 foreach (var (key, value) in secrets) _secrets[key] = value;
             });
-        _config.Setup(c => c.SaveConfigurationAsync(
-                "glookoxt", It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(),
-                It.IsAny<CancellationToken>()))
-            .Callback((string _, JsonDocument saved, string? _, IReadOnlyCollection<UnreadableAddress>? _, CancellationToken _) =>
-                _settings = saved.RootElement.Clone());
     }
 
     private GlookoXtConnectController Controller(bool turnedOn = true)

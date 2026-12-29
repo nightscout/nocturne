@@ -85,10 +85,15 @@ public class GlookoXtConnectController(
         if (Refusal(answer, "that code") is { } refusal)
             return refusal;
 
-        await configService.SaveSecretsAsync(
-            ConnectorName, new Dictionary<string, string> { ["accessToken"] = answer.Token! },
-            User.Identity?.Name ?? Actor, saver: null, ct);
-        await PersistEmailAsync(email, ct);
+        // One write, not cancelled by a closed tab: a token beside the email of another account would read that
+        // account from where the other one was left.
+        var existing = (await configService.GetConfigurationAsync(ConnectorName, CancellationToken.None))?.Configuration;
+        var settings = existing is null ? [] : JsonNode.Parse(existing.RootElement.GetRawText())!.AsObject();
+        settings["email"] = email;
+        using var merged = JsonDocument.Parse(settings.ToJsonString());
+        await configService.SaveConfigurationWithSecretsAsync(
+            ConnectorName, merged, new Dictionary<string, string> { ["accessToken"] = answer.Token! },
+            User.Identity?.Name ?? Actor, CancellationToken.None);
         logger.LogInformation("Glooko XT connect completed");
 
         return Ok(new GlookoXtConnectCompleteResponse
@@ -111,26 +116,6 @@ public class GlookoXtConnectController(
         _ => Problem(
             detail: "Glooko XT did not answer. Try again later.", statusCode: StatusCodes.Status503ServiceUnavailable),
     };
-
-    /// <summary>
-    /// Writes the email into the stored settings, which a save replaces as a whole. A failure leaves the token
-    /// stored, and the person can still enter the email in the form.
-    /// </summary>
-    private async Task PersistEmailAsync(string email, CancellationToken ct)
-    {
-        try
-        {
-            var existing = (await configService.GetConfigurationAsync(ConnectorName, ct))?.Configuration;
-            var settings = existing is null ? [] : JsonNode.Parse(existing.RootElement.GetRawText())!.AsObject();
-            settings["email"] = email;
-            using var merged = JsonDocument.Parse(settings.ToJsonString());
-            await configService.SaveConfigurationAsync(ConnectorName, merged, User.Identity?.Name ?? Actor, ct: ct);
-        }
-        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
-        {
-            logger.LogWarning(ex, "Glooko XT connect: could not store the email of the account");
-        }
-    }
 }
 
 public class GlookoXtRequestCodeRequest
