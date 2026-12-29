@@ -31,7 +31,7 @@ public class HelmIngressPathsTests
         var toTheApi = environment
             .Where(entry => entry.Key.EndsWith("__MATCH__PATH", StringComparison.Ordinal)
                 && environment[entry.Key.Replace("__MATCH__PATH", "__CLUSTERID")] == "cluster_nocturne-api"
-                && !environment.ContainsKey(entry.Key.Replace("__MATCH__PATH", "__MATCH__HEADERS__0__NAME")))
+                && environment.GetValueOrDefault(entry.Key.Replace("__MATCH__PATH", "__MATCH__HEADERS__0__NAME")) != "Cookie")
             .Select(entry => Regex.Replace(entry.Value, @"/\{\*\*[^}]+\}$", ""))
             .Distinct()
             .ToList();

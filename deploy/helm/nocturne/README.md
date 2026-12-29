@@ -175,7 +175,7 @@ The web app gets every path except the ones that the API serves itself: `/.well-
 
 Some versions of ingress-nginx, such as 1.12.0, 1.12.1 and 1.13.0, refuse a path with a dot: `path /.well-known cannot be used with pathType Prefix`. Update ingress-nginx, or set `ingress.api.pathType: ImplementationSpecific`, which ingress-nginx also reads as a prefix. Do not set it for a controller that reads such a path as an exact match, such as the AWS Load Balancer Controller.
 
-The API and the web app take the caller's address from the rightmost `X-Forwarded-For` entry, so the ingress controller must set or append it. If a CDN or another proxy is in front of the controller, set the controller to trust that proxy and to pass on the address of the visitor. Otherwise the limits that Nocturne keeps for each address count all visitors as one.
+The API and the web app take the caller's address from the rightmost `X-Forwarded-For` entry, so the ingress controller must set or append it. If a CDN or another proxy is in front of the controller, the rightmost entry must still be the visitor. ingress-nginx does this with `use-forwarded-headers`. A controller that adds the address of the proxy to the end does not, and the limits that Nocturne keeps for each address then count all visitors as one.
 
 ## Developing the chart
 
