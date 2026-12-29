@@ -578,6 +578,9 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
             "The button also brings your plan to the site. Nocturne asks you before it uses the plan.",
           ]
         : []),
+      ...(reader.carries && reader.moves
+        ? ["Connect only Nightscout in the setup. The apps move later, in the order of this plan."]
+        : []),
     ],
     device: "here",
     action: { label: "Open my site", path: "/setup", setup: "start" },

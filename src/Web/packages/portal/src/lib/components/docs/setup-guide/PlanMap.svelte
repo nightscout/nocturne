@@ -75,6 +75,14 @@
     guide.products.length > 0 &&
       plan.chapters.every((chapter) => chapter.id !== "site" || guide.finished(chapter))
   );
+  /** An app that sends to Nightscout stays there until nobody looks at Nightscout any more. */
+  const sendersWait = $derived(
+    plan.chapters.some(
+      ({ steps, waitsFor }) =>
+        steps.some((step) => step.kind === "check-nobody-uses-nightscout" && !guide.isDone(step)) ||
+        waitsFor.some((reason) => reason === "followers" || reason === "new-owner")
+    )
+  );
   // A phone shows only the parts that come first.
   const wide = new MediaQuery("min-width: 64rem");
   const restOpen = untrack(() => wide.current || guide.glucoseShows);
@@ -378,6 +386,12 @@
           <p class="mb-3 text-sm text-muted-foreground">
             Your Nocturne can show what is left of the plan. It asks you before it uses the plan.
           </p>
+          {#if sendersWait}
+            <p class="mb-3 text-sm">
+              Do not connect an app that sends to Nightscout yet. The other people move first, in
+              the order of this plan.
+            </p>
+          {/if}
           <SiteButton
             label="Open my site with this plan"
             path="/setup"

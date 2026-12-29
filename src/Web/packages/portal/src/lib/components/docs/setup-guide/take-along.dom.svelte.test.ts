@@ -198,6 +198,25 @@ describe("the plan for the setup of Nocturne", () => {
     expect(link).toContain("loop");
   });
 
+  it("tells nobody to connect an app that sends to Nightscout before the other people moved", () => {
+    const wait = "Do not connect an app that sends to Nightscout yet";
+    plan({ ...PLAN, start: ["both"] });
+    show(PlanMap, {});
+    expect(text()).toContain(wait);
+    guide.finish(steps().find(({ kind }) => kind === "check-nobody-uses-nightscout")!);
+    show(PlanMap, {});
+    expect(text()).not.toContain(wait);
+
+    const openSite = (start: string) => {
+      guide.answer("start", [start]);
+      const { id } = steps().find(({ kind }) => kind === "open-site")!;
+      show(StepScreen, { place: guide.find(id)!, stuck: false });
+      return text();
+    };
+    expect(openSite("nightscout")).toContain("Connect only Nightscout in the setup");
+    expect(openSite("new")).not.toContain("Connect only Nightscout");
+  });
+
   it("is left out when the setup has no step for anything in it", () => {
     plan({ glucose: ["meter"], insulin: ["pen"], places: ["bed"], displays: ["clock"] });
     expect(guide.products).toEqual([]);
