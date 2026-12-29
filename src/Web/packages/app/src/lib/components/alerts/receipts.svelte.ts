@@ -1,9 +1,11 @@
 import {
   AlertActorKind,
   AlertTimelineEntryKind,
+  AlertUndeliveredReason,
   type AlertReceiptResponse,
   type AlertTimelineEntryResponse,
 } from "@nocturne/api-client";
+import { deviceKindLabel } from "#lib/utils/device-kind-labels.js";
 import { formatClock, formatDayTime, formatList } from "#lib/utils/formatting.js";
 
 /** How an alarm's receipts and timeline name who did something, from the name the server gives. */
@@ -103,6 +105,17 @@ export function timelineEntryText(
       return entry.soundPlayed
         ? `Shown on ${entry.actorName}, with sound`
         : `Shown on ${entry.actorName}, without sound`;
+    case AlertTimelineEntryKind.Undelivered: {
+      const device = deviceKindLabel(entry.undeliveredTo ?? undefined);
+      switch (entry.undeliveredReason) {
+        case AlertUndeliveredReason.NotSetUp:
+          return `Not delivered to a ${device}: none is set up for this alert`;
+        case AlertUndeliveredReason.RateLimited:
+          return `Not delivered to a ${device}: there were too many alerts in one minute`;
+        default:
+          return `Not delivered to a ${device}: none that can show it was connected`;
+      }
+    }
     default:
       if (entry.actorKind !== AlertActorKind.Screen) return `Seen by ${actor}`;
       return entry.actorName ? `Seen at ${entry.actorName}` : "Seen at a TV";

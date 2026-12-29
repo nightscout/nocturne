@@ -386,7 +386,8 @@ public class ClientDeviceService : IClientDeviceService
 
     /// <summary>
     /// Records the latest send of each alert the device now alerts for as delivered, when it was recorded as
-    /// <see cref="DeviceActionProvider.NotConnected"/> or has no outcome yet. A device that was away, or one
+    /// <see cref="DeviceActionProvider.NotConnected"/> or <see cref="DeviceActionProvider.RateLimited"/>, or has no
+    /// outcome yet. A device that was away, or one
     /// that polls because its live connection failed, takes the alert here. Nothing that fails or is slow
     /// here keeps the alert from the device: the next snapshot records it.
     /// </summary>
@@ -403,7 +404,8 @@ public class ClientDeviceService : IClientDeviceService
             var unrecorded = await db.AlertDeliveries
                 .Where(d => d.ChannelType == ChannelType.DeviceAction && d.Destination == kind
                     && (d.Status == "pending"
-                        || (d.Status == "failed" && d.LastError == DeviceActionProvider.NotConnected))
+                        || (d.Status == "failed" && (d.LastError == DeviceActionProvider.NotConnected
+                            || d.LastError == DeviceActionProvider.RateLimited)))
                     && opened.Contains(d.AlertInstance!.AlertExcursionId)
                     && (d.AlertInstance!.RenotifiedAt == null || d.CreatedAt >= d.AlertInstance!.RenotifiedAt))
                 .Select(d => d.Id)

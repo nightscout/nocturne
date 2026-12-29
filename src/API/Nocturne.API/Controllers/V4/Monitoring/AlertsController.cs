@@ -788,7 +788,8 @@ public class HistoryExcursionResponse
     public List<AlertReceiptResponse> Receipts { get; set; } = [];
 
     /// <summary>
-    /// What was done to it and who did it (snoozed, acknowledged, muted, seen), oldest first: every
+    /// What was done to it and who did it (snoozed, acknowledged, muted, seen), the screens that showed it and
+    /// the kinds of device it did not reach, oldest first: every
     /// actor's entries for a caller with an account, only its own for a share or guest link.
     /// </summary>
     public List<AlertTimelineEntryResponse> Timeline { get; set; } = [];
@@ -869,6 +870,12 @@ public class AlertTimelineEntryResponse
     /// <summary>For a <c>shown</c> entry, whether the screen played a sound; null for any other entry.</summary>
     public bool? SoundPlayed { get; set; }
 
+    /// <inheritdoc cref="AlertTimelineEntry.UndeliveredTo"/>
+    public string? UndeliveredTo { get; set; }
+
+    /// <inheritdoc cref="AlertTimelineEntry.UndeliveredReason"/>
+    public AlertUndeliveredReason? UndeliveredReason { get; set; }
+
     internal static List<AlertTimelineEntryResponse> From(IEnumerable<AlertTimelineEntry> entries) =>
         entries.Select(e => new AlertTimelineEntryResponse
         {
@@ -879,6 +886,8 @@ public class AlertTimelineEntryResponse
             SnoozedUntil = e.SnoozedUntil,
             SupersededBy = e.SupersededBy,
             SoundPlayed = e.SoundPlayed,
+            UndeliveredTo = e.UndeliveredTo,
+            UndeliveredReason = e.UndeliveredReason,
         }).ToList();
 }
 
