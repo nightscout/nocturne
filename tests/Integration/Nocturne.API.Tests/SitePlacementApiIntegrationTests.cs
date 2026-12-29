@@ -187,15 +187,15 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
     {
         await EventAsync(Now.AddHours(-1), site: new { zone = "Back Left Buttock" });
         await SettleHistoryAsync();
-        var site = (await ListAsync()).Should().ContainSingle().Subject;
+        var id = (Guid)(await ListAsync()).Should().ContainSingle().Subject!["id"]!;
         await ReadAsync(await AuthenticatedClient.PutAsJsonAsync(
-            $"{Placements}/{(string)site!["id"]!}", new { zone = "Back Left Buttock", notes = "a lump" }));
+            $"{Placements}/{id}", new { zone = "Back Left Buttock", notes = "a lump" }));
         var identifier = (string)(await ReadAsync(await AuthenticatedClient.GetAsync("/api/v3/treatments")))["result"]![0]!["identifier"]!;
         (await AuthenticatedClient.DeleteAsync($"/api/v3/treatments/{identifier}?permanent=true")).IsSuccessStatusCode.Should().BeTrue();
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         (await db.SitePlacements.IgnoreQueryFilters().CountAsync()).Should().Be(0);
-        var audit = await db.MutationAuditLog.AsNoTracking().Where(a => a.EntityType == "SitePlacement").ToListAsync();
+        var audit = await db.MutationAuditLog.AsNoTracking().Where(a => a.EntityId == id).ToListAsync();
         audit.Should().Contain(a => a.Action == "update").And.OnlyContain(a => a.ChangesJson == null, "what the erased site was is erased too");
     }
 
