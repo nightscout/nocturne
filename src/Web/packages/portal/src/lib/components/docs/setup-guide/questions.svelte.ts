@@ -88,6 +88,10 @@ function sensors(): Option[] {
     ...matrix.sensors.map(({ id, name, maker }) => ({
       id,
       title: name,
+      description:
+        SENSOR_ACCOUNT[id] === null
+          ? "Nobody checked yet that Nocturne can read it directly."
+          : undefined,
       search: words("cgm", maker, wordsOf(SENSOR_ACCOUNT[id])),
       ...deviceLook("sensor", id),
     })),
@@ -215,6 +219,13 @@ export function answerElsewhere(
   );
   // The words of an account also find the devices behind it, so a name that fits comes first.
   return all.find(({ title }) => title.toLowerCase().includes(term)) ?? all[0];
+}
+
+/** What a person can still do when a search finds no answer in any question. */
+export function noAnswerText(id: QuestionId): string {
+  return id === "glucose"
+    ? "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
+    : "There is no answer with that name. You can continue without it, and the rest of the guide works.";
 }
 
 export function question(id: QuestionId, asker: Asker): Question {

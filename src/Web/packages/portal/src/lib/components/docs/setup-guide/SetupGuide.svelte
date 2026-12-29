@@ -8,6 +8,7 @@
   import PlanMap from "./PlanMap.svelte";
   import QuestionScreen from "./QuestionScreen.svelte";
   import { screenOf } from "./screens.js";
+  import { titleOf } from "./titles.svelte.js";
   import WelcomeBack from "./WelcomeBack.svelte";
 
   onMount(() => guide.start());
@@ -21,6 +22,11 @@
       return screenOf(started ? "#map" : "");
     }
     return started || asked.kind === "question" ? asked : screenOf("");
+  });
+
+  const title = $derived(titleOf(screen, guide));
+  $effect(() => {
+    document.title = title;
   });
 
   afterNavigate(({ type }) => {

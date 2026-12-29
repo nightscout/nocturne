@@ -15,7 +15,7 @@
   import NodeTile from "./NodeTile.svelte";
   import PictureStrip from "./PictureStrip.svelte";
   import { open } from "./open.js";
-  import { answerElsewhere, searched } from "./questions.svelte.js";
+  import { answerElsewhere, noAnswerText, searched } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
   import { chapterTitle } from "./text.svelte.js";
   import { QUESTION_IDS, type Option, type QuestionId } from "./types.js";
@@ -62,7 +62,8 @@
   let nameField = $state<HTMLElement | null>(null);
   let help = $state<HTMLElement | null>(null);
 
-  const showsSearch = $derived(searching || current.options.length >= LONG);
+  const isLong = $derived(current.options.length >= LONG);
+  const showsSearch = $derived(searching || isLong);
   const shown = $derived(searched(current.options, query));
   const groups = $derived([...new Set(shown.map((option) => option.group))]);
   // Someone who types "Loop" at the first question learns that it comes later.
@@ -134,6 +135,12 @@
     proceed();
   }
 
+  /** The group itself moves only the focus while nothing is selected, and a radio group selects. */
+  function selectFocused({ key }: KeyboardEvent) {
+    const focused = document.activeElement?.closest<HTMLElement>("[role=radio]")?.dataset.value;
+    if (chosen.length === 0 && /^Arrow/.test(key) && focused) void chooseOne(focused);
+  }
+
   async function startSearch() {
     searching = true;
     await tick();
@@ -161,6 +168,42 @@
       {/if}
     </span>
   </span>
+{/snippet}
+
+{#snippet unsure()}
+  <div class="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+    <Button
+      variant="subtle"
+      size="inline"
+      class="min-h-11"
+      aria-expanded={helping}
+      aria-controls="{uid}-help"
+      onclick={toggleHelp}
+    >
+      I'm not sure
+    </Button>
+    {#if !showsSearch}
+      <Button variant="subtle" size="inline" class="min-h-11" onclick={startSearch}>
+        <Search aria-hidden="true" />
+        Search
+      </Button>
+    {/if}
+  </div>
+  <div id="{uid}-help" bind:this={help} tabindex="-1" class="scroll-mb-28 outline-none">
+    {#if helping}
+      <div class="mt-2 max-w-prose rounded-lg bg-muted/50 p-4">
+        <p class="font-medium">That is fine.</p>
+        {#each current.help as line (line)}
+          <p class="mt-2 text-sm text-muted-foreground">{line}</p>
+        {/each}
+        {#if !editing}
+          <Button class="mt-4" variant="outline" onclick={leaveOpen}>
+            Continue without an answer
+          </Button>
+        {/if}
+      </div>
+    {/if}
+  </div>
 {/snippet}
 
 <div class="grid grid-cols-1 gap-16 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
@@ -204,18 +247,19 @@
         />
       </InputGroup.Root>
     {/if}
+    <!-- Below a long list, nobody finds it. -->
+    {#if isLong}{@render unsure()}{/if}
 
     <div class="mt-6">
-      {#if shown.length === 0}
-        <p class="max-w-prose text-muted-foreground">
-          {#if elsewhere}
-            {elsewhere.title} is an answer to a different question: “{elsewhere.question}”
-          {:else}
-            There is no answer with that name. You can continue without it, and the rest of the
-            guide works.
-          {/if}
-        </p>
-      {:else if current.several}
+      <!-- The region is there before its text, so that a screen reader says the text. -->
+      <p class="max-w-prose text-muted-foreground" aria-live="polite" data-no-answer>
+        {#if elsewhere}
+          {elsewhere.title} is an answer to a different question: “{elsewhere.question}”
+        {:else if shown.length === 0}
+          {noAnswerText(id)}
+        {/if}
+      </p>
+      {#if shown.length > 0 && current.several}
         <div role="group" aria-labelledby="guide-heading" class="space-y-6">
           {#each groups as group (group)}
             <div>
@@ -246,10 +290,11 @@
             </div>
           {/each}
         </div>
-      {:else}
+      {:else if shown.length > 0}
         <RadioGroup
           value={chosen[0] ?? ""}
           onValueChange={chooseOne}
+          onkeydown={selectFocused}
           aria-labelledby="guide-heading"
           class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
         >
@@ -282,47 +327,13 @@
       </div>
     {/if}
 
-    <div class="mt-3 flex flex-wrap gap-x-6 gap-y-2">
-      <Button
-        variant="subtle"
-        size="inline"
-        class="min-h-11"
-        aria-expanded={helping}
-        aria-controls="{uid}-help"
-        onclick={toggleHelp}
-      >
-        I'm not sure
-      </Button>
-      {#if !showsSearch}
-        <Button variant="subtle" size="inline" class="min-h-11" onclick={startSearch}>
-          <Search aria-hidden="true" />
-          Search
-        </Button>
-      {/if}
-    </div>
-    <div
-      id="{uid}-help"
-      bind:this={help}
-      tabindex="-1"
-      class="scroll-mb-28 outline-none sm:scroll-mb-8"
-    >
-      {#if helping}
-        <div class="mt-2 max-w-prose rounded-lg bg-muted/50 p-4">
-          <p class="font-medium">That is fine.</p>
-          {#each current.help as line (line)}
-            <p class="mt-2 text-sm text-muted-foreground">{line}</p>
-          {/each}
-          {#if !editing}
-            <Button class="mt-4" variant="outline" onclick={leaveOpen}>
-              Continue without an answer
-            </Button>
-          {/if}
-        </div>
-      {/if}
-    </div>
+    {#if !isLong}{@render unsure()}{/if}
 
+    <!-- With very large text the buttons need several rows, and would cover the answers. -->
     <div
-      class="sticky bottom-0 -mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0"
+      class="sticky bottom-0 -mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 max-[18rem]:static sm:mx-0 sm:px-0 {isLong
+        ? ''
+        : 'sm:static sm:border-0 sm:bg-transparent'}"
     >
       <!-- The region is there before its text, so that a screen reader says the text. -->
       <div aria-live="polite">
@@ -342,7 +353,7 @@
           </Button>
         </div>
       {:else}
-        <div class="flex items-center gap-2">
+        <div class="flex flex-wrap items-center gap-2">
           <Button size="lg" disabled={chosen.length === 0} onclick={proceed}>Continue</Button>
           <Button size="lg" variant="ghost-muted" onclick={leaveOpen}>Skip</Button>
           <Button size="lg" variant="ghost-muted" class="ml-auto" onclick={back}>
