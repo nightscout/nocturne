@@ -104,9 +104,11 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
     /// <summary>The app sends the dose of the document again, which holds a meal of another app by then.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ADoseSentAgain_LeavesTheCarbsOfTheMealWrittenOntoItsDocument(bool edited)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ADoseSentAgain_LeavesTheCarbsOfTheMealWrittenOntoItsDocument(bool edited, bool doseStays)
     {
         await LeaveADocumentForThePumpAsync();
         var id = MongoObjectId.NewObjectId();
@@ -122,8 +124,11 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await UploadAsync("v1 POST", Uploaded(2));
         await AssertTotalAsync(2, grams);
 
-        await TakeBackAsync("v1 POST", Uploaded(2, isValid: false));
-        await AssertTotalAsync(2, grams);
+        if (!doseStays)
+        {
+            await TakeBackAsync("v1 POST", Uploaded(2, isValid: false));
+            await AssertTotalAsync(2, grams);
+        }
 
         await TakeBackAsync("v1 POST", MealOfALoop(id, isValid: false));
         await AssertTotalAsync(2, 0);

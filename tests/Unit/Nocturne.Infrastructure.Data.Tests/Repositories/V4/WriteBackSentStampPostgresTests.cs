@@ -923,6 +923,20 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
     }
 
     [Fact]
+    public async Task A_deleted_row_that_was_only_carried_was_sent_and_had_no_document()
+    {
+        var own = BolusFrom("app", "app-1");
+        var carried = BolusFrom("loop", "loop-1", kept: WriteBackFingerprint.OnlyCarried + Sent);
+        await StoreAsync(own, carried);
+        await DeleteAsync(own, byPerson: false);
+        await DeleteAsync(carried, byPerson: false);
+        var keys = new DecomposedTreatmentKeys(Contexts(), _time);
+
+        (await keys.GetSentDeletedRowsAsync([own.Id, carried.Id])).Should().BeEquivalentTo([own.Id, carried.Id]);
+        (await keys.GetDeletedRowsWithADocumentAsync([own.Id, carried.Id])).Should().Equal(own.Id);
+    }
+
+    [Fact]
     public async Task What_was_taken_back_unsent_had_no_document()
     {
         var app = BolusFrom("app", "app-1", kept: null);
