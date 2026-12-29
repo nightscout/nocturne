@@ -46,8 +46,13 @@ spec:
     metadata:
       labels: {{- include "nocturne.labels" . | nindent 8 }}
     spec:
-      restartPolicy: OnFailure
+      # With OnFailure, the pod and its log go away with the last failure.
+      restartPolicy: Never
+      {{- if not .Values.serviceAccount.create }}
       serviceAccountName: {{ include "nocturne.serviceAccountName" . }}
+      {{- end }}
+      # On a first install this hook runs before Helm makes the chart's own ServiceAccount.
+      automountServiceAccountToken: false
       securityContext: {{- toYaml .Values.podSecurityContext | nindent 8 }}
       {{- with .Values.image.pullSecrets }}
       imagePullSecrets: {{- toYaml . | nindent 8 }}

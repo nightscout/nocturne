@@ -36,7 +36,8 @@ internal sealed record DocumentSends(
 /// </para>
 /// </remarks>
 internal sealed class ServedDocuments(
-    OverlappingWrites writes, IServiceScopeFactory scopes, ITenantAccessor tenant, ILogger<ServedDocuments> logger)
+    OverlappingWrites writes, IServiceScopeFactory scopes, ITenantAccessor tenant, ICategoryReadContext writer,
+    ILogger<ServedDocuments> logger)
 {
     private const string Actor = "overlapping-write:read";
 
@@ -100,6 +101,27 @@ internal sealed class ServedDocuments(
 
     /// <inheritdoc cref="OverlappingWrites.IsDeletedUpstream"/>
     public bool IsDeletedUpstream(string id, long? since) => writes.IsDeletedUpstream(KeyOf(id), since);
+
+    /// <summary>
+    /// <paramref name="answered"/> as it is stored, for the events of its write. A writer whose history clamp hides the
+    /// record is answered only what they sent of it: told of that, clients and upstream would lose what the record kept.
+    /// No clamped credential receives the events.
+    /// </summary>
+    public async Task<T> AsStoredAsync<T>(T answered) where T : class
+    {
+        if (!writer.IsHistoryClamped || IdOf(answered) is not { } id)
+            return answered;
+
+        try
+        {
+            return (await ReadAsync(typeof(T), [id])).GetValueOrDefault(id) as T ?? answered;
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            logger.LogWarning(ex, "A document a clamped writer changed could not be read before it is sent");
+            return answered;
+        }
+    }
 
     /// <summary>
     /// Runs <paramref name="send"/>, the live events of a committed write, then sends each document another write

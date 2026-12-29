@@ -211,7 +211,11 @@ public class PatientDeviceRepository : IPatientDeviceRepository
             ?? throw new KeyNotFoundException($"PatientDevice {id} not found");
 
         entity.DeletedAt = _time.GetUtcNow().UtcDateTime;
-        await SaveAsync(ctx, IsCgm(entity.DeviceCategory), unexplained: false, ct);
+        // One still listed can have been a CGM before the change that listed it.
+        var unexplained = IsCgm(entity.DeviceCategory) || entity.UnexplainedSince is not null;
+        if (unexplained)
+            entity.UnexplainedSince = entity.DeletedAt;
+        await SaveAsync(ctx, IsCgm(entity.DeviceCategory), unexplained, ct);
     }
 
     /// <inheritdoc />
@@ -282,39 +286,39 @@ public class PatientDeviceRepository : IPatientDeviceRepository
     public async Task<IReadOnlyList<UnexplainedDevice>> GetUnexplainedAsync(CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        var entities = await ctx.PatientDevices.AsNoTracking()
+        var entities = await ctx.PatientDevices.IncludingDeleted().AsNoTracking()
             .Where(e => e.UnexplainedSince != null)
             .OrderBy(e => e.UnexplainedSince).ThenBy(e => e.Id)
             .ToListAsync(ct);
-        return [.. entities.Select(e => new UnexplainedDevice(PatientDeviceMapper.ToDomainModel(e), e.UnexplainedSince!.Value))];
+        return [.. entities.Select(e => new UnexplainedDevice(
+            PatientDeviceMapper.ToDomainModel(e), e.UnexplainedSince!.Value, e.DeletedAt is not null))];
     }
 
     /// <inheritdoc />
     public async Task<bool> MarkExplainedAsync(UnexplainedDevice device, CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        return await ctx.PatientDevices
+        return await ctx.PatientDevices.IncludingDeleted()
             .Where(e => e.Id == device.Device.Id && e.UnexplainedSince == device.Since)
             .ExecuteUpdateAsync(u => u.SetProperty(e => e.UnexplainedSince, (DateTime?)null), ct) > 0;
     }
 
     /// <inheritdoc />
-    public async Task<bool> MarkUnexplainedAsync(Guid id, CancellationToken ct = default)
+    public async Task MarkUnexplainedAsync(Guid id, CancellationToken ct = default)
     {
         await using var ctx = await _contextFactory.CreateAsync(ct);
-        return await ctx.ExecuteInTransactionAsync(token => ListUnexplainedAsync(ctx, [id], token), ct: ct) > 0;
+        await ctx.ExecuteInTransactionAsync(token => ListUnexplainedAsync(ctx, [id], token), ct);
     }
 
-    private async Task<int> ListUnexplainedAsync(NocturneDbContext ctx, IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    private async Task ListUnexplainedAsync(NocturneDbContext ctx, IReadOnlyCollection<Guid> ids, CancellationToken ct)
     {
         var since = _time.GetUtcNow().UtcDateTime;
-        var listed = await ctx.PatientDevices
+        var listed = await ctx.PatientDevices.IncludingDeleted()
             .Where(e => ids.Contains(e.Id))
             .ExecuteUpdateAsync(u => u.SetProperty(e => e.UnexplainedSince, since), ct);
         if (listed > 0)
             // Stryker disable once Statement,Boolean : the request is a no-op off PostgreSQL, so no SQLite unit test can tell it apart; the PostgreSQL integration tests pin the job it names
             await RequestExplainAsync(ctx, ct);
-        return listed;
     }
 
     private static Task RequestExplainAsync(NocturneDbContext ctx, CancellationToken ct) =>
