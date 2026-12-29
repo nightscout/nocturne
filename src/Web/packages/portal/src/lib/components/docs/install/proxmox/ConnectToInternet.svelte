@@ -5,4 +5,4 @@
 </script>
 
 <ConnectDirect />
-<More><ConnectProxy /></More>
+<More title="If you use your own reverse proxy"><ConnectProxy /></More>

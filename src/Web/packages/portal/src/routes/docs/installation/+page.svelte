@@ -47,7 +47,7 @@
       href: resolve("/docs/[...slug]", { slug: "installation/proxmox" }),
       logo: "/logos/proxmox.svg",
       title: "Proxmox VE",
-      desc: "One command in the shell of a Proxmox VE node makes a container and installs Nocturne in it. Run the command again to update or repair it.",
+      desc: "One command in the shell of a Proxmox VE node makes a container and installs Nocturne in it. Nocturne then updates itself. Run the command again to repair it.",
     },
     {
       id: "home-assistant",

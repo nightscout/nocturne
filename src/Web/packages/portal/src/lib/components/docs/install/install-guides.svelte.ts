@@ -117,6 +117,10 @@ export function installSections(id: SharedGuideId, reader: Reader = UNKNOWN): In
 const GUIDE_ONLY: Partial<Record<SharedGuideId, Readonly<Record<string, string | null>>>> = {
   "install-script": { connect: null },
   "oracle-cloud": { account: "before-you-start" },
+  proxmox: {
+    ports: "step-2-connect-nocturne-to-the-internet",
+    "run-again": "step-1-run-the-installer",
+  },
   portainer: { "template-url": "deploy", form: "deploy" },
   "home-assistant": { ports: "step-2-set-the-options" },
 };

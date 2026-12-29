@@ -33,7 +33,9 @@
             {#if description}
               <span class="mt-1 block text-sm text-muted-foreground">{description}</span>
             {/if}
-            <span class="mt-1 block text-sm text-muted-foreground">{facts}</span>
+            {#each facts as fact (fact)}
+              <span class="mt-1 block text-sm text-muted-foreground">{fact}</span>
+            {/each}
           </span>
         </span>
       </ChoiceCard>

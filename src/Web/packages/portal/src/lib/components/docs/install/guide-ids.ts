@@ -93,7 +93,9 @@ export function installSteps(guide: SharedGuideId, ownDomain = false): readonly 
         domain,
         check,
         { kind: "run-installer", section: "step-1-run-the-installer" },
-        { kind: "install-server", section: "step-2-connect-nocturne-to-the-internet" },
+        // The installer shows the address of the container, and then waits for the ports.
+        { kind: "open-ports", section: "ports" },
+        { kind: "install-server", section: "run-again" },
       ];
     case "portainer":
       return [

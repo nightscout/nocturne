@@ -1,6 +1,15 @@
 <script lang="ts">
-  import DnsRecords from "./dns-records.svx";
+  import { requireInstallGuide } from "../guide.svelte.js";
+  import HomeRecords from "../HomeRecords.svelte";
+
+  const guide = requireInstallGuide();
 </script>
 
-<p>On your router, forward ports <strong>80</strong> and <strong>443</strong> to Home Assistant.</p>
-<DnsRecords />
+<ol>
+  <li>
+    On your router, forward ports <strong>80</strong> and <strong>443</strong> to Home Assistant.
+  </li>
+  {#if !guide.duckDns}
+    <li><HomeRecords /></li>
+  {/if}
+</ol>

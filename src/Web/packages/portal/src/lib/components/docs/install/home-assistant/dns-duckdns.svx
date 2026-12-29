@@ -4,11 +4,3 @@ For a domain under `duckdns.org`, set **Domain** to a name under your DuckDNS na
 such as `nocturne.yourname.duckdns.org`. DuckDNS answers for every name under yours,
 so you do not create records. The DuckDNS app keeps the record pointed at your
 public address.
-
-For any other domain, create two **A** records at your domain provider. Both point at
-the public IP address of your home network:
-
-```text
-nocturne.example.com      A   <your public IP address>
-*.nocturne.example.com    A   <your public IP address>
-```

@@ -189,6 +189,7 @@ describe("a person without a site", () => {
       "get-domain",
       "check-server",
       "run-installer",
+      "open-ports",
       "install-server",
     ]);
     expect(kinds("portainer")).toEqual([

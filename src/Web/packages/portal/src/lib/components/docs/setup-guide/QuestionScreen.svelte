@@ -168,9 +168,9 @@
       {#if option.description}
         <span class="mt-0.5 block text-sm text-muted-foreground">{option.description}</span>
       {/if}
-      {#if option.facts}
-        <span class="mt-1 block text-sm text-muted-foreground">{option.facts}</span>
-      {/if}
+      {#each option.facts as fact (fact)}
+        <span class="mt-1 block text-sm text-muted-foreground">{fact}</span>
+      {/each}
     </span>
   </span>
 {/snippet}

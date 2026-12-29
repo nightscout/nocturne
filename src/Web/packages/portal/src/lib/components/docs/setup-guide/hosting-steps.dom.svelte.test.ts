@@ -1,6 +1,6 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { flushSync, tick } from "svelte";
+import { flushSync, tick, type Component } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { goto } from "$app/navigation";
 import { INSTALL_PLACE_IDS, suggestedGuide } from "#lib/components/docs/install/guide-ids.js";
@@ -162,11 +162,12 @@ describe.each(INSTALL_PLACE_IDS)("an own site on %s", (place) => {
 
   it("says the cost, the time and the delay before the person starts", () => {
     const { facts } = guide.question("server").options.find((option) => option.id === place)!;
-    expect(facts).toMatch(/^Cost: .+ Time: .+ Delay: .+/);
+    expect(facts!.map((fact) => fact.split(":")[0])).toEqual(["Cost", "Time", "Delay", "Later"]);
+    expect(facts![1]).toContain("The steps before it take longer.");
     guide.reachMap();
     show(PlanMap, {});
     // The preparation is the next part of the plan.
-    expect(document.querySelector("[data-facts]")?.textContent).toBe(facts);
+    expect(all("[data-facts] p").map((el) => el.textContent)).toEqual(facts);
   });
 });
 
@@ -188,7 +189,8 @@ const OWN_TEXT: Record<string, Record<string, string>> = {
   proxmox: {
     "check-server": "Proxmox VE 8.1 or newer",
     "run-installer": "proxmox-install.sh",
-    "install-server": "make a DHCP reservation",
+    "open-ports": "make a DHCP reservation",
+    "install-server": "proxmox-install.sh",
   },
   portainer: {
     "check-server": "A running Portainer instance",
@@ -224,7 +226,9 @@ it("keeps the details that a step does not need, closed", async () => {
   guide.answer("server", ["home-assistant"]);
   docsSite.set("example.com");
   await showStep("set-options");
-  const more = all("article details").find((el) => el.textContent!.startsWith("More about this"))!;
+  const more = all("article details").find((el) =>
+    el.textContent!.startsWith("Other ways to serve HTTPS")
+  )!;
   expect(more.hasAttribute("open")).toBe(false);
   expect(more.textContent).toContain("A reverse proxy");
   expect(more.textContent).toContain("certificate_files");
@@ -240,9 +244,112 @@ it("puts the Oracle account in a step of its own, before anything on the server"
 });
 
 it("says what each way to host costs, and whose job the updates and the backups are", () => {
-  const [hosted, own] = guide.question("hosting").options;
-  expect(hosted.facts).toMatch(/^Cost: .*updates and the backups/);
-  expect(own.facts).toMatch(/^Cost: .*Updates and backups are then your own job/);
+  const [hosted, own] = guide.question("hosting").options.map(({ facts }) => facts!.join(" "));
+  expect(hosted).toMatch(/^Cost: .*nocturne\.run does the updates and the backups/);
+  expect(own).toMatch(/^Cost: .*updates itself.*Home Assistant, you install each update.*backups/);
+});
+
+it("says that Nocturne updates itself only where Watchtower does it", () => {
+  const deploy = resolve(import.meta.dirname, "../../../../../../../../../deploy");
+  const file = (name: string) => readFileSync(resolve(deploy, name), "utf8");
+  /** A daily check of the images of Nocturne, which name no version. */
+  const updates = (bundle: string) => {
+    const compose = file(`${bundle}/docker-compose.yaml`);
+    const env = file(`${bundle}/.env.example`);
+    return (
+      /image: ".*\/watchtower:/.test(compose) &&
+      env.includes("WATCHTOWER_POLL_INTERVAL=86400") &&
+      /^NOCTURNE_API_IMAGE=.*:latest$/m.test(env) &&
+      /^NOCTURNE_WEB_IMAGE=.*:latest$/m.test(env) &&
+      // Watchtower looks only at a service with its label.
+      ["nocturne-api", "nocturne-web"].every((name) =>
+        new RegExp(`^  ${name}:\\n(?:(?!^  \\S).*\\n)*?.*watchtower\\.enable: "true"`, "m").test(
+          compose
+        )
+      )
+    );
+  };
+  const later = (place: string) =>
+    guide
+      .question("server")
+      .options.find(({ id }) => id === place)!
+      .facts!.at(-1);
+  expect(updates("docker-compose") && updates("portainer")).toBe(true);
+  // These installers start the release bundle for Docker Compose.
+  for (const installer of [
+    "install/install",
+    "oracle-cloud/oracle-cloud-install",
+    "proxmox/proxmox-install",
+  ]) {
+    expect(file(`${installer}.sh`), installer).toContain("docker compose up -d");
+    expect(file(`${installer}.sh`), installer).toContain("releases/");
+  }
+  for (const place of ["linux", "oracle-cloud", "proxmox", "portainer"]) {
+    expect(later(place), place).toMatch(
+      /^Later: Nocturne updates itself\. The backups .* your job/
+    );
+  }
+  expect(file("home-assistant/nocturne/Dockerfile")).not.toMatch(/watchtower/i);
+  expect(later("home-assistant")).toMatch(/^Later: you install each update/);
+});
+
+it.each(["home-assistant", "proxmox"])(
+  "has no DNS records on %s for a person with a DuckDNS name",
+  async (place) => {
+    guide.answer("server", [place]);
+    for (const [host, count] of [
+      ["name.duckdns.org", 0],
+      ["example.com", 1],
+    ] as const) {
+      docsSite.set(host);
+      await showStep("open-ports");
+      const records = all("article pre code").filter((el) => el.textContent!.includes(`*.${host}`));
+      expect(records, host).toHaveLength(count);
+      expect(/records/.test(document.querySelector("article")!.textContent!), host).toBe(count > 0);
+      const { sees } = stepText(stepOf("open-ports"), "get-ready", guide.stepReader);
+      expect(sees.includes("records"), host).toBe(count > 0);
+    }
+  }
+);
+
+it("has the command of Proxmox on both of its steps, and only the short answers open", async () => {
+  guide.answer("server", ["proxmox"]);
+  docsSite.set("name.duckdns.org");
+  for (const kind of ["run-installer", "install-server"] as const) {
+    await showStep(kind);
+    expect(document.querySelector("article pre code")!.textContent).toContain("proxmox-install.sh");
+  }
+  await showStep("run-installer");
+  const article = document.querySelector("article")!.cloneNode(true) as HTMLElement;
+  for (const more of article.querySelectorAll("details")) more.remove();
+  expect(article.textContent).toContain("name.duckdns.org");
+  expect(article.textContent).toContain("DuckDNS token");
+  expect(article.textContent).not.toContain("VLAN");
+  docsSite.set("example.com");
+  await showStep("run-installer");
+  const answers = all("article > ol, article ol")[0].textContent!;
+  expect(answers).not.toContain("DuckDNS");
+});
+
+it("sends a person to the ports of Proxmox while its installer waits for them", () => {
+  const script = readFileSync(
+    resolve(import.meta.dirname, "../../../../../../../../../deploy/proxmox/proxmox-install.sh"),
+    "utf8"
+  );
+  guide.answer("server", ["proxmox"]);
+  const says = (kind: StepKind) => stepText(stepOf(kind), "get-ready", guide.stepReader);
+  const [, words] = /“([^”]+)”/.exec(says("run-installer").sees)!;
+  // The installer says this before it waits.
+  expect(script).toContain(words);
+  expect(script.indexOf("  forward_notice\n")).toBeLessThan(script.indexOf("  run_installer ||"));
+  expect(says("run-installer").body.join(" ")).toContain("Go to the next step while it waits.");
+  expect(says("install-server").body[0]).toContain("only if the installer did not end with “Done”");
+});
+
+it("stops a person with the wrong Home Assistant at the first step", () => {
+  guide.answer("server", ["home-assistant"]);
+  const { body } = stepText(stepOf("get-domain"), "get-ready", guide.stepReader);
+  expect(body.join(" ")).toMatch(/Container and Home Assistant Core cannot install apps/);
 });
 
 it("offers a provider or a free server to a person who does not know the server", async () => {
@@ -446,7 +553,14 @@ describe("the new site", () => {
 
     const { asked, sees } = stepText(stepOf("open-site"), "site", guide.stepReader);
     expect(asked?.map(({ asks }) => asks)).toEqual([...labels, heading]);
-    expect(asked![0].answer).toContain("You cannot change it later.");
+    expect(asked![0].permanent).toBe("You cannot change the slug later.");
+    for (const [screen, props] of [
+      [StepScreen, { place: guide.find(stepOf("open-site").id)!, stuck: false }],
+      [OnePage, {}],
+    ] as [Component<Record<string, unknown>>, Record<string, unknown>][]) {
+      show(screen, props);
+      expect(all("strong").map((el) => el.textContent)).toContain(asked![0].permanent);
+    }
     expect(sees).toContain("Who is Nocturne for?");
     guide.answer("hosting", ["hosted"]);
     expect(stepText(stepOf("open-site"), "site", guide.stepReader).asked).toBeUndefined();
