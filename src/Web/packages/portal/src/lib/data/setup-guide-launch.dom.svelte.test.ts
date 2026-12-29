@@ -4,7 +4,8 @@ import { page } from "$app/state";
 import DocsSidebar from "#lib/components/DocsSidebar.svelte";
 import { guide } from "#lib/components/docs/setup-guide/guide.svelte.js";
 import SetupGuide from "#lib/components/docs/setup-guide/SetupGuide.svelte";
-import SetupGuideLink from "#lib/components/docs/SetupGuideLink.svelte";
+import DocsPage from "../../routes/docs/+page.svelte";
+import InstallationPage from "../../routes/docs/installation/+page.svelte";
 
 const launch = vi.hoisted(() => ({ SETUP_GUIDE_LISTED: false }));
 vi.mock("#lib/data/setup-guide-launch.js", () => launch);
@@ -51,12 +52,19 @@ describe.each([false, true])("with the switch at %s", (listed) => {
     expect(llmsTxt(SITE, []).includes(`(${SITE}${PATH})`)).toBe(listed);
   });
 
-  it("the docs follow it", () => {
-    for (const place of [DocsSidebar, SetupGuideLink]) {
-      during(place, () =>
-        expect(document.querySelector(`a[href="${PATH}"]`) !== null).toBe(listed)
-      );
+  it("the docs follow it, and the pages say what the guide is", () => {
+    const link = () => document.querySelector(`a[href="${PATH}"]`);
+    during(DocsSidebar, () => expect(link() !== null).toBe(listed));
+    for (const place of [DocsPage, InstallationPage]) {
+      during(place, () => {
+        expect(link() !== null).toBe(listed);
+        expect(document.body.textContent.includes("get a plan with each step")).toBe(listed);
+      });
     }
+    during(InstallationPage, () => {
+      const first = document.querySelector("a");
+      expect(first === link()).toBe(listed);
+    });
   });
 
   it("only the front page of the guide can be in search", () => {
