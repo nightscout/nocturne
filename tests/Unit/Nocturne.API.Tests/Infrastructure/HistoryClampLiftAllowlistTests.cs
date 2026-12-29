@@ -86,6 +86,8 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.GetCompletersAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.MoveEndAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TrackerRepository.cs: TrackerRepository.ReopenCompletedByAsync",
+        // Deleting a tenant deletes every row it has, whoever asks, and answers no row.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantDrain.cs: TenantDrain.OverDeadRowsAsync",
         // The records that came to stand for a change go to the trackers only, for the same decision.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/Deduplication/TrackerRepicks.cs: TrackerRepicks.TellAsync",
         // The stamp of what write-back is sending and sent reaches rows the clamp hides, and returns only a count.
@@ -193,11 +195,13 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/V4RepositoryBase.cs: V4RepositoryBase.StampNoEarlierAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/StateSpanLegacyKeys.cs: StateSpanLegacyKeys.GetHeldLegacyIdsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetHeldLegacyIdsAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetDeletedAfterReplacedAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetStoredGroupRowsAsync",
         // The rows at a re-sent treatment's time decide only which stored treatment it is written over. The writer is
         // answered what it sent, under that treatment's id.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetStoredAtAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceStatusExtrasRepository.cs: DeviceStatusExtrasRepository.FindStoredAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DeviceStatusExtrasRepository.cs: DeviceStatusExtrasRepository.FindUploadedAsync",
         // The client ids held under a re-sent treatment's synthetic and content ids decide only the id it is
         // written under, and whether a user delete of its own record skips it; no row reaches the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetHeldClientIdsAsync",

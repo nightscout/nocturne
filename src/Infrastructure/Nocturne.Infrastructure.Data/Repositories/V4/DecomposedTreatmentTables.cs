@@ -180,6 +180,9 @@ public abstract class DecomposedTreatmentTable(Type model)
     internal abstract Task<List<HeldClientIds>> HeldClientIdsAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
 
+    /// <summary>The rows stored under <paramref name="legacyIdForms"/>, deleted ones included.</summary>
+    internal abstract IQueryable<TreatmentRowLife> Lives(NocturneDbContext db, string[] legacyIdForms);
+
     /// <summary>The ids of <paramref name="legacyIds"/> a soft-deleted row is stored under, whoever deleted it.</summary>
     internal abstract Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct);
@@ -321,6 +324,9 @@ internal sealed class DecomposedTreatmentTable<T>(
     internal override async Task<List<StoredGroupRow>> LiveUnderAsync(NocturneDbContext db, string[] legacyIds, CancellationToken ct)
     {
         var rows = Under(db, legacyIds).AsNoTracking();
+        if (rows is IQueryable<BolusCalculationEntity> calculations)
+            return await CalculationsAsync(db, calculations, ct);
+
         var keyed = rows is IQueryable<TempBasalEntity> temps
             ? temps.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, e.SyncIdentifier, IsExtendedBolus = e.ExtendedBolusRate != null })
             : IsSyncKeyed
@@ -328,6 +334,22 @@ internal sealed class DecomposedTreatmentTable<T>(
             : rows.Select(e => new { e.LegacyId, e.CorrelationId, e.DataSource, SyncIdentifier = (string?)null, IsExtendedBolus = false });
         return [.. (await keyed.ToListAsync(ct))
             .Select(e => new StoredGroupRow(Model, e.LegacyId!, e.CorrelationId, e.DataSource, e.SyncIdentifier, e.IsExtendedBolus))];
+    }
+
+    private async Task<List<StoredGroupRow>> CalculationsAsync(
+        NocturneDbContext db, IQueryable<BolusCalculationEntity> rows, CancellationToken ct)
+    {
+        var calculations = (await rows.ToListAsync(ct)).ConvertAll(BolusCalculationMapper.ToDomainModel);
+        if (calculations.Count == 0)
+            return [];
+
+        Guid?[] ids = [.. calculations.Select(c => (Guid?)c.Id)];
+        var boluses = (await db.Boluses.AsNoTracking().Where(b => ids.Contains(b.BolusCalculationId)).ToListAsync(ct))
+            .ConvertAll(BolusMapper.ToDomainModel);
+        return calculations.ConvertAll(c => new StoredGroupRow(
+            Model, c.LegacyId!, c.CorrelationId, c.DataSource, SyncIdentifier: null,
+            IsUploadedCalculation: TreatmentUploadedEventType.For(
+                c, boluses.Find(b => b.BolusCalculationId == c.Id && b.LegacyId == c.LegacyId)) is not null));
     }
 
     internal override async Task<IReadOnlyList<IV4Record>> StoredAtAsync(NocturneDbContext db, DateTime[] times, CancellationToken ct) =>
@@ -426,6 +448,16 @@ internal sealed class DecomposedTreatmentTable<T>(
         row.DeletedAt = deletedAt;
         rowsOf(db).Add(row);
     }
+
+    internal override IQueryable<TreatmentRowLife> Lives(NocturneDbContext db, string[] legacyIdForms) =>
+        rowsOf(db).IncludingDeleted()
+            .Where(e => e.LegacyId != null && legacyIdForms.Contains(e.LegacyId))
+            .Select(e => new TreatmentRowLife
+            {
+                LegacyId = e.LegacyId!,
+                DeletedAt = e.DeletedAt,
+                ByUser = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty),
+            });
 
     internal override async Task<List<string>> DeletedAsync(
         NocturneDbContext db, HashSet<string> legacyIds, CancellationToken ct)
@@ -574,4 +606,14 @@ internal sealed class DecomposedTreatmentTable<T>(
 
     private IQueryable<T> BlockingRows(NocturneDbContext db) =>
         rowsOf(db).IncludingDeleted().WhereBlocksRecreation();
+}
+
+/// <summary>A row a treatment was stored as, when it was deleted, null for a live one, and whether a person did.</summary>
+internal sealed class TreatmentRowLife
+{
+    public required string LegacyId { get; init; }
+
+    public DateTime? DeletedAt { get; init; }
+
+    public bool ByUser { get; init; }
 }

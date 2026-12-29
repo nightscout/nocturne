@@ -56,7 +56,15 @@ internal sealed class OverlappedWriteBack<T>(IDataEventSink<T> sends, IUpstreamD
         return result;
     }
 
-    public Task RemoveAsync(IReadOnlyCollection<string> sentIds, CancellationToken ct = default) => deletion.RemoveAsync(sentIds, ct);
+    /// <remarks>
+    /// The delete was committed before, in another scope perhaps, so a write that stored a record again since may be older
+    /// than this one. The deleter notes its records itself, since it alone knows of one whose first send is under way.
+    /// </remarks>
+    public async Task RemoveAsync(IReadOnlyCollection<string> sentIds, CancellationToken ct = default)
+    {
+        await deletion.RemoveAsync(sentIds, ct);
+        await CorrectAsync(sentIds, [], began: 0);
+    }
 
     public Task RemoveAcceptedAsync(T sent, CancellationToken ct = default) => deletion.RemoveAcceptedAsync(sent, ct);
 

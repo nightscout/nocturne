@@ -342,7 +342,6 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                 continue;
 
             var baseMills = baseCarbIntake.Mills;
-            var baseId = baseCarbIntake.LegacyId ?? baseCarbIntake.Id.ToString();
             var offsetGroups = offsetFoods
                 .GroupBy(f => f.TimeOffsetMinutes)
                 .Where(g => g.Any(f => !f.CarbsUnknown))
@@ -362,7 +361,8 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                         Time = offsetTime,
                         Carbs = totalCarbs,
                         Label = label,
-                        TreatmentId = baseId,
+                        TreatmentId = baseCarbIntake.LegacyId ?? baseCarbIntake.Id.ToString(),
+                        RecordId = baseCarbIntake.Id,
                         IsOffset = true,
                     }
                 );
@@ -379,7 +379,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                 if (baseLabels.Count > 0)
                 {
                     var baseMarker = carbMarkers.FirstOrDefault(m =>
-                        m.TreatmentId == baseId && !m.IsOffset
+                        m.RecordId == baseCarbIntake.Id && !m.IsOffset
                     );
                     if (baseMarker != null)
                     {

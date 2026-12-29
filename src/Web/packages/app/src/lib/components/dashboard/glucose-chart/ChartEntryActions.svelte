@@ -90,9 +90,9 @@
    * Edits the entry behind a treatment marker, or, when other entries sit within the marker's
    * proximity, lists them all to choose from.
    */
-  export async function editTreatment(treatmentId: string): Promise<void> {
-    const held = realtimeStore.findEntryByTreatmentId(treatmentId);
-    const group = await load(held ?? { treatmentId });
+  export async function editRecord(id: string): Promise<void> {
+    const held = realtimeStore.findEntryById(id);
+    const group = await load(held ?? { id });
     if (!group) return;
 
     const { entry } = group;

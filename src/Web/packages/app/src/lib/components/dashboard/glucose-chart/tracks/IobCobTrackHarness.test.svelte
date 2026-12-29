@@ -22,7 +22,7 @@
     minIob?: number;
     maxIob?: number;
     maxCob?: number;
-    onMarkerClick?: (treatmentId: string) => void;
+    onMarkerClick?: (recordId: string) => void;
   }
 
   let {

@@ -1500,29 +1500,23 @@ export class RealtimeStore {
     return isRecord(obj) && ("device" in obj || "loop" in obj || "openaps" in obj || "pump" in obj);
   }
 
-  /**
-   * Find a v4 entry record by the treatmentId used in chart markers. Chart markers use `LegacyId ??
-   * Id.ToString()` as treatmentId, so we match against both `legacyId` and `id` on v4 records.
-   */
-  findEntryByTreatmentId(treatmentId: string): EntryRecord | undefined {
-    const bolus = this.boluses.find((b) => b.id === treatmentId || b.legacyId === treatmentId);
+  findEntryById(id: string): EntryRecord | undefined {
+    const bolus = this.boluses.find((b) => b.id === id);
     if (bolus) return { kind: "bolus", data: bolus };
 
-    const carb = this.carbIntakes.find((c) => c.id === treatmentId || c.legacyId === treatmentId);
+    const carb = this.carbIntakes.find((c) => c.id === id);
     if (carb) return { kind: "carbs", data: carb };
 
-    const bg = this.bgChecks.find((b) => b.id === treatmentId || b.legacyId === treatmentId);
+    const bg = this.bgChecks.find((b) => b.id === id);
     if (bg) return { kind: "bgCheck", data: bg };
 
-    const note = this.notes.find((n) => n.id === treatmentId || n.legacyId === treatmentId);
+    const note = this.notes.find((n) => n.id === id);
     if (note) return { kind: "note", data: note };
 
-    const de = this.deviceEvents.find((d) => d.id === treatmentId || d.legacyId === treatmentId);
+    const de = this.deviceEvents.find((d) => d.id === id);
     if (de) return { kind: "deviceEvent", data: de };
 
-    const injection = this.basalInjections.find(
-      (i) => i.id === treatmentId || i.legacyId === treatmentId
-    );
+    const injection = this.basalInjections.find((i) => i.id === id);
     if (injection) return { kind: "basalInjection", data: injection };
 
     return undefined;

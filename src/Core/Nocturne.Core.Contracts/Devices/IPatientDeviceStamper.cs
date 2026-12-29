@@ -24,4 +24,12 @@ public interface IPatientDeviceStamper
         IReadOnlyList<DeviceCategory> categories,
         string? batchSource,
         CancellationToken ct = default);
+
+    /// <summary><see cref="StampAsync"/> for a caller that can stamp the records again later.</summary>
+    /// <returns>False when a failure, which is logged, left records unstamped.</returns>
+    Task<bool> TryStampAsync(
+        IReadOnlyList<IDeviceAttributed> records,
+        IReadOnlyList<DeviceCategory> categories,
+        string? batchSource,
+        CancellationToken ct = default);
 }
