@@ -89,6 +89,14 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<EntryDeleteMatch>> GetDeleteMatchesAsync(
+        string clientId, DateTime timestamp, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.EntryDeleteMatches(clientId, timestamp).ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlySet<string>> GetRetypedAsync(
         IReadOnlyCollection<Entry> entries, CancellationToken ct = default)
     {
