@@ -8,7 +8,8 @@ import type { LimitId, NeedId, OwnProductId, Support } from "./products.js";
 /** `product` is the name of the product that needs it. */
 export function needText(need: NeedId, product: string): string {
   const texts: Record<NeedId, string> = {
-    "dexcom-share": "The Dexcom account that you use with the Dexcom app, with Share turned on",
+    "dexcom-share":
+      "A phone with the Dexcom app, and the user name and password of its Dexcom account",
     "librelinkup-follower":
       "A LibreLinkUp account that follows the sensor and shows its glucose. If LibreLinkUp shows no glucose, Nocturne gets none from it",
     "eversense-follower": "An Eversense NOW account that follows the person who wears the sensor",
@@ -30,6 +31,13 @@ export function needText(need: NeedId, product: string): string {
     "chat-account": "An account with the chat service",
     "server-turned-on":
       "The server must have this turned on. On your own server, you set it up first. With a managed service, ask your provider",
+    "own-server":
+      "A server where you can install software. For a server at home, also access to your router",
+    "new-server": "Time to create a free server at Oracle Cloud",
+    "domain-name": "A domain name, or a free one from DuckDNS",
+    "provider-account":
+      "The data for a new account with the provider, such as an email address. If the provider charges, also a way to pay",
+    "own-device": "Your own phone or computer, for your own sign-in",
   };
   return texts[need];
 }
@@ -81,35 +89,6 @@ export function chapterTitle(chapter: ChapterId, moves = false): string {
   return texts[chapter];
 }
 
-/** What is true when a chapter is finished. */
-export function chapterResult({
-  id,
-  steps,
-  optional,
-}: Pick<Chapter, "id" | "steps" | "optional">): string {
-  const tested = steps.some(({ kind }) => kind === "make-alert-rule");
-  const texts: Record<ChapterId, string> = {
-    "get-ready": "You have what the next part needs.",
-    site: "Your site is ready.",
-    "first-reading": steps.some(({ kind }) => kind === "enter-meter-value")
-      ? "Your first value shows in Nocturne."
-      : "Glucose shows in Nocturne.",
-    import: "Nocturne has a copy of your history.",
-    "side-by-side": "Nocturne reads from Nightscout, and Nightscout stays on.",
-    // Before the first reading, it is only a connection.
-    glucose: optional
-      ? "Your glucose comes to Nocturne directly."
-      : "The connection is active. The next part looks for the first reading.",
-    insulin: "Your insulin and carbs come to Nocturne.",
-    server: "Your server is ready for the next part.",
-    "more-data": "Your other data comes to Nocturne.",
-    followers: "Your people and screens get glucose from Nocturne.",
-    alerts: tested ? "A test alert arrived." : "The alarms of your devices are on.",
-    "turn-off-nightscout": "You use only Nocturne.",
-  };
-  return texts[id];
-}
-
 /** Why a person does not connect something that they selected. */
 export function coveredText(what: string, by: string): string {
   return `${by} sends this data. You do not need to connect ${what}.`;
@@ -119,7 +98,7 @@ export function coveredText(what: string, by: string): string {
 export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFor">): string {
   if (status === "needs-answer") return "It needs an answer first.";
   const texts: Record<Chapter["waitsFor"][number], string> = {
-    glucose: "It waits, because Nocturne has no way to get this glucose yet.",
+    glucose: "It waits for a way to get this glucose into Nocturne.",
     "late-glucose": "It waits, because the glucose would then arrive late.",
     insulin: "It waits, because Nocturne has no way to get this insulin yet.",
     followers: "It waits, because a person or a screen can use only Nightscout for now.",
@@ -127,6 +106,11 @@ export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFo
     "new-owner": "It waits for the new owner, who sets up the alerts first.",
   };
   return waitsFor[0] ? texts[waitsFor[0]] : "Nocturne has no way to get this data yet.";
+}
+
+/** For a sensor that no connector and no app of the guide is known to read. */
+export function noWayText(sensor: string): string {
+  return `Nobody checked yet that Nocturne can read the ${sensor} directly. You can set up a site now, but do not expect glucose from this sensor.`;
 }
 
 /** The names of the products that have no brand. */

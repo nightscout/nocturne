@@ -1,7 +1,7 @@
 import type { SetupGuide } from "./guide.svelte.js";
 import { product } from "./products.js";
 import { isExtra } from "./progress.js";
-import { chapterTitle, waitText } from "./text.svelte.js";
+import { chapterTitle, noWayText, waitText } from "./text.svelte.js";
 
 export interface Ending {
   readonly title: string;
@@ -26,7 +26,10 @@ export function endingOf(guide: SetupGuide): Ending {
       "The site gets its new owner when the person accepts your link. The new owner then sets up the alerts. Do not count on an alert from Nocturne before that."
     );
   }
+  if (guide.unreadable) lines.push(noWayText(guide.unreadable));
   for (const chapter of waits) {
+    // The line above says it for the glucose.
+    if (guide.unreadable && (chapter.id === "first-reading" || chapter.id === "glucose")) continue;
     if (chapter.status === "not-yet" && chapter.notYet.length === 0) {
       lines.push(`${chapterTitle(chapter.id, moves)}: ${waitText(chapter)}`);
     }

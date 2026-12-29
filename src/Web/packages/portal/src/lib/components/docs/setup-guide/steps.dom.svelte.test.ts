@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -9,7 +9,11 @@ import { planFor, systemOptions, type ChapterId, type PlanStep } from "./plan.js
 import { PRODUCTS, product } from "./products.js";
 import { DISPLAYS, PLACE_IDS } from "./questions.svelte.js";
 import {
+  alarmSources,
   chapterLimits,
+  chapterNeeds,
+  chapterReason,
+  chapterResult,
   communityOf,
   deviceText,
   stepProduct,
@@ -17,7 +21,8 @@ import {
   type StepReader,
 } from "./steps.svelte.js";
 import { limitText, needText } from "./text.svelte.js";
-import type { Answers, StepText } from "./types.js";
+import { STEP_SCREENSHOTS, type Answers, type StepText } from "./types.js";
+import manifest from "@nocturne/screenshots/manifest.json";
 
 const SELF: StepReader = { asker: { self: true, name: "" } };
 const src = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -140,6 +145,127 @@ describe("every step", () => {
   });
 });
 
+describe("a picture on a step", () => {
+  it("is a drawing without digits, or a screenshot that somebody looked at", () => {
+    const shown = all.flatMap(({ text: { picture } }) =>
+      picture?.kind === "screenshot" ? [picture.id] : []
+    );
+    expect(new Set(shown)).toEqual(new Set(STEP_SCREENSHOTS));
+  });
+
+  it("is never a page of the app, whose sidebar has the number of a reading", () => {
+    const { width, height } = manifest["connections-list"].variants.dark;
+    for (const id of STEP_SCREENSHOTS) {
+      for (const variant of Object.values(manifest[id].variants)) {
+        expect([variant.width, variant.height], id).not.toEqual([width, height]);
+      }
+    }
+  });
+});
+
+describe("a sign-in in Nocturne", () => {
+  /** The connectors whose form has a server or a region, from their own configuration. */
+  const withServer = globSync("*/Configurations/*ConnectorConfiguration.cs", {
+    cwd: resolve(src, "../../../../Connectors"),
+  }).flatMap((file) => {
+    const code = readFileSync(resolve(src, "../../../../Connectors", file), "utf8");
+    if (!/ConnectorPropertyKey\.(Server|Region)\b/.test(code)) return [];
+    const source = /ConnectSource = ConnectSource\.(\w+)/.exec(code)?.[1].toLowerCase();
+    return PRODUCTS.filter(({ id }) => id === source).map(({ id }) => id);
+  });
+
+  it("names the server or the region of each connector that has one", () => {
+    expect(withServer).toEqual(expect.arrayContaining(["dexcom", "librelinkup", "tandem"]));
+    for (const id of withServer) {
+      const text = (kind: PlanStep["kind"]) =>
+        stepText({ id: "x", kind, product: id }, "site", SELF);
+      const asked = text("connect-in-setup").asked?.find(
+        ({ asks }) => asks === "Configure your connection"
+      );
+      expect(asked?.answer, id).toMatch(/server|region/);
+      const { body, fixes } = text("enter-account");
+      expect(body.join(" "), id).toMatch(/server|region/);
+      expect(fixes[0].fix, id).toMatch(/server or the region/);
+    }
+    const twiist = stepText({ id: "x", kind: "enter-account", product: "twiist" }, "insulin", SELF);
+    expect(JSON.stringify(twiist)).not.toMatch(/server|region/);
+  });
+
+  it("opens the page of its connector", () => {
+    for (const kind of ["enter-account", "turn-on-connector"] as const) {
+      const { action } = stepText({ id: "x", kind, product: "glooko" }, "insulin", SELF);
+      expect(action).toMatchObject({ path: "/settings/connectors/glooko" });
+    }
+  });
+});
+
+describe("the alarms of the devices", () => {
+  const alarms = (list?: StepReader["alarms"]) => alarmSources({ ...SELF, alarms: list });
+
+  it("are named only for what the person has, and never when an answer is open", () => {
+    expect(alarms(["sensor"])).toBe("the sensor");
+    expect(alarms(["sensor", "pump"])).toBe("the sensor and the pump");
+    expect(alarms(["sensor", "pump", { app: "Loop" }])).toContain("Loop");
+    expect(alarms([])).toBe("your devices");
+    expect(alarms()).toBe("your devices");
+    const step: PlanStep = { id: "x", kind: "keep-device-alarms" };
+    const text = stepText(step, "alerts", { ...SELF, alarms: ["sensor"] });
+    expect(text.device).toBe("wearer");
+    expect(`${text.body.join(" ")} ${text.sees}`).not.toMatch(/pump|loop/i);
+  });
+});
+
+it("sets LoopFollow up on its own phone, with a token that has the access it needs", () => {
+  const { steps } = planFor({
+    start: "nightscout",
+    hosting: "hosted",
+    products: ["loopfollow"],
+  }).chapters.find(({ id }) => id === "followers")!;
+  expect(steps.map(({ kind }) => kind)).toEqual(["create-app-token", "enter-site-in-app"]);
+  const [token, enter] = steps.map((step) => stepText(step, "followers", SELF));
+  expect(token.body.join(" ")).toContain("All permissions");
+  expect(token.body.join(" ")).not.toContain("only read");
+  expect(enter.device).toBe("viewer");
+  const loop = stepText({ id: "x", kind: "create-app-token", product: "loop" }, "glucose", SELF);
+  expect(loop.body.join(" ")).not.toContain("All permissions");
+});
+
+describe("a part of the plan", () => {
+  it("says where the insulin comes from, with the account that it needs", () => {
+    const insulin = (
+      pump: "omnipod-5" | "tslim-x2",
+      system: "SmartAdjust" | "Control-IQ" | "loop"
+    ) =>
+      planFor({ start: "new", hosting: "hosted", sensor: "dexcom-g7", pump, system }).chapters.find(
+        ({ id }) => id === "insulin"
+      )!;
+    const reader = { ...SELF, pump: "Omnipod 5" };
+    const part = insulin("omnipod-5", "SmartAdjust");
+    expect(chapterReason(part, reader)).toBe(
+      "The data of the Omnipod 5 goes to Glooko. Nocturne reads it there."
+    );
+    expect(chapterNeeds(part)).toEqual([needText("glooko-account", "Glooko")]);
+    expect(chapterReason(insulin("tslim-x2", "Control-IQ"), reader)).toContain("Tandem");
+    expect(chapterReason(insulin("omnipod-5", "loop"), reader)).toBeUndefined();
+  });
+
+  it("has a result of its own for each source", () => {
+    const results = (id: ChapterId) =>
+      (["dexcom-g7", "libre2", "eversense-e3", "simplera-sync"] as const).map((sensor) =>
+        chapterResult(
+          planFor({ start: "new", hosting: "hosted", sensor }).chapters.find(
+            (chapter) => chapter.id === id
+          )!
+        )
+      );
+    for (const id of ["get-ready", "site"] as const) expect(new Set(results(id)).size).toBe(4);
+    for (const { step } of all.filter(({ step: { kind } }) => kind === "prepare")) {
+      const result = chapterResult({ id: "get-ready", steps: [step], optional: false });
+      expect(result, step.id).not.toBe("");
+    }
+  });
+});
+
 describe("a step on the phone of the person with the sensor", () => {
   const step = planFor({ start: "new", hosting: "hosted", sensor: "dexcom-g7" }).chapters[0]
     .steps[0];
@@ -206,6 +332,24 @@ describe("Nocturne's own setup", () => {
     expect(text.asked?.[0].answer).toContain("Someone I care for");
     expect(text.asked?.[3].answer).toContain("Dexcom");
     expect(text.stops?.length).toBeGreaterThan(2);
+  });
+
+  it("leads back to the tab of the setup", () => {
+    for (const answers of [
+      { glucose: ["dexcom-g7"] },
+      { glucose: ["meter"] },
+      { start: ["nightscout"] },
+    ]) {
+      expect(setup(answers).text.action).toMatchObject({ path: "/", setup: "go-on" });
+    }
+  });
+
+  it("calls the import what Nocturne calls it", () => {
+    const asks = (asker: StepReader["asker"]) =>
+      setup({ start: ["nightscout"] }, { asker }).text.asked!.at(-1)!.asks;
+    expect(asks({ self: true, name: "" })).toBe("Bringing your history across");
+    expect(asks({ self: false, name: "Sam" })).toBe("Bringing Sam's history across");
+    expect(asks({ self: false, name: "" })).toBe("Bringing the history across");
   });
 
   it("goes over to the phone for an app, and back to its end", () => {

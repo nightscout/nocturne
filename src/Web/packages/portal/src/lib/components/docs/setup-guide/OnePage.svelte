@@ -8,8 +8,16 @@
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
   import { isExtra } from "./progress.js";
-  import { chapterLimits, placeText, stepText, type StepReader } from "./steps.svelte.js";
-  import { chapterResult, chapterTitle } from "./text.svelte.js";
+  import {
+    alarmSources,
+    chapterLimits,
+    chapterReason,
+    chapterResult,
+    placeText,
+    stepText,
+    type StepReader,
+  } from "./steps.svelte.js";
+  import { chapterTitle } from "./text.svelte.js";
 
   let named = $state(true);
   const asker = $derived(guide.reading.asker);
@@ -46,11 +54,12 @@
     {/if}
   </GuideHeading>
   <p class="mt-2 text-sm text-muted-foreground">
-    Keep the alarms of the sensor and the pump on. Do not write passwords on this page.
+    Keep the alarms of {alarmSources(reader)} on. Do not write passwords on this page.
   </p>
 
   <ol class="mt-6 list-none space-y-6 p-0 print:mt-4 print:space-y-4">
     {#each chapters as chapter (chapter.id)}
+      {@const reason = chapterReason(chapter, reader)}
       <li>
         <h2 class="break-after-avoid text-lg font-semibold print:text-base">
           {chapterTitle(chapter.id, guide.moves)}
@@ -58,6 +67,7 @@
             <span class="font-normal text-muted-foreground">(optional)</span>
           {/if}
         </h2>
+        {#if reason}<p class="mt-1 text-sm">{reason}</p>{/if}
         {#each chapterLimits(chapter) as limit (limit)}
           <p class="mt-1 text-sm font-medium">{limit}</p>
         {/each}

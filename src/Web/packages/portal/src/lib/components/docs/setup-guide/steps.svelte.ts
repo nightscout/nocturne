@@ -1,4 +1,9 @@
-import type { UploaderId } from "@nocturne/api-client/data-sources";
+import {
+  CONNECTOR_SOURCES,
+  type ConnectorId,
+  type UploaderId,
+} from "@nocturne/api-client/data-sources";
+import { formatList } from "@nocturne/app/utils/formatting";
 import { LINKS } from "#lib/data/links.js";
 import { matrix } from "./matrix.js";
 import type { Chapter, ChapterId, PlanStep } from "./plan.js";
@@ -11,7 +16,7 @@ import {
   type StepKind,
 } from "./products.js";
 import { voice, type Asker } from "./questions.svelte.js";
-import { limitText } from "./text.svelte.js";
+import { limitText, needText } from "./text.svelte.js";
 import type { Device, DocsPath, Fix, StepText } from "./types.js";
 
 /*
@@ -24,6 +29,10 @@ export interface StepReader {
   readonly who?: "self" | "caregiver" | "helper";
   readonly phone?: "iphone" | "android" | "none";
   readonly server?: string;
+  readonly hosting?: "hosted" | "self-hosted";
+  readonly pump?: string;
+  /** What has alarms of its own. Missing when a question about it is open. */
+  readonly alarms?: readonly ("sensor" | "pump" | { readonly app: string })[];
   /** The data goes to Nightscout now. */
   readonly moves?: boolean;
 }
@@ -36,9 +45,70 @@ const isUploader = (id: string): id is UploaderId =>
 
 /** The page of a connector, or the setup of an app, on the person's own Nocturne. */
 function setupAction({ id, name }: Pick<Product, "id" | "name">) {
+  if (!isUploader(id)) return { label: "Open Connectors & apps", ...CONNECTORS };
   // @wc-ignore
-  const path = isUploader(id) ? (`/settings/connectors?connect=${id}` as const) : CONNECTORS.path;
-  return { label: `Open ${name} in Nocturne`, path };
+  return { label: `Open ${name} in Nocturne`, path: `/settings/connectors?connect=${id}` as const };
+}
+
+const isConnector = (id: string): id is ConnectorId =>
+  CONNECTOR_SOURCES.some((source) => source.id === id);
+
+/** The page of a connector, which has its sign-in and its switch. */
+function connectorAction({ id, name }: Pick<Product, "id" | "name">) {
+  if (!isConnector(id)) return { label: "Open Connectors & apps", ...CONNECTORS };
+  // @wc-ignore
+  return { label: `Open ${name} in Nocturne`, path: `/settings/connectors/${id}` as const };
+}
+
+/** What to select where the sign-in form of a connector has a server or a region. */
+function serverText(id: string): string | undefined {
+  switch (id) {
+    case "dexcom":
+      return "Select the server: “US” or “EU”. “US” is only for an account from the United States.";
+    case "eversense":
+      return "Select the server: in the United States, or outside the United States.";
+    case "tandem":
+      return "Select the region of the account: “US” or “EU”.";
+    case "librelinkup":
+    case "carelink":
+      return "Select the region of the account.";
+    case "glooko":
+      return "Leave the server on “Automatic”.";
+    case "tidepool":
+      return "Leave the server on “US”.";
+    default:
+      return undefined;
+  }
+}
+
+/** The help for a sign-in that Nocturne does not accept. The server comes first: it has a default. */
+function signInFix({ id, name }: Pick<Product, "id" | "name">): string {
+  return serverText(id)
+    ? `Make sure that the server or the region is correct. Then sign in to ${name} itself with the same data. If that works, enter it in Nocturne again.`
+    : `Sign in to ${name} itself with the same data. If that works, enter it in Nocturne again.`;
+}
+
+/** The devices and apps that have alarms, by the names that this person knows. */
+export function alarmSources({ asker, alarms = [] }: StepReader): string {
+  if (alarms.length === 0) return asker.self ? "your devices" : "the devices";
+  return formatList(
+    alarms.map((source) => {
+      if (typeof source === "object") return source.app;
+      return source === "sensor" ? "the sensor" : "the pump";
+    })
+  );
+}
+
+/** A product in a sentence. The name of a part of Nocturne is a common noun. */
+function inSentence({ id, name }: Pick<Product, "id" | "name">): string {
+  switch (id) {
+    case "browser-extension":
+      return "the browser extension";
+    case "windows-widget":
+      return "the Windows 11 widget";
+    default:
+      return name;
+  }
 }
 
 const pages = (links: readonly string[]) =>
@@ -268,14 +338,19 @@ const units = () => ({
   answer: "The unit that the app or the meter shows, and your time zone.",
 });
 
+/** Back to the tab of the setup. A new tab starts the setup from its first question. */
+const OPEN_SETUP = () => ({ label: "Open my site", path: "/", setup: "go-on" }) as const;
+
 const setupBody = () => [
   "Your new site asks some questions. It asks some of this again, because the guide does not send your answers.",
   "Keep this page open, and come back to it for each answer.",
 ];
 
 /** The help for the long step in Nocturne: it asks first where the person stopped. */
-function setupStops(name: string | undefined, moves: boolean): StepText["stops"] {
-  const source = name ?? "";
+function setupStops(
+  product: Pick<Product, "id" | "name"> | undefined,
+  moves: boolean
+): StepText["stops"] {
   return [
     {
       where: "At the account or the sign-in",
@@ -287,7 +362,7 @@ function setupStops(name: string | undefined, moves: boolean): StepText["stops"]
         },
       ],
     },
-    ...(name
+    ...(product
       ? [
           {
             where: moves ? "At the address of Nightscout" : "At the data source",
@@ -300,12 +375,12 @@ function setupStops(name: string | undefined, moves: boolean): StepText["stops"]
                 ]
               : [
                   {
-                    problem: `I cannot find ${source}`,
+                    problem: `I cannot find ${product.name}`,
                     fix: "Nocturne has two lists: “Cloud services” and “Phone apps”. Look in both.",
                   },
                   {
                     problem: "Nocturne does not accept the sign-in",
-                    fix: `Sign in to ${source} itself with the same data. If that works, enter it in Nocturne again.`,
+                    fix: signInFix(product),
                   },
                 ],
           },
@@ -434,13 +509,16 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
   "open-site": ({ reader }) => ({
     title: "Open your site and create your account",
     body: [
+      reader.hosting === "self-hosted"
+        ? "The address of your site is at the end of the installation guide."
+        : "The provider gives you the address of your site when you sign up.",
       "The first account is the owner of the site.",
       ...(reader.asker.self
         ? []
         : ["Use your own phone or computer. A passkey belongs to the device that makes it."]),
     ],
     device: "here",
-    action: { label: "Open my site", path: "/" },
+    action: { label: "Open my site", path: "/", setup: "start" },
     sees: "Your new site, with the question “Who is Nocturne for?”",
     fixes: [
       {
@@ -453,7 +531,8 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       },
     ],
   }),
-  "connect-in-setup": ({ product: { id, name }, reader }) => {
+  "connect-in-setup": ({ product, reader }) => {
+    const { id, name } = product;
     const isApp = isUploader(id);
     const scans = isApp && productOf(id).steps.includes("scan-code");
     return {
@@ -475,11 +554,14 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
                 answer:
                   id === "carelink"
                     ? "Your region. Select “Connect CareLink”, and sign in on the page that opens."
-                    : "The sign-in that you prepared",
+                    : [`The ${name} sign-in that you prepared.`, serverText(id)]
+                        .filter(Boolean)
+                        .join(" "),
               },
               { asks: "You are in.", answer: "“Continue setting up”" },
             ]),
       ],
+      action: OPEN_SETUP(),
       sees: isApp
         ? scans
           ? `A QR code for ${name}. Keep that page open, and come back here.`
@@ -487,10 +569,10 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
         : "The words “You are in.” Select “Continue setting up”, and then come back here.",
       calm: calmSetup(),
       fixes: [],
-      stops: setupStops(name, false),
+      stops: setupStops(product, false),
     };
   },
-  "connect-nightscout-in-setup": ({ product: { name }, reader }) => ({
+  "connect-nightscout-in-setup": ({ product, reader }) => ({
     title: "Go through the setup in Nocturne",
     body: [
       ...setupBody(),
@@ -505,15 +587,21 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       },
       units(),
       {
-        asks: "Bringing the history across",
+        asks: voice(
+          reader.asker,
+          "Bringing your history across",
+          `Bringing ${reader.asker.name}'s history across`,
+          "Bringing the history across"
+        ),
         answer:
           "Wait. When the recent data is there, the dashboard opens by itself. The older data continues on the server.",
       },
     ],
+    action: OPEN_SETUP(),
     sees: "The dashboard of Nocturne, or a last screen with “Continue setting up”. Then come back here.",
     calm: "Nightscout works as before.",
     fixes: [],
-    stops: setupStops(name, true),
+    stops: setupStops(product, true),
   }),
   "skip-source-in-setup": ({ reader }) => ({
     title: "Go through the setup in Nocturne",
@@ -525,6 +613,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       { asks: "Connect a data source", answer: "“Skip for now”" },
       { asks: "You are in.", answer: "“Continue setting up”" },
     ],
+    action: OPEN_SETUP(),
     sees: "The words “You are in.” Select “Continue setting up”, and then come back here.",
     calm: calmSetup(),
     fixes: [],
@@ -546,6 +635,8 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       {
         problem: "I closed the page",
         fix: "Open your site again, and give the same answers.",
+        // Not on the step itself: the page that waits for the app does not come back after a reload.
+        action: { label: "Open my site", path: "/" },
       },
     ],
   }),
@@ -663,7 +754,8 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
           sees: `The page of ${known.name}.`,
           fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
         },
-  "enter-account": ({ product: { id, name } }) => {
+  "enter-account": ({ product }) => {
+    const { id, name } = product;
     const signsInThere = id === "carelink";
     return {
       title: signsInThere ? "Connect CareLink" : `Enter the sign-in for ${name}`,
@@ -671,28 +763,32 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
         ? [
             "Select your region, and then “Connect CareLink”. You sign in on the page of CareLink, so Nocturne does not get your password.",
           ]
-        : ["Enter it only in Nocturne, and not in this guide. Then save it."],
+        : [
+            "Enter it only in Nocturne, and not in this guide.",
+            [serverText(id), "Then save it."].filter(Boolean).join(" "),
+          ],
       device: "here",
       picture:
         id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-credentials" } : undefined,
-      action: { label: "Open Connectors & apps", ...CONNECTORS },
+      action: connectorAction(product),
       sees: signsInThere
         ? "The page of CareLink in Nocturne, with your account."
         : `The data that you saved, on the page of ${name}.`,
       fixes: [
         {
           problem: "The sign-in does not work",
-          fix: `Sign in to ${name} itself with the same data. If that works, try it from Nocturne again.`,
+          fix: signInFix(product),
         },
       ],
     };
   },
-  "turn-on-connector": ({ product: { id, name } }) => ({
-    title: `Turn ${name} on`,
+  "turn-on-connector": ({ product }) => ({
+    title: `Turn ${product.name} on`,
     body: ["The switch is on the same page."],
     device: "here",
-    picture: id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-enable" } : undefined,
-    action: { label: "Open Connectors & apps", ...CONNECTORS },
+    picture:
+      product.id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-enable" } : undefined,
+    action: connectorAction(product),
     sees: "The switch is on.",
     fixes: [
       {
@@ -752,6 +848,11 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
   "create-app-token": ({ product: known }) => ({
     title: `Create a token for ${known.name}`,
     body: [
+      ...(known.id === "loopfollow"
+        ? [
+            "LoopFollow uses this token one time, to make a token of its own. This needs All permissions, so use the token only for LoopFollow and keep it secret.",
+          ]
+        : []),
       "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
       "Use one token for each app and phone. Then you can stop one and keep the others.",
     ],
@@ -830,7 +931,6 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     title: `Make sure that ${name} reaches Nocturne`,
     body: [`Find ${name} in the list of connections. The first data can need some minutes.`],
     device: "here",
-    picture: { kind: "screenshot", id: "connections-list" },
     action: { label: "Open Connectors & apps", ...CONNECTORS },
     sees: `The word Active beside ${name}.`,
     fixes: [
@@ -841,14 +941,14 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
   }),
 
-  "keep-device-alarms": () => ({
+  "keep-device-alarms": ({ reader }) => ({
     title: "Keep the alarms of your devices on",
     body: [
-      "Nocturne does not replace the alarms of the sensor, the pump or the loop app. An alert from Nocturne can be late or missing.",
+      `Nocturne does not replace the alarms of ${alarmSources(reader)}. An alert from Nocturne can be late or missing.`,
       "Do not turn off an alarm because you use Nocturne.",
     ],
-    device: "here",
-    sees: "The alarms of your CGM app, pump and loop app are on.",
+    device: "wearer",
+    sees: `The alarms of ${alarmSources(reader)} are on.`,
     fixes: [
       {
         problem: "I turned an alarm off",
@@ -924,7 +1024,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
   "invite-member": () => ({
     title: "Create an invite for each person",
     body: [
-      "Each person gets an own account. You select what the person can see and do.",
+      "Each person gets their own account. You select what the person can see and do.",
       "Send each link only to that person, and not to a group.",
     ],
     device: "here",
@@ -946,7 +1046,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     fixes: [
       {
         problem: "The person needs access for a longer time",
-        fix: "Create an invite in place of a guest link. The person then has an own account.",
+        fix: "Create an invite in place of a guest link. The person then has their own account.",
       },
     ],
   }),
@@ -976,7 +1076,6 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     title: "Make a clock in Nocturne",
     body: ["A clock shows the glucose on the whole screen. You can change how it looks later."],
     device: "here",
-    picture: { kind: "screenshot", id: "clock-list" },
     action: { label: "Open Clock", path: "/clock" },
     sees: "Your clock in the list.",
     fixes: [NO_CONNECTION()],
@@ -1012,12 +1111,15 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
       },
     ],
   }),
-  "open-guide": ({ product: { name, links } }) => ({
-    title: `Follow the guide for ${name}`,
+  "open-guide": ({ product }) => ({
+    title: `Follow the guide for ${inSentence(product)}`,
     body: ["The guide has all the steps. Come back here when you are done."],
     device: "here",
-    action: { label: `Open the guide for ${name}`, href: pages(links)[0] ?? "/docs/sharing" },
-    sees: `Your glucose in ${name}.`,
+    action: {
+      label: `Open the guide for ${inSentence(product)}`,
+      href: pages(product.links)[0] ?? "/docs/sharing",
+    },
+    sees: `Your glucose in ${inSentence(product)}.`,
     fixes: [NO_CONNECTION()],
   }),
 
@@ -1129,6 +1231,94 @@ export function chapterLimits({ limits, steps }: Pick<Chapter, "limits" | "steps
     const by = steps.find((step) => step.product && productOf(step.product).limits.includes(limit));
     return by ? `${stepProduct(by).name}: ${limitText(limit)}` : limitText(limit);
   });
+}
+
+/** What a person needs for a chapter. */
+export function chapterNeeds({ needs, steps }: Pick<Chapter, "needs" | "steps">): string[] {
+  return needs.map((need) => {
+    const by = steps.find((step) => step.product && productOf(step.product).needs.includes(need));
+    return needText(need, by ? stepProduct(by).name : "Nocturne");
+  });
+}
+
+/** Why the insulin comes from an account that the person did not select. */
+export function chapterReason(
+  { id, steps }: Pick<Chapter, "id" | "steps">,
+  { pump }: StepReader
+): string | undefined {
+  const from = steps.find((step) => step.product && step.product !== "nightscout")?.product;
+  if (id !== "insulin" || !pump || !from || productOf(from).role !== "account") return undefined;
+  return `The data of the ${pump} goes to ${productOf(from).name}. Nocturne reads it there.`;
+}
+
+/** What is true after the preparation of one need. */
+function preparedText({ need, product }: PlanStep): string {
+  const name = product ? productOf(product).name : "";
+  switch (need) {
+    case "dexcom-share":
+      return "Share is on, and you have the Dexcom sign-in ready.";
+    case "librelinkup-follower":
+      return "LibreLinkUp shows the glucose, and you have its sign-in ready.";
+    case "eversense-follower":
+      return "Eversense NOW shows the glucose, and you have its sign-in ready.";
+    case "twiist-follower":
+      return "You have the account that follows the pump ready.";
+    case "app-shows-glucose":
+      return `The phone with ${name} is ready.`;
+    case "nightscout-secret":
+      return "You have the address and the API secret of Nightscout.";
+    default:
+      return `You have the sign-in for ${name} ready.`;
+  }
+}
+
+/** What is true when a chapter is finished. */
+export function chapterResult({
+  id,
+  steps,
+  optional,
+}: Pick<Chapter, "id" | "steps" | "optional">): string {
+  const has = (kind: StepKind) => steps.some((step) => step.kind === kind);
+  switch (id) {
+    case "get-ready":
+      return [
+        ...steps.filter(({ kind }) => kind === "prepare").map(preparedText),
+        ...(has("install-server") ? ["Nocturne runs on your server."] : []),
+      ].join(" ");
+    case "site": {
+      const source = steps.find((step) => step.product)?.product;
+      return source
+        ? `Your site is ready, and ${productOf(source).name} is set up in it.`
+        : "Your site is ready.";
+    }
+    case "first-reading":
+      return has("enter-meter-value")
+        ? "Your first value shows in Nocturne."
+        : "Glucose shows in Nocturne.";
+    case "import":
+      return "Nocturne has a copy of your history.";
+    case "side-by-side":
+      return "Nocturne reads from Nightscout, and Nightscout stays on.";
+    case "glucose":
+      // Before the first reading, it is only a connection.
+      return optional
+        ? "Your glucose comes to Nocturne directly."
+        : "The connection is active. The next part looks for the first reading.";
+    case "insulin":
+      return "Your insulin and carbs come to Nocturne.";
+    case "server":
+      return "Your server is ready for the next part.";
+    case "more-data":
+      return "Your other data comes to Nocturne.";
+    case "followers":
+      return "Your people and screens get glucose from Nocturne.";
+    case "alerts":
+      return has("make-alert-rule")
+        ? "A test alert arrived."
+        : "The alarms of your devices are on.";
+    case "turn-off-nightscout":
+      return "You use only Nocturne.";
+  }
 }
 
 /** Where a person does a step, in words. */

@@ -50,7 +50,12 @@ export type NeedId =
   | "amazon-developer"
   | "webhook-receiver"
   | "chat-account"
-  | "server-turned-on";
+  | "server-turned-on"
+  | "own-server"
+  | "new-server"
+  | "domain-name"
+  | "provider-account"
+  | "own-device";
 
 export type LimitId =
   | "late-data"
@@ -540,7 +545,7 @@ const VIEWS = [
     searchTerms: ["Loop Follow"],
     platforms: [],
     role: "view",
-    steps: ["open-guide"],
+    steps: ["create-app-token", "enter-site-in-app"],
     links: [KEYS],
     support: "supported",
     lastChecked: CHECKED,

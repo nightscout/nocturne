@@ -7,8 +7,8 @@
   import { open } from "./open.js";
   import type { Chapter } from "./plan.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import { chapterLimits, placeText } from "./steps.svelte.js";
-  import { chapterResult, chapterTitle } from "./text.svelte.js";
+  import { alarmSources, chapterLimits, chapterResult, placeText } from "./steps.svelte.js";
+  import { chapterTitle } from "./text.svelte.js";
 
   interface Props {
     chapter: Chapter;
@@ -42,7 +42,9 @@
           The most important part is done. You can stop here, today or for good.
           {#if next}The other parts add to it.{/if}
         </p>
-        <p>Keep the alarms of the sensor and the pump on. Nocturne does not replace them.</p>
+        <p>
+          Keep the alarms of {alarmSources(guide.stepReader)} on. Nocturne does not replace them.
+        </p>
       {:else if next}
         <p>This part is done. To stop for now, close this page. This browser keeps your place.</p>
       {:else if guide.complete}

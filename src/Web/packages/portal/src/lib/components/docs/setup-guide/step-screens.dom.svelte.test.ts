@@ -21,8 +21,8 @@ import PlanMap from "./PlanMap.svelte";
 import type { StepKind } from "./products.js";
 import { questionText } from "./question-text.svelte.js";
 import StepScreen from "./StepScreen.svelte";
-import { stepText } from "./steps.svelte.js";
-import { chapterResult, chapterTitle } from "./text.svelte.js";
+import { chapterLimits, chapterNeeds, chapterResult, stepText } from "./steps.svelte.js";
+import { chapterTitle, noWayText } from "./text.svelte.js";
 import type { Answers, QuestionId } from "./types.js";
 import WelcomeBack from "./WelcomeBack.svelte";
 
@@ -73,6 +73,7 @@ describe("the map", () => {
     show(PlanMap, {});
     expect(document.querySelector("#map-next")?.textContent).toBe(chapterTitle("get-ready"));
     expect(document.querySelectorAll("[aria-labelledby=map-next] li").length).toBe(1);
+    expect(document.querySelector("#map-needed")?.textContent).toContain("until glucose shows");
     const needed = document.querySelectorAll("[aria-labelledby=map-needed] li");
     expect(needed).toHaveLength(2);
     expect(text()).toContain("you can stop there");
@@ -115,6 +116,49 @@ describe("the map", () => {
     show(PlanMap, {});
     expect(document.querySelector("#map-next")?.textContent).toBe(chapterTitle("site"));
     expect(text()).not.toContain("Glucose then shows in Nocturne");
+    expect(document.querySelector("#map-needed")?.textContent).not.toContain("glucose");
+    // It stands before the part that can cost the person time or money.
+    const said = document.querySelector("[data-unreadable]")!;
+    expect(said.textContent).toBe(noWayText("Dexcom ONE+"));
+    const next = document.querySelector("#map-next")!;
+    expect(said.compareDocumentPosition(next)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("does not say that a skipped sensor has no way", () => {
+    plan({ ...NEW, glucose: [] });
+    guide.leaveOpen("glucose");
+    show(PlanMap, {});
+    const needed = document.querySelector("[aria-labelledby=map-needed]")!.textContent!;
+    expect(needed).toContain(chapterTitle("first-reading"));
+    expect(needed).toContain("It needs an answer first.");
+    expect(needed).not.toContain("It waits");
+    expect(document.querySelector("[data-unreadable]")).toBeNull();
+  });
+
+  it("does not offer to go on when the next part asks another question", () => {
+    plan({ ...NEW, glucose: [], hosting: [] });
+    guide.leaveOpen("glucose");
+    guide.leaveOpen("hosting");
+    show(PlanMap, {});
+    expect(control(guide.question("glucose").title)).toBeDefined();
+    expect(control("Go on without an answer")).toBeUndefined();
+  });
+
+  it("still offers the other parts when only the reading waits for the answer", async () => {
+    plan({ ...NEW, glucose: [] });
+    guide.leaveOpen("glucose");
+    finish("site");
+    show(PlanMap, {});
+    await press("Go on without an answer");
+    expect(opened()).toEqual([`step/${chapter("alerts").steps[0].id}`]);
+  });
+
+  it("names the server and the domain before an own installation starts", () => {
+    plan({ ...NEW, hosting: ["self-hosted"], server: ["oracle-cloud"] });
+    show(PlanMap, {});
+    const needs = document.querySelector("[aria-labelledby=map-next]")!.textContent;
+    expect(needs).toContain("Oracle Cloud");
+    expect(needs).toContain("domain");
   });
 });
 
@@ -152,6 +196,63 @@ describe("a step", () => {
     await type("#docs-site", "other.example.com");
     await vi.waitFor(() => expect(code()).toBeTruthy());
     await vi.waitFor(() => expect(code()).not.toBe(before));
+  });
+
+  it("has a way back to the setup only when the address is known, always in the same tab", async () => {
+    plan(NEW);
+    const step = stepOf("connect-in-setup");
+    showStep(step);
+    expect(control("Open my site")).toBeUndefined();
+    expect(document.querySelector("#docs-site")).toBeNull();
+
+    showStep(stepOf("open-site"));
+    await type("#docs-site", "sam.example.com");
+    const first = control("Open my site")!.getAttribute("target");
+    showStep(step);
+    const button = control("Open my site")!;
+    expect(button.getAttribute("href")).toBe("https://sam.example.com/");
+    expect(button.getAttribute("target")).toBe(first);
+    expect(first).not.toBe("_blank");
+    // With this, a browser opens a new tab each time.
+    expect(button.getAttribute("rel")).not.toMatch(/noopener|noreferrer/);
+  });
+
+  it("does not make the answer the main thing while the site is not open", () => {
+    plan(NEW);
+    showStep(stepOf("open-site"));
+    expect(isOff("Open my site")).toBe(true);
+    expect(control("I see this")?.className).not.toContain("bg-primary");
+    expect(isOff("I see this")).toBe(false);
+  });
+
+  it("says at the start of a part what it needs and what its limits are", () => {
+    plan({ ...NEW, insulin: ["pump"], pump: ["omnipod-5"], runner: ["SmartAdjust"] });
+    const part = chapter("insulin");
+    const said = [...chapterLimits(part), ...chapterNeeds(part)];
+    expect(said.length).toBeGreaterThan(2);
+    showStep(part.steps[0]);
+    for (const line of said) expect(text()).toContain(line);
+    expect(text()).toContain("The data of the Omnipod 5 goes to Glooko");
+    showStep(part.steps[1]);
+    for (const line of said) expect(text()).not.toContain(line);
+  });
+
+  it("has the limits of every part on its first step", () => {
+    let parts = 0;
+    for (const answers of [
+      { ...MOVING, runner: ["trio"], displays: ["sugarpixel"] },
+      { ...MOVING, runner: ["SmartAdjust"], places: ["computer"], displays: ["windows-widget"] },
+      { ...NEW, glucose: ["meter"] },
+    ]) {
+      guide.clear();
+      plan(answers);
+      for (const part of guide.plan.chapters.filter(({ limits }) => limits.length > 0)) {
+        showStep(part.steps[0]);
+        for (const limit of chapterLimits(part)) expect(text(), part.id).toContain(limit);
+        parts++;
+      }
+    }
+    expect(parts).toBeGreaterThan(4);
   });
 
   it("goes from the new site to its first reading at once", async () => {
@@ -254,6 +355,8 @@ describe("the end of a part", () => {
     show(PlanMap, {});
     expect(text()).toContain("You did all that is possible now");
     expect(text()).not.toContain("You left the other parts for later");
+    expect(text()).toContain(noWayText("Dexcom ONE+"));
+    expect(text()).not.toContain(`${chapterTitle("get-ready")}: `);
     expect(guide.connections.connected.size).toBe(0);
     show(WelcomeBack, {});
     expect(text()).toContain("You did all that is possible now");

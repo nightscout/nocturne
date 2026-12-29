@@ -15,19 +15,29 @@
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
   import type { Chapter } from "./plan.js";
+  import PartNeeds from "./PartNeeds.svelte";
   import { product } from "./products.js";
   import { isExtra } from "./progress.js";
   import { QUESTION_OF, voice } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import { chapterLimits, placeText, stepProduct } from "./steps.svelte.js";
-  import { chapterResult, chapterTitle, coveredText, needText, waitText } from "./text.svelte.js";
+  import { chapterLimits, chapterResult, placeText } from "./steps.svelte.js";
+  import { chapterTitle, coveredText, noWayText, waitText } from "./text.svelte.js";
 
   const asker = $derived(guide.reading.asker);
   const plan = $derived(guide.plan);
   const next = $derived(guide.next);
   const nextStep = $derived(next && guide.nextStep(next));
   // A part that asks something can wait for the answer while the person goes on with another part.
-  const instead = $derived(next && next.asks.length > 0 ? guide.nextAfter(next) : undefined);
+  const instead = $derived.by(() => {
+    if (!next || next.asks.length === 0) return undefined;
+    if (nextStep && !guide.isDone(nextStep)) return next;
+    let other = guide.nextAfter(next);
+    // The first reading waits for the same answer as the part before it.
+    while (other?.asks.length && other.asks.every((ask) => next.asks.includes(ask))) {
+      other = guide.nextAfter(other);
+    }
+    return other?.asks.length === 0 ? other : undefined;
+  });
   const title = (chapter: Chapter) => chapterTitle(chapter.id, guide.moves);
 
   const isCovered = ({ status }: Chapter) => status === "covered";
@@ -71,14 +81,6 @@
       open({ kind: "question", id: QUESTION_OF[chapter.asks[0]] });
     }
   }
-
-  const needsOf = (chapter: Chapter) =>
-    chapter.needs.map((need) => {
-      const by = chapter.steps.find(
-        (step) => step.product && product(step.product).needs.includes(need)
-      );
-      return needText(need, by ? stepProduct(by).name : "Nocturne");
-    });
 
   const deviceOf = (chapter: Chapter) => {
     const step = guide.nextStep(chapter);
@@ -162,8 +164,11 @@
       {/if}
     </GuideHeading>
 
+    {#if guide.unreadable && !guide.complete}
+      <p class="mt-4 max-w-prose text-lead" data-unreadable>{noWayText(guide.unreadable)}</p>
+    {/if}
+
     {#if next}
-      {@const needs = needsOf(next)}
       <section
         class="mt-6 rounded-xl border border-border bg-card p-6"
         aria-labelledby="map-next"
@@ -182,14 +187,14 @@
               </Button>
             {/each}
           </div>
-          {#if nextStep || instead}
+          {#if instead}
             <Button
               variant="subtle"
               size="inline"
               class="mt-3 min-h-11"
               onclick={() => {
-                if (nextStep && !guide.isDone(nextStep)) go(next);
-                else if (instead) go(instead);
+                const step = guide.nextStep(instead);
+                if (step) open({ kind: "step", id: step.id, stuck: false });
               }}
             >
               Go on without an answer
@@ -197,12 +202,7 @@
           {/if}
         {:else}
           <p class="mt-1 text-muted-foreground">At the end: {chapterResult(next)}</p>
-          {#if needs.length > 0}
-            <h3 class="mt-5 text-sm font-medium">What you need</h3>
-            <ul class="mt-1 list-disc space-y-1 pl-5 text-sm text-muted-foreground">
-              {#each needs as need (need)}<li>{need}</li>{/each}
-            </ul>
-          {/if}
+          <PartNeeds chapter={next} />
           {#each chapterLimits(next) as limit (limit)}
             <p class="mt-4 text-sm">{limit}</p>
           {/each}
@@ -234,7 +234,9 @@
 
     {#if needed.length > 0}
       <section class="mt-10" aria-labelledby="map-needed">
-        <h2 id="map-needed" class="text-lg font-semibold">After that, until glucose shows</h2>
+        <h2 id="map-needed" class="text-lg font-semibold">
+          {plan.safeToStopAfter ? "After that, until glucose shows" : "After that"}
+        </h2>
         {@render rows(needed, 1)}
       </section>
     {/if}

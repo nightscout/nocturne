@@ -32,6 +32,8 @@ export interface Selections {
   /** The person has a Nocturne site, so its first-run setup is behind them. */
   hasSite?: boolean;
   hosting?: "hosted" | "self-hosted";
+  /** The person has no server yet, and makes one for a self-hosted site. */
+  newServer?: boolean;
   /** The person sets it up for someone else, who then owns the site and chooses its alerts. */
   handOver?: boolean;
   /** Missing means not answered, and "none" that only a meter measures glucose. */
@@ -415,16 +417,22 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       hosting === "self-hosted"
         ? [step("get-domain", [hosting]), step("install-server", [hosting])]
         : [];
+    const serverNeeds: readonly NeedId[] =
+      ownServer.length > 0
+        ? [selections.newServer ? "new-server" : "own-server", "domain-name"]
+        : [];
     if (firstSource === null) {
-      if (glucoseDraft) return { ...glucoseDraft, id, steps: ownServer };
-      return ownServer.length > 0 ? { id, steps: ownServer } : null;
+      const rest: Draft = { id, needs: serverNeeds, steps: ownServer };
+      if (glucoseDraft?.status === "needs-answer") return { ...glucoseDraft, ...rest };
+      // A sensor without a way has nothing to prepare. The first reading says that it waits.
+      return ownServer.length > 0 ? rest : null;
     }
     const { needs, limits } = product(firstSource);
     const about = [firstSource, ...(fromNightscout ? [] : devices)];
     return {
       id,
       alternatives: fromNightscout ? [] : glucoseDraft?.alternatives,
-      needs,
+      needs: [...needs, ...serverNeeds],
       limits,
       steps: [
         ...needs.map((need) => step("prepare", about, { product: firstSource, need })),
@@ -456,6 +464,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         : [];
     return {
       id: "site",
+      needs: hosting === "hosted" ? ["own-device", "provider-account"] : ["own-device"],
       steps: [
         ...create.map((kind) => step(kind, [hosting])),
         step(firstSource ? setup : "skip-source-in-setup", about, ofSource),
@@ -466,8 +475,11 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
 
   function firstReadingChapter(): Draft {
     if (firstSource === null) {
-      return onlyMeter
-        ? { id: "first-reading", steps: [step("enter-meter-value", ["meter"])] }
+      if (onlyMeter) {
+        return { id: "first-reading", steps: [step("enter-meter-value", ["meter"])] };
+      }
+      return glucoseDraft?.status === "needs-answer"
+        ? { id: "first-reading", status: "needs-answer", asks: glucoseDraft.asks }
         : { id: "first-reading", status: "not-yet", waitsFor: ["glucose"] };
     }
     return {

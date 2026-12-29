@@ -82,16 +82,38 @@ export interface SetupPictureModel {
  */
 export type Device = "here" | "wearer" | "viewer" | "bedside" | "server";
 
+/**
+ * The screenshots that a step can show. Each shows one card or dialog, and none has a glucose
+ * number: the number on a page of the app, or in its sidebar, can be taken for the person's own
+ * reading.
+ */
+export const STEP_SCREENSHOTS = [
+  "connections-add-cloud",
+  "connector-dexcom-credentials",
+  "connector-dexcom-enable",
+  "api-token-create",
+  "alert-rule-channels",
+  "sharing-invite-card",
+  "sharing-guest-links",
+  "sharing-public-link",
+] as const satisfies readonly ScreenshotId[];
+type StepScreenshot = (typeof STEP_SCREENSHOTS)[number];
+
 /** A picture of the screen, or a drawing of a reading. The drawing has no digits. */
 export type Picture =
-  | { readonly kind: "screenshot"; readonly id: ScreenshotId }
+  | { readonly kind: "screenshot"; readonly id: StepScreenshot }
   | { readonly kind: "reading" };
 
 export type DocsPath = `/docs/${string}`;
 
 /** `path` is on the person's own Nocturne. `href` is a page of the docs or of another site. */
 export type StepAction =
-  | { readonly label: string; readonly path: AppPath }
+  | {
+      readonly label: string;
+      readonly path: AppPath;
+      /** Nocturne's first-run setup. It goes on only in the browser tab where it started. */
+      readonly setup?: "start" | "go-on";
+    }
   | { readonly label: string; readonly href: DocsPath | `https://${string}` };
 
 export interface Fix {

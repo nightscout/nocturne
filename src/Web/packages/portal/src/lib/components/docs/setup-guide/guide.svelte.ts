@@ -3,7 +3,8 @@ import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { planOf, readAnswers, selectedOptions } from "./answers.js";
 import { pictureOf } from "./picture.svelte.js";
-import type { Chapter, PlanStep } from "./plan.js";
+import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
+import { product } from "./products.js";
 import {
   connections,
   isDone,
@@ -114,11 +115,31 @@ export class SetupGuide {
   );
   /** The parts that nobody can do yet. With one of them, the setup is at its end and not whole. */
   readonly waiting = $derived(waiting(this.plan));
+  /** What has alarms. With an open question, the guide does not know all of it and names none. */
+  private readonly alarms = $derived.by<StepReader["alarms"]>(() => {
+    const { sensor, pump, system } = this.reading.selections;
+    if (!sensor || (pump !== "none" && !system)) return undefined;
+    const from = pump && pump !== "none" && system ? productOfSystem(pump, system) : null;
+    return [
+      ...(sensor === "none" ? [] : (["sensor"] as const)),
+      ...(pump === "none" ? [] : (["pump"] as const)),
+      ...(from && product(from).role === "app" ? [{ app: product(from).name }] : []),
+    ];
+  });
+  /** The sensor that no known way reads, so that the plan never gets to a reading. */
+  readonly unreadable = $derived(
+    this.plan.chapters.some(({ id, status }) => id === "first-reading" && status === "not-yet")
+      ? this.selected("glucose")[0]?.title
+      : undefined
+  );
   readonly stepReader = $derived<StepReader>({
     asker: this.reading.asker,
     who: this.pick("who", ["self", "caregiver", "helper"]),
     phone: this.pick("phone", ["iphone", "android", "none"]),
     server: this.selected("server")[0]?.id,
+    hosting: this.reading.selections.hosting,
+    pump: this.selected("pump")[0]?.title,
+    alarms: this.alarms,
     moves: this.moves,
   });
   readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);

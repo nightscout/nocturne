@@ -53,6 +53,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     start: both || chose(answers, "start", "nightscout") ? "nightscout" : "new",
     hasSite,
     hosting,
+    newServer: hosting === "self-hosted" && chose(answers, "server", "oracle-cloud"),
     sensor: onlyMeter
       ? "none"
       : offered(

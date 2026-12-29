@@ -16,10 +16,20 @@
     field?: boolean;
     /** Offers the same address for another device. */
     code?: boolean;
+    /** Opens in the one tab of the first-run setup, which keeps its progress in that tab. */
+    setup?: boolean;
     onopen?: () => void;
   }
 
-  let { label, path, variant = "default", field = true, code = false, onopen }: Props = $props();
+  let {
+    label,
+    path,
+    variant = "default",
+    field = true,
+    code = false,
+    setup = false,
+    onopen,
+  }: Props = $props();
 
   const uid = $props.id();
   // Read one time: a part of an address can be a valid one, and the field must not go away then.
@@ -36,8 +46,9 @@
     href={url}
     disabled={url === undefined}
     aria-describedby={url ? undefined : `${uid}-why`}
-    target="_blank"
-    rel="external noopener noreferrer"
+    target={setup ? "nocturne-setup" : "_blank"}
+    rel={setup ? "external" : "external noopener noreferrer"}
+    referrerpolicy="no-referrer"
     onclick={onopen}
   >
     {label}

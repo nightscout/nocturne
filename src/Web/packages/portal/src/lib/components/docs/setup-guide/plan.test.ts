@@ -121,6 +121,34 @@ describe("a person without a site", () => {
     expect(ready.alternatives).toEqual(["tidepool"]);
   });
 
+  it("has nothing to prepare for a sensor without a way, except an own server", () => {
+    const sensor = "dexcom-one-plus";
+    const plan = planFor({ ...NEW, hosting: "hosted", sensor });
+    expect(order(plan).slice(0, 2)).toEqual(["site", "first-reading"]);
+    expect(chapter(plan, "first-reading")).toMatchObject({
+      status: "not-yet",
+      waitsFor: ["glucose"],
+    });
+    const own = chapter(planFor({ ...NEW, hosting: "self-hosted", sensor }), "get-ready");
+    expect(own.status).toBe("to-do");
+    expect(own.steps.map(({ kind }) => kind)).toEqual(["get-domain", "install-server"]);
+  });
+
+  it("names the server and the domain in what an own site needs, whatever the first source is", () => {
+    const needs = (more: Partial<Selections>) =>
+      chapter(planFor({ ...NEW, hosting: "self-hosted", ...more }), "get-ready").needs;
+    const server = ["own-server", "domain-name"];
+    expect(needs({ sensor: "libre2" })).toEqual(["librelinkup-follower", ...server]);
+    expect(needs({ start: "nightscout" })).toEqual(["nightscout-secret", ...server]);
+    for (const sensor of [undefined, "none", "dexcom-one-plus"] as const) {
+      expect(needs({ sensor }), sensor).toEqual(server);
+    }
+    expect(needs({ newServer: true })).toEqual(["new-server", "domain-name"]);
+    const hosted = planFor({ ...NEW, hosting: "hosted", sensor: "libre2" });
+    expect(chapter(hosted, "get-ready").needs).toEqual(["librelinkup-follower"]);
+    expect(chapter(hosted, "site").needs).toContain("provider-account");
+  });
+
   it("prepares the sensor first, and then the domain and the server of an own site", () => {
     const own = { hosting: "self-hosted", sensor: "dexcom-g7" } as const;
     const server = ["get-domain", "install-server"];
@@ -158,8 +186,8 @@ describe("a person without a site", () => {
     const plan = planFor(NEW);
     expect(chapter(plan, "get-ready")).toMatchObject({ status: "needs-answer", asks: ["sensor"] });
     expect(chapter(plan, "first-reading")).toMatchObject({
-      status: "not-yet",
-      waitsFor: ["glucose"],
+      status: "needs-answer",
+      asks: ["sensor"],
       steps: [],
     });
     expect(plan.safeToStopAfter).toBeNull();

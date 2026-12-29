@@ -12,9 +12,10 @@
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
   import { isExtra } from "./progress.js";
+  import PartNeeds from "./PartNeeds.svelte";
   import ReadingPicture from "./ReadingPicture.svelte";
   import SiteButton from "./SiteButton.svelte";
-  import { placeText, stepText } from "./steps.svelte.js";
+  import { chapterLimits, chapterReason, placeText, stepText } from "./steps.svelte.js";
   import StuckHelp from "./StuckHelp.svelte";
   import { chapterTitle } from "./text.svelte.js";
   import ViewersScreen from "./ViewersScreen.svelte";
@@ -46,12 +47,18 @@
 
   /** The answer is about other people and not about a screen. */
   const asksViewers = $derived(step.kind === "check-nobody-uses-nightscout");
-  const action = $derived(text.action);
-  // A screen of the person's own site opens only with its address.
-  const opens = $derived(action && ("href" in action || docsSite.host !== null));
+  const setup = $derived(text.action && "path" in text.action ? text.action.setup : undefined);
+  // A person who goes on in the setup has it open. Without the address, a button cannot help.
+  const action = $derived(setup === "go-on" && docsSite.host === null ? undefined : text.action);
   let opened = $state(false);
   /** After the main button, "I see this" is the main thing to do. */
-  const looks = $derived(!opens || opened);
+  const looks = $derived(!action || opened);
+  /** "Continue" after another part jumps over the plan, which says the same. */
+  const isStart = $derived(
+    chapter.optional &&
+      place.index === steps.findIndex(({ product }) => product && product !== "nightscout")
+  );
+  const reason = $derived(isStart ? chapterReason(chapter, guide.stepReader) : undefined);
   /** A part after the first glucose can wait, also when it is not finished. */
   const canWait = $derived(
     chapter.optional && !isExtra(chapter) && !guide.finished(chapter) && !asksViewers
@@ -127,10 +134,17 @@
         {#if run > 1 && text.device !== "here"}
           <p class="text-foreground">You need this device for the next {run} steps.</p>
         {/if}
+        {#if reason}<p>{reason}</p>{/if}
         {#each text.body as line (line)}
           <p>{line}</p>
         {/each}
+        {#if place.index === 0}
+          {#each chapterLimits(chapter) as limit (limit)}
+            <p class="text-foreground">{limit}</p>
+          {/each}
+        {/if}
       </div>
+      {#if isStart}<PartNeeds {chapter} />{/if}
 
       {#if text.asked}
         <h2 class="mt-8 text-sm font-medium">What Nocturne asks, and what to answer</h2>
@@ -177,8 +191,9 @@
             <SiteButton
               label={action.label}
               path={action.path}
+              setup={setup !== undefined}
               variant={looks ? "outline" : "default"}
-              code
+              code={setup !== "go-on"}
               onopen={() => (opened = true)}
             />
           {/if}
