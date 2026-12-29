@@ -366,13 +366,10 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     {
         await using var db = await _contexts.CreateAsync(ct);
         await db.HoldConnectionOpenAsync(ct);
-        var edited = new List<object>();
-        long deleted = 0;
-        foreach (var table in V4RecordTables.All.Where(V4RecordTables.IsTallied))
+        long edited = 0, deleted = 0;
+        foreach (var table in TablesOf(selector))
         {
-            if (selector is RecordSelector.BySource { Part: { } part } && !part.Kinds.ContainsKey(table.Model))
-                continue;
-            edited.AddRange(await table.EditedAsync(db, selector, ct));
+            edited += await table.CountEditedAsync(db, selector, ct);
             deleted += await table.CountDeletedByPersonAsync(db, selector, ct);
         }
 
@@ -380,10 +377,25 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
     }
 
     /// <inheritdoc/>
-    public virtual async Task<DateTime?> OldestAsync(RecordSelector selector, Type model, CancellationToken ct)
+    public virtual async Task<IReadOnlyList<object>> WrittenBackAsync(RecordSelector selector, CancellationToken ct)
     {
         await using var db = await _contexts.CreateAsync(ct);
-        return await V4RecordTables.All.Single(t => t.Model == model).OldestAsync(db, selector, ct);
+        await db.HoldConnectionOpenAsync(ct);
+        var written = new List<object>();
+        foreach (var table in TablesOf(selector))
+            written.AddRange(await table.WrittenBackAsync(db, selector, ct));
+        return written;
+    }
+
+    private static IEnumerable<V4RecordTable> TablesOf(RecordSelector selector) =>
+        V4RecordTables.All.Where(table => V4RecordTables.IsTallied(table)
+            && (selector is not RecordSelector.BySource { Part: { } part } || part.Kinds.ContainsKey(table.Model)));
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> HoldsAsync(RecordSelector selector, Type model, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        return await V4RecordTables.All.Single(t => t.Model == model).HoldsAsync(db, selector, ct);
     }
 
     /// <inheritdoc/>

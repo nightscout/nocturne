@@ -56,12 +56,12 @@ public static class GlookoModeKinds
         {
             case GlookoReadMode.V2:
                 // A pump bolus has a sync key and a pen dose of V3 has none. SSV2 names the feeds V2 does not read.
-                kinds[typeof(Bolus)] = Kept(
-                        GlookoV4TreatmentMapper.InjectionBolusKind, GlookoV4TreatmentMapper.InsulinEventBolusKind,
-                        GlookoV4TreatmentMapper.ExtendedBolusKind)
-                    with { WithoutSyncIdentifier = true };
-                kinds[typeof(CarbIntake)] = Kept(GlookoV4TreatmentMapper.CarbsEventKind, GlookoV4TreatmentMapper.ExtendedCarbsKind)
-                    with { Ids = appCarbs ?? [] };
+                var doses = Kept(
+                    GlookoV4TreatmentMapper.InjectionBolusKind, GlookoV4TreatmentMapper.InsulinEventBolusKind,
+                    GlookoV4TreatmentMapper.ExtendedBolusKind);
+                kinds[typeof(Bolus)] = doses with { WithoutSyncIdentifier = true };
+                var carbs = Kept(GlookoV4TreatmentMapper.CarbsEventKind, GlookoV4TreatmentMapper.ExtendedCarbsKind);
+                kinds[typeof(CarbIntake)] = carbs with { Ids = appCarbs ?? [] };
                 break;
             case GlookoReadMode.V3:
                 kinds[typeof(Bolus)] = Kept(
@@ -86,20 +86,33 @@ public static class GlookoModeKinds
     /// <param name="settings">The settings with the new mode.</param>
     /// <param name="now">The time of the change.</param>
     /// <param name="appCarbs">As <see cref="ReadBy"/> takes them.</param>
+    /// <param name="before">The state the change ends, or null for none.</param>
+    /// <param name="left">
+    ///     Of the kinds that <paramref name="settings"/> do not read (<see cref="NotRead"/>), those that hold records. One
+    ///     that holds none is read from its start once it is turned on.
+    /// </param>
+    /// <param name="alarms">The time of the newest stored alarm, or null for none.</param>
     public static (SourcePart Part, GlookoReadState State) Change(
-        GlookoConnectorConfiguration settings, DateTime now, IReadOnlyList<string> appCarbs)
+        GlookoConnectorConfiguration settings, DateTime now, IReadOnlyList<string> appCarbs,
+        GlookoReadState? before, IReadOnlySet<Type> left, DateTime? alarms)
     {
         var mode = settings.ReadMode();
         var from = ReadAgainFrom(mode, now);
         var gone = new Dictionary<Type, KeptIds>();
-        var notBefore = new Dictionary<string, DateTime> { [nameof(SystemEvent)] = now };
+        var notBefore = new Dictionary<string, DateTime>();
+        if (alarms is { } newest)
+            notBefore[nameof(SystemEvent)] = newest.AddMilliseconds(1);
         var notReadAgain = new List<string>();
         foreach (var (kind, kept) in ReadBy(mode, appCarbs))
         {
             if (!IsRead(settings, kind))
             {
-                notBefore[kind.Name] = now;
-                notReadAgain.Add(kind.Name);
+                if (left.Contains(kind))
+                {
+                    notBefore[kind.Name] = now;
+                    notReadAgain.Add(kind.Name);
+                }
+
                 continue;
             }
 
@@ -108,18 +121,23 @@ public static class GlookoModeKinds
                 notBefore[kind.Name] = start;
         }
 
-        return (new SourcePart(from, gone), new GlookoReadState(mode, from, notBefore, notReadAgain));
+        IEnumerable<DateTime> split = notReadAgain.Count > 0 ? [now.Date] : [];
+        return (
+            new SourcePart(from, gone),
+            new GlookoReadState(
+                mode, from, notBefore, notReadAgain, [.. (before?.SplitDays ?? []).Union(split)], Importing: true));
     }
+
+    /// <summary>The kinds that the mode of <paramref name="settings"/> reads and that are turned off in them.</summary>
+    public static IReadOnlyList<Type> NotRead(GlookoConnectorConfiguration settings) =>
+        [.. ReadBy(settings.ReadMode()).Keys.Where(kind => !IsRead(settings, kind))];
 
     /// <summary>
     ///     The kinds that were turned off at the change to the mode of <paramref name="state"/> and that
-    ///     <paramref name="settings"/> read now, each with the time before which its records are of another mode.
+    ///     <paramref name="settings"/> read now. No run stores what they have from before that change.
     /// </summary>
-    public static IReadOnlyDictionary<Type, DateTime> TurnedOnSince(GlookoConnectorConfiguration settings, GlookoReadState state) =>
-        Types.Keys
-            .Where(kind => state.NotReadAgain?.Contains(kind.Name) == true && IsRead(settings, kind)
-                && state.NotBefore?.ContainsKey(kind.Name) == true)
-            .ToDictionary(kind => kind, kind => state.NotBefore![kind.Name]);
+    public static IReadOnlyList<Type> TurnedOnSince(GlookoConnectorConfiguration settings, GlookoReadState state) =>
+        [.. Types.Keys.Where(kind => state.NotReadAgain?.Contains(kind.Name) == true && IsRead(settings, kind))];
 
     /// <summary>As <see cref="Change"/>, for <paramref name="kinds"/> that are turned on after the change to the mode of <paramref name="state"/>.</summary>
     public static (SourcePart Part, GlookoReadState State) TurnOn(
@@ -138,14 +156,24 @@ public static class GlookoModeKinds
         var names = kinds.Select(kind => kind.Name).ToHashSet();
         return (
             new SourcePart(from, ReadBy(state.Mode, appCarbs).Where(read => kinds.Contains(read.Key)).ToDictionary()),
-            state with { NotBefore = notBefore, NotReadAgain = [.. (state.NotReadAgain ?? []).Where(name => !names.Contains(name))] });
+            state with
+            {
+                NotBefore = notBefore,
+                NotReadAgain = [.. (state.NotReadAgain ?? []).Where(name => !names.Contains(name))],
+                Importing = true,
+                DeleteStopped = false,
+            });
     }
 
     /// <summary>The type of data that <paramref name="kind"/> is turned on and off by.</summary>
     public static SyncDataType TypeOf(Type kind) => Types[kind];
 
+    /// <remarks>
+    ///     A start of a day, so no day has records of both modes, and at least one day after the start of a walk now: the
+    ///     walk that reads the records again can start later than the change and starts that much later in the history.
+    /// </remarks>
     private static DateTime? ReadAgainFrom(GlookoReadMode mode, DateTime now) =>
-        mode is GlookoReadMode.Ssv2 ? null : GlookoConnectorService.FullWalkStart(now);
+        mode is GlookoReadMode.Ssv2 ? null : GlookoConnectorService.FullWalkStart(now).Date.AddDays(2);
 
     private static bool IsRead(GlookoConnectorConfiguration settings, Type kind) =>
         settings.IsDataTypeEnabled(Types[kind])
@@ -166,6 +194,42 @@ public static class GlookoModeKinds
             PrefixesOf("scheduledbasal", "tempbasal", "suspend_basal"),
         ]),
     ];
+
+    /// <summary>
+    ///     The mode that the records of the newest day were stored in, for a connector that lost its state with its
+    ///     configuration. <paramref name="asked"/> unless their ids clearly show another one.
+    /// </summary>
+    internal static async Task<GlookoReadMode> OfNewestDayAsync(
+        GlookoReadMode asked, DateTime? newestTreatment, Func<Type, string, Task<IReadOnlySet<DateTime>>> daysOfIds)
+    {
+        async Task<HashSet<DateTime>> DaysAsync(IEnumerable<(Type Kind, string Prefix)> ids)
+        {
+            var days = new HashSet<DateTime>();
+            foreach (var (kind, prefix) in ids)
+                days.UnionWith(await daysOfIds(kind, prefix));
+            return days;
+        }
+
+        // The second of the modes of each kind is V3, and V2 and SSV2 share the ids of the others.
+        var v3 = await DaysAsync(WithShownMode.SelectMany(shown => shown.Modes[1].Select(prefix => (shown.Kind, prefix))));
+        var others = await DaysAsync(WithShownMode.SelectMany(shown =>
+            shown.Modes.Where((_, place) => place != 1).SelectMany(prefixes => prefixes).Select(prefix => (shown.Kind, prefix))));
+        DateTime[] newest = [.. v3.Concat(others).Append(newestTreatment?.Date ?? DateTime.MinValue)];
+        var (isV3, isOther) = (v3.Contains(newest.Max()), others.Contains(newest.Max()));
+        if (isV3 == isOther || isV3 == asked is GlookoReadMode.V3)
+            return asked;
+        if (isV3)
+            return GlookoReadMode.V3;
+
+        var granular = await DaysAsync(
+        [
+            .. PrefixesOf("egv", "egv_raw").Select(prefix => (typeof(SensorGlucose), prefix)),
+            .. PrefixesOf(GlookoV4TreatmentMapper.InjectionBolusKind, GlookoV4TreatmentMapper.InsulinEventBolusKind)
+                .Select(prefix => (typeof(Bolus), prefix)),
+            .. PrefixesOf(GlookoV4TreatmentMapper.CarbsEventKind).Select(prefix => (typeof(CarbIntake), prefix)),
+        ]);
+        return granular.Count > 0 ? GlookoReadMode.Ssv2 : GlookoReadMode.V2;
+    }
 
     /// <summary>
     ///     Whether a run in the mode of <paramref name="state"/> stores <paramref name="record"/>: another mode did when it is

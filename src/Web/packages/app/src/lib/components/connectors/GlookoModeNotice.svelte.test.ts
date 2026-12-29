@@ -26,6 +26,7 @@ vi.mock("#lib/api/generated/glookoModes.generated.remote.js", async () => {
       remoteQuery(() => (asked ? server.wanted : server.stored)),
     confirmGlookoMode: remoteCommand((arg) => {
       server.log.push(`confirm ${(arg as { mode: string }).mode}`);
+      if (server.outcome === "changed") server.stored = { ...server.stored, importing: true };
       return Promise.resolve({ outcome: server.outcome });
     }),
   };
@@ -82,6 +83,9 @@ const inV3: GlookoModeStatus = {
   inUse: GlookoReadMode.V3,
   needsConfirmation: false,
   turnedOn: [],
+  onlyTurnedOn: false,
+  deleteStopped: false,
+  importing: false,
   editedRecords: 0,
   deletedRecords: 0,
   storedTwice: false,
@@ -196,7 +200,7 @@ describe("the sync mode of Glooko", () => {
     [GlookoModeChangeOutcome.ConnectorOff, /connector is off, so Nocturne deleted nothing/],
     [GlookoModeChangeOutcome.SyncRunning, /in progress, so Nocturne deleted nothing/],
     [GlookoModeChangeOutcome.NotWaiting, /settings changed .* deleted nothing/],
-    [GlookoModeChangeOutcome.DeleteFailed, /WARNING: The delete stopped .* can be too low/],
+    [GlookoModeChangeOutcome.DeleteFailed, /delete stopped before it was complete/],
   ])("starts no import after %s and says why", async (outcome, reason) => {
     server.outcome = outcome;
     server.stored = { ...toGranular };
@@ -208,8 +212,40 @@ describe("the sync mode of Glooko", () => {
     expect(server.log).toEqual(["confirm ssv2"]);
   });
 
+  it("warns about a delete that stopped until the change is complete", async () => {
+    server.stored = { ...inV3, needsConfirmation: true, deleteStopped: true };
+    await open();
+
+    await expect
+      .element(page.getByTestId("glooko-mode-stopped"))
+      .toMatchTextContent(/WARNING: .* can be too low/);
+    await page.getByTestId("glooko-mode-review").click();
+    await agree();
+    await expect.poll(() => server.log).toEqual(["confirm v3", "sync"]);
+  });
+
+  it("keeps the setup open when the change was not made", async () => {
+    server.outcome = GlookoModeChangeOutcome.SignInFailed;
+    const onComplete = vi.fn();
+    await render(ConnectorSetup, {
+      props: { connectorId: "glooko", primaryAction: "save-and-finish", onComplete },
+    });
+    await page.getByText(/^Advanced/).click();
+    await page.getByRole("switch").last().click();
+    await page.getByRole("button", { name: "Save" }).click();
+    await agree();
+
+    await expect.element(page.getByTestId("glooko-mode-failure")).toBeVisible();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
   it("asks about a type that is turned on after the change", async () => {
-    server.stored = { ...inV3, needsConfirmation: true, turnedOn: [SyncDataType.Glucose] };
+    server.stored = {
+      ...inV3,
+      needsConfirmation: true,
+      turnedOn: [SyncDataType.Glucose],
+      onlyTurnedOn: true,
+    };
     await open();
     await expect.element(page.getByTestId("glooko-mode-types")).toMatchTextContent(/: Glucose\./);
     await page.getByTestId("glooko-mode-review").click();

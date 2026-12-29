@@ -826,7 +826,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     Whether the connector stores <paramref name="record"/>. One it leaves out is stored already in a way the
     ///     record's own id does not show.
     /// </summary>
-    protected virtual bool Stores(object record) => true;
+    protected virtual bool Stores(TConfig config, object record) => true;
 
     /// <summary>
     ///     Publishes one record type's batch through its <see cref="PublishRoutes"/> entry when the
@@ -876,7 +876,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
         if (!activeTypes.Contains(type)) return false;
 
-        var stored = records.TrueForAll(Stores) ? records : records.FindAll(Stores);
+        var stored = records.FindAll(record => Stores(config, record));
         if (stored.Count == 0)
         {
             RecordPublishOutcome(result, type, 0, success: true);

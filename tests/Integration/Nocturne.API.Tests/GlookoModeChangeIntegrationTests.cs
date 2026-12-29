@@ -73,33 +73,42 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         return new()
         {
             ["/api/v2/pumps/normal_boluses"] = ("normalBoluses", Daily(8, (at, id) => new()
-                { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["timestamp"] = Iso(at), ["insulinDelivered"] = 4, ["carbsInput"] = 45 })),
+            { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["timestamp"] = Iso(at), ["insulinDelivered"] = 4, ["carbsInput"] = 45 })),
             ["/api/v2/pumps/injection_boluses"] = ("injectionBoluses", Daily(9, (at, id) => new()
-                { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["insulinDelivered"] = 5, ["name"] = "Admelog" })),
+            { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["insulinDelivered"] = 5, ["name"] = "Admelog" })),
             ["/api/v2/pumps/injection_basals"] = ("injectionBasals", Daily(22, (at, id) => new()
-                { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["insulinDelivered"] = 18, ["name"] = "Tresiba" })),
+            { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["insulinDelivered"] = 18, ["name"] = "Tresiba" })),
             ["/api/v2/pumps/scheduled_basals"] = ("scheduledBasals", Daily(1, (at, id) => new()
-                { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["timestamp"] = Iso(at), ["rate"] = 0.85, ["duration"] = 3600 })),
+            { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["timestamp"] = Iso(at), ["rate"] = 0.85, ["duration"] = 3600 })),
             ["/api/v2/pumps/suspend_basals"] = ("suspendBasals", Daily(3, (at, id) => new()
-                { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["timestamp"] = Iso(at), ["duration"] = 1800 })),
+            { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["timestamp"] = Iso(at), ["duration"] = 1800 })),
             ["/api/v2/readings"] = ("readings", Daily(7, (at, id) => new()
-                { ["guid"] = id, ["timestamp"] = Iso(at), ["value"] = 11000 })),
+            { ["guid"] = id, ["timestamp"] = Iso(at), ["value"] = 11000 })),
             ["/api/v2/cgm/readings"] = ("readings", Daily(10, (at, id) => new()
-                { ["guid"] = id, ["display_time"] = Iso(at), ["bg_value"] = 12000 })),
+            { ["guid"] = id, ["display_time"] = Iso(at), ["bg_value"] = 12000 })),
             ["/api/v2/cgm/egvs"] = ("egvs", Daily(10, (at, id) => new()
-                { ["guid"] = id, ["displayTime"] = Iso(at), ["glucoseValue"] = 12000 })),
+            { ["guid"] = id, ["displayTime"] = Iso(at), ["glucoseValue"] = 12000 })),
             ["/api/v2/foods"] = ("foods", Daily(12, (at, id) => new()
             {
-                ["guid"] = $"f{id}", ["timestamp"] = Iso(at), ["pumpTimestamp"] = Iso(at), ["name"] = "Rice", ["carbs"] = 60,
+                ["guid"] = $"f{id}",
+                ["timestamp"] = Iso(at),
+                ["pumpTimestamp"] = Iso(at),
+                ["name"] = "Rice",
+                ["carbs"] = 60,
                 ["numberOfServings"] = 1,
             })),
             ["/api/v2/pumps/events"] = ("events", Daily(14, (at, id) => new()
-                { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["type"] = "reservoir_change" })),
+            { ["guid"] = id, ["pumpTimestamp"] = Iso(at), ["type"] = "reservoir_change" })),
             ["/api/v3/users/summary/histories"] = ("histories", Daily(12, (at, id) => new()
             {
-                ["type"] = "meals", ["guid"] = $"m{id}", ["item"] = new JsonObject
+                ["type"] = "meals",
+                ["guid"] = $"m{id}",
+                ["item"] = new JsonObject
                 {
-                    ["guid"] = $"m{id}", ["timestamp"] = Iso(at), ["type"] = "lunch", ["carbs"] = 60,
+                    ["guid"] = $"m{id}",
+                    ["timestamp"] = Iso(at),
+                    ["type"] = "lunch",
+                    ["carbs"] = 60,
                     ["foods"] = new JsonArray(new JsonObject { ["guid"] = $"f{id}", ["name"] = "Rice", ["carbs"] = 60, ["numberOfServings"] = 1 }),
                 },
             })),
@@ -324,7 +333,11 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
             .And.Contain($"pump bolus {Recent.AddDays(1).AddHours(8):o}").And.NotContain("pump bolus old");
         (await DescribeAsync()).Should().BeEquivalentTo(new
         {
-            Asked = GlookoReadMode.Ssv2, InUse = GlookoReadMode.V3, NeedsConfirmation = true, DeletesFrom = (DateTime?)null, StoredTwice = false,
+            Asked = GlookoReadMode.Ssv2,
+            InUse = GlookoReadMode.V3,
+            NeedsConfirmation = true,
+            DeletesFrom = (DateTime?)null,
+            StoredTwice = false,
         });
     }
 

@@ -796,7 +796,7 @@ public class DataSourceService : IDataSourceService
 
     /// <inheritdoc />
     public async Task<DataSourceDeleteResult> DeleteConnectorPartAsync(
-        string connectorId, SourcePart part, ConnectorStateSlots clears, Func<Task> deleted,
+        string connectorId, SourcePart part, ConnectorStateSlots clears, Func<Task> starting, Func<Task> deleted,
         CancellationToken cancellationToken = default)
     {
         using var sync = _runGuard.TryAcquire(_tenant.TenantId, connectorId);
@@ -804,11 +804,11 @@ public class DataSourceService : IDataSourceService
             ? DataSourceDeleteResult.Failed(
                 connectorId, DataSourceDeleteError.SyncRunning, $"A sync of connector {connectorId} is running")
             : await DeleteConnectorDataAsync(
-                connectorId, allowReimport: true, new PartDelete(part, clears, deleted), cancellationToken);
+                connectorId, allowReimport: true, new PartDelete(part, clears, starting, deleted), cancellationToken);
     }
 
     /// <summary>A delete of a part of a connector's records (<see cref="DeleteConnectorPartAsync"/>).</summary>
-    private sealed record PartDelete(SourcePart Part, ConnectorStateSlots Clears, Func<Task> Deleted);
+    private sealed record PartDelete(SourcePart Part, ConnectorStateSlots Clears, Func<Task> Starting, Func<Task> Deleted);
 
     private async Task<DataSourceDeleteResult> DeleteConnectorDataAsync(
         string connectorId, bool allowReimport, PartDelete? part, CancellationToken cancellationToken)
@@ -901,7 +901,17 @@ public class DataSourceService : IDataSourceService
             }
             catch when (part is not null && reEnable)
             {
-                // The connector still reads its source as it did, so its data goes on.
+                // The connector still reads its source as it did, so its data goes on, and what is deleted comes again.
+                try
+                {
+                    await _sourcePurge.AllowReimportAsync(
+                        RecordSelector.ForSource(metadata.DataSourceId, part.Part), CancellationToken.None);
+                }
+                catch (Exception ex) when (ConnectorStoreFailure.IsRawOrTranslated(ex))
+                {
+                    _logger.LogWarning(ex, "Deleted records of connector {ConnectorId} stay out until the delete runs again", configurationName);
+                }
+
                 await _connectorConfiguration.SetActiveAsync(
                     configurationName, isActive: true, _auditContext.SubjectName, CancellationToken.None);
                 throw;
@@ -951,6 +961,8 @@ public class DataSourceService : IDataSourceService
         PartDelete? part
     )
     {
+        if (part is not null)
+            await part.Starting();
         var stamps = (await _configurations.GetResumeStateAsync(metadata.ConnectorName, CancellationToken.None))
             .Where(stamp => stamp.Key is ConnectorReimport.FromStamp or ConnectorReimport.KeptOutFromStamp)
             .ToDictionary(stamp => stamp.Key, stamp => (DateTime?)stamp.Value);

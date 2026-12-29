@@ -131,10 +131,11 @@ public interface IDataSourceService
     /// What goes. Food log entries go when <see cref="SourcePart.Kinds"/> has <see cref="ConnectorFoodEntry"/>.
     /// </param>
     /// <param name="clears">The state that goes with the records.</param>
+    /// <param name="starting">Runs once no sync can start any more, before the first record goes.</param>
     /// <param name="deleted">Runs once the records are gone, before a sync can start.</param>
     /// <param name="cancellationToken">Stops the delete before it starts.</param>
     Task<DataSourceDeleteResult> DeleteConnectorPartAsync(
-        string connectorId, SourcePart part, ConnectorStateSlots clears, Func<Task> deleted,
+        string connectorId, SourcePart part, ConnectorStateSlots clears, Func<Task> starting, Func<Task> deleted,
         CancellationToken cancellationToken = default);
 
     /// <summary>

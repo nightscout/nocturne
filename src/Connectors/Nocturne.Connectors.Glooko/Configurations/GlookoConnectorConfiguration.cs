@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Services;
@@ -128,19 +129,24 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
     public GlookoReadMode ReadMode() =>
         UseSsv2Sync ? GlookoReadMode.Ssv2 : UseV3Api ? GlookoReadMode.V3 : GlookoReadMode.V2;
 
-    /// <summary>Has the connector read in <paramref name="mode"/>, whatever the settings ask for.</summary>
-    public void ReadAs(GlookoReadMode mode)
-    {
-        UseSsv2Sync = mode is GlookoReadMode.Ssv2;
-        if (!UseSsv2Sync)
-            UseV3Api = mode is GlookoReadMode.V3;
-    }
+    /// <summary>What the stored records were read in, once <see cref="GoOnReading(GlookoReadState)"/> took it.</summary>
+    [JsonIgnore]
+    public GlookoReadState? ReadState { get; private set; }
 
     /// <inheritdoc />
     public override void GoOnReading(JsonNode? readMode)
     {
         if (GlookoReadState.Read(readMode) is { } state)
-            ReadAs(state.Mode);
+            GoOnReading(state);
+    }
+
+    /// <summary>Has the connector read in the mode of <paramref name="state"/>, whatever the settings ask for.</summary>
+    public void GoOnReading(GlookoReadState state)
+    {
+        ReadState = state;
+        UseSsv2Sync = state.Mode is GlookoReadMode.Ssv2;
+        if (!UseSsv2Sync)
+            UseV3Api = state.Mode is GlookoReadMode.V3;
     }
 
     /// <inheritdoc />

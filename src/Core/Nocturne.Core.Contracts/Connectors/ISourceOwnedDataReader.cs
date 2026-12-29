@@ -58,8 +58,13 @@ public interface ISourceOwnedDataReader
     /// </remarks>
     Task<PersonChanges> PersonChangesAsync(RecordSelector selector, CancellationToken ct);
 
-    /// <summary>The oldest event time among the records of <paramref name="model"/> that <paramref name="selector"/> names, or null for none.</summary>
-    Task<DateTime?> OldestAsync(RecordSelector selector, Type model, CancellationToken ct);
+    /// <summary>Whether <paramref name="selector"/> names any live record of <paramref name="model"/>.</summary>
+    Task<bool> HoldsAsync(RecordSelector selector, Type model, CancellationToken ct);
+
+    /// <summary>
+    /// The live records <paramref name="selector"/> names that write-back sent to Nightscout or began to, as they are served.
+    /// </summary>
+    Task<IReadOnlyList<object>> WrittenBackAsync(RecordSelector selector, CancellationToken ct);
 
     /// <summary>
     /// The UTC days on which <paramref name="source"/> has a record of <paramref name="model"/> whose legacy id starts with
@@ -103,6 +108,6 @@ public interface ISourceOwnedDataReader
     Task<DateTime?> OldestTreatmentTimestampAsync(string source, CancellationToken ct);
 }
 
-/// <param name="Edited">The records that hold a person's edit, as they are served.</param>
+/// <param name="Edited">How many records hold a person's edit.</param>
 /// <param name="Deleted">How many records a person deleted.</param>
-public sealed record PersonChanges(IReadOnlyList<object> Edited, long Deleted);
+public sealed record PersonChanges(long Edited, long Deleted);

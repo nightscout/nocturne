@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
@@ -10,7 +11,9 @@ using Nocturne.Connectors.Glooko.Mappers;
 using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -26,9 +29,11 @@ namespace Nocturne.API.Services.Connectors.Glooko;
 /// <param name="InUse">The mode the syncs read in, which goes on until a change is confirmed.</param>
 /// <param name="NeedsConfirmation">Whether the mode the settings ask for, or a type that is turned on now, waits for a person.</param>
 /// <param name="TurnedOn">
-/// The types that were turned off at the last change and still hold records of the mode before it. When the mode itself
-/// does not change and no records are stored twice, a confirmed change is about these alone.
+/// The types that were turned off at the last change, when they held records of the mode before it, and are on now.
 /// </param>
+/// <param name="OnlyTurnedOn">Whether a confirmed change is about <paramref name="TurnedOn"/> alone.</param>
+/// <param name="DeleteStopped">Whether a confirmed change stopped before it was complete, so records are missing.</param>
+/// <param name="Importing">Whether no full read has succeeded since the last change, so records can be missing.</param>
 /// <param name="DeletesFrom">From when on a change deletes records and reads them again, or null for all dates.</param>
 /// <param name="EditedRecords">How many of those records a person changed, at least. They go back to what Glooko has.</param>
 /// <param name="DeletedRecords">How many of those records a person deleted, at least. They come back.</param>
@@ -42,8 +47,11 @@ public sealed record GlookoModeStatus(
     [property: JsonConverter(typeof(JsonStringEnumConverter<GlookoReadMode>))] GlookoReadMode InUse,
     bool NeedsConfirmation,
     IReadOnlyList<SyncDataType> TurnedOn,
+    bool OnlyTurnedOn,
+    bool DeleteStopped,
+    bool Importing,
     DateTime? DeletesFrom,
-    int EditedRecords,
+    long EditedRecords,
     long DeletedRecords,
     bool StoredTwice,
     bool RepairsStoredTwice,
@@ -103,8 +111,10 @@ internal sealed class GlookoModeChange(
     ISourceOwnedDataReader records,
     IConnectorFoodEntryRepository foodEntries,
     ICarbIntakeRepository carbIntakes,
+    ISystemEventRepository alarms,
     IWriteBackSentRecords sent,
     V4TreatmentChanges upstream,
+    IJobLedger ledger,
     ITenantAccessor tenant,
     TimeProvider clock,
     ILogger<GlookoModeChange> logger) : IGlookoModeChange
@@ -123,13 +133,15 @@ internal sealed class GlookoModeChange(
 
         var waiting = await WaitingAsync(configuration, state, ct);
         if (waiting.Change is not { } change)
-            return new GlookoModeStatus(waiting.Asked, inUse, false, [], null, 0, 0, false, false, state?.From);
+            return new GlookoModeStatus(
+                waiting.Asked, inUse, false, [], false, false, state?.Importing == true, null, 0, 0, false, false, state?.From);
 
         var changes = await records.PersonChangesAsync(RecordSelector.ForSource(Registration.DataSourceId, change.Part), ct);
         return new GlookoModeStatus(
-            waiting.Asked, inUse, waiting.OtherMode || waiting.TurnedOn.Count > 0,
-            [.. waiting.TurnedOn.Select(GlookoModeKinds.TypeOf)],
-            change.Part.From, changes.Edited.Count, changes.Deleted,
+            waiting.Asked, inUse, waiting.OtherMode || waiting.TurnedOn.Count > 0 || state?.DeleteStopped == true,
+            [.. waiting.TurnedOn.Select(GlookoModeKinds.TypeOf)], waiting.OnlyTurnedOn,
+            state?.DeleteStopped == true, state?.Importing == true,
+            change.Part.From, changes.Edited, changes.Deleted,
             StoredTwice: waiting.Twice.Count > 0,
             RepairsStoredTwice: waiting.Twice.Count > 0 && (change.Part.From is not { } from || waiting.Twice.Min() >= from),
             state?.From);
@@ -141,7 +153,8 @@ internal sealed class GlookoModeChange(
         var configuration = await settings.LoadForTenantAsync(ct);
         if (!configuration.Enabled)
             return GlookoModeChangeOutcome.ConnectorOff;
-        if (configuration.ReadMode() != mode || (await WaitingAsync(configuration, await StateAsync(ct), ct)).Change is not { } change)
+        var inUse = await StateAsync(ct) ?? new GlookoReadState(configuration.ReadMode());
+        if (configuration.ReadMode() != mode || (await WaitingAsync(configuration, inUse, ct)).Change is not { } change)
             return GlookoModeChangeOutcome.NotWaiting;
 
         using (ConnectorCall.Enter(tenant.TenantId, configuration))
@@ -155,33 +168,66 @@ internal sealed class GlookoModeChange(
             }
         }
 
-        var (part, state) = change;
-        var selector = RecordSelector.ForSource(Registration.DataSourceId, part);
-        var edited = (await records.PersonChangesAsync(selector, ct)).Edited
-            .Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>().ToList();
-        var sentRows = await sent.GetSentRowsAsync([.. edited.Select(row => row.Id)], ct);
+        // The row that a sync of this connector holds on any instance.
+        var (hold, busy) = await JobRowHold.TryAsync(
+            ledger, "glooko-mode-change", $"connector:{Registration.ConnectorId}", tenant.TenantId, clock,
+            (trouble, error) => logger.LogWarning(error, "The hold of the Glooko sync had a fault: {Trouble}", trouble), ct);
+        if (busy)
+            return GlookoModeChangeOutcome.SyncRunning;
+        await using var held = hold;
 
-        // Only SSV2 keeps cursors, which would skip the history that is read again.
+        var (part, state) = change;
+        var written = (await records.WrittenBackAsync(RecordSelector.ForSource(Registration.DataSourceId, part), ct))
+            .Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>().ToList();
+        var sentRows = await SentAsync(written, ct);
+
+        // Only SSV2 keeps cursors, which would skip the records that are read again, also in the mode in use when the
+        // delete stops.
         var result = await dataSources.DeleteConnectorPartAsync(
             Registration.ConnectorId, part,
-            state.Mode is GlookoReadMode.Ssv2 ? ConnectorStateSlots.Resume | ConnectorStateSlots.Vendor : ConnectorStateSlots.Resume,
-            () => configurations.SetVendorStateAsync(
-                Registration.ConnectorName, ConnectorVendorStateKeys.ReadMode, state.ToJson(), CancellationToken.None),
+            state.Mode is GlookoReadMode.Ssv2 || inUse.Mode is GlookoReadMode.Ssv2
+                ? ConnectorStateSlots.Resume | ConnectorStateSlots.Vendor : ConnectorStateSlots.Resume,
+            starting: () => StoreAsync(inUse with { DeleteStopped = true }),
+            deleted: () => StoreAsync(state),
             ct);
-        if (!result.Success)
-            return result.ErrorCode is DataSourceDeleteError.SyncRunning
-                ? GlookoModeChangeOutcome.SyncRunning
-                : GlookoModeChangeOutcome.DeleteFailed;
+        if (result.ErrorCode is DataSourceDeleteError.SyncRunning)
+            return GlookoModeChangeOutcome.SyncRunning;
 
-        // An edit went to Nightscout under the id of the deleted row. Left there, a pull would store it beside the record
-        // that is read again.
-        var gone = edited.Where(row => sentRows.Contains(row.Id)).ToList();
-        if (gone.Count > 0)
-            await upstream.SendTakenBackAsync(gone);
+        await TakeBackAsync([.. written.Where(row => sentRows.Contains(row.Id))]);
+        if (!result.Success)
+            return GlookoModeChangeOutcome.DeleteFailed;
 
         logger.LogInformation("Glooko is read in the mode {Mode} from now on", state.Mode);
         return GlookoModeChangeOutcome.Changed;
     }
+
+    /// <summary>
+    /// Takes back at Nightscout those of <paramref name="rows"/> that are deleted now, also when the delete stopped: it was
+    /// sent under the id of the deleted row, and a pull would store it beside the record that is read again.
+    /// </summary>
+    private async Task TakeBackAsync(IReadOnlyList<V4TreatmentChanges.Row> rows)
+    {
+        if (rows.Count == 0)
+            return;
+
+        try
+        {
+            var left = await SentAsync(rows, CancellationToken.None);
+            var gone = rows.Where(row => !left.Contains(row.Id)).ToList();
+            if (gone.Count > 0)
+                await upstream.SendTakenBackAsync(gone);
+        }
+        catch (Exception ex) when (ConnectorStoreFailure.IsRawOrTranslated(ex))
+        {
+            logger.LogError(ex, "{Count} records that Nightscout holds may not have been taken back there", rows.Count);
+        }
+    }
+
+    private Task<IReadOnlySet<Guid>> SentAsync(IReadOnlyList<V4TreatmentChanges.Row> rows, CancellationToken ct) =>
+        sent.GetSentRowsAsync([.. rows.Select(row => row.Id)], ct);
+
+    private Task StoreAsync(GlookoReadState state) => configurations.SetVendorStateAsync(
+        Registration.ConnectorName, ConnectorVendorStateKeys.ReadMode, state.ToJson(), CancellationToken.None);
 
     private async Task<GlookoReadState?> StateAsync(CancellationToken ct) =>
         GlookoReadState.Read(await configurations.GetVendorStateAsync(
@@ -190,43 +236,50 @@ internal sealed class GlookoModeChange(
     /// <summary>What a person can confirm.</summary>
     /// <param name="Asked">The mode of the settings.</param>
     /// <param name="OtherMode">Whether that is another mode than the stored records are of.</param>
-    /// <param name="TurnedOn">The kinds that are turned on since the last change and hold records from before it.</param>
+    /// <param name="TurnedOn">The kinds that are turned on since the last change, which left records of theirs.</param>
+    /// <param name="OnlyTurnedOn">Whether the change is about these alone.</param>
     /// <param name="Twice">The days with records of two modes.</param>
     /// <param name="Change">What is deleted and the state after it, or null when there is nothing to confirm.</param>
     private sealed record Waiting(
-        GlookoReadMode Asked, bool OtherMode, IReadOnlyList<Type> TurnedOn, IReadOnlySet<DateTime> Twice,
+        GlookoReadMode Asked, bool OtherMode, IReadOnlyList<Type> TurnedOn, bool OnlyTurnedOn, IReadOnlySet<DateTime> Twice,
         (SourcePart Part, GlookoReadState State)? Change);
 
     private async Task<Waiting> WaitingAsync(GlookoConnectorConfiguration configuration, GlookoReadState? state, CancellationToken ct)
     {
         var asked = configuration.ReadMode();
+        var stopped = state?.DeleteStopped == true;
         var otherMode = state is not null && state.Mode != asked
-            && await dataSources.ConnectorHoldsDataAsync(Registration.ConnectorId, ct);
+            && (stopped || await dataSources.ConnectorHoldsDataAsync(Registration.ConnectorId, ct));
         var twice = await DaysStoredTwiceAsync(state, ct);
+        var turnedOn = state?.Mode == asked ? GlookoModeKinds.TurnedOnSince(configuration, state) : [];
+        var whole = otherMode || stopped || twice.Count > 0;
+        if (!whole && turnedOn.Count == 0)
+            return new Waiting(asked, false, turnedOn, false, twice, null);
+
         var now = clock.GetUtcNow().UtcDateTime;
         IReadOnlyList<string> staying = asked is GlookoReadMode.V2
             ? [.. (await carbIntakes.GetKeyedCarbsAsync(Registration.DataSourceId, ct))
                 .Where(GlookoV4TreatmentMapper.StaysInV2).Select(row => row.LegacyId)]
             : [];
-        var turnedOn = state?.Mode == asked ? await TurnedOnAsync(configuration, state, now, staying, ct) : [];
-
-        (SourcePart, GlookoReadState)? change = otherMode || twice.Count > 0
-            ? GlookoModeKinds.Change(configuration, now, staying)
-            : turnedOn.Count > 0 ? GlookoModeKinds.TurnOn(state!, turnedOn, now, staying) : null;
-        return new Waiting(asked, otherMode, turnedOn, twice, change);
+        var change = whole
+            ? GlookoModeKinds.Change(
+                configuration, now, staying, state, await HeldAsync(GlookoModeKinds.NotRead(configuration), now, ct),
+                (await alarms.GetSystemEventsAsync(source: Registration.DataSourceId, count: 1, cancellationToken: ct))
+                    .FirstOrDefault()?.Mills.ToUtcDateTime())
+            : GlookoModeKinds.TurnOn(state!, turnedOn, now, staying);
+        return new Waiting(asked, otherMode, turnedOn, !whole, twice, change);
     }
 
-    private async Task<IReadOnlyList<Type>> TurnedOnAsync(
-        GlookoConnectorConfiguration configuration, GlookoReadState state, DateTime now, IReadOnlyList<string> staying, CancellationToken ct)
+    /// <summary>Those of <paramref name="kinds"/> that the connector holds records of.</summary>
+    private async Task<IReadOnlySet<Type>> HeldAsync(IReadOnlyList<Type> kinds, DateTime now, CancellationToken ct)
     {
-        var held = new List<Type>();
-        foreach (var (kind, before) in GlookoModeKinds.TurnedOnSince(configuration, state))
+        var held = new HashSet<Type>();
+        foreach (var kind in kinds)
         {
-            var (part, _) = GlookoModeKinds.TurnOn(state, [kind], now, staying);
-            var oldest = kind == typeof(ConnectorFoodEntry)
-                ? (await foodEntries.DescribeSourceAsync(Registration.DataSourceId, part.From, now, ct))?.Oldest
-                : await records.OldestAsync(RecordSelector.ForSource(Registration.DataSourceId, part), kind, ct);
-            if (oldest < before)
+            var part = new SourcePart(null, new Dictionary<Type, KeptIds> { [kind] = KeptIds.None });
+            if (kind == typeof(ConnectorFoodEntry)
+                ? await foodEntries.DescribeSourceAsync(Registration.DataSourceId, null, now, ct) is not null
+                : await records.HoldsAsync(RecordSelector.ForSource(Registration.DataSourceId, part), kind, ct))
                 held.Add(kind);
         }
 
@@ -234,8 +287,8 @@ internal sealed class GlookoModeChange(
     }
 
     /// <summary>
-    /// The days on which two modes stored records of one kind. The days a change split between two modes are not among
-    /// them: each mode stored its own part of those.
+    /// The days on which two modes stored records of one kind, without those a change split between two modes
+    /// (<see cref="GlookoReadState.SplitDays"/>): each mode stored its own part of these.
     /// </summary>
     private async Task<HashSet<DateTime>> DaysStoredTwiceAsync(GlookoReadState? state, CancellationToken ct)
     {
@@ -253,8 +306,7 @@ internal sealed class GlookoModeChange(
             }
         }
 
-        foreach (var split in (state?.NotBefore?.Values ?? []).Select(at => at.Date).ToHashSet())
-            twice.Remove(split);
+        twice.ExceptWith(state?.SplitDays ?? []);
         return twice;
     }
 }

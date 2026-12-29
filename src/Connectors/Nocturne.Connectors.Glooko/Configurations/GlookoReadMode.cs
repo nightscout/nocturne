@@ -33,10 +33,18 @@ public enum GlookoReadMode
 ///     The kinds that were turned off at the change, so their records of another mode stayed. A person is asked about one
 ///     when it is turned on.
 /// </param>
+/// <param name="SplitDays">
+///     The days on which a change so far left records of one mode before a time of day and has another store those after it.
+/// </param>
+/// <param name="Importing">Whether no full read has succeeded since the last change, so records it deleted can be missing.</param>
+/// <param name="DeleteStopped">
+///     Whether a change began to delete and did not end. Records are missing then, and the change waits whatever is stored.
+/// </param>
 public sealed record GlookoReadState(
     [property: JsonConverter(typeof(JsonStringEnumConverter<GlookoReadMode>))] GlookoReadMode Mode,
     DateTime? From = null, IReadOnlyDictionary<string, DateTime>? NotBefore = null,
-    IReadOnlyList<string>? NotReadAgain = null)
+    IReadOnlyList<string>? NotReadAgain = null, IReadOnlyList<DateTime>? SplitDays = null,
+    bool Importing = false, bool DeleteStopped = false)
 {
     /// <summary>What <paramref name="stored"/> says, or null when it says nothing that can be read.</summary>
     public static GlookoReadState? Read(JsonNode? stored)

@@ -137,8 +137,8 @@ public static class SourceFilter
                 .Aggregate(Or));
 
         foreach (var name in IdNames<TEntity>.All)
-        foreach (var prefix in kept.Prefixes)
-            inPart = And(inPart, e => EF.Property<string?>(e, name) == null || !EF.Property<string>(e, name).StartsWith(prefix));
+            foreach (var prefix in kept.Prefixes)
+                inPart = And(inPart, e => EF.Property<string?>(e, name) == null || !EF.Property<string>(e, name).StartsWith(prefix));
         return inPart;
     }
 

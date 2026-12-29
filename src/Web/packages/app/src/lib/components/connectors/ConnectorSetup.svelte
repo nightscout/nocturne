@@ -455,12 +455,14 @@
         });
       }
 
-      if (newMode) await glookoMode?.confirm(newMode);
-      else glookoMode?.refresh();
-
       // Secrets are write-only — drop the entered values once they're stored.
       secrets = {};
       forgetCareLinkSignIn();
+
+      // The notice says why the mode did not change, so the page stays open for it.
+      if (newMode && !(await glookoMode?.confirm(newMode))) return true;
+      if (!newMode) glookoMode?.refresh();
+
       message.success("Configuration saved", { wash: true });
 
       if (primaryAction === "save-and-finish") onComplete?.();

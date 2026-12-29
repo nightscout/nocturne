@@ -650,17 +650,20 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     public abstract Task<List<Guid>> CurrentAsync(
         NocturneDbContext db, RecordSelector selector, DateTime since, DateTime now, CancellationToken ct);
 
+    /// <summary>How many of the live rows <paramref name="selector"/> names hold a person's edit.</summary>
+    public abstract Task<int> CountEditedAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
+
     /// <summary>
-    /// The live rows <paramref name="selector"/> names that hold a person's edit, as models. None for a table that keeps
-    /// no edited fields or that deduplication does not read.
+    /// The live rows <paramref name="selector"/> names that write-back sent or began to, as models. None for a table that
+    /// deduplication does not read.
     /// </summary>
-    public abstract Task<IReadOnlyList<object>> EditedAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
+    public abstract Task<IReadOnlyList<object>> WrittenBackAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
 
     /// <summary>How many of the rows <paramref name="selector"/> names a person deleted.</summary>
     public abstract Task<int> CountDeletedByPersonAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
 
-    /// <summary>The oldest event time among the live rows <paramref name="selector"/> names, or null for none.</summary>
-    public abstract Task<DateTime?> OldestAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
+    /// <summary>Whether <paramref name="selector"/> names any live row.</summary>
+    public abstract Task<bool> HoldsAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
 
     /// <summary>The UTC days on which the source has a live row whose legacy id starts with <paramref name="idPrefix"/>.</summary>
     public abstract Task<List<DateTime>> DaysOfIdsAsync(NocturneDbContext db, string source, string idPrefix, CancellationToken ct);
@@ -967,13 +970,18 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         return [.. recent, .. temporary.Where(a => a.RequestedDurationMs > (now - a.Timestamp).TotalMilliseconds).Select(a => a.Id)];
     }
 
-    public override async Task<IReadOnlyList<object>> EditedAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct)
+    public override Task<int> CountEditedAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct) =>
+        typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T))
+            ? Selected(db, selector).CountAsync(e => EF.Property<string[]?>(e, nameof(IPersonEditedEntity.EditedFields)) != null, ct)
+            : Task.FromResult(0);
+
+    public override async Task<IReadOnlyList<object>> WrittenBackAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct)
     {
-        if (!typeof(IPersonEditedEntity).IsAssignableFrom(typeof(T)) || Deduplication is null)
+        if (!typeof(IWriteBackFingerprinted).IsAssignableFrom(typeof(T)) || Deduplication is null)
             return [];
 
         var ids = await Selected(db, selector)
-            .Where(e => EF.Property<string[]?>(e, nameof(IPersonEditedEntity.EditedFields)) != null)
+            .Where(e => EF.Property<string?>(e, nameof(IWriteBackFingerprinted.WriteBackSentFingerprint)) != null)
             .Select(e => e.Id)
             .ToArrayAsync(ct);
         return await Deduplication.LiveModelsAsync(db, ids, ct);
@@ -983,11 +991,8 @@ internal sealed class V4RecordTable<T> : V4RecordTable
         Selected(db, selector).IncludingDeleted()
             .CountAsync(e => e.DeletedAt != null && EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty), ct);
 
-    public override Task<DateTime?> OldestAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct)
-    {
-        var time = V4RecordTables.MemberName(ReadByEventTime.EventTime);
-        return Selected(db, selector).MinAsync(e => (DateTime?)EF.Property<DateTime>(e, time), ct);
-    }
+    public override Task<bool> HoldsAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct) =>
+        Selected(db, selector).AnyAsync(ct);
 
     public override Task<List<DateTime>> DaysOfIdsAsync(NocturneDbContext db, string by, string idPrefix, CancellationToken ct)
     {

@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Glooko.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Services;
@@ -34,19 +35,18 @@ public sealed class GlookoConfigurationLoader(
         var asked = configuration.ReadMode();
         var state = GlookoReadState.Read(await configurations.GetVendorStateAsync(
             ConnectorName, ConnectorVendorStateKeys.ReadMode, ct));
-        if (state?.Mode == asked)
-            return configuration;
-
-        if (state is not null && await HoldsRecordsAsync(ct))
+        if (state is null || (state.Mode != asked && !state.DeleteStopped && !await HoldsRecordsAsync(ct)))
         {
-            logger.LogInformation(
-                "Glooko goes on in the mode {Mode}, since the change to {Asked} is not confirmed", state.Mode, asked);
-            configuration.ReadAs(state.Mode);
-            return configuration;
+            state = new GlookoReadState(state is not null ? asked : await GlookoModeKinds.OfNewestDayAsync(
+                asked, await records.LatestTreatmentTimestampAsync(DataSources.GlookoConnector, ct),
+                (kind, prefix) => records.DaysOfIdsAsync(DataSources.GlookoConnector, kind, prefix, ct)));
+            await configurations.SetVendorStateAsync(ConnectorName, ConnectorVendorStateKeys.ReadMode, state.ToJson(), ct);
         }
 
-        await configurations.SetVendorStateAsync(
-            ConnectorName, ConnectorVendorStateKeys.ReadMode, new GlookoReadState(asked).ToJson(), ct);
+        if (state.Mode != asked)
+            logger.LogInformation(
+                "Glooko goes on in the mode {Mode}, since the change to {Asked} is not confirmed", state.Mode, asked);
+        configuration.GoOnReading(state);
         return configuration;
     }
 

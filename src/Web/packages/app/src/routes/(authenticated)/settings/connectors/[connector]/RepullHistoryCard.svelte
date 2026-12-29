@@ -161,8 +161,9 @@
         {#if readsFrom && startsLater}
           <p class="text-sm" data-testid="repull-mode-limit">
             Nocturne downloads only from {formatMediumDate(readsFrom)}. Your older records are from
-            another sync mode, and a second copy of them would count twice. To download your whole
-            history again, select "Delete data" on this page, and then select "Allow re-import".
+            another sync mode, and a second copy of them would count twice. To download from an
+            earlier date, select "Delete data" on this page, and then select "Allow re-import".
+            After that, download your history here.
           </p>
         {/if}
       </div>

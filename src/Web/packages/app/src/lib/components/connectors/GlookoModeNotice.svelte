@@ -17,7 +17,7 @@
     type GlookoModeStatus,
   } from "@nocturne/api-client";
   import AlertTriangle from "@lucide/svelte/icons/triangle-alert";
-  import CircleCheck from "@lucide/svelte/icons/circle-check-big";
+  import Clock from "@lucide/svelte/icons/clock";
   import Info from "@lucide/svelte/icons/info";
 
   interface Props {
@@ -33,10 +33,11 @@
   const statusQuery = getGlookoMode(undefined);
   const status = $derived(statusQuery.current);
 
-  /** The change that the dialog asks about, and what waits for the answer. */
-  let question = $state<{ status: GlookoModeStatus; answer: (yes: boolean) => void } | null>(null);
+  /** The change that the dialog asks about. It stays while the dialog closes. */
+  let question = $state<GlookoModeStatus | null>(null);
+  /** What waits for the answer. */
+  let waiting = $state<((yes: boolean) => void) | null>(null);
   let confirming = $state(false);
-  let importing = $state(false);
   let failure = $state<string | null>(null);
 
   function modeName(mode: GlookoReadMode | undefined): string {
@@ -46,20 +47,18 @@
 
   const typeNames = (of: GlookoModeStatus) => formatList((of.turnedOn ?? []).map(dataTypeLabel));
   const otherMode = (of: GlookoModeStatus) => of.asked !== of.inUse;
-  /** Whether the change is about the types that were turned on alone. */
-  const typesOnly = (of: GlookoModeStatus) =>
-    !otherMode(of) && !of.storedTwice && (of.turnedOn?.length ?? 0) > 0;
 
   function ask(about: GlookoModeStatus): Promise<boolean> {
+    question = about;
     return new Promise((resolve) => {
-      question = { status: about, answer: resolve };
+      waiting = resolve;
     });
   }
 
   function answer(yes: boolean) {
-    const asked = question;
-    question = null;
-    asked?.answer(yes);
+    const answered = waiting;
+    waiting = null;
+    answered?.(yes);
   }
 
   /**
@@ -71,7 +70,6 @@
     syncs: boolean
   ): Promise<GlookoReadMode | false | null> {
     failure = null;
-    importing = false;
     if (!canManage || !syncs) return null;
 
     const flag = (value: unknown) => (typeof value === "boolean" ? value : undefined);
@@ -90,25 +88,27 @@
     void statusQuery.refresh().catch(() => {});
   }
 
-  /** Makes the change that the person agreed to, after its settings are saved. */
-  export async function confirm(mode: GlookoReadMode): Promise<void> {
+  /**
+   * Makes the change that the person agreed to, after its settings are saved. Resolves to whether
+   * it was made.
+   */
+  export async function confirm(mode: GlookoReadMode): Promise<boolean> {
     confirming = true;
     failure = null;
-    importing = false;
     try {
       const { outcome } = await confirmGlookoMode({ mode });
       if (outcome === GlookoModeChangeOutcome.Changed) {
-        importing = true;
         // The page does not wait for the import. When it stops, a scheduled sync does it again.
-        void triggerConnectorSync({ id: connectorId, request: {} }).catch(() => {});
-      } else {
-        failure = outcomeText(outcome);
+        void triggerConnectorSync({ id: connectorId, request: {} }).then(refresh, refresh);
+        return true;
       }
+      failure = outcomeText(outcome);
     } catch (e) {
       failure = describeSubmitError(e, "Nocturne could not change the sync mode. Try again.");
     } finally {
       confirming = false;
     }
+    return false;
   }
 
   async function review() {
@@ -127,9 +127,9 @@
       case GlookoModeChangeOutcome.SyncRunning:
         return "A sync or a delete is in progress, so Nocturne deleted nothing. Wait until it is complete, then confirm the change.";
       case GlookoModeChangeOutcome.NotWaiting:
-        return "The settings changed while this question was open, so Nocturne deleted nothing. Read the settings again.";
+        return "The settings changed while this question was open, so Nocturne deleted nothing. Reload the page.";
       default:
-        return "WARNING: The delete stopped before it was complete. Some records are missing, and insulin on board and carbs on board can be too low. Confirm the change again.";
+        return "The delete stopped before it was complete. Confirm the change again.";
     }
   }
 </script>
@@ -159,23 +159,39 @@
     <Alert.Title>The sync mode did not change</Alert.Title>
     <Alert.Description><p>{failure}</p></Alert.Description>
   </Alert.Root>
-{:else if importing}
+{/if}
+
+{#if status?.deleteStopped}
+  <Alert.Root variant="destructive" data-testid="glooko-mode-stopped">
+    <AlertTriangle class="h-4 w-4" />
+    <Alert.Title>Some Glooko records are possibly missing</Alert.Title>
+    <Alert.Description>
+      <p>
+        WARNING: A change of the sync mode stopped before it was complete. Insulin on board and
+        carbs on board can be too low. Do not use them for treatment decisions until the change is
+        complete.
+      </p>
+      {@render reviewAction("Review the change")}
+    </Alert.Description>
+  </Alert.Root>
+{:else if status?.importing}
   <Alert.Root data-testid="glooko-mode-importing">
-    <CircleCheck class="h-4 w-4" />
+    <Clock class="h-4 w-4" />
     <Alert.Title>Nocturne imports the Glooko records again</Alert.Title>
     <Alert.Description>
       <p>
-        The import is complete after the first full sync. If a sync fails, the next scheduled sync
-        tries again.
+        WARNING: Until the import is complete, insulin on board and carbs on board can be too low.
+        Do not use them for treatment decisions during that time.
       </p>
       <p>
-        WARNING: Until the import is complete, insulin on board and carbs on board can be too low.
+        The import is complete after the first full sync. If a sync fails, the next scheduled sync
+        tries again.
       </p>
     </Alert.Description>
   </Alert.Root>
 {/if}
 
-{#if status?.needsConfirmation && otherMode(status)}
+{#if status?.needsConfirmation && !status.deleteStopped && otherMode(status)}
   <Alert.Root data-testid="glooko-mode-waiting">
     <Info class="h-4 w-4" />
     <Alert.Title>A change of the sync mode waits for you</Alert.Title>
@@ -187,7 +203,7 @@
       {@render reviewAction("Review the change")}
     </Alert.Description>
   </Alert.Root>
-{:else if status && (status.turnedOn?.length ?? 0) > 0}
+{:else if status && !status.deleteStopped && (status.turnedOn?.length ?? 0) > 0}
   <Alert.Root data-testid="glooko-mode-types">
     <Info class="h-4 w-4" />
     <Alert.Title>Some older records are from another sync mode</Alert.Title>
@@ -213,7 +229,8 @@
       {#if !status.repairsStoredTwice}
         <p>
           Some of those days are older than {modeName(status.asked)} can import again. To repair
-          them, select "Delete data" on this page, and then select "Allow re-import".
+          them, select "Delete data" on this page, and then select "Allow re-import". After that,
+          select the start of your history in "Fill in missing history".
         </p>
       {:else if !status.needsConfirmation}
         {@render reviewAction("Review the repair")}
@@ -225,7 +242,7 @@
 {/if}
 
 <ConfirmDialog
-  open={question !== null}
+  open={waiting !== null}
   onOpenChange={(open) => {
     if (!open) answer(false);
   }}
@@ -234,26 +251,26 @@
   onConfirm={() => answer(true)}
 >
   {#snippet title()}
-    {#if question && otherMode(question.status)}
-      Change the sync mode to {modeName(question.status.asked)}?
+    {#if question && otherMode(question)}
+      Change the sync mode to {modeName(question.asked)}?
     {:else}
       Import the Glooko records again?
     {/if}
   {/snippet}
   {#snippet description()}
-    {#if question?.status.deletesFrom}
-      Nocturne deletes the Glooko records from {formatMediumDate(question.status.deletesFrom)} until
-      now. Then it imports them from Glooko again. Older records stay.
+    {#if question?.deletesFrom}
+      Nocturne deletes the Glooko records from {formatMediumDate(question.deletesFrom)} until now.
+      Then it imports them from Glooko again. Older records stay.
     {:else}
       Nocturne deletes the Glooko records of all dates. Then it imports them from Glooko again.
     {/if}
   {/snippet}
   {#if question}
     <div class="space-y-3 text-sm" data-testid="glooko-mode-question">
-      {#if typesOnly(question.status)}
-        <p>This change is only for these types: {typeNames(question.status)}.</p>
+      {#if question.onlyTurnedOn}
+        <p>This change is only for these types: {typeNames(question)}.</p>
       {:else}
-        <p>Records that {modeName(question.status.asked)} does not import stay.</p>
+        <p>Records that {modeName(question.asked)} does not import stay.</p>
       {/if}
       <p class="font-medium">
         WARNING: Until the import is complete, insulin on board and carbs on board are too low. Do
@@ -263,19 +280,19 @@
         If a person changed one of these records, it goes back to the values in Glooko. If a person
         deleted one, it comes back.
       </p>
-      {#if question.status.editedRecords || question.status.deletedRecords}
+      {#if question.editedRecords || question.deletedRecords}
         <ul class="list-disc pl-5" data-testid="glooko-mode-counts">
-          {#if question.status.editedRecords}
+          {#if question.editedRecords}
             <li>
-              {plural(question.status.editedRecords, [
+              {plural(question.editedRecords, [
                 "At least # changed record",
                 "At least # changed records",
               ])}
             </li>
           {/if}
-          {#if question.status.deletedRecords}
+          {#if question.deletedRecords}
             <li>
-              {plural(question.status.deletedRecords, [
+              {plural(question.deletedRecords, [
                 "At least # deleted record",
                 "At least # deleted records",
               ])}
