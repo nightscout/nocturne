@@ -8,13 +8,13 @@
 
   // The end of setup is recorded while it is on screen, so a reload there gets the hub from the
   // server. The tab shows the end until the person goes on.
-  let staysAtEnd = $state(browser && endedSetupHere());
+  let atEnd = $state(browser && endedSetupHere());
 </script>
 
-{#if page.data?.hub && !staysAtEnd}
+{#if page.data?.hub && !atEnd}
   <SetupHub />
 {:else if page.data?.closed}
   <SetupClosed />
 {:else}
-  <SetupWizard bind:staysAtEnd />
+  <SetupWizard onAtEnd={(now) => (atEnd = now)} />
 {/if}

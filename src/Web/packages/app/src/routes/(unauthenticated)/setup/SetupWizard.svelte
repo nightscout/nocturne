@@ -68,10 +68,10 @@
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
 
   let {
-    staysAtEnd = $bindable(false),
+    onAtEnd,
   }: {
-    /** The end of setup is on screen, although the server has the hub for this address by now. */
-    staysAtEnd?: boolean;
+    /** Told true once the end of setup is recorded and on screen, and false when the person goes on. */
+    onAtEnd?: (atEnd: boolean) => void;
   } = $props();
 
   // Auth check is handled server-side in +page.server.ts:
@@ -403,6 +403,7 @@
     if (id === "sync" && !selectedConnectorId) stepIndex = stored.step - 1;
     else if (id === "import" && nightscoutConnected) await restoreImport(stored.step);
     else stepIndex = stored.step;
+    resumed = currentStep?.id === resume?.step;
   }
 
   /** Whether setup went further in another browser, on the path this tab is on, than here. */
@@ -482,7 +483,7 @@
   }
 
   $effect(() => {
-    if (recorded) staysAtEnd = true;
+    if (recorded) untrack(() => onAtEnd?.(true));
   });
 
   let left = $state(false);
@@ -596,7 +597,7 @@
     await recordAtEnd();
     if (recordFailed) return;
     forgetProgress();
-    staysAtEnd = false;
+    onAtEnd?.(false);
     await goto(resolve("setup"), { refreshAll: true });
   }
 

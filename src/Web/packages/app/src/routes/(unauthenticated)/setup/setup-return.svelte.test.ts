@@ -218,6 +218,20 @@ describe("setup closed during the import", () => {
     expect(localStorage.getItem("nocturne.import.watched-job")).toContain("job-1");
   });
 
+  it("still says over a reload that the import is running", async () => {
+    const view = await open();
+    await connectNightscout();
+    await button("Continue").click();
+    await expect.element(step(5)).toBeVisible();
+    const session = kept();
+    await view.unmount();
+
+    await open(session);
+
+    await expect.element(step(5)).toBeVisible();
+    await expect.element(done()).toMatchTextContent("The import from Nightscout is still running.");
+  });
+
   it("is complete as soon as the recent data is there", async () => {
     site.connected = ["nightscout"];
     site.runs = [{ id: "job-1", state: MigrationJobState.Running }];
