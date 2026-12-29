@@ -5,6 +5,7 @@
   import QRCode from "qrcode";
   import { page } from "$app/state";
   import { Button } from "@nocturne/ui/ui/button";
+  import { Input } from "@nocturne/ui/ui/input";
   import { copyToClipboard } from "@nocturne/ui/utils";
   import { guide } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
@@ -59,9 +60,18 @@
         {#if copied === "yes"}
           The link is copied. You can paste it now.
         {:else if copied === "failed"}
-          The browser did not copy it. Use the code.
+          The browser did not copy it. Copy the link from this field, or use the code.
         {/if}
       </p>
+      {#if copied === "failed"}
+        <Input
+          readonly
+          value={url}
+          aria-label="The link to your plan"
+          class="mt-2"
+          onfocus={(event) => event.currentTarget.select()}
+        />
+      {/if}
     </div>
     <div
       class="mt-8 max-w-prose space-y-2 border-t border-border pt-6 text-sm text-muted-foreground"

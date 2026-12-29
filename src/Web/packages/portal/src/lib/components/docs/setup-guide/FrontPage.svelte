@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { Button } from "@nocturne/ui/ui/button";
+  import { PLAUSIBLE_ENABLED } from "#lib/analytics.js";
   import CountNote from "./CountNote.svelte";
   import GuideHeading from "./GuideHeading.svelte";
   import SetupPicture from "./SetupPicture.svelte";
@@ -58,7 +59,10 @@
     </div>
     <ul class="mt-10 max-w-prose list-none space-y-3 p-0 text-sm text-muted-foreground">
       <li>You can stop at any time. This browser keeps your place.</li>
-      <li>Your answers stay in this browser. Below, you can read what this site counts.</li>
+      <li>
+        Your answers stay in this browser.
+        {#if PLAUSIBLE_ENABLED}Below, you can read what this site counts.{/if}
+      </li>
       <li>Your sensor, pump and their alarms stay on. Nothing changes until you do a step.</li>
     </ul>
     <!-- Without JavaScript the list is open, because the guide itself cannot start. -->

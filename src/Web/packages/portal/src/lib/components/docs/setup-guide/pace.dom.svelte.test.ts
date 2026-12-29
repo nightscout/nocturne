@@ -12,7 +12,7 @@ import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { close, press, show, text } from "#lib/test-stubs/guide-screen.js";
 import CountNote from "./CountNote.svelte";
 import DeviceScreen from "./DeviceScreen.svelte";
-import { guide } from "./guide.svelte.js";
+import { guide, SetupGuide } from "./guide.svelte.js";
 import { copyFragment, readCopy } from "./plan-copy.js";
 import PlanMap from "./PlanMap.svelte";
 import { rangeOf } from "./pace.js";
@@ -21,6 +21,13 @@ import StepScreen from "./StepScreen.svelte";
 import type { ChapterId } from "./plan.js";
 import type { Answers, QuestionId } from "./types.js";
 
+// Only a deployed site counts.
+vi.mock("#lib/config.js", async (load) => ({
+  ...(await load<typeof import("#lib/config.js")>()),
+  PLAUSIBLE_DOMAIN: "docs.example.com",
+}));
+
+const TIMES = "nocturne-docs:setup-guide-times";
 const NEW: Answers = {
   who: ["caregiver"],
   start: ["new"],
@@ -105,9 +112,51 @@ it("counts the time that a person uses a part, also over a reload", async () => 
     await vi.advanceTimersByTimeAsync(MINUTE / 4);
   }
   close();
-  openStep(ready.id);
-  await press("I see this");
+  const reloaded = new SetupGuide();
+  reloaded.start();
+  reloaded.finish(ready);
   expect(events("Guide Chapter Finish")[0]).toMatchObject({ active: "5-to-15-minutes" });
+});
+
+it("keeps the time when the tab goes to the background", async () => {
+  plan(NEW);
+  openStep(chapter("get-ready").steps[0].id);
+  const kept = () => JSON.parse(localStorage.getItem(TIMES)!).chapters["get-ready"].active;
+  await vi.advanceTimersByTimeAsync(10_000);
+  expect(kept()).toBe(0);
+  document.dispatchEvent(new Event("visibilitychange"));
+  expect(kept()).toBe(10_000);
+});
+
+it("follows a plan that another tab cleared", () => {
+  plan(NEW);
+  openStep(chapter("get-ready").steps[0].id);
+  const other = new SetupGuide();
+  other.start();
+  other.clear();
+  for (const key of ["nocturne-docs:setup-guide", TIMES]) guide.sync({ key, newValue: null });
+  close();
+  expect(localStorage.getItem(TIMES)).toBeNull();
+  sent = [];
+  plan(NEW);
+  expect(events("Guide Plan")).toHaveLength(1);
+});
+
+it("counts a pageview for another page and for the first one, and not for another screen", () => {
+  const at = (path: string) => new URL(path, "https://docs.example.com");
+  trackPageview(undefined, at("/docs"));
+  trackPageview(at("/docs"), at("/docs/setup-guide"));
+  expect(sent).toHaveLength(2);
+  trackPageview(at("/docs/setup-guide#map"), at("/docs/setup-guide#print"));
+  expect(sent).toHaveLength(2);
+});
+
+it("does not call it stuck when other people still use Nightscout", () => {
+  plan({ ...NEW, start: ["both"] });
+  const steps = guide.plan.chapters.flatMap((other) => other.steps);
+  openStep(steps.find(({ kind }) => kind === "check-nobody-uses-nightscout")!.id, true);
+  expect(text()).not.toBe("");
+  expect(events("Guide Stuck")).toEqual([]);
 });
 
 it("says where a person is stuck, with the one product of the step", () => {
@@ -127,6 +176,55 @@ it("does not count a plan again on the device that a link brings it to", () => {
   guide.adopt(readCopy(fragment)!);
   guide.reachMap();
   expect(sent).toEqual([]);
+});
+
+describe("a plan from before", () => {
+  const finishAll = () => {
+    for (const { steps } of guide.plan.chapters) for (const step of steps) guide.finish(step);
+  };
+  const byLink = () => guide.adopt(readCopy(copyFragment(guide))!);
+  const bySwitch = () => {
+    setCounts(false);
+    guide.forgetTimes();
+    setCounts(true);
+    guide.countOn();
+  };
+
+  it.each([
+    ["a link", byLink],
+    ["the switch", bySwitch],
+  ])("does not count again after %s", (_, move) => {
+    plan(NEW);
+    for (const step of [...chapter("get-ready").steps, ...chapter("site").steps])
+      guide.finish(step);
+    const [seen] = chapter("first-reading").steps;
+    guide.finish(seen);
+    expect(events("Guide Glucose")).toHaveLength(1);
+    sent = [];
+    move();
+    openStep(chapter("get-ready").steps[0].id);
+    guide.reachMap();
+    guide.answer("glucose", ["libre2"]);
+    finishAll();
+    expect(events("Guide Plan")).toEqual([]);
+    expect(events("Guide Glucose")).toEqual([]);
+    expect(events("Guide Chapter Start")).toEqual([]);
+  });
+
+  it.each([
+    ["a link", byLink],
+    ["the switch", bySwitch],
+  ])("counts what comes after %s, without a time that nobody knows", async (_, move) => {
+    plan(NEW);
+    guide.finish(chapter("site").steps[0]);
+    sent = [];
+    move();
+    openStep(chapter("site").steps[1].id);
+    await press("I see this");
+    finishAll();
+    expect(events("Guide Chapter Finish")).toContainEqual({ chapter: "site", route: "new-hosted" });
+    expect(events("Guide Glucose")).toEqual([{ route: "new-hosted" }]);
+  });
 });
 
 describe("an event", () => {
@@ -150,7 +248,7 @@ describe("an event", () => {
         ),
       });
       window.history.replaceState(null, "", `?name=Zebedee${copyFragment(guide)}`);
-      trackPageview(new URL(window.location.href));
+      trackPageview(undefined, new URL(window.location.href));
       show(PlanMap, {});
       show(DeviceScreen, {});
       await press("Copy the link");
@@ -206,16 +304,16 @@ describe("the switch", () => {
     expect(text()).toContain("never has a name, an address, a password");
     document.querySelector<HTMLElement>("[role=switch]")!.click();
     expect(counts()).toBe(false);
-    expect(localStorage.getItem("nocturne-docs:setup-guide-times")).toBeNull();
+    expect(localStorage.getItem(TIMES)).toBeNull();
     // The script of Plausible reads the same key.
     expect(localStorage.getItem("plausible_ignore")).toBe("true");
 
     sent = [];
-    trackPageview(new URL("https://docs.example.com/docs"));
+    trackPageview(undefined, new URL("https://docs.example.com/docs"));
     openStep(chapter("site").steps[0].id);
     await press("I see this");
     expect(sent).toEqual([]);
-    expect(localStorage.getItem("nocturne-docs:setup-guide-times")).toBeNull();
+    expect(localStorage.getItem(TIMES)).toBeNull();
 
     show(CountNote, {});
     document.querySelector<HTMLElement>("[role=switch]")!.click();

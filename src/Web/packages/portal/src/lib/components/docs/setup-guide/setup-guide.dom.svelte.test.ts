@@ -91,8 +91,6 @@ it("follows another tab", () => {
 });
 
 describe("a step that the guide does not have any more", () => {
-  const ids = () => guide.plan.chapters.flatMap(({ steps }) => steps.map(({ id }) => id));
-  const ownerOf = (id: string) => id.split("/")[0];
   /** Follows the address that the guide puts in place of the old one. */
   const follow = (hash: string) => {
     vi.mocked(goto).mockClear();
@@ -110,22 +108,19 @@ describe("a step that the guide does not have any more", () => {
     flushSync();
   });
 
-  it("opens what is left of the same thing, and Back does not come to it again", () => {
-    const cut = ids()
-      .map(ownerOf)
-      .find((owner, index, all) => all.indexOf(owner) !== index)!;
-    const own = ids().filter((id) => ownerOf(id) === cut);
-    expect(own.length).toBeGreaterThan(1);
-    const first = follow(`#step/${cut}/gone`);
-    expect(first.address.endsWith(`#step/${own[0]}`)).toBe(true);
-    expect(first.options).toMatchObject({ replaceState: true });
-    guide.finish(guide.find(own[0])!.step);
-    expect(follow(`#stuck/${cut}/gone`).address.endsWith(`#step/${own[1]}`)).toBe(true);
-  });
-
-  it("opens the next step when nothing is left of it", () => {
-    const next = guide.nextStep(guide.next!)!;
-    expect(follow("#step/gone/gone").address.endsWith(`#step/${next.id}`)).toBe(true);
+  it("opens the first step that is left, and never one that needs it", () => {
+    const steps = guide.plan.chapters.flatMap((chapter) => chapter.steps);
+    const owners = [...new Set(steps.map(({ id }) => id.split("/")[0]))];
+    for (const step of steps) {
+      const next = guide.next && guide.nextStep(guide.next);
+      for (const owner of [...owners, "gone"]) {
+        const { address, options } = follow(`#step/${owner}/gone`);
+        expect(address.endsWith(next ? `#step/${next.id}` : "undefined")).toBe(true);
+        if (next) expect(options).toMatchObject({ replaceState: true });
+      }
+      guide.finish(step);
+      flushSync();
+    }
   });
 
   it("loses nothing else of a saved plan", () => {
@@ -144,4 +139,9 @@ describe("a step that the guide does not have any more", () => {
     expect(guide.isDone(kept)).toBe(true);
     expect(readCopy(copyFragment(guide))?.done).toEqual([kept.id]);
   });
+});
+
+it("says what the site counts only where it counts", () => {
+  expect(title()).not.toBe("");
+  expect(document.body.textContent).not.toContain("this site counts");
 });

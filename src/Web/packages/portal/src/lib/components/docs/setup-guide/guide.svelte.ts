@@ -6,7 +6,7 @@ import { planOf, readAnswers, selectedOptions } from "./answers.js";
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
 import { planProducts } from "./plan-link.js";
-import { GuidePace } from "./pace.js";
+import { GuidePace, TIMES_KEY } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
 import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
 import { product } from "./products.js";
@@ -111,8 +111,12 @@ export class SetupGuide {
     TOPICS.filter((topic) => this.questions.some((id) => this.question(id).topic === topic))
   );
   readonly plan = $derived(planOf(this.reading, this.done));
+  /** The site is there, and the person went through its first-run setup. */
+  readonly siteReady = $derived(
+    this.plan.chapters.every((chapter) => chapter.id !== "site" || this.finished(chapter))
+  );
   /** What the setup of Nocturne can use of the plan. */
-  readonly products = $derived(planProducts(this.plan));
+  readonly products = $derived(planProducts(this.plan, this.siteReady));
   readonly picture = $derived(pictureOf(this.reading, this.answers, this.plan));
   readonly connections = $derived(connections(this.plan, this.done));
   /** The part to do next. A part for later is never the next one. */
@@ -260,18 +264,6 @@ export class SetupGuide {
     return undefined;
   }
 
-  /**
-   * The step to open for one that the plan does not have. A newer guide can have cut it into
-   * smaller steps, so this is what is left of the same thing, or else the next step.
-   */
-  nearest(stepId: string): PlanStep | undefined {
-    const ownerOf = (id: string) => id.split("/")[0];
-    const steps = this.plan.chapters.flatMap((chapter) => chapter.steps);
-    const own = steps.filter(({ id }) => ownerOf(id) === ownerOf(stepId));
-    const near = own.find((step) => !this.isDone(step)) ?? own.at(-1);
-    return near ?? (this.next && this.nextStep(this.next));
-  }
-
   finish(step: PlanStep): void {
     const chapter = this.find(step.id)?.chapter;
     const before = chapter && this.finished(chapter);
@@ -301,6 +293,11 @@ export class SetupGuide {
 
   forgetTimes(): void {
     this.pace.clear();
+  }
+
+  /** Counts a plan from here on, and not what the person did before. */
+  countOn(): void {
+    this.pace.resume(this.plan, this.done, this.mapped);
   }
 
   /** What `chapter` connected, for the screen that says that it is finished. */
@@ -359,6 +356,7 @@ export class SetupGuide {
    * back.
    */
   sync({ key, newValue }: Pick<StorageEvent, "key" | "newValue">): void {
+    if (key === null || key === TIMES_KEY) this.pace.start();
     if (key !== null && key !== STORAGE_KEY) return;
     this.load(readSaved(newValue) ?? EMPTY);
   }
@@ -369,10 +367,9 @@ export class SetupGuide {
    */
   adopt({ answers, open, done, aside, mapped }: PlanCopy): void {
     if (this.begun) this.clear();
-    // It is counted where the person made it.
-    this.pace.clear();
     this.load({ answers, open: [...open], name: "", done: [...done], aside: [...aside], mapped });
     this.save();
+    this.countOn();
   }
 
   /** An older guide can have saved a question that is not here now. */
