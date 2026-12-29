@@ -12,6 +12,7 @@
   import Cable from "@lucide/svelte/icons/cable";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { completeOnboarding } from "#lib/api/generated/passkeys.generated.remote.js";
   import { markSetupComplete } from "./setup.remote";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Progress } from "#lib/components/ui/progress/index.js";
@@ -367,7 +368,9 @@
   const alreadyDone = $derived.by(() => {
     if (!resumed || !resume) return null;
     if (resume.step === "units")
-      return "Nightscout is already connected. The import starts after this step.";
+      return resume.startsImport
+        ? "Nightscout is already connected. The import starts after this step."
+        : "Nightscout is already connected.";
     if (resume.step !== "import" || importSettled) return null;
     return resume.live ? "The import from Nightscout is still running." : null;
   });
@@ -390,7 +393,7 @@
     }
     resumed = false;
     migrationJobId = undefined;
-    recorded = stored.recorded;
+    recorded = stored.recorded && page.data?.hub === true;
     pickedPath = stored.path;
     furthestStep = stored.furthest;
     sourceResult = stored.source;
@@ -403,16 +406,20 @@
     if (id === "sync" && !selectedConnectorId) stepIndex = stored.step - 1;
     else if (id === "import" && nightscoutConnected) await restoreImport(stored.step);
     else stepIndex = stored.step;
-    resumed = currentStep?.id === resume?.step;
+    resumed = path === resumePath && currentStep?.id === resume?.step;
   }
 
-  /** Whether setup went further in another browser, on the path this tab is on, than here. */
+  /**
+   * Whether setup went further in another browser than here. A tab that is on another path, or that
+   * still gets a source, keeps its place: the person is at work there.
+   */
   function isBehindSite(stored: NonNullable<ReturnType<typeof readSetupProgress>>) {
-    return (
-      resumePath !== undefined &&
-      (stored.path ?? resumePath) === resumePath &&
-      stored.furthest < STEPS[resumePath].findIndex(({ id }) => id === resume?.step)
-    );
+    if (!resume) return false;
+    if (stored.path === null) return true;
+    if (stored.path !== "migration" || resumePath !== "migration") return false;
+    const furthest = steps[stored.furthest]?.id;
+    if (furthest === "connect" && resume.step === "units" && !resume.secret) return false;
+    return stored.furthest < steps.findIndex(({ id }) => id === resume.step);
   }
 
   /**
@@ -451,39 +458,28 @@
 
   // ── The end of setup ────────────────────────────────────────────────
   let recorded = $state(false);
-  let recording: Promise<boolean> | undefined;
   let recordFailed = $state(false);
-
-  /** Records setup as complete, once, and says whether the server has it. */
-  function recordSetup(): Promise<boolean> {
-    if (recorded) return Promise.resolve(true);
-    recording ??= sendCompletion();
-    return recording;
-  }
-
-  async function sendCompletion() {
-    try {
-      recorded = (await markSetupComplete())?.completed === true;
-    } catch {
-      recorded = false;
-    } finally {
-      recording = undefined;
-    }
-    return recorded;
-  }
+  const atEnd = $derived(currentStep?.id === "finish");
 
   $effect(() => {
-    if (progressRestored && currentStep?.id === "finish") untrack(() => void recordAtEnd());
+    if (progressRestored && atEnd) untrack(() => void recordAtEnd());
   });
 
-  // The person can close the page here, so the end is recorded on arrival and not on the way out.
+  // The person can close the page here, so the end is recorded on arrival. The cookies that let this
+  // browser into the app and end its setup of the site belong to leaving (`markSetupComplete`).
   async function recordAtEnd() {
+    if (recorded) return;
     recordFailed = false;
-    recordFailed = !(await recordSetup());
+    try {
+      await completeOnboarding();
+      recorded = true;
+    } catch {
+      recordFailed = !recorded;
+    }
   }
 
   $effect(() => {
-    if (recorded) untrack(() => onAtEnd?.(true));
+    if (recorded && !left) untrack(() => onAtEnd?.(true));
   });
 
   let left = $state(false);
@@ -499,10 +495,17 @@
     if (recorded && !willUnload) forgetProgress();
   });
 
+  /** Records setup as complete on the way out, and says whether the server has it. */
   async function finishSetup() {
-    const completed = await recordSetup();
-    if (completed) forgetProgress();
-    return completed;
+    try {
+      const result = await markSetupComplete();
+      recorded ||= result?.completed === true;
+    } catch {
+      // The next line tells the person, and the same button tries again.
+    }
+    recordFailed = !recorded;
+    if (recorded) forgetProgress();
+    return recorded;
   }
 
   function handleBack() {
@@ -594,9 +597,7 @@
   // The core ends on the setup hub, which /setup serves only once the server has recorded the
   // core as complete; until then /setup is still the core, so a failure stays here to be retried.
   async function handleContinueToHub() {
-    await recordAtEnd();
-    if (recordFailed) return;
-    forgetProgress();
+    if (!(await finishSetup())) return;
     onAtEnd?.(false);
     await goto(resolve("setup"), { refreshAll: true });
   }

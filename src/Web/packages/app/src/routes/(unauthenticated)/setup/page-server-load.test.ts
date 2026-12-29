@@ -74,7 +74,8 @@ describe("the setup page for the signed-in owner", () => {
         apiClient: {
           passkey: { getAuthStatus: async () => ({ onboardingCompleted }) },
           migration: { getHistory },
-          services: { getServicesOverview: async () => ({}) },
+          configuration: { getAllConnectorStatus: async () => [] },
+          services: { getActiveDataSources: async () => [] },
           tenantSettings: { getUnitsAndTimezone: async () => ({}) },
         },
       },

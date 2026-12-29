@@ -35,9 +35,12 @@ function readStored(): SetupProgress | null {
   }
 }
 
-/** Whether a reload of this tab stays on the end of setup, which the server has already recorded. */
-export function endedSetupHere(): boolean {
-  return readStored()?.recorded === true;
+/** Whether this page load is a reload of the end of setup, which the server recorded on arrival. */
+export function reloadsSetupEnd(): boolean {
+  const [load] = performance.getEntriesByType("navigation");
+  const stored = readStored();
+  const isReload = load !== undefined && "type" in load && load.type === "reload";
+  return isReload && stored?.recorded === true && stored.step === "finish";
 }
 
 /**

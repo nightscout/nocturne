@@ -6,6 +6,8 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 // Only the wizard's own navigation is under test; every step body it can reach is stood down.
 const { markSetupComplete } = vi.hoisted(() => ({ markSetupComplete: vi.fn() }));
 vi.mock("./setup.remote", () => ({ markSetupComplete }));
+const { completeOnboarding } = vi.hoisted(() => ({ completeOnboarding: vi.fn() }));
+vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({ completeOnboarding }));
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   goto: vi.fn(() => Promise.resolve()),
@@ -132,6 +134,7 @@ beforeEach(async () => {
   unitsAnswer.asked = [];
   unitsAnswer.set.mockReset();
   applyPreferences.mockReset();
+  completeOnboarding.mockReset().mockResolvedValue({ success: true });
 });
 
 describe("setup who-for step", () => {
@@ -400,17 +403,18 @@ describe("setup import step", () => {
   // back on this step with nothing to show for the click.
   it("stays on the finish to retry when completing setup is not recorded", async () => {
     vi.mocked(goto).mockClear();
-    markSetupComplete.mockReset().mockResolvedValue({ success: true, completed: false });
+    completeOnboarding.mockRejectedValue(new Error("no answer"));
+    markSetupComplete.mockReset().mockResolvedValueOnce({ success: true, completed: false });
     await reachImport();
     await page.getByRole("button", { name: "Stub: settle" }).click();
     await continueButton().click();
     await expect.element(page.getByText("Step 6 of 6")).toBeVisible();
     await expect.element(page.getByTestId("finish-failed")).toBeVisible();
-    expect(markSetupComplete).toHaveBeenCalledOnce();
+    expect(markSetupComplete).not.toHaveBeenCalled();
 
     await continueButton().click();
 
-    await expect.poll(() => markSetupComplete.mock.calls.length).toBe(2);
+    await expect.poll(() => markSetupComplete.mock.calls.length).toBe(1);
     expect(goto).not.toHaveBeenCalled();
     await expect.element(page.getByText("Step 6 of 6")).toBeVisible();
 

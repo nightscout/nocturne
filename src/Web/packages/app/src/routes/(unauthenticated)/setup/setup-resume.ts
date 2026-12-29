@@ -1,12 +1,11 @@
 import { MigrationJobState } from "#lib/api/index.js";
 import type {
-  AvailableConnector,
+  ConnectorStatusInfo,
   DataSourceInfo,
   MigrationJobInfo,
   MigrationJobStatus,
 } from "#lib/api/index.js";
 import { migrationRunNoteIsFault } from "#lib/migration/migration-failure-copy.svelte.js";
-import { connectedSources } from "#lib/setup-plan/plan-marks.js";
 
 const LIVE_STATES: (MigrationJobState | undefined)[] = [
   MigrationJobState.Running,
@@ -30,14 +29,20 @@ export function findSetupImport(history: readonly MigrationJobInfo[] | undefined
 /** Where setup opens for a browser that kept no place of its own. */
 export type SetupResume =
   | { step: "import"; jobId: string; live: boolean; nightscout: boolean }
-  /** Nightscout is connected, and its import starts after this step. */
-  | { step: "units" }
+  | {
+      step: "units";
+      /** The site has no import yet, so one starts after this step. False when that is not known. */
+      startsImport: boolean;
+      /** The API secret is saved too. A site that needs one can otherwise be only half connected. */
+      secret: boolean;
+    }
   | { step: "finish"; path: "migration"; importResult: "complete" | "partial"; nightscout: boolean }
   | { step: "finish"; path: "fresh"; source: "connector-saved" | "uploader-receiving" };
 
+/** What the site says of itself. A part that could not be read is undefined. */
 export interface SiteFacts {
   history?: MigrationJobInfo[];
-  connectors?: AvailableConnector[];
+  connectors?: ConnectorStatusInfo[];
   dataSources?: DataSourceInfo[];
   /** The time zone the units step saved. A step before it was answered or skipped by then. */
   timezone?: string;
@@ -47,36 +52,40 @@ export interface SiteFacts {
 
 /** The first thing still to do, by what the site has, or null for the first question. */
 export function resumePoint(site: SiteFacts): SetupResume | null {
-  const connected = connectedSources(site.connectors ?? [], site.dataSources ?? []);
-  const nightscout = connected.has("nightscout");
+  const saved = site.connectors?.filter((c) => c.hasDatabaseConfig && c.isEnabled) ?? [];
+  const nightscout = saved.find((c) => c.connectorName === "nightscout");
 
   const run = findSetupImport(site.history);
   if (run?.id) {
     if (run.state !== MigrationJobState.Completed)
-      return { step: "import", jobId: run.id, live: true, nightscout };
+      return { step: "import", jobId: run.id, live: true, nightscout: !!nightscout };
     const partial = site.outcome !== undefined && migrationRunNoteIsFault(site.outcome);
     return {
       step: "finish",
       path: "migration",
       importResult: partial ? "partial" : "complete",
-      nightscout,
+      nightscout: !!nightscout,
     };
   }
 
   if (nightscout) {
     const stopped = site.history?.[0]?.id;
     return stopped
-      ? { step: "import", jobId: stopped, live: false, nightscout }
-      : { step: "units" };
+      ? { step: "import", jobId: stopped, live: false, nightscout: true }
+      : {
+          step: "units",
+          startsImport: site.history !== undefined,
+          secret: nightscout.hasSecrets === true,
+        };
   }
 
-  // Data can also come in before anyone answered a question, and then the questions come first.
-  if (connected.size === 0 || !site.timezone) return null;
-  return {
-    step: "finish",
-    path: "fresh",
-    source: site.connectors?.some((connector) => connector.isConfigured)
-      ? "connector-saved"
-      : "uploader-receiving",
-  };
+  // A connector saves its settings before its sign-in, so without the sign-in it is not connected.
+  if (saved.some((c) => c.hasSecrets))
+    return { step: "finish", path: "fresh", source: "connector-saved" };
+
+  // An app can send before anyone answered a question, and then the questions come first.
+  const appSends = site.dataSources?.some((s) => !s.connectorId && (s.entriesLast24h ?? 0) > 0);
+  return appSends && site.timezone
+    ? { step: "finish", path: "fresh", source: "uploader-receiving" }
+    : null;
 }

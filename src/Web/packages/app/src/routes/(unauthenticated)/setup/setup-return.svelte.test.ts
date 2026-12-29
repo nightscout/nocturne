@@ -9,17 +9,28 @@ const site = vi.hoisted(() => ({
   runs: [] as { id: string; state: MigrationJobState }[],
   recentDataReady: false,
   hasFailures: false,
-  connected: [] as string[],
+  /** The saved connectors, and whether their sign-in was saved too. */
+  connectors: {} as Record<string, boolean>,
+  appSends: false,
+  historyUnreadable: false,
   timezone: undefined as string | undefined,
   refusesCompletion: false,
 }));
-const calls = vi.hoisted(() => ({ complete: vi.fn(), start: vi.fn() }));
+const calls = vi.hoisted(() => ({ record: vi.fn(), leave: vi.fn(), start: vi.fn() }));
 
 vi.mock("./setup.remote", () => ({
   markSetupComplete: async () => {
-    calls.complete();
+    calls.leave();
     site.completed ||= !site.refusesCompletion;
     return { success: true, completed: site.completed };
+  },
+}));
+vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
+  completeOnboarding: async () => {
+    calls.record();
+    if (site.refusesCompletion) throw new Error("refused");
+    site.completed = true;
+    return { success: true };
   },
 }));
 vi.mock("$app/navigation", async (importOriginal) => ({
@@ -92,8 +103,14 @@ type Kept = [string, string][];
 
 const kept = (): Kept => Object.entries(sessionStorage);
 
-/** Opens /setup as the server answers it now, in a browser that kept `session`. */
-async function open(session: Kept = []) {
+/**
+ * Opens /setup as the server answers it now: a reload of a tab that kept `session`, or a visit with
+ * nothing kept.
+ */
+async function open(session: Kept = [], load = session.length > 0 ? "reload" : "navigate") {
+  vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+    { type: load } as PerformanceNavigationTiming,
+  ]);
   sessionStorage.clear();
   localStorage.clear();
   for (const [key, value] of session) sessionStorage.setItem(key, value);
@@ -102,8 +119,14 @@ async function open(session: Kept = []) {
     resume: site.completed
       ? null
       : resumePoint({
-          history: site.runs,
-          connectors: site.connected.map((id) => ({ id, isConfigured: true })),
+          history: site.historyUnreadable ? undefined : site.runs,
+          connectors: Object.entries(site.connectors).map(([connectorName, hasSecrets]) => ({
+            connectorName,
+            hasSecrets,
+            hasDatabaseConfig: true,
+            isEnabled: true,
+          })),
+          dataSources: site.appSends ? [{ sourceType: "xdrip", entriesLast24h: 12 }] : [],
           timezone: site.timezone,
           outcome: { state: site.runs[0]?.state, hasFailures: site.hasFailures },
         }),
@@ -121,17 +144,22 @@ async function connectNightscout() {
   await toPath();
   await page.getByRole("radio", { name: /Migrate .*Nightscout data/ }).click();
   await button("Continue").click();
-  site.connected = ["nightscout"];
+  site.connectors = { nightscout: true };
   await button("Stub: complete").click();
   await expect.element(step(4)).toBeVisible();
 }
 
-async function connectDexcom() {
+async function chooseDexcom() {
   await toPath();
   await button("Continue").click();
   await button("Continue").click();
   await button("Stub: choose dexcom").click();
-  site.connected = ["dexcom"];
+  await expect.element(step(5)).toBeVisible();
+}
+
+async function connectDexcom() {
+  await chooseDexcom();
+  site.connectors = { dexcom: true };
   await button("Stub: connector saved").click();
 }
 
@@ -143,11 +171,14 @@ beforeEach(async () => {
     runs: [],
     recentDataReady: false,
     hasFailures: false,
-    connected: [],
+    connectors: {},
+    appSends: false,
+    historyUnreadable: false,
     timezone: undefined,
     refusesCompletion: false,
   });
-  calls.complete.mockClear();
+  calls.record.mockClear();
+  calls.leave.mockClear();
   calls.start.mockClear();
   vi.mocked(goto).mockClear();
 });
@@ -163,10 +194,11 @@ describe("setup closed at the end", () => {
     await open();
 
     await expect.element(anyStep()).not.toBeInTheDocument();
-    expect(calls.complete).toHaveBeenCalledOnce();
+    expect(calls.record).toHaveBeenCalledOnce();
+    expect(calls.leave).not.toHaveBeenCalled();
   });
 
-  it("stays on the end over a reload, and Continue does not record it again", async () => {
+  it("stays on the end over a reload, until the person goes on", async () => {
     const view = await open();
     await connectDexcom();
     await expect.poll(() => site.completed).toBe(true);
@@ -181,8 +213,47 @@ describe("setup closed at the end", () => {
 
     await expect.element(anyStep()).not.toBeInTheDocument();
     expect(vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe("/setup");
-    expect(calls.complete).toHaveBeenCalledOnce();
+    expect(calls.record).toHaveBeenCalledOnce();
     expect(kept()).toEqual([]);
+  });
+
+  it("gives the setup list to a later visit in the same tab, not the end again", async () => {
+    const view = await open();
+    await connectDexcom();
+    await expect.poll(() => kept().join()).toContain('"recorded":true');
+    const session = kept();
+    await view.unmount();
+
+    await open(session, "navigate");
+
+    await expect.element(anyStep()).not.toBeInTheDocument();
+  });
+
+  it("goes on to the setup list when only the last try was recorded", async () => {
+    site.refusesCompletion = true;
+    await open();
+    await connectDexcom();
+    await expect.element(page.getByTestId("finish-failed")).toBeVisible();
+    site.refusesCompletion = false;
+
+    await button("Continue").click();
+    await expect.poll(() => vi.mocked(goto).mock.calls.at(-1)?.[0]).toBe("/setup");
+    appPage.data = { hub: true };
+
+    await expect.poll(() => kept()).toEqual([]);
+  });
+
+  it("asks the server again when a tab says it is recorded and the server does not", async () => {
+    const view = await open();
+    await connectDexcom();
+    await expect.poll(() => kept().join()).toContain('"recorded":true');
+    const session = kept();
+    await view.unmount();
+    site.completed = false;
+
+    await open(session);
+
+    await expect.poll(() => site.completed).toBe(true);
   });
 
   it("goes on at the end with the connected source when the server did not record it", async () => {
@@ -233,7 +304,7 @@ describe("setup closed during the import", () => {
   });
 
   it("is complete as soon as the recent data is there", async () => {
-    site.connected = ["nightscout"];
+    site.connectors = { nightscout: true };
     site.runs = [{ id: "job-1", state: MigrationJobState.Running }];
     site.recentDataReady = true;
 
@@ -247,7 +318,7 @@ describe("setup closed during the import", () => {
     [false, /now has a copy of/],
     [true, /Some of the Nightscout history was copied/],
   ])("opens at the end when the import finished meanwhile (faults: %s)", async (faults, says) => {
-    site.connected = ["nightscout"];
+    site.connectors = { nightscout: true };
     site.runs = [{ id: "job-1", state: MigrationJobState.Completed }];
     site.hasFailures = faults;
 
@@ -260,7 +331,7 @@ describe("setup closed during the import", () => {
   });
 
   it("offers a failed import again, and starts one only when asked", async () => {
-    site.connected = ["nightscout"];
+    site.connectors = { nightscout: true };
     site.runs = [{ id: "job-1", state: MigrationJobState.Failed }];
 
     await open();
@@ -273,7 +344,71 @@ describe("setup closed during the import", () => {
   });
 });
 
+describe("a reload while a source is being connected", () => {
+  it.each([
+    ["the sign-in of the source was not saved", { dexcom: false }, false],
+    ["another source is connected already", { glooko: true }, false],
+    ["an app sends already", {}, true],
+  ])("stays on the source when %s", async (_, connectors, appSends) => {
+    const view = await open();
+    await chooseDexcom();
+    const session = kept();
+    await view.unmount();
+    Object.assign(site, { connectors, appSends });
+
+    await open(session);
+
+    await expect.element(step(5)).toBeVisible();
+    await expect.element(page.getByTestId("connector-id")).toMatchTextContent("dexcom");
+    expect(calls.record).not.toHaveBeenCalled();
+  });
+
+  it("stays on Nightscout when its sign-in was not saved", async () => {
+    const view = await open();
+    await toPath();
+    await page.getByRole("radio", { name: /Migrate .*Nightscout data/ }).click();
+    await button("Continue").click();
+    await expect.element(step(3)).toBeVisible();
+    const session = kept();
+    await view.unmount();
+    site.connectors = { nightscout: false };
+
+    await open(session);
+
+    await expect.element(step(3)).toBeVisible();
+    await expect.element(done()).not.toBeInTheDocument();
+  });
+});
+
 describe("setup closed before the import", () => {
+  it("promises no import when it cannot tell whether there is one", async () => {
+    site.connectors = { nightscout: true };
+    site.historyUnreadable = true;
+
+    await open();
+
+    await expect.element(step(4)).toBeVisible();
+    await expect.element(done()).toMatchTextContent(/^Nightscout is already connected\.$/);
+  });
+
+  it("says nothing of an import on the path without one", async () => {
+    const view = await open();
+    await connectNightscout();
+    await button("Back").click();
+    await button("Back").click();
+    await page.getByRole("radio", { name: /Start with a blank slate/ }).click();
+    await button("Continue").click();
+    await expect.element(step(3)).toBeVisible();
+    const session = kept();
+    await view.unmount();
+
+    await open(session);
+
+    await expect.element(step(3)).toBeVisible();
+    await expect.element(page.getByText("Fresh start", { exact: true })).toBeVisible();
+    await expect.element(done()).not.toBeInTheDocument();
+  });
+
   it("does not ask for the connected Nightscout again", async () => {
     const view = await open();
     await connectNightscout();

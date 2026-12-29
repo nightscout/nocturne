@@ -4,10 +4,17 @@ import type { MigrationJobInfo } from "#lib/api/index.js";
 import { resumePoint, type SetupResume, type SiteFacts } from "./setup-resume";
 import { setupResumeFor } from "./setup-resume.server";
 
-const connector = (id: string, isConfigured = true) => ({ id, isConfigured });
+const connector = (connectorName: string, saved: object = {}) => ({
+  connectorName,
+  hasDatabaseConfig: true,
+  isEnabled: true,
+  hasSecrets: true,
+  ...saved,
+});
+const offered = { hasDatabaseConfig: false, isEnabled: false, hasSecrets: false };
 const run = (state: MigrationJobState, id = "job-1"): MigrationJobInfo => ({ id, state });
-const nightscout = [connector("nightscout"), connector("dexcom", false)];
-const phoneApp = [{ sourceType: "xdrip" }];
+const nightscout = [connector("nightscout"), connector("dexcom", offered)];
+const phoneApp = [{ sourceType: "xdrip", entriesLast24h: 12 }];
 const timezone = "Europe/Oslo";
 
 describe("where setup opens for a browser that kept nothing", () => {
@@ -16,7 +23,7 @@ describe("where setup opens for a browser that kept nothing", () => {
     ["a site with no source and answered units", { timezone }, null],
     [
       "a connector that is offered and not saved",
-      { connectors: [connector("dexcom", false)], timezone },
+      { connectors: [connector("dexcom", offered)], timezone },
       null,
     ],
     [
@@ -59,15 +66,44 @@ describe("where setup opens for a browser that kept nothing", () => {
       { history: [run(MigrationJobState.Failed)], timezone },
       null,
     ],
-    ["Nightscout and no import", { connectors: nightscout, timezone }, { step: "units" }],
+    [
+      "Nightscout and no import",
+      { history: [], connectors: nightscout, timezone },
+      { step: "units", startsImport: true, secret: true },
+    ],
+    [
+      "Nightscout without a secret, and a history that could not be read",
+      { connectors: [connector("nightscout", { hasSecrets: false })] },
+      { step: "units", startsImport: false, secret: false },
+    ],
+    [
+      "a source whose sign-in was not saved",
+      { connectors: [connector("dexcom", { hasSecrets: false })], timezone },
+      null,
+    ],
+    [
+      "a source that is turned off",
+      { connectors: [connector("dexcom", { isEnabled: false })], timezone },
+      null,
+    ],
+    [
+      "an app that no longer sends",
+      { dataSources: [{ sourceType: "xdrip", entriesLast24h: 0 }], timezone },
+      null,
+    ],
+    [
+      "data that a connector brought",
+      { dataSources: [{ sourceType: "x", connectorId: "dexcom", entriesLast24h: 9 }], timezone },
+      null,
+    ],
     [
       "a connected source",
-      { connectors: [connector("dexcom")], timezone },
+      { connectors: [connector("dexcom")] },
       { step: "finish", path: "fresh", source: "connector-saved" },
     ],
     [
       "a phone app that sends",
-      { connectors: [connector("dexcom", false)], dataSources: phoneApp, timezone },
+      { connectors: [connector("dexcom", offered)], dataSources: phoneApp, timezone },
       { step: "finish", path: "fresh", source: "uploader-receiving" },
     ],
     ["data before any answer", { dataSources: phoneApp }, null],
@@ -82,13 +118,15 @@ describe("reading it from the site", () => {
   const api = (answers: {
     history?: () => Promise<unknown>;
     status?: () => Promise<unknown>;
-    overview?: () => Promise<unknown>;
+    connectors?: () => Promise<unknown>;
+    sources?: () => Promise<unknown>;
     units?: () => Promise<unknown>;
   }) => {
     const getStatus = vi.fn(answers.status ?? refused);
     const calls = {
       migration: { getHistory: answers.history ?? refused, getStatus },
-      services: { getServicesOverview: answers.overview ?? refused },
+      configuration: { getAllConnectorStatus: answers.connectors ?? refused },
+      services: { getActiveDataSources: answers.sources ?? refused },
       tenantSettings: { getUnitsAndTimezone: answers.units ?? refused },
     };
     return { calls: calls as unknown as Api, getStatus };
@@ -98,18 +136,17 @@ describe("reading it from the site", () => {
     const { calls, getStatus } = api({
       history: async () => [run(MigrationJobState.Completed)],
       status: async () => ({ state: MigrationJobState.Completed, hasFailures: true }),
-      overview: async () => ({ availableConnectors: nightscout, activeDataSources: [] }),
+      connectors: async () => nightscout,
     });
 
     expect(await setupResumeFor(calls)).toMatchObject({ step: "finish", importResult: "partial" });
     expect(getStatus).toHaveBeenCalledWith("job-1", expect.any(AbortSignal));
   });
 
-  it("reads the connected source and the saved time zone", async () => {
+  it("reads the connected source", async () => {
     const { calls, getStatus } = api({
       history: async () => [],
-      overview: async () => ({ availableConnectors: [connector("dexcom")], activeDataSources: [] }),
-      units: async () => ({ glucoseUnits: "mmol", timezone }),
+      connectors: async () => [connector("dexcom")],
     });
 
     expect(await setupResumeFor(calls)).toMatchObject({
@@ -117,6 +154,15 @@ describe("reading it from the site", () => {
       source: "connector-saved",
     });
     expect(getStatus).not.toHaveBeenCalled();
+  });
+
+  it("reads the app that sends and the saved time zone", async () => {
+    const { calls } = api({
+      sources: async () => phoneApp,
+      units: async () => ({ glucoseUnits: "mmol", timezone }),
+    });
+
+    expect(await setupResumeFor(calls)).toMatchObject({ source: "uploader-receiving" });
   });
 
   it("still finds the import when the list of sources cannot be read", async () => {
