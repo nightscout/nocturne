@@ -796,19 +796,20 @@ public class DataSourceService : IDataSourceService
 
     /// <inheritdoc />
     public async Task<DataSourceDeleteResult> DeleteConnectorPartAsync(
-        string connectorId, SourcePart part, ConnectorStateSlots clears, Func<Task> starting, Func<Task> deleted,
-        CancellationToken cancellationToken = default)
+        string connectorId, SourcePart part, ConnectorStateSlots clears, Func<Task> starting, Func<Task> releasing,
+        Func<Task> deleted, CancellationToken cancellationToken = default)
     {
         using var sync = _runGuard.TryAcquire(_tenant.TenantId, connectorId);
         return sync is null
             ? DataSourceDeleteResult.Failed(
                 connectorId, DataSourceDeleteError.SyncRunning, $"A sync of connector {connectorId} is running")
             : await DeleteConnectorDataAsync(
-                connectorId, allowReimport: true, new PartDelete(part, clears, starting, deleted), cancellationToken);
+                connectorId, allowReimport: true, new PartDelete(part, clears, starting, releasing, deleted), cancellationToken);
     }
 
     /// <summary>A delete of a part of a connector's records (<see cref="DeleteConnectorPartAsync"/>).</summary>
-    private sealed record PartDelete(SourcePart Part, ConnectorStateSlots Clears, Func<Task> Starting, Func<Task> Deleted);
+    private sealed record PartDelete(
+        SourcePart Part, ConnectorStateSlots Clears, Func<Task> Starting, Func<Task> Releasing, Func<Task> Deleted);
 
     private async Task<DataSourceDeleteResult> DeleteConnectorDataAsync(
         string connectorId, bool allowReimport, PartDelete? part, CancellationToken cancellationToken)
@@ -904,6 +905,7 @@ public class DataSourceService : IDataSourceService
                 // The connector still reads its source as it did, so its data goes on, and what is deleted comes again.
                 try
                 {
+                    await part.Releasing();
                     await _sourcePurge.AllowReimportAsync(
                         RecordSelector.ForSource(metadata.DataSourceId, part.Part), CancellationToken.None);
                 }
@@ -972,7 +974,7 @@ public class DataSourceService : IDataSourceService
             await _configurations.SetResumeStateAsync(metadata.ConnectorName, stamps, CancellationToken.None);
 
         var deletedCounts = await DeleteAllAsync(
-            RecordSelector.ForSource(metadata.DataSourceId, part?.Part), allowReimport, CancellationToken.None);
+            RecordSelector.ForSource(metadata.DataSourceId, part?.Part), allowReimport, CancellationToken.None, part?.Releasing);
         foreach (var purge in PurgesOf(metadata).Where(_ => part?.Part.Kinds.ContainsKey(typeof(ConnectorFoodEntry)) ?? true))
         {
             foreach (var (type, count) in await purge.PurgeAsync(allowReimport, _auditContext, part?.Part.From, CancellationToken.None))
@@ -1012,7 +1014,8 @@ public class DataSourceService : IDataSourceService
     private async Task<Dictionary<string, long>> DeleteAllAsync(
         RecordSelector selector,
         bool allowReimport,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Func<Task>? releasing = null
     )
     {
         var sensorGlucoseDeleted = await _sensorGlucose.DeleteAsync(selector, WriteOrigin.Live, cancellationToken);
@@ -1040,6 +1043,8 @@ public class DataSourceService : IDataSourceService
             await _remoteControl.PurgeAsync(selector, cancellationToken);
         await _profileActivationWriter.AfterBulkRemovalAsync(cancellationToken);
 
+        if (releasing is not null)
+            await releasing();
         if (allowReimport)
             await _sourcePurge.AllowReimportAsync(selector, cancellationToken);
 

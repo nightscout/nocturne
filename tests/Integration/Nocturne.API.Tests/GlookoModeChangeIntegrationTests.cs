@@ -10,6 +10,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Connectors.Glooko;
 using Nocturne.API.Services;
+using Nocturne.API.Services.Audit;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -226,8 +227,11 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         return true;
     });
 
+    /// <remarks>As a person, whose deletes are marked and released for re-import, where those of a job are not.</remarks>
     private Task<T> ModeAsync<T>(Func<IGlookoModeChange, Task<T>> run) => InScopeAsync(services =>
     {
+        var actor = (AuditContext)services.GetRequiredService<IAuditContext>();
+        (actor.IsSystem, actor.SubjectId, actor.SubjectName) = (false, Fixture.OwnerSubjectId, "owner");
         var verifier = new GlookoCredentialVerifier(
             new CredentialVerificationTokenProvider<GlookoAuthTokenProvider>(new SignedInGlookoTokenProvider(refuses: _refused)),
             services.GetRequiredService<IConnectorRegistration<GlookoConnectorConfiguration>>(),

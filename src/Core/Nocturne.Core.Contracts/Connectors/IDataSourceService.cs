@@ -132,10 +132,15 @@ public interface IDataSourceService
     /// </param>
     /// <param name="clears">The state that goes with the records.</param>
     /// <param name="starting">Runs once no sync can start any more, before the first record goes.</param>
+    /// <param name="releasing">
+    /// Runs before the deleted records are released for re-import, also when the delete stops part-way. The release forgets
+    /// what Nightscout holds of them.
+    /// </param>
     /// <param name="deleted">Runs once the records are gone, before a sync can start.</param>
     /// <param name="cancellationToken">Stops the delete before it starts.</param>
     Task<DataSourceDeleteResult> DeleteConnectorPartAsync(
-        string connectorId, SourcePart part, ConnectorStateSlots clears, Func<Task> starting, Func<Task> deleted,
+        string connectorId, SourcePart part, ConnectorStateSlots clears, Func<Task> starting, Func<Task> releasing,
+        Func<Task> deleted,
         CancellationToken cancellationToken = default);
 
     /// <summary>
