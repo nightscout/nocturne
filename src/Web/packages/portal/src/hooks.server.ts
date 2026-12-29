@@ -12,5 +12,18 @@ import { locales } from "../../../locales/data.js";
 await loadLocales(main.key, main.loadCount, main.loadCatalog, locales);
 await loadLocales(js.key, js.loadCount, js.loadCatalog, locales);
 
+/**
+ * GitHub Pages answers an unknown address with `404.html`, which adapter-static makes from the bare
+ * app shell: no layout runs, so `Seo.svelte` does not mark it.
+ */
+function markFallback({ html }: { html: string }): string {
+  return html.includes("<title>")
+    ? html
+    : html.replace(
+        "</head>",
+        '<title>Page not found · Nocturne</title><meta name="robots" content="noindex" /></head>'
+      );
+}
+
 export const handle: Handle = async ({ event, resolve }) =>
-  await runWithLocale("en", () => resolve(event));
+  await runWithLocale("en", () => resolve(event, { transformPageChunk: markFallback }));
