@@ -735,12 +735,20 @@ internal sealed class SampleDataSeeder
         if (referencedRuleIds.Count > 0)
             await _alertRetirement.CloseDisabledAsync(referencedRuleIds, tenantId, ct);
         if (strandedRuleIds.Count > 0)
-            await _alertRetirement.CloseAsync(strandedRuleIds, tenantId, ct);
-        await db.AlertInstances.PurgeAsync(
-            i => i.AlertExcursion != null && strandedRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
-        await db.AlertExcursions.PurgeAsync(e => strandedRuleIds.Contains(e.AlertRuleId), ct);
-        foreach (var strandedId in strandedRuleIds)
-            await _alertRules.DeleteAsync(strandedId, ct);
+        {
+            await using var unit = await DbUnitOfWork.OpenAsync(_contexts, ct);
+            await unit.CommitAsync(async token =>
+            {
+                await _alertRetirement.CloseForDeleteAsync(unit, strandedRuleIds, token);
+                await unit.Context.AlertInstances.PurgeAsync(
+                    i => i.AlertExcursion != null && strandedRuleIds.Contains(i.AlertExcursion.AlertRuleId), token);
+                await unit.Context.AlertExcursions.PurgeAsync(e => strandedRuleIds.Contains(e.AlertRuleId), token);
+                var rules = new AlertRuleRepository(unit, _time);
+                foreach (var strandedId in strandedRuleIds)
+                    await rules.DeleteAsync(strandedId, token);
+                await unit.Context.SaveChangesAsync(token);
+            }, ct);
+        }
 
         await db.AlertInstances.PurgeAsync(
             i => i.AlertExcursion != null && seededRuleIds.Contains(i.AlertExcursion.AlertRuleId), ct);
@@ -1174,7 +1182,7 @@ internal sealed class SampleDataSeeder
                 continue;
 
             suggestion.DataSource = Nocturne.Core.Constants.DataSources.DemoService;
-            await _compressionLowRepository.UpdateAsync(suggestion, ct);
+            await _compressionLowRepository.SetDataSourceAsync(suggestion.Id, suggestion.DataSource, ct);
         }
         return detected
             .Where(suggestion => suggestion.DataSource == Nocturne.Core.Constants.DataSources.DemoService)

@@ -25,6 +25,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.API.Tests.Migration;
 
@@ -89,8 +90,9 @@ internal static class MigrationJobHarness
     /// that opens nothing, for the tests that never reach the database.
     /// </summary>
     public static MigrationJobService CreateService(
-        IServiceProvider provider, IConfiguration? configuration = null, TimeProvider? time = null) => new(
-        NullLogger<MigrationJobService>.Instance,
+        IServiceProvider provider, IConfiguration? configuration = null, TimeProvider? time = null,
+        ILogger<MigrationJobService>? logger = null) => new(
+        logger ?? NullLogger<MigrationJobService>.Instance,
         provider,
         configuration ?? new ConfigurationBuilder().Build(),
         provider.GetService<INocturneDbContextFactory>() ?? Mock.Of<INocturneDbContextFactory>(),
@@ -189,6 +191,7 @@ internal static class MigrationJobHarness
             .AddFoodServices()
             .AddSingleton(processing ?? Mock.Of<IDocumentProcessingService>())
             .AddLogging()
+            .AddSingleton<IPrivateAddressRule, EveryPrivateAddress>()
             .BuildServiceProvider();
     }
 

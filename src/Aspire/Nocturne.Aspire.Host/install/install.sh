@@ -631,10 +631,11 @@ ensure_docker() {
     systemctl enable --now docker >/dev/null 2>&1 || true
     return 0
   fi
-  local try
+  local try script
+  script=$(mktemp)
   for try in $(seq 1 20); do
-    if curl -fsSL -o /tmp/get-docker.sh https://get.docker.com && sh /tmp/get-docker.sh; then
-      rm -f /tmp/get-docker.sh
+    if curl -fsSL -o "$script" https://get.docker.com && sh "$script"; then
+      rm -f "$script"
       systemctl enable --now docker
       info "installed Docker"
       return 0
@@ -642,6 +643,7 @@ ensure_docker() {
     info "could not install Docker (attempt $try); this server may have no internet access yet. Retrying in 30s"
     sleep 30
   done
+  rm -f "$script"
   warn "giving up on installing Docker. Check that this server can reach the internet. If it can, get.docker.com may not support this system: install Docker yourself and run this again."
   return 1
 }
@@ -754,6 +756,8 @@ ensure_env() {
   sed -i 's/\r$//' .env
 
   set_env BASE_DOMAIN "$BASE_DOMAIN"
+  # Another installer names itself here, e.g. Proxmox's.
+  [[ -z "${NOCTURNE_INSTALL_TYPE:-}" ]] || set_env NOCTURNE_INSTALL_TYPE "$NOCTURNE_INSTALL_TYPE"
   # Compose reads COMPOSE_FILE from .env, so a bare docker compose here runs this edge.
   grep -q '^COMPOSE_FILE=' .env || printf 'COMPOSE_FILE=\n' >> .env
   set_env COMPOSE_FILE "$(compose_files | paste -sd :)"

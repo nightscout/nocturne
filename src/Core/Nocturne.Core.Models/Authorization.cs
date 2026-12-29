@@ -1,4 +1,5 @@
 using System.ComponentModel.DataAnnotations;
+using System.Text.Json.Serialization;
 
 namespace Nocturne.Core.Models;
 
@@ -214,7 +215,11 @@ public class Subject
 
     public List<string> Roles { get; set; } = new();
 
-    public string AccessToken { get; set; } = string.Empty;
+    /// <summary>
+    /// Left out, never empty, when there is no token to show: LoopFollow takes an empty text for the token.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? AccessToken { get; set; }
 
     public string? Notes { get; set; }
 

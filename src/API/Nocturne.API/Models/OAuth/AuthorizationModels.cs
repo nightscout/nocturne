@@ -69,9 +69,15 @@ public class OAuthClientInfoResponse
     public string? DisplayName { get; set; }
 
     /// <summary>
-    /// Whether this client is a recognized/trusted application.
+    /// Whether the client is a web app of the known-app directory, proven by its web address.
     /// </summary>
     public bool IsKnown { get; set; }
+
+    /// <summary>
+    /// Whether the client names an app of the known-app directory by an address that any app can take
+    /// (<see cref="OAuthClientIdentity.Claimed"/>), so only the person knows whether it is that app.
+    /// </summary>
+    public bool IsClaimed { get; set; }
 
     /// <summary>
     /// URL of the client application's homepage.
@@ -88,6 +94,12 @@ public class OAuthClientInfoResponse
     /// scope, so a caller that forgets to send it gets no answer rather than a reassuring one.
     /// </summary>
     public ScopeDeletionAccess? DeletionAccess { get; set; }
+
+    /// <summary>
+    /// The scopes the signed-in caller already lets the client use. Empty for a caller with no
+    /// interactive session, or who has approved nothing.
+    /// </summary>
+    public IReadOnlyList<string> ApprovedScopes { get; set; } = [];
 }
 
 /// <summary>

@@ -1,3 +1,4 @@
+using Nocturne.Core.Models.Configuration;
 using Nocturne.API.Tests.Services.Profiles;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -45,6 +46,13 @@ public class CompressionLowServiceTests
                 span.Id = Guid.NewGuid().ToString();
                 return span;
             });
+
+        _repository
+            .Setup(r => r.TryReviewAsync(It.IsAny<CompressionLowSuggestion>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
+        _repository
+            .Setup(r => r.CompleteAcceptanceAsync(It.IsAny<CompressionLowSuggestion>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(true);
 
         _sut = new CompressionLowService(
             _repository.Object,
@@ -110,9 +118,54 @@ public class CompressionLowServiceTests
             TimeProvider.System,
             NullLogger<CompressionLowService>.Instance);
 
-        await sut.Invoking(s => s.GetSuggestionWithEntriesAsync(suggestion.Id))
+        await sut.Invoking(s => s.GetSuggestionWithEntriesAsync(suggestion.Id, withTreatments: true))
             .Should()
             .ThrowAsync<SettingsUnavailableException>();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task GetSuggestionWithEntriesAsync_ReadsTheTreatmentsOnlyWhenAskedTo(bool withTreatments)
+    {
+        var suggestion = PendingSuggestion(stillPendingAfterReview: 1);
+        var entries = new Mock<IEntryService>();
+        entries
+            .Setup(e => e.GetEntriesAsync(
+                It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Entry { Id = "e1", Mills = suggestion.StartMills }]);
+        var treatments = new Mock<ITreatmentService>();
+        treatments
+            .Setup(t => t.GetTreatmentsAsync(
+                It.IsAny<string?>(), It.IsAny<int?>(), It.IsAny<int?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new Treatment { Id = "t1", Insulin = 2.5, Mills = suggestion.StartMills }]);
+        var uiSettings = new Mock<IUISettingsService>();
+        uiSettings
+            .Setup(s => s.GetSettingsAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UISettingsConfiguration());
+        var nights = new Mock<ICompressionLowNightWindowResolver>();
+        nights
+            .Setup(n => n.ResolveAsync(It.IsAny<DateOnly>(), It.IsAny<SleepScheduleSettings>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new CompressionLowNightWindow(
+                TimeZoneInfo.Utc, BedtimeHour: 22, WakeTimeHour: 7, suggestion.StartMills, suggestion.EndMills));
+        var sut = new CompressionLowService(
+            _repository.Object,
+            _stateSpanService.Object,
+            new DataExclusionService(_stateSpanService.Object),
+            entries.Object,
+            treatments.Object,
+            _notificationService.Object,
+            nights.Object,
+            uiSettings.Object,
+            _tenantOwnerResolver.Object,
+            SettableTenantAccessor.Resolved(TenantId),
+            TimeProvider.System,
+            NullLogger<CompressionLowService>.Instance);
+
+        var detail = await sut.GetSuggestionWithEntriesAsync(suggestion.Id, withTreatments);
+
+        detail!.Entries.Should().ContainSingle();
+        detail.Treatments.Should().HaveCount(withTreatments ? 1 : 0);
     }
 
     private CompressionLowSuggestion PendingSuggestion(int stillPendingAfterReview)
@@ -152,6 +205,94 @@ public class CompressionLowServiceTests
         await _sut.AcceptSuggestionAsync(suggestion.Id, suggestion.StartMills, suggestion.EndMills);
 
         VerifyArchivedUnder(OwnerSubjectId);
+    }
+
+    [Fact]
+    public async Task AcceptSuggestionAsync_WhenAnotherReviewWasStoredFirst_WritesNoExclusionSpan()
+    {
+        var suggestion = PendingSuggestion(stillPendingAfterReview: 0);
+        _repository
+            .Setup(r => r.TryReviewAsync(suggestion, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        await _sut.Invoking(s => s.AcceptSuggestionAsync(suggestion.Id, suggestion.StartMills, suggestion.EndMills))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        _stateSpanService.VerifyNoOtherCalls();
+    }
+
+    [Fact]
+    public async Task AcceptSuggestionAsync_WhenTheSpanCannotBeStored_LeavesTheSuggestionPending()
+    {
+        var suggestion = PendingSuggestion(stillPendingAfterReview: 0);
+        _stateSpanService
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new TimeoutException());
+
+        await _sut.Invoking(s => s.AcceptSuggestionAsync(suggestion.Id, suggestion.StartMills, suggestion.EndMills))
+            .Should().ThrowAsync<TimeoutException>();
+
+        _repository.Verify(r => r.CompleteAcceptanceAsync(
+            It.Is<CompressionLowSuggestion>(s => s.Status == CompressionLowStatus.Pending && s.ReviewedAt == null),
+            CancellationToken.None), Times.Once);
+    }
+
+    [Theory]
+    [InlineData("review")]
+    [InlineData("span")]
+    [InlineData("completion")]
+    public async Task AcceptSuggestionAsync_WhenTheCallerLeavesAsAStepIsStored_IsAcceptedWithItsSpan(string leavesAt)
+    {
+        var suggestion = PendingSuggestion(stillPendingAfterReview: 0);
+        using var caller = new CancellationTokenSource();
+        void Stored(string step, CancellationToken ct)
+        {
+            if (step == leavesAt)
+                caller.Cancel();
+            ct.ThrowIfCancellationRequested();
+        }
+        _repository
+            .Setup(r => r.TryReviewAsync(suggestion, It.IsAny<CancellationToken>()))
+            .Callback((CompressionLowSuggestion _, CancellationToken ct) => Stored("review", ct))
+            .ReturnsAsync(true);
+        _stateSpanService
+            .Setup(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback((StateSpan span, WriteOrigin _, CancellationToken ct) =>
+            {
+                span.Id = Guid.NewGuid().ToString();
+                Stored("span", ct);
+            })
+            .ReturnsAsync((StateSpan span, WriteOrigin _, CancellationToken _) => span);
+        _repository
+            .Setup(r => r.CompleteAcceptanceAsync(suggestion, It.IsAny<CancellationToken>()))
+            .Callback((CompressionLowSuggestion _, CancellationToken ct) => Stored("completion", ct))
+            .ReturnsAsync(true);
+
+        var span = await _sut.AcceptSuggestionAsync(
+            suggestion.Id, suggestion.StartMills, suggestion.EndMills, caller.Token);
+
+        suggestion.Status.Should().Be(CompressionLowStatus.Accepted);
+        suggestion.StateSpanId.Should().Be(Guid.Parse(span.Id!));
+        _stateSpanService.Verify(
+            s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
+        VerifyArchivedUnder(OwnerSubjectId);
+    }
+
+    [Fact]
+    public async Task AcceptSuggestionAsync_WhenTheSuggestionIsGoneBeforeItsSpanIsStored_LeavesNoSpan()
+    {
+        var suggestion = PendingSuggestion(stillPendingAfterReview: 0);
+        Guid? span = null;
+        _repository
+            .Setup(r => r.CompleteAcceptanceAsync(suggestion, It.IsAny<CancellationToken>()))
+            .Callback(() => span ??= suggestion.StateSpanId)
+            .ReturnsAsync(false);
+
+        await _sut.Invoking(s => s.AcceptSuggestionAsync(suggestion.Id, suggestion.StartMills, suggestion.EndMills))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        _stateSpanService.Verify(
+            s => s.DeleteStateSpanAsync(span!.Value.ToString(), WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -247,7 +388,7 @@ public class CompressionLowServiceTests
 
     private void VerifyNothingWritten()
     {
-        _repository.Verify(r => r.UpdateAsync(It.IsAny<CompressionLowSuggestion>(), It.IsAny<CancellationToken>()), Times.Never);
+        _repository.Verify(r => r.TryReviewAsync(It.IsAny<CompressionLowSuggestion>(), It.IsAny<CancellationToken>()), Times.Never);
         _repository.Verify(r => r.DeleteAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
         _stateSpanService.Verify(s => s.UpsertStateSpanAsync(It.IsAny<StateSpan>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
         _stateSpanService.Verify(s => s.DeleteStateSpanAsync(It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -357,9 +498,9 @@ public class CompressionLowServiceTests
         var second = StoredSuggestion(CompressionLowStatus.Pending);
         var calls = 0;
         _repository
-            .Setup(r => r.UpdateAsync(It.IsAny<CompressionLowSuggestion>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((CompressionLowSuggestion s, CancellationToken _) =>
-                ++calls == 2 ? throw new TimeoutException() : s);
+            .Setup(r => r.TryReviewAsync(It.IsAny<CompressionLowSuggestion>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((CompressionLowSuggestion _, CancellationToken _) =>
+                ++calls == 2 ? throw new TimeoutException() : true);
 
         await _sut.Invoking(s => s.ApplyBatchAsync(
                 CompressionLowBatchAction.Dismiss, [Item(first), Item(second)]))
@@ -371,8 +512,8 @@ public class CompressionLowServiceTests
 
         first.Status.Should().Be(CompressionLowStatus.Dismissed);
         second.Status.Should().Be(CompressionLowStatus.Dismissed);
-        _repository.Verify(r => r.UpdateAsync(first, It.IsAny<CancellationToken>()), Times.Once);
-        _repository.Verify(r => r.UpdateAsync(second, It.IsAny<CancellationToken>()), Times.Exactly(2));
+        _repository.Verify(r => r.TryReviewAsync(first, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.TryReviewAsync(second, It.IsAny<CancellationToken>()), Times.Exactly(2));
     }
 
     [Fact]
@@ -439,7 +580,7 @@ public class CompressionLowServiceTests
         await _sut.DismissSuggestionAsync(suggestion.Id);
 
         suggestion.Status.Should().Be(CompressionLowStatus.Dismissed);
-        _repository.Verify(r => r.UpdateAsync(suggestion, It.IsAny<CancellationToken>()), Times.Once);
+        _repository.Verify(r => r.TryReviewAsync(suggestion, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     public static TheoryData<Exception> ArchiveDatabaseFailures() =>

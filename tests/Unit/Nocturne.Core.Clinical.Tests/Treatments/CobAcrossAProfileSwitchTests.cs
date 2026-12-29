@@ -35,8 +35,9 @@ public class CobAcrossAProfileSwitchTests
         units > 0 ? [new Bolus { Timestamp = Meal.ToUtcDateTime(), Insulin = units }] : [];
 
     private static async Task<(CobResult Live, List<IobCobTick> Ticks)> ReadAsync(
-        TherapyTimeline timeline, double units, long from = Now)
+        TherapyTimeline timeline, double units, long from = Now, CarbIntake? meal = null)
     {
+        meal ??= Carbs;
         var settings = new Mock<ITherapySettingsResolver>();
         settings.Setup(s => s.GetDIAAsync(It.IsAny<long>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((long t, string? _, CancellationToken _) => timeline.SnapshotAt(t).Dia);
@@ -54,9 +55,9 @@ public class CobAcrossAProfileSwitchTests
             MockStateSpans.Empty().Object);
         var cob = new CobCalculator(iob, sensitivity.Object, ratio.Object, settings.Object, aps);
 
-        var live = await cob.CalculateFromTreatmentsAsync([Carbs], Boluses(units), null, PumpSuspensions.None, Now);
+        var live = await cob.CalculateFromTreatmentsAsync([meal], Boluses(units), null, PumpSuspensions.None, Now);
         var ticks = IobCobSeries.Build(
-            iob, cob, Boluses(units), [Carbs], [], PumpSuspensions.None, timeline, new ScheduledBasal([], []), null,
+            iob, cob, Boluses(units), [meal], [], PumpSuspensions.None, timeline, new ScheduledBasal([], []), null,
             from, Now, Now, 5 * Minute);
         return (live!, ticks);
     }
@@ -73,6 +74,17 @@ public class CobAcrossAProfileSwitchTests
 
         Assert.Equal(grams, live.Cob, 6);
         Assert.Equal(grams, Assert.Single(ticks).Cob!.Value, 6);
+    }
+
+    [Fact]
+    public async Task AMealOfSevenHoursAgo_StillAbsorbsByTheProfileItWasEatenUnder()
+    {
+        var meal = new CarbIntake { Timestamp = (Now - 7 * 60 * Minute).ToUtcDateTime(), Carbs = 140 };
+
+        var (live, ticks) = await ReadAsync(Switch(Therapy(20), Therapy(30), Now - 3 * 60 * Minute), units: 0, meal: meal);
+
+        Assert.Equal(20.0 / 3, live.Cob, 6);
+        Assert.Equal(live.Cob, Assert.Single(ticks).Cob!.Value, 6);
     }
 
     [Fact]

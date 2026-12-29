@@ -87,7 +87,7 @@
 {#if wrapped.year}
   <Dialog.Root open={shown} onOpenChange={(open) => !open && answer("dismissed")}>
     <Dialog.Content
-      class="overflow-hidden sm:max-w-sm"
+      class="overflow-hidden sm:max-w-sm print:hidden"
       showClose={false}
       data-testid="wrapped-announcement"
     >

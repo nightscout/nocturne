@@ -6,6 +6,9 @@ import {
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
+  ConnectorRead,
+  ConnectorSourceEnd,
+  ConnectorSyncReason,
   ConnectorTimeZoneSource,
   type Connection,
 } from "@nocturne/api-client";
@@ -13,10 +16,13 @@ import {
 let deleteArgs: unknown[];
 let deleteImpl: () => Promise<unknown>;
 const keepDeviceCredential = vi.hoisted(() => vi.fn(() => Promise.resolve({ success: true })));
+const revokeDirectGrant = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 const revokeAppGrant = vi.hoisted(() =>
   vi.fn((_grantId: string): Promise<unknown> => Promise.resolve())
 );
 
+const acceptOtherPerson = vi.hoisted(() => vi.fn((_args: unknown) => Promise.resolve()));
+vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({ acceptOtherPerson }));
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   deleteConnectionRecords: (args: unknown) => {
     deleteArgs.push(args);
@@ -27,7 +33,7 @@ vi.mock("#lib/api/generated/connectedApps.generated.remote.js", () => ({
   revoke: revokeAppGrant,
 }));
 vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
-  revoke: vi.fn(),
+  revoke: revokeDirectGrant,
   keep: keepDeviceCredential,
 }));
 
@@ -47,9 +53,20 @@ const token: Connection = {
   status: ConnectionStatus.Active,
   name: "Phone uploader",
   recordCounts: { Glucose: 2, Boluses: 1 },
-  credentials: [{ grantId: ownGrant, label: "Phone uploader", isOwn: true }],
+  credentials: [{ grantId: ownGrant, label: "Phone uploader", hasDetails: true, canRevoke: true }],
   streams: [],
   canDeleteRecords: true,
+};
+
+const waitsForAPerson: Connection = {
+  id: "connector:eversense",
+  kind: ConnectionKind.Connector,
+  direction: ConnectionDirection.Fetches,
+  status: ConnectionStatus.Error,
+  name: "Eversense",
+  connectorId: "eversense",
+  errorReason: ConnectorSyncReason.OtherPersonListed,
+  otherPerson: { id: "p2", name: "Bob" },
 };
 
 /** What the viewer may do: manage the site's settings, only set up data sources, or neither. */
@@ -60,7 +77,8 @@ const VIEWER = { canManage: false, canSetUp: false };
 async function renderDialog(
   connection: Connection,
   access: { canManage: boolean; canSetUp: boolean },
-  signInRequired = false
+  signInRequired = false,
+  onQuickSync: (connectorId: string) => void = () => {}
 ) {
   return render(ConnectionDetailDialog, {
     props: {
@@ -70,7 +88,7 @@ async function renderDialog(
       activeWithinMinutes: 15,
       ...access,
       signInRequired,
-      onQuickSync: () => {},
+      onQuickSync,
       onDeleteStream: () => {},
     },
   });
@@ -103,6 +121,27 @@ describe("ConnectionDetailDialog", () => {
     await expect
       .poll(() => toastSuccess.mock.calls)
       .toEqual([["Deleted 3 records from Phone uploader"]]);
+  });
+
+  it("asks whose data to use when the account shows a different person, then syncs", async () => {
+    const onQuickSync = vi.fn();
+    await renderDialog(waitsForAPerson, CARETAKER, false, onQuickSync);
+
+    await expect.element(page.getByText(/now shows Bob\./)).toBeVisible();
+    await page.getByRole("button", { name: "Use this person" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Use this person" }).click();
+
+    await expect
+      .poll(() => acceptOtherPerson.mock.calls)
+      .toEqual([[{ connectorName: "eversense", request: { personId: "p2" } }]]);
+    await expect.poll(() => onQuickSync.mock.calls).toEqual([["eversense"]]);
+  });
+
+  it("does not ask a viewer who cannot set up connectors", async () => {
+    await renderDialog(waitsForAPerson, VIEWER);
+
+    await expect.element(page.getByText(/different person/)).toBeVisible();
+    expect(page.getByRole("button", { name: "Use this person" }).elements()).toHaveLength(0);
   });
 
   it("allows re-import when the option is checked", async () => {
@@ -158,7 +197,7 @@ describe("ConnectionDetailDialog", () => {
         canDeleteRecords: false,
         credentials: [
           ...token.credentials!,
-          { grantId: otherGrant, label: "Theirs", isOwn: false },
+          { grantId: otherGrant, label: "Theirs", hasDetails: false },
         ],
       },
       SETTINGS
@@ -225,6 +264,36 @@ describe("ConnectionDetailDialog", () => {
     expect(page.getByRole("button", { name: "Sync now" }).elements()).toHaveLength(0);
   });
 
+  it("names the read that failed after the error", async () => {
+    await renderDialog(
+      {
+        ...dexcom,
+        status: ConnectionStatus.Error,
+        errorReason: ConnectorSyncReason.SourceUnavailable,
+        errorRead: { read: ConnectorRead.Treatments, status: 503 },
+      },
+      SETTINGS
+    );
+
+    await expect.element(page.getByText("(Treatments, 503)")).toBeVisible();
+  });
+
+  it("says that the source ended beside why the sync failed", async () => {
+    await renderDialog(
+      {
+        ...dexcom,
+        status: ConnectionStatus.Error,
+        errorReason: ConnectorSyncReason.SourceUnreachable,
+        sourceEnd: ConnectorSourceEnd.MyLifeCloud,
+      },
+      SETTINGS
+    );
+
+    await expect
+      .element(page.getByText(/The service did not answer.*mylife Cloud ends/))
+      .toBeVisible();
+  });
+
   it("says a stopped connector syncs but brings no readings", async () => {
     await renderDialog({ ...dexcom, status: ConnectionStatus.Stopped }, SETTINGS);
 
@@ -269,11 +338,39 @@ describe("ConnectionDetailDialog", () => {
     await expect.element(page.getByText("(no time zone is set)")).toBeVisible();
   });
 
+  it("names a type the token of the connector has no right to read", async () => {
+    await renderDialog({ ...dexcom, typesNotPermitted: ["PatientDevices"] }, SETTINGS);
+
+    await expect.element(page.getByText(/The token has no right to read devices/)).toBeVisible();
+  });
+
   it("shows no time zone for a connector that records none", async () => {
     await renderDialog(dexcom, SETTINGS);
 
     await expect.element(page.getByText("Dexcom").first()).toBeVisible();
     expect(page.getByText("Time zone").elements()).toHaveLength(0);
+  });
+
+  it("names the last upload from the pump beside a good sync", async () => {
+    await renderDialog(
+      {
+        ...dexcom,
+        lastSyncAt: new Date().toISOString(),
+        lastPumpUploadAt: new Date(Date.now() - 6 * 3_600_000).toISOString(),
+      },
+      SETTINGS
+    );
+
+    await expect
+      .element(page.getByText(/^\s*Last upload from the pump\s+6h ago\s*$/))
+      .toBeVisible();
+  });
+
+  it("shows no pump upload for a connector that records none", async () => {
+    await renderDialog(dexcom, SETTINGS);
+
+    await expect.element(page.getByText("Dexcom").first()).toBeVisible();
+    expect(page.getByText("Last upload from the pump").elements()).toHaveLength(0);
   });
 
   it("tells a caretaker why the data delete is not theirs", async () => {
@@ -311,7 +408,7 @@ describe("ConnectionDetailDialog", () => {
           {
             grantId: campGrant,
             label: "Camp uploader",
-            isOwn: false,
+            hasDetails: false,
             stopsAt: "2026-12-02T00:00:00Z",
             setUpByName: "Sam",
             ...credential,
@@ -383,6 +480,49 @@ describe("ConnectionDetailDialog", () => {
     });
   });
 
+  describe("a token of the site", () => {
+    const siteGrant = "55555555-5555-5555-5555-555555555555";
+
+    function siteToken(
+      credential: Partial<NonNullable<Connection["credentials"]>[number]>
+    ): Connection {
+      return {
+        ...token,
+        id: `token:${siteGrant}`,
+        name: "LoopFollow",
+        direction: ConnectionDirection.NoRecords,
+        recordCounts: {},
+        canDeleteRecords: false,
+        credentials: [
+          { grantId: siteGrant, label: "LoopFollow", isSiteToken: true, ...credential },
+        ],
+      };
+    }
+
+    it("is shown in full and revoked by a viewer who manages it", async () => {
+      await renderDialog(
+        siteToken({ hasDetails: true, canRevoke: true, scopes: ["glucose.read"] }),
+        SETTINGS
+      );
+
+      await expect.element(page.getByText("Belongs to this site")).toBeVisible();
+      await expect.element(page.getByText("1 permission")).toBeVisible();
+      await page.getByRole("button", { name: "Revoke" }).click();
+      await page.getByRole("alertdialog").getByRole("button", { name: "Revoke" }).click();
+
+      await expect.poll(() => revokeDirectGrant.mock.calls).toEqual([[siteGrant]]);
+    });
+
+    it("gives any other viewer its owner alone", async () => {
+      await renderDialog(siteToken({ hasDetails: false, canRevoke: false }), SETTINGS);
+
+      await expect.element(page.getByText("Belongs to this site")).toBeVisible();
+      expect(page.getByText("Belongs to another member").elements()).toHaveLength(0);
+      expect(page.getByText("No permissions").elements()).toHaveLength(0);
+      expect(page.getByRole("button", { name: "Revoke" }).elements()).toHaveLength(0);
+    });
+  });
+
   describe("revoking an app's access", () => {
     const appGrant = "44444444-4444-4444-4444-444444444444";
     const app: Connection = {
@@ -392,7 +532,7 @@ describe("ConnectionDetailDialog", () => {
       status: ConnectionStatus.Active,
       name: "Prelude",
       recordCounts: { Glucose: 2 },
-      credentials: [{ grantId: appGrant, label: "Phone", isOwn: true }],
+      credentials: [{ grantId: appGrant, label: "Phone", hasDetails: true, canRevoke: true }],
       streams: [],
     };
 

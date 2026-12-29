@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -16,6 +17,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
@@ -49,7 +51,7 @@ public class ConfiguredMigrationSourceTests
     private sealed record Outcome(Sent? Read, string? Refusal);
 
     private static async Task<(MigrationController Controller, Mock<IMigrationJobService> Jobs, ServiceProvider Provider)> BuildAsync(
-        Dictionary<string, string?> settings, bool standing, HttpMessageHandler? handler = null)
+        Dictionary<string, string?> settings, bool standing, HttpMessageHandler? handler = null, PrivateOrigins? privateOrigins = null)
     {
         var provider = MigrationJobHarness.BuildProvider(handler ?? new HeaderRecorder());
         var tenant = MigrationJobHarness.NewTenant();
@@ -88,7 +90,7 @@ public class ConfiguredMigrationSourceTests
         };
         var controller = new MigrationController(
             jobs.Object, Mock.Of<IConnectorConfigurationService>(), new SettableTenantAccessor(tenant),
-            TimeProvider.System, NullLogger<MigrationController>.Instance)
+            privateOrigins ?? NoPrivateOrigins.Instance, TimeProvider.System, NullLogger<MigrationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = http },
             ProblemDetailsFactory = new EchoingProblemDetailsFactory(),
@@ -258,6 +260,59 @@ public class ConfiguredMigrationSourceTests
     }
 
     [Theory]
+    [InlineData(MigrationMode.Api)]
+    [InlineData(MigrationMode.MongoDb)]
+    public async Task A_caller_held_to_the_last_24_hours_is_told_of_no_settings_and_tests_none(MigrationMode mode)
+    {
+        var (controller, jobs, provider) = await BuildAsync(AllSettings(), standing: true);
+        await using var owned = provider;
+        controller.HttpContext.SetGrantCeiling(new GrantCeiling(new HashSet<string> { Scope.FullAccess }, null, HistoryClamped: true));
+
+        var pending = (await controller.GetPendingConfig()).Result.Should().BeOfType<OkObjectResult>().Subject.Value;
+        var tested = await controller.TestConnection(new TestMigrationConnectionRequest { Mode = mode }, CancellationToken.None);
+
+        pending.Should().BeOfType<PendingMigrationConfig>().Which.HasPendingConfig.Should().BeFalse();
+        if (mode == MigrationMode.Api)
+            Code(tested.Result).Should().Be(MigrationProblemCodes.UrlMissing);
+        else
+            tested.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<TestMigrationConnectionResult>()
+                .Which.Failure.Should().Be(MigrationConnectionFailure.MongoConnectionStringMissing);
+        jobs.Verify(
+            j => j.TestConnectionAsync(It.Is<TestMigrationConnectionRequest>(r => r.MongoConnectionString != null || r.NightscoutUrl != null), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    /// <summary>With several sites, a private address needs a platform administrator, also one of the settings.</summary>
+    [Theory]
+    [InlineData(true, MigrationMode.Api)]
+    [InlineData(false, MigrationMode.Api)]
+    [InlineData(true, MigrationMode.MongoDb)]
+    [InlineData(false, MigrationMode.MongoDb)]
+    public async Task A_platform_administrator_lets_the_configured_source_be_at_a_private_address(bool start, MigrationMode mode)
+    {
+        var (controller, jobs, provider) = await BuildAsync(
+            AllSettings(), standing: false,
+            privateOrigins: new PrivateOrigins((_, _) => ValueTask.FromResult<IReadOnlyList<IPAddress>>([IPAddress.Parse("10.0.0.5")])));
+        await using var owned = provider;
+        controller.HttpContext.GetAuthContext()!.IsPlatformAdmin = true;
+        IReadOnlyCollection<string> permitted = [];
+        jobs.Setup(j => j.TestConnectionAsync(It.IsAny<TestMigrationConnectionRequest>(), It.IsAny<CancellationToken>()))
+            .Callback(() => permitted = PrivateAddressPermit.Origins)
+            .ReturnsAsync(new TestMigrationConnectionResult { IsSuccess = true });
+        jobs.Setup(j => j.StartMigrationAsync(
+                It.IsAny<StartMigrationRequest>(), It.IsAny<TenantContext?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()))
+            .Callback(() => permitted = PrivateAddressPermit.Origins)
+            .ReturnsAsync(new MigrationJobInfo { Id = Guid.CreateVersion7(), Mode = mode, CreatedAt = DateTime.UtcNow });
+
+        if (start)
+            await controller.StartMigration(new StartMigrationRequest { Mode = mode }, CancellationToken.None);
+        else
+            await controller.TestConnection(new TestMigrationConnectionRequest { Mode = mode }, CancellationToken.None);
+
+        permitted.Should().Equal(mode == MigrationMode.Api ? Url : "mongodb://db.invalid:27017");
+    }
+
+    [Theory]
     [InlineData(true, null)]
     [InlineData(true, " ")]
     [InlineData(false, null)]
@@ -367,9 +422,9 @@ public class ConfiguredMigrationSourceTests
         await MigrationJobHarness.RunToEndAsync(service, tenant);
         var ended = await service.GetHistoryAsync(tenant.TenantId);
 
-        tested.Failure.Should().Be(MigrationConnectionFailure.Failed);
+        tested.Failure.Should().Be(MigrationConnectionFailure.MongoConnectionStringInvalid);
         ended.Should().ContainSingle().Which.State.Should().Be(MigrationJobState.Failed);
-        log.Lines.Should().Contain(line => line.Contains("cannot be used"));
+        log.Lines.Should().Contain(line => line.Contains("MongoDB source refused"));
         string.Join('\n', log.Lines).Should().NotContain("hunter2");
         JsonSerializer.Serialize(new object[] { tested, ended }).Should().NotContain("hunter2");
     }

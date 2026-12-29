@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
+using Nocturne.API.Services.ChartData;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
@@ -32,10 +33,12 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 public class ChartDataController : ControllerBase
 {
     private readonly IChartDataService _chartDataService;
+    private readonly IChartNotes _notes;
 
-    public ChartDataController(IChartDataService chartDataService)
+    public ChartDataController(IChartDataService chartDataService, IChartNotes notes)
     {
         _chartDataService = chartDataService;
+        _notes = notes;
     }
 
     /// <summary>
@@ -82,6 +85,10 @@ public class ChartDataController : ControllerBase
         if (this.RejectDateSpan(startTime, endTime) is { } overlong)
             return overlong;
 
+        if ((endTime - startTime) / (intervalMinutes * TimeSpan.MillisecondsPerMinute) > AnalyticsIntervalBounds.MaxSteps)
+            return this.BadRequestProblem(
+                $"The range must not have more than {AnalyticsIntervalBounds.MaxSteps} steps; use a longer interval.");
+
         var result = await _chartDataService.GetDashboardChartDataAsync(
             startTime,
             endTime,
@@ -90,7 +97,11 @@ public class ChartDataController : ControllerBase
             cancellationToken
         );
 
-        var redacted = ChartDataReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes());
+        var grantedScopes = HttpContext.GetGrantedScopes();
+        if (!DenyNoAccountViewerAttribute.Refuses(HttpContext) && Scope.Satisfies(grantedScopes, Scope.TreatmentsRead))
+            result.Notes = await _notes.ReadAsync(startTime, endTime, cancellationToken);
+
+        var redacted = ChartDataReadScopeGuard.Redact(result, grantedScopes);
         if (!TrackerReadAccess.Allows(HttpContext))
             redacted.TrackerMarkers = [];
 

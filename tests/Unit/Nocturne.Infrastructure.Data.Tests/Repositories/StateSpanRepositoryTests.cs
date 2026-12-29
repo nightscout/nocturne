@@ -553,6 +553,9 @@ public class StateSpanRepositoryTests : IDisposable
         var spans = await _repository.GetActivityStateSpansAsync();
 
         spans.Should().ContainSingle().Which.Source.Should().Be("primary");
+        (await _repository.CountActivityStateSpansAsync(null, null)).Should().Be(1);
+        (await _repository.CountActivityStateSpansAsync(start, start)).Should().Be(1);
+        (await _repository.CountActivityStateSpansAsync(start.AddMinutes(1), null)).Should().Be(0);
     }
 
     [Fact]
@@ -3412,6 +3415,19 @@ public class StateSpanRepositoryTests : IDisposable
         var released = (await LiveRowsAsync())["pump"];
         released.EndTimestamp.Should().Be(BatchDay.AddHours(10));
         released.SupersededById.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task RemovingASuspensionThatEndedWhereTheNextBegins_EndsTheOneItCutThereForGood()
+    {
+        await _repository.UpsertStateSpanAsync(Suspension(8, "pump"), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(Suspension(9, "cutter", endHour: 10), WriteOrigin.Live);
+        await _repository.UpsertStateSpanAsync(Suspension(10, "next"), WriteOrigin.Live);
+
+        await _repository.DeleteStateSpanAsync("cutter", WriteOrigin.Live);
+        await _repository.DeleteStateSpanAsync("next", WriteOrigin.Live);
+
+        (await LiveRowsAsync())["pump"].EndTimestamp.Should().Be(BatchDay.AddHours(10));
     }
 
     [Fact]

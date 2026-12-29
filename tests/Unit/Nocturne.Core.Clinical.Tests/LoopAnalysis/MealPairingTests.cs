@@ -44,6 +44,36 @@ public class MealPairingTests
     }
 
     [Fact]
+    public void ADose_PairsWithTheNearestMealOfItsWindow_WhateverTheSpacing()
+    {
+        var random = new Random(1);
+        var meals = Enumerable.Range(0, 300).Select(_ => Meal + random.Next(0, 3 * 24 * 60) * Minute).Distinct().Order().ToList();
+        var pairing = new MealPairing(meals.Select(m => new CarbEvent(m, 10)));
+
+        foreach (var at in Enumerable.Range(-120, 4 * 24 * 60).Select(m => Meal + m * Minute))
+        {
+            var expected = meals.Select((m, i) => (Distance: Math.Abs(m - at), Index: i, Offset: m - at))
+                .Where(c => c.Offset >= -EventAnchors.BolusAfterMealMs && c.Offset <= EventAnchors.BolusBeforeMealMs)
+                .OrderBy(c => c.Distance).ThenBy(c => c.Index)
+                .Select(c => (int?)c.Index).FirstOrDefault();
+            pairing.MealOf(Manual(at)).Should().Be(expected);
+        }
+    }
+
+    [Fact]
+    public void ManyDosesInOneWindowOfManyMeals_ArePairedQuickly()
+    {
+        const int count = 100_000;
+        var pairing = new MealPairing(Enumerable.Range(0, count).Select(i => new CarbEvent(Meal + i, 10)));
+
+        var paired = 0;
+        var pair = () => { paired = Enumerable.Range(0, count).Count(i => pairing.MealOf(Manual(Meal + i)) == i); };
+
+        pair.ExecutionTime().Should().BeLessThan(TimeSpan.FromSeconds(10));
+        paired.Should().Be(count);
+    }
+
+    [Fact]
     public void EntriesAtOneInstant_AreOneMeal()
     {
         var link = Guid.NewGuid();

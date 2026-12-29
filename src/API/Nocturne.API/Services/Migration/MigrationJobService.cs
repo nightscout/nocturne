@@ -30,6 +30,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Outbound;
 
 namespace Nocturne.API.Services.Migration;
 
@@ -194,7 +195,8 @@ public class MigrationJobService : IMigrationJobService
 
         var job = new MigrationJob(jobId, tenantId, request, jobInfo, tenantContext, _logger, _serviceProvider, _timeProvider)
         {
-            StoredRequest = _secrets.Encrypt(System.Text.Json.JsonSerializer.Serialize(request)),
+            StoredRequest = _secrets.Encrypt(System.Text.Json.JsonSerializer.Serialize(
+                new StoredMigrationRequest(request) { PermittedOrigins = PrivateAddressPermit.Origins })),
             Starter = starter,
         };
 
@@ -245,6 +247,7 @@ public class MigrationJobService : IMigrationJobService
 
         var job = MigrationJob.Resume(run, request, tenant, _logger, _serviceProvider, _timeProvider);
         _running[run.Id] = job;
+        using var reach = PrivateAddressPermit.Enter(request.PermittedOrigins);
         try
         {
             await job.ExecuteAsync(SliceLength, ct);
@@ -260,14 +263,14 @@ public class MigrationJobService : IMigrationJobService
         return await LiveRuns(after, tenant.TenantId).AnyAsync(r => r.Id == run.Id, ct);
     }
 
-    private StartMigrationRequest? ReadRequest(MigrationRunEntity run)
+    private StoredMigrationRequest? ReadRequest(MigrationRunEntity run)
     {
         if (string.IsNullOrEmpty(run.RequestEncrypted) || !_secrets.TryDecrypt(run.RequestEncrypted, out var request))
             return null;
 
         try
         {
-            return System.Text.Json.JsonSerializer.Deserialize<StartMigrationRequest>(request);
+            return System.Text.Json.JsonSerializer.Deserialize<StoredMigrationRequest>(request);
         }
         catch (System.Text.Json.JsonException)
         {
@@ -422,6 +425,7 @@ public class MigrationJobService : IMigrationJobService
                     MigrationFailureCause.ApiSecretRejected => MigrationConnectionFailure.ApiSecretRejected,
                     MigrationFailureCause.Unreachable => MigrationConnectionFailure.Unreachable,
                     MigrationFailureCause.NotSent => MigrationConnectionFailure.NotSent,
+                    MigrationFailureCause.PrivateAddressNotAllowed => MigrationConnectionFailure.PrivateAddressNotAllowed,
                     MigrationFailureCause.Status => MigrationConnectionFailure.SourceError,
                     _ => MigrationConnectionFailure.Failed,
                 },
@@ -438,7 +442,8 @@ public class MigrationJobService : IMigrationJobService
         var httpClient = CreateSourceClient(address, apiSecret);
         var status = await MigrationJob.ReadFromSourceAsync(
             httpClient, "api/v1/status.json", "status", ct, NightscoutRead.ImportProbe);
-        var profiles = await MigrationJob.ReadFromSourceAsync(httpClient, "api/v1/profile.json", "profile", ct);
+        var profiles = await MigrationJob.ReadFromSourceAsync(
+            httpClient, "api/v1/profile.json", "profile", ct, maxBytes: MigrationJob.ProbeMaxBytes);
         return NightscoutDisplaySettings.Parse(status, profiles);
     }
 
@@ -453,6 +458,12 @@ public class MigrationJobService : IMigrationJobService
 
         return httpClient;
     }
+
+    /// <summary>Opens a MongoDB source, held to the addresses the current flow may reach (<see cref="IPrivateAddressRule"/>).</summary>
+    internal static Task<MigrationMongoSource> OpenMongoAsync(
+        IServiceProvider services, string connectionString, string databaseName, CancellationToken ct) =>
+        MigrationMongoSource.OpenAsync(
+            connectionString, databaseName, services.GetRequiredService<IPrivateAddressRule>(), ct);
 
     private async Task<TestMigrationConnectionResult> TestMongoConnectionAsync(
         TestMigrationConnectionRequest request,
@@ -477,12 +488,25 @@ public class MigrationJobService : IMigrationJobService
             };
         }
 
-        var client = MigrationJob.OpenMongoSource(request.MongoConnectionString);
-        var database = client.GetDatabase(request.MongoDatabaseName);
+        if (MigrationMongoSource.Refusal(request.MongoConnectionString, request.MongoDatabaseName) is { } refusal)
+            return new TestMigrationConnectionResult { IsSuccess = false, Failure = refusal };
 
-        // List collections
-        var collections = await database.ListCollectionNamesAsync(cancellationToken: ct);
-        var collectionList = await collections.ToListAsync(ct);
+        using var source = await OpenMongoAsync(_serviceProvider, request.MongoConnectionString, request.MongoDatabaseName, ct);
+        var database = source.Database;
+
+        List<string> collectionList;
+        try
+        {
+            collectionList = await source.ListCollectionNamesAsync(ct);
+        }
+        catch (MigrationSourceException ex) when (ex.Cause is MigrationFailureCause.PrivateAddressNotAllowed)
+        {
+            return new TestMigrationConnectionResult
+            {
+                IsSuccess = false,
+                Failure = MigrationConnectionFailure.PrivateAddressNotAllowed,
+            };
+        }
 
         // Get counts for main collections
         long entryCount = 0;
@@ -998,7 +1022,7 @@ internal class MigrationJob
         run.TreatmentsMigrated = (int)Math.Min(int.MaxValue, MigratedCount("treatments"));
         run.CollectionOutcomes = _collectionProgress.IsEmpty
             ? null
-            : System.Text.Json.JsonSerializer.Serialize(_collectionProgress.Values.ToList(), s_outcomeJson);
+            : StoredOutcomes(_collectionProgress.Values);
         run.SourceAlarmSettings = _sourceAlarmSettings;
         run.Revision = revision;
         run.Checkpoint = state.IsLive()
@@ -1256,7 +1280,7 @@ internal class MigrationJob
                 : EstimateTimeRemaining(
                     state, saved.DocumentWeighted, saved.PullStartedAt, saved.Collection, outcomes, progress, now),
             HasFailures = HasFailures(state, outcomes.Values),
-            HasUnimportedCollections = state is MigrationJobState.Completed && run.ErrorMessage is not null,
+            HasUnimportedCollections = HasUnimportedCollections(run, state, outcomes.Values),
             RecentDataReady = state == MigrationJobState.Completed || saved?.RecentDataReady == true,
             CollectionProgress = outcomes,
         };
@@ -1269,9 +1293,40 @@ internal class MigrationJob
     private static bool HasFailures(MigrationJobState state, IEnumerable<CollectionProgress> collections) =>
         state is MigrationJobState.Failed || collections.Any(c => c.FailureCause is not null);
 
+    /// <remarks>The message is null on a run from before <see cref="GivesStoreFailures"/> that lost a page.</remarks>
+    private static bool HasUnimportedCollections(
+        MigrationRunEntity run, MigrationJobState state, IEnumerable<CollectionProgress> collections) =>
+        state is MigrationJobState.Completed
+        && (run.ErrorMessage is not null || collections.Any(c => c.FailureCause is not null));
+
+    /// <summary>
+    /// Marks an outcome of a run that gives a collection the cause of what it could not store
+    /// (<see cref="RecordStoreFailure"/>), so that failed documents with no cause are not taken for a page lost unsaid.
+    /// </summary>
+    private const string GivesStoreFailures = "givesStoreFailures";
+
+    private static string StoredOutcomes(IEnumerable<CollectionProgress> outcomes)
+    {
+        var rows = System.Text.Json.JsonSerializer.SerializeToNode(outcomes.ToList(), s_outcomeJson)!.AsArray();
+        foreach (var row in rows)
+            row![GivesStoreFailures] = true;
+        return rows.ToJsonString(s_outcomeJson);
+    }
+
+    /// <summary>
+    /// Whether an outcome from before <see cref="GivesStoreFailures"/> lost a whole page: as many documents failed as
+    /// the smallest page holds. Fewer were as likely documents that could not be read, which a new import cannot either.
+    /// </summary>
+    private static bool LostAPageUnsaid(System.Text.Json.Nodes.JsonObject row) =>
+        row[GivesStoreFailures] is null
+        && row["documentsFailed"] is System.Text.Json.Nodes.JsonValue stored
+        && stored.TryGetValue<long>(out var failed)
+        && failed >= DeviceStatusPageSize;
+
     /// <summary>
     /// Outcomes a run stored before it kept a cause hold the text of a failure or skip and no
-    /// cause. They read as the unknown cause, which is shown as the generic line.
+    /// cause. They, and those of <see cref="LostAPageUnsaid"/>, read as the unknown cause, which is shown as the
+    /// generic line.
     /// </summary>
     private static string WithCauses(string outcomes)
     {
@@ -1280,7 +1335,7 @@ internal class MigrationJob
 
         foreach (var row in rows.OfType<System.Text.Json.Nodes.JsonObject>())
         {
-            if (row["failureReason"] is not null && row["failureCause"] is null)
+            if (row["failureCause"] is null && (row["failureReason"] is not null || LostAPageUnsaid(row)))
                 row["failureCause"] = nameof(MigrationFailureCause.Unknown);
             if (row["skippedReason"] is not null && row["skipCause"] is null)
                 row["skipCause"] = nameof(MigrationSkipCause.Unknown);
@@ -1334,6 +1389,7 @@ internal class MigrationJob
     public static MigrationJobInfo InfoFromRecord(MigrationRunEntity run)
     {
         var state = Enum.TryParse<MigrationJobState>(run.State, out var s) ? s : MigrationJobState.Interrupted;
+        var outcomes = OutcomesFromRecord(run, state).Values;
 
         return new MigrationJobInfo
         {
@@ -1344,8 +1400,9 @@ internal class MigrationJob
             State = state,
             StartedAt = run.StartedAt,
             CompletedAt = run.CompletedAt,
-            HasFailures = HasFailures(state, OutcomesFromRecord(run, state).Values),
-            HasUnimportedCollections = state is MigrationJobState.Completed && run.ErrorMessage is not null,
+            HasFailures = HasFailures(state, outcomes),
+            HasUnimportedCollections = HasUnimportedCollections(run, state, outcomes),
+            DocumentsFailed = outcomes.Sum(c => c.DocumentsFailed),
         };
     }
 
@@ -1586,8 +1643,9 @@ internal class MigrationJob
             }
 
             // A collection that failed has no recent data to show, and the run's end is where
-            // that is reported.
-            if (!_collectionProgress.Values.Any(c => c.FailureCause is not null))
+            // that is reported. One that lost documents and stored others has some.
+            if (!_collectionProgress.Values.Any(c =>
+                    c.FailureCause is not null && !(c.FailureCause is MigrationFailureCause.Internal && c.DocumentsMigrated > 0)))
                 _recentDataReady = true;
 
             (_pass, _next) = (p + 1, null);
@@ -1607,7 +1665,7 @@ internal class MigrationJob
     /// <summary>A cause that belongs to the connection, so every remaining collection would meet it too.</summary>
     private static bool IsConnectionLevel(MigrationFailureCause cause) =>
         cause is MigrationFailureCause.ApiSecretRejected or MigrationFailureCause.Unreachable
-            or MigrationFailureCause.NotSent;
+            or MigrationFailureCause.NotSent or MigrationFailureCause.PrivateAddressNotAllowed;
 
     /// <summary>Set when a connection-level failure ended the run's remaining collections early.</summary>
     private MigrationFailureCause? _abandonedAfter;
@@ -1663,6 +1721,26 @@ internal class MigrationJob
             FailureCause = cause,
         };
 
+    /// <summary>
+    /// Gives a collection the cause of documents Nocturne could not store, and leaves it to read on. The person is told
+    /// to import again, so a document refused for what it holds (<see cref="IsRefused"/>), or that cannot be read, is
+    /// counted failed without it.
+    /// </summary>
+    private void RecordStoreFailure(string collectionName) =>
+        _collectionProgress[collectionName] = Progress(collectionName) with
+        {
+            FailureCause = MigrationFailureCause.Internal,
+        };
+
+    /// <summary>Drops the cause an earlier slice gave a collection that is now read again from its start.</summary>
+    private void ForgetStoreFailure(string collectionName) =>
+        _collectionProgress[collectionName] = Progress(collectionName) with { FailureCause = null };
+
+    /// <summary>Whether storing a document failed for what the document holds, so that it fails the same way in every import.</summary>
+    private static bool IsRefused(Exception ex) =>
+        ex is InputRefusedException or System.Text.Json.JsonException
+        || (ex is DbUpdateException refusal && StoreRefusal.ReasonFor(refusal) is not null);
+
     /// <summary>Marks a collection passed over rather than attempted. See <see cref="CollectionProgress.SkipCause"/>.</summary>
     internal void RecordCollectionSkipped(string collectionName, MigrationSkipCause cause) =>
         _collectionProgress[collectionName] = Progress(collectionName) with
@@ -1707,6 +1785,20 @@ internal class MigrationJob
         return string.Join(", ", parts);
     }
 
+    /// <summary>
+    /// The largest answer a probe takes. It reads a site's settings, which are a few hundred kilobytes
+    /// at most, while whoever asks waits.
+    /// </summary>
+    internal const long ProbeMaxBytes = 16 * 1024 * 1024;
+
+    /// <summary>
+    /// The largest answer an import takes in one read. The largest real ones are a page of
+    /// <see cref="DeviceStatusPageSize"/> device statuses with their predictions, at up to 100 KB each,
+    /// a page of small records widened to <see cref="BackwardTimePager.MaxWidestPageSize"/>, and a whole
+    /// profile history.
+    /// </summary>
+    internal const long ImportMaxBytes = 256 * 1024 * 1024;
+
     /// <summary>Reads one URL from the source and returns the body as a string.</summary>
     /// <remarks>
     /// <paramref name="read"/> says what this read is, for the wording a failure gets. Collections
@@ -1715,13 +1807,16 @@ internal class MigrationJob
     /// </remarks>
     internal static Task<string> ReadFromSourceAsync(
         HttpClient httpClient, string url, string label, CancellationToken ct,
-        NightscoutRead read = NightscoutRead.ImportCollection) =>
-        ReadBodyFromSourceAsync(httpClient, url, label, read, (content, token) => content.ReadAsStringAsync(token), ct);
+        NightscoutRead read = NightscoutRead.ImportCollection, long? maxBytes = null) =>
+        ReadBodyFromSourceAsync(
+            httpClient, url, label, read,
+            maxBytes ?? (read == NightscoutRead.ImportProbe ? ProbeMaxBytes : ImportMaxBytes),
+            (content, token) => content.ReadAsStringAsync(token), ct);
 
     /// <summary>Reads the body as UTF-8, regardless of the declared charset.</summary>
     internal static Task<T[]> ReadPageFromSourceAsync<T>(
-        HttpClient httpClient, string url, string label, CancellationToken ct) =>
-        ReadBodyFromSourceAsync(httpClient, url, label, NightscoutRead.ImportCollection, async (content, token) =>
+        HttpClient httpClient, string url, string label, CancellationToken ct, long maxBytes = ImportMaxBytes) =>
+        ReadBodyFromSourceAsync(httpClient, url, label, NightscoutRead.ImportCollection, maxBytes, async (content, token) =>
         {
             await using var stream = await content.ReadAsStreamAsync(token);
             return await System.Text.Json.JsonSerializer.DeserializeAsync<T[]>(stream, JsonDefaults.CaseInsensitive, token) ?? [];
@@ -1733,7 +1828,7 @@ internal class MigrationJob
     /// mistake a rejection for the end of the data.
     /// </summary>
     private static async Task<T> ReadBodyFromSourceAsync<T>(
-        HttpClient httpClient, string url, string label, NightscoutRead read,
+        HttpClient httpClient, string url, string label, NightscoutRead read, long maxBytes,
         Func<HttpContent, CancellationToken, Task<T>> readBody, CancellationToken ct)
     {
         using var readToken = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -1742,7 +1837,13 @@ internal class MigrationJob
         using var response = await SendToSourceAsync(httpClient, url, label, read, readToken.Token, ct);
         try
         {
+            await response.Content.LoadIntoBufferAsync(maxBytes, readToken.Token);
             return await readBody(response.Content, readToken.Token);
+        }
+        catch (HttpRequestException ex) when (ex.HttpRequestError == HttpRequestError.ConfigurationLimitExceeded)
+        {
+            throw new MigrationSourceException(
+                $"The source answered {label} with more than Nocturne reads in one answer.", MigrationFailureCause.Internal, ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or IOException or OperationCanceledException && !ct.IsCancellationRequested)
         {
@@ -1764,7 +1865,11 @@ internal class MigrationJob
         catch (Nocturne.Infrastructure.Outbound.OutboundRefusedException ex)
         {
             throw new MigrationSourceException(
-                ex.Message, ex.IsFinal ? MigrationFailureCause.NotSent : MigrationFailureCause.Unreachable, ex);
+                ex.Message,
+                ex.IsPrivateAddress ? MigrationFailureCause.PrivateAddressNotAllowed
+                    : ex.IsFinal ? MigrationFailureCause.NotSent
+                    : MigrationFailureCause.Unreachable,
+                ex);
         }
         catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException && !jobToken.IsCancellationRequested)
         {
@@ -1946,6 +2051,13 @@ internal class MigrationJob
     internal const int DeviceStatusPageSize = 1_000;
 
     /// <summary>
+    ///     How many documents of a page are stored at a time. A page of <see cref="ApiPageSize"/> stored at once
+    ///     holds the models, the rows and the result of every document together, which a server with little memory
+    ///     has no room for.
+    /// </summary>
+    internal const int StorePartSize = 1_000;
+
+    /// <summary>
     ///     How a paged pull bounds and advances its time cursor: <paramref name="Filter"/> is the
     ///     query-string fragment restricting a page to records at or before the cursor,
     ///     <paramref name="Oldest"/> reads the page's oldest record, answering <c>null</c> when the
@@ -1979,7 +2091,7 @@ internal class MigrationJob
         to => $"&find[date][$lte]={to.ToMills()}",
         page =>
         {
-            var dated = page.Where(d => d.Mills > 0).ToList();
+            var dated = page.Where(HasInstant).ToList();
             return dated.Count == 0
                 ? null
                 : dated.Min(d => d.Mills).ToUtcDateTime();
@@ -1987,10 +2099,11 @@ internal class MigrationJob
         to => to,
         TimeSpan.Zero,
         from => $"&find[date][$gte]={from.ToMills()}",
-        (d, window) => d.Mills <= 0 || window.Holds(d.Mills.ToUtcDateTime()),
-        page => page.Any(d => d.Mills > 0)
-            ? page.Max(d => d.Mills).ToUtcDateTime()
-            : null);
+        (d, window) => !HasInstant(d) || window.Holds(d.Mills.ToUtcDateTime()),
+        page => page.Where(HasInstant).Select(d => (DateTime?)d.Mills.ToUtcDateTime()).Max());
+
+    private static bool HasInstant(ProcessableDocumentBase document) =>
+        document.Mills > 0 && RepresentableInstant.Holds(document.Mills);
 
     /// <summary>
     ///     Every other collection pages on the ISO-8601 <c>created_at</c> string, inside the
@@ -2103,11 +2216,62 @@ internal class MigrationJob
     }
 
     /// <summary>
+    /// What storing a page came to: <c>Stored</c> is the documents of the parts that were stored, <c>Failed</c> counts
+    /// those of the parts that were not and those refused alone, <c>PartFailed</c> says there was such a part, and
+    /// <c>Tally</c> is the collection's up to and with the page.
+    /// </summary>
+    private readonly record struct StoredPage<T>(
+        IReadOnlyList<T> Stored, long Migrated, long Failed, bool PartFailed, DecompositionTally Tally);
+
+    /// <summary>
+    /// Stores the parts of a page, in the order given. A part that cannot be stored is counted failed and
+    /// costs the others nothing.
+    /// </summary>
+    /// <remarks>
+    /// It counts on nothing the run keeps until every part is dealt with: a page cut short by a cancellation is read
+    /// again when the run goes on, and would be counted twice. The older parts go first, because a temp basal takes its
+    /// insulin from the profile switch stored before it. A failed part is not tried again here, because a
+    /// decomposer changes the documents it is given; a new import reads them afresh.
+    /// </remarks>
+    private async Task<StoredPage<T>> StorePageAsync<T>(
+        PagedCollection<T> collection, Func<T[], CancellationToken, Task<DecompositionResult>> decompose,
+        NightscoutDocumentReader<T> reader, IEnumerable<T[]> parts, DecompositionTally tally, HashSet<string> dosesNotTakenIds,
+        CancellationToken ct) where T : ProcessableDocumentBase
+    {
+        var stored = new List<T>();
+        var (unstored, refused) = (0L, 0L);
+        var skippedBefore = tally.DocumentsSkipped;
+        foreach (var part in parts)
+        {
+            ct.ThrowIfCancellationRequested();
+            try
+            {
+                var result = await StoreAsync(decompose, reader, part, ct);
+                tally = tally.Add(result, collection.OneRecordPerDocument);
+                refused += result.RefusedAlone;
+                stored.AddRange(part);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+            {
+                _logger.LogError(ex, "Failed to store {Count} {Collection}", part.Length, collection.Label);
+                unstored += part.Length;
+            }
+        }
+
+        return new StoredPage<T>(
+            stored,
+            stored.Count - (tally.DocumentsSkipped - skippedBefore) - refused,
+            unstored + refused,
+            unstored > 0,
+            tally with { DosesNotTaken = tally.DosesNotTaken + CountDosesNotTaken(stored, reader, dosesNotTakenIds) });
+    }
+
+    /// <summary>
     /// How many treatments of <paramref name="page"/> hold a dose that could not be read
     /// (<see cref="Treatment.UnreadDoses"/>), less those already in <paramref name="counted"/>, which it adds
     /// their ids to: a page can serve a treatment a second time.
     /// </summary>
-    private static long CountDosesNotTaken<T>(T[] page, NightscoutDocumentReader<T> reader, HashSet<string> counted)
+    private static long CountDosesNotTaken<T>(IReadOnlyList<T> page, NightscoutDocumentReader<T> reader, HashSet<string> counted)
         where T : class =>
         page.Where(reader.Applies).OfType<Treatment>()
             .Count(t => t.UnreadDoses != UnreadDoses.None && (t.Id is not { Length: > 0 } id || counted.Add(id)));
@@ -2185,7 +2349,17 @@ internal class MigrationJob
     /// <exception cref="System.Text.Json.JsonException">The document could not be read.</exception>
     private static T ReadDocument<T>(BsonDocument document) where T : class
     {
-        var page = new NightscoutDocumentReader<T>().Read([ToNightscoutJson(document)]);
+        System.Text.Json.JsonElement json;
+        try
+        {
+            json = ToNightscoutJson(document);
+        }
+        catch (Exception ex) when (ex is OverflowException or ArgumentOutOfRangeException)
+        {
+            throw new System.Text.Json.JsonException("A decimal or date is out of range", ex);
+        }
+
+        var page = new NightscoutDocumentReader<T>().Read([json]);
         return page.Documents is [var read]
             ? read
             : throw new System.Text.Json.JsonException($"{page.Unreadable[0].Path} could not be read");
@@ -2329,29 +2503,17 @@ internal class MigrationJob
             "Migration",
             collection.Name);
 
-        async Task StorePageAsync(T[] page)
+        async Task StoreAndCountAsync(T[] page)
         {
-            if (page.Length == 0)
-                return;
-
-            try
-            {
-                var before = pull.Tally.DocumentsSkipped;
-                var result = await StoreAsync(decompose, reader, page, ct);
-                pull.Tally = pull.Tally.Add(result, collection.OneRecordPerDocument);
-                pull.Migrated += page.Length - (pull.Tally.DocumentsSkipped - before) - result.RefusedAlone;
-                pull.Failed += result.RefusedAlone;
-                pull.Tally = pull.Tally with
-                {
-                    DosesNotTaken = pull.Tally.DosesNotTaken + CountDosesNotTaken(page, reader, pull.DosesNotTakenIds),
-                };
-                ObserveDataWatermark(collection.Cursor.Newest(page));
-            }
-            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
-            {
-                _logger.LogError(ex, "Failed to decompose {Collection} page", collection.Label);
-                pull.Failed += page.Length;
-            }
+            // Nightscout serves the newest first, and what waited is newer than the page it is stored with.
+            var parts = page.Chunk(StorePartSize).Reverse();
+            var stored = await StorePageAsync(collection, decompose, reader, parts, pull.Tally, pull.DosesNotTakenIds, ct);
+            pull.Tally = stored.Tally;
+            pull.Migrated += stored.Migrated;
+            pull.Failed += stored.Failed;
+            if (stored.PartFailed)
+                RecordStoreFailure(collection.Name);
+            ObserveDataWatermark(collection.Cursor.Newest(stored.Stored));
         }
 
         T[] Release(Func<(DateTime At, T Document), bool> due)
@@ -2363,7 +2525,7 @@ internal class MigrationJob
 
         async Task StoreWaitingAsync()
         {
-            await StorePageAsync(Release(_ => true));
+            await StoreAndCountAsync(Release(_ => true));
             UpdateCollectionProgress(collection.Name, Expected(), pull.Migrated, pull.Failed, false, pull.Tally);
         }
 
@@ -2392,8 +2554,8 @@ internal class MigrationJob
                 }
 
                 var readTo = collection.Cursor.Oldest(served);
-                storing.AddRange(Release(w => reader.AwaitedRecord(w.Document) is null || w.At > readTo + CopyWait));
-                await StorePageAsync([.. storing]);
+                var released = Release(w => reader.AwaitedRecord(w.Document) is null || w.At > readTo + CopyWait);
+                await StoreAndCountAsync([.. released, .. storing]);
 
                 UpdateCollectionProgress(collection.Name, Expected(), pull.Migrated, pull.Failed, false, pull.Tally);
                 UpdateOverallProgress();
@@ -2439,6 +2601,7 @@ internal class MigrationJob
     {
         var collectionName = "profile";
         BeginCollection(collectionName, "profiles");
+        ForgetStoreFailure(collectionName);
 
         var totalMigrated = 0L;
         var totalFailed = 0L;
@@ -2456,7 +2619,9 @@ internal class MigrationJob
                     return null;
                 }
             },
-            ct);
+            ct,
+            cutAt: count => _logger.LogWarning(
+                "Read the newest {Count} profile documents and left out the older ones", count));
 
         if (history is null)
         {
@@ -2465,7 +2630,7 @@ internal class MigrationJob
             return;
         }
 
-        var documents = history.ToArray();
+        var documents = history.Documents.ToArray();
         var (profiles, newlyFailed) = ParseDocuments(documents, new NightscoutDocumentReader<Profile>(), collectionName, 1, []);
         totalFailed += newlyFailed;
 
@@ -2496,7 +2661,10 @@ internal class MigrationJob
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
             {
+                _logger.LogWarning(ex, "Failed to store a document of {Collection}", collectionName);
                 totalFailed++;
+                if (!IsRefused(ex))
+                    RecordStoreFailure(collectionName);
             }
         }
 
@@ -2505,6 +2673,10 @@ internal class MigrationJob
 
         _logger.LogInformation(
             "Migrated {Count} profiles via API, skipped {Deleted} deleted records", totalMigrated, tally.RecordsSkippedDeleted);
+
+        // What was read is stored; the run still has to say that older profiles are missing.
+        if (history.Cut is { } cut)
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(cut);
     }
 
     private async Task MigrateFoodViaApiAsync(
@@ -2516,6 +2688,7 @@ internal class MigrationJob
     {
         const string collectionName = "food";
         BeginCollection(collectionName, "food");
+        ForgetStoreFailure(collectionName);
 
         var totalMigrated = 0L;
         var totalFailed = 0L;
@@ -2557,7 +2730,9 @@ internal class MigrationJob
                 }
                 catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
+                    _logger.LogWarning(ex, "Failed to look up a document of {Collection}", collectionName);
                     totalFailed++;
+                    RecordStoreFailure(collectionName);
                 }
             }
 
@@ -2591,37 +2766,20 @@ internal class MigrationJob
         _ => 2,
     };
 
-    /// <summary>
-    /// A client for <paramref name="connectionString"/>. The driver can quote a string it refuses,
-    /// password included, in its exception, so that exception is not passed on.
-    /// </summary>
-    internal static MongoClient OpenMongoSource(string? connectionString)
-    {
-        try
-        {
-            return new MongoClient(connectionString);
-        }
-        catch (Exception ex)
-        {
-            throw new MigrationSourceException(
-                $"The MongoDB connection string cannot be used ({ex.GetType().Name}).", MigrationFailureCause.Internal);
-        }
-    }
-
     private async Task ExecuteMongoMigrationAsync(CancellationToken ct)
     {
         if (!_counted)
             _currentOperation = "Connecting to MongoDB";
 
-        var client = OpenMongoSource(_request.MongoConnectionString);
-        var database = client.GetDatabase(_request.MongoDatabaseName);
+        using var source = await MigrationJobService.OpenMongoAsync(
+            _serviceProvider, _request.MongoConnectionString ?? "", _request.MongoDatabaseName ?? "", ct);
+        var database = source.Database;
 
         using var scope = CreateTenantScope();
         await using var dbContext = await scope.ServiceProvider.GetRequiredService<INocturneDbContextFactory>().CreateAsync(ct);
 
         // List available collections
-        var collections = await database.ListCollectionNamesAsync(cancellationToken: ct);
-        var collectionList = await collections.ToListAsync(ct);
+        var collectionList = await source.ListCollectionNamesAsync(ct);
 
         // Filter to requested collections
         var collectionsToMigrate =
@@ -2705,8 +2863,12 @@ internal class MigrationJob
     private static bool ImportableFromMongo(string collection) =>
         collection is "entries" or "treatments" or "devicestatus" or "profile" or "food" or "activity";
 
-    /// <summary>What one batch of a MongoDB collection came to; <c>Tally</c> is the collection's up to and with it.</summary>
-    private readonly record struct MongoBatch(long Migrated, long Failed, long OutsideWindow, DecompositionTally Tally);
+    /// <summary>
+    /// What one batch of a MongoDB collection came to; <c>Tally</c> is the collection's up to and with it, and
+    /// <c>StoreFailed</c> is whether <see cref="RecordStoreFailure"/> is due.
+    /// </summary>
+    private readonly record struct MongoBatch(
+        long Migrated, long Failed, long OutsideWindow, DecompositionTally Tally, bool StoreFailed);
 
     /// <summary>
     /// Reads the rest of a MongoDB collection in the order of <c>_id</c>, from its <see cref="PagedPull.Position"/>,
@@ -2744,6 +2906,8 @@ internal class MigrationJob
             pull.Failed += batch.Failed;
             pull.OutsideWindow += batch.OutsideWindow;
             pull.Tally = batch.Tally;
+            if (batch.StoreFailed)
+                RecordStoreFailure(name);
             pull.Position = MongoIdPosition.Of(documents[^1]);
 
             // The collection is read whole, so the count holds what the window turns away.
@@ -2815,23 +2979,9 @@ internal class MigrationJob
 
             var page = parsed.Where(d => collection.Cursor.Within(d, window)).ToArray();
             var outsideWindow = parsed.Length - page.Length;
-            if (page.Length == 0)
-                return new MongoBatch(0, failed, outsideWindow, tally);
-
-            try
-            {
-                var result = await StoreAsync(decompose, reader, page, ct);
-                var stored = tally.Add(result, collection.OneRecordPerDocument);
-                return new MongoBatch(
-                    page.Length - (stored.DocumentsSkipped - tally.DocumentsSkipped) - result.RefusedAlone,
-                    failed + result.RefusedAlone, outsideWindow,
-                    stored with { DosesNotTaken = stored.DosesNotTaken + CountDosesNotTaken(page, reader, dosesNotTakenIds) });
-            }
-            catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
-            {
-                _logger.LogError(ex, "Failed to decompose {Collection} batch", collection.Label);
-                return new MongoBatch(0, failed + page.Length, outsideWindow, tally);
-            }
+            var stored = await StorePageAsync(
+                collection, decompose, reader, page.Chunk(StorePartSize), tally, dosesNotTakenIds, ct);
+            return new MongoBatch(stored.Migrated, failed + stored.Failed, outsideWindow, stored.Tally, stored.PartFailed);
         }
     }
 
@@ -2875,7 +3025,7 @@ internal class MigrationJob
             {
                 return takes(ReadDocument<T>(record));
             }
-            catch (Exception ex) when (ex is System.Text.Json.JsonException or OverflowException or ArgumentOutOfRangeException)
+            catch (System.Text.Json.JsonException)
             {
                 return true;
             }
@@ -2933,6 +3083,7 @@ internal class MigrationJob
         async Task<MongoBatch> StoreBatchAsync(BsonDocument[] batch, int batchNumber, DecompositionTally tally)
         {
             var failed = 0L;
+            var storeFailed = false;
             foreach (var document in batch)
             {
                 try
@@ -2943,11 +3094,12 @@ internal class MigrationJob
                 catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
                 {
                     failed++;
+                    storeFailed |= !IsRefused(ex);
                     _logger.LogWarning(ex, "Failed to migrate document in {Collection}", collectionName);
                 }
             }
 
-            return new MongoBatch(batch.Length - failed, failed, 0, tally);
+            return new MongoBatch(batch.Length - failed, failed, 0, tally, storeFailed);
         }
     }
 
@@ -3088,39 +3240,22 @@ internal class MigrationJob
         var totalFailed = 0L;
         var totalSkipped = 0L;
 
-        // 1. Fetch roles to build name->permissions lookup
-        var rolePermissions = await FetchNightscoutRolePermissionsAsync(httpClient, ct);
-
-        // 2. Fetch subjects
-        string content;
-        try
-        {
-            content = await ReadFromSourceAsync(
-                httpClient, "api/v2/authorization/subjects", collectionName, ct);
-        }
-        catch (MigrationSourceException ex) when (ex.Cause is not (MigrationFailureCause.Unreachable or MigrationFailureCause.NotSent))
-        {
-            if (ex.Cause is MigrationFailureCause.ApiSecretRejected)
-            {
-                _logger.LogInformation(
-                    "Skipping subject migration: the API secret lacks admin access ({Reason})", ex.Message);
-                RecordCollectionSkipped(collectionName, MigrationSkipCause.NeedsAdminSecret);
-            }
-            else
-            {
-                _logger.LogWarning("Failed to fetch subjects: {Reason}", ex.Message);
-                RecordCollectionFailure(collectionName, ex.Cause);
-            }
-
+        if (await ReadAuthorizationListAsync<NightscoutSubject>(httpClient, collectionName, "subjects", ct) is not { } subjects)
             return;
-        }
-
-        var subjects = System.Text.Json.JsonSerializer.Deserialize<NightscoutSubject[]>(
-            content,
-            JsonDefaults.CaseInsensitive) ?? [];
 
         UpdateCollectionProgress(collectionName, subjects.Length, 0, 0, false);
         UpdateOverallProgress();
+
+        Dictionary<string, List<string>> rolePermissions = new(StringComparer.Ordinal);
+        if (subjects.Length > 0)
+        {
+            if (await ReadAuthorizationListAsync<NightscoutRole>(httpClient, collectionName, "roles", ct) is not { } roles)
+                return;
+
+            // Nightscout takes the first role of a name, and can hold two.
+            foreach (var role in roles.Where(role => !string.IsNullOrWhiteSpace(role.Name)))
+                rolePermissions.TryAdd(role.Name!, role.PermissionList());
+        }
 
         var existingHashes = (await grants.GetTokenHashesAsync(ct)).ToHashSet(StringComparer.Ordinal);
 
@@ -3167,7 +3302,7 @@ internal class MigrationJob
 
                 if (addsMissingRoles)
                     await AddMissingRolesAsync(roleCatalogue, nocturneRoles, rolePermissions, subject.Roles, ct);
-                var scopes = ScopeTranslator.FromPermissions(GrantedPermissions(subject.Roles, nocturneRoles, rolePermissions));
+                var scopes = ScopeTranslator.FromPermissions(GrantedPermissions(subject.Roles, rolePermissions));
 
                 // A subject whose permissions all fall outside Nocturne's vocabulary would get a
                 // credential that authorizes nothing. Skip it rather than leave a token on the list
@@ -3266,50 +3401,48 @@ internal class MigrationJob
     }
 
     /// <summary>
-    /// The legacy permissions a subject's roles grant it on the source instance. The source's own
-    /// definition wins over the same-named Nocturne role, which may be a wider seeded role that
-    /// merely shares a name (a hand-written Nightscout role called <c>admin</c> need not mean
-    /// <c>*</c>). The local definition is the fallback for a source whose roles endpoint was
-    /// inaccessible. "denied" grants nothing.
+    /// The legacy permissions a subject's roles grant it on the source instance, by the source's own
+    /// definitions alone. A same-named Nocturne role may be wider (a hand-written Nightscout role called
+    /// <c>admin</c> need not mean <c>*</c>), and a name the source does not define grants nothing there.
+    /// "denied" grants nothing.
     /// </summary>
     private static IEnumerable<string> GrantedPermissions(
-        List<string>? roleNames, Dictionary<string, AuthRole> knownRoles, Dictionary<string, List<string>> sourcePermissions) =>
-        (roleNames ?? []).Where(name => name != "denied").SelectMany(name =>
-            sourcePermissions.TryGetValue(name, out var fromSource) ? fromSource
-            : knownRoles.TryGetValue(name, out var local) ? local.Permissions
-            : []);
+        List<string>? roleNames, Dictionary<string, List<string>> sourcePermissions) =>
+        (roleNames ?? []).Where(name => name != "denied")
+            .SelectMany(name => sourcePermissions.GetValueOrDefault(name, []));
 
     /// <summary>
-    /// Fetches Nightscout role definitions and returns a name-to-permissions lookup.
-    /// Falls back gracefully if the endpoint is inaccessible.
+    /// Reads one of the source's two authorization lists. An answer that gives no list is recorded on
+    /// <paramref name="collectionName"/> and returned as <see langword="null"/>: without both lists no token
+    /// can be given the permissions it has on the source, so none is stored. A source that cannot be
+    /// reached is thrown, because it ends the other collections too.
     /// </summary>
-    private async Task<Dictionary<string, List<string>>> FetchNightscoutRolePermissionsAsync(
-        HttpClient httpClient, CancellationToken ct)
+    private async Task<T[]?> ReadAuthorizationListAsync<T>(
+        HttpClient httpClient, string collectionName, string list, CancellationToken ct)
     {
-        var result = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-
         try
         {
-            var content = await ReadFromSourceAsync(
-                httpClient, "api/v2/authorization/roles", "roles", ct);
-            var roles = System.Text.Json.JsonSerializer.Deserialize<NightscoutRole[]>(
-                content,
-                JsonDefaults.CaseInsensitive) ?? [];
-
-            foreach (var role in roles)
-            {
-                if (!string.IsNullOrWhiteSpace(role.Name))
-                {
-                    result[role.Name] = role.Permissions ?? [];
-                }
-            }
+            var content = await ReadFromSourceAsync(httpClient, $"api/v2/authorization/{list}", list, ct);
+            return System.Text.Json.JsonSerializer.Deserialize<T[]>(content, JsonDefaults.CaseInsensitive) ?? [];
         }
-        catch (Exception ex)
+        catch (MigrationSourceException ex) when (ex.Cause is MigrationFailureCause.ApiSecretRejected)
         {
-            _logger.LogWarning(ex, "Error fetching Nightscout roles. Custom roles may not have correct permissions.");
+            _logger.LogInformation(
+                "Skipping subject migration: the API secret lacks admin access ({Reason})", ex.Message);
+            RecordCollectionSkipped(collectionName, MigrationSkipCause.NeedsAdminSecret);
+        }
+        catch (MigrationSourceException ex) when (!IsConnectionLevel(ex.Cause))
+        {
+            _logger.LogWarning("Failed to fetch {List}: {Reason}", list, ex.Message);
+            RecordCollectionFailure(collectionName, ex.Cause);
+        }
+        catch (System.Text.Json.JsonException ex)
+        {
+            _logger.LogWarning(ex, "Nightscout's list of {List} is not readable", list);
+            RecordCollectionFailure(collectionName, MigrationFailureCause.Internal);
         }
 
-        return result;
+        return null;
     }
 
     private record NightscoutSubject
@@ -3325,6 +3458,19 @@ internal class MigrationJob
     private record NightscoutRole
     {
         public string? Name { get; init; }
-        public List<string> Permissions { get; init; } = [];
+        public System.Text.Json.JsonElement Permissions { get; init; }
+
+        /// <summary>Nightscout stores what a client sent and honors one permission as text as well as a list.</summary>
+        public List<string> PermissionList() => Permissions.ValueKind switch
+        {
+            System.Text.Json.JsonValueKind.String => [Permissions.GetString()!],
+            System.Text.Json.JsonValueKind.Array =>
+            [
+                .. Permissions.EnumerateArray()
+                    .Where(p => p.ValueKind is System.Text.Json.JsonValueKind.String)
+                    .Select(p => p.GetString()!),
+            ],
+            _ => [],
+        };
     }
 }

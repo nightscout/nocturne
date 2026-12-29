@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
 
 namespace Nocturne.Infrastructure.Data.Tests;
@@ -78,6 +79,30 @@ public class RecordTimesAtTheMillisecondTests : IDisposable
         foreach (var name in recordTimes)
             stored.GetType().GetProperty(name)!.GetValue(stored).Should().Be(
                 new DateTime(2026, 3, 4, 6, 0, 0, 987, DateTimeKind.Utc), $"{table}.{name} is a time of the record");
+    }
+
+    public static TheoryData<string> ReleasableTables =>
+        [.. V4RecordTables.All.Where(t => PatientRecordRetention.Covers(t.Entity)).Select(t => t.Name)];
+
+    /// <summary>The retention purge compares the mark with the row's <c>DeletedAt</c>, which keeps its microseconds.</summary>
+    [Theory]
+    [MemberData(nameof(ReleasableTables))]
+    public async Task ASaveKeepsTheMarkOfAReleasedDeleteEqualToTheDelete(string table)
+    {
+        var (entity, id) = await InsertAsync(table);
+
+        await using (var db = Context())
+        {
+            var entry = db.Attach(await RecordTableRows.FindAsync(db, db.Model.FindEntityType(entity)!, id));
+            entry.Property(NocturneDbContext.ReleasedDeleteAtProperty).CurrentValue =
+                entry.Property(nameof(ISoftDeletable.DeletedAt)).CurrentValue;
+            await db.SaveChangesAsync();
+        }
+
+        await using var reader = Context();
+        var stored = reader.Attach(await RecordTableRows.FindAsync(reader, reader.Model.FindEntityType(entity)!, id));
+        var values = await stored.GetDatabaseValuesAsync();
+        values![NocturneDbContext.ReleasedDeleteAtProperty].Should().Be(Written).And.Be(values[nameof(ISoftDeletable.DeletedAt)]);
     }
 
     private async Task<(Type Entity, Guid Id)> InsertAsync(string table)

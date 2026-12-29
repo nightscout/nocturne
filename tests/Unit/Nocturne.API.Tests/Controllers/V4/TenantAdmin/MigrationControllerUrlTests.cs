@@ -42,7 +42,7 @@ public class MigrationControllerUrlTests
     }
 
     private MigrationController Controller(HttpContext? http = null) =>
-        new(_migrations.Object, _connectors.Object, new SettableTenantAccessor(), TimeProvider.System, NullLogger<MigrationController>.Instance)
+        new(_migrations.Object, _connectors.Object, new SettableTenantAccessor(), NoPrivateOrigins.Instance, TimeProvider.System, NullLogger<MigrationController>.Instance)
         {
             ControllerContext = new ControllerContext { HttpContext = http ?? new DefaultHttpContext() },
         };
@@ -68,6 +68,31 @@ public class MigrationControllerUrlTests
 
         started.Result.Should().BeOfType<ChallengeResult>();
         fromConnector.Result.Should().BeOfType<ChallengeResult>();
+        _migrations.Verify(
+            m => m.StartMigrationAsync(It.IsAny<StartMigrationRequest>(), It.IsAny<TenantContext?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_caller_held_to_the_last_24_hours_cannot_start_a_migration(bool byDirectReasonAlone)
+    {
+        ConnectorUrl("https://ns.example");
+        var http = new DefaultHttpContext
+        {
+            RequestServices = Infrastructure.TestRequestServices.Build(clamped: !byDirectReasonAlone),
+        };
+        if (byDirectReasonAlone)
+            http.SetGrantCeiling(new GrantCeiling(new HashSet<string> { Scope.FullAccess }, null, HistoryClamped: true));
+        var controller = Controller(http);
+
+        var started = await controller.StartMigration(
+            new StartMigrationRequest { Mode = MigrationMode.Api, NightscoutUrl = "https://ns.example" }, CancellationToken.None);
+        var fromConnector = await controller.StartFromConnector("nightscout", CancellationToken.None);
+
+        started.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(403);
+        fromConnector.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(403);
         _migrations.Verify(
             m => m.StartMigrationAsync(It.IsAny<StartMigrationRequest>(), It.IsAny<TenantContext?>(), It.IsAny<CredentialMaker?>(), It.IsAny<CancellationToken>()),
             Times.Never);

@@ -81,6 +81,10 @@ public partial class TandemConnectorService
         var read = await FetchEventsAsync(
             region, pumperId, device.AssignmentId, Chunk(from, fetchFrom.Date.AddDays(-1)), UserModeEventIds, config,
             session, cancellationToken, filterOnClient: true);
+        if (!read.Answered)
+            _logger.LogWarning(
+                "[{Source}] The days from {From:yyyy-MM-dd} that running exercises started on were not answered; the next sync reads them again",
+                ConnectorSource, from);
         if (read.Events.Count == 0 || !read.Answered)
             return null;
 
@@ -112,7 +116,8 @@ public partial class TandemConnectorService
     private (List<StateSpan>? Publish, List<TandemRunningExercise> Running) ExercisesOf(
         TandemPumpKey pump, List<StateSpan>? own, IReadOnlyList<TandemPumpEvent> events,
         IReadOnlyList<TandemPumpEvent> clockChanges, HeldExercises? held,
-        IReadOnlyList<TandemRunningExercise>? wasRunning, TandemTimeResolver time, DateTime now, bool readToNewest)
+        IReadOnlyList<TandemRunningExercise>? wasRunning, TandemTimeResolver time, DateTime now, bool readToNewest,
+        TandemReadGaps gaps)
     {
         if (held is null)
         {
@@ -123,7 +128,7 @@ public partial class TandemConnectorService
 
         HashSet<string> ownIds = [.. (own ?? []).Select(span => span.OriginalId!)];
         List<TandemPumpEvent> all = [.. events.Concat(held.Events).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
-        var read = new TandemUserModeMapper(_logger, TandemPumpClock.Of(time, all, clockChanges), pump).Map(all.Where(IsUserMode)).ToList();
+        var read = new TandemUserModeMapper(_logger, TandemPumpClock.Of(time, all, clockChanges), pump).Map(all.Where(IsUserMode), gaps).ToList();
         var spans = read.Where(span => ownIds.Contains(span.OriginalId!)
             || (held.Ids.Contains(span.OriginalId!)
                 && (span.EndTimestamp is not null || !held.Open.ContainsKey(span.OriginalId!)))
@@ -219,6 +224,7 @@ public partial class TandemConnectorService
             List<TandemPumpEvent> events = [];
             List<TandemPumpEvent> clockChanges = [];
             List<TandemPumpEvent> anchors = [];
+            List<TandemPumpEvent> untimed = [];
             var settled = false;
             var unanswered = false;
             while (windows < ReadAgainWindowsPerSync)
@@ -238,6 +244,7 @@ public partial class TandemConnectorService
                 events = [.. events.Concat(read.Events).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
                 clockChanges = [.. clockChanges.Concat(read.ClockChanges).DistinctBy(e => (e.SequenceGroup, e.SeqNum))];
                 anchors.AddRange(read.Anchors);
+                untimed.AddRange(read.Untimed);
                 if (startDays is not null)
                 {
                     startDays = null;
@@ -245,9 +252,9 @@ public partial class TandemConnectorService
                 }
 
                 var clock = TandemPumpClock.Of(time, events.Concat(anchors), clockChanges);
-                var credible = DropEventsAhead(events, clock, now) == 0;
+                var credible = DropEventsAhead(events, clock, now).Count == 0;
                 var spans = new TandemUserModeMapper(_logger, clock, pump)
-                    .Map(events.Where(IsUserMode))
+                    .Map(events.Where(IsUserMode), new TandemReadGaps([], untimed, clock.Changes))
                     .ToDictionary(span => span.OriginalId!, StringComparer.Ordinal);
                 var reachedNewest = through >= last && credible;
                 while (i < rows.Count && PumpDate(rows[i].Value, time) <= through)

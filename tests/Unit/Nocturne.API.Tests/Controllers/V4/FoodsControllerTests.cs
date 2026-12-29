@@ -1,3 +1,5 @@
+using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -405,6 +407,11 @@ public class FoodsControllerTests : IDisposable
     public async Task DeleteFood_WithRemoveMode_DeletesTheAttributionsOfAFoodNamedByItsLegacyId()
     {
         var controller = CreateController(null);
+        controller.HttpContext.SetGrantedScopes(Scope.Normalize([Scope.FoodReadWrite]));
+        (await controller.DeleteFood(_seededFood.OriginalId!, "remove")).Should().BeOfType<ScopeForbiddenResult>();
+        _treatmentFoodServiceMock.Verify(
+            x => x.DeleteByFoodIdAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
+        controller.HttpContext.SetGrantedScopes(Scope.Normalize([Scope.FoodReadWrite, Scope.TreatmentsReadWrite]));
 
         var result = await controller.DeleteFood(_seededFood.OriginalId!, "remove");
 

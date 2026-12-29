@@ -17,53 +17,60 @@ public class ConnectorGuardedKeysTests
     [Theory]
     [InlineData("CONNECT_NIGHTSCOUT_API_SECRET", "secret")]
     [InlineData("Connectors:Nightscout:ApiSecret", "secret")]
-    public void ASecretOfTheInstanceLocksTheAddress(string key, string value)
+    public async Task ASecretOfTheInstanceLocksTheAddress(string key, string value)
     {
-        Guarded((key, value)).Should().BeEquivalentTo("url", "realtimeUrl", "writeBackEnabled");
-        Refused("""{"url":"https://other.example"}""", (key, value)).Should().Equal("url");
+        (await Guarded((key, value))).Should().BeEquivalentTo("url", "realtimeUrl", "writeBackEnabled");
+        (await Refused("""{"url":"https://other.example"}""", (key, value))).Should().Equal("url");
     }
 
     [Theory]
     [InlineData("CONNECT_NIGHTSCOUT_WRITE_BACK_ENABLED")]
     [InlineData("Connectors:Nightscout:WriteBackEnabled")]
-    public void ARecordSinkOfTheInstanceLocksTheAddress(string key)
+    public async Task ARecordSinkOfTheInstanceLocksTheAddress(string key)
     {
-        Guarded((key, "true")).Should().BeEquivalentTo("url", "realtimeUrl");
-        Refused("""{"url":"https://other.example"}""", (key, "true")).Should().Equal("url");
+        (await Guarded((key, "true"))).Should().BeEquivalentTo("url", "realtimeUrl");
+        (await Refused("""{"url":"https://other.example"}""", (key, "true"))).Should().Equal("url");
     }
 
     [Fact]
-    public void AnInstanceThatSetsNeitherLeavesTheAddressOpen()
+    public async Task AnInstanceThatSetsNeitherLeavesTheAddressOpen()
     {
-        Guarded().Should().Equal("writeBackEnabled");
-        Refused("""{"url":"https://other.example"}""").Should().BeEmpty();
+        (await Guarded()).Should().Equal("writeBackEnabled");
+        (await Refused("""{"url":"https://other.example"}""")).Should().BeEmpty();
     }
 
     [Theory]
     [InlineData("nightscout", "CONNECT_NIGHTSCOUT_API_SECRET", true)]
     [InlineData("nightscout", "CONNECT_NIGHTSCOUT_URL", false)]
     [InlineData("no-such-connector", "CONNECT_NIGHTSCOUT_API_SECRET", false)]
-    public void TheInstanceGuardsAConnectorItHoldsASecretFor(string connector, string key, bool expected) =>
-        OnTheGuard([(key, "https://mine.example")], guard => guard.IsGuardedByTheInstance(connector)).Should().Be(expected);
+    public async Task TheInstanceGuardsAConnectorItHoldsASecretFor(string connector, string key, bool expected) =>
+        (await OnTheGuard([(key, "https://mine.example")], guard => guard.IsGuardedByTheInstanceAsync(connector, default))).Should().Be(expected);
 
-    private static IReadOnlyList<string> Guarded(params (string Key, string Value)[] instance) =>
-        OnTheGuard(instance, guard => guard.GetGuardedKeys("nightscout", Stored()));
+    [Fact]
+    public async Task ASecretOfAServerWithSeveralSitesGuardsNoSite() =>
+        (await OnTheGuard(
+            [("CONNECT_NIGHTSCOUT_API_SECRET", "s")], guard => guard.IsGuardedByTheInstanceAsync("nightscout", default), onlySite: false))
+            .Should().BeFalse();
 
-    private static IReadOnlyList<string> Refused(string saved, params (string Key, string Value)[] instance) =>
-        OnTheGuard(instance, guard => guard.GetGuardedRefusals("nightscout", JsonDocument.Parse(saved), Stored()));
+    private static Task<IReadOnlyList<string>> Guarded(params (string Key, string Value)[] instance) =>
+        OnTheGuard(instance, guard => guard.GetGuardedKeysAsync("nightscout", Stored(), default));
 
-    private static T OnTheGuard<T>(
-        (string Key, string Value)[] instance, Func<IConnectorConfigurationGuard, T> judge)
+    private static Task<IReadOnlyList<string>> Refused(string saved, params (string Key, string Value)[] instance) =>
+        OnTheGuard(instance, guard => guard.GetGuardedRefusalsAsync("nightscout", JsonDocument.Parse(saved), Stored(), default));
+
+    private static async Task<T> OnTheGuard<T>(
+        (string Key, string Value)[] instance, Func<IConnectorConfigurationGuard, Task<T>> judge, bool onlySite = true)
     {
         using var db = TestDbContextFactory.CreateSqlite();
         using var context = db.CreateContext(Guid.CreateVersion7());
 
-        return judge(ConnectorHistoryReachTests.ConfigurationService(
+        return await judge(ConnectorHistoryReachTests.ConfigurationService(
             context,
             new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
             new ConfigurationBuilder()
                 .AddInMemoryCollection(instance.Select(s => KeyValuePair.Create(s.Key, (string?)s.Value)))
-                .Build()));
+                .Build(),
+            onlySite));
     }
 
     private static StoredConnectorConfiguration Stored() => new(new ConnectorConfigurationResponse(), [], HoldsStoredSecret: false);

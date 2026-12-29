@@ -153,7 +153,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
     {
         var contexts = Contexts(site.Tenant);
         return new GuestLinkService(
-            contexts, new OAuthGrantRepository(contexts), _sessions, new GrantRevocationService(_sessions, new MemoryCache(new MemoryCacheOptions())),
+            contexts, new OAuthGrantRepository(contexts), new TenantMembershipRepository(contexts, AccountLinkRoutes.Off), _sessions, new GrantRevocationService(_sessions, new MemoryCache(new MemoryCacheOptions())),
             TimeProvider.System,
             NullLogger<GuestLinkService>.Instance);
     }
@@ -256,6 +256,23 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
     }
 
     [Theory]
+    [InlineData(nameof(ApprovalStatus.Pending), true)]
+    [InlineData(nameof(ApprovalStatus.Approved), false)]
+    public async Task ADeletionOfAWaitingRequestDeletesOnlyWhileItWaits(string status, bool deleted)
+    {
+        var site = await SeedSiteAsync("only-pending");
+        var maker = await SeedMakerAsync("only-pending", site);
+        await using (var db = Context(site.Tenant))
+            await db.Subjects.Where(s => s.Id == maker).ExecuteUpdateAsync(s => s.SetProperty(x => x.ApprovalStatus, status));
+
+        var change = (await Deletion().DeletePendingAsync(maker, Ct)).Change;
+
+        change.Should().BeOfType(deleted ? typeof(SubjectChange.Changed) : typeof(SubjectChange.NotFound));
+        await using var read = Context(site.Tenant);
+        (await read.Subjects.AnyAsync(s => s.Id == maker)).Should().Be(!deleted);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task ADeletionRefusedForTheLastManagerOfATeamStopsAndRemovesNothing(bool evenLastOwner)
@@ -286,6 +303,42 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         await ShouldStopNothingAsync(site, maker, made, import);
         (await new TenantMembershipRepository(Contexts(site.Tenant), AccountLinkRoutes.Off).FindMemberAsync(site.Tenant, maker, Ct))
             .Should().NotBeNull("a refused delete removes no membership");
+    }
+
+    [Fact]
+    public async Task ADeletionThatLandedAndThrewStillDropsTheSessionsItStopped()
+    {
+        var site = await SeedSiteAsync("landed");
+        var maker = await SeedMakerAsync("landed", site);
+        var made = await MakeAsync(site, maker);
+        var toTheirData = Guid.CreateVersion7();
+        await using (var db = Context(site.Tenant))
+        {
+            db.OAuthGrants.Add(new OAuthGrantEntity
+            {
+                Id = toTheirData,
+                TenantId = site.Tenant,
+                SubjectId = maker,
+                CreatedBySubjectId = site.Owner,
+                GrantType = OAuthGrantTypes.Guest,
+                Scopes = [Scope.GlucoseRead],
+                TokenHash = toTheirData.ToString("N"),
+                ExpiresAt = UtcNow.AddDays(7),
+                ActivatedAt = UtcNow.AddHours(-1),
+            });
+            await db.SaveChangesAsync();
+        }
+
+        _sessions.Set(site.Tenant, toTheirData, null);
+        var fault = TransactionFaultOptions.LandedCommitThrows();
+        var unit = new SuppliedContextFactory(() => TestContexts.Context(database.AppConnectionString, Guid.Empty, [fault]));
+
+        var delete = () => Deletion(unit: unit).DeleteAsync(maker, evenLastOwner: false, Ct);
+
+        await delete.Should().ThrowAsync<IOException>();
+        fault.Fired.Should().BeTrue();
+        _sessions.TryGet(site.Tenant, made.GuestLink, out _).Should().BeFalse();
+        _sessions.TryGet(site.Tenant, toTheirData, out _).Should().BeFalse("the delete removes the grants of the subject by cascade");
     }
 
     /// <summary>
@@ -564,7 +617,7 @@ public class SubjectDeletionPostgresTests(SubjectDeletionPostgresTests.Database 
         await using var after = Context(Guid.Empty);
         (await after.Subjects.AsNoTracking().AnyAsync(s => s.Id == maker)).Should().BeTrue();
         (await GrantAsync(site, made.GuestLink)).RevokedAt.Should().BeNull();
-        _sessions.TryGet(site.Tenant, made.GuestLink, out _).Should().BeTrue("what follows the commit did not run");
+        (await GuestLinks(site).ValidateSessionAsync(made.GuestLink, Ct)).Should().NotBeNull();
     }
 
     /// <summary>A commit that rolled back is replayed, not taken as landed: the delete happens once, by the replay.</summary>

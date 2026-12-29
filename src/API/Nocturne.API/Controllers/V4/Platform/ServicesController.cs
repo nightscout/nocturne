@@ -93,7 +93,7 @@ public class ServicesController : ControllerBase
             isAuthenticated,
             cancellationToken
         );
-        return Ok(overview);
+        return Ok(ConnectorStateReadScopeGuard.Redact(overview, HttpContext));
     }
 
     /// <summary>
@@ -111,8 +111,11 @@ public class ServicesController : ControllerBase
     [RemoteQuery]
     [ProducesResponseType(typeof(ConnectionsOverview), 200)]
     public async Task<ActionResult<ConnectionsOverview>> GetConnections(CancellationToken cancellationToken = default) =>
-        Ok(await _connectionService.GetConnectionsAsync(
-            HttpContext.GetSubjectId(), HttpContext.MayKeepDeviceCredentials(), cancellationToken));
+        Ok(ConnectorStateReadScopeGuard.Redact(
+            await _connectionService.GetConnectionsAsync(
+                HttpContext.GetSubjectId(), HttpContext.MayKeepDeviceCredentials(), HttpContext.ManagesSiteTokens(),
+                cancellationToken),
+            HttpContext));
 
     /// <summary>
     /// Get all active data sources that have been sending data to this Nocturne instance.
@@ -133,7 +136,7 @@ public class ServicesController : ControllerBase
         _logger.LogDebug("Getting active data sources");
 
         var dataSources = await _dataSourceService.GetActiveDataSourcesAsync(cancellationToken);
-        return Ok(dataSources);
+        return Ok(dataSources.Select(source => ConnectorStateReadScopeGuard.Redact(source, HttpContext)).ToList());
     }
 
     /// <summary>
@@ -160,7 +163,7 @@ public class ServicesController : ControllerBase
         {
             return Problem(detail: $"Data source not found: {LogText.Quote(id)}", statusCode: 404, title: "Not Found");
         }
-        return Ok(dataSource);
+        return Ok(ConnectorStateReadScopeGuard.Redact(dataSource, HttpContext));
     }
 
     /// <summary>
@@ -353,6 +356,7 @@ public class ServicesController : ControllerBase
     [RemoteCommand(Invalidates = ["GetServicesOverview", "GetConnections", "GetActiveDataSources", "ConnectorStatus_GetStatus"])]
     [ProducesResponseType(typeof(DataSourceDeleteResult), 200)]
     [ProducesResponseType(404)]
+    [ProducesResponseType(409)]
     [ProducesResponseType(500)]
     [ErrorEnvelope]
     public async Task<ActionResult<DataSourceDeleteResult>> DeleteDataSourceData(
@@ -369,6 +373,10 @@ public class ServicesController : ControllerBase
             if (result.ErrorCode == DataSourceDeleteError.NotFound)
             {
                 return Problem(detail: $"Data source not found: {LogText.Quote(id)}", statusCode: 404, title: "Not Found");
+            }
+            if (result.ErrorCode == DataSourceDeleteError.SyncRunning)
+            {
+                return ConnectorBusy(result.DataSource);
             }
             return StatusCode(500, result);
         }
@@ -474,21 +482,24 @@ public class ServicesController : ControllerBase
             }
             if (result.ErrorCode == DataSourceDeleteError.SyncRunning)
             {
-                return ConnectorMetadataService.GetByConnectorId(id)?.IsImport == true
-                    ? this.ProblemWithCode(
-                        ImportRunningCode,
-                        "An import is running for this connector. Wait for it to end, then try again.",
-                        StatusCodes.Status409Conflict)
-                    : this.ProblemWithCode(
-                        SyncRunningCode,
-                        "A sync is running for this connector. Wait for it to end, then try again.",
-                        StatusCodes.Status409Conflict);
+                return ConnectorBusy(id);
             }
             return StatusCode(500, result);
         }
 
         return Ok(result);
     }
+
+    private ObjectResult ConnectorBusy(string? connectorId) =>
+        connectorId is not null && ConnectorMetadataService.GetByConnectorId(connectorId)?.IsImport == true
+            ? this.ProblemWithCode(
+                ImportRunningCode,
+                "An import or a delete is running for this connector. Wait for it to end, then try again.",
+                StatusCodes.Status409Conflict)
+            : this.ProblemWithCode(
+                SyncRunningCode,
+                "A sync or a delete is running for this connector. Wait for it to end, then try again.",
+                StatusCodes.Status409Conflict);
 
     /// <summary>
     /// Trigger a manual sync for a specific connector.
@@ -501,7 +512,7 @@ public class ServicesController : ControllerBase
     [RequireScope(Scope.ConnectorsReadWrite)]
     [LimitDelegatedConnectorSync]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary"])]
+    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary", "GetConnectorCapabilities"])]
     [ProducesResponseType(typeof(Nocturne.Connectors.Core.Models.SyncResult), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(409)]
@@ -553,7 +564,7 @@ public class ServicesController : ControllerBase
     [RequireScope(Scope.ConnectorsReadWrite)]
     [LimitDelegatedConnectorSync]
     [DenyDemoSubject]
-    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary"])]
+    [RemoteCommand(Invalidates = ["GetServicesOverview", "GetActiveDataSources", "GetConnectorDataSummary", "GetConnectorCapabilities"])]
     [ProducesResponseType(typeof(Nocturne.Connectors.Core.Models.SyncResult), 200)]
     [ProducesResponseType(400)]
     [ProducesResponseType(409)]
@@ -653,6 +664,7 @@ public class ServicesController : ControllerBase
                 HasTreatments = treatmentTimestamp.HasValue,
                 Status = connectorStatus?.Status ?? ConnectionStatus.Disabled,
                 StateReason = connectorStatus?.StateReason,
+                SourceEnd = connectorStatus?.SourceEnd,
                 QueriedAt = DateTime.UtcNow,
             }
         );
@@ -662,7 +674,7 @@ public class ServicesController : ControllerBase
         Nocturne.Connectors.Core.Models.SyncResult result) =>
         result.AlreadyRunning
             ? Problem(detail: result.Message, statusCode: 409, title: "Conflict")
-            : Ok(result);
+            : Ok(ConnectorStateReadScopeGuard.Redact(result, HttpContext));
 
 }
 
@@ -770,6 +782,9 @@ public class ConnectorSyncStatus
     /// Why the connector's last sync failed, when it did
     /// </summary>
     public ConnectorSyncReason? StateReason { get; set; }
+
+    /// <inheritdoc cref="ConnectorStatusDto.SourceEnd"/>
+    public ConnectorSourceEnd? SourceEnd { get; set; }
 
     /// <summary>
     /// When this status was queried

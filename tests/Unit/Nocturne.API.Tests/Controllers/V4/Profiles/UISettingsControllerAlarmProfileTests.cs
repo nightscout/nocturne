@@ -395,6 +395,33 @@ public class UISettingsControllerAlarmProfileTests
     }
 
     [Theory]
+    [InlineData(AlarmUrgency.Urgent, true, true)]
+    [InlineData(AlarmUrgency.Urgent, false, false)]
+    [InlineData(AlarmUrgency.Warning, true, false)]
+    public async Task GetEffectiveAlarm_playsTheAlertOfACriticalRuleInDoNotDisturb_unlessTheSoundIsOff(
+        AlarmUrgency urgency, bool soundEnabled, bool plays)
+    {
+        var service = new Mock<IUISettingsService>();
+        service
+            .Setup(s => s.GetAlarmConfigurationAsync(It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new UserAlarmConfiguration
+            {
+                SoundEnabled = soundEnabled,
+                Profiles = [Urgent(p => p.OverrideQuietHours = false)],
+            });
+        var controller = NewControllerWithDoNotDisturb(
+            service.Object,
+            new DateTimeOffset(2026, 12, 9, 2, 0, 0, TimeSpan.Zero),
+            "Australia/Brisbane",
+            new TenantAlertSettingsSnapshot(false, new TimeOnly(22, 0), new TimeOnly(7, 0)),
+            true);
+
+        var alarm = OkValue<EffectiveAlarm>((await controller.GetEffectiveAlarm(urgency, ruleAlert: true)).Result);
+
+        alarm.PlaySound.Should().Be(plays);
+    }
+
+    [Theory]
     [InlineData(typeof(StoreOutage))]
     [InlineData(typeof(JsonException))]
     public async Task GetEffectiveAlarm_reports500_whenTheStoredConfigurationCannotBeRead(Type failure)

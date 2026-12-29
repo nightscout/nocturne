@@ -44,6 +44,7 @@ public class AlertRulesControllerAutoResolveOverlapTests
             new SubjectRepository(factory, AccountLinkRoutes.Off, time: TimeProvider.System),
             new AlertRepository(factory),
             new AlertRuleRepository(factory, TimeProvider.System),
+            new DndWindowRepository(factory, TimeProvider.System),
             SettableTenantAccessor.Resolved(db.TenantId),
             Mock.Of<IAlertReferenceService>(),
             Mock.Of<IAlertDeliveryService>(),
@@ -53,7 +54,7 @@ public class AlertRulesControllerAutoResolveOverlapTests
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
             Mock.Of<ILogger<AlertRulesController>>(),
-            TimeProvider.System);
+            TimeProvider.System).AsOwner();
     }
 
     private static async Task<bool> OverlapsAsync(

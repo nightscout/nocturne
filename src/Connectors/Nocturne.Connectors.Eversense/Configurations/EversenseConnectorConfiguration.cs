@@ -1,5 +1,6 @@
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
+using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Services;
@@ -59,9 +60,7 @@ public class EversenseConnectorConfiguration : BaseConnectorConfiguration
     public string Server { get; init; } = "US";
 
     /// <summary>
-    /// Username (email) of the patient to follow. Required when the account follows multiple patients.
-    /// If omitted and only one patient is followed, that patient is auto-selected. One that is set but not
-    /// followed fails the sync.
+    /// Username (email) of the patient to follow; see <see cref="LinkedPerson"/> for when it may be left out.
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.PatientUsername)]
     public string? PatientUsername { get; init; }

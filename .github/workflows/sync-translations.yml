@@ -38,7 +38,7 @@ jobs:
   # Runs the install scripts of npm packages, so it holds neither the deploy key nor a token that can write.
   extract:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     permissions:
       contents: read
     outputs:

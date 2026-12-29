@@ -593,7 +593,7 @@ public class GoogleHealthClientTests
             count = (await ReadAllAsync(client.ReadPagesAsync("token", type, from, from.AddDays(1), default, unreadable: unreadable))).Count;
 
         Assert.Equal(2, count);
-        Assert.Equal(2, unreadable.Count);
+        Assert.Equal([DateTime.Parse("2026-09-05T09:00:00Z").ToUniversalTime(), null], unreadable.Records.Select(r => r.At));
         var storedKey = type == "nutrition-log"
             ? GoogleHealthClient.NutritionKey(new GoogleHealthNutritionLog { OriginalId = "bad-1" })
             : GoogleHealthClient.Key(new GoogleHealthReading { DataType = type, OriginalId = "bad-1" });

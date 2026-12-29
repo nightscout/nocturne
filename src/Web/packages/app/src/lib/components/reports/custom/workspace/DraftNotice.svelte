@@ -21,7 +21,7 @@
   data-testid="draft-restored"
 >
   <p class="text-muted-foreground">Restored your unsaved changes.</p>
-  <Button variant="outline" size="touch-sm" onclick={ondiscard}>
+  <Button variant="outline" size="sm" onclick={ondiscard}>
     <Undo2 aria-hidden="true" />
     {discardLabel}
   </Button>

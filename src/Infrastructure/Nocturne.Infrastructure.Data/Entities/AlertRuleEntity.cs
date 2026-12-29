@@ -85,8 +85,7 @@ public class AlertRuleEntity : ITenantScoped, IAuditable
     public AlertRuleSeverity Severity { get; set; } = AlertRuleSeverity.Warning;
 
     /// <summary>
-    /// Client-side presentation config (audio, visual, snooze). Stored as JSONB.
-    /// The server stores this but does not make decisions based on it.
+    /// The snooze settings of the rule. Stored as JSONB.
     /// </summary>
     [Column("client_configuration", TypeName = "jsonb")]
     public string ClientConfiguration { get; set; } = "{}";
@@ -127,7 +126,8 @@ public class AlertRuleEntity : ITenantScoped, IAuditable
     /// Owner tag for rules synthesised from another feature's configuration, e.g.
     /// <c>tracker:{definitionId}</c> for tracker notification thresholds. Null for
     /// user-authored rules. The owning feature overwrites the condition/name/severity
-    /// on every sync and deletes the rule with its source config; deletion through the
+    /// on every sync and deletes the rule with its source config, or clears this tag and
+    /// turns the rule off when another rule names it; deletion through the
     /// alert-rules API is rejected so the source config stays authoritative. Channels
     /// and client configuration are user-editable and survive syncs.
     /// </summary>

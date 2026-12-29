@@ -303,12 +303,42 @@ describe("a command typed on WhatsApp", () => {
         isDefault: true,
       },
     ]);
-    const getAll = vi.fn().mockResolvedValue({ data: [] });
+    const getLatest = vi.fn().mockResolvedValue({ permitted: true, data: null });
 
-    await typed(["/BG"], { directory: { resolve } }, { sensorGlucose: { getTrusted: getAll } });
+    await typed(
+      ["/BG"],
+      { directory: { resolve } },
+      { sensorGlucose: { getLatestAsLinkedMember: getLatest } }
+    );
 
-    expect(getAll).toHaveBeenCalledOnce();
+    expect(getLatest).toHaveBeenCalledExactlyOnceWith("link-1", {
+      platform: "whatsapp",
+      platformUserId: expect.any(String),
+    });
     expect(textsSent()).toEqual(["No recent glucose readings found for Home."]);
+  });
+
+  it("tells a member who may not see the glucose so, and not that there is none", async () => {
+    const resolve = vi.fn().mockResolvedValue([
+      {
+        id: "link-1",
+        tenantId: "11111111-1111-1111-1111-111111111111",
+        tenantSlug: "sleepy",
+        nocturneUserId: "user-1",
+        label: "home",
+        displayName: "Home",
+        isDefault: true,
+      },
+    ]);
+    const getLatest = vi.fn().mockResolvedValue({ permitted: false });
+
+    await typed(
+      ["/bg"],
+      { directory: { resolve } },
+      { sensorGlucose: { getLatestAsLinkedMember: getLatest } }
+    );
+
+    expect(textsSent()).toEqual(["You do not have permission to see the glucose of Home."]);
   });
 
   it("runs every command of a batch Meta delivers at once", async () => {

@@ -141,6 +141,7 @@ public class GitHubContentServiceTests
     public void PrBody_Lists_File_Contributor_And_Note()
     {
         var body = GitHubContentService.BuildPrBody(Request(), created: false);
+        body.Should().Contain($"set the label `{GitHubContentService.BuildLabel}`");
 
         body.Should().StartWith("Updated content");
         body.Should().Contain("`src/Web/packages/portal/src/content/blog/my-post.svx`");

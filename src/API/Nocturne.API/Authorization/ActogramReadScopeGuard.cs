@@ -43,6 +43,10 @@ internal static class ActogramReadScopeGuard
             data.Thresholds = new ChartThresholdsDto();
         }
 
+        // The target lines are the active profile's, as in ChartDataReadScopeGuard.
+        if (!Scope.Satisfies(grantedScopes, Scope.TherapyRead))
+            data.Thresholds = data.Thresholds with { TargetLow = null, TargetHigh = null };
+
         if (!Scope.Satisfies(grantedScopes, Scope.HeartRateRead))
         {
             data.HeartRates = [];
@@ -53,6 +57,7 @@ internal static class ActogramReadScopeGuard
         {
             data.StepCounts = [];
             data.StepDayTotals = new();
+            data.DaysWithUntimedSteps = [];
             data.StepSummary = null;
         }
 

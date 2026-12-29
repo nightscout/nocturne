@@ -341,6 +341,33 @@ public class AlertRuleRepository : IAlertRuleRepository
     }
 
     /// <inheritdoc/>
+    public virtual async Task<bool> ReleaseAsync(Guid ruleId, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        var db = lease.Context;
+
+        var entity = await LoadAsync(db, ruleId, withChannels: false, ct);
+        if (entity is null)
+            return false;
+
+        entity.ManagedBy = null;
+        entity.UpdatedAt = Now;
+        await SaveAsync(db, ct);
+        return true;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<string>> GetManagersAsync(CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await lease.Context.AlertRules.AsNoTracking()
+            .Where(r => r.ManagedBy != null)
+            .Select(r => r.ManagedBy!)
+            .Distinct()
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc/>
     public virtual async Task<IReadOnlyDictionary<StarterAlertKind, AlertRuleRecord>> GetStarterRulesAsync(
         CancellationToken ct)
     {
@@ -416,7 +443,7 @@ public class AlertRuleRepository : IAlertRuleRepository
     }
 
     /// <inheritdoc/>
-    public virtual async Task<RuleScopeClass?> GetScopeClassOfInstanceAsync(Guid alertInstanceId, CancellationToken ct)
+    public virtual async Task<RuleScope?> GetScopeOfInstanceAsync(Guid alertInstanceId, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
@@ -425,7 +452,7 @@ public class AlertRuleRepository : IAlertRuleRepository
                       join e in db.AlertExcursions on i.AlertExcursionId equals e.Id
                       join r in db.AlertRules on e.AlertRuleId equals r.Id
                       where i.Id == alertInstanceId
-                      select (RuleScopeClass?)r.ScopeClass).FirstOrDefaultAsync(ct);
+                      select new RuleScope(r.ScopeClass, r.ConditionType, r.ConditionParams)).FirstOrDefaultAsync(ct);
     }
 
     /// <inheritdoc/>
@@ -659,6 +686,9 @@ public class AlertRuleRepository : IAlertRuleRepository
             : channel.RecipientSubjectId ?? stamps?.RecipientSubjectId;
         entity.SortOrder = sortOrder;
         entity.FromLevel = channel.FromLevel;
+        // A row is only ever written over by a channel of its own type and destination (RowsFor), so
+        // the value it holds is the one to keep.
+        entity.SendsFollowUps = channel.SendsFollowUps ?? entity.SendsFollowUps;
     }
 
     /// <summary>

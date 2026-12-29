@@ -17,9 +17,20 @@ public interface ISourceOwnedDataPurge
     /// <see cref="ISourceOwnedDataReader.CountsBySourceAsync"/> does, so a profile store that several
     /// tables hold parts of counts once and every other table counts by its rows. An override span that a
     /// deleted device status opened goes with it. One that a status that stays carries is kept, even when
-    /// <paramref name="selector"/> names the span itself.
+    /// <paramref name="selector"/> names the span itself. A patient record that a sync had deleted is then erased
+    /// after the retention time too. It is not counted, and its sender may still send it again.
     /// </summary>
+    /// <remarks>
+    /// Rows the loop app AAPS recorded itself are marked, so that v3 clients are told neither of their delete nor of the
+    /// copy reads show in place of one.
+    /// </remarks>
     Task<SourcePurgeResult> SoftDeleteAsync(RecordSelector selector, CancellationToken ct);
+
+    /// <summary>
+    /// The rows of treatments, by model, that a <see cref="SoftDeleteAsync"/> of <paramref name="selector"/> would delete
+    /// and that start from <paramref name="since"/> on or still run at <paramref name="now"/>.
+    /// </summary>
+    Task<ILookup<Type, Guid>> CurrentTreatmentRowsAsync(RecordSelector selector, DateTime since, DateTime now, CancellationToken ct);
 
     /// <summary>
     /// Releases every user tombstone of the rows <paramref name="selector"/> names, glucose included and

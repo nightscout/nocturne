@@ -1,15 +1,18 @@
 import { resolve } from "$app/paths";
 import { page } from "$app/state";
-import { visibleReportCategories } from "#lib/navigation/report-navigation.svelte.js";
-import { toDayString } from "#lib/utils/date-range.js";
+import { canOpenReport, reportViewer } from "#lib/navigation/report-navigation.svelte.js";
+import { reportDay } from "#lib/reports/report-day.js";
 
 const PATH = "/reports/day-in-review";
 
-/** The address of Day in Review on the day of a time, or on today when there is none. */
-export function dayInReviewHref(time?: Date | number): string {
-  return resolve(
-    time === undefined ? "reports/day-in-review" : `reports/day-in-review?date=${toDayString(time)}`
-  );
+/**
+ * The address of Day in Review on the patient's day of a time, on a day given by its name
+ * (`YYYY-MM-DD`), or on today when there is none.
+ */
+export function dayInReviewHref(at?: Date | number | string): string {
+  if (at === undefined) return resolve("reports/day-in-review");
+  const day = typeof at === "string" ? at : reportDay(new Date(at));
+  return resolve(`reports/day-in-review?date=${day}`);
 }
 
 /**
@@ -18,9 +21,5 @@ export function dayInReviewHref(time?: Date | number): string {
  */
 export function chartTimeHref(): ((time: Date | undefined) => string) | undefined {
   if (page.url.pathname === dayInReviewHref()) return undefined;
-  const offered = visibleReportCategories({
-    grantedScopes: page.data.effectivePermissions ?? [],
-    anonymous: !page.data.user,
-  }).some((category) => category.reports.some((report) => report.href === PATH));
-  return offered ? dayInReviewHref : undefined;
+  return canOpenReport(PATH, reportViewer(page.data)) ? dayInReviewHref : undefined;
 }
