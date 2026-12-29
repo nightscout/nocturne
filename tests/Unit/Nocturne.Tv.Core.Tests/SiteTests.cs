@@ -155,12 +155,26 @@ public class SiteTests
         _site.BodiesOf("/api/oauth/revoke").Should().ContainSingle().Which.Should().Contain("token=refresh-0");
     }
 
-    [Fact]
-    public async Task A_TV_that_may_no_longer_see_the_alerts_ends_its_link()
+    [Theory]
+    [InlineData("active-intents")]
+    [InlineData("client-devices")]
+    public async Task A_TV_that_may_no_longer_see_the_alerts_ends_its_link(string refusedBy)
     {
-        Device_flow((HttpStatusCode.OK, new { access_token = "a", expires_in = 3600, refresh_token = "r", scope = "glucose.read device.notify" }));
+        Intents();
+        _site.Answers[refusedBy == "active-intents" ? IntentsPath : "/api/v4/client-devices"] =
+            _ => (HttpStatusCode.Forbidden, new { status = 403, code = "missing_scope", scopes = new[] { "alerts.read" } });
 
         await FluentActions.Awaiting(() => Client().ActiveAsync(CancellationToken.None)).Should().ThrowAsync<SiteLinkEndedException>();
+    }
+
+    [Theory]
+    [InlineData("a page of a proxy")]
+    [InlineData(null)]
+    public async Task A_refusal_that_is_not_the_sites_own_keeps_the_link(string? page)
+    {
+        _site.Answers[IntentsPath] = _ => (HttpStatusCode.Forbidden, page);
+
+        await FluentActions.Awaiting(() => Client().ActiveAsync(CancellationToken.None)).Should().ThrowAsync<HttpRequestException>();
     }
 
     [Theory]

@@ -66,12 +66,6 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
                 store.Save(_link);
             }
 
-            if (!token.MayShow())
-            {
-                _access = null;
-                throw new SiteLinkEndedException();
-            }
-
             return token.AccessToken;
         }
         finally
@@ -133,12 +127,13 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
     }
 
     /// <summary>The alerts that are active now, also the ones that someone answered.</summary>
+    /// <exception cref="SiteLinkEndedException">The site no longer accepts this TV, or lets it show no alerts.</exception>
     public async Task<IReadOnlyList<TvAlert>> ActiveAsync(CancellationToken ct)
     {
         var device = await DeviceAsync(ct).ConfigureAwait(false);
         using var answer = await SendAsync(HttpMethod.Get, $"/api/v4/client-devices/{device}/active-intents", null, ct)
             .ConfigureAwait(false);
-        answer.EnsureSuccessStatusCode();
+        await EnsureMayShowAsync(answer).ConfigureAwait(false);
         var intents = await SiteJson.ReadAsync<List<DeviceIntent>>(answer).ConfigureAwait(false);
         return [.. intents.Select(ToAlert)];
     }
@@ -182,10 +177,21 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
         using var answer = await SendAsync(
             HttpMethod.Post, "/api/v4/client-devices",
             new { installId = _link.InstallId, kind = "tv", capabilities = new[] { "notify" } }, ct).ConfigureAwait(false);
-        answer.EnsureSuccessStatusCode();
+        await EnsureMayShowAsync(answer).ConfigureAwait(false);
         var id = (await SiteJson.ReadAsync<DeviceRegistered>(answer).ConfigureAwait(false)).Id;
         _device = (id, clock() + RegisterEvery);
         return id;
+    }
+
+    /// <summary>
+    /// The person who approved this TV can lose the right to see the alerts while the site still renews its
+    /// access. The code tells that refusal from one of a proxy on the way.
+    /// </summary>
+    private static async Task EnsureMayShowAsync(HttpResponseMessage answer)
+    {
+        if (answer.StatusCode == HttpStatusCode.Forbidden && await SiteJson.ProblemCodeOf(answer).ConfigureAwait(false) == "missing_scope")
+            throw new SiteLinkEndedException();
+        answer.EnsureSuccessStatusCode();
     }
 
     private async Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, object? body, CancellationToken ct)

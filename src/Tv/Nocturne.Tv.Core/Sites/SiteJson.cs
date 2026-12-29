@@ -14,6 +14,19 @@ internal static class SiteJson
     public static async Task<T> ReadAsync<T>(HttpResponseMessage response) =>
         JsonSerializer.Deserialize<T>(await response.Content.ReadAsStringAsync().ConfigureAwait(false), Options)
         ?? throw new JsonException("The site answered with nothing.");
+
+    /// <summary>The code of the problem that <paramref name="response"/> describes, or null when it describes none.</summary>
+    public static async Task<string?> ProblemCodeOf(HttpResponseMessage response)
+    {
+        try
+        {
+            return (await ReadAsync<Problem>(response).ConfigureAwait(false)).Code;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 }
 
 /// <summary>
@@ -21,6 +34,11 @@ internal static class SiteJson
 /// of a type it can make without arguments; anything else fails there and nowhere else.
 /// </summary>
 internal interface IReadFromJson;
+
+internal sealed record Problem : IReadFromJson
+{
+    public string? Code { get; init; }
+}
 
 internal sealed record ClientRegistered : IReadFromJson
 {

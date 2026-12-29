@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Tests.Integration.Infrastructure;
@@ -126,6 +127,29 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
 
         revoked.StatusCode.Should().Be(HttpStatusCode.NoContent);
         await client.Invoking(c => c.ActiveAsync(CancellationToken.None)).Should().ThrowAsync<SiteLinkEndedException>();
+    }
+
+    [Fact]
+    public async Task A_TV_whose_member_may_no_longer_see_alerts_ends_its_link_and_does_not_stay_quiet()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var (member, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
+            conn, _tenantId, "TV Carer", [Scope.GlucoseRead, Scope.AlertsRead, Scope.DeviceNotify]);
+        var (_, link) = await PairAsync(await AuthTestHelpers.IssueSessionTokenAsync(Fixture, member), mayAcknowledge: false);
+        var client = new SiteClient(_http, link!, _links, () => DateTimeOffset.UtcNow);
+        await RaiseAsync();
+        (await client.ActiveAsync(CancellationToken.None)).Should().ContainSingle();
+
+        using var owner = AuthTestHelpers.CreateBearerClient(Fixture, _session);
+        var members = await owner.GetFromJsonAsync<JsonElement>("/api/v4/member-invites/members");
+        var id = members.EnumerateArray().Single(m => m.GetProperty("subjectId").GetGuid() == member).GetProperty("id").GetGuid();
+        var changed = await owner.PutAsJsonAsync(
+            $"/api/v4/member-invites/members/{id}/permissions", new { directPermissions = new[] { Scope.GlucoseRead } });
+        changed.StatusCode.Should().Be(HttpStatusCode.NoContent, await changed.Content.ReadAsStringAsync());
+
+        var restarted = new SiteClient(_http, _links.Saved ?? link!, _links, () => DateTimeOffset.UtcNow);
+        foreach (var tv in new[] { client, restarted })
+            await tv.Invoking(c => c.ActiveAsync(CancellationToken.None)).Should().ThrowAsync<SiteLinkEndedException>();
     }
 
     [Fact]
