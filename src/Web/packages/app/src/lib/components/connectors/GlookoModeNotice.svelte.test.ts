@@ -101,6 +101,7 @@ const agree = () => dialog.getByRole("button", { name: "Delete and import again"
 
 async function saveGranular() {
   await open();
+  await page.getByText(/^Advanced/).click();
   await page.getByRole("switch").last().click();
   await page.getByRole("button", { name: "Save" }).click();
 }
@@ -148,7 +149,9 @@ describe("the sync mode of Glooko", () => {
     await open();
     await page.getByTestId("glooko-mode-review").click();
 
-    await expect.element(dialog).toMatchTextContent(/from .*2026.* until now.*Older records stay\./);
+    await expect
+      .element(dialog)
+      .toMatchTextContent(/from .*2026.* until now.*Older records stay\./);
     await expect.element(page.getByTestId("glooko-mode-counts")).not.toBeInTheDocument();
   });
 
@@ -239,7 +242,7 @@ describe("the sync mode of Glooko", () => {
   it("says nothing about an account that is read in one mode", async () => {
     await open();
 
-    await expect.element(page.getByRole("button", { name: "Save" })).toBeVisible();
+    await expect.element(page.getByTestId("connector-enable")).toBeVisible();
     for (const notice of ["waiting", "types", "twice"])
       await expect.element(page.getByTestId(`glooko-mode-${notice}`)).not.toBeInTheDocument();
   });

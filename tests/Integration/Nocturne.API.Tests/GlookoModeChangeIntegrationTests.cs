@@ -318,7 +318,7 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         await ConfigureAsync(GlookoReadMode.Ssv2);
         _days.Add(Recent.AddDays(1));
 
-        await SyncAsync();
+        await SyncAsync(from: Recent);
 
         (await StoredAsync()).Should().OnlyHaveUniqueItems()
             .And.Contain($"pump bolus {Recent.AddDays(1).AddHours(8):o}").And.NotContain("pump bolus old");
@@ -366,7 +366,13 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         await ConfigureAsync(GlookoReadMode.V3);
         await SyncAsync();
         var before = await StoredAsync();
-        await ConfigureAsync(GlookoReadMode.Ssv2, settings => settings["enabled"] = obstacle != "off");
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        if (obstacle == "off")
+            await InScopeAsync(async services =>
+            {
+                await services.GetRequiredService<IConnectorConfigurationService>().SetActiveAsync(Connector, false);
+                return true;
+            });
         _refused = obstacle == "refused";
         using var running = obstacle == "running"
             ? Fixture.Services.GetRequiredService<TenantRunGuard>().TryAcquire(Fixture.TenantId, Connector) : null;
@@ -473,6 +479,26 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
 
         (await OfKindAsync()).Should().OnlyHaveUniqueItems().And.Contain($"{kind} recent");
         (await DescribeAsync()).Should().BeEquivalentTo(new { NeedsConfirmation = false, StoredTwice = false });
+    }
+
+    /// <summary>What the mode in use stored itself, after the change, is no reason to ask.</summary>
+    [Theory]
+    [InlineData(1, true)]
+    [InlineData(-1, false)]
+    public async Task A_kind_that_is_turned_on_is_asked_about_only_when_it_has_records_from_before_the_change(
+        int changedDaysAfterTheRecords, bool asks)
+    {
+        _days.Remove(Old);
+        await ConfigureAsync(GlookoReadMode.V3);
+        await SyncAsync();
+        await InScopeAsync(services => services.GetRequiredService<IConnectorConfigurationRepository>().SetVendorStateAsync(
+            Connector, ConnectorVendorStateKeys.ReadMode,
+            new GlookoReadState(
+                GlookoReadMode.V3, NotBefore: new Dictionary<string, DateTime> { [nameof(BGCheck)] = Recent.AddDays(changedDaysAfterTheRecords) },
+                NotReadAgain: [nameof(BGCheck)]).ToJson(),
+            CancellationToken.None));
+
+        (await DescribeAsync()).NeedsConfirmation.Should().Be(asks);
     }
 
     private async Task<List<Guid>> LiveIdsAsync()
