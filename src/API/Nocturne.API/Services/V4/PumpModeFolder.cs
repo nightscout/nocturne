@@ -609,13 +609,31 @@ internal sealed class PumpModeFolder(IPumpSnapshotRepository pumpSnapshots, ISta
         public async Task ReadResumedRunsAsync(IEnumerable<PumpSnapshot> repeats, SpanState spans, CancellationToken ct)
         {
             var pumpModes = spans[StateSpanCategory.PumpMode];
-            var sent = snapshotOf.Keys.Select(t => t is PumpTransition.Resume resume ? resume.Prior?.Clock.SentAt : snapshotOf[t].Timestamp)
-                .OfType<DateTime>()
-                .Concat(repeats.Where(p => pumpModes.Any(s => OpenerId(s) == p.Id && s.EndTimestamp != s.StartTimestamp)).Select(p => p.Timestamp));
+            List<PumpModeSpanClock.Transition> suspended =
+            [
+                .. snapshotOf.Keys.Select(t => t is PumpTransition.Resume resume ? resume.Prior?.Clock : t.Clock).OfType<PumpModeSpanClock.Transition>(),
+                .. repeats.Where(p => pumpModes.Any(s => OpenerId(s) == p.Id && s.EndTimestamp != s.StartTimestamp)).Select(TransitionOf),
+            ];
+            if (suspended.Count == 0)
+                return;
+
+            // Every run starts no earlier than the one around the first of them, which a suspend that repeats none begins.
+            var first = suspended.MinBy(t => t.SentAt);
+            var since = snapshotOf.Keys.Any(t => t is PumpTransition.Suspend { AfterExpiry: null } && t.Clock == first)
+                ? first.SentAt!.Value
+                : await SuspendedRun.SinceAsync(snapshots, first.SentAt!.Value, storedBy, ct);
+            var resumes = await events.GetKeyedTimelineAsync(
+                suspended.Select(t => t.At).Append(since).Min(), snapshotOf.Values.Select(p => p.Timestamp).Append(first.At).Max(),
+                [DeviceEventType.PumpResume], storedBy, ct);
+            if (resumes.Count == 0)
+                return;
+
             var runs = new List<ResumedRun>();
-            foreach (var at in sent.Distinct().Order())
+            foreach (var status in suspended.DistinctBy(t => t.SentAt).OrderBy(t => t.SentAt))
             {
-                if (await ResumedRun.AroundAsync(snapshots, events, at, storedBy, ct) is { } run
+                if (await ResumedRun.AroundAsync(
+                        snapshots, status.SentAt!.Value,
+                        after => Task.FromResult(resumes.Where(e => e.Timestamp > after).MinBy(e => e.Timestamp)), storedBy, ct) is { } run
                     && runs.All(r => !r.Keys.SetEquals(run.Keys)))
                     runs.Add(run);
             }

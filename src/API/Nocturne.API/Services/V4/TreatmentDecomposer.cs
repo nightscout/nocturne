@@ -4934,14 +4934,16 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 return;
 
             var snapshots = decomposer._pumpSnapshots;
-            var events = decomposer._repositories.DeviceEvents;
+            async Task<V4Models.DeviceEvent?> FirstResumeAfterAsync(DateTime after) =>
+                (await decomposer._repositories.DeviceEvents.GetFirstKeyedAfterAsync(DeviceEventType.PumpResume, [after], [], storedBy, ct))
+                .FirstOrDefault();
             var inside = resumes.Where(r => cut.Any(s => PumpSuspensionFold.IsInside(r, s))).ToList();
             var runs = new List<ResumedRun>();
             foreach (var resume in inside)
             {
                 var before = (await snapshots.GetNearestReportingAsync(resume.At, after: null, storedBy, ct)).FirstOrDefault();
                 if (before is not null && V4Models.PumpSnapshotSuspension.SaysSuspended(before) == true
-                    && await ResumedRun.AroundAsync(snapshots, events, before.Timestamp, storedBy, ct) is { } run
+                    && await ResumedRun.AroundAsync(snapshots, before.Timestamp, FirstResumeAfterAsync, storedBy, ct) is { } run
                     && runs.All(r => !r.Keys.SetEquals(run.Keys)))
                     runs.Add(run);
             }

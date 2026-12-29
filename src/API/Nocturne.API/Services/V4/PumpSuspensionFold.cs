@@ -19,6 +19,9 @@ namespace Nocturne.API.Services.V4;
 /// ended at its own start releases what the store ended there. A resume that reaches none cuts the suspension it is
 /// dated inside, when a stored record gave that one its end (<see cref="PumpSuspensionEnds"/>), and the stored suspends
 /// dated inside the cut then open. An end a person set stays.</para>
+/// <para>A resume event also cuts a suspension that a status ended, and a status does not cut one that a resume event
+/// ended (<see cref="PumpSuspensionEnds.MayBeCut"/>): the event says when the pump resumed, a status only that it did. The
+/// suspended statuses past a resume event repeat the suspension it ended (<see cref="ResumedRun"/>).</para>
 /// <para>A suspend event sent again whose span a person deleted ends no suspension that started before it, and covers no
 /// stored suspend that opens again. It still ends one dated ahead of it, at that one's own start, as any suspend that
 /// arrives does. Its span still goes to the store, which refuses and counts it.</para>

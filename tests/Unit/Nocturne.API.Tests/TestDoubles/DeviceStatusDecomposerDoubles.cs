@@ -65,6 +65,10 @@ internal static class DeviceStatusDecomposerDoubles
     private static IDeviceEventRepository NoDeviceEvents()
     {
         var events = new Mock<IDeviceEventRepository>();
+        events.Setup(e => e.GetKeyedTimelineAsync(
+                It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(),
+                It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
         events.Setup(e => e.GetFirstKeyedAfterAsync(
                 It.IsAny<DeviceEventType>(), It.IsAny<IReadOnlyCollection<DateTime>>(), It.IsAny<IReadOnlyCollection<Guid>>(),
                 It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))

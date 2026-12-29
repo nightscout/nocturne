@@ -1,5 +1,6 @@
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Services.V4;
 
@@ -15,15 +16,20 @@ internal sealed record ResumedRun(
     PumpModeSpanClock.Transition Resume, IReadOnlySet<string> Keys, PumpModeSpanClock.Transition? Delivering)
 {
     /// <summary>The run that holds the suspended status sent at <paramref name="at"/>, when a resume event is dated inside it.</summary>
+    /// <param name="snapshots">Reads the statuses.</param>
+    /// <param name="at">When the status was sent.</param>
+    /// <param name="firstResumeAfter">The first stored resume event after a time.</param>
+    /// <param name="storedBy">Given, only the snapshots stored by then are read.</param>
+    /// <param name="ct">Cancels the reads.</param>
     public static async Task<ResumedRun?> AroundAsync(
-        IPumpSnapshotRepository snapshots, IDeviceEventRepository events, DateTime at, DateTime? storedBy, CancellationToken ct)
+        IPumpSnapshotRepository snapshots, DateTime at, Func<DateTime, Task<DeviceEvent?>> firstResumeAfter, DateTime? storedBy,
+        CancellationToken ct)
     {
         if (await SuspendedRun.AroundAsync(snapshots, at, storedBy, ct) is not { } run
             || (await snapshots.GetByIdsPastClampAsync([run.Ids[0]], ct)).FirstOrDefault() is not { } first)
             return null;
 
-        var resume = (await events.GetFirstKeyedAfterAsync(
-            DeviceEventType.PumpResume, [PumpModeFolder.TransitionOf(first).At], [], storedBy, ct)).FirstOrDefault();
+        var resume = await firstResumeAfter(PumpModeFolder.TransitionOf(first).At);
         PumpModeSpanClock.Transition? delivering = run.Delivering is { } next ? PumpModeFolder.TransitionOf(next) : null;
         return resume is null || resume.Timestamp >= delivering?.At || resume.Timestamp > run.Last + PumpSuspensionFold.Expiry
             ? null

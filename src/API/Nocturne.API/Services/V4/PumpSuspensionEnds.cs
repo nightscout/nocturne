@@ -58,7 +58,7 @@ internal sealed class PumpSuspensionEnds(
 
     /// <summary>
     /// Whether a resume dated inside <paramref name="span"/> cuts it: a record ended it, or a status did and the resume is an
-    /// event. The end a resume event gave stays when a status says delivering before it.
+    /// event.
     /// </summary>
     public bool MayBeCut(StateSpan span, PumpModeSpanClock.Transition? opener = null) =>
         EndedByARecord(span, opener) || endedByAStatus?.Contains(span) == true;
