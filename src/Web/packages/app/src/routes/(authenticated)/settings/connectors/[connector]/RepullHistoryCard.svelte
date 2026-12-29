@@ -26,12 +26,13 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
-  import { formatList } from "#lib/utils/formatting.js";
+  import { formatList, formatMediumDate } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { SkippedRecordsNote } from "#lib/components/shared/index.js";
   import TypesNotPermittedNote from "#lib/components/connectors/TypesNotPermittedNote.svelte";
   import SyncedTotal from "#lib/components/connectors/SyncedTotal.svelte";
+  import { getGlookoMode } from "#lib/api/generated/glookoModes.generated.remote.js";
   import { canRepullHistory, REPULL_HISTORY_ID } from "./repull-history.js";
 
   let { connectorId }: { connectorId: string } = $props();
@@ -49,6 +50,15 @@
   );
 
   let fromDate = $state("");
+
+  // A change of the sync mode of Glooko can leave older records of another mode, which no sync reads again.
+  const glookoMode = $derived(
+    connectorId.toLowerCase() === "glooko" ? getGlookoMode(undefined) : null
+  );
+  const readsFrom = $derived(glookoMode?.current?.readsFrom ?? null);
+  const startsLater = $derived(
+    readsFrom !== null && fromDate !== "" && new Date(`${fromDate}T00:00:00Z`) < new Date(readsFrom)
+  );
   const excludedTypes = new SvelteSet<string>();
   const selectedDataTypes = $derived(dataTypes.filter((type) => !excludedTypes.has(type)));
 
@@ -148,6 +158,13 @@
           class="w-full @md:w-64"
         />
         <p class="text-xs text-muted-foreground">Pick the day your data starts missing from.</p>
+        {#if readsFrom && startsLater}
+          <p class="text-sm" data-testid="repull-mode-limit">
+            Nocturne downloads only from {formatMediumDate(readsFrom)}. Your older records are from
+            another sync mode, and a second copy of them would count twice. To download your whole
+            history again, select "Delete data" on this page, and then select "Allow re-import".
+          </p>
+        {/if}
       </div>
 
       <fieldset class="space-y-2" disabled={isRunning}>
