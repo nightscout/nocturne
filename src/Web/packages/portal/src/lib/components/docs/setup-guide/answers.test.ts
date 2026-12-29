@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { planOf, readAnswers, selectedOptions } from "./answers.js";
 import { matrix, readMatrix } from "./matrix.js";
 import { systemOptions } from "./plan.js";
-import { PRODUCTS } from "./products.js";
+import { PRODUCTS, onlyPhone } from "./products.js";
 import { DISPLAYS, PEOPLE, PLACE_IDS, answerElsewhere, question } from "./questions.svelte.js";
 import { QUESTION_IDS, type Answers, type QuestionId } from "./types.js";
 
@@ -219,6 +219,16 @@ describe("the options", () => {
     expect(title("self", "Sam")).not.toContain("Sam");
     expect(new Set([title("self", ""), title("helper", ""), title("helper", "Sam")]).size).toBe(3);
   });
+});
+
+it("says which phone an app is for, and nothing for an app of both", () => {
+  const { asker } = reading({ insulin: ["pump"], pump: ["omnipod-dash"] });
+  const texts = question("runner", asker).options.map(({ id, description }) => [id, description]);
+  expect(Object.fromEntries(texts)).toMatchObject({
+    loop: "An iPhone app",
+    aaps: "An Android app",
+  });
+  expect(onlyPhone("clock")).toBeUndefined();
 });
 
 describe("a search at another question", () => {

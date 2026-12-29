@@ -775,6 +775,14 @@ export function product(id: ProductId): Product {
   return byId.get(id)!;
 }
 
+/** The phone that an app is for, when it is for one kind only. */
+export function onlyPhone(id: ProductId): "iphone" | "android" | undefined {
+  const { platforms } = product(id);
+  if (platforms.length !== 1) return undefined;
+  if (platforms[0] === "iOS") return "iphone";
+  return platforms[0] === "Android" ? "android" : undefined;
+}
+
 /** The product of each known OAuth client of Nocturne, by software id. */
 export const CLIENT_PRODUCTS: Readonly<Record<string, ProductId>> = {
   "org.nightscout.trio": "trio",
