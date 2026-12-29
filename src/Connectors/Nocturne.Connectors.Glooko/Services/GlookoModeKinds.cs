@@ -270,10 +270,10 @@ public static class GlookoModeKinds
             || (ReadBy(state.Mode).TryGetValue(kind, out var kept) && kept.Keeps(id, syncIdentifier));
     }
 
-    /// <summary>The event time of <paramref name="record"/>, or the end of time for one no change of the mode touches.</summary>
-    internal static DateTime TimeOf(object record) => Of(record).At;
+    /// <summary>The event time of <paramref name="record"/>, or null for one no change of the mode touches.</summary>
+    internal static DateTime? TimeOf(object record) => Of(record).At;
 
-    private static (DateTime At, string? Id, string? SyncIdentifier) Of(object record) => record switch
+    private static (DateTime? At, string? Id, string? SyncIdentifier) Of(object record) => record switch
     {
         StateSpan span => (span.StartTimestamp, span.OriginalId, null),
         TempBasal span => (span.StartTimestamp, span.LegacyId, span.SyncIdentifier),
@@ -285,7 +285,7 @@ public static class GlookoModeKinds
         DeviceEvent change => (change.Timestamp, change.LegacyId, change.SyncIdentifier),
         SystemEvent alarm => (alarm.Mills.ToUtcDateTime(), alarm.OriginalId, null),
         ConnectorFoodEntryImport food => (food.ConsumedAt.UtcDateTime, null, null),
-        _ => (DateTime.MaxValue, null, (string?)null),
+        _ => ((DateTime?)null, null, (string?)null),
     };
 
     private static KeptIds Kept(params string[] kinds) =>

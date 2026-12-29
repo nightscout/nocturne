@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.V4;
@@ -35,5 +36,25 @@ public class GlookoModeImportOriginTests
             .Should().NotBeEmpty().And.OnlyContain(origin => origin == WriteOrigin.Live);
         account.Published.Where(p => p.Record is Bolus { Insulin: 4 }).Select(p => p.Origin)
             .Should().NotBeEmpty().And.OnlyContain(origin => origin == older);
+    }
+
+    /// <summary>The change took no note, so notes are stored for the first time.</summary>
+    [Fact]
+    public async Task A_kind_that_only_the_new_mode_reads_is_no_news()
+    {
+        var account = new GlookoAccount
+        {
+            History = { GlookoAccount.From("Etc/UTC", DateTime.MinValue) },
+            Answers =
+            {
+                [GlookoConstants.Ssv2NotesPath] = $$"""{"notes":[{"guid":"n1","timestamp":"2026-06-20T09:00:00.000Z","value":"Felt low"}],"lastPage":true,"lastUpdatedAt":"2026-07-20T12:00:00Z","lastGuid":"{{GlookoAccount.LastGuid}}"}""",
+            },
+        };
+        account.Config.GoOnReading(new GlookoReadState(GlookoReadMode.Ssv2, Importing: true));
+
+        await account.SyncAsync(new SyncRequest());
+
+        account.Published.Where(p => p.Record is Note).Select(p => p.Origin)
+            .Should().NotBeEmpty().And.OnlyContain(origin => origin == WriteOrigin.Backfill);
     }
 }
