@@ -33,8 +33,8 @@ public class GoogleHealthGenericWriteTests
         var problem = result.Result.Should().BeOfType<ObjectResult>().Subject;
         problem.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().Contain(detail);
-        service.Verify(s => s.SaveConfigurationAsync(
-            It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()), Times.Never);
+        service.Verify(s => s.SaveConfigurationUnchangedAsync(
+            It.IsAny<string>(), It.IsAny<JsonDocument>(), It.IsAny<StoredConnectorConfiguration?>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -48,8 +48,8 @@ public class GoogleHealthGenericWriteTests
         var result = await SaveAsync(service, "Dexcom", """{"enabled":false}""");
 
         result.Result.Should().BeOfType<OkObjectResult>();
-        service.Verify(s => s.SaveConfigurationAsync(
-            "Dexcom", It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()), Times.Once);
+        service.Verify(s => s.SaveConfigurationUnchangedAsync(
+            "Dexcom", It.IsAny<JsonDocument>(), It.IsAny<StoredConnectorConfiguration?>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Theory]
@@ -147,13 +147,13 @@ public class GoogleHealthGenericWriteTests
             .Setup(s => s.GetSchemaAsync(connectorName, It.IsAny<CancellationToken>()))
             .ReturnsAsync(JsonDocument.Parse("{}"));
         service
-            .Setup(s => s.SaveConfigurationAsync(
-                connectorName, It.IsAny<JsonDocument>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.SaveConfigurationUnchangedAsync(
+                connectorName, It.IsAny<JsonDocument>(), It.IsAny<StoredConnectorConfiguration?>(), It.IsAny<string?>(), It.IsAny<IReadOnlyCollection<UnreadableAddress>?>(), It.IsAny<IReadOnlyCollection<string>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new StoredConnectorConfiguration(new ConnectorConfigurationResponse { ConnectorName = connectorName }, [], false));
         var controller = NewController(service);
 
         return await controller.SaveConfiguration(
-            connectorName, JsonDocument.Parse(body), CancellationToken.None);
+            connectorName, JsonDocument.Parse(body), approvedOrigins: null, CancellationToken.None);
     }
 
     private static ConfigurationController NewController(Mock<IConnectorConfigurationService> service) =>

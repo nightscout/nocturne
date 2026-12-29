@@ -109,6 +109,7 @@ public class OidcControllerLogoutTests
         _refreshTokens.Setup(r => r.FindOwnerAsync(PresentedToken))
             .ReturnsAsync(new RefreshTokenSession(SubjectId, "presented-session"));
 
+        _refreshTokens.Setup(r => r.RevokeSessionForSubjectAsync(SubjectId, "signed-in-session", "User logout")).ReturnsAsync(1);
         var controller = Controller(Session("signed-in-session"), PresentedToken);
 
         var result = await controller.Logout();
@@ -169,5 +170,21 @@ public class OidcControllerLogoutTests
         result.Result.Should().BeOfType<OkObjectResult>().Which.Value
             .Should().BeOfType<LogoutResponse>().Which.Success.Should().BeTrue();
         _refreshTokens.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(null, 0)]
+    [InlineData("not-a-token", 0)]
+    [InlineData(PresentedToken, 0)]
+    [InlineData(PresentedToken, 1)]
+    public async Task Only_a_sign_out_that_ended_a_session_is_audited(string? refreshCookie, int revoked)
+    {
+        _refreshTokens.Setup(r => r.FindOwnerAsync(PresentedToken)).ReturnsAsync(new RefreshTokenSession(SubjectId, "presented-session"));
+        _refreshTokens.Setup(r => r.RevokeSessionForSubjectAsync(SubjectId, "presented-session", "User logout")).ReturnsAsync(revoked);
+
+        var result = await Controller(caller: null, refreshCookie).Logout();
+
+        result.Result.Should().BeOfType<OkObjectResult>();
+        _audit.Invocations.Should().HaveCount(revoked);
     }
 }

@@ -12,7 +12,9 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V3;
 using Nocturne.API.Hubs;
 using Nocturne.API.Services.Health;
+using Nocturne.API.Services.Legacy;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Contracts.Repositories;
@@ -98,7 +100,8 @@ public class KnownClientWriteScopesTests
         var activity = JsonSerializer.Deserialize<Activity>(json)!;
         var decomposer = new ActivityDecomposer(
             Mock.Of<IActivityRecordRepository>(), Mock.Of<IStateSpanRepository>(), Mock.Of<ISleepService>(),
-            Mock.Of<IDecomposedActivityKeys>(), TimeProvider.System, NullLogger<ActivityDecomposer>.Instance);
+            Mock.Of<IDecomposedActivityKeys>(),
+            new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance), TimeProvider.System, NullLogger<ActivityDecomposer>.Instance);
 
         decomposer.RequiredWriteScope(activity).Should().Be(scope);
         ActivityWriteScopeGuard.FindMissingScope([activity], decomposer, Granted(XDrip)).Should().BeNull();

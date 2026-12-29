@@ -4,7 +4,7 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 
 /// <summary>
 /// The one predicate for "a member set this tenant up": the member holds a passkey or an identity
-/// at any provider, enabled or not.
+/// at any provider, enabled or not, or has signed in.
 /// </summary>
 /// <remarks>
 /// Setup asks whether the tenant was ever claimed; <see cref="WorkingOidcIdentityFilter"/> asks
@@ -20,12 +20,17 @@ public static class SetupCredentialFilter
     public static IQueryable<SubjectOidcIdentityEntity> SetupIdentities(this NocturneDbContext db) =>
         db.SubjectOidcIdentities;
 
-    /// <summary>Those of <paramref name="members"/> who hold a passkey or one of <see cref="SetupIdentities"/>.</summary>
+    /// <summary>
+    /// Those of <paramref name="members"/> who hold a passkey or one of <see cref="SetupIdentities"/>, or who
+    /// have signed in: a sign-in needs a credential (<c>SignInCompletion</c> alone stamps it), so one who holds
+    /// none now had one that was removed, as an Apple Account deletion does, and is for recovery like the members above.
+    /// </summary>
     /// <param name="members">The memberships considered.</param>
     /// <param name="db">The context <paramref name="members"/> is read on.</param>
     public static IQueryable<TenantMemberEntity> WhoHoldSetupCredentials(
         this IQueryable<TenantMemberEntity> members, NocturneDbContext db) =>
         members.Where(m =>
             db.PasskeyCredentials.Any(c => c.SubjectId == m.SubjectId)
-            || db.SetupIdentities().Any(i => i.SubjectId == m.SubjectId));
+            || db.SetupIdentities().Any(i => i.SubjectId == m.SubjectId)
+            || m.Subject!.LastLoginAt != null);
 }

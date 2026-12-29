@@ -74,6 +74,14 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     }
 
     /// <inheritdoc />
+    public async Task<int> CountInWindowAsync(
+        DateTime? from, DateTime? to, HiddenSourceSpans hidden, CancellationToken ct = default)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await WithoutHidden(Set(lease.Context).AsNoTracking().InWindow(from, to), hidden).CountAsync(ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<TModel>> GetByDateRangeAsync(
         DateTime from, DateTime to, int? count, int skip, HiddenSourceSpans hidden, CancellationToken ct = default)
     {

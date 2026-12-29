@@ -106,7 +106,20 @@
       : undefined
   );
 
-  const canKeepSecret = $derived(!!editingProvider && !editingProvider.clientSecretUnreadable);
+  // The API keeps a stored secret only for the server it was entered for.
+  const sameServer = $derived(
+    !!editingProvider &&
+      sameIssuer(editingProvider.issuerUrl ?? "", providerIssuerUrl) &&
+      tokenEndpoint(editingProvider.providerType, editingProvider.oAuth2?.tokenEndpoint) ===
+        tokenEndpoint(providerType, oauth2TokenEndpoint)
+  );
+  const canKeepSecret = $derived(sameServer && !editingProvider?.clientSecretUnreadable);
+  const secretNeededAgain = $derived(
+    !!editingProvider?.hasSecret &&
+      !sameServer &&
+      !providerClientSecret &&
+      !(canRemoveSecret && removeSecretChecked)
+  );
 
   // Test connection state
   let testingProvider = $state(false);
@@ -145,6 +158,10 @@
   function sameIssuer(a: string, b: string): boolean {
     const normal = (url: string) => url.trim().replace(/\/+$/, "").toLowerCase();
     return normal(a) === normal(b);
+  }
+
+  function tokenEndpoint(type: OidcProviderType | undefined, endpoint: string | undefined): string {
+    return type === OidcProviderType.OAuth2 ? (endpoint ?? "").trim().toLowerCase() : "";
   }
 
   function parseList(value: string): string[] {
@@ -340,6 +357,14 @@
   });
 </script>
 
+{#snippet secretAgain()}
+  {#if secretNeededAgain}
+    <p class="text-xs text-destructive">
+      The address of the provider changed. Enter the secret again.
+    </p>
+  {/if}
+{/snippet}
+
 <Dialog.Root bind:open>
   <Dialog.Content class="max-w-2xl max-h-[90vh] overflow-y-auto">
     <Dialog.Header>
@@ -494,6 +519,7 @@
           <p class="text-xs text-muted-foreground">
             Paste all of the .p8 file that you downloaded from Apple.
           </p>
+          {@render secretAgain()}
         </div>
       {:else}
         <div class="space-y-2">
@@ -504,6 +530,7 @@
             bind:value={providerClientSecret}
             placeholder={canKeepSecret ? "Leave blank to keep existing" : ""}
           />
+          {@render secretAgain()}
         </div>
         {#if canRemoveSecret}
           <div class="space-y-1">
@@ -646,7 +673,10 @@
 
       <Dialog.Footer>
         <Button variant="outline" onclick={handleCancel}>Cancel</Button>
-        <Button onclick={handleSave} disabled={providerSaving || appleSettingsMissing}>
+        <Button
+          onclick={handleSave}
+          disabled={providerSaving || appleSettingsMissing || secretNeededAgain}
+        >
           {#if providerSaving}
             <Loader2 class="h-4 w-4 animate-spin" />
           {/if}

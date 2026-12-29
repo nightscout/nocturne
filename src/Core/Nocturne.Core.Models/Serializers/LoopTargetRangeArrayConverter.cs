@@ -45,8 +45,8 @@ public sealed class LoopTargetRangeArrayConverter : LoopTargetRangeConverter
         }
 
         writer.WriteStartArray();
-        writer.WriteNumberValue(min);
-        writer.WriteNumberValue(max);
+        FiniteDoubleConverter.WriteFinite(writer, min);
+        FiniteDoubleConverter.WriteFinite(writer, max);
         writer.WriteEndArray();
     }
 }

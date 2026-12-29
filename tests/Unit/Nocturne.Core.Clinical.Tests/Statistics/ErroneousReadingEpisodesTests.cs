@@ -45,6 +45,39 @@ public class ErroneousReadingEpisodesTests
         [.. report.Days.SelectMany(d => d.IsolatedReadingMills)];
 
     [Fact]
+    public void ManyEpisodesOverTheSameFingerSticks_ListABoundedNumberOfThem()
+    {
+        var notes = Enumerable.Range(0, 3000)
+            .Select(i => new Note { Timestamp = T0.AddSeconds(i), Device = "Trio", Text = "CGM: Sensor failed" });
+
+        var episodes = Episodes(Build([], notes: notes, meters: Sticks(3000)));
+
+        episodes.Should().HaveCount(3000);
+        episodes.Should().OnlyContain(e => e.MeterReadings.Count == ErroneousReadingEpisodes.MinListedMeterReadings);
+        episodes[0].MeterReadings[0].Mills.Should().Be(From);
+    }
+
+    [Fact]
+    public void ALongEpisodeListsEveryFingerStickInAndAroundIt()
+    {
+        var spans = Enumerable.Range(0, 2).Select(_ => new StateSpan
+        {
+            Id = Guid.NewGuid().ToString(),
+            Category = StateSpanCategory.DataExclusion,
+            State = nameof(DataExclusionState.SensorError),
+            StartTimestamp = T0.AddMinutes(60),
+            EndTimestamp = T0.AddMinutes(1100),
+        });
+
+        // From 30 minutes before the start to 30 minutes after the end, both included.
+        Episodes(Build([], spans: spans, meters: Sticks(5000)))
+            .Should().HaveCount(2).And.OnlyContain(e => e.MeterReadings.Count == 3 * 1100 + 1);
+    }
+
+    private static IEnumerable<ErroneousEpisodeMeterReading> Sticks(int count) =>
+        Enumerable.Range(0, count).Select(i => new ErroneousEpisodeMeterReading { Mills = From + i * 20_000L, Mgdl = 100 });
+
+    [Fact]
     public void InvalidReadings_WithAnUncertainOneBetween_FormOneEpisode()
     {
         var report = Build(Series(

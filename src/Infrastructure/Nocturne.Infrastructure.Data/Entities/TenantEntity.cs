@@ -43,6 +43,13 @@ public class TenantEntity : ISystemTimestamped
     public bool IsActive { get; set; } = true;
 
     /// <summary>
+    /// When the deletion of this tenant began, or null. Some of its rows may be gone, so it is inactive and
+    /// cannot be made active again; deleting it again finishes the work (<see cref="Services.TenantDrain"/>).
+    /// </summary>
+    [Column("deletion_started_at")]
+    public DateTime? DeletionStartedAt { get; set; }
+
+    /// <summary>
     /// When glucose data last arrived, by reading time: the newest reading written that was not dated
     /// too far ahead to believe, and never later than the clock at that write. It only advances.
     /// Used by signal loss detection.

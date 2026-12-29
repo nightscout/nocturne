@@ -3,6 +3,7 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
 using Moq;
+using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.MyFitnessPal.Configurations;
@@ -200,6 +201,46 @@ public class MyFitnessPalUserIdHeaderTests
         body.RootElement.GetProperty("variables").GetProperty("input").GetProperty("syncResources")
             .GetProperty("foodDiaryEntrySyncResource").GetProperty("paginationInput").GetProperty("last").GetInt32()
             .Should().Be(MyFitnessPalConstants.PageSize);
+    }
+
+    /// <summary>
+    /// The stored refresh token and user ID outlive a change of username, and would go on reading the
+    /// old account's diary.
+    /// </summary>
+    [Theory]
+    [InlineData("old@example.com", "other@example.com", false)]
+    [InlineData("old@example.com", " Old@Example.com", true)]
+    [InlineData(null, "other@example.com", true)]
+    public async Task StoredRefreshToken_IsUsedOnlyForTheUsernameBesideIt(
+        string? storedFor, string username, bool isUsed)
+    {
+        var source = new RecordingSource(TokenForNoAccount);
+        var fixture = new MyFitnessPalClockTests.Fixture(Clock, [("lunch", "2026-07-18")], source: source);
+        var stored = new Dictionary<string, string> { ["refreshToken"] = "stored-refresh", ["userId"] = "12345" };
+        if (storedFor is not null)
+            stored["refreshTokenUsername"] = storedFor;
+        fixture.Secrets.Current = stored;
+        var config = fixture.Secrets.ReadInto(new MyFitnessPalConnectorConfiguration
+        {
+            Username = username,
+            RefreshToken = "stored-refresh",
+            RefreshTokenUsername = storedFor,
+            UserId = "12345",
+        });
+
+        var result = await fixture.Service.SyncDataAsync(FoodRequest(), config, CancellationToken.None);
+
+        result.Success.Should().Be(isUsed);
+        if (isUsed)
+        {
+            fixture.Secrets.Current.Should().Contain("refreshToken", "refresh")
+                .And.Contain("refreshTokenUsername", username);
+            return;
+        }
+
+        result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
+        source.Paths.Should().BeEmpty();
+        fixture.Secrets.Saved.Should().BeEmpty();
     }
 
     private static void ShouldHaveStored(MyFitnessPalClockTests.Fixture fixture, string refreshToken, string userId) =>

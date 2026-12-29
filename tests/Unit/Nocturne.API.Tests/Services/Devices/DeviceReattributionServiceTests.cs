@@ -42,7 +42,7 @@ public class DeviceReattributionServiceTests
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
 
-        _stamper.Setup(s => s.StampAsync(
+        _stamper.Setup(s => s.TryStampAsync(
                 It.IsAny<IReadOnlyList<IDeviceAttributed>>(), It.IsAny<IReadOnlyList<DeviceCategory>>(),
                 It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback<IReadOnlyList<IDeviceAttributed>, IReadOnlyList<DeviceCategory>, string?, CancellationToken>(
@@ -53,7 +53,7 @@ public class DeviceReattributionServiceTests
                         foreach (var record in records)
                             record.PatientDeviceId = deviceId;
                 })
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(true);
     }
 
     private static PatientDevice Device(DeviceCategory category, DateOnly? start = null, DateOnly? end = null) => new()
@@ -233,7 +233,7 @@ public class DeviceReattributionServiceTests
         VerifyNotRead<ITempBasalRepository, TempBasal>(_tempBasals);
         VerifyNotRead<IBasalInjectionRepository, BasalInjection>(_basalInjections);
         VerifyDeviceEventsNotRead();
-        _stamper.Verify(s => s.StampAsync(
+        _stamper.Verify(s => s.TryStampAsync(
             It.IsAny<IReadOnlyList<IDeviceAttributed>>(), It.IsAny<IReadOnlyList<DeviceCategory>>(),
             It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -276,11 +276,11 @@ public class DeviceReattributionServiceTests
         var unmatched = new SensorGlucose { Id = Guid.NewGuid(), Timestamp = DateTime.UtcNow, Mgdl = 118, DataSource = "libre" };
 
         // The ladder attributes only the reading whose source matches the registered device.
-        _stamper.Setup(s => s.StampAsync(
+        _stamper.Setup(s => s.TryStampAsync(
                 It.IsAny<IReadOnlyList<IDeviceAttributed>>(), It.IsAny<IReadOnlyList<DeviceCategory>>(),
                 It.IsAny<string?>(), It.IsAny<CancellationToken>()))
             .Callback(() => matched.PatientDeviceId = device.Id)
-            .Returns(Task.CompletedTask);
+            .ReturnsAsync(true);
         _sensorGlucose.Setup(r => r.GetUnattributedAsync(
                 It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([matched, unmatched]);
@@ -318,7 +318,7 @@ public class DeviceReattributionServiceTests
         var result = await _service.ReattributeForDeviceAsync(device);
 
         result.Should().Be(0);
-        _stamper.Verify(s => s.StampAsync(
+        _stamper.Verify(s => s.TryStampAsync(
             It.IsAny<IReadOnlyList<IDeviceAttributed>>(), It.IsAny<IReadOnlyList<DeviceCategory>>(),
             It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
         _sensorGlucose.Verify(r => r.SetPatientDeviceIdsAsync(
@@ -346,5 +346,23 @@ public class DeviceReattributionServiceTests
         result.Should().Be(0);
         _boluses.Verify(r => r.SetPatientDeviceIdsAsync(
             It.IsAny<IReadOnlyDictionary<Guid, Guid>>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task RecordsThatCouldNotBeMatched_LeaveTheDeviceUnfinished()
+    {
+        _stamper.Setup(s => s.TryStampAsync(
+                It.IsAny<IReadOnlyList<IDeviceAttributed>>(), It.IsAny<IReadOnlyList<DeviceCategory>>(),
+                It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+        _sensorGlucose.Setup(r => r.GetUnattributedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([new SensorGlucose { Id = Guid.NewGuid(), Timestamp = DateTime.UtcNow, Mgdl = 120 }]);
+        _deviceEvents.Setup(r => r.GetUnattributedAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<IReadOnlyCollection<DeviceEventType>>(),
+                It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+
+        (await _service.ReattributeForDeviceAsync(Device(DeviceCategory.CGM))).Should().BeNull();
     }
 }

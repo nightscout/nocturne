@@ -3,9 +3,11 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Models;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Connectors.Core.Utilities;
+using BolusType = Nocturne.Core.Models.V4.BolusType;
 
 namespace Nocturne.Connectors.Tidepool.Mappers;
 
@@ -34,24 +36,28 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
         var mappedCarbs = Mapped(foods, "food", food => food.Time, food => food.Id, MapCarbs);
         var batches = new List<DecompositionBatch>();
 
-        var bolusByTime = mappedBoluses
+        // The copies Tidepool holds of one dose or food are in one group, since any of them can be the one that counts.
+        // The first of the copies stands for them until each has its group.
+        var doses = mappedBoluses
             .Where(b => b.Mapped.Insulin > 0)
-            .GroupBy(b => b.Source.Time!.Value)
-            .ToDictionary(
-                g => g.Key,
-                g => g.OrderByDescending(b => b.Mapped.Insulin)
-                    .ThenBy(b => b.Source.Id, StringComparer.Ordinal)
-                    .First().Mapped);
-        var bolusById = mappedBoluses
-            .Where(b => b.Mapped.Insulin > 0 && !string.IsNullOrEmpty(b.Source.Id))
-            .DistinctBy(b => b.Source.Id)
-            .ToDictionary(b => b.Source.Id!, b => b.Mapped, StringComparer.Ordinal);
+            .GroupBy(b => (Time: b.Source.Time!.Value, b.Mapped.Insulin))
+            .Select(copies => copies.OrderBy(b => b.Source.Id, StringComparer.Ordinal).ToList())
+            .ToList();
+        var bolusByTime = doses
+            .GroupBy(copies => copies[0].Source.Time!.Value)
+            .ToDictionary(g => g.Key, g => g.MaxBy(copies => copies[0].Mapped.Insulin)![0].Mapped);
+        var bolusById = doses
+            .SelectMany(copies => copies.Select(b => (b.Source.Id, copies[0].Mapped)))
+            .Where(b => !string.IsNullOrEmpty(b.Id))
+            .DistinctBy(b => b.Id)
+            .ToDictionary(b => b.Id!, b => b.Mapped, StringComparer.Ordinal);
 
         var given = mappedCarbs.Where(c => c.Mapped.Carbs > 0).ToList();
-        foreach (var (food, carbs) in given.Where(c => !IsWizard(c.Source)))
+        var foodsGiven = CopiesOf([.. given.Where(c => !IsWizard(c.Source))]);
+        foreach (var copies in foodsGiven)
         {
-            if (bolusByTime.TryGetValue(food.Time!.Value, out var bolus))
-                bolus.CorrelationId = carbs.CorrelationId = Batch(food.Id);
+            if (copies.Select(food => bolusByTime.GetValueOrDefault(food.Source.Time!.Value)).FirstOrDefault(b => b is not null) is { } bolus)
+                copies[0].Mapped.CorrelationId = bolus.CorrelationId = Batch(copies.Select(food => food.Source.Id).Min(StringComparer.Ordinal));
         }
 
         var wizards = given.Where(c => IsWizard(c.Source)).ToList();
@@ -64,12 +70,21 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
                 carbs.CorrelationId = bolus.CorrelationId ??= Batch(wizard.Id);
         }
 
-        // Of the copies Tidepool holds of one dose the first counts, so the one in the group of a meal comes first.
-        return new TidepoolTreatments(
-            [.. mappedBoluses.Select(b => b.Mapped).OrderBy(b => b.CorrelationId is null)], [.. mappedCarbs.Select(c => c.Mapped)], batches)
+        var entries = MealEntriesOf(wizards, [.. given.Where(c => !IsWizard(c.Source))]);
+        foreach (var copies in doses)
+            copies.ForEach(copy => copy.Mapped.CorrelationId = copies[0].Mapped.CorrelationId);
+        foreach (var copies in foodsGiven)
+        {
+            // Any of them can be the one that a wizard took into its group.
+            var group = copies.Skip(1).Select(copy => copy.Mapped.CorrelationId).FirstOrDefault(id => id is not null)
+                ?? copies[0].Mapped.CorrelationId;
+            copies.ForEach(copy => copy.Mapped.CorrelationId = group);
+        }
+
+        return new TidepoolTreatments([.. mappedBoluses.Select(b => b.Mapped)], [.. mappedCarbs.Select(c => c.Mapped)], batches)
         {
             CarbsInExchanges = (foods ?? []).Count(food => food is { Time: not null } && IsInExchanges(food)),
-            MealEntries = MealEntriesOf(wizards, [.. given.Where(c => !IsWizard(c.Source))]),
+            MealEntries = entries,
         };
 
         Guid Batch(string? sourceId)
@@ -83,6 +98,28 @@ public class TidepoolV4TreatmentMapper(ILogger logger, string connectorSource)
             batches.Add(batch);
             return batch.Id;
         }
+    }
+
+    /// <summary>
+    /// <paramref name="foods"/> as the entries they are copies of, by the rule the store joins such copies by: the same
+    /// carbs within <see cref="DuplicateMatchingWindow"/>.
+    /// </summary>
+    private static List<List<(TidepoolFood Source, CarbIntake Mapped)>> CopiesOf(List<(TidepoolFood Source, CarbIntake Mapped)> foods)
+    {
+        var entries = new List<List<(TidepoolFood Source, CarbIntake Mapped)>>();
+        foreach (var food in foods.OrderBy(f => f.Mapped.Timestamp).ThenBy(f => f.Source.Id, StringComparer.Ordinal))
+        {
+            var copies = Enumerable.Reverse(entries)
+                .TakeWhile(entry => food.Mapped.Timestamp - entry[0].Mapped.Timestamp <= DuplicateMatchingWindow.Width)
+                .FirstOrDefault(entry => entry.TrueForAll(copy =>
+                    PumpStep.Within(copy.Mapped.Carbs, food.Mapped.Carbs, DuplicateMatchingWindow.CarbsTolerance)));
+            if (copies is null)
+                entries.Add([food]);
+            else
+                copies.Add(food);
+        }
+
+        return entries;
     }
 
     /// <summary>

@@ -917,6 +917,8 @@ internal sealed class AlertReplayService(
         // still produces a usable window.
         if (fromUtc is { } from && toUtc is { } to)
         {
+            RequireInRange(DateOnly.FromDateTime(from));
+            RequireInRange(DateOnly.FromDateTime(to));
             var start = DateTime.SpecifyKind(from, DateTimeKind.Utc);
             var end = DateTime.SpecifyKind(to, DateTimeKind.Utc);
             return start <= end ? (start, end) : (end, start);
@@ -928,6 +930,7 @@ internal sealed class AlertReplayService(
             return (now.AddHours(-24), now);
         }
 
+        RequireInRange(localDate.Value);
         var tz = TimeZoneHelper.GetTimeZoneInfoFromId(timezone);
 
         var localStart = localDate.Value.ToDateTime(TimeOnly.MinValue);
@@ -935,6 +938,12 @@ internal sealed class AlertReplayService(
         var startUtc = TimeZoneHelper.ConvertTimeToUtc(DateTime.SpecifyKind(localStart, DateTimeKind.Unspecified), tz);
         var endUtc = TimeZoneHelper.ConvertTimeToUtc(DateTime.SpecifyKind(localEnd, DateTimeKind.Unspecified), tz);
         return (startUtc, endUtc);
+    }
+
+    private static void RequireInRange(DateOnly day)
+    {
+        if (day < ReplayWindowOutOfRangeException.Earliest || day > ReplayWindowOutOfRangeException.Latest)
+            throw new ReplayWindowOutOfRangeException();
     }
 
     /// <summary>

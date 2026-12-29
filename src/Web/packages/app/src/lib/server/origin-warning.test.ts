@@ -16,7 +16,7 @@ class FakeResponse extends EventEmitter {
 function fakeRequest(origin: string | undefined, forwarded: { proto: string; host: string }) {
   return {
     method: "POST",
-    url: "/setup",
+    url: "/setup?token=abc123",
     headers: {
       origin,
       "x-forwarded-proto": forwarded.proto,
@@ -62,6 +62,7 @@ describe("warnOnOriginMismatch", () => {
     expect(logged[0]).toContain("https://nocturne.example.com");
     expect(logged[0]).toContain("http://192.168.1.121:8080");
     expect(logged[0]).toContain("/docs/installation/reverse-proxy");
+    expect(logged[0]).not.toContain("abc123");
   });
 
   it("stays quiet when the origins agree, whatever the status", () => {
