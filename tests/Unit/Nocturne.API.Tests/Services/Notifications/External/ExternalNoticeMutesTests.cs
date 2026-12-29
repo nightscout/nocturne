@@ -100,6 +100,7 @@ public class ExternalNoticeMutesTests
     public async Task AKnownAppIsOneSenderHoweverOftenItIsInstalled()
     {
         Grant("phone", Owner, softwareId: "org.app", identity: OAuthClientIdentity.Verified);
+        Grant("listed", Owner, softwareId: "org.app", identity: OAuthClientIdentity.Claimed);
         Grant("tablet", Owner, softwareId: "org.app", identity: OAuthClientIdentity.Unverified);
         Grant("other", Owner, softwareId: "org.app", identity: OAuthClientIdentity.SelfRegistered);
         _operator.Name = null;

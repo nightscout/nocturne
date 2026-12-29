@@ -963,8 +963,9 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         public bool ReleaseFails { get; init; }
 
         public Task<ExternalNotificationClaim> ClaimAsync(
-            ExternalNotificationSender sender, Guid tenantId, string key, IReadOnlyList<Guid> recipients, int? dailyLimit,
-            DateTime now, CancellationToken ct) => inner.ClaimAsync(sender, tenantId, key, recipients, dailyLimit, now, ct);
+            ExternalNotificationSender sender, Guid tenantId, string key, IReadOnlyList<Guid> recipients,
+            IReadOnlySet<Guid> mutedBy, int? dailyLimit, DateTime now, CancellationToken ct) =>
+            inner.ClaimAsync(sender, tenantId, key, recipients, mutedBy, dailyLimit, now, ct);
 
         public Task<bool> RenewAsync(Guid entryId, DateTime now, CancellationToken ct) => inner.RenewAsync(entryId, now, ct);
 
