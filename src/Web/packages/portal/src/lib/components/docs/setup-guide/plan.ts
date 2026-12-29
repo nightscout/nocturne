@@ -1,4 +1,3 @@
-import { coveredBy, onePath } from "@nocturne/app/constants/setup-sources";
 import {
   matrix as pinnedMatrix,
   type Matrix,
@@ -23,6 +22,7 @@ import {
   type StepKind,
   type UnlistedSystem,
 } from "./products.js";
+import { coveredBy, onePath } from "@nocturne/app/constants/setup-sources";
 
 /** What runs the pump. `by-hand` is a pump that no automation runs. */
 export type SystemId = AlgorithmId | UnlistedSystem | OwnAutomation | "by-hand";

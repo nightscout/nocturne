@@ -22,14 +22,15 @@
   });
 </script>
 
-{#if !next && parts.move.length > 0}
-  <PlanMoves ids={parts.move} />
-{:else if !next}
-  This setup has nothing more to do from your plan.
-{:else if next.at === "list"}
+{#if next?.at === "list"}
   In your plan: {names}, in the setup list after these steps.
-{:else if next.step === steps.current}
+{:else if next && next.step === steps.current}
   In your plan: {names}, in this step.
-{:else}
+{:else if next}
   In your plan: {names}, in step {next.step + 1}.
+{:else if parts.move.length === 0}
+  This setup has nothing more to do from your plan.
+{/if}
+{#if parts.move.length > 0 && next?.at !== "step"}
+  <PlanMoves ids={parts.move} />
 {/if}

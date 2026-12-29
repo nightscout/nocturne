@@ -207,4 +207,19 @@ describe("PlanQuestion", () => {
     const left = page.getByRole("group", { name: "Your plan" }).element().getBoundingClientRect();
     expect(remove.element().getBoundingClientRect().top).toBeGreaterThanOrEqual(left.bottom);
   });
+
+  it("puts what belongs to a finished row apart", async () => {
+    writePlan({ ids: ["guest-link", "email"] });
+    await render(PlanQuestion, {
+      stage: "hub",
+      owner: true,
+      known: { closed: new Set(["audience"] as const) },
+      ...parts,
+    });
+
+    await expect.element(question()).toBeVisible();
+    expect(listed("You finished the steps for these, or set them aside.")).toEqual([
+      "A guest link",
+    ]);
+  });
 });

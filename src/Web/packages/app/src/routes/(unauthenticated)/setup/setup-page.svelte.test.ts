@@ -1148,6 +1148,16 @@ describe("the plan of a setup guide link", () => {
     await expect.element(page.getByTestId("stub-planned")).toMatchTextContent(/^loop$/);
   });
 
+  it("sends an app to the guide when the person selects the Nightscout path", async () => {
+    writePlan({ ids: ["loop"] });
+    await render(SetupPage);
+    await ask().click();
+    await skipButton().click();
+    await expect.element(line()).toMatchTextContent("In your plan: Loop, in step 4.");
+    await migrationCard().click();
+    await expect.element(line()).toMatchTextContent(/^Move Loop with the guide\./);
+  });
+
   describe("over a reload", () => {
     const signedIn = {
       effectivePermissions: ["*"],

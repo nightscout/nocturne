@@ -39,4 +39,16 @@ describe("PlanInSteps", () => {
       "Move Loop with the guide. The people who look at Nightscout move first."
     );
   });
+
+  it("says it beside a mark in the setup list too", async () => {
+    const { container } = await render(PlanInSteps, {
+      parts: planParts(["loop", "guest-link"], {
+        stage: "core",
+        connected: new Set(["nightscout"]),
+      }),
+      steps: { current: 3, path: 1, connect: 2, source: null, configuring: null },
+    });
+
+    expect(collapsed(container.textContent)).toMatch(/^In your plan: Sharing, .* Move Loop with/);
+  });
 });
