@@ -10,7 +10,7 @@
     migrationRunNote,
     migrationRunNoteIsFault,
   } from "#lib/migration/migration-failure-copy.svelte.js";
-  import { findSessionJob } from "../migration-session";
+  import { resumeMigration } from "../migration-session";
   import CollectionLanes from "#lib/components/migration/CollectionLanes.svelte";
   import TimeRemaining from "#lib/components/migration/TimeRemaining.svelte";
   import { Progress } from "#lib/components/ui/progress/index.js";
@@ -84,7 +84,7 @@
 
       if (!resolvedJobId) {
         try {
-          resolvedJobId = findSessionJob(await fresh(migrationRemote.getHistory()));
+          resolvedJobId = await resumeMigration();
         } catch (err) {
           error = describeRemoteError(err, "Could not look for the import.", CODED_READ_SURFACE);
           loading = false;

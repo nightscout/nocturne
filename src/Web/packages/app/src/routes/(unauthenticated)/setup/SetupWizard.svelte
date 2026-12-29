@@ -1,10 +1,10 @@
 <script lang="ts">
   import { browser } from "$app/env";
-  import { goto } from "$app/navigation";
+  import { beforeNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
@@ -32,6 +32,7 @@
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { resumeMigration, startOrResumeMigration } from "./migration-session";
   import { clearSetupProgress, readSetupProgress, writeSetupProgress } from "./setup-progress";
+  import type { SetupResume } from "./setup-resume";
   import { setupRefusalMessage } from "./setup-refusal.svelte";
   import { holdsUnsavedSignIn } from "#lib/components/auth/unsaved-sign-in.js";
   import { FormError } from "#lib/forms/index.js";
@@ -65,6 +66,13 @@
   import Finish, { type ImportResult, type SourceResult } from "./steps/Finish.svelte";
   import StepArtwork, { type StepArt } from "./StepArtwork.svelte";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
+
+  let {
+    staysAtEnd = $bindable(false),
+  }: {
+    /** The end of setup is on screen, although the server has the hub for this address by now. */
+    staysAtEnd?: boolean;
+  } = $props();
 
   // Auth check is handled server-side in +page.server.ts:
   // - setupRequired=true → show two-step setup (tenant identity → account creation)
@@ -283,6 +291,7 @@
     stepIndex = index;
     furthestStep = Math.max(furthestStep, index);
     importSettled = false;
+    resumed = false;
   }
 
   /** The steps after this one belong to the path, so another path has not reached any of them. */
@@ -332,6 +341,37 @@
     };
   });
 
+  // ── What the site already has ───────────────────────────────────────
+  const resume: SetupResume | null = page.data?.resume ?? null;
+  const resumePath =
+    resume?.step === "finish" ? resume.path : resume?.step ? "migration" : undefined;
+  let resumed = $state(false);
+
+  /** Opens the first step that is still to do, for a person who comes back without a place here. */
+  function openAtResume(point: SetupResume) {
+    pickedPath = resumePath ?? null;
+    stepIndex = steps.findIndex(({ id }) => id === point.step);
+    furthestStep = stepIndex;
+    nightscoutConnected = point.step === "units" || ("nightscout" in point && point.nightscout);
+    if (point.step === "import") migrationJobId = point.jobId;
+    if (point.step === "finish") {
+      if (point.path === "migration") importResult = point.importResult;
+      else sourceResult = point.source;
+    }
+    resumed = true;
+  }
+
+  // Before the first render, so the server already sends the right step.
+  if (resume) untrack(() => openAtResume(resume));
+
+  const alreadyDone = $derived.by(() => {
+    if (!resumed || !resume) return null;
+    if (resume.step === "units")
+      return "Nightscout is already connected. The import starts after this step.";
+    if (resume.step !== "import" || importSettled) return null;
+    return resume.live ? "The import from Nightscout is still running." : null;
+  });
+
   // ── Progress over a reload ──────────────────────────────────────────
   let progressRestored = $state(false);
 
@@ -344,7 +384,13 @@
 
   async function restoreProgress() {
     const stored = readSetupProgress(STEPS);
-    if (!stored) return;
+    if (!stored || isBehindSite(stored)) {
+      if (resume?.step === "import" && resume.live) watchImport(resume.jobId);
+      return;
+    }
+    resumed = false;
+    migrationJobId = undefined;
+    recorded = stored.recorded;
     pickedPath = stored.path;
     furthestStep = stored.furthest;
     sourceResult = stored.source;
@@ -359,8 +405,17 @@
     else stepIndex = stored.step;
   }
 
+  /** Whether setup went further in another browser, on the path this tab is on, than here. */
+  function isBehindSite(stored: NonNullable<ReturnType<typeof readSetupProgress>>) {
+    return (
+      resumePath !== undefined &&
+      (stored.path ?? resumePath) === resumePath &&
+      stored.furthest < STEPS[resumePath].findIndex(({ id }) => id === resume?.step)
+    );
+  }
+
   /**
-   * Goes on watching the import this session started. A reload is no request to start one, so with
+   * Goes on watching the import of this setup. A reload is no request to start one, so with
    * none to watch the person is on the step before, whose Continue starts it.
    */
   async function restoreImport(importIndex: number) {
@@ -377,7 +432,7 @@
   }
 
   $effect(() => {
-    if (!progressRestored || setupRequired) return;
+    if (!progressRestored || setupRequired || left) return;
     const step = steps[stepIndex];
     const furthest = steps[furthestStep];
     if (!step || !furthest) return;
@@ -389,14 +444,62 @@
         path === "fresh" ? selectedConnectorId : nightscoutConnected ? MIGRATION_CONNECTOR : null,
       source: sourceResult,
       importResult,
+      recorded,
     });
   });
 
-  /** Records setup as finished. A finished setup has no progress to go back to. */
+  // ── The end of setup ────────────────────────────────────────────────
+  let recorded = $state(false);
+  let recording: Promise<boolean> | undefined;
+  let recordFailed = $state(false);
+
+  /** Records setup as complete, once, and says whether the server has it. */
+  function recordSetup(): Promise<boolean> {
+    if (recorded) return Promise.resolve(true);
+    recording ??= markSetupComplete()
+      .then(
+        (result) => result?.completed === true,
+        () => false
+      )
+      .then((completed) => {
+        recorded = completed;
+        recording = undefined;
+        return completed;
+      });
+    return recording;
+  }
+
+  $effect(() => {
+    if (progressRestored && currentStep?.id === "finish") untrack(() => void recordAtEnd());
+  });
+
+  // The person can close the page here, so the end is recorded on arrival and not on the way out.
+  async function recordAtEnd() {
+    recordFailed = false;
+    recordFailed = !(await recordSetup());
+  }
+
+  $effect(() => {
+    if (recorded) staysAtEnd = true;
+  });
+
+  let left = $state(false);
+
+  /** A setup that is recorded and left has no place to go back to. */
+  function forgetProgress() {
+    left = true;
+    clearSetupProgress();
+  }
+
+  // A reload keeps the end on screen. Going on to another page is the end of it.
+  beforeNavigate(({ willUnload }) => {
+    if (recorded && !willUnload) forgetProgress();
+  });
+
   async function finishSetup() {
-    const result = await markSetupComplete();
-    if (result?.completed) clearSetupProgress();
-    return result;
+    const completed = await recordSetup();
+    if (completed) forgetProgress();
+    return completed;
   }
 
   function handleBack() {
@@ -487,14 +590,11 @@
 
   // The core ends on the setup hub, which /setup serves only once the server has recorded the
   // core as complete; until then /setup is still the core, so a failure stays here to be retried.
-  let continueFailed = $state(false);
   async function handleContinueToHub() {
-    continueFailed = false;
-    const result = await finishSetup().catch(() => undefined);
-    if (!result?.completed) {
-      continueFailed = true;
-      return;
-    }
+    await recordAtEnd();
+    if (recordFailed) return;
+    forgetProgress();
+    staysAtEnd = false;
     await goto(resolve("setup"), { refreshAll: true });
   }
 
@@ -538,8 +638,8 @@
   // deliberate action after the user connects their source) rather than auto-firing inside the
   // progress view, so it runs in the onboarding tenant's own request context.
 
-  // startOrResumeMigration reuses a job still in flight or one this session completed, so a
-  // failed job is replaced rather than watched again.
+  // startOrResumeMigration reuses an import that is running or that finished, so a failed one is
+  // replaced rather than watched again.
   async function startImport() {
     if (path !== "migration" || !nightscoutConnected) return;
     try {
@@ -563,8 +663,7 @@
   // the app's own notice follows the rest of the run. Where the server cannot record setup as
   // finished, the finish step says the same and offers the retry.
   async function handleRecentDataReady() {
-    const result = await finishSetup().catch(() => undefined);
-    if (!result?.completed) {
+    if (!(await finishSetup())) {
       goToFinish();
       return;
     }
@@ -676,6 +775,15 @@
                 />
                 {#if setupRequired}
                   <FormError issues={refusal} focusOnShow class="mx-4 mt-4" />
+                {/if}
+                {#if alreadyDone}
+                  <p
+                    class="mx-4 mt-4 text-center text-sm text-muted-foreground"
+                    role="status"
+                    data-testid="already-done"
+                  >
+                    {alreadyDone}
+                  </p>
                 {/if}
                 {#if activeStep?.id === "tenant"}
                   <TenantIdentity onComplete={handleTenantCreated} />
@@ -821,7 +929,7 @@
                     {importResult}
                     {voice}
                     onContinue={handleContinueToHub}
-                    {continueFailed}
+                    continueFailed={recordFailed}
                     onTakeTour={handleTakeTour}
                   />
                 {/if}
