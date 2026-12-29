@@ -184,10 +184,11 @@ describe("a plan from before", () => {
   };
   const byLink = () => guide.adopt(readCopy(copyFragment(guide))!);
   const bySwitch = () => {
-    setCounts(false);
-    guide.forgetTimes();
-    setCounts(true);
-    guide.countOn();
+    for (const on of [false, true]) {
+      show(CountNote, {});
+      document.querySelector<HTMLElement>("[role=switch]")!.click();
+      expect(counts()).toBe(on);
+    }
   };
 
   it.each([

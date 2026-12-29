@@ -1,3 +1,5 @@
+import { INSTALL_STEP_KINDS } from "../install/guide-ids.js";
+
 /*
  * The parts and the kinds of step of a plan. They stand apart from the plan, because the list of
  * events that this site may send has them too, and each page of the site loads that list.
@@ -22,8 +24,7 @@ export type ChapterId = (typeof CHAPTER_IDS)[number];
 export const STEP_KINDS = [
   "prepare",
   "sign-up-provider",
-  "get-domain",
-  "install-server",
+  ...INSTALL_STEP_KINDS,
   "open-site",
   "finish-first-run",
   "connect-in-setup",

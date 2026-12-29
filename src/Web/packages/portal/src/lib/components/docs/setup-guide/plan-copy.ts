@@ -46,7 +46,10 @@ function known(answers: Answers, open: readonly string[]): Pick<PlanCopy, "answe
 /** Each step that can count for these answers, also after the first-run setup of the site. */
 function stepsFor(answers: Answers): string[] {
   const { selections } = readAnswers(answers);
-  const plans = [planFor(selections), planFor({ ...selections, hasSite: true })];
+  // The link does not say what domain the person has, and one of their own adds steps.
+  const plans = [{}, { ownDomain: true }, { hasSite: true }].map((more) =>
+    planFor({ ...selections, ...more })
+  );
   return [
     ...plans.flatMap(({ chapters }) => chapters.flatMap(({ steps }) => steps.map(({ id }) => id))),
     ...(selections.hosting ? setupEnds(selections.hosting) : []),

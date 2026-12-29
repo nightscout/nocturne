@@ -24,7 +24,7 @@
 
 <div class="not-prose mb-4">
   <RadioGroup bind:value={place} aria-label={LABEL} class="sm:grid-cols-2">
-    {#each places as { id, title, description, ...look } (id)}
+    {#each places as { id, title, description, facts, ...look } (id)}
       <ChoiceCard value={id}>
         <span class="flex items-center gap-3 pr-7">
           <NodeTile node={look} />
@@ -33,6 +33,7 @@
             {#if description}
               <span class="mt-1 block text-sm text-muted-foreground">{description}</span>
             {/if}
+            <span class="mt-1 block text-sm text-muted-foreground">{facts}</span>
           </span>
         </span>
       </ChoiceCard>

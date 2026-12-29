@@ -63,7 +63,9 @@
     id="docs-site-hint"
     class="m-0 text-xs {invalid ? 'text-destructive' : 'text-muted-foreground'}"
   >
-    {#if invalid}
+    {#if invalid && docsSite.isExample}
+      This is an example. Put your own name in place of “yourname”.
+    {:else if invalid}
       Enter only the domain, for example {SITE_PLACEHOLDER}.
     {:else if docsSite.valid}
       Links and commands in the docs go to this site. This browser keeps it.

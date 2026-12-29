@@ -2,32 +2,6 @@
   import Callout from '@nocturne/cms/components/Callout.svelte';
 </script>
 
-On the **Configuration** tab of the app, set **Domain** to your domain, such as
-`nocturne.example.com`. Then select one of the three ways to serve HTTPS:
-
-| HTTPS option | Use it when | What to do |
-| --- | --- | --- |
-| `lets_encrypt` | Nocturne is reachable from the internet. | On your router, forward ports 80 and 443 to Home Assistant. Create the two DNS records below. |
-| `certificate_files` | You have a certificate for the domain in `/ssl`, for example from the Let's Encrypt app. | Set **Certificate file** and **Private key file**. |
-| `reverse_proxy` | You already use a reverse proxy, such as the NGINX Proxy Manager app or the Cloudflared app. | In the **Network** section, clear ports 80 and 443. Then configure your proxy as described below. |
-
-Select **Save**.
-
-### DNS records
-
-For a domain under `duckdns.org`, set **Domain** to a name under your DuckDNS name,
-such as `nocturne.yourname.duckdns.org`. DuckDNS answers for every name under yours,
-so you do not create records. The DuckDNS app keeps the record pointed at your
-public address.
-
-For any other domain, create two **A** records at your domain provider. Both point at
-the public IP address of your home network:
-
-```text
-nocturne.example.com      A   <your public IP address>
-*.nocturne.example.com    A   <your public IP address>
-```
-
 ### Certificate files
 
 The certificate must include the domain. A certificate that also includes

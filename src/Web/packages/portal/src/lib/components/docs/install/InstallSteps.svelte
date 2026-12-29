@@ -17,8 +17,7 @@
   const guide = requireInstallGuide();
   const sections = $derived(
     installSections(id, guide).filter(
-      (section) =>
-        !section.onlyInSetupGuide && (section.id === "before-you-start") === (place === "above-bar")
+      (section) => (section.id === "before-you-start") === (place === "above-bar")
     )
   );
 </script>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import More from "../More.svelte";
   import Callout from "@nocturne/cms/components/Callout.svelte";
   import CodeBlock from "../../CodeBlock.svelte";
   import Domain from "../Domain.svelte";
@@ -38,16 +39,18 @@
     tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not
     accept it, you can paste another.
   </p>
-  <p class="text-muted-foreground mb-4">
-    The server keeps the token in <code class={CODE}>/opt/nocturne/install.env</code>, which only
-    root can read. Every five minutes, the server compares its public address with the last one it
-    sent to DuckDNS. If the address changed, the server changes the record. The token controls every
-    name on your DuckDNS account. If you do not want the server to keep it, press Enter at the token
-    prompt and set the record yourself. To remove a token that the server keeps, delete the value
-    after <code class={CODE}>DUCKDNS_TOKEN=</code> in that file. If you set
-    <code class={CODE}>PUBLIC_IP</code>, the server does not keep the token. On a server that
-    already runs Nocturne, download the installer again and run it to give it the token.
-  </p>
+  <More>
+    <p class="text-muted-foreground mb-4">
+      The server keeps the token in <code class={CODE}>/opt/nocturne/install.env</code>, which only
+      root can read. Every five minutes, the server compares its public address with the last one it
+      sent to DuckDNS. If the address changed, the server changes the record. The token controls
+      every name on your DuckDNS account. If you do not want the server to keep it, press Enter at
+      the token prompt and set the record yourself. To remove a token that the server keeps, delete
+      the value after <code class={CODE}>DUCKDNS_TOKEN=</code> in that file. If you set
+      <code class={CODE}>PUBLIC_IP</code>, the server does not keep the token. On a server that
+      already runs Nocturne, download the installer again and run it to give it the token.
+    </p>
+  </More>
 {/if}
 <p class="text-muted-foreground mb-4">
   The installer waits ten minutes for the DNS records. If they are not ready then, the installer
@@ -86,11 +89,13 @@
   </ul>
   <CodeBlock code={installScript} class="mt-2" maxHeight="400px" />
 </details>
-<Callout type="info" title="If anything goes wrong, run it again">
-  <p>
-    Running the installer a second time is the fix for almost any failure. Each step checks before
-    it acts, and it does not change keys or passwords that exist. It remembers your domain. The
-    installer is also on the server as a command:
-  </p>
-  <CodeBlock code={REPAIR_COMMAND} class="mt-2" />
-</Callout>
+<More>
+  <Callout type="info" title="If anything goes wrong, run it again">
+    <p>
+      Running the installer a second time is the fix for almost any failure. Each step checks before
+      it acts, and it does not change keys or passwords that exist. It remembers your domain. The
+      installer is also on the server as a command:
+    </p>
+    <CodeBlock code={REPAIR_COMMAND} class="mt-2" />
+  </Callout>
+</More>
