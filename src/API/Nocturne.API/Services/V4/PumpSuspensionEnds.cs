@@ -64,6 +64,10 @@ internal sealed class PumpSuspensionEnds(
     public bool MayBeCut(StateSpan span, PumpModeSpanClock.Transition? opener = null) =>
         EndedByARecord(span, opener) || endedByAStatus?.Contains(span) == true;
 
+    /// <summary>The first resume the fold read that is dated after <paramref name="at"/>, if any.</summary>
+    public PumpModeSpanClock.Transition? FirstResumeAfter(DateTime at) =>
+        resumes.Where(r => r.At > at).OrderBy(r => r.At).Cast<PumpModeSpanClock.Transition?>().FirstOrDefault();
+
     /// <summary>Whether <paramref name="at"/> falls inside a suspension that has an end.</summary>
     public bool Holds(DateTime at) => pumpModes.Any(s =>
         PumpModeLines.IsSuspension(s.State) && s.StartTimestamp < at && EndOf(s) > at);

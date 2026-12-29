@@ -594,7 +594,7 @@ internal sealed class PumpSuspensionFold
     /// <summary>
     /// Ends at its own start each suspension that repeats, after a resume event, the one that event ended
     /// (<see cref="ResumedRun"/>), and returns those it changed. An end a person set stays. One that the store had ended at
-    /// such a suspension, as that of a suspend event, ends with the run, if no other suspension ends it sooner.
+    /// such a suspension, as that of a suspend event, ends with the run, if no other record ends it sooner.
     /// </summary>
     public IReadOnlyList<StateSpan> EndRepeated()
     {
@@ -613,7 +613,9 @@ internal sealed class PumpSuspensionFold
                 changed.Add(span);
                 foreach (var released in before.Where(s => _ends.EndOf(s) != span.StartTimestamp))
                 {
-                    if ((released.StartTimestamp < run.Resume.At ? run.Resume : run.End) is not { } resume
+                    var last = released.StartTimestamp < run.Resume.At ? run.Resume : run.End;
+                    var first = _ends.FirstResumeAfter(released.StartTimestamp);
+                    if ((first is null || last?.At <= first.Value.At ? last : first) is not { } resume
                         || PumpModeSpanClock.EndAt(released, resume, _openerOf(released)) is not { } end || _ends.EndOf(released) <= end)
                         continue;
                     End(released, end);
