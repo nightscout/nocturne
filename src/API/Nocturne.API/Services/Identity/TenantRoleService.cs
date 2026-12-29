@@ -173,20 +173,13 @@ public partial class TenantRoleService(
         if (role.Slug == RoleSeeds.Owner)
             return DeleteRoleResult.OwnerProtected;
 
-        if (role.MemberCount > 0)
-        {
-            var affected = (await members.ListMembersAsync(tenantId, ct))
-                .Where(m => m.Roles.Any(r => r.RoleId == roleId));
-            if (affected.Any(m => !m.EffectivePermissions(excludingRoleId: roleId).Any()))
-                return DeleteRoleResult.LeavesMembersWithNone;
-        }
-
         try
         {
             return await members.DeleteRoleAsync(tenantId, roleId, caller, time.GetUtcNow().UtcDateTime, ct) switch
             {
                 RoleChangeOutcome.Changed => DeleteRoleResult.Deleted,
                 RoleChangeOutcome.HeldByTeam => DeleteRoleResult.HeldByTeam,
+                RoleChangeOutcome.LeavesMembersWithNone => DeleteRoleResult.LeavesMembersWithNone,
                 _ => DeleteRoleResult.NotFound,
             };
         }

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { env } from "../helpers/env.ts";
-import { seedTenant, type Tenant } from "../helpers/tenant.ts";
+import { approvingTheMocks, okAsPlatformAdmin, seedTenant, type Tenant } from "../helpers/tenant.ts";
 import { NIGHTSCOUT_API_SECRET_HEADER } from "../../mocks/vendors/nightscout.ts";
 
 // Mirrors e2e/mocks/vendors/nightscout.ts, which serves 48 hours of five-minute readings.
@@ -40,7 +40,7 @@ describe("Nightscout connector", () => {
 
   beforeAll(async () => {
     tenant = await seedTenant();
-    await tenant.api.ok("PUT", "/api/v4/connectors/config/nightscout", {
+    await okAsPlatformAdmin(tenant, "PUT", approvingTheMocks("/api/v4/connectors/config/nightscout"), {
       url: `${env.mocksUrlFromApi}/nightscout`,
       enabled: true,
     });
@@ -92,7 +92,7 @@ describe("Nightscout connector", () => {
 
   it("reports a wrong secret as a failed sync instead of storing anything", async () => {
     const other = await seedTenant();
-    await other.api.ok("PUT", "/api/v4/connectors/config/nightscout", { url: `${env.mocksUrlFromApi}/nightscout`, enabled: true });
+    await okAsPlatformAdmin(other, "PUT", approvingTheMocks("/api/v4/connectors/config/nightscout"), { url: `${env.mocksUrlFromApi}/nightscout`, enabled: true });
     await other.api.ok("PUT", "/api/v4/connectors/config/nightscout/secrets", { apiSecret: "not-the-secret" });
 
     const res = await other.api.post<SyncResult>("/api/v4/services/connectors/nightscout/sync", {});

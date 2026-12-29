@@ -69,7 +69,7 @@ internal static class AapsVocabulary
         }
 
         return sent.ValueKind == JsonValueKind.Number && MgdlFrom.TryGetValue(name, out var mgdlFrom)
-            && sent.TryGetDecimal(out var glucose) && glucose < mgdlFrom
+            && sent.TryGetDecimal(out var glucose) && glucose > 0 && glucose < mgdlFrom
                 ? JsonSerializer.SerializeToElement(glucose * GlucoseConstants.MgdlPerMmolDecimal)
                 : sent;
     }

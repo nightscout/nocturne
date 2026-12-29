@@ -3,6 +3,7 @@
 using Aspire.Hosting.Docker.Resources.ServiceNodes;
 using Aspire.Hosting.Publishing;
 using Aspire.Hosting.Yarp;
+using Yarp.ReverseProxy.Configuration;
 using Aspire.Hosting.Yarp.Transforms;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
@@ -327,7 +328,7 @@ class Program
         var trustedProxies = builder.AddParameter("trusted-proxies", "127.0.0.1/32")
             .WithPublishMetadata(
                 "Trusted proxy ranges",
-                "Space-separated CIDRs of a CDN in front of this deployment, e.g. Cloudflare's published ranges. Decides whose CF-Connecting-IP header is believed; leave as-is unless a CDN is present, and never set it empty.",
+                "Space-separated CIDRs of a CDN in front of this deployment, e.g. Cloudflare's published ranges. Decides whose X-Forwarded-For header is believed; leave as-is unless a CDN is present, and never set it empty.",
                 defaultValue: "127.0.0.1/32");
 
         // Sources allowed to frame the signed-in app. Empty forbids framing it; share links and
@@ -873,6 +874,26 @@ class Program
 
                 // Dev-only admin endpoints → API (not remote functions)
                 ApplyEdgeTransforms(yarp.AddRoute("/api/v4/dev-only/{**catch-all}", api.GetEndpoint("http")));
+
+                foreach (var version in new[] { "v1", "v2", "v3" })
+                {
+                    var route = yarp.AddRoute($"/api/{version}/{{**catch-all}}", api.GetEndpoint("http"));
+                    route.WithMatchHeaders(new RouteHeader
+                    {
+                        Name = "Cookie",
+                        Values = [],
+                        Mode = HeaderMatchMode.NotExists,
+                    });
+                    ApplyEdgeTransforms(route);
+                    foreach (var header in new[]
+                    {
+                        "X-Instance-Key",
+                        "X-Instance-Service",
+                        "X-Nocturne-Client-Ip",
+                        "X-Nocturne-Client-Ip-Signature",
+                    })
+                        route.WithTransformRequestHeaderRemove(header);
+                }
 
                 // Platform-admin tenant-access grant → API (sets the .basedomain grant cookie on a
                 // browser navigation; must come before /api/ → web catch-all)

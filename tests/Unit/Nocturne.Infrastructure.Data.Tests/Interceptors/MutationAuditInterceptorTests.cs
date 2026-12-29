@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -301,6 +302,25 @@ public class MutationAuditInterceptorTests : IDisposable
         // Ignored fields should be absent
         snapshot.Should().NotContainKey("SysCreatedAt");
         snapshot.Should().NotContainKey("SysUpdatedAt");
+    }
+
+    [Fact]
+    public async Task TherapySettings_LoopSettingsAndUnmappedProperties_AreRecordedRedacted()
+    {
+        using var context = CreateContext();
+        context.TherapySettings.Remove(new TherapySettingsEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenantId,
+            LoopSettingsJson = """{"deviceToken":"token-1"}""",
+            AdditionalPropertiesJson = """{"deviceToken":"token-2"}""",
+        });
+
+        await InvokeSavingChanges(context);
+
+        var changes = context.ChangeTracker.Entries<MutationAuditLogEntity>().Single().Entity.ChangesJson;
+        changes.Should().Contain("LoopSettingsJson").And.Contain("AdditionalPropertiesJson").And.Contain("[redacted]");
+        changes.Should().NotContain("token-");
     }
 
     [Fact]
@@ -690,6 +710,26 @@ public class MutationAuditInterceptorTests : IDisposable
         var log = context.ChangeTracker.Entries<MutationAuditLogEntity>()
             .Select(e => e.Entity).Single();
         log.EntityType.Should().Be("TestSensorGlucose");
+    }
+
+    [Fact]
+    public async Task ARecordThatHoldsAnInfinity_CanBeCorrectedAndDeleted()
+    {
+        using var context = CreateContext();
+        var entity = new TestSensorGlucoseEntity { Id = Guid.CreateVersion7(), TenantId = _tenantId, GlucoseValue = double.PositiveInfinity };
+        context.TestSensorGlucoses.Add(entity);
+        await context.SaveChangesAsync();
+
+        using var correcting = CreateContext();
+        (await correcting.TestSensorGlucoses.FindAsync(entity.Id))!.GlucoseValue = 120;
+        await InvokeSavingChanges(correcting);
+
+        using var deleting = CreateContext();
+        deleting.TestSensorGlucoses.Remove((await deleting.TestSensorGlucoses.FindAsync(entity.Id))!);
+        await InvokeSavingChanges(deleting);
+
+        foreach (var saved in new[] { correcting, deleting })
+            saved.ChangeTracker.Entries<MutationAuditLogEntity>().Single().Entity.ChangesJson.Should().Contain("\"Infinity\"");
     }
 
     [Fact]

@@ -1187,6 +1187,20 @@ public class DeviceStatusV3StoredStatusIntegrationTests : ApiIntegrationTestBase
         (await StatusIsStoredAsync(device)).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task A_permanent_delete_keeps_a_full_override_whose_status_sent_a_multiplier_no_decimal_holds()
+    {
+        var client = CreateAuthenticatedClient();
+        var device = $"loop://full-{Guid.NewGuid():N}";
+        var at = Now(45);
+        var apsId = await PostV4StatusAsync(client, device, at, """{"active":true,"name":"Exercise","multiplier":1e29}""");
+        await PostV4OverrideAsync(client, device, at, MongoObjectId.FromGuid(apsId), multiplier: 1);
+
+        await EraseAsync(client, apsId.ToString());
+
+        (await SpansOfAsync(device)).Should().ContainSingle().Which.DeletedAt.Should().NotBeNull();
+    }
+
     private const string SentOverride = """{"active":true,"name":"Exercise","multiplier":0.6}""";
 
     // 5.6 mmol/L as an uploader converts it: more digits than a decimal read of a double keeps.

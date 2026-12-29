@@ -138,7 +138,7 @@ public sealed class DailyJobsPostgresTests(DailyJobsPostgresTests.Database datab
         switch (job)
         {
             case SoftDeleteCleanupJob.JobName:
-                db.BodyWeights.Add(new BodyWeightEntity
+                var weight = db.BodyWeights.Add(new BodyWeightEntity
                 {
                     Id = Guid.CreateVersion7(),
                     TenantId = tenant,
@@ -146,6 +146,7 @@ public sealed class DailyJobsPostgresTests(DailyJobsPostgresTests.Database datab
                     WeightKg = 70,
                     DeletedAt = DateTime.UtcNow.AddDays(-40),
                 });
+                weight.Property(NocturneDbContext.DeletedByUserProperty).CurrentValue = true;
                 break;
             case AuditRetentionJob.JobName:
                 db.ReadAccessLog.Add(new ReadAccessLogEntity

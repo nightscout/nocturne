@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Analytics;
@@ -105,7 +107,7 @@ public class CgmComparisonController : ControllerBase
         result.StartDate = startUtc;
         result.EndDate = endUtc;
 
-        return Ok(result);
+        return Ok(ReportRecordsReadScopeGuard.Redact(result, HttpContext.GetGrantedScopes()));
     }
 
     private Task<IEnumerable<SensorGlucose>> ReadAsync(

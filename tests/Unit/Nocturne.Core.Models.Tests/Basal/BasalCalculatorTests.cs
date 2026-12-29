@@ -451,4 +451,48 @@ public class BasalCalculatorTests
             .Should().Equal([(start, inForceAtStart), .. steps.Where(s => s.Item1 > start)]);
         segs.Sum(s => s.Units).Should().BeApproximately(expectedUnits, 1e-9);
     }
+
+    [Theory]
+    [InlineData("UTC", 0)]
+    [InlineData("Europe/London", 0)]
+    [InlineData("Europe/London", 5_400_000)]
+    [InlineData("America/Santiago", -3_600_000)]
+    public void Every_segment_reads_the_entry_in_force_at_its_start_whatever_the_order_entries_are_listed_in(string tz, long timeshiftMs)
+    {
+        var random = new Random(7);
+        var entries = Enumerable.Range(0, 40)
+            .Select(i => new ScheduleEntry { TimeAsSeconds = random.Next(1, 48) * 1_800, Value = i })
+            .ToList();
+        var window = new BasalWindow(Jan15Midnight, Jan15Midnight + 330 * DayMs);
+
+        var segments = BasalCalculator.BuildSegments(
+            window, [Assign(window.StartMills, window.EndMills, entries, timeshiftMs: timeshiftMs, tz: tz)]).ToList();
+
+        segments[0].StartMills.Should().Be(window.StartMills);
+        segments[^1].EndMills.Should().Be(window.EndMills);
+        segments.Zip(segments.Skip(1)).Should().OnlyContain(pair =>
+            pair.First.EndMills == pair.Second.StartMills && pair.First.StartMills < pair.First.EndMills);
+        var zone = TimeZoneInfo.FindSystemTimeZoneById(tz);
+        foreach (var segment in segments)
+        {
+            ScheduleEntryTime.TryEntryAt(
+                entries, ScheduleEntryTime.SecondsOfDay(segment.StartMills + timeshiftMs, zone), e => e.TimeAsSeconds!.Value, out var inForce);
+            segment.ScheduledUnitsPerHour.Should().Be(inForce.Value);
+        }
+    }
+
+    [Fact]
+    public void A_year_of_a_long_schedule_is_cut_without_reading_the_whole_schedule_at_every_cut()
+    {
+        var entries = Enumerable.Range(0, 1_440).Select(i => new ScheduleEntry { TimeAsSeconds = i * 60, Value = i }).ToList();
+        var window = new BasalWindow(Jan15Midnight, Jan15Midnight + 365 * DayMs);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var allocated = GC.GetAllocatedBytesForCurrentThread();
+
+        var count = BasalCalculator.BuildSegments(window, [Assign(window.StartMills, window.EndMills, entries)]).Count();
+
+        count.Should().Be(365 * 1_440);
+        (GC.GetAllocatedBytesForCurrentThread() - allocated).Should().BeLessThan(60_000_000);
+        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(4));
+    }
 }

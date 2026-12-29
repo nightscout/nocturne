@@ -79,7 +79,8 @@ public class ExternalNotificationsController(
     }
 
     /// <summary>
-    /// Withdraws the app's notice of <paramref name="key"/>: archives it for every member it reached.
+    /// Withdraws the app's notice of <paramref name="key"/>: archives it for every member it reached, or, for
+    /// an app a member who is no owner or administrator granted, for that member.
     /// The key stays used, so sending it again sends nothing.
     /// </summary>
     [HttpDelete("{key}")]
@@ -95,7 +96,8 @@ public class ExternalNotificationsController(
         if (resolved.Refusal is { } refusal)
             return this.ExternalNotificationProblem(refusal);
 
-        var outcome = await notifications.WithdrawAsync(resolved.Sender!, HttpContext.GetTenantContext()!, key, ct);
+        var outcome = await notifications.WithdrawAsync(
+            resolved.Sender!, HttpContext.GetTenantContext()!, key, HttpContext.GetAuthContext()!.SubjectId, ct);
         return outcome.Refusal is { } refused ? this.ExternalNotificationProblem(refused) : Ok(outcome.Result);
     }
 

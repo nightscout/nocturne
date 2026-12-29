@@ -167,7 +167,7 @@ public class SensorIntegrityService : ISensorIntegrityService
         {
             // Count distinct local days, consistent with the local-time framing used elsewhere
             // (nocturnal classification). Readings without an offset fall back to UTC.
-            Days = readings.Select(r => r.Timestamp.AddMinutes(r.UtcOffset ?? 0).Date).Distinct().Count(),
+            Days = readings.Select(r => LocalTime(r.Timestamp, r.UtcOffset).Date).Distinct().Count(),
             Clusters = clusters.Count,
             MediumClusters = clusters.Count(c => c.Confidence == ClusterConfidence.Medium),
             HighClusters = clusters.Count(c => c.Confidence == ClusterConfidence.High),
@@ -175,15 +175,15 @@ public class SensorIntegrityService : ISensorIntegrityService
             NocturnalEvents = events.Count(e => e.IsNocturnal),
         };
 
+    private static DateTime LocalTime(DateTime utc, int? utcOffsetMinutes) =>
+        utcOffsetMinutes is { } offset && ValueLimits.IsWithin(offset, ValueLimits.UtcOffsetMinutes) ? utc.AddMinutes(offset) : utc;
+
     private static bool IsNocturnal(DateTime nadirUtc, int? utcOffsetMinutes)
     {
         // Convert to local wall-clock for the nocturnal-window test. When the per-reading offset is
         // unknown we fall back to UTC hour; this can misclassify around the window edges, hence the
         // offset is preferred when present.
-        var local = utcOffsetMinutes.HasValue
-            ? nadirUtc.AddMinutes(utcOffsetMinutes.Value)
-            : nadirUtc;
-        var hour = local.Hour;
+        var hour = LocalTime(nadirUtc, utcOffsetMinutes).Hour;
         return hour >= NocturnalStartHour || hour < NocturnalEndHour;
     }
 }

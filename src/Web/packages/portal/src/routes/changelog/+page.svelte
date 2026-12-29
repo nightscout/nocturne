@@ -69,11 +69,6 @@
   loadChangelog();
 </script>
 
-<svelte:head>
-  <title>Changelog - Nocturne</title>
-  <meta name="description" content="All the latest updates, improvements, and fixes to Nocturne." />
-</svelte:head>
-
 <div class="container mx-auto px-4 py-12">
   <div class="text-center mb-12">
     <Artwork

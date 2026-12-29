@@ -3,12 +3,13 @@ import { AcknowledgedCard, ActiveAlertsCard, AlertCard } from "./alert.js";
 import { cardButtons, cardFields, cardStyles, cardTexts, cardTitle } from "./card.test-utils.js";
 import { decodeActionValue, encodeTenantKey } from "../lib/action-value.js";
 import {
+  AlertPayloadKind,
   Direction,
   MissingTherapySetting,
   SensorRangeSide,
   StateSpanCategory,
   TherapySource,
-  type ActiveExcursionResponse,
+  type ChatActiveAlert,
 } from "@nocturne/api-client";
 import { parseAlertPayload } from "../alerts/parse-dispatch.js";
 import { GlucoseCard } from "./glucose.js";
@@ -55,6 +56,26 @@ const ago = (minutes: number) =>
     style: "narrow",
     numeric: "auto",
   }).format(-minutes, "minute");
+
+describe("names on a card", () => {
+  const name = "<!here> @everyone";
+  const shown = "<\u200B!here> @\u200Beveryone";
+
+  it("names nobody in the chat by the names of a rule and a site", () => {
+    const card = AlertCard({ payload: { ...payload, ruleName: name, subjectName: name } });
+
+    expect(cardTitle(card)).toContain(shown);
+    expect(cardTexts(card)[0]).toContain(shown);
+    expect(
+      cardTitle(AlertCard({ payload: { ...payload, kind: AlertPayloadKind.Held, ruleName: name } }))
+    ).toContain(shown);
+    expect(
+      cardFields(
+        ActiveAlertsCard({ excursions: [{ id: EXCURSION, ruleName: name }], clock: {} })
+      )[0]
+    ).toContain(shown);
+  });
+});
 
 describe("AlertCard button values", () => {
   it("puts every button inside Telegram's callback_data budget", () => {
@@ -577,8 +598,8 @@ describe("ActiveAlertsCard", () => {
   const excursion = (
     id: string,
     ruleName: string,
-    over: Partial<ActiveExcursionResponse> = {}
-  ): ActiveExcursionResponse => ({
+    over: Partial<ChatActiveAlert> = {}
+  ): ChatActiveAlert => ({
     id,
     ruleName,
     startedAt: new Date(Date.now() - 12 * 60_000).toISOString(),

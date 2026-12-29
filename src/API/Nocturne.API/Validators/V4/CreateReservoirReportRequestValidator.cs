@@ -1,4 +1,5 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
 
 namespace Nocturne.API.Validators.V4;
@@ -30,8 +31,10 @@ public class CreateReservoirReportRequestValidator : AbstractValidator<CreateRes
         // readings until overtaken; allow only small clock skew.
         RuleFor(x => x.Timestamp)
             .Must(t => t is null || t <= DateTimeOffset.UtcNow.AddMinutes(5))
-            .WithMessage("Timestamp must not be in the future");
+            .WithMessage("Timestamp must not be in the future")
+            .WithinCalendar();
         RuleFor(x => x.Kind).IsInEnum().WithMessage("Kind must be a valid reservoir report kind");
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
     }

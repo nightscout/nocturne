@@ -32,7 +32,7 @@ public abstract class ConnectorCredentialVerifier<TConfig>(
         TConfig config;
         if (storedSecrets.Count == 0)
         {
-            config = ConnectorConfigurationReader<TConfig>.Seed(_reader.DefaultsWithoutSecrets, configuration);
+            config = ConnectorConfigurationReader<TConfig>.Seed(await _reader.DefaultsWithoutSecretsAsync(ct), configuration);
         }
         else
         {
@@ -49,7 +49,7 @@ public abstract class ConnectorCredentialVerifier<TConfig>(
             {
                 // A stored secret is only ever sent where the tenant's stored configuration already
                 // sends it, so a caller cannot point it at a server of their choosing.
-                var defaults = _reader.DefaultsWithoutSecrets;
+                var defaults = await _reader.DefaultsWithoutSecretsAsync(ct);
                 config = await _reader.ReadConfigurationAsync(defaults, ct)
                          ?? ConnectorConfigurationReader<TConfig>.Seed(defaults, null);
                 if (configuration != null && ConnectorConfigurationReader<TConfig>.WouldChange(config, configuration))

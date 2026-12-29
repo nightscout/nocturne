@@ -270,6 +270,53 @@ public sealed class StateSpanKeyedWriteTests : IDisposable
         _held.Count.Should().Be(0);
     }
 
+    /// <summary>A record's id does not carry the right to write the span that holds it.</summary>
+    [Theory]
+    [InlineData(StateSpanCategory.PumpMode, StateSpanCategory.Exercise)]
+    [InlineData(StateSpanCategory.PumpConnectivity, StateSpanCategory.Override)]
+    [InlineData(StateSpanCategory.DataExclusion, StateSpanCategory.Exercise)]
+    [InlineData(StateSpanCategory.DataExclusion, StateSpanCategory.PumpMode)]
+    [InlineData(StateSpanCategory.TemporaryTarget, StateSpanCategory.PumpMode)]
+    public async Task A_fold_over_a_span_written_with_another_scope_writes_nothing(
+        StateSpanCategory stored, StateSpanCategory sent)
+    {
+        await SeedAsync(Tandem);
+        await StoredAsync(row => row.Category = stored.ToString());
+        var span = Span(Tandem, "Sent", Start.AddMinutes(5), End.AddMinutes(5));
+        span.Category = sent;
+
+        var written = await _repository.BulkUpsertAsync([span], WriteOrigin.Live);
+
+        written.Should().ContainSingle().Which.HeldByAnotherSource.Should().BeTrue();
+        var row = await RowAsync();
+        (row.Category, row.State, row.StartTimestamp, row.EndTimestamp)
+            .Should().Be((stored.ToString(), "Exercise", Start, (DateTime?)End));
+    }
+
+    /// <summary>The override of a device status may write over its own span, and over no other override.</summary>
+    [Theory]
+    [InlineData("devicestatus", Tandem, true)]
+    [InlineData(null, Tandem, true)]
+    [InlineData(null, "manual", false)]
+    [InlineData("treatments", Tandem, false)]
+    public async Task An_override_of_a_device_status_writes_only_over_one_of_a_device_status(
+        string? storedCollection, string storedSource, bool writes)
+    {
+        await SeedAsync(storedSource);
+        await StoredAsync(row =>
+        {
+            row.Category = nameof(StateSpanCategory.Override);
+            row.MetadataJson = storedCollection is null ? "{}" : $$"""{"collection":"{{storedCollection}}"}""";
+        });
+        var span = Span(Tandem, "Sent", Start, End);
+        span.Category = StateSpanCategory.Override;
+        span.Metadata = new Dictionary<string, object> { ["collection"] = "devicestatus" };
+
+        await _repository.BulkUpsertAsync([span], WriteOrigin.Live);
+
+        (await RowAsync()).State.Should().Be(writes ? "Sent" : "Exercise");
+    }
+
     [Fact]
     public async Task A_nightscout_pull_over_a_span_of_another_source_writes_as_a_fold_and_keeps_the_source()
     {

@@ -77,6 +77,44 @@ public class DDataControllerTests
         Assert.Equal(["heart"], response.Activity.Select(a => a.Id));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task EveryRead_NamesThePhoneOfAProfile_OnlyToACallerWhoWritesProfiles(bool writesProfiles)
+    {
+        static Profile Uploaded() => new()
+        {
+            DefaultProfile = "Default",
+            LoopSettings = new LoopProfileSettings { DeviceToken = "loop-token", BundleIdentifier = "com.loop", MaximumBolus = 5 },
+            DeviceToken = "trio-token",
+            BundleIdentifier = "com.trio",
+            TeamId = "TEAM123456",
+            ExtensionData = new() { ["watchDeviceToken"] = System.Text.Json.JsonSerializer.SerializeToElement("watch-token") },
+        };
+        _mockDDataService.Setup(x => x.GetDDataWithRecentStatusesAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DDataResponse { Profiles = [Uploaded()] });
+        _mockDDataService.Setup(x => x.GetDDataFrameAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DDataFrame { Profiles = [Uploaded()] });
+        _mockDDataService.Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DData { Profiles = [Uploaded()] });
+        Grant(writesProfiles ? [Scope.GlucoseRead, Scope.TherapyReadWrite] : [Scope.GlucoseRead, Scope.TherapyRead]);
+
+        object?[] answers =
+        [
+            (await _controller.GetDData(CancellationToken.None)).Result,
+            (await _controller.GetDDataAt(cancellationToken: CancellationToken.None)).Result,
+            (await _controller.GetRawDData(cancellationToken: CancellationToken.None)).Result,
+        ];
+
+        foreach (var answer in answers)
+        {
+            var json = System.Text.Json.JsonSerializer.Serialize(Assert.IsType<OkObjectResult>(answer).Value);
+            Assert.Contains("\"maximumBolus\":5", json);
+            foreach (var named in new[] { "loop-token", "com.loop", "trio-token", "com.trio", "TEAM123456", "watch-token" })
+                Assert.Equal(writesProfiles, json.Contains(named));
+        }
+    }
+
     [Fact]
     public async Task GetDData_ShouldReturnOkResult()
     {
