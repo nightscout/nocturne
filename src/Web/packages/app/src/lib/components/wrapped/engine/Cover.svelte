@@ -170,7 +170,7 @@
       font-size: 12px;
     }
     .start {
-      margin: 0;
+      margin: 10px 0 0;
       padding: 0;
       text-align: left;
     }

@@ -111,7 +111,7 @@
   @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     .coda {
       flex-direction: row;
-      align-items: stretch;
+      align-items: center;
       justify-content: center;
       gap: 24px;
       padding: 0 24px 14px;
@@ -119,6 +119,9 @@
     .card {
       flex: 0 1 560px;
       width: auto;
+      max-height: 340px;
+      margin-block: auto;
+      height: 100%;
       aspect-ratio: auto;
       padding: 12px 18px;
     }

@@ -357,7 +357,7 @@
   }
   @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     .year-count {
-      font-size: 32px;
+      font-size: min(32px, 7dvh);
     }
     .col-fig {
       font-size: 34px;

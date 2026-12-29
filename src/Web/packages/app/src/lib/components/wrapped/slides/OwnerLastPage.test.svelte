@@ -13,7 +13,7 @@
 <StoryPlayer
   slides={(story.slides ?? []).filter((slide) => slide.kind === WrappedSlideKind.Coda)}
   year={2026}
-  dots={[]}
+  dots={(story.dots ?? []).map((d) => ({ day: d.day!, minute: d.minute!, mgdl: d.mgdl! }))}
   days={365}
   rangeLowMgdl={70}
   rangeHighMgdl={180}
