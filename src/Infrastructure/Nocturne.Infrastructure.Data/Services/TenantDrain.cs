@@ -50,11 +50,6 @@ public static class TenantDrain
     private static readonly TimeSpan DeadRowsTimeout = TimeSpan.FromMinutes(5);
 
     /// <summary>
-    /// Tables no entity maps any more, which an upgraded database can still hold a tenant's rows in; children first.
-    /// </summary>
-    private static readonly Walk[] UnmappedTables = [new("discrepancy_details", null, null), new("discrepancy_analyses", null, null)];
-
-    /// <summary>
     /// The order a table's rows are deleted in: by <paramref name="Column"/>, which follows the tenant in an index over
     /// all rows and is never null. Null for a table with no such index, whose batches each start anew.
     /// </summary>
@@ -120,7 +115,7 @@ public static class TenantDrain
 
     internal static IReadOnlyList<Walk> ChildrenFirst(IModel model)
     {
-        var walks = new List<Walk>(UnmappedTables);
+        var walks = new List<Walk>();
         var visited = new HashSet<IEntityType>();
         foreach (var type in model.GetEntityTypes())
             Visit(type);
