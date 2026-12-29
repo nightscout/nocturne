@@ -4,12 +4,13 @@ import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
 import Pen from "@lucide/svelte/icons/pen";
 import Users from "@lucide/svelte/icons/users";
 import { selectedOptions, type Reading } from "./answers.js";
-import type { Plan } from "./plan.js";
+import { productOfSystem } from "./plan.js";
+import { product } from "./products.js";
 import { DISPLAYS, PLACE_IDS } from "./questions.svelte.js";
 import type { Answers, Option, PictureNode, QuestionId, SetupPictureModel } from "./types.js";
 
 /** The picture of the setup. It has an empty place for each part that has no answer yet. */
-export function pictureOf(reading: Reading, answers: Answers, plan: Plan): SetupPictureModel {
+export function pictureOf(reading: Reading, answers: Answers): SetupPictureModel {
   const selected = (id: QuestionId) => selectedOptions(reading, answers, id);
   const node = (id: string, option: Option, detail?: string): PictureNode => ({
     id,
@@ -23,13 +24,16 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
   const [pump] = selected("pump");
   const [app] = selected("app");
   const [runner] = selected("runner");
-  const coversPump = plan.covered.some(({ what }) => what === "pump");
   const devices = [
-    ...(sensor ? [node("sensor", sensor)] : []),
+    ...(sensor
+      ? [node("sensor", sensor, sensor.id === "meter" ? "You enter the values" : undefined)]
+      : []),
     ...(pump ? [node("pump", pump)] : []),
   ];
   // An app on the phone sends the data of the devices behind it.
-  const hub = runner && coversPump && runner.logo ? runner : undefined;
+  const { system } = reading.selections;
+  const by = reading.asker.pump && system ? productOfSystem(reading.asker.pump, system) : null;
+  const hub = by && product(by).role === "app" ? runner : undefined;
   const sends: PictureNode[] = [
     ...(sensor ? [] : [{ id: "empty-in", title: "Glucose", icon: Droplet, empty: true }]),
     ...(hub ? [node("app", hub)] : app ? [node("app", app)] : devices),

@@ -1,8 +1,10 @@
+import * as catalog from "osaid-compatibility-matrix";
 import { describe, expect, it } from "vitest";
 import { planOf, readAnswers, selectedOptions } from "./answers.js";
-import { matrix } from "./matrix.js";
+import { matrix, readMatrix } from "./matrix.js";
+import { systemOptions } from "./plan.js";
 import { PRODUCTS } from "./products.js";
-import { DISPLAYS, PEOPLE, PLACE_IDS, question } from "./questions.svelte.js";
+import { DISPLAYS, PEOPLE, PLACE_IDS, answerElsewhere, question } from "./questions.svelte.js";
 import { QUESTION_IDS, type Answers, type QuestionId } from "./types.js";
 
 const ME: Answers = { who: ["self"], start: ["new"], glucose: ["dexcom-g7"], hosting: ["hosted"] };
@@ -90,13 +92,61 @@ describe("the plan of the answers", () => {
     expect(selectedOptions(reading(odd), odd, "glucose")).toEqual([]);
   });
 
-  it("never waits for a sensor that a person does not have", () => {
-    for (const start of ["new", "nightscout", "nocturne", "both"]) {
-      const plan = planOf(reading({ start: [start], glucose: ["meter"], insulin: ["pen"] }), []);
-      expect(plan.safeToStopAfter).toBe("first-reading");
-      expect(plan.chapters.flatMap(({ asks }) => asks)).toEqual([]);
-      expect(plan.chapters.filter(({ status }) => status !== "to-do")).toEqual([]);
-    }
+  describe("with a meter and no sensor", () => {
+    const treatments: Answers[] = [
+      { insulin: ["pen"] },
+      ...matrix.pumps.flatMap(({ id }) =>
+        systemOptions(id).map((system) => ({ insulin: ["pump"], pump: [id], runner: [system.id] }))
+      ),
+    ];
+    const plans = (start: string) =>
+      treatments.map((answers) =>
+        planOf(reading({ start: [start], glucose: ["meter"], ...answers }), [])
+      );
+
+    it.each(["new", "nocturne"])("%s: the first value is one that a person enters", (start) => {
+      for (const plan of plans(start)) {
+        const first = plan.chapters.find(({ id }) => id === "first-reading")!;
+        expect(first.steps.map(({ kind }) => kind)).toEqual(["enter-meter-value"]);
+        expect(plan.safeToStopAfter).toBe("first-reading");
+        expect(plan.chapters.some(({ id }) => id === "glucose")).toBe(false);
+      }
+    });
+
+    it.each(["new", "nightscout", "nocturne", "both"])("%s: promises no glucose alert", (start) => {
+      for (const plan of plans(start)) {
+        const alerts = plan.chapters.find(({ id }) => id === "alerts")!;
+        expect(alerts.limits).toEqual(["no-glucose-alerts"]);
+        expect(alerts.steps.map(({ kind }) => kind)).toEqual(["keep-device-alarms"]);
+        expect(plan.chapters.flatMap(({ asks }) => asks)).not.toContain("sensor");
+      }
+    });
+
+    it("says so where a person selects it", () => {
+      const meter = question("glucose", reading({}).asker).options.find(({ id }) => id === "meter");
+      expect(meter?.description).toBeTruthy();
+    });
+  });
+
+  it("asks for the app of a sensor that no account has, on the phone of the person", () => {
+    const later = readMatrix({
+      ...catalog,
+      sensors: catalog.sensors.map((sensor) =>
+        sensor.id === "dexcom-one-plus"
+          ? { ...sensor, apps: [{ app: "xdrip" }, { app: "xdrip4ios" }] }
+          : sensor
+      ),
+    });
+    const read = (more: Answers) =>
+      readAnswers({ ...ME, glucose: ["dexcom-one-plus"], ...more }, "", later);
+    expect(reading({ glucose: ["dexcom-one-plus"] }).questions).not.toContain("app");
+    expect(read({}).questions).toContain("app");
+    expect(read({}).asker.sensorApps).toEqual(["xdrip", "xdrip4ios"]);
+    expect(read({ phone: ["android"] }).asker.sensorApps).toEqual(["xdrip"]);
+    expect(read({ app: ["xdrip"] }).selections.products).toEqual(["xdrip"]);
+    // The question stays, so that a person can change its answer.
+    expect(read({ app: ["xdrip"] }).questions).toContain("app");
+    expect(reading({ app: ["xdrip"] }).selections.products).toEqual([]);
   });
 });
 
@@ -148,6 +198,27 @@ describe("the options", () => {
   });
 });
 
+describe("a search at another question", () => {
+  const { asker } = readAnswers({});
+  const at = (query: string) => answerElsewhere("who", query, asker);
+
+  it.each([
+    ["Loop", "Loop", "runner"],
+    ["trio", "Trio", "runner"],
+    ["Omnipod", "Omnipod DASH", "pump"],
+    ["SugarPixel", "SugarPixel", "displays"],
+    ["alexa", "Alexa", "displays"],
+    ["Abbott", "Libre 2", "glucose"],
+  ] as const)("finds %s, also when an earlier answer has to come first", (query, title, id) => {
+    const answers = { insulin: ["pump"], pump: ["omnipod-5"], places: [...PLACE_IDS] };
+    expect(at(query)).toEqual({ title, question: question(id, readAnswers(answers).asker).title });
+  });
+
+  it("finds nothing that the guide does not have", () => {
+    expect(at("zzz")).toBeUndefined();
+  });
+});
+
 describe("a site that went through its first-run setup", () => {
   const [connect] = idsOf({}).filter((id) => id.endsWith("/connect-in-setup"));
 
@@ -162,6 +233,14 @@ describe("a site that went through its first-run setup", () => {
 
   it("keeps its finished part while the source is the same", () => {
     expect(idsOf({}, [connect])).toEqual(idsOf({}));
+  });
+
+  it("stays when the person skipped the sensor there and answers it later", () => {
+    const skipped = idsOf({ glucose: [] }).filter((id) => id.endsWith("/skip-source-in-setup"));
+    expect(skipped).toHaveLength(1);
+    const later = idsOf({}, skipped);
+    expect(later).toContain("dexcom/add-connector");
+    expect(later.some((id) => id.endsWith("/connect-in-setup"))).toBe(false);
   });
 
   it("is a different site when the person changes where it runs", () => {

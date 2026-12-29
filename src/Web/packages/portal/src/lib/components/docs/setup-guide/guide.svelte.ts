@@ -4,7 +4,7 @@ import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { isFinished, planOf, readAnswers, selectedOptions } from "./answers.js";
 import { pictureOf } from "./picture.svelte.js";
 import type { Chapter } from "./plan.js";
-import { question } from "./questions.svelte.js";
+import { DISPLAYS, question } from "./questions.svelte.js";
 import {
   QUESTION_IDS,
   type Answers,
@@ -20,14 +20,25 @@ const KEEP_MS = 90 * 24 * 60 * 60 * 1000;
 export const NAME_LENGTH = 40;
 
 const Saved = z.object({
-  answers: z.partialRecord(z.enum(QUESTION_IDS), z.array(z.string())),
-  open: z.array(z.enum(QUESTION_IDS)),
+  answers: z.record(z.string(), z.array(z.string())),
+  open: z.array(z.string()),
   name: z.string().max(NAME_LENGTH),
   done: z.array(z.string()),
   mapped: z.boolean(),
   savedAt: z.number(),
 });
-type SavedGuide = Omit<z.infer<typeof Saved>, "savedAt">;
+type SavedGuide = z.infer<typeof Saved>;
+
+function readSaved(raw: string | null): SavedGuide | undefined {
+  try {
+    const saved = raw === null ? undefined : Saved.safeParse(JSON.parse(raw)).data;
+    return saved && Date.now() - saved.savedAt < KEEP_MS ? saved : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const EMPTY = { answers: {}, open: [], name: "", done: [], mapped: false };
 
 const TOPICS: readonly TopicId[] = [
   "who",
@@ -60,7 +71,7 @@ export class SetupGuide {
     TOPICS.filter((topic) => this.questions.some((id) => this.question(id).topic === topic))
   );
   readonly plan = $derived(planOf(this.reading, this.done));
-  readonly picture = $derived(pictureOf(this.reading, this.answers, this.plan));
+  readonly picture = $derived(pictureOf(this.reading, this.answers));
   readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);
 
   question(id: QuestionId): Question {
@@ -102,8 +113,17 @@ export class SetupGuide {
     return !this.answered(id) && !this.open.includes(id);
   }
 
+  /** A place that is new since the person said what they use in each place. */
+  private get hasBarePlace(): boolean {
+    const used = this.selected("displays").map((option) => option.id);
+    return this.reading.asker.places.some(
+      (place) => !DISPLAYS[place].some((display) => used.includes(display))
+    );
+  }
+
   /** The question after this one, or null for the plan. A person who changes one answer goes back. */
   after(id: QuestionId): QuestionId | null {
+    if (this.mapped && id === "places" && this.hasBarePlace) return "displays";
     const rest = this.questions.slice(this.questions.indexOf(id) + 1);
     return (this.mapped ? rest.find((other) => this.waits(other)) : rest[0]) ?? null;
   }
@@ -146,18 +166,29 @@ export class SetupGuide {
     if (this.started) return;
     docsSite.start();
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      const saved = raw === null ? undefined : Saved.safeParse(JSON.parse(raw)).data;
-      if (saved && Date.now() - saved.savedAt < KEEP_MS) this.load(saved);
+      const saved = readSaved(localStorage.getItem(STORAGE_KEY));
+      if (saved) this.load(saved);
     } catch {
-      // Storage is blocked or holds something else. The guide then starts empty.
+      // Storage is blocked. The guide then starts empty.
     }
     this.started = true;
   }
 
-  private load(saved: SavedGuide): void {
-    this.answers = { ...saved.answers };
-    this.open = [...saved.open];
+  /**
+   * Another tab saved or cleared the guide. Without this, the next click here brings the old one
+   * back.
+   */
+  sync({ key, newValue }: Pick<StorageEvent, "key" | "newValue">): void {
+    if (key !== null && key !== STORAGE_KEY) return;
+    this.load(readSaved(newValue) ?? EMPTY);
+  }
+
+  /** An older guide can have saved a question that is not here now. */
+  private load(saved: Omit<SavedGuide, "savedAt">): void {
+    this.answers = Object.fromEntries(
+      QUESTION_IDS.flatMap((id) => (saved.answers[id] ? [[id, [...saved.answers[id]]]] : []))
+    );
+    this.open = QUESTION_IDS.filter((id) => saved.open.includes(id));
     this.name = saved.name;
     this.done = [...saved.done];
     this.mapped = saved.mapped;
@@ -175,7 +206,7 @@ export class SetupGuide {
 
   /** Forgets the plan, the name and the site address. */
   clear(): void {
-    this.load({ answers: {}, open: [], name: "", done: [], mapped: false });
+    this.load(EMPTY);
     docsSite.clear();
     try {
       localStorage.removeItem(STORAGE_KEY);

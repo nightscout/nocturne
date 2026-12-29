@@ -15,6 +15,7 @@
   import NodeTile from "./NodeTile.svelte";
   import PictureStrip from "./PictureStrip.svelte";
   import { open } from "./open.js";
+  import { answerElsewhere, searched } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
   import { chapterTitle } from "./text.svelte.js";
   import { QUESTION_IDS, type Option, type QuestionId } from "./types.js";
@@ -62,28 +63,14 @@
   let help = $state<HTMLElement | null>(null);
 
   const showsSearch = $derived(searching || current.options.length >= LONG);
-  const term = $derived(query.trim().toLowerCase());
-  const shown = $derived(current.options.filter((option) => matches(option, term)));
+  const shown = $derived(searched(current.options, query));
   const groups = $derived([...new Set(shown.map((option) => option.group))]);
   // Someone who types "Loop" at the first question learns that it comes later.
   const elsewhere = $derived(
-    term.length < 2 || shown.length > 0
+    query.trim().length < 2 || shown.length > 0
       ? undefined
-      : QUESTION_IDS.filter((other) => other !== id)
-          .flatMap((other) => {
-            const found = guide.question(other);
-            return found.options
-              .filter((option) => matches(option, term))
-              .map((option) => ({ title: option.title, question: found.title }));
-          })
-          .at(0)
+      : answerElsewhere(id, query, guide.reading.asker)
   );
-
-  function matches(option: Option, text: string): boolean {
-    return `${option.title} ${option.description ?? ""} ${option.search ?? ""}`
-      .toLowerCase()
-      .includes(text);
-  }
 
   function choose(options: string[]) {
     if (editing) draft = options;
@@ -337,13 +324,16 @@
     <div
       class="sticky bottom-0 -mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 sm:static sm:mx-0 sm:border-0 sm:bg-transparent sm:px-0"
     >
-      {#if undone.length > 0}
-        <p class="mb-3 max-w-prose text-sm" aria-live="polite">
-          This changes parts that you finished:
-          {formatList(undone.map((chapter) => chapterTitle(chapter.id)))}. If you change back later,
-          they are finished again.
-        </p>
-      {/if}
+      <!-- The region is there before its text, so that a screen reader says the text. -->
+      <div aria-live="polite">
+        {#if undone.length > 0}
+          <p class="mb-3 max-w-prose text-sm">
+            This changes parts that you finished:
+            {formatList(undone.map((chapter) => chapterTitle(chapter.id)))}. If you change back
+            later, they are finished again.
+          </p>
+        {/if}
+      </div>
       {#if editing}
         <div class="flex flex-wrap items-center gap-2">
           <Button size="lg" disabled={chosen.length === 0} onclick={save}>Save this answer</Button>

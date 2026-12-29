@@ -58,7 +58,9 @@ export type LimitId =
   | "file-import"
   | "trio-old-records"
   | "store-listing-pending"
-  | "service-ends";
+  | "service-ends"
+  | "no-glucose-alerts"
+  | "not-checked";
 
 export type StepKind =
   | "prepare"
@@ -515,8 +517,9 @@ const VIEWS = [
     platforms: [],
     role: "view",
     steps: READ,
+    limits: ["not-checked"],
     links: ["/docs/migrating-from-nightscout"],
-    support: "supported",
+    support: "limited",
     lastChecked: CHECKED,
   },
   {
