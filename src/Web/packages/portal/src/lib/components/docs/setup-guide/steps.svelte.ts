@@ -368,7 +368,7 @@ const TESTED = () => "The words “The test alert arrived. Alerts are set up.”
 const testFixes = (): Fix[] => [
   {
     problem: "The test alert did not arrive",
-    fix: "Select “No” in Nocturne. It then shows a list of things to check. Send another test after that.",
+    fix: "Select “No” or “It did not arrive” in Nocturne. It then shows a list of things to check. Send another test after that.",
   },
 ];
 
@@ -1054,7 +1054,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     ],
     device: "here",
     action: { label: "Open the alert setup", path: "/setup/alerts" },
-    sees: TESTED(),
+    sees: "The new test alert, in each place that you use.",
     fixes: [
       {
         problem: "The test alert did not arrive",

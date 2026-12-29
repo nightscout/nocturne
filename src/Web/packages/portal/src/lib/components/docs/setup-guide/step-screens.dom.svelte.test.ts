@@ -242,6 +242,9 @@ describe("the end of a part", () => {
       expect(text()).toContain("Leave Nightscout on");
       expect(text()).not.toContain("Turning it off is optional");
       expect(text()).not.toContain("Nothing else is necessary");
+      if (answers.displays?.includes("windows-tray")) {
+        expect(text()).not.toContain(`${chapterTitle("followers")}: `);
+      }
     }
   });
 

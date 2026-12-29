@@ -27,7 +27,7 @@ export function endingOf(guide: SetupGuide): Ending {
     );
   }
   for (const chapter of waits) {
-    if (chapter.status === "not-yet") {
+    if (chapter.status === "not-yet" && chapter.notYet.length === 0) {
       lines.push(`${chapterTitle(chapter.id, moves)}: ${waitText(chapter)}`);
     }
     for (const id of chapter.notYet) {
