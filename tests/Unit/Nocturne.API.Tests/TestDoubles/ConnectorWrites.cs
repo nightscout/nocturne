@@ -24,7 +24,11 @@ internal static class ConnectorWrites
             service.Setup(s => s.DeletingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyList<T>>>>()))
                 .Returns((Func<Task<IReadOnlyList<T>>> delete) => delete());
 
-        void Changing<T>() where T : class, IV4Record =>
+        void Changing<T>() where T : class, IV4Record
+        {
+            service.Setup(s => s.SendChangedByConnectorAsync(It.IsAny<IReadOnlyCollection<T>>()))
+                .Callback((IReadOnlyCollection<T> rows) => changed?.Invoke(rows))
+                .Returns(Task.CompletedTask);
             service.Setup(s => s.ChangingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<IReadOnlyList<T>>>>()))
                 .Returns(async (Func<Task<IReadOnlyCollection<Guid>>> _, Func<Task<IReadOnlyList<T>>> change) =>
                 {
@@ -32,5 +36,6 @@ internal static class ConnectorWrites
                     changed?.Invoke(rows);
                     return rows;
                 });
+        }
     }
 }

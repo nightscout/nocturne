@@ -959,9 +959,16 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 return [];
 
             var sentAgain = await UnderAsync(deleted: false, token);
-            var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [.. takenBack.Keys, .. sentAgain.Keys], token);
+            var documents = (await KeptSendsAsync(db, [.. takenBack.Keys], deleted: true, byPerson: null, token))
+                .Where(send => !send.HeldBefore && WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
+            List<GroupLink> links =
+            [
+                .. await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, [.. takenBack.Keys, .. sentAgain.Keys], token),
+                .. await StayedCopies.LinksOfCopiesAsync(db, [.. documents], token),
+            ];
             var live = await LiveAmongAsync(db, links, token);
-            var pulled = links.Where(l => live.Contains(l.RecordId) && DataSources.IsNightscoutConnector(l.DataSource))
+            var pulled = links
+                .Where(l => live.Contains(l.RecordId) && string.Equals(l.DataSource, DataSources.NightscoutConnector, StringComparison.OrdinalIgnoreCase))
                 .Select(l => l.CanonicalId).ToHashSet();
             var ofTheirOwn = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, token))
                 .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
@@ -973,7 +980,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                     where key is not null
                     from row in @group
                     where live.Contains(row) && !sentAgain.ContainsKey(row) && !ofTheirOwn.Contains(row)
-                    select new TakenBackCopy(of, key, sentAgain.ContainsKey(of), row)),
+                    select new TakenBackCopy(of, key, sentAgain.ContainsKey(of), row, documents.Contains(of))).Distinct(),
             ];
         }
 

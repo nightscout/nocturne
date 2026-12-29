@@ -1317,6 +1317,13 @@ internal class TreatmentService : ITreatmentService
         return changed;
     }
 
+    /// <inheritdoc />
+    /// <remarks>The sink takes the documents that stayed for a record out itself, which it finds while the record is in its group.</remarks>
+    public Task SendChangedByConnectorAsync<T>(IReadOnlyCollection<T> changed) where T : class, IV4Record =>
+        _meals is null || changed.Count == 0 || NightscoutPull.IsUnderWay
+            ? Task.CompletedTask
+            : _meals.SendChangedByConnectorAsync(changed, new Dictionary<Guid, IReadOnlyList<SentDocument>>());
+
     /// <summary>
     /// <see cref="AnnounceWrittenAsync"/> of the edit written under <paramref name="key"/>, for each treatment reads serve
     /// of its upload.

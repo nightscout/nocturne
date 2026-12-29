@@ -75,6 +75,30 @@ internal static class StayedCopies
             .. await LinksInAsync(db, db.CarbIntakes, RecordType.CarbIntake, ids, links, ct),
         ];
 
+    /// <summary>The links that put each of <paramref name="copies"/> into one group with each live row that keeps it.</summary>
+    /// <remarks>No index holds what the rows keep, so it is asked only of copies whose document is written over.</remarks>
+    public static async Task<IReadOnlyList<GroupLink>> LinksOfCopiesAsync(NocturneDbContext db, Guid[] copies, CancellationToken ct) =>
+        copies.Length == 0
+            ? []
+            :
+            [
+                .. await LinksOfCopiesInAsync(db.Boluses, RecordType.Bolus, copies, ct),
+                .. await LinksOfCopiesInAsync(db.CarbIntakes, RecordType.CarbIntake, copies, ct),
+            ];
+
+    private static async Task<IEnumerable<GroupLink>> LinksOfCopiesInAsync<T>(
+        IQueryable<T> rows, RecordType recordType, Guid[] copies, CancellationToken ct)
+        where T : class, IKeepsStayedCopies
+    {
+        var key = RecordTypeKeys.Key(recordType);
+        var keeping = await rows.IncludingDeleted().AsNoTracking()
+            .Where(e => e.DeletedAt == null && e.StayedCopyIds != null && e.StayedCopyIds.Any(id => copies.Contains(id)))
+            .Select(e => new { e.Id, e.StayedCopyIds })
+            .ToListAsync(ct);
+        return keeping.SelectMany(row => row.StayedCopyIds!.Where(copies.Contains).Prepend(row.Id)
+            .Select(member => new GroupLink(key, row.Id, member, IsPrimary: false, DataSource: "")));
+    }
+
     private static async Task<IReadOnlyList<GroupLink>> LinksInAsync<T>(
         NocturneDbContext db, IQueryable<T> rows, RecordType recordType, Guid[] ids, IReadOnlyList<GroupLink> links, CancellationToken ct)
         where T : class, IKeepsStayedCopies

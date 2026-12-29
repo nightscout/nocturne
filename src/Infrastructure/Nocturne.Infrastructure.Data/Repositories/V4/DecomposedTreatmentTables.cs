@@ -559,8 +559,11 @@ internal sealed class DecomposedTreatmentTable<T>(
         // A partial index holds the legacy ids of the live rows and another those of the deleted ones.
         var rows = rowsOf(db).IncludingDeleted().AsNoTracking();
         rows = deleted ? rows.Where(e => e.DeletedAt != null) : rows.Where(e => e.DeletedAt == null);
-        return rows.Where(e => (e.LegacyId != null && legacyIds.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
-            .Select(e => new KeyValuePair<Guid, string?>(e.Id, e.LegacyId)).ToListAsync(ct);
+        return db.LookUpPlannedForAsync(
+            legacyIds.Length,
+            token => rows.Where(e => (e.LegacyId != null && legacyIds.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
+                .Select(e => new KeyValuePair<Guid, string?>(e.Id, e.LegacyId)).ToListAsync(token),
+            ct);
     }
 
     internal override async Task<List<(StoredLegacyId Row, bool Live)>> ClientIdRowsAsync(

@@ -103,6 +103,20 @@ internal sealed class V4TreatmentWrites(
                 return;
         }
 
+        // A connector changes many records upstream has none of, such as the temp basal that runs. A send of one under way
+        // is told first: it either finds the change, or has been accepted by the time this looks.
+        if (changes is { OnlySent: true, Written.IsEmpty: false, Deleted.IsEmpty: true })
+        {
+            if (!await upstream.IsReadyAsync(CancellationToken.None))
+                return;
+            overlapping?.Note([.. changes.Written.Keys]);
+            var sent = await sentRecords.GetSentRowsAsync([.. changes.Written.Keys], CancellationToken.None);
+            foreach (var id in changes.Written.Keys.Where(id => !sent.Contains(id) && !changes.Stayed.ContainsKey(id)))
+                changes.Written.TryRemove(id, out _);
+            if (changes.IsEmpty)
+                return;
+        }
+
         // Nearly every upload finds none, so it does not wait for the gate.
         if (changes.SentAgain.Count > 0)
         {
@@ -331,8 +345,10 @@ internal sealed class V4TreatmentWrites(
     /// </summary>
     private async Task TakeLeftOutAsync(V4TreatmentChanges changes, CancellationToken ct)
     {
-        var copies = await sentRecords.GetCopiesOfTakenBackAsync(changes.SentAgain, ct);
-        if (copies.Count == 0)
+        var copies = (await sentRecords.GetCopiesOfTakenBackAsync(changes.SentAgain, ct)).ToList();
+        // What upstream never held in the document stays out of it, as a connector's own record does.
+        copies.RemoveAll(copy => !copy.IsSentAgain && !copy.HadDocument);
+        if (copies.TrueForAll(copy => copy.IsSentAgain))
             return;
 
         // The record itself goes again as an edit: up to 15.0.6 its document is found as one, and refuses a create, where

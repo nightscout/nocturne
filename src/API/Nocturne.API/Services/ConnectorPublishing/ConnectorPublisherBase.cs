@@ -229,22 +229,31 @@ internal abstract class ConnectorPublisherBase
         WithoutRefusedAsync(records, r => UnstorableText.ReasonFor(r), r => UnstorableText.Of(r, source));
 
     /// <summary>
-    /// Runs <paramref name="write"/> and sends upstream the treatments it changed in place, as
-    /// <see cref="ITreatmentService.ChangingByConnectorAsync"/> says. No such write takes a row out of its duplicate group,
-    /// so what stayed upstream for a row is still found after it.
+    /// Runs <paramref name="write"/> and sends upstream the treatments it changed in place
+    /// (<see cref="ITreatmentService.SendChangedByConnectorAsync"/>), also when it failed after its commit: the next publish
+    /// of them finds nothing changed.
     /// </summary>
     private async Task<BulkWrite<TRecord>> SendingChangedAsync<TRecord>(Func<Task<BulkWrite<TRecord>>> write)
         where TRecord : class, IV4Record
     {
-        var written = await write();
-        if (_treatments is not null && written.Updated.Count > 0 && LegacyTreatmentTables.Models.Contains(typeof(TRecord)))
+        BulkWrite<TRecord> written;
+        try
         {
-            await _treatments.ChangingByConnectorAsync(
-                () => Task.FromResult<IReadOnlyCollection<Guid>>([.. written.Updated.Select(row => row.Id)]),
-                () => Task.FromResult(written.Updated));
+            written = await write();
+        }
+        catch (Exception ex) when (CommittedWrite.TryGet<BulkWrite<TRecord>>(ex, out var committed))
+        {
+            await SendAsync(committed);
+            throw;
         }
 
+        await SendAsync(written);
         return written;
+
+        Task SendAsync(BulkWrite<TRecord> committed) =>
+            _treatments is null || committed.Updated.Count == 0 || !LegacyTreatmentTables.Models.Contains(typeof(TRecord))
+                ? Task.CompletedTask
+                : _treatments.SendChangedByConnectorAsync(committed.Updated);
     }
 
     private static BulkWrite<TRecord> Together<TRecord>(IReadOnlyList<BulkWrite<TRecord>> writes) =>

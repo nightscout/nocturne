@@ -913,17 +913,43 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         var withItsOwn = BolusFrom("second-pump", "second-1", kept: Sent);
         var again = BolusFrom("app", "app-1", kept: null);
         await StoreAsync(app, pump, withItsOwn);
-        await LinkAsync("bolus", app, pump, withItsOwn);
+        await LinkAsync("bolus", sent == "as the same dose" ? [app, pump, withItsOwn, again] : [app, pump, withItsOwn]);
         await DeleteAsync(app, byPerson: false);
         if (sent != "not sent again")
             await StoreAsync(again);
-        if (sent == "as the same dose")
-            await LinkAsync("bolus", pump, again);
 
         var copies = await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesOfTakenBackAsync(["app-1", "never-stored"]);
 
-        TakenBackCopy left = new(app.Id, "app-1", IsSentAgain: false, pump.Id);
-        copies.Should().BeEquivalentTo(sent == "as the same dose" ? [left, left with { Of = again.Id, IsSentAgain = true }] : new[] { left });
+        TakenBackCopy left = new(app.Id, "app-1", IsSentAgain: false, pump.Id, HadDocument: true);
+        copies.Should().BeEquivalentTo(sent == "as the same dose" ? [left, left with { Of = again.Id, IsSentAgain = true, HadDocument = false }] : new[] { left });
+    }
+
+    [Fact]
+    public async Task What_was_taken_back_unsent_had_no_document()
+    {
+        var app = BolusFrom("app", "app-1", kept: null);
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        await StoreAsync(app, pump);
+        await LinkAsync("bolus", app, pump);
+        await DeleteAsync(app, byPerson: false);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesOfTakenBackAsync(["app-1"])).Should().ContainSingle()
+            .Which.HadDocument.Should().BeFalse();
+    }
+
+    /// <summary>Its source corrected the pump's dose, which left the group for it.</summary>
+    [Fact]
+    public async Task What_a_document_had_stayed_for_is_named_when_it_left_the_group()
+    {
+        var app = BolusFrom("app", "app-1");
+        var pump = BolusFrom("pump", "pump-1", kept: null);
+        await StoreAsync(app, pump);
+        await LinkAsync("bolus", app, pump);
+        await DeleteAsync(app, byPerson: false);
+        await LeaveAsync(pump);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetCopiesOfTakenBackAsync(["app-1"])).Should().Equal(
+            new TakenBackCopy(app.Id, "app-1", IsSentAgain: false, pump.Id, HadDocument: true));
     }
 
     [Theory]
@@ -937,6 +963,8 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         var pulled = BolusFrom(DataSources.NightscoutConnector, "pulled-1", kept: null);
         await StoreAsync(app, pump, pulled);
         await LinkAsync("bolus", otherwise == "is held in the document of another app" ? [app, pump, pulled] : [app, pump]);
+        await using (var db = Context())
+            await db.LinkedRecords.Where(l => l.RecordId == pulled.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.DataSource, DataSources.NightscoutConnector));
         if (otherwise != "was not taken back")
             await DeleteAsync(app, byPerson: false);
         if (otherwise == "is the only report")

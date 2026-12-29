@@ -187,9 +187,10 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
     /// <summary>The app sends its dose again, which is another dose than the one the pump has corrected.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ADoseSentAgainAfterThePumpCorrectedItsOwn_IsInNightscoutBesideThePumps(bool correctionRefused)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ADoseSentAgainAfterThePumpCorrectedItsOwn_IsInNightscoutBesideThePumps(bool correctionRefused, bool thenEdited)
     {
         await UploadAsync("v1 POST", RecordOf("Correction Bolus"));
         await ReportFromPumpAsync("Correction Bolus");
@@ -198,12 +199,12 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
             _upstream.Refuses = _ => true;
         (await CorrectByPumpAsync("bolus", 2, 3)).Should().Be(1);
         _upstream.Refuses = null;
-        if (correctionRefused)
+        if (thenEdited)
             await EditAsync(Treatments, 4);
 
         await UploadAsync("v1 POST", RecordOf("Correction Bolus"));
 
-        var ofThePump = correctionRefused ? 4d : 3d;
+        var ofThePump = thenEdited ? 4d : 3d;
         (await StoredAsync(Treatments)).Select(DoseOf).Should().BeEquivalentTo([(ofThePump, 0d), (2d, 0d)]);
         (await HeldAsync()).Should().BeEquivalentTo([(ofThePump, 0d), (2d, 0d)]);
     }

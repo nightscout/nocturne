@@ -74,8 +74,9 @@ internal sealed class V4TreatmentChanges(
     public ConcurrentDictionary<Guid, byte> StoredAgain { get; } = new();
 
     /// <summary>
-    /// The keys of records an app sent again. Of one it had taken back, what else its document had held has none now
-    /// (<see cref="IWriteBackSentRecords.GetCopiesOfTakenBackAsync"/>), and gets one of its own.
+    /// The keys of the records an upload stored. When an app had taken such a record back, its document may have stayed for
+    /// a dose another source reports (<see cref="IWriteBackSentRecords.GetCopiesOfTakenBackAsync"/>). The upload wrote over
+    /// it, so that dose is sent in a document of its own.
     /// </summary>
     public IReadOnlyCollection<string> SentAgain { get; init; } = [];
 

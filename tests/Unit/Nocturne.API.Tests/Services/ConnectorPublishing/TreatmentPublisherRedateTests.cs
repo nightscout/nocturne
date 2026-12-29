@@ -109,6 +109,24 @@ public class TreatmentPublisherRedateTests
     }
 
     [Fact]
+    public async Task What_a_write_committed_before_it_failed_is_sent_upstream()
+    {
+        var moved = Calculation("a", Noon);
+        Stored(moved);
+        _calculations.Setup(r => r.BulkUpsertAsync(It.IsAny<IEnumerable<BolusCalculation>>(), WriteOrigin.Backfill, It.IsAny<CancellationToken>()))
+            .Returns((IEnumerable<BolusCalculation> rows, WriteOrigin _, CancellationToken _) =>
+            {
+                var failure = new StoreDown();
+                CommittedWrite.Attach(failure, Written(rows));
+                return Task.FromException<BulkWrite<BolusCalculation>>(failure);
+            });
+
+        (await _publisher.RedateBolusCalculationsAsync([Calculation("a", Noon.AddHours(-1))], Source)).Should().BeFalse();
+
+        _sent.Should().ContainSingle().Which.Should().Equal(moved.Id);
+    }
+
+    [Fact]
     public async Task What_a_batch_wrote_is_sent_upstream_when_a_later_one_fails()
     {
         var hours = Enumerable.Range(0, StoredRedate.WriteChunk + 1).ToList();
