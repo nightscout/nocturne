@@ -2,9 +2,9 @@
   The sky the dot field's stars sit in: a gradient and a low glow that move from dusk to dawn as
   the chapters pass, and a painted horizon in each chapter's palette.
 
-  A chapter's sky fades in over the one before, its horizon fades in over the last one, and the shade
-  behind the words fades and stretches, so a change only composites. The story's horizons load together, so each is ready before its
-  chapter.
+  A chapter's sky fades in over the one before, its horizon fades in over the last one, and the
+  shade behind the words fades and stretches, so a change only composites. The story's horizons
+  load together, so each is ready before its chapter.
 -->
 <script lang="ts">
   import { untrack } from "svelte";

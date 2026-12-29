@@ -1,4 +1,4 @@
-import { createRawSnippet } from "svelte";
+import { createRawSnippet, tick } from "svelte";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
@@ -441,7 +441,8 @@ describe("the shade behind the words", () => {
 
     const press = (key: string) => dispatchEvent(new KeyboardEvent("keydown", { key }));
     press("ArrowRight");
-    await vi.waitFor(() => near("kit"), { interval: 5 });
+    await tick();
+    near("kit");
     press("ArrowLeft");
     await vi.waitFor(() => near("readings"));
     // The page that was still fading came back; it was not built again.
