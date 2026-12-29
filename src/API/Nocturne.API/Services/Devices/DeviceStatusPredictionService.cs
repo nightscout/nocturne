@@ -55,7 +55,9 @@ public class DeviceStatusPredictionService : IPredictionService
         // before `asOf` gives us the forecast the user actually had at that tick. The lower
         // bound rejects stale snapshots: consumers anchor the curve at the anchor instant
         // (alert evaluation measures offsets from "now"), so a forecast from an uploader that
-        // stopped hours ago must read as "no predictions", not as a current one.
+        // stopped hours ago must read as "no predictions", not as a current one. Live, the upper
+        // bound rejects a snapshot dated further ahead than a wrong clock explains, which would
+        // stay the most recent one until its date.
         var anchor = asOf ?? _time.GetUtcNow();
         var snapshots = await _apsSnapshots.GetAsync(
             from: anchor.UtcDateTime.AddMilliseconds(-DeviceReportedValues.RecencyThresholdMs),
@@ -85,7 +87,14 @@ public class DeviceStatusPredictionService : IPredictionService
         var ztCurve = DeserializeCurve(snapshot.PredictedZtJson);
         var cobCurve = DeserializeCurve(snapshot.PredictedCobJson);
         var uamCurve = DeserializeCurve(snapshot.PredictedUamJson);
-        var defaultCurve = DeserializeCurve(snapshot.PredictedDefaultJson) ?? iobCurve ?? cobCurve ?? ztCurve ?? uamCurve;
+        // The first curve sent is the default. When its values cannot be glucose there is none, rather than another curve
+        // in its place.
+        var defaultCurve = new[]
+            {
+                snapshot.PredictedDefaultJson, snapshot.PredictedIobJson, snapshot.PredictedCobJson,
+                snapshot.PredictedZtJson, snapshot.PredictedUamJson,
+            }
+            .Select(ReadCurve).FirstOrDefault(curve => curve is not null) is { } sent && IsGlucose(sent) ? sent : null;
 
         if (defaultCurve == null)
         {
@@ -169,15 +178,19 @@ public class DeviceStatusPredictionService : IPredictionService
         };
     }
 
-    private static List<double>? DeserializeCurve(string? json)
+    /// <summary>The curve <paramref name="json"/> holds, or null when it holds none or a value that cannot be glucose.</summary>
+    private static List<double>? DeserializeCurve(string? json) => ReadCurve(json) is { } curve && IsGlucose(curve) ? curve : null;
+
+    private static bool IsGlucose(List<double> curve) => curve.All(v => ValueLimits.IsWithin(v, ValueLimits.GlucoseMgdl));
+
+    private static List<double>? ReadCurve(string? json)
     {
         if (string.IsNullOrEmpty(json))
             return null;
 
         try
         {
-            var values = JsonSerializer.Deserialize<List<double?>>(json);
-            return values?.Where(v => v.HasValue).Select(v => v!.Value).ToList();
+            return JsonSerializer.Deserialize<List<double?>>(json)?.Where(v => v.HasValue).Select(v => v!.Value).ToList();
         }
         catch (JsonException)
         {

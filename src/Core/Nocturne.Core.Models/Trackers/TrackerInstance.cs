@@ -38,12 +38,12 @@ public sealed record TrackerInstance
     public DateTime? LastAckedAt { get; init; }
     public int? AckSnoozeMins { get; init; }
 
-    /// <summary>When the run is due to end: the scheduled time of an Event tracker, else the end of its lifespan.</summary>
+    /// <summary>When the run is due to end: the scheduled time of an Event tracker, else the end of its lifespan, null past the last date there is.</summary>
     public DateTime? ExpectedEndAt =>
         Definition.Mode == TrackerMode.Event
             ? ScheduledAt
             : Definition.LifespanHours is { } lifespan
-                ? StartedAt.AddHours(lifespan)
+                ? StartedAt.AddHoursOrNull(lifespan)
                 : null;
 
     public bool IsActive => CompletedAt == null;

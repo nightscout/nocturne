@@ -59,6 +59,15 @@ namespace Nocturne.API.Controllers.Authentication;
 [Tags("Authentication")]
 public class OAuthController : ControllerBase
 {
+    /// <summary>The length of the columns a registered client's <c>software_id</c> and <c>client_name</c> are stored in.</summary>
+    private const int MaxClientTextLength = 255;
+
+    /// <summary>The length of the columns a registered client's <c>client_uri</c> and <c>logo_uri</c> are stored in.</summary>
+    private const int MaxClientAddressLength = 2048;
+
+    private static bool Fits(string? value, int maxLength) =>
+        value is null || (value.Length <= maxLength && !value.Contains('\0'));
+
     private readonly IOAuthClientService _clientService;
     private readonly IOAuthGrantService _grantService;
     private readonly IOAuthTokenService _tokenService;
@@ -103,7 +112,7 @@ public class OAuthController : ControllerBase
     /// <param name="state">Optional state value passed back to the redirect URI.</param>
     /// <param name="code_challenge">PKCE code challenge (required).</param>
     /// <param name="code_challenge_method">Must be <c>S256</c>.</param>
-    /// <returns>Redirect to the consent page, or directly issues an authorization code if a valid grant already covers all requested scopes.</returns>
+    /// <returns>Redirect to the consent page, or directly issues an authorization code if the caller is the person's own sign-in and a valid grant already covers all requested scopes.</returns>
     [HttpGet("authorize")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status302Found)]
@@ -208,9 +217,10 @@ public class OAuthController : ControllerBase
         // Normalize the requested scopes
         var normalizedScopes = Scope.Normalize(requestedScopes);
 
-        // Check if an active grant exists with sufficient scopes
+        // Only the person's own sign-in is approved without asking. A token reaches the consent page,
+        // whose approval it cannot give (ApproveConsent).
         var existingGrant = await _grantService.GetActiveGrantAsync(client.Id, subjectId);
-        if (existingGrant != null)
+        if (existingGrant != null && !RequireInteractiveSessionAttribute.Refuses(HttpContext))
         {
             var existingSet = new HashSet<string>(existingGrant.Scopes);
             var allSatisfied = normalizedScopes.All(s => Scope.Satisfies(existingSet, s));
@@ -231,12 +241,7 @@ public class OAuthController : ControllerBase
             }
         }
 
-        // Redirect to consent page, passing existing scopes for the upgrade UI
-        var existingScopeString = existingGrant != null
-            ? string.Join(" ", existingGrant.Scopes)
-            : null;
-        var consentUrl = BuildConsentUrl(client_id, redirect_uri, scope!, state, code_challenge, existingScopeString);
-        return Redirect(consentUrl);
+        return Redirect(BuildConsentUrl(client_id, redirect_uri, scope!, state, code_challenge));
     }
 
     /// <summary>
@@ -638,7 +643,7 @@ public class OAuthController : ControllerBase
     /// </summary>
     /// <param name="client_id">The client identifier to look up.</param>
     /// <param name="scope">The space-delimited scopes the client is requesting.</param>
-    /// <returns>An <see cref="OAuthClientInfoResponse"/> with the client's display name, whether it is a known first-party client, and what the requested scopes allow it to delete (null when no scope is sent).</returns>
+    /// <returns>An <see cref="OAuthClientInfoResponse"/> with the client's display name, whether it is a known app, and what the requested scopes allow it to delete (null when no scope is sent).</returns>
     [HttpGet("client-info")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(OAuthClientInfoResponse), StatusCodes.Status200OK)]
@@ -658,17 +663,30 @@ public class OAuthController : ControllerBase
             });
         }
 
+        var identity = KnownOAuthClients.IdentityOf(client.IsKnown, client.SoftwareId, approvedByDeviceCode: false);
         return Ok(new OAuthClientInfoResponse
         {
             ClientId = client.ClientId,
             DisplayName = client.DisplayName,
-            IsKnown = client.IsKnown,
+            IsKnown = identity == OAuthClientIdentity.Verified,
+            IsClaimed = identity == OAuthClientIdentity.Claimed,
             Homepage = client.ClientUri,
             LogoUri = client.LogoUri,
             DeletionAccess = string.IsNullOrWhiteSpace(scope)
                 ? null
                 : Scope.DeletionAccess(scope.Split(' ', StringSplitOptions.RemoveEmptyEntries)),
+            ApprovedScopes = await ApprovedScopesAsync(client.Id),
         });
+    }
+
+    private async Task<IReadOnlyList<string>> ApprovedScopesAsync(Guid clientId)
+    {
+        if (!HttpContext.IsAuthenticated()
+            || RequireInteractiveSessionAttribute.Refuses(HttpContext)
+            || HttpContext.GetSubjectId() is not { } subjectId)
+            return [];
+
+        return await _grantService.GetActiveGrantAsync(clientId, subjectId) is { } grant ? [.. grant.Scopes] : [];
     }
 
     /// <summary>
@@ -770,8 +788,7 @@ public class OAuthController : ControllerBase
         string redirectUri,
         string scope,
         string? state,
-        string codeChallenge,
-        string? existingScopes = null
+        string codeChallenge
     )
     {
         var qs = $"client_id={Uri.EscapeDataString(clientId)}" +
@@ -782,11 +799,6 @@ public class OAuthController : ControllerBase
         if (!string.IsNullOrEmpty(state))
         {
             qs += $"&state={Uri.EscapeDataString(state)}";
-        }
-
-        if (!string.IsNullOrEmpty(existingScopes))
-        {
-            qs += $"&existing_scopes={Uri.EscapeDataString(existingScopes)}";
         }
 
         return $"/oauth/consent?{qs}";
@@ -956,8 +968,9 @@ public class OAuthController : ControllerBase
                 }
 
                 // A revoked or expired grant takes its outstanding access tokens with it
-                if (claims is { GrantId: not null, TenantId: not null } &&
-                    !await _grantService.IsGrantLiveAsync(claims.GrantId.Value, claims.TenantId.Value))
+                if (claims is { GrantId: { } grantId, TenantId: { } grantTenantId }
+                    && (await _grantService.FindLiveGrantAsync(grantId, grantTenantId) is not { } grant
+                        || !claims.TryNarrowTo(grant)))
                 {
                     return Ok(new TokenIntrospectionResponse { Active = false });
                 }
@@ -1027,6 +1040,17 @@ public class OAuthController : ControllerBase
             {
                 Error = OAuthErrorCode.InvalidClientMetadata,
                 ErrorDescription = "This software_id is reserved.",
+            });
+        }
+
+        if (!Fits(request.SoftwareId, MaxClientTextLength) || !Fits(request.ClientName, MaxClientTextLength)
+            || !Fits(request.ClientUri, MaxClientAddressLength) || !Fits(request.LogoUri, MaxClientAddressLength))
+        {
+            return BadRequest(new OAuthError
+            {
+                Error = OAuthErrorCode.InvalidClientMetadata,
+                ErrorDescription =
+                    $"software_id and client_name have at most {MaxClientTextLength} characters, client_uri and logo_uri at most {MaxClientAddressLength}, and none a NUL character.",
             });
         }
 

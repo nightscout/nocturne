@@ -6960,6 +6960,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("access_request_message");
 
+                    b.Property<Guid?>("AccessRequestTenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("access_request_tenant_id");
+
                     b.Property<string>("ApprovalStatus")
                         .IsRequired()
                         .HasMaxLength(20)
@@ -8197,6 +8201,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(8)
                         .HasColumnType("character varying(8)")
                         .HasColumnName("default_glucose_units");
+
+                    b.Property<DateTime?>("DeletionStartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("deletion_started_at");
 
                     b.Property<string>("DisplayName")
                         .IsRequired()

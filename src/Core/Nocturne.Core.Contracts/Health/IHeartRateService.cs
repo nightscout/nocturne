@@ -31,6 +31,12 @@ public interface IHeartRateService
         CancellationToken cancellationToken = default
     );
 
+    /// <summary>
+    /// The number of records in <c>[from, to]</c>, a <see langword="null"/> bound being none: of every source when
+    /// <paramref name="everySource"/> is set, else those <see cref="GetHeartRatesAsync"/> reads.
+    /// </summary>
+    Task<int> CountHeartRatesAsync(DateTime? from, DateTime? to, bool everySource, CancellationToken cancellationToken = default);
+
     /// <summary><see cref="GetHeartRatesByDateRangeAsync"/> with the records of every source, as <see cref="GetStoredHeartRatesAsync"/>.</summary>
     Task<IEnumerable<HeartRate>> GetStoredHeartRatesByDateRangeAsync(
         DateTime from,

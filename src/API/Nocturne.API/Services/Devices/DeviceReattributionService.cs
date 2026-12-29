@@ -15,10 +15,12 @@ public interface IDeviceReattributionService
 {
     /// <summary>
     /// Re-attributes the unattributed records within the device's usage window that its category can
-    /// own, running the same matching ladder as ingest. Returns the number of records whose
-    /// attribution changed.
+    /// own, running the same matching ladder as ingest.
     /// </summary>
-    Task<int> ReattributeForDeviceAsync(PatientDevice device, CancellationToken ct = default);
+    /// <returns>
+    /// The number of records whose attribution changed, or null when some could not be matched, which is logged.
+    /// </returns>
+    Task<int?> ReattributeForDeviceAsync(PatientDevice device, CancellationToken ct = default);
 }
 
 /// <inheritdoc />
@@ -65,7 +67,7 @@ internal sealed class DeviceReattributionService : IDeviceReattributionService
     }
 
     /// <inheritdoc />
-    public async Task<int> ReattributeForDeviceAsync(PatientDevice device, CancellationToken ct = default)
+    public async Task<int?> ReattributeForDeviceAsync(PatientDevice device, CancellationToken ct = default)
     {
         // Device usage dates are local; pad ±1 day for local/UTC skew, matching the ingest stamper's
         // candidate window. Null bounds mean the device has an open-ended window.
@@ -75,7 +77,7 @@ internal sealed class DeviceReattributionService : IDeviceReattributionService
         // A record type is in scope when the registered category is one of the categories ingest
         // lets own that type — the same map, so back-stamping and live stamping cannot diverge.
         var category = device.DeviceCategory;
-        var updated = 0;
+        int? updated = 0;
 
         if (DeviceAttributionCategories.SensorGlucose.Contains(category))
             updated += await BackStampAsync(_sensorGlucose, DeviceAttributionCategories.SensorGlucose, from, to, ct);
@@ -111,7 +113,7 @@ internal sealed class DeviceReattributionService : IDeviceReattributionService
         return updated;
     }
 
-    private async Task<int> BackStampAsync<TRecord>(
+    private async Task<int?> BackStampAsync<TRecord>(
         IDeviceAttributedRepository<TRecord> repository,
         IReadOnlyList<DeviceCategory> categories,
         DateTime? from,
@@ -121,7 +123,7 @@ internal sealed class DeviceReattributionService : IDeviceReattributionService
         => await StampAndPersistAsync(
             repository, await repository.GetUnattributedAsync(from, to, MaxReattributeRecords, ct), categories, ct);
 
-    private async Task<int> BackStampDeviceEventsAsync(
+    private async Task<int?> BackStampDeviceEventsAsync(
         IReadOnlyCollection<DeviceEventType> eventTypes,
         IReadOnlyList<DeviceCategory> categories,
         DateTime? from,
@@ -137,7 +139,7 @@ internal sealed class DeviceReattributionService : IDeviceReattributionService
     /// Re-runs the full matching ladder over all active devices of the eligible categories (including
     /// the just-registered one), then persists only the records that gained an attribution.
     /// </summary>
-    private async Task<int> StampAndPersistAsync(
+    private async Task<int?> StampAndPersistAsync(
         IDeviceAttributionWriter writer,
         IReadOnlyList<IDeviceAttributed> unattributed,
         IReadOnlyList<DeviceCategory> categories,
@@ -146,7 +148,8 @@ internal sealed class DeviceReattributionService : IDeviceReattributionService
         if (unattributed.Count == 0)
             return 0;
 
-        await _stamper.StampAsync(unattributed, categories, batchSource: null, ct);
+        if (!await _stamper.TryStampAsync(unattributed, categories, batchSource: null, ct))
+            return null;
 
         var attributed = unattributed
             .Where(r => r.PatientDeviceId.HasValue)

@@ -18,18 +18,23 @@ public abstract class WriteBackSentIds<T>(INocturneDbContextFactory contexts, IL
     /// <param name="SentId">The id upstream accepted the document under, as the row keeps it.</param>
     /// <param name="IsDeleted">Whether the row is deleted.</param>
     /// <param name="IsPulled">Whether its source says that upstream held the document before.</param>
-    /// <param name="IsStamped">Whether an accepted send is kept on it while it is live.</param>
-    protected sealed record Row(Guid Id, string? SentId, bool IsDeleted, bool IsPulled, bool IsStamped = true);
+    /// <param name="IsStamped">Whether an accepted send is kept on it.</param>
+    /// <param name="IsReplaced">Whether it was deleted before another row of the document was stored.</param>
+    protected sealed record Row(Guid Id, string? SentId, bool IsDeleted, bool IsPulled, bool IsStamped = true, bool IsReplaced = false);
 
     /// <summary>The rows of each document of <paramref name="ids"/> that has any, by the id it was asked for.</summary>
     protected abstract Task<IReadOnlyDictionary<string, IReadOnlyList<Row>>> RowsAsync(
         NocturneDbContext db, IReadOnlyCollection<string> ids, CancellationToken ct);
 
-    /// <summary>Writes each of <paramref name="sentIds"/> onto its live row (<see cref="WriteAsync{TEntity}"/>).</summary>
+    /// <summary>Writes each of <paramref name="sentIds"/> onto its row (<see cref="WriteAsync{TEntity}"/>).</summary>
     protected abstract Task WriteAsync(NocturneDbContext db, IReadOnlyDictionary<Guid, string> sentIds, CancellationToken ct);
 
     /// <summary>Whether the rows of a document whose send can have replaced none of another writer leave that open.</summary>
-    protected virtual bool MayBeAnothers(string id, IReadOnlyList<Row> rows) => rows.Any(row => row is { IsDeleted: false, IsPulled: true });
+    protected virtual bool MayBeAnothers(string id, IReadOnlyList<Row> rows) => Standing(rows).Any(row => row.IsPulled);
+
+    /// <summary>The live rows of a document, or all of them once it is deleted.</summary>
+    private static IEnumerable<Row> Standing(IReadOnlyList<Row> rows) =>
+        rows.Any(row => !row.IsDeleted) ? rows.Where(row => !row.IsDeleted) : rows;
 
     /// <inheritdoc />
     /// <remarks>
@@ -64,7 +69,7 @@ public abstract class WriteBackSentIds<T>(INocturneDbContextFactory contexts, IL
                     if (!stored.TryGetValue(document.Id, out var rows)
                         || !(rows.Any(row => row.SentId is not null) || (document.IsNocturnes && !MayBeAnothers(document.Id, rows))))
                         continue;
-                    foreach (var row in rows.Where(row => row is { IsDeleted: false, IsStamped: true } && row.SentId != document.Id))
+                    foreach (var row in Standing(rows).Where(row => row.IsStamped && row.SentId != document.Id))
                         sentIds[row.Id] = document.Id;
                 }
 
@@ -86,14 +91,14 @@ public abstract class WriteBackSentIds<T>(INocturneDbContextFactory contexts, IL
             .ToHashSet(StringComparer.Ordinal);
     }
 
-    /// <summary>Writes those of <paramref name="sentIds"/> whose row is a live one of <paramref name="rows"/>.</summary>
+    /// <summary>Writes those of <paramref name="sentIds"/> whose row is one of <paramref name="rows"/>, deleted or not.</summary>
     protected static Task WriteAsync<TEntity>(
         IQueryable<TEntity> rows, IReadOnlyDictionary<Guid, string> sentIds, CancellationToken ct)
-        where TEntity : class, IWriteBackSentId
+        where TEntity : class, IWriteBackSentId, ISoftDeletable
     {
         Guid[] ids = [.. sentIds.Keys];
         string[] values = [.. sentIds.Values];
-        return rows
+        return rows.IncludingDeleted()
             .Where(e => ids.Contains(e.Id))
             .ExecuteUpdateAsync(u => u.SetProperty(e => e.WriteBackSentId, e => values[Array.IndexOf(ids, e.Id)]), ct);
     }
@@ -258,17 +263,19 @@ public sealed class ProfileSentIds(INocturneDbContextFactory contexts, ILogger<P
 
     /// <remarks>
     /// A create stores new rows beside those of a document that was deleted here. Upstream may still hold the original of
-    /// a deleted one, which such a create would replace.
+    /// a deleted one, which such a create would replace. Rows that were all stored before the first of them was deleted are
+    /// one document, deleted while its create was sent.
     /// </remarks>
     protected override bool MayBeAnothers(string id, IReadOnlyList<Row> rows) =>
-        base.MayBeAnothers(id, rows) || (MongoObjectId.IsObjectIdAnyCase(id) && rows.Any(row => row.IsDeleted));
+        base.MayBeAnothers(id, rows)
+        || (MongoObjectId.IsObjectIdAnyCase(id) && rows.Any(row => row.IsReplaced || row is { IsDeleted: true, IsPulled: true }));
 
     protected override Task WriteAsync(NocturneDbContext db, IReadOnlyDictionary<Guid, string> sentIds, CancellationToken ct) =>
         WriteAsync(db.TherapySettings, sentIds, ct);
 
     /// <summary>
     /// The ids upstream holds those of <paramref name="documentIds"/> under that no live profile is left in, on the
-    /// caller's context and in its transaction, after its deletes.
+    /// caller's context.
     /// </summary>
     public static async Task<IReadOnlyCollection<string>> OfEmptiedDocumentsAsync(
         NocturneDbContext db, IReadOnlyCollection<string> documentIds, CancellationToken ct) =>
@@ -292,7 +299,8 @@ public sealed class ProfileSentIds(INocturneDbContextFactory contexts, ILogger<P
                 IReadOnlyList<Row> (id) =>
                 [
                     .. rows[LegacyIdCase.Stored(id)!].Select(e => new Row(
-                        e.Id, e.WriteBackSentId, e.DeletedAt is not null, DataSources.IsNightscoutConnector(e.DataSource))),
+                        e.Id, e.WriteBackSentId, e.DeletedAt is not null, DataSources.IsNightscoutConnector(e.DataSource),
+                        IsReplaced: e.DeletedAt < rows[LegacyIdCase.Stored(id)!].Max(other => other.SysCreatedAt))),
                 ],
                 StringComparer.Ordinal);
     }

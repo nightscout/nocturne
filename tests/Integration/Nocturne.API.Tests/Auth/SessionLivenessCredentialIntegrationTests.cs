@@ -56,6 +56,41 @@ public partial class SessionLivenessCredentialIntegrationTests : ApiIntegrationT
     }
 
     [Fact]
+    public async Task Only_a_session_reads_or_ends_the_persons_sessions()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
+        var (subjectId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenantId, "Listing Member");
+        using var scope = Fixture.Services.CreateScope();
+        var signedIn = await scope.ServiceProvider.GetRequiredService<ISessionService>()
+            .IssueSessionAsync(subjectId, new SessionContext(DeviceDescription: "integration-test"));
+        var other = await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subjectId);
+        using var session = AuthTestHelpers.CreateBearerClient(Fixture, signedIn.AccessToken);
+        var minted = await session.PostAsJsonAsync("/api/auth/direct-grants", DirectGrantBody);
+        minted.StatusCode.Should().Be(HttpStatusCode.OK, await minted.Content.ReadAsStringAsync());
+        var token = JsonSerializer.Deserialize<JsonElement>(await minted.Content.ReadAsStringAsync()).GetProperty("token").GetString()!;
+        var clientId = await AuthTestHelpers.RegisterOAuthClientAsync(session);
+        var app = await AuthTestHelpers.ExecutePkceFlowAsync(session, clientId);
+
+        foreach (var (name, bearer) in new[] { ("direct grant", token), ("app token", app.AccessToken) })
+        {
+            using var client = AuthTestHelpers.CreateBearerClient(Fixture, bearer);
+
+            (await client.GetAsync("/api/v4/account/sessions")).StatusCode.Should().Be(HttpStatusCode.Forbidden, name);
+            (await client.DeleteAsync($"/api/v4/account/sessions/{SessionIdOf(other)}")).StatusCode.Should().Be(HttpStatusCode.Forbidden, name);
+            (await client.PostAsync("/api/v4/account/sessions/revoke-others", null)).StatusCode.Should().Be(HttpStatusCode.Forbidden, name);
+        }
+
+        (await IsLiveAsync(subjectId, SessionIdOf(other))).Should().BeTrue();
+        var listed = await session.GetFromJsonAsync<JsonElement>("/api/v4/account/sessions");
+        listed.EnumerateArray().Select(s => s.GetProperty("sessionId").GetString())
+            .Should().BeEquivalentTo([SessionIdOf(signedIn.AccessToken), SessionIdOf(other)]);
+        session.DefaultRequestHeaders.Add("Cookie", $"{RefreshCookie}={signedIn.RefreshToken}");
+        (await session.PostAsync("/api/v4/account/sessions/revoke-others", null)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await IsLiveAsync(subjectId, SessionIdOf(other))).Should().BeFalse();
+    }
+
+    [Fact]
     public async Task A_cookie_session_ended_from_the_sessions_list_mints_no_direct_grant_and_is_answered_as_an_anonymous_caller_is()
     {
         await using var conn = await OpenPostgresAsync();
@@ -299,6 +334,136 @@ public partial class SessionLivenessCredentialIntegrationTests : ApiIntegrationT
         {
             await SetPlatformAdminAsync(conn, adminId, false);
         }
+    }
+
+    [Fact]
+    public async Task A_platform_admin_session_ended_from_the_sessions_list_gives_nobody_a_way_in_or_the_admin_right()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
+        var (adminId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenantId, "Ending Administrator");
+        var (memberId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenantId, "Unchanged Member");
+        await conn.ExecuteAsync(
+            """
+            INSERT INTO tenant_member_roles (id, tenant_member_id, tenant_role_id)
+            SELECT gen_random_uuid(), id, @roleId FROM tenant_members WHERE tenant_id = @tenantId AND subject_id = @adminId;
+            """,
+            ("roleId", await AuthTestHelpers.GetTenantRoleIdAsync(conn, tenantId, "owner")), ("tenantId", tenantId), ("adminId", adminId));
+        await SetPlatformAdminAsync(conn, adminId, true);
+        try
+        {
+            var ended = await AuthTestHelpers.IssueSessionTokenAsync(Fixture, adminId);
+            var other = await AuthTestHelpers.IssueSessionTokenAsync(Fixture, adminId);
+            using var endedAdmin = AuthTestHelpers.CreateBearerClient(Fixture, ended);
+            using var otherAdmin = AuthTestHelpers.CreateBearerClient(Fixture, other);
+            (await otherAdmin.DeleteAsync($"/api/v4/account/sessions/{SessionIdOf(ended)}")).StatusCode
+                .Should().Be(HttpStatusCode.NoContent);
+
+            var unknown = Guid.CreateVersion7();
+            var writes = new (string Name, Func<HttpClient, Task<HttpResponseMessage>> Send)[]
+            {
+                ("identity", c => c.PostAsJsonAsync($"/api/v4/admin/tenants/{tenantId}/members/{memberId}/credentials/oidc",
+                    new { providerId = unknown, oidcSubjectId = "x", issuer = "https://issuer.example" })),
+                ("admin right", c => c.PutAsJsonAsync($"/api/v4/admin/subjects/{unknown}/platform-admin", new { isPlatformAdmin = true })),
+                ("provider change", c => c.PutAsJsonAsync($"/api/v4/admin/oidc-providers/{unknown}",
+                    new { name = "x", issuerUrl = "https://issuer.example", clientId = "x", isEnabled = true })),
+                ("provider enable", c => c.PostAsync($"/api/v4/admin/oidc-providers/{unknown}/enable", null)),
+            };
+            var answered = new List<(string Name, HttpStatusCode Ended)>();
+            foreach (var (name, send) in writes)
+            {
+                answered.Add((name, (await send(endedAdmin)).StatusCode));
+                (await send(otherAdmin)).StatusCode.Should().BeOneOf([HttpStatusCode.NotFound, HttpStatusCode.BadRequest], name);
+            }
+
+            answered.Should().OnlyContain(a => a.Ended == HttpStatusCode.Unauthorized);
+        }
+        finally
+        {
+            await SetPlatformAdminAsync(conn, adminId, false);
+        }
+    }
+
+    [Fact]
+    public async Task Platform_access_lasts_no_longer_than_the_session_it_was_asked_with_and_asks_for_no_other()
+    {
+        const string superuserRead = "/api/v2/authorization/subjects";
+        await using var conn = await OpenPostgresAsync();
+        var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
+        var (adminId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenantId, "Visiting Operator");
+        await SetPlatformAdminAsync(conn, adminId, true);
+        try
+        {
+            var asking = await AuthTestHelpers.IssueSessionTokenAsync(Fixture, adminId);
+            await AuthTestHelpers.IssueSessionTokenAsync(Fixture, adminId);
+            var access = $"/api/auth/platform-access?tenant={ApiIntegrationTestFixture.TenantSlug}";
+
+            using var askingClient = Unfollowing(("Authorization", $"Bearer {asking}"));
+            var granted = await askingClient.GetAsync(access);
+            granted.StatusCode.Should().Be(HttpStatusCode.Redirect, await granted.Content.ReadAsStringAsync());
+            var cookie = PlatformAccessCookieOf(granted);
+            cookie.Should().NotBeNullOrEmpty();
+
+            using var visitor = Unfollowing(("Cookie", $"{PlatformAccessCookie}={cookie}"));
+            (await visitor.GetAsync(superuserRead)).StatusCode.Should().Be(HttpStatusCode.OK);
+
+            var renewed = await visitor.GetAsync(access);
+            renewed.StatusCode.Should().Be(HttpStatusCode.Redirect);
+            PlatformAccessCookieOf(renewed).Should().BeEmpty("the visit is given up, and the session is asked again");
+            renewed.Headers.Location!.ToString().Should().EndWith(access);
+
+            await conn.ExecuteAsync(
+                "UPDATE refresh_tokens SET revoked_at = now() WHERE oidc_session_id = @id;", ("id", SessionIdOf(asking)));
+
+            (await visitor.GetAsync(superuserRead)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        }
+        finally
+        {
+            await SetPlatformAdminAsync(conn, adminId, false);
+        }
+    }
+
+    private const string PlatformAccessCookie = ".Nocturne.PlatformAccess";
+
+    /// <summary>A client on the tenant's host that shows a redirect rather than follow it, and sends <paramref name="header"/>.</summary>
+    private HttpClient Unfollowing((string Name, string Value) header)
+    {
+        var client = Fixture.CreateHttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
+        client.DefaultRequestHeaders.Add(header.Name, header.Value);
+        return client;
+    }
+
+    /// <summary>The platform-access cookie <paramref name="response"/> sets: empty when it deletes it, null when it sets none.</summary>
+    private static string? PlatformAccessCookieOf(HttpResponseMessage response) =>
+        response.Headers.TryGetValues("Set-Cookie", out var cookies)
+            ? cookies.LastOrDefault(c => c.StartsWith($"{PlatformAccessCookie}=", StringComparison.Ordinal))
+                ?[(PlatformAccessCookie.Length + 1)..].Split(';')[0]
+            : null;
+
+    [Fact]
+    public async Task An_access_token_reads_no_more_than_its_grant_does_once_the_grant_is_narrowed()
+    {
+        const string glucose = "/api/v4/glucose/sensor?limit=1";
+        const string alerts = "/api/v4/alerts/active";
+        await using var conn = await OpenPostgresAsync();
+        var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
+        var (subjectId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenantId, "Narrowing Member");
+        using var sessionClient = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subjectId));
+        var clientId = await AuthTestHelpers.RegisterOAuthClientAsync(sessionClient);
+        var oauth = await AuthTestHelpers.ExecutePkceFlowAsync(
+            sessionClient, clientId, scope: $"{Scope.GlucoseRead} {Scope.AlertsRead}");
+        using var app = Fixture.CreateHttpClient(ServiceNames.NocturneApi);
+        app.DefaultRequestHeaders.Add("Authorization", $"Bearer {oauth.AccessToken}");
+        foreach (var path in new[] { glucose, alerts })
+            (await app.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.OK, path);
+
+        await conn.PinTenantAsync(tenantId);
+        await conn.ExecuteAsync(
+            "UPDATE oauth_grants SET scopes = ARRAY['alerts.read'] WHERE subject_id = @id AND grant_type = 'app';", ("id", subjectId));
+
+        (await app.GetAsync(alerts)).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await app.GetAsync(glucose)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
     }
 
     [Fact]

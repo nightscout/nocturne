@@ -15,6 +15,14 @@ public interface IProfileActivationRepository
     Task<IReadOnlyList<ProfileActivation>> GetOverlappingAsync(
         DateTime from, DateTime to, int limit, CancellationToken ct = default);
 
+    /// <summary>
+    /// As <see cref="GetOverlappingAsync"/>, with <see cref="ProfileActivation.Snapshot"/> and
+    /// <see cref="V4RecordBase.AdditionalProperties"/> left null: they are most of an activation, and which one
+    /// applies does not depend on them.
+    /// </summary>
+    Task<IReadOnlyList<ProfileActivation>> GetOverlappingWithoutSnapshotsAsync(
+        DateTime from, DateTime to, int limit, CancellationToken ct = default);
+
     /// <summary>The live activations that start after <paramref name="after"/>, oldest first.</summary>
     Task<IReadOnlyList<ProfileActivation>> GetStartingAfterAsync(
         DateTime after, int limit, CancellationToken ct = default);
@@ -41,6 +49,13 @@ public interface IProfileActivationRepository
     /// </summary>
     Task<IReadOnlyList<ProfileActivation>> GetSettledByAsync(
         IReadOnlyCollection<DateTime> starts, IReadOnlyCollection<Guid> ids, CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether the live activation under this key was stored by a treatment, a connector or a person rather than
+    /// sent by an uploader through the V4 API. Reads past the caller's history clamp, as the upsert of the key does.
+    /// </summary>
+    Task<bool> IsHeldByAnotherWriterAsync(
+        string dataSource, string syncIdentifier, CancellationToken ct = default);
 
     /// <summary>
     /// Writes activations' ends, and the requested activation each effective one confirms or none, in

@@ -40,6 +40,12 @@ export interface RealtimeGrant {
   subjectId?: string;
   /** The API broadcast categories whose storage events the socket may receive. */
   categories: string[];
+  /** Whether the socket may receive the tenant's tracker updates. */
+  trackers: boolean;
+  /** Whether the socket may receive the tenant's live connector updates. */
+  connectors: boolean;
+  /** The kinds of the subject's own notifications the credential reads. */
+  notificationKinds: string[];
   /** Whether the credential may read only the last 24 hours. */
   historyClamped: boolean;
   /** Whether the credential may silence the tenant's alarms from the `/alarm` namespace. */
@@ -76,13 +82,26 @@ function canonicalId(value: unknown): string | undefined {
  */
 export function readRealtimeGrant(value: unknown): RealtimeGrant {
   if (!isRecord(value))
-    return { tenantRelay: false, categories: [], historyClamped: true, mayAck: false };
-  const { categories } = value;
+    return {
+      tenantRelay: false,
+      categories: [],
+      trackers: false,
+      connectors: false,
+      notificationKinds: [],
+      historyClamped: true,
+      mayAck: false,
+    };
+  const { categories, notificationKinds } = value;
   return {
     tenantRelay: value.tenantRelay === true,
     subjectId: canonicalId(value.subjectId),
     categories: Array.isArray(categories)
       ? categories.filter((c): c is string => typeof c === "string")
+      : [],
+    trackers: value.trackers === true,
+    connectors: value.connectors === true,
+    notificationKinds: Array.isArray(notificationKinds)
+      ? notificationKinds.filter((kind): kind is string => typeof kind === "string")
       : [],
     historyClamped: value.historyClamped !== false,
     mayAck: value.mayAck === true,

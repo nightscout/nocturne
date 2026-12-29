@@ -6,6 +6,9 @@ const held = vi.hoisted(() => ({
 }));
 
 vi.mock("$app/env/private", () => ({
+  ForwardedHeaders__ForwardLimit: undefined,
+  ForwardedHeaders__KnownNetworks: undefined,
+  ForwardedHeaders__KnownProxies: undefined,
   DISCORD_APPLICATION_ID: "env-application-id",
   DISCORD_CLIENT_SECRET: "env-client-secret",
 }));

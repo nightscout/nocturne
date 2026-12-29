@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.Authentication;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Tests.Infrastructure;
@@ -226,6 +227,50 @@ public class OidcControllerLinkTests
     {
         var result = await _controller.GetLinkedIdentities();
         result.Result.Should().BeOfType<UnauthorizedObjectResult>();
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(Scope.GlucoseRead, false)]
+    [InlineData(Scope.IdentityRead, true)]
+    public async Task GetLinkedIdentities_AsksAnAppForTheIdentityScope(string scope, bool read)
+    {
+        var subjectId = Guid.NewGuid();
+        _subjectService.Setup(s => s.GetLinkedOidcIdentitiesAsync(subjectId)).ReturnsAsync([]);
+        _controller.HttpContext.Items["AuthContext"] = new AuthContext
+        {
+            IsAuthenticated = true, AuthType = AuthType.OAuthAccessToken, SubjectId = subjectId, Scopes = [scope],
+        };
+
+        var result = (await _controller.GetLinkedIdentities()).Result;
+
+        if (read)
+            result.Should().BeOfType<OkObjectResult>();
+        else
+            result.Should().BeOfType<ScopeForbiddenResult>().Which.Scopes.Should().Equal(Scope.IdentityRead);
+    }
+
+    [Theory]
+    [Trait("Category", "Unit")]
+    [InlineData(Scope.GlucoseRead, false)]
+    [InlineData(Scope.IdentityRead, true)]
+    public async Task GetUserInfo_HasTheAddressAndProviderForAnAppWithTheIdentityScope(string scope, bool read)
+    {
+        var subjectId = Guid.NewGuid();
+        _authService.Setup(a => a.GetUserInfoAsync(subjectId)).ReturnsAsync(new OidcUserInfo
+        {
+            SubjectId = subjectId, Name = "Sam", Email = "a@x", EmailVerified = true, ProviderName = "Google",
+        });
+        _controller.HttpContext.Items["AuthContext"] = new AuthContext
+        {
+            IsAuthenticated = true, AuthType = AuthType.OAuthAccessToken, SubjectId = subjectId, Scopes = [scope],
+        };
+
+        var info = (await _controller.GetUserInfo()).Result.Should().BeOfType<OkObjectResult>()
+            .Which.Value.Should().BeOfType<OidcUserInfo>().Subject;
+
+        info.Name.Should().Be("Sam");
+        (info.Email, info.EmailVerified, info.ProviderName).Should().Be(read ? ("a@x", (bool?)true, "Google") : (null, null, null));
     }
 
     [Fact]

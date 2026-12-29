@@ -196,10 +196,12 @@ public sealed record StoredTreatmentRecords(IReadOnlyList<Models.V4.IV4Record> R
 /// A live row a treatment was decomposed into, as the model type its table is served as, with the sync key
 /// <c>(data_source, sync_identifier)</c> it is stored under; <paramref name="SyncIdentifier"/> is null for a
 /// table that keeps none. <paramref name="IsExtendedBolus"/> marks the extended part of a Combo Bolus
-/// (<see cref="Nocturne.Core.Models.V4.TempBasal.ExtendedBolusRate"/>).
+/// (<see cref="Nocturne.Core.Models.V4.TempBasal.ExtendedBolusRate"/>), <paramref name="IsUploadedCalculation"/> a
+/// calculation that is no pump connector's (<see cref="TreatmentUploadedEventType.For(Nocturne.Core.Models.V4.BolusCalculation, Nocturne.Core.Models.V4.Bolus?)"/>).
 /// </summary>
 public sealed record StoredGroupRow(
-    Type Model, string LegacyId, Guid? CorrelationId, string? DataSource, string? SyncIdentifier, bool IsExtendedBolus = false);
+    Type Model, string LegacyId, Guid? CorrelationId, string? DataSource, string? SyncIdentifier, bool IsExtendedBolus = false,
+    bool IsUploadedCalculation = false);
 
 /// <summary>A treatment delivered under <paramref name="ClientId"/> with its own <paramref name="Id"/>.</summary>
 public sealed record ClientIdEquivalent(string ClientId, string Id, long Mills);

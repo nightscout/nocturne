@@ -47,7 +47,8 @@ internal sealed class CopiedRecords(
     ITenantAccessor tenantAccessor,
     IDocumentProcessingService processing,
     ILogger<CopiedRecords> logger,
-    TreatmentTelling? telling = null)
+    TreatmentTelling? telling = null,
+    ServedDocuments? served = null)
     : ConnectorPublisherBase(auditContext, skips, tenantAccessor, processing, logger, telling: telling), ICopiedRecords
 {
     private readonly object[] _repositories =
@@ -156,6 +157,8 @@ internal sealed class CopiedRecords(
             deleted = await copiedRows.DeleteUneditedAsync(
                 kind, source, keys, await auditHorizon.CompleteSinceAsync(cancellationToken), cancellationToken);
 
+        if (kind == CopiedRowKind.Food)
+            served?.Note(deleted.Select(row => named.GetValueOrDefault(row.Key)?.Id ?? row.Key));
         foreach (var row in deleted)
             if (named.TryGetValue(row.Key, out var food))
                 await foodEvents.OnDeletedAsync(food, CancellationToken.None);

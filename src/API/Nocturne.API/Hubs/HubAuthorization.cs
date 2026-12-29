@@ -126,10 +126,27 @@ public sealed record HubAuthorization(
     /// </summary>
     /// <remarks>
     /// False for a share-style grant. Those groups are gated on <c>glucose.read</c> alone but carry
-    /// tracker state, device action intents and arbitrary <c>dataUpdate</c> payloads, so a read-only
+    /// device action intents and arbitrary <c>dataUpdate</c> payloads, so a read-only
     /// share holding glucose would otherwise receive categories it was never granted.
     /// </remarks>
     public bool CanJoinTenantRelay => Kind is not HubCredentialKind.Restricted;
+
+    /// <summary>
+    /// Whether the credential may receive the tenant's tracker broadcasts: the scope every tracker read
+    /// needs over HTTP (<see cref="Nocturne.API.Authorization.TrackerReadAccess"/>), on a credential that
+    /// belongs to the tenant.
+    /// </summary>
+    public bool MayReceiveTrackers => CanJoinTenantRelay && Satisfies(Scope.AlertsRead);
+
+    /// <summary>
+    /// Whether the credential may receive the tenant's live connector updates: the scope the connector endpoints
+    /// need, on a credential that belongs to the tenant. A sync's progress counts records of any age, so a
+    /// history-clamped one receives none.
+    /// </summary>
+    public bool MayReceiveConnectors => CanJoinTenantRelay && !HistoryClamped && Satisfies(Scope.ConnectorsRead);
+
+    /// <summary>The kinds of its own subject's notifications the credential receives live (<see cref="NotificationReadScopes"/>).</summary>
+    public IReadOnlyList<string> NotificationKinds => CanJoinTenantRelay ? NotificationReadScopes.KindsReadBy(Scopes) : [];
 
     /// <summary>
     /// Whether the credential is the infrastructure bridge, which relays per-subject payloads to its

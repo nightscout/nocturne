@@ -30,6 +30,18 @@ public class ConnectorCredentialVerifierTests
     }
 
     [Fact]
+    public async Task VerifyAsync_OnAServerWithSeveralSites_LeavesTheRegistrationDefaultsOut()
+    {
+        var configService = NothingStored();
+        configService.Setup(s => s.LeavesOutInstanceSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        var verifier = new RecordingVerifier(new UrlConfig { Url = "https://operator.example.com" }, configService);
+
+        await verifier.VerifyAsync(null, new() { ["apiSecret"] = "submitted" }, [], CancellationToken.None);
+
+        verifier.Verified.Should().NotContain(config => config.Url == "https://operator.example.com");
+    }
+
+    [Fact]
     public async Task VerifyAsync_StoredSecret_IsSentToTheStoredUrl()
     {
         var verifier = new RecordingVerifier(new UrlConfig(), Stored());
@@ -218,9 +230,16 @@ public class ConnectorCredentialVerifierTests
         verifier.Verified.Should().BeEmpty();
     }
 
-    private static Mock<IConnectorConfigurationService> Stored(Dictionary<string, string>? secrets = null)
+    private static Mock<IConnectorConfigurationService> NothingStored()
     {
         var configService = new Mock<IConnectorConfigurationService>(MockBehavior.Strict);
+        configService.Setup(s => s.LeavesOutInstanceSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        return configService;
+    }
+
+    private static Mock<IConnectorConfigurationService> Stored(Dictionary<string, string>? secrets = null)
+    {
+        var configService = NothingStored();
         configService.Setup(s => s.GetConfigurationAsync("UrlConnector", It.IsAny<CancellationToken>()))
             .ReturnsAsync(new ConnectorConfigurationResponse
             {
@@ -247,7 +266,7 @@ public class ConnectorCredentialVerifierTests
     private sealed class RecordingVerifier(UrlConfig defaults, Mock<IConnectorConfigurationService>? configService = null)
         : ConnectorCredentialVerifier<UrlConfig>(
             new ConnectorRegistration<UrlConfig>(defaults, "UrlConnector"),
-            (configService ?? new Mock<IConnectorConfigurationService>(MockBehavior.Strict)).Object)
+            (configService ?? NothingStored()).Object)
     {
         public List<UrlConfig> Verified { get; } = [];
 

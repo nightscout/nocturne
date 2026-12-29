@@ -27,7 +27,11 @@ on:
       - 'src/Web/pnpm-lock.yaml'
       - '.github/workflows/portal-pages.yml'
   # The same build without the deploy, so a page that does not prerender fails its pull request.
+  # A page runs the script in it while it is built, so a page from the content editor (a branch
+  # content/...) is built only when a maintainer who has read it sets the label build-page. A later
+  # change of the page needs the label again: remove it, then set it.
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     branches: [main]
     paths: *portal-paths
   workflow_dispatch:
@@ -35,12 +39,21 @@ on:
 permissions:
   contents: read
 
+# A label that starts no build has a group of its own, so it does not cancel a build that runs.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('portal-pr-{0}', github.event.pull_request.number) || 'pages' }}
+  group: >-
+    ${{ github.event_name != 'pull_request' && 'pages'
+    || github.event.action == 'labeled' && !(startsWith(github.head_ref, 'content/') && github.event.label.name == 'build-page') && format('portal-label-{0}', github.run_id)
+    || format('portal-pr-{0}', github.event.pull_request.number) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
+    if: >-
+      github.event_name != 'pull_request'
+      || (startsWith(github.head_ref, 'content/')
+      && github.event.action == 'labeled' && github.event.label.name == 'build-page')
+      || (!startsWith(github.head_ref, 'content/') && github.event.action != 'labeled')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository

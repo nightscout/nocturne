@@ -28,4 +28,10 @@ public interface ISubjectDeletion
     /// platform admin, <see cref="SubjectChange.NotFound"/> when it does not exist or is a system subject.
     /// </returns>
     Task<SubjectDeletionOutcome> DeleteAsync(Guid subjectId, bool evenLastOwner, CancellationToken ct);
+
+    /// <summary>
+    /// Deletes <paramref name="subjectId"/> as <see cref="DeleteAsync"/> does, refusing a last owner, while their
+    /// access request is waiting; <see cref="SubjectChange.NotFound"/> once it was decided.
+    /// </summary>
+    Task<SubjectDeletionOutcome> DeletePendingAsync(Guid subjectId, CancellationToken ct);
 }

@@ -83,8 +83,9 @@ export function warnOnOriginMismatch(req, res, deps = {}) {
     if (budget.reported.size >= REPORT_LIMIT) return;
     budget.reported.add(pairing);
 
+    // The address is left out: it can hold a token, and the two origins are what to look at.
     warn(
-      `[origin] Rejected a cross-site ${req.method} to ${req.url}. The browser said it is on ` +
+      `[origin] Rejected a cross-site ${req.method}. The browser said it is on ` +
         `${browserOrigin}; this server reconstructed ${computedOrigin} from x-forwarded-proto ` +
         `and x-forwarded-host. When those disagree because a reverse proxy is not forwarding ` +
         `them, set Host, X-Forwarded-Host and X-Forwarded-Proto on it: ` +

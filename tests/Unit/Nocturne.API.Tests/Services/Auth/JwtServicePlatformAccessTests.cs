@@ -37,13 +37,14 @@ public class JwtServicePlatformAccessTests
         var tenantId = Guid.CreateVersion7();
 
         var token = _jwt.GenerateAccessToken(
-            _subject, ["*"], [], [], tenantId: tenantId, platformAccess: true);
+            _subject, ["*"], [], [], tenantId: tenantId, platformAccess: true, sessionId: "session-1");
 
         var result = _jwt.ValidateAccessToken(token);
 
         result.IsValid.Should().BeTrue();
         result.Claims!.PlatformAccess.Should().BeTrue();
         result.Claims.TenantId.Should().Be(tenantId);
+        result.Claims.SessionId.Should().Be("session-1");
         result.Claims.SubjectId.Should().Be(_subject.Id);
     }
 

@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Models.Analytics;
@@ -24,6 +26,9 @@ namespace Nocturne.API.Controllers.V4.Analytics;
 [RequireScope(Scope.ReportsRead)]
 public class SensorIntegrityController : ControllerBase
 {
+    /// <summary>A low more than a day after a cluster does not come from the insulin given in it.</summary>
+    private const double MaxWindowHours = 24;
+
     private readonly ISensorIntegrityService _sensorIntegrityService;
 
     public SensorIntegrityController(ISensorIntegrityService sensorIntegrityService)
@@ -39,7 +44,7 @@ public class SensorIntegrityController : ControllerBase
     /// <param name="source">Optional data source filter; omitted analyzes the combined stream.</param>
     /// <param name="bySource">When <c>true</c>, also return a per-data-source breakdown.</param>
     /// <param name="minConfidence">Minimum cluster confidence for a hypo event to be reported.</param>
-    /// <param name="requireInsulin">When <c>true</c>, only report hypo events with insulin dosed during the cluster.</param>
+    /// <param name="requireInsulin">When <c>true</c>, only report hypo events with insulin dosed during the cluster. Needs treatments.read.</param>
     /// <param name="hypoThresholdMgdl">Glucose level (mg/dL) below which a reading counts as hypo.</param>
     /// <param name="windowHours">Hours after a cluster to search for a hypo nadir.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -63,6 +68,14 @@ public class SensorIntegrityController : ControllerBase
         if (this.RejectDateSpan(startDate, endDate) is { } overlong)
             return overlong;
 
+        if (windowHours is not (>= 0 and <= MaxWindowHours))
+            return this.BadRequestProblem($"windowHours must be between 0 and {MaxWindowHours}.");
+
+        // Which events remain says when insulin was given.
+        var grantedScopes = HttpContext.GetGrantedScopes();
+        if (requireInsulin && !Scope.Satisfies(grantedScopes, Scope.TreatmentsRead))
+            return this.ForbiddenForScope(Scope.TreatmentsRead);
+
         var hypoOptions = new HypoEventOptions
         {
             MinConfidence = minConfidence,
@@ -74,7 +87,7 @@ public class SensorIntegrityController : ControllerBase
         var report = await _sensorIntegrityService.AnalyzeAsync(
             startDate, endDate, source, bySource, hypoOptions, config: null, cancellationToken);
 
-        return Ok(report);
+        return Ok(ReportRecordsReadScopeGuard.Redact(report, grantedScopes));
     }
 
     /// <summary>

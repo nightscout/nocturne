@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { SiteChangeIcon } from "@nocturne/charts/icons";
 import { DeviceEventType, LegacyConsumableKind } from "#lib/api/index.js";
 import Harness from "./DeviceEventMarkerHarness.test.svelte";
@@ -34,6 +34,29 @@ describe("DeviceEventMarker", () => {
 });
 
 describe("DeviceEventMarkers", () => {
+  it("opens the record of the event that is clicked", async () => {
+    const onMarkerClick = vi.fn();
+    const { container } = await render(MarkersHarness, {
+      markers: [
+        {
+          time: new Date("2026-01-01T00:30:00Z"),
+          eventType: DeviceEventType.SiteChange,
+          color: "var(--insulin-bolus)",
+          treatmentId: "upload1",
+          recordId: "event1",
+        },
+      ],
+      onMarkerClick,
+    });
+
+    await expect.poll(() => container.querySelector("g.cursor-pointer")).not.toBeNull();
+    container
+      .querySelector("g.cursor-pointer")!
+      .dispatchEvent(new MouseEvent("click", { bubbles: true }));
+
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("event1");
+  });
+
   it("draws each marker with the icon of what it renews", async () => {
     const site = pathsIn((await render(SiteChangeIcon, {})).container);
     const { container } = await render(MarkersHarness, {
