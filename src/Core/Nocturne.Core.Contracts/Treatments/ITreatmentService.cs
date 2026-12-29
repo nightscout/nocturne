@@ -586,7 +586,7 @@ public interface ITreatmentService
 
     /// <summary>
     /// <see cref="AnnouncingRowsAsync{T}"/> for a <paramref name="write"/> that changes the food of the stored carbs
-    /// <paramref name="carbIntakeIds"/> and leaves the carbs. A treatment whose food changed is sent again to an upstream
+    /// <paramref name="carbIntakeIds"/> and leaves the carbs, or deletes some of them. A treatment whose food changed is sent again to an upstream
     /// that accepted it before, and no other is.
     /// </summary>
     Task<T> AnnouncingFoodsAsync<T>(

@@ -305,19 +305,7 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
             if (!await PublishCarbIntakesAsync(settled.Write, source, origin, cancellationToken))
                 return false;
 
-            // Read again, for what a person changed since.
-            var held = await StoredRedate.ReadAsync(
-                _repositories.CarbIntakes, settled.Delete.Concat(settled.Successors.Values), source, cancellationToken);
-            var surplus = settled.Delete
-                .Where(id => held.TryGetValue(id, out var row) && !Held(row).Edited
-                    && (!settled.Successors.TryGetValue(id, out var successor) || held.ContainsKey(successor)))
-                .ToList();
-            await InPartsAsync(surplus, async ids =>
-            {
-                await HandOverFoodsAsync(
-                    [.. ids.Where(settled.Successors.ContainsKey).Select(id => (held[id], held[settled.Successors[id]]))], cancellationToken);
-                return await DeletingAsync(() => _repositories.CarbIntakes.DeleteFromSourceAsync(source, ids, origin, cancellationToken));
-            });
+            await InPartsAsync(settled.Delete, ids => ReplaceAsync(ids, settled.Successors, source, origin, cancellationToken));
             return true;
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -327,16 +315,36 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
         }
     }
 
-    /// <summary>Gives the foods of each replaced row to the one that takes its place, of which clients were told without them.</summary>
-    private async Task HandOverFoodsAsync(IReadOnlyList<(CarbIntake Replaced, CarbIntake Successor)> pairs, CancellationToken ct)
+    /// <summary>
+    /// Deletes the carbs <paramref name="ids"/> name, and gives the foods of each to the one of
+    /// <paramref name="successors"/> that takes its place. One that a person changed stays, and so does one whose successor
+    /// is not stored.
+    /// </summary>
+    private async Task<int> ReplaceAsync(
+        IReadOnlySet<string> ids, IReadOnlyDictionary<string, string> successors, string source, WriteOrigin origin, CancellationToken ct)
     {
+        List<string> named = [.. ids, .. ids.Where(successors.ContainsKey).Select(id => successors[id])];
+        Task<Dictionary<string, CarbIntake>> ReadAsync() => StoredRedate.ReadAsync(_repositories.CarbIntakes, named, source, ct);
+        var stored = await ReadAsync();
         using (PushSystemAudit())
-            await (_foodNames?.AnnouncingGivenLinesAsync(pairs.Select(pair => pair.Successor), MoveAsync, ct) ?? MoveAsync());
+            return await (_foodNames?.AnnouncingHandOverAsync(
+                [.. stored.Where(row => ids.Contains(row.Key)).Select(row => row.Value)],
+                [.. stored.Where(row => !ids.Contains(row.Key)).Select(row => row.Value)], WriteAsync, ct) ?? WriteAsync());
 
-        async Task MoveAsync()
+        async Task<int> WriteAsync()
         {
-            foreach (var (replaced, successor) in pairs)
-                await _repositories.CarbIntakes.HandOverFoodsAsync(replaced.Id, successor.Id, ct);
+            // Read again, for what a person changed while this waited to tell of it.
+            var held = await ReadAsync();
+            var surplus = ids
+                .Where(id => held.TryGetValue(id, out var row) && !Held(row).Edited
+                    && (!successors.TryGetValue(id, out var successor) || held.ContainsKey(successor)))
+                .ToHashSet(StringComparer.Ordinal);
+            if (surplus.Count == 0)
+                return 0;
+
+            foreach (var id in surplus.Where(successors.ContainsKey))
+                await _repositories.CarbIntakes.HandOverFoodsAsync(held[id].Id, held[successors[id]].Id, ct);
+            return await DeletingAsync(() => _repositories.CarbIntakes.DeleteFromSourceAsync(source, surplus, origin, ct));
         }
     }
 

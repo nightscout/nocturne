@@ -4,6 +4,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.API.Services.Health.GoogleHealth;
@@ -330,8 +331,44 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
         var successor = after.CarbIntakes.Single().Id;
         successor.Should().NotBe(replaced);
         after.TreatmentFoods.Single().CarbIntakeId.Should().Be(successor);
-        Log.Served.Where(s => s.Treatment.RecordId == successor).Select(s => (s.Action, s.Treatment.Carbs, s.Treatment.FoodType))
-            .Should().Equal(told ? [("create", 30, null), ("update", 30, "soup")] : []);
+        Log.Served.Where(s => s.Action != "delete").Select(s => (s.Action, s.Treatment.RecordId, s.Treatment.Carbs, s.Treatment.FoodType))
+            .Should().Equal(told ? [("create", successor, 30, null), ("update", successor, 30, "soup")] : []);
+        Log.Served.Where(s => s.Action == "delete").Select(s => s.Treatment.RecordId).Should().Equal(told ? [replaced] : []);
+    }
+
+    /// <summary>The replacement waits for the write before it, here the one a person edits the entry with.</summary>
+    [Fact]
+    public async Task An_entry_that_a_person_edits_while_its_replacement_waits_stays_with_its_foods()
+    {
+        CarbIntake Carbs(string id, double grams) =>
+            new() { Timestamp = _at.UtcDateTime, Carbs = grams, LegacyId = id, SyncIdentifier = id, DataSource = Source };
+        MealEntry entry = new("meal", 25, Deleted: false, [new MealBolus("bolus-1", NamesCarbs: true, Deleted: false)]);
+        await InSyncAsync(p => p.Treatments.PublishMealCarbsAsync([Carbs("meal", 25)], [entry], Source, WriteOrigin.Live));
+        Guid row;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            row = db.CarbIntakes.Single().Id;
+        (await AuthenticatedClient.PostAsJsonAsync($"/api/v4/nutrition/carbs/{row}/foods", new { portions = 1, carbs = 25, note = "soup" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var replacing = Task.CompletedTask;
+        await WithTenantScopeAsync(services => services.GetRequiredService<ITreatmentService>().AnnouncingRowsAsync(
+            typeof(CarbIntake), () => Task.FromResult<IReadOnlyCollection<Guid>>([row]), async () =>
+            {
+                using (ExecutionContext.SuppressFlow())
+                    replacing = Task.Run(() => InSyncAsync(p => p.Treatments.PublishMealCarbsAsync([Carbs("bolus-1", 30)], [entry], Source, WriteOrigin.Live)));
+                await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+                while (await db.CarbIntakes.CountAsync() < 2)
+                    await Task.Delay(20);
+                await Task.Delay(TimeSpan.FromSeconds(1));
+                await db.CarbIntakes.Where(c => c.Id == row).ExecuteUpdateAsync(u => u
+                    .SetProperty(c => c.Carbs, 40).SetProperty(c => c.EditedFields, new[] { nameof(CarbIntake.Carbs) }));
+                return true;
+            }));
+        await replacing;
+
+        await using var after = Fixture.CreateDbContext(Fixture.TenantId);
+        after.CarbIntakes.Single(c => c.Id == row).Carbs.Should().Be(40);
+        after.TreatmentFoods.Single().CarbIntakeId.Should().Be(row);
     }
 
     /// <summary>What a write of a food does to the name of the carbs that have it.</summary>
