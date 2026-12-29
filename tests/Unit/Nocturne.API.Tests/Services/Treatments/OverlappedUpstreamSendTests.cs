@@ -125,6 +125,69 @@ public sealed class OverlappedUpstreamSendTests
         _sent.Should().Equal("edit 1", $"delete {Key}");
     }
 
+    /// <summary>Only a delete that goes upstream takes what another writer stored. It notes its rows once more for that.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_edit_deleted_during_its_send_leaves_the_original_a_local_delete_leaves(bool goesUpstream)
+    {
+        _duringTheSend = () =>
+        {
+            Accepted(Key, original: true);
+            if (goesUpstream)
+                Writes().NoteUpstreamDelete([Row]);
+            Note();
+        };
+
+        await EditAsync();
+
+        _sent.Should().Equal(goesUpstream ? ["edit 1", $"delete {Key}"] : ["edit 1"]);
+    }
+
+    /// <summary>One half of a meal went by itself, and a bulk delete took the other.</summary>
+    [Fact]
+    public async Task An_original_that_holds_a_row_deleted_only_here_stays()
+    {
+        _duringTheSend = () =>
+        {
+            Accepted(Key, original: true, Row, OtherRow);
+            Writes().NoteUpstreamDelete([Row]);
+            Note();
+        };
+
+        await EditAsync();
+
+        _sent.Should().Equal("edit 1");
+    }
+
+    [Fact]
+    public async Task An_upstream_delete_before_the_edit_says_nothing_of_a_local_one_during_it()
+    {
+        Writes().NoteUpstreamDelete([Row]);
+        _duringTheSend = () =>
+        {
+            Accepted(Key, original: true);
+            Note();
+        };
+
+        await EditAsync();
+
+        _sent.Should().Equal("edit 1");
+    }
+
+    [Fact]
+    public async Task A_single_delete_tells_overlapping_sends_that_it_goes_upstream_before_it_reads_what_was_sent()
+    {
+        var other = Writes();
+        bool? told = null;
+        _store.Setup(s => s.GetDeletedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), false, It.IsAny<CancellationToken>()))
+            .Callback(() => told = other.IsDeletedUpstream(Row, null)).ReturnsAsync([]);
+
+        await DeleteAsync();
+
+        told.Should().BeTrue();
+    }
+
     /// <summary>The edit that overtook it stored the dose as carbs, in another row, which a third write then deletes.</summary>
     [Fact]
     public async Task An_edit_whose_treatment_changed_kind_is_watched_under_its_new_row()
@@ -138,7 +201,7 @@ public sealed class OverlappedUpstreamSendTests
                 _store.Setup(s => s.GetByIdAsync(Key, It.IsAny<CancellationToken>())).ReturnsAsync((Treatment?)null);
                 _store.Setup(s => s.GetDeletedDocumentsAsync(
                         It.Is<IReadOnlyCollection<Guid>>(rows => rows.Contains(Row) && rows.Contains(OtherRow)), true, It.IsAny<CancellationToken>()))
-                    .ReturnsAsync([new SentDocument(Key, IsNocturnes: true)]);
+                    .ReturnsAsync([new DeletedDocument(OtherRow, new SentDocument(Key, IsNocturnes: true), HeldLive: false)]);
                 Writes().Note([OtherRow]);
             };
         };
@@ -405,10 +468,10 @@ public sealed class OverlappedUpstreamSendTests
         Note();
     }
 
-    private void Accepted(string legacyId) =>
+    private void Accepted(string legacyId, bool original = false, params Guid[] rows) =>
         _store.Setup(s => s.GetDeletedDocumentsAsync(
                 It.Is<IReadOnlyCollection<Guid>>(rows => rows.Contains(Row)), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([new SentDocument(legacyId, IsNocturnes: true)]);
+            .ReturnsAsync([.. rows.DefaultIfEmpty(Row).Select(row => new DeletedDocument(row, new SentDocument(legacyId, !original), HeldLive: false))]);
 
     private void VerifyNothingRead()
     {

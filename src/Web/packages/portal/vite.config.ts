@@ -135,6 +135,15 @@ function releaseAssets(): Plugin {
         this.warn(`release-assets: install.sh not found at ${installer}; skipping`);
       }
 
+      // The Kubernetes guide shows the values file that scripts/test-helm-install.sh installs with.
+      const guideValues = resolve(deployRoot, "helm/nocturne/ci/guide-values.yaml");
+      if (existsSync(guideValues)) {
+        mkdirSync(resolve(dest, "helm"), { recursive: true });
+        cpSync(guideValues, resolve(dest, "helm/guide-values.yaml"));
+      } else {
+        this.warn(`release-assets: guide-values.yaml not found at ${guideValues}; skipping`);
+      }
+
       const oracleInstaller = resolve(deployRoot, "oracle-cloud/oracle-cloud-install.sh");
       if (existsSync(oracleInstaller)) {
         mkdirSync(resolve(dest, "oracle-cloud"), { recursive: true });

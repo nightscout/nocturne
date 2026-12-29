@@ -123,15 +123,16 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
     }
 
     /// <inheritdoc />
-    public async Task<bool> IsHeldBeforeAsync(string key, CancellationToken ct = default)
+    public async Task<IReadOnlyList<SentDocument>> GetDocumentsOfOvertakenAsync(string key, CancellationToken ct = default)
     {
         var forms = LegacyIdCase.LookupForms(key);
         var rowIds = WriteBackSendAcceptedQuery.RowIds([key]);
         await using var db = await contexts.CreateAsync(ct);
-        return await db.AnyOfASiteAsync([Sources(db.SensorGlucose), Sources(db.MeterGlucose), Sources(db.Calibrations)], ct);
+        return await this.DocumentsOfOvertakenAsync(db, key, [Named(db.SensorGlucose), Named(db.MeterGlucose), Named(db.Calibrations)], ct);
 
-        IQueryable<string?> Sources<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase =>
-            rows.IncludingDeleted().Where(e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id)).Select(e => e.DataSource);
+        IQueryable<NamedRow> Named<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase =>
+            rows.IncludingDeleted().Where(e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
+                .Select(e => new NamedRow(e.Id, e.DataSource, e.DeletedAt));
     }
 
     /// <inheritdoc />
@@ -160,7 +161,10 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
 
         Task<IEnumerable<SentDocument>> FromAsync<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase, IWriteBackSent =>
             db.SentDocumentsOfDeletedAsync(
-                rows, rowIds, e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), ct);
+                rows, rowIds,
+                e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!)
+                { DeletedByPerson = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) },
+                ct);
     }
 
     /// <inheritdoc />

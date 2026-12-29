@@ -33,6 +33,7 @@ chosen method before you run commands that are not on this page. The docs index 
 | A Linux server or VPS with root access (Ubuntu or Debian, systemd) | Install script | `/docs/installation/install-script` |
 | A Proxmox VE 8.1+ node | Proxmox installer, which makes a container and runs the install script | `/docs/installation/proxmox` |
 | Home Assistant OS or Supervised | The Nocturne app | `/docs/installation/home-assistant` |
+| A Kubernetes cluster | The Helm chart | `/docs/installation/kubernetes` |
 | Portainer | The Portainer template | `/docs/installation/portainer` |
 | No server | Free Oracle Cloud server, then the install script | `/docs/installation/oracle-cloud` |
 | A need to control each file, or data in a host directory | Docker Compose by hand | `/docs/installation/docker-compose` |

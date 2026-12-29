@@ -57,6 +57,8 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
         ApproveRequest,
         Invite,
         StepDown,
+        Pause,
+        Resume,
     }
 
     private sealed record Site(
@@ -176,6 +178,16 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
         RoleActions(s, request).UpdateRole(
             s.Night, new UpdateRoleRequest("Night", null, [.. permissions]), Ct);
 
+    private async Task<IActionResult> PauseAsync(Site s, ControllerContext request) =>
+        await MemberActions(s, request).PauseMember(await MemberIdAsync(s, s.Target), Ct);
+
+    private async Task<IActionResult> ResumeAsync(Site s, ControllerContext request) =>
+        await MemberActions(s, request).ResumeMember(await MemberIdAsync(s, s.Target), Ct);
+
+    private Func<Task> PauseCaller(Site s) => async () =>
+        (await Tenants(s).SetMemberPausedAsync(s.Tenant, await MemberIdAsync(s, s.Caller), paused: true, allows: null, caller: null, Ct))
+            .Should().Be(MemberPauseOutcome.Done);
+
     /// <summary>Runs <paramref name="act"/>, which a site administrator may do; what it gives, a caretaker holds too.</summary>
     private Task<IActionResult> RunAsync(Act act, Site s, ControllerContext request) => act switch
     {
@@ -187,6 +199,8 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
             s.Request, new ApproveMembershipRequestRequest([s.Viewer]), _clock, Ct),
         Act.Invite => MemberActions(s, request).CreateInvite(new CreateMemberInviteRequest { RoleIds = [s.Viewer] }, _clock),
         Act.StepDown => MemberActions(s, request).StepDown(Ct),
+        Act.Pause => PauseAsync(s, request),
+        Act.Resume => ResumeAsync(s, request),
         _ => throw new ArgumentOutOfRangeException(nameof(act), act, null),
     };
 
@@ -200,7 +214,7 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
         var invites = await new MemberInviteRepository(Contexts(s.Tenant)).GetForTenantAsync(s.Tenant, Ct);
         return string.Join(
             " | ",
-            target is null ? "removed" : string.Join(',', target.EffectivePermissions().Order()),
+            target is null ? "removed" : $"{string.Join(',', target.EffectivePermissions().Order())} paused {target.Pause?.At}",
             night is null ? "deleted" : string.Join(',', night.Permissions.Order()),
             request!.Status,
             $"{invites.Count} invites");
@@ -258,6 +272,8 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
     [InlineData(Act.ApproveRequest, StatusCodes.Status200OK)]
     [InlineData(Act.Invite, StatusCodes.Status201Created)]
     [InlineData(Act.StepDown, StatusCodes.Status204NoContent)]
+    [InlineData(Act.Pause, StatusCodes.Status204NoContent)]
+    [InlineData(Act.Resume, StatusCodes.Status204NoContent)]
     public async Task A_caller_who_keeps_their_access_makes_the_change(Act act, int status)
     {
         var s = await SeedAsync("kept");
@@ -272,6 +288,8 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
     [InlineData(Act.DeleteRole)]
     [InlineData(Act.ApproveRequest)]
     [InlineData(Act.Invite)]
+    [InlineData(Act.Pause)]
+    [InlineData(Act.Resume)]
     public async Task A_caller_who_was_lowered_while_the_change_waited_gets_the_refusal_for_missing_access(Act act)
     {
         var s = await SeedAsync("lowered");
@@ -281,6 +299,37 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
         var result = await AfterCallerChangesAsync(s, LowerCaller(s, s.Admin), () => RunAsync(act, s, request));
 
         result.Should().BeOfType<ScopeForbiddenResult>();
+        (await StateAsync(s)).Should().Be(before);
+    }
+
+    [Theory]
+    [InlineData(Act.ChangePermissions)]
+    [InlineData(Act.Remove)]
+    [InlineData(Act.EditRole)]
+    [InlineData(Act.Pause)]
+    [InlineData(Act.Resume)]
+    public async Task A_caller_who_was_paused_while_the_change_waited_is_challenged(Act act)
+    {
+        var s = await SeedAsync("paused");
+        var before = await StateAsync(s);
+        var request = await StartAsync(s, s.Caller);
+
+        var result = await AfterCallerChangesAsync(s, PauseCaller(s), () => RunAsync(act, s, request));
+
+        result.Should().BeOfType<ChallengeResult>();
+        (await StateAsync(s)).Should().Be(before);
+    }
+
+    [Fact]
+    public async Task A_caller_who_was_paused_while_their_invite_waited_makes_none()
+    {
+        var s = await SeedAsync("paused-invite");
+        var before = await StateAsync(s);
+        var request = await StartAsync(s, s.Caller);
+
+        var result = await AfterCallerChangesAsync(s, PauseCaller(s), () => RunAsync(Act.Invite, s, request));
+
+        StatusOf(result).Should().Be(StatusCodes.Status403Forbidden);
         (await StateAsync(s)).Should().Be(before);
     }
 

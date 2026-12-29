@@ -10,6 +10,7 @@
   import { metricUnitLabel, metricValueText } from "./metric-text.js";
   import ChartKey from "#lib/components/charts/print/ChartKey.svelte";
   import {
+    drawnWindow,
     scaleGradient,
     type ColorBoundary,
     type ColorEnds,
@@ -24,7 +25,9 @@
     unit,
     scale,
     limits,
+    editable = true,
     onWindowChange,
+    onRangeChange,
     onBoundariesChange,
     onEndsChange,
     onDimChange,
@@ -38,7 +41,9 @@
     unit: string;
     scale: MetricScale;
     limits: Range;
+    editable?: boolean;
     onWindowChange: (window: Range | null) => void;
+    onRangeChange: (range: Range | null) => void;
     onBoundariesChange: (boundaries: ColorBoundary[] | null) => void;
     onEndsChange: (ends: ColorEnds) => void;
     onDimChange: (dim: number) => void;
@@ -53,6 +58,7 @@
   );
   const unitLabel = $derived(metricUnitLabel(glucose, units, unit));
   const tail = $derived(unitLabel === "" ? "" : ` ${unitLabel}`);
+  const focus = $derived(drawnWindow(scale));
   const formatted = (value: number) => metricValueText(value, glucose, units, unit);
 
   // Each page keeps the state it was opened with; another tab or frame clearing storage
@@ -126,7 +132,9 @@
           {glucose}
           {units}
           {unit}
+          {editable}
           {onWindowChange}
+          {onRangeChange}
           {onBoundariesChange}
           {onEndsChange}
           {onDimChange}
@@ -160,7 +168,7 @@
       <div class="flex justify-between tabular-nums">
         <span>{formatted(scale.axis[0])}{tail}</span>
         <span>
-          Focus {formatted(scale.window[0])}–{formatted(scale.window[1])}
+          Focus {formatted(focus[0])}–{formatted(focus[1])}
           {unitLabel}
         </span>
         <span>{formatted(scale.axis[1])}{tail}</span>
