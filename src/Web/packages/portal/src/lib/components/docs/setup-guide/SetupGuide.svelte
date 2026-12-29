@@ -39,7 +39,10 @@
 <svelte:window onstorage={(event) => guide.sync(event)} />
 
 <!-- As tall as the window, so the site's footer does not compete with a short question. -->
-<div class="container mx-auto min-h-[calc(100svh-6rem)] max-w-5xl px-4 pb-16">
+<!-- With very large text, a button is wider than a phone unless its words wrap. -->
+<div
+  class="container mx-auto min-h-[calc(100svh-6rem)] max-w-5xl px-4 pb-16 max-[18rem]:[&_[data-slot=button]]:h-auto max-[18rem]:[&_[data-slot=button]]:max-w-full max-[18rem]:[&_[data-slot=button]]:py-2 max-[18rem]:[&_[data-slot=button]]:whitespace-normal"
+>
   {#if screen.kind === "question"}
     {#key screen.id}<QuestionScreen id={screen.id} />{/key}
   {:else if screen.kind === "map"}
