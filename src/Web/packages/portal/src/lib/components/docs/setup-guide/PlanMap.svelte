@@ -71,16 +71,13 @@
     duration: assembling ? 300 : 0,
   });
   /** Before the site is there, the step that opens it brings the plan. */
-  const carries = $derived(
-    guide.products.length > 0 &&
-      plan.chapters.every((chapter) => chapter.id !== "site" || guide.finished(chapter))
-  );
+  const carries = $derived(guide.products.length > 0 && guide.siteReady);
   /** An app that sends to Nightscout stays there until nobody looks at Nightscout any more. */
   const sendersWait = $derived(
     plan.chapters.some(
       ({ steps, waitsFor }) =>
         steps.some((step) => step.kind === "check-nobody-uses-nightscout" && !guide.isDone(step)) ||
-        waitsFor.some((reason) => reason === "followers" || reason === "new-owner")
+        waitsFor.some((reason) => ["alerts", "followers", "new-owner"].includes(reason))
     )
   );
   // A phone shows only the parts that come first.
@@ -388,8 +385,8 @@
           </p>
           {#if sendersWait}
             <p class="mb-3 text-sm">
-              Do not connect an app that sends to Nightscout yet. The other people move first, in
-              the order of this plan.
+              Do not connect an app that sends to Nightscout yet. Other parts of this plan come
+              first, because people still use Nightscout.
             </p>
           {/if}
           <SiteButton

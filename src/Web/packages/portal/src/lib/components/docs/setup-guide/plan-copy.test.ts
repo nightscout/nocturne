@@ -1,3 +1,4 @@
+import QRCode from "qrcode";
 import { describe, expect, it } from "vitest";
 import { planOf, readAnswers } from "./answers.js";
 import { matrix } from "./matrix.js";
@@ -66,9 +67,20 @@ describe("a copy of a plan", () => {
   });
 
   it("is short enough for a code that a phone can read", () => {
-    const fragment = copyFragment(copyOf(LARGE, { done: stepsOf(LARGE) }));
-    expect(stepsOf(LARGE).length).toBeGreaterThan(25);
-    expect(fragment.length).toBeLessThan(700);
+    const steps = stepsOf(LARGE);
+    const none = copyFragment(copyOf(LARGE)).length;
+    const all = copyFragment(copyOf(LARGE, { done: steps })).length;
+    // Each finished step costs its mark and a separator, however long its id is.
+    expect(all - none).toBe("&done=".length + steps.length * 7 - 1);
+    expect(none).toBeLessThan(400);
+    const { modules } = QRCode.create(
+      `https://getnocturne.dev/docs/setup-guide#${"x".repeat(all)}`,
+      {
+        errorCorrectionLevel: "L",
+      }
+    );
+    // In the 256 pixels of the screen, each square of the code is then at least 2 pixels wide.
+    expect(modules.size).toBeLessThanOrEqual(128);
   });
 
   it("does not take one step for another one", () => {

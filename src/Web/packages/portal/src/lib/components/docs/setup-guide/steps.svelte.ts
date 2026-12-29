@@ -360,6 +360,9 @@ const units = ({ asker }: StepReader) => ({
   ),
 });
 
+const ONLY_NIGHTSCOUT = () =>
+  "Connect only Nightscout in the setup. The apps move later, in the order of this plan.";
+
 /** Back to the setup, which the person has open. */
 const OPEN_SETUP = () => ({ label: "Open my site", path: "/setup", setup: "go-on" }) as const;
 
@@ -580,9 +583,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
             "The button also brings your plan to the site. Nocturne asks you before it uses the plan.",
           ]
         : []),
-      ...(reader.carries && reader.moves
-        ? ["Connect only Nightscout in the setup. The apps move later, in the order of this plan."]
-        : []),
+      ...(reader.carries && reader.moves ? [ONLY_NIGHTSCOUT()] : []),
     ],
     device: "here",
     action: { label: "Open my site", path: "/setup", setup: "start" },
@@ -648,6 +649,7 @@ const TEXTS: Readonly<Record<StepKind, (about: About) => StepText>> = {
     title: "Go through the setup in Nocturne",
     body: [
       ...setupBody(reader),
+      ...(reader.carries ? [ONLY_NIGHTSCOUT()] : []),
       "Nocturne only reads from Nightscout. It does not change the data there.",
     ],
     device: "here",
