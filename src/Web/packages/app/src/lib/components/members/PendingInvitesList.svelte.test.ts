@@ -20,7 +20,7 @@ describe("PendingInvitesList", () => {
     await render(PendingInvitesList, {
       invites: [{ ...invite, accessEndsAt: accessEndInstant("2099-07-14") }],
       onRevoke: () => {},
-      isRevoking: false,
+      revoking: new Set<string>(),
     });
 
     await expect
@@ -29,6 +29,26 @@ describe("PendingInvitesList", () => {
       )
       .toBeVisible();
   });
+
+  it.each([true, false])(
+    "says that an invite does not work when that is %s",
+    async (makerMayNotGive) => {
+      await render(PendingInvitesList, {
+        invites: [{ ...invite, makerMayNotGive }],
+        onRevoke: () => {},
+        revoking: new Set<string>(),
+      });
+
+      await expect.element(page.getByText("Camp session")).toBeVisible();
+      expect(
+        page
+          .getByText(
+            "This invite does not work. The person who made it can no longer give this access."
+          )
+          .elements()
+      ).toHaveLength(makerMayNotGive ? 1 : 0);
+    }
+  );
 
   it("names the member who made each invite", async () => {
     await render(PendingInvitesList, {
@@ -42,7 +62,7 @@ describe("PendingInvitesList", () => {
         },
       ],
       onRevoke: () => {},
-      isRevoking: false,
+      revoking: new Set<string>(),
     });
 
     await expect.element(page.getByText("Made by Alex Carer", { exact: false })).toBeVisible();
@@ -56,20 +76,28 @@ describe("PendingInvitesList", () => {
     await render(PendingInvitesList, {
       invites: [{ ...invite, maxUses: undefined, useCount }],
       onRevoke: () => {},
-      isRevoking: false,
+      revoking: new Set<string>(),
     });
 
     await expect.element(page.getByText(new RegExp(`\\b${text}\\b`))).toBeVisible();
   });
 
   it("names the invite in the revoke button", async () => {
-    await render(PendingInvitesList, { invites: [invite], onRevoke: () => {}, isRevoking: false });
+    await render(PendingInvitesList, {
+      invites: [invite],
+      onRevoke: () => {},
+      revoking: new Set<string>(),
+    });
 
     await expect.element(page.getByRole("button", { name: "Revoke Camp session" })).toBeVisible();
   });
 
   it("says nothing of an end when the invite gives access with none", async () => {
-    await render(PendingInvitesList, { invites: [invite], onRevoke: () => {}, isRevoking: false });
+    await render(PendingInvitesList, {
+      invites: [invite],
+      onRevoke: () => {},
+      revoking: new Set<string>(),
+    });
 
     await expect.element(page.getByText("Camp session")).toBeVisible();
     expect(page.getByText("Access ends", { exact: false }).elements()).toHaveLength(0);
@@ -79,7 +107,7 @@ describe("PendingInvitesList", () => {
     await render(PendingInvitesList, {
       invites: [{ ...invite, outlastsCaller: true }],
       onRevoke: () => {},
-      isRevoking: false,
+      revoking: new Set<string>(),
     });
 
     const reason = "This invite gives access that lasts longer than yours.";
@@ -94,7 +122,7 @@ describe("PendingInvitesList", () => {
     await render(PendingInvitesList, {
       invites: [{ ...invite, outlastsCaller: false }],
       onRevoke: () => {},
-      isRevoking: false,
+      revoking: new Set<string>(),
     });
 
     await expect.element(page.getByRole("button", { name: "Revoke Camp session" })).toBeVisible();

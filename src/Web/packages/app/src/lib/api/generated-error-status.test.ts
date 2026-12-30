@@ -5,10 +5,12 @@ import { error, isHttpError } from "@sveltejs/kit";
 import config from "@nocturne/web-test-sources/remote-codegen-config";
 import {
   describeSubmitError,
+  errorAffectedUserCount,
   errorCode,
   errorFields,
   errorIssues,
   errorMessage,
+  errorOrigins,
   errorStatus,
 } from "../forms/submit-error";
 import { missingItemError, rateLimitedError } from "../forms/submit-messages.svelte";
@@ -16,7 +18,13 @@ import { remoteErrorMessage } from "./remote-error";
 import { isApiOutage } from "#lib/api/api-outage.js";
 import { compileArm } from "#lib/test-utils/compile-arm.js";
 import { signInLocals } from "#lib/test-utils/sign-in-locals.js";
-import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from "./error-body";
+import {
+  parseCode,
+  parseErrorBody,
+  parseFieldErrors,
+  parseIssues,
+  parseOrigins,
+} from "./error-body";
 import {
   EmailConfirmationClient,
   TotpSetupFailure,
@@ -37,11 +45,12 @@ type FlattenArm = (
   parseIssues: typeof import("./error-body").parseIssues,
   parseCode: typeof import("./error-body").parseCode,
   parseFieldErrors: typeof import("./error-body").parseFieldErrors,
+  parseOrigins: typeof import("./error-body").parseOrigins,
   logged: unknown[]
 ) => never;
 
 const flatten = await compileArm<FlattenArm>(
-  "err, status, error, parseErrorBody, parseIssues, parseCode, parseFieldErrors, logged",
+  "err, status, error, parseErrorBody, parseIssues, parseCode, parseFieldErrors, parseOrigins, logged",
   config.errorHandling.on500("get invite info", "logged.push(status)")
 );
 
@@ -65,6 +74,7 @@ async function crossTheBoundary(thrown: unknown, logged: unknown[] = []): Promis
       parseIssues,
       parseCode,
       parseFieldErrors,
+      parseOrigins,
       logged
     );
   } catch (crossed) {
@@ -133,7 +143,43 @@ const RATE_LIMIT_PROBLEM = {
 };
 const RATE_LIMIT_BODY = JSON.stringify(RATE_LIMIT_PROBLEM);
 
+describe("a refusal that counts the people it affects", () => {
+  const body = {
+    ...problemDetails(409, "Two people sign in only through this provider.", "Conflict"),
+    code: "would_lock_out_users",
+    affectedUserCount: 2,
+  };
+
+  it.each([
+    ["parsed", body],
+    ["unparsed", nswagApiException(409, JSON.stringify(body))],
+  ])("carries the number when the client left the body %s", async (_, thrown) => {
+    expect(errorAffectedUserCount(await crossTheBoundary(thrown))).toBe(2);
+  });
+
+  it("carries none when the body holds something else there", async () => {
+    const crossed = await crossTheBoundary({ ...body, affectedUserCount: "2" });
+
+    expect(errorAffectedUserCount(crossed)).toBeUndefined();
+    expect(errorCode(crossed)).toBe("would_lock_out_users");
+  });
+});
+
 describe("the status a generated remote function lets through", () => {
+  it("forwards the addresses that a refused save has to approve", async () => {
+    const refused = {
+      ...problemDetails(400, "The connector uses an address.", "Bad Request"),
+      code: "private_address_not_approved",
+      origins: ["http://192.168.1.20:1337"],
+    };
+
+    for (const thrown of [refused, nswagApiException(400, JSON.stringify(refused))]) {
+      const crossed = await crossTheBoundary(thrown);
+      expect(errorCode(crossed)).toBe("private_address_not_approved");
+      expect(errorOrigins(crossed)).toEqual(["http://192.168.1.20:1337"]);
+    }
+  });
+
   it("forwards a 429 rather than flattening it to a 500", async () => {
     const crossed = await crossTheBoundary(nswagApiException(429, RATE_LIMIT_BODY));
 
@@ -769,6 +815,7 @@ describe("every typed error body a remote operation declares", () => {
 
   type RemoteOperation = {
     "x-remote-type"?: string;
+    requestBody?: { content?: Record<string, unknown> };
     responses?: Record<string, { content?: Record<string, { schema?: { $ref?: string } }> }>;
   };
 
@@ -776,12 +823,16 @@ describe("every typed error body a remote operation declares", () => {
   const READ_BY_A_STATUS_ARM = (code: string) =>
     /^[45]/.test(code) && code !== "401" && code !== "403";
 
+  /** The codegen sends a form itself and puts the status of the response on what it throws. */
+  const SENT_BY_FETCH = (operation: RemoteOperation) =>
+    "application/x-www-form-urlencoded" in (operation.requestBody?.content ?? {});
+
   function declaredErrorBodies(spec: Spec): { where: string; schema: string }[] {
     const found: { where: string; schema: string }[] = [];
 
     for (const [path, methods] of Object.entries(spec.paths)) {
       for (const [method, operation] of Object.entries(methods)) {
-        if (!operation?.["x-remote-type"]) continue;
+        if (!operation?.["x-remote-type"] || SENT_BY_FETCH(operation)) continue;
 
         for (const [code, response] of Object.entries(operation.responses ?? {})) {
           if (!READ_BY_A_STATUS_ARM(code)) continue;

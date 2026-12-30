@@ -53,7 +53,7 @@ public class AlertRulesControllerTrackerAgeTests
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
+            Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System).AsOwner();
         return (controller, db);
     }
 

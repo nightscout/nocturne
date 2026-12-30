@@ -83,6 +83,9 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Middleware/Handlers/PlatformAccessCookieHandler.cs: PlatformAccessCookieHandler.AuthenticateAsync",
         "src/API/Nocturne.API/Middleware/Handlers/SessionCookieHandler.cs: SessionCookieHandler.AuthenticateAsync",
 
+        // A count of the sites of the server, which returns nothing of any of them.
+        "src/API/Nocturne.API/Multitenancy/PrivateAddressRule.cs: PrivateAddressRule.HasOneSiteAsync",
+
         // Job and connector bookkeeping: job runs, migration sources, sync cursors and locks, none of
         // them time-series.
         "src/API/Nocturne.API/Services/Connectors/ConnectorCursorResetJobService.cs: ConnectorCursorResetJobService.StartResetAsync",
@@ -141,12 +144,14 @@ public class ChildScopeGuardTests
 
         // A history-clamped writer's re-send replaces the stored record as an unclamped one's does. The scope
         // reads the rows the clamp hides only to decide what to drop, settle or match; it answers nothing
-        // but the writer's own legacy ids and the tables that lost rows, and the meal match is written under
-        // the matched meal's id (TreatmentService.HiddenMatchEcho).
+        // but the writer's own legacy ids and the tables that lost rows, and the match of a re-send without an
+        // id is written under the matched treatment's id (TreatmentService.HiddenMatchEcho).
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.DropAbsentAsync",
-        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.FindHiddenAsync",
         // The settle of the pump suspensions after a delete, a move or a new type of a pump record, in the same way.
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.SettleAsNoOneAsync",
+        // The settle of the profile activations another had ended, after it was removed, ended or moved.
+        "src/API/Nocturne.API/Services/ProfileActivations/ProfileActivationWriter.cs: ProfileActivationWriter.SettleAsNoOneAsync",
 
         // What the clamp hides of a treatment another write overlapped goes into the document upstream holds, and never into
         // the answer.
@@ -155,6 +160,10 @@ public class ChildScopeGuardTests
         // Reads what every client of the tenant holds around rows a history-clamped caller deletes or restores, to
         // send them the difference; the caller is answered nothing of it.
         "src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs: ServedRowChanges.ReadAsync",
+
+        // Whether a write reaches a stored profile switch the clamp hides, which decides the scope it needs.
+        // Only that yes or no leaves the scope.
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReachesAProfileSwitchAsync",
 
         // Notices a sender outside the tenant puts in members' trays. The operator's request has no
         // tenant of its own to read as; each returns only the ids of the notices the sender wrote.

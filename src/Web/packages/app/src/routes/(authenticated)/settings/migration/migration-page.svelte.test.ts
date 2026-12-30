@@ -350,9 +350,28 @@ describe("settings/migration running job", () => {
       )
       .toHaveClass("text-destructive");
     await expect
-      .element(page.getByText("Nocturne could not reach Nightscout. Start the import again later."))
+      .element(
+        page.getByText(
+          "Nocturne could not reach Nightscout. Check the address, or start the import again later."
+        )
+      )
       .toBeVisible();
     await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
+  });
+
+  it("gives a failed run in the history its own cause", async () => {
+    history = [
+      entry({
+        state: MigrationJobState.Failed,
+        failureCause: MigrationFailureCause.ApiSecretRejected,
+      }),
+    ];
+
+    await render(MigrationPage, {});
+    await page.getByRole("tab", { name: /History/ }).click();
+
+    await expect.element(page.getByText(/^Nightscout refused access to this data/)).toBeVisible();
+    await expect.element(page.getByText(/Try again/)).not.toBeInTheDocument();
   });
 
   it("switches to Progress as soon as a started job has an id", async () => {

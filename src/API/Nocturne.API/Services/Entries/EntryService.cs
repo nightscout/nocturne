@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.Uploads;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Serializers;
 using Nocturne.Core.Models.Queries;
 using Nocturne.Core.Models.V4;
 
@@ -217,7 +218,7 @@ internal class EntryService : IEntryService
     }
 
     private static readonly JsonSerializerOptions CarriedFields =
-        new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull };
+        new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull, Converters = { new FiniteDoubleConverter() } };
 
     /// <summary>
     /// Records one line when a large upload is almost entirely already stored, which is what a
@@ -551,6 +552,10 @@ internal class EntryService : IEntryService
     public Task<IReadOnlyList<StoredTombstone>> GetEntryTombstonesAsync(
         string id, CancellationToken cancellationToken = default)
         => _store.GetTombstonesAsync(id, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<long?> DeleteSingleEntryAsync(string clientId, DateTime timestamp, CancellationToken cancellationToken = default) =>
+        _decomposer.DeleteSingleAsync(clientId, timestamp, WriteOrigin.Live, cancellationToken);
 
     /// <inheritdoc />
     /// <returns>The number of entries deleted.</returns>

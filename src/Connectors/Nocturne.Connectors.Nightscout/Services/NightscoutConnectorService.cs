@@ -105,8 +105,10 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     ConnectorSource,
                     (int)response.StatusCode,
                     body);
+                var leftOut = response.StatusCode == HttpStatusCode.Unauthorized
+                              && _apiSecretHash is null && config.LeavesOutInstanceSecrets;
                 TrackFailedAuthentication(
-                    SignInReasonFor(response.StatusCode),
+                    leftOut ? ConnectorSyncReason.OwnAddressNeedsOwnSecret : SignInReasonFor(response.StatusCode),
                     NightscoutMessages.ForStatus(
                         response.StatusCode, "the connection check", NightscoutRead.ConnectorProbe,
                         secretSent: _apiSecretHash is not null));
@@ -131,7 +133,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             TrackFailedAuthentication(
-                ex is OutboundRefusedException ? ConnectorSyncReason.RequestRefused : ConnectorSyncReason.SignInUnavailable,
+                ex is OutboundRefusedException refused ? ConnectorFaults.ReasonOf(refused) : ConnectorSyncReason.SignInUnavailable,
                 ex switch
                 {
                     OutboundRefusedException => ex.Message,
@@ -310,6 +312,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     config, cancellationToken);
 
                 RecordPublishOutcome(result, SyncDataType.DeviceStatus, outcome);
+                await RecordAapsSettingsAsync(config, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -1685,7 +1688,10 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 (path, ct) => path == NightscoutProfileHistory.UnpagedPath
                     ? FetchCollectionAsync(path, operation, ct)
                     : FetchProfilePageAsync(path, ct),
-                cancellationToken)
+                cancellationToken,
+                cutAt: count => _logger.LogWarning(
+                    "[{ConnectorSource}] Read the newest {Count} profile documents and left out the older ones",
+                    ConnectorSource, count))
             : await FetchCollectionAsync(NightscoutProfileHistory.LatestPath, operation, cancellationToken) is { } latest
                 ? new NightscoutProfileHistory.History(latest)
                 : null;
@@ -1811,7 +1817,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
         await response.EnsureSuccessWithBodyAsync(cancellationToken);
 
-        return JsonSerializer.Deserialize<T>(await response.Content.ReadAsStringAsync(cancellationToken), UpstreamIdentityJson.ReadOptions);
+        await using var body = await response.Content.ReadAsStreamAsync(cancellationToken);
+        return await JsonSerializer.DeserializeAsync<T>(body, UpstreamIdentityJson.ReadOptions, cancellationToken);
     }
 
     private string BuildEntriesUrl(DateTime? from, DateTime? to, int count)

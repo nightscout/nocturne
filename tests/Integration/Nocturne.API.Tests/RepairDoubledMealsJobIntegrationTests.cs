@@ -40,8 +40,9 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
         await StoredAtTheMealAsync();
         var (first, dose) = ((await LiveCarbsAsync()).Single(), (await LiveBolusesAsync()).Single());
         using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
-        await SendAsync(clamped, Meal(null, notes: "edited"));
-        (await LiveCarbsAsync()).Should().HaveCount(2, "the limited writer cannot see the meal it sends again");
+        var copy = NewId();
+        await SendAsync(clamped, Meal(copy, notes: "edited"));
+        (await LiveCarbsAsync()).Should().HaveCount(2, "the limited writer sends the meal under an id of its own");
 
         await RunJobAsync();
 
@@ -49,6 +50,7 @@ public class RepairDoubledMealsJobIntegrationTests : ApiIntegrationTestBase
         (await LiveBolusesAsync()).Should().Equal(dose);
         (await TombstonesAsync("carb_intakes")).Should().Equal(true);
         (await TombstonesAsync("boluses")).Should().Equal(true);
+        await SendAsync(clamped, Meal(copy, notes: "edited"));
         await SendAsync(clamped, Meal(null, notes: "edited"));
         (await LiveCarbsAsync()).Should().Equal(first);
         (await LiveBolusesAsync()).Should().Equal(dose);

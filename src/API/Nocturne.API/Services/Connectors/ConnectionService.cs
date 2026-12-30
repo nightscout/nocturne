@@ -112,6 +112,9 @@ public class ConnectionService(
                 await ReadVendorStateAsync(status, ConnectorTypesNotPermitted.VendorStateKey, ct));
             connection.LastPumpUploadAt = ConnectorLastUpload.FromStored(
                 await ReadVendorStateAsync(status, ConnectorLastUpload.VendorStateKey, ct))?.UploadedAt;
+            if (status.StateReason == ConnectorSyncReason.OtherPersonListed)
+                connection.OtherPerson = FollowedPerson.FromStored(
+                    await ReadVendorStateAsync(status, FollowedPerson.VendorStateKey, ct))?.Other;
             connections.Add(connection);
         }
 
@@ -224,7 +227,7 @@ public class ConnectionService(
             Name = isApp ? newest.Client?.DisplayName ?? newest.Client?.ClientId : newest.Label,
             // A self-registered client names its own logo, and loading it tells that host who opened
             // the page; only the member who authorized the app has already accepted that.
-            LogoUri = newest.ClientIdentity == OAuthClientIdentity.Verified || access.Owns(newest)
+            LogoUri = newest.ClientIdentity is OAuthClientIdentity.Verified or OAuthClientIdentity.Claimed || access.Owns(newest)
                 ? newest.Client?.LogoUri
                 : null,
             ClientUri = newest.Client?.ClientUri,
@@ -424,7 +427,8 @@ public class ConnectionService(
     private static List<ConnectionStream> StreamsOf(List<WriterBucket> buckets, IReadOnlySet<string> androidApsDevices) =>
     [
         .. buckets
-            .GroupBy(b => (b.DataSource, b.Device))
+            // A status without a device keeps an empty one, and an override span of it an empty source.
+            .GroupBy(b => (b.DataSource, Device: string.IsNullOrEmpty(b.Device) ? null : b.Device))
             .Select(group =>
             {
                 var key = group.Key.DataSource ?? group.Key.Device ?? string.Empty;

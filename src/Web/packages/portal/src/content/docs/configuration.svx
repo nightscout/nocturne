@@ -95,7 +95,7 @@ roles yourself and point Nocturne at them with connection strings.
 | Group | Variables | What it enables |
 |-------|-----------|-----------------|
 | **Telemetry** | `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_EXPORTER_OTLP_PROTOCOL` | Export metrics, traces, and logs to an OTLP collector. Off while the endpoint is empty. See [Observability](/docs/observability). |
-| **CDN** | `TRUSTED_PROXIES` | Space-separated CIDRs of a CDN in front of the deployment (for example Cloudflare's published ranges). Decides whose `CF-Connecting-IP` header the bundled Caddy believes when recording client addresses. Leave at the default `127.0.0.1/32` unless a CDN is present, and never set it empty. |
+| **CDN** | `TRUSTED_PROXIES` | Space-separated CIDRs of a CDN in front of the deployment (for example Cloudflare's published ranges). Decides whose `X-Forwarded-For` header the bundled Caddy believes when recording client addresses. Leave at the default `127.0.0.1/32` unless a CDN is present, and never set it empty. |
 | **Page counts** | `PAGE_COUNTS_ENABLED` | Count how often each page of the app is opened each day, added up across all sites, with nothing about who opened it. Empty (the default) counts until an administrator opts out of usage tracking. `false` never counts. `true` counts on your server after an opt-out too. See [Page counts](/docs/page-counts). |
 | **Install type** | `NOCTURNE_INSTALL_TYPE` | How this server was installed, for the [usage report](/docs/usage-report). The install method sets it. |
 | **Embedding** | `ALLOWED_FRAME_ANCESTORS` | Space-separated origins allowed to show the signed-in app in an iframe, for example `https://ha.example.com:8123` for a Home Assistant dashboard. Empty (the default) forbids it. Share links and the glucose clock can be embedded anywhere regardless. |
@@ -130,6 +130,38 @@ the size and the free space of that disk, and it has no access to the database f
 - Nocturne does not know the free space if `DbSize__DataPath` is empty, or if you set
   `POSTGRES_DATA_PATH` without `POSTGRES_DISK_PROBE_PATH`. The administrator then sees
   the database size as a part of `DbSize__MaxMiB` (2048 by default).
+
+### Connectors and imports on a private network
+
+On a server with one site, a connector or an import can use an address on the
+private network of the server, for example a Nightscout site on your LAN.
+
+On a server with more than one site, only a platform administrator can choose
+such an address. The administrator opens the site, enters the address in the
+connector settings and saves them. Nocturne names the address. Select **Allow and
+save** to confirm it. The service must be running when the administrator saves.
+The connector then uses that address for every sync, and
+Nocturne does not ask about it again. If another person changes the address to a
+different one on the private network, the connector stops until an administrator
+allows that one.
+
+If you add a second site to a server with one site, open each connector that uses
+such an address, save it and allow the address.
+
+A script that saves a connector as a platform administrator must name the address
+in the query, for example `?approvedOrigins=http://192.168.1.20:1337`. Without it,
+Nocturne refuses the save with the code `private_address_not_approved`, saves
+nothing, and gives the addresses in `origins`.
+
+The permission is for the address that the administrator allowed: its scheme, host
+and port. If the service at that address redirects to a different private address,
+enter that address instead. If a host name had a public address when it was saved,
+and has a private one now, the administrator must save the settings again and
+allow it.
+
+An import from an address on the private network must also be started by a
+platform administrator. An import that uses the saved connection of a connector
+needs an address that an administrator allowed for that connector.
 
 ### Alert webhooks on a private network
 
@@ -170,6 +202,10 @@ the Nightscout variable. If you set both, the Nocturne form wins.
 | `Loop__ApnsKeyId` | `LOOP_APNS_KEY_ID` | The key's ID. |
 | `Loop__DeveloperTeamId` | `LOOP_DEVELOPER_TEAM_ID` | Your Apple Developer Team ID, exactly 10 characters. |
 | `Loop__PushServerEnvironment` | `LOOP_PUSH_SERVER_ENVIRONMENT` | `production` (the default) or `development`. Use `development` only for a Loop build installed from Xcode. |
+
+If your server has more than one site, also set `Loop__Tenants__0`, `Loop__Tenants__1`
+and so on to the names of the sites that can use the key, as they are in the site address.
+Until you set them, no site can send remote commands.
 
 The bundled Compose file passes `nocturne-api` an explicit list of variables, so a
 name in your `.env` does not reach it by itself. Add the ones you use to that
@@ -296,6 +332,10 @@ environment, and can change at any time without a restart:
 - **Data connectors**: Dexcom, LibreLinkUp, Glooko, Nightscout, and others are
   added and authenticated in the Nocturne UI, per site, after deployment. No
   Compose changes required.
+- **Glooko sync mode**: if you change the sync mode in the server configuration,
+  Nocturne continues with the earlier mode. New data still arrives. The change
+  starts only when a person who can manage the settings of the site confirms it
+  on the Glooko connector page. It deletes records and imports them again.
 - **Display units (mg/dL or mmol/L) and time format**: per-user preferences
   under **My settings > Appearance**, not server-wide variables.
 - **Sharing and public links**: see [Sharing your data](/docs/sharing).

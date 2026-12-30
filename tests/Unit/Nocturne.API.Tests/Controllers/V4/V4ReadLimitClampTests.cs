@@ -253,7 +253,10 @@ public class V4ReadLimitClampTests
             TempBasalTestDeps.NoReresolution(),
             Mock.Of<Nocturne.API.Services.V4.ILoopClosedLoopStamper>(),
             Mock.Of<IRawMmolProfileDetector>(),
-            Mock.Of<IProfileMoveStamper>(), HandEnteredProfileTestDeps.NoOrigins(), Mock.Of<Nocturne.API.Services.Profiles.IHandEnteredProfiles>(), HandEnteredProfileTestDeps.App());
+            Mock.Of<IProfileMoveStamper>(), HandEnteredProfileTestDeps.NoOrigins(), Mock.Of<Nocturne.API.Services.Profiles.IHandEnteredProfiles>(), HandEnteredProfileTestDeps.App())
+        {
+            ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() },
+        };
 
     private static void VerifyTherapySettingsFetched(Mock<ITherapySettingsRepository> repo, int limit, int offset) =>
         repo.Verify(r => r.GetAsync(null, null, null, null, limit, offset, true, It.IsAny<CancellationToken>()), Times.Once);

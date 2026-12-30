@@ -117,6 +117,28 @@ public class SetupOwnerClaimPostgresTests(SetupOwnerClaimPostgresTests.Database 
         (await RecordAsync(site.Tenant)).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_new_name_for_the_owner_waits_on_a_claim_under_way_and_is_stored_only_if_that_is_abandoned(bool claimed)
+    {
+        var site = await SiteAsync($"rename-{claimed}");
+        var (holding, held) = await ClaimHeldAsync(site, site.Owner);
+        await using var _ = holding;
+
+        var renamed = new SubjectRepository(site.Runtime, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .RenameSetupOwnerAsync(site.Tenant, site.Owner, "Other", "other", Ct);
+        await PostgresLockWaits.UntilBlockedAsync(database.AppConnectionString, renamed);
+        if (claimed)
+            await held.CommitAsync();
+        else
+            await held.RollbackAsync();
+
+        (await renamed.WaitAsync(Eventually.DefaultPatience)).Should().Be(!claimed);
+        var owner = await new SubjectRepository(site.Seeding, AccountLinkRoutes.Off, time: TimeProvider.System).GetAsync(site.Owner, Ct);
+        owner!.Name.Should().Be(claimed ? "Owner" : "Other");
+    }
+
     private async Task<(TenantMembershipRepository Members, SubjectRepository Subjects, Guid Holder, Guid Identity)> AdoptableAsync(Site site)
     {
         var members = new TenantMembershipRepository(site.Seeding, AccountLinkRoutes.Off);

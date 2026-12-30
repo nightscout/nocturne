@@ -21,6 +21,12 @@ public static class HttpClientExtensions
     /// </summary>
     private const string DefaultUserAgent = "Nocturne-Connect/1.0";
 
+    /// <summary>
+    ///     The longest answer a connector reads: a page of 1,000 device statuses with their predictions, at up to
+    ///     100 KB each, is the longest real one.
+    /// </summary>
+    public const long DefaultMaxResponseBytes = 128 * 1024 * 1024;
+
     extension(IHttpClientBuilder builder)
     {
         /// <summary>
@@ -33,13 +39,20 @@ public static class HttpClientExtensions
         /// <param name="timeout">Request timeout (defaults to 2 minutes)</param>
         /// <param name="connectTimeout">Connection timeout (defaults to 5 seconds)</param>
         /// <param name="addResilience">Whether to add resilience policies (retry, circuit breaker)</param>
+        /// <param name="pacedByAddress">
+        ///     Whether the syncs of all tenants at one address take turns (<see cref="SourcePace"/>). Off for a
+        ///     source whose limits are those of an application or a user.
+        /// </param>
+        /// <param name="maxResponseBytes">The longest answer to read, after decompression</param>
         public IHttpClientBuilder ConfigureConnectorClient(
             string? baseUrl,
             Dictionary<string, string>? additionalHeaders = null,
             string? userAgent = null,
             TimeSpan? timeout = null,
             TimeSpan? connectTimeout = null,
-            bool addResilience = false)
+            bool addResilience = false,
+            bool pacedByAddress = true,
+            long maxResponseBytes = DefaultMaxResponseBytes)
         {
             var effectiveTimeout = timeout ?? TimeSpan.FromMinutes(2);
             var effectiveConnectTimeout = connectTimeout ?? TimeSpan.FromSeconds(5);
@@ -85,9 +98,17 @@ public static class HttpClientExtensions
                         // outright works.
                         AllowAutoRedirect = false,
                         ConnectCallback =
-                            new PinnedConnector(OutboundAddressPolicy.NotLinkLocal).ConnectAsync
+                            new PinnedConnector(OutboundAddressPolicy.PublicUnlessPermitted).ConnectAsync
                     }
                 );
+
+            // Outermost, so it sees the address the connector asked and not each hop of a redirect.
+            if (pacedByAddress)
+            {
+                builder.Services.TryAddSingleton(services => new SourcePace(services.GetRequiredService<TimeProvider>()));
+                builder.AddHttpMessageHandler(services => new SourcePaceHandler(
+                    services.GetRequiredService<SourcePace>(), services.GetRequiredService<TimeProvider>()));
+            }
 
             // At the sink rather than at config-validation time, so a base URL already sitting in
             // the database is covered too.
@@ -98,9 +119,11 @@ public static class HttpClientExtensions
             builder.Services.TryAddSingleton(TimeProvider.System);
             builder.Services.TryAddSingleton(services => new CachedAddressResolver(
                 OutboundDestination.SystemResolver, services.GetRequiredService<TimeProvider>()));
+            builder.Services.TryAddSingleton<IPrivateAddressRule, EveryPrivateAddress>();
             builder.Services.TryAddSingleton<ConnectorResponseCaptureStore>();
             builder.Services.TryAddTransient<ResponseCaptureHandler>();
             builder.AddHttpMessageHandler<ResponseCaptureHandler>();
+            builder.AddHttpMessageHandler(() => new ResponseSizeHandler(maxResponseBytes));
 
             if (addResilience)
             {

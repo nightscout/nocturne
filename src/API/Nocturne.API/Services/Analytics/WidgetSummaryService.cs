@@ -165,6 +165,20 @@ public class WidgetSummaryService : IWidgetSummaryService
         return response;
     }
 
+    /// <inheritdoc />
+    public async Task<V4GlucoseReading?> GetCurrentReadingAsync(CancellationToken cancellationToken = default)
+    {
+        var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+        if (await _canonicalGlucose.GetPrimaryAsync(now.ToUtcDateTime(), cancellationToken) is { } primary)
+            return MapPrimaryToGlucoseReading(primary);
+
+        if ((await ReadGlucoseAsync(hours: 0, now, cancellationToken)).FirstOrDefault() is not { } newest || !HasValue(newest))
+            return null;
+        var reading = MapEntryToGlucoseReading(newest);
+        reading.Delta = null;
+        return reading;
+    }
+
     /// <summary>
     /// The sensor readings of the last <paramref name="hours"/>, newest first. The newest reading alone when
     /// <paramref name="hours"/> is 0 or holds none, since the current reading is served however old it is.
@@ -193,26 +207,20 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     /// <summary>
     /// Sets <paramref name="primary"/>, or without one the newest of <paramref name="entries"/>, as the current reading
-    /// and the entries before it as the history.
+    /// and the entries before it as the history. A reading without a value is stored as 0 and is in neither. When it is
+    /// the newest there is no current reading: a null value in one would make an installed widget drop the whole
+    /// summary, and an older reading is not the current one.
     /// </summary>
     private static void ProcessGlucoseReadings(V4SummaryResponse response, List<Entry> entries, SensorGlucose? primary)
     {
         if (primary is not null)
         {
-            response.Current = new V4GlucoseReading
-            {
-                Sgv = primary.Mgdl,
-                Direction = primary.Direction?.ToDirection() ?? Direction.NONE,
-                TrendRate = primary.TrendRate,
-                Mills = primary.Mills,
-                Noise = primary.Noise,
-                OutsideSensorRange = primary.OutsideSensorRange,
-            };
+            response.Current = MapPrimaryToGlucoseReading(primary);
             response.CurrentHoldsUntilMills =
                 primary.Mills + (long)CanonicalGlucoseService.PrimarySendsWithin.TotalMilliseconds;
             // A history that ran on past the current reading would draw a line back in time.
             response.History = entries
-                .Where(e => e.Mills < primary.Mills)
+                .Where(e => e.Mills < primary.Mills && HasValue(e))
                 .OrderBy(e => e.Mills)
                 .Select(MapEntryToGlucoseReading)
                 .ToList();
@@ -225,14 +233,16 @@ public class WidgetSummaryService : IWidgetSummaryService
         }
 
         var currentEntry = entries.First();
-        response.Current = MapEntryToGlucoseReading(currentEntry);
+        response.Current = HasValue(currentEntry) ? MapEntryToGlucoseReading(currentEntry) : null;
 
         response.History = entries
-            .Where(e => e.Id != currentEntry.Id)
+            .Where(e => e.Id != currentEntry.Id && HasValue(e))
             .OrderBy(e => e.Mills)
             .Select(MapEntryToGlucoseReading)
             .ToList();
     }
+
+    private static bool HasValue(Entry entry) => entry.GlucoseMgdl() > 0;
 
     private async Task ClassifyCurrentReadingAsync(
         V4SummaryResponse response,
@@ -251,7 +261,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         // Every member classifies against the tenant's rules, as the People page does.
         try
         {
-            var thresholds = _categoryReadContext.IsShare
+            var bounds = _categoryReadContext.IsShare
                 ? _statusClassifier.Defaults
                 : await _statusClassifier.ResolveThresholdsAsync(
                     await _alertRepository.GetEnabledRulesAsync(cancellationToken),
@@ -262,8 +272,9 @@ public class WidgetSummaryService : IWidgetSummaryService
                 current.Sgv,
                 current.Mills.ToUtcDateTime(),
                 lastReadingAt: null,
-                thresholds,
+                bounds,
                 currentTime.ToUtcDateTime());
+            var thresholds = bounds.Thresholds;
             response.Thresholds = new V4GlucoseThresholds
             {
                 UrgentLow = thresholds.UrgentLow,
@@ -317,6 +328,16 @@ public class WidgetSummaryService : IWidgetSummaryService
             _logger.LogWarning(ex, "Error reading the latest glucose for the widget summary's delta");
         }
     }
+
+    private static V4GlucoseReading MapPrimaryToGlucoseReading(SensorGlucose primary) => new()
+    {
+        Sgv = primary.Mgdl,
+        Direction = primary.Direction?.ToDirection() ?? Direction.NONE,
+        TrendRate = primary.TrendRate,
+        Mills = primary.Mills,
+        Noise = primary.Noise,
+        OutsideSensorRange = primary.OutsideSensorRange,
+    };
 
     /// <summary>
     /// Map an Entry to a V4GlucoseReading

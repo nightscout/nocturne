@@ -17,6 +17,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Serializers;
 using Nocturne.Core.Models.Battery;
 using Nocturne.Core.Models.V4;
 using Nocturne.API.Services.Glucose;
@@ -256,9 +257,9 @@ public class PropertiesService : IPropertiesService
             SetDeltaProperties(properties, ddata, buckets, scale);
 
             // Direction properties
-            SetDirectionProperties(properties, ddata);
-
             var now = _time.GetUtcNow().ToUnixTimeMilliseconds();
+            SetDirectionProperties(properties, ddata, now);
+
             if (iobCob is not null)
             {
                 // NIGHTSCOUT-COMPAT: an unknown IOB is left out; see <see cref="IobResult.Iob"/>.
@@ -466,10 +467,10 @@ public class PropertiesService : IPropertiesService
     /// <summary>
     /// Set direction properties showing trend - exact legacy algorithm
     /// </summary>
-    private void SetDirectionProperties(Dictionary<string, object> properties, DData ddata)
+    private void SetDirectionProperties(Dictionary<string, object> properties, DData ddata, long now)
     {
-        var currentEntry = ddata.Sgvs?.OrderByDescending(s => s.Mills).FirstOrDefault();
-        if (currentEntry == null)
+        var currentEntry = ddata.Sgvs?.Where(s => s.Mills <= now + DeviceClockSkew.ToleranceMs).MaxBy(s => s.Mills);
+        if (currentEntry == null || !BwpSandbox.IsCurrent(currentEntry, now))
             return;
 
         // Use the DirectionService for exact legacy direction calculation
@@ -649,6 +650,7 @@ public class PropertiesService : IPropertiesService
     private static readonly JsonSerializerOptions ChartedTreatmentJson = new()
     {
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+        Converters = { new FiniteDoubleConverter() },
     };
 
     /// <summary>

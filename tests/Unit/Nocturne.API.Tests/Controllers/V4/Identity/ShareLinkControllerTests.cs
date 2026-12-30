@@ -78,6 +78,7 @@ public sealed class ShareLinkControllerTests
     [InlineData(nameof(ShareLinkController.DisableShareLink))]
     [InlineData(nameof(ShareLinkController.SetShareLinkFullHistory))]
     [InlineData(nameof(ShareLinkController.SetShareLinkScopes))]
+    [InlineData(nameof(ShareLinkController.SetShareLinkScope))]
     public void Every_action_without_sharing_manage_is_forbidden_before_the_handler(string action)
     {
         ActionGate.Evaluate(
@@ -182,6 +183,9 @@ public sealed class ShareLinkControllerTests
 
     internal static void ShouldSayTheLinkIsOn(IActionResult? result) => ShouldSay(result, ShareLinkProblemCodes.LinkOn);
 
+    internal static void ShouldSayTheLinkWasReplaced(IActionResult? result) =>
+        ShouldSay(result, ShareLinkProblemCodes.LinkReplaced);
+
     private static void ShouldSay(IActionResult? result, string code)
     {
         var problem = result.Should().BeOfType<ObjectResult>().Subject;
@@ -219,7 +223,7 @@ public sealed class ShareLinkControllerTests
         ServiceAnswersEveryWrite();
         LinkIs(new ShareLinkDto { Enabled = linkOn });
 
-        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead).RotateShareLink(replace: true, CancellationToken.None)).Result;
+        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead).RotateShareLink(replace: true, ct: CancellationToken.None)).Result;
 
         if (linkOn)
         {
@@ -234,13 +238,58 @@ public sealed class ShareLinkControllerTests
 
     [Theory]
     [InlineData(true)]
+    [InlineData(null)]
+    public async Task A_caller_who_names_a_link_does_not_turn_one_on(bool? replace)
+    {
+        ServiceAnswersEveryWrite();
+        LinkIs(new ShareLinkDto { Enabled = false });
+
+        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead)
+            .RotateShareLink(replace, LinkMade, CancellationToken.None)).Result;
+
+        ShouldSayTheLinkIsOff(result);
+        _service.Verify(s => s.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
+        _service.VerifyNoOtherCalls();
+    }
+
+    private static readonly DateTime LinkMade = new DateTime(2026, 11, 20, 9, 30, 15, 123, DateTimeKind.Utc).AddTicks(4560);
+
+    /// <summary>A browser holds a time to the millisecond, and the server stores it to the microsecond.</summary>
+    [Theory]
+    [InlineData(true, 0, false)]
+    [InlineData(null, 0, false)]
+    [InlineData(true, -4560, false)]
+    [InlineData(true, TimeSpan.TicksPerMillisecond, true)]
+    [InlineData(true, -TimeSpan.TicksPerHour, true)]
+    [InlineData(null, -TimeSpan.TicksPerHour, true)]
+    public async Task A_caller_who_names_a_link_replaces_that_link_only(bool? replace, long ticksOff, bool refused)
+    {
+        ServiceAnswersEveryWrite();
+        LinkIs(new ShareLinkDto { Enabled = true, LinkCreatedAt = LinkMade });
+
+        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead)
+            .RotateShareLink(replace, LinkMade.AddTicks(ticksOff), CancellationToken.None)).Result;
+
+        if (!refused)
+        {
+            result.Should().BeOfType<OkObjectResult>();
+            return;
+        }
+
+        ShouldSayTheLinkWasReplaced(result);
+        _service.Verify(s => s.GetAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Once);
+        _service.VerifyNoOtherCalls();
+    }
+
+    [Theory]
+    [InlineData(true)]
     [InlineData(false)]
     public async Task A_caller_who_turns_a_link_on_does_not_replace_one(bool linkOn)
     {
         ServiceAnswersEveryWrite();
         LinkIs(new ShareLinkDto { Enabled = linkOn });
 
-        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead).RotateShareLink(replace: false, CancellationToken.None)).Result;
+        var result = (await BuildController(Scope.SharingManage, Scope.GlucoseRead).RotateShareLink(replace: false, ct: CancellationToken.None)).Result;
 
         if (!linkOn)
         {
@@ -477,6 +526,76 @@ public sealed class ShareLinkControllerTests
             .Which.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
     }
 
+    [Fact]
+    public async Task One_category_cannot_be_switched_while_the_link_is_off()
+    {
+        LinkIs(new ShareLinkDto { Enabled = false });
+        var controller = BuildController(Scope.SharingManage, Scope.GlucoseRead);
+
+        var result = await controller.SetShareLinkScope(Scope.GlucoseRead, new SetShareScopeRequest(true), CancellationToken.None);
+
+        ShouldSayTheLinkIsOff(result.Result);
+        VerifySwitched(Times.Never());
+    }
+
+    /// <summary>The caller reads glucose and devices. Refused with the category that they cannot read, or not.</summary>
+    [Theory]
+    [InlineData(new[] { Scope.GlucoseRead }, Scope.TreatmentsRead, true, Scope.TreatmentsRead)]
+    [InlineData(new[] { Scope.GlucoseRead }, Scope.DevicesRead, true, null)]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsRead }, Scope.DevicesRead, true, Scope.TreatmentsRead)]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsRead }, Scope.GlucoseRead, false, Scope.TreatmentsRead)]
+    [InlineData(new[] { Scope.GlucoseRead, Scope.TreatmentsRead }, Scope.TreatmentsRead, false, null)]
+    public async Task A_switch_is_judged_on_what_the_link_then_shares(string[] stored, string scope, bool shared, string? refusedFor)
+    {
+        ServiceAnswersEveryWrite();
+        LinkIs(new ShareLinkDto { Enabled = true, Scopes = [.. stored] });
+        var controller = BuildController(Scope.SharingManage, Scope.GlucoseRead, Scope.DevicesRead);
+
+        var result = await controller.SetShareLinkScope(scope, new SetShareScopeRequest(shared), CancellationToken.None);
+
+        if (refusedFor is not null)
+            ShouldRefuseTheCategory(result.Result, refusedFor);
+        else
+            result.Result.Should().BeOfType<OkObjectResult>();
+        VerifySwitched(refusedFor is null ? Times.Once() : Times.Never(), scope, shared);
+    }
+
+    [Theory]
+    [InlineData(true, Scope.DevicesRead, true, true)]
+    [InlineData(true, Scope.GlucoseRead, true, false)]
+    [InlineData(true, Scope.GlucoseRead, false, false)]
+    [InlineData(false, Scope.DevicesRead, true, false)]
+    public async Task A_clamped_caller_may_not_switch_a_category_on_for_a_full_history_share(
+        bool fullHistory, string scope, bool shared, bool refused)
+    {
+        ServiceAnswersEveryWrite();
+        LinkIs(new ShareLinkDto { Enabled = true, FullHistory = fullHistory, Scopes = [Scope.GlucoseRead] });
+        var controller = BuildController(historyClamped: true, Scope.SharingManage, Scope.GlucoseRead, Scope.DevicesRead);
+
+        var result = await controller.SetShareLinkScope(scope, new SetShareScopeRequest(shared), CancellationToken.None);
+
+        if (refused)
+            ShouldRefuseTheHistoryCeiling(result.Result);
+        else
+            result.Result.Should().BeOfType<OkObjectResult>();
+        VerifySwitched(refused ? Times.Never() : Times.Once());
+    }
+
+    [Theory]
+    [InlineData("{}")]
+    [InlineData("""{ "Shared": null }""")]
+    public void A_switch_that_does_not_say_which_way_is_not_read(string body)
+    {
+        var read = () => System.Text.Json.JsonSerializer.Deserialize<SetShareScopeRequest>(body);
+
+        read.Should().Throw<System.Text.Json.JsonException>();
+    }
+
+    private void VerifySwitched(Times times, string? scope = null, bool? shared = null) =>
+        _service.Verify(s => s.SwitchScopeAsync(
+            It.IsAny<Guid>(), It.Is<string>(v => scope == null || v == scope), It.Is<bool>(v => shared == null || v == shared),
+            It.IsNotNull<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()), times);
+
     private static void ShouldRefuseTheEndDate(IActionResult? result)
     {
         var problem = result.Should().BeOfType<ObjectResult>().Subject;
@@ -492,6 +611,7 @@ public sealed class ShareLinkControllerTests
         _service.Setup(s => s.DisableAsync(It.IsAny<Guid>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
         _service.Setup(s => s.SetFullHistoryAsync(It.IsAny<Guid>(), It.IsAny<bool>(), It.IsAny<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
         _service.Setup(s => s.SetScopesAsync(It.IsAny<Guid>(), It.IsAny<IReadOnlyList<string>>(), It.IsAny<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
+        _service.Setup(s => s.SwitchScopeAsync(It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<Func<ShareLinkDto, bool>?>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
         _service.Setup(s => s.RevealAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>())).ReturnsAsync(link);
     }
 
@@ -501,6 +621,7 @@ public sealed class ShareLinkControllerTests
         nameof(ShareLinkController.DisableShareLink),
         nameof(ShareLinkController.SetShareLinkFullHistory),
         nameof(ShareLinkController.SetShareLinkScopes),
+        nameof(ShareLinkController.SetShareLinkScope),
     };
 
     private static async Task<IActionResult?> ChangeAsync(ShareLinkController controller, string action) => action switch
@@ -509,6 +630,8 @@ public sealed class ShareLinkControllerTests
         nameof(ShareLinkController.DisableShareLink) => (await controller.DisableShareLink(CancellationToken.None)).Result,
         nameof(ShareLinkController.SetShareLinkFullHistory) =>
             (await controller.SetShareLinkFullHistory(new SetShareFullHistoryRequest(false), CancellationToken.None)).Result,
+        nameof(ShareLinkController.SetShareLinkScope) =>
+            (await controller.SetShareLinkScope(Scope.GlucoseRead, new SetShareScopeRequest(true), CancellationToken.None)).Result,
         _ => (await controller.SetShareLinkScopes(new SetShareScopesRequest([Scope.GlucoseRead]), CancellationToken.None)).Result,
     };
 

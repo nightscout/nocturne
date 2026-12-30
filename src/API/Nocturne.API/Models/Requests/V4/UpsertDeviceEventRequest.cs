@@ -71,4 +71,11 @@ public class UpsertDeviceEventRequest : IBulkUpsertRequest, IRepeatableCreateReq
     /// Upstream sync identifier for deduplication.
     /// </summary>
     public string? SyncIdentifier { get; set; }
+
+    /// <summary>
+    /// Where on the body the set, pod or sensor went in. Only for an event that puts one in. Leave it out to leave the site alone.
+    /// It is stored as a site placement of its own, and no response of this endpoint has it. A create that finds the
+    /// record already stored gives it the site only when it has none.
+    /// </summary>
+    public SiteRequest? Site { get; set; }
 }

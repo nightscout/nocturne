@@ -5,6 +5,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Glooko.Models;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
@@ -16,13 +17,13 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
 {
     private static readonly ConnectorLegacyIds LegacyIds = ConnectorLegacyIds.For<GlookoConnectorConfiguration>();
 
-    private const string CarbsEventKind = "carbs_event";
-    private const string ExtendedCarbsKind = "extended_carbs";
-    private const string ExtendedBolusKind = "extended_bolus";
+    internal const string CarbsEventKind = "carbs_event";
+    internal const string ExtendedCarbsKind = "extended_carbs";
+    internal const string ExtendedBolusKind = "extended_bolus";
     internal const string InjectionBasalKind = "injection_basal";
     internal const string InjectionBolusKind = "injection_bolus";
-    private const string InsulinEventBasalKind = "insulin_event_basal";
-    private const string InsulinEventBolusKind = "insulin_event_bolus";
+    internal const string InsulinEventBasalKind = "insulin_event_basal";
+    internal const string InsulinEventBolusKind = "insulin_event_bolus";
     private const string InsulinEventFeed = "insulin_event";
     private const string InjectionBolusSeries = "injectionBolus";
     private const string AutomaticBolusSeries = "automaticBolus";
@@ -827,6 +828,31 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
         && LegacyIds.KeyAfter(CarbsEventKind, key) is null
         && LegacyIds.KeyAfter(ExtendedCarbsKind, key) is null;
 
+    /// <summary>Whether a stored carb intake is an SSV2 carbs event: carbs a person logged in the app.</summary>
+    internal static bool IsOfApp(CarbIntake row) =>
+        row.LegacyId is { } id && LegacyIds.KeyAfter(CarbsEventKind, id) is not null;
+
+    /// <summary>
+    /// Whether V2 cannot read stored carbs again, by what the ids show: carbs logged in the app, which V3 stores from the
+    /// graph under a hash. The hash of a meal without a guid looks the same, and only its time and carbs prove it, with
+    /// every offset a time zone can have tried as for <see cref="IsMealAndItsGraphPoint"/>. Carbs that nothing proves stay:
+    /// a person sees carbs that are there twice, and not those that are gone.
+    /// </summary>
+    public static bool StaysInV2(KeyedCarbs row)
+    {
+        if (row.SyncIdentifier is not null || LegacyIds.KeyAfter("food", row.LegacyId) is not null
+            || LegacyIds.KeyAfter("v3meal", row.LegacyId) is not null)
+            return false;
+
+        for (var offset = TimeSpan.FromHours(-12); offset <= TimeSpan.FromHours(14); offset += TimeSpan.FromMinutes(15))
+        {
+            if (MealCarbIntakeLegacyId(null, row.Timestamp + offset, row.Carbs) == row.LegacyId)
+                return false;
+        }
+
+        return true;
+    }
+
     /// <summary>
     /// The amount in the ids of a V3 bolus and its carbs. It is not the dose: the ids of stored rows hold it, so a
     /// bolus with an unknown dose keeps them.
@@ -1293,10 +1319,8 @@ public class GlookoV4TreatmentMapper(string connectorSource, GlookoTimeMapper ti
             && graph.TryGetValue(at.ToUnixTimeSeconds(), out var drawn))
             return drawn;
 
-        var foods = LiveFoods(meal).ToList();
-        return foods.Count > 0 && foods.All(food => food.Carbs is not null)
-            ? (double)foods.Sum(food => food.Carbs!.Value.ToDecimal())
-            : null;
+        var foods = LiveFoods(meal).Select(food => food.Carbs.OrUnknown(ValueLimits.Grams)?.ToDecimal()).ToList();
+        return foods.Count > 0 && !foods.Contains(null) ? (double)foods.Sum()!.Value : null;
     }
 
     /// <summary>

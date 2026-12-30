@@ -130,14 +130,19 @@ public static class RecreationBlockStore
     /// <summary>
     /// Removes the blocks <paramref name="selector"/> names from <typeparamref name="TEntity"/>'s table,
     /// as a re-import release clears the user tombstones of the same rows, with the blocks of the
-    /// status extras that share their correlation id: extras carry no source of their own and are
-    /// released with the snapshots they came with, as <c>V4RecordTables.StatusExtrasLeftBy</c> releases
-    /// their tombstones.
+    /// status extras that share their correlation id, which are released with the snapshots they came with,
+    /// as <c>V4RecordTables.StatusExtrasLeftBy</c> releases their tombstones.
     /// </summary>
     public static async Task ReleaseAsync<TEntity>(
         this NocturneDbContext db, RecordSelector selector, CancellationToken ct = default)
         where TEntity : class
     {
+        // A block holds no time of its record. One released beyond the part's start lets its sender send the record again,
+        // and the sender knows where the part starts.
+        if (selector is RecordSelector.BySource { Part: { } part }
+            && (V4RecordTables.ModelOf(typeof(TEntity)) is not { } model || !part.Kinds.ContainsKey(model)))
+            return;
+
         var table = TableOf<TEntity>(db);
         var blocks = db.RecreationBlocks.Where(b => b.RecordTable == table);
         var released = selector switch

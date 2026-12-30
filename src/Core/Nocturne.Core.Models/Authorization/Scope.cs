@@ -20,7 +20,7 @@ namespace Nocturne.Core.Models.Authorization;
 /// tenant-administration atoms sit only in the second, because there is no per-client scope ceiling
 /// to bound a request for them and no consent screen that could meaningfully describe them.
 /// <see cref="SettingsAdmin"/> is the one administrative atom a client may request: Nightscout
-/// tokens carry it as <c>api:settings:admin</c>, and the AAPS phone that controls others needs it.
+/// tokens carry it as <c>api:settings:admin</c>, and AAPS client control needs it on both phones.
 /// </summary>
 /// <seealso cref="RoleSeeds"/>
 /// <seealso cref="ScopeTranslator"/>
@@ -522,6 +522,19 @@ public static class Scope
 
         return SatisfiedBy.TryGetValue(required, out var satisfying)
                && satisfying.Any(set.Contains);
+    }
+
+    /// <summary>
+    /// Every other scope of <see cref="MemberGrantableScopes"/> that holding <paramref name="scope"/> gives, with
+    /// aliases expanded on both sides: <see cref="HealthReadWrite"/> covers <see cref="HealthRead"/>.
+    /// </summary>
+    /// <param name="scope">The granted scope.</param>
+    public static List<string> CoveredBy(string scope)
+    {
+        var held = NormalizeMemberPermissions([scope]);
+        return MemberGrantableScopes
+            .Where(other => other != scope && NormalizeMemberPermissions([other]).All(part => Satisfies(held, part)))
+            .ToList();
     }
 
     /// <summary>

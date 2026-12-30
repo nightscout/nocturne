@@ -123,12 +123,12 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         if (!HasResidual(find, device))
         {
             var page = await _groupRepo.GetAsync(from, to, device, count, skip, descending, ct);
-            return (await ProjectAsync(page, ct)).Where(find.Matches).ToList();
+            return (await ProjectAsync(page, ct)).Until(ct).Where(find.Matches).ToList();
         }
 
         var (matching, truncated) = await FindFilteredFetch.MatchAsync<DeviceStatus>(
             async (limit, offset) => await ReadWindowAsync(from, to, device, limit, offset, descending, find.ReadsDeleted, ct),
-            find.Matches, status => status.Id, (long)count + skip, MaxFilterFetch);
+            find.Matches, status => status.Id, (long)count + skip, MaxFilterFetch, ct);
 
         if (truncated)
             _logger.LogWarning(
@@ -226,6 +226,10 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                 {
                     LegacyRecordKey.RecordId k => await _extrasRepo.GetByIdAsync(k.Id, ct),
                     LegacyRecordKey.RecordIdPrefix k => await _extrasRepo.GetByGuidRangeAsync(k.Low, k.High, ct),
+                    // An ObjectId is asked for by the prefix that follows.
+                    LegacyRecordKey.LegacyId k when !MongoObjectId.IsObjectId(k.Id)
+                        && MongoObjectId.TryGetUploadedIdRange(k.Id, out var low, out var high) =>
+                        await _extrasRepo.GetByGuidRangeAsync(low, high, ct),
                     _ => null,
                 };
             if (aps != null || pump != null || uploader != null || extras != null)
@@ -265,7 +269,8 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                 from: timestamp.AddMinutes(-1),
                 to: timestamp.AddMinutes(1),
                 cancellationToken: ct);
-            var overrideSpan = FindOverrideForTimestamp(overrides.ToList(), timestamp);
+            var overrideSpan = FindOverrideForTimestamp(
+                overrides.ToList(), timestamp, aps?.Device ?? pump?.Device ?? uploader?.Device);
 
             return ProjectFromSnapshots(aps, pump, uploader, overrideSpan, extras, _logger);
         }
@@ -311,7 +316,7 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
                     g.Aps,
                     g.Pump,
                     g.Uploader,
-                    g.Aps is { } aps ? FindOverrideForTimestamp(overrides, aps.Timestamp) : null,
+                    g.Aps is { } aps ? FindOverrideForTimestamp(overrides, aps.Timestamp, aps.Device) : null,
                     g.Extras,
                     _logger);
                 status.SrvModified = g.ModifiedAt.ToMills();
@@ -619,12 +624,27 @@ internal class DeviceStatusProjectionService : IDeviceStatusStore
         return overrides.ToList();
     }
 
-    private static StateSpan? FindOverrideForTimestamp(List<StateSpan> overrides, DateTime timestamp)
+    /// <remarks>
+    /// Only an override a device status reported is part of one. An override entered as a treatment is read
+    /// with the treatments, under their scope.
+    /// </remarks>
+    private static StateSpan? FindOverrideForTimestamp(List<StateSpan> overrides, DateTime timestamp, string? device)
     {
         return overrides.FirstOrDefault(o =>
+            IsReportedOverride(o, device) &&
             o.StartTimestamp <= timestamp &&
             (!o.EndTimestamp.HasValue || o.EndTimestamp.Value > timestamp));
     }
+
+    /// <summary>
+    /// A span stored before <see cref="StateSpanMetadataExtensions.CollectionKey"/> was kept counts as
+    /// reported when its source is the device.
+    /// </summary>
+    private static bool IsReportedOverride(StateSpan span, string? device) =>
+        span.Metadata.IsFromDeviceStatus()
+        || (span.Metadata?.ContainsKey(StateSpanMetadataExtensions.CollectionKey) != true
+            && !string.IsNullOrEmpty(device)
+            && span.Source == StateSpan.StoredSource(device));
 
     internal static T? DeserializeOrNull<T>(string? json, ILogger? logger = null) where T : class
     {

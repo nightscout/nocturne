@@ -1,11 +1,15 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Models;
+using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Connectors;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Glooko.Configurations;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.Timezones;
@@ -63,15 +67,33 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     }
 
     /// <summary>
+    /// The question the timeline has about the zone it starts with, if any. Updating the entry to one of the choices
+    /// (<see cref="Upsert"/>) answers it.
+    /// </summary>
+    [HttpGet("question")]
+    [RequireScope(Scope.TherapyRead)]
+    [RemoteQuery]
+    public async Task<ActionResult<TimezoneCheck>> GetQuestion(
+        [FromServices] IPatientRecordRepository patientRecords,
+        [FromServices] TimeProvider time,
+        CancellationToken cancellationToken)
+    {
+        var entries = await _timeline.GetTimelineAsync(cancellationToken);
+        var setupTimezone = (await patientRecords.GetAsync(cancellationToken))?.Timezone;
+        return Ok(new TimezoneCheck(TimezoneQuestion.Of(entries, setupTimezone, time.GetUtcNow())));
+    }
+
+    /// <summary>
     /// Create or update a timeline entry. <c>EffectiveFrom</c> is a local wall-clock date/time (the
     /// moment, in local terms, that the zone took effect). A trip is two entries (out + return); a
     /// move is a single entry; the origin entry covers all earlier history.
     /// </summary>
     [HttpPut]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetTimeline", "GetRecorrection"])]
+    [RemoteCommand(Invalidates = ["GetTimeline", "GetQuestion", "GetRecorrection"])]
     public async Task<ActionResult<TimezoneTimelineEntry>> Upsert(
         [FromBody] UpsertTimezoneEntryRequest request,
+        [FromServices] TimeProvider time,
         CancellationToken cancellationToken)
     {
         var saved = await _timeline.UpsertAsync(
@@ -80,6 +102,7 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
                 Id = request.Id ?? Guid.Empty,
                 EffectiveFrom = request.EffectiveFrom,
                 Timezone = request.Timezone,
+                ConfirmedAt = time.GetUtcNow().UtcDateTime,
             },
             cancellationToken);
 
@@ -89,7 +112,7 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     /// <summary>Delete a timeline entry.</summary>
     [HttpDelete("{id:guid}")]
     [RequireDeclaredWriteScope]
-    [RemoteCommand(Invalidates = ["GetTimeline", "GetRecorrection"])]
+    [RemoteCommand(Invalidates = ["GetTimeline", "GetQuestion", "GetRecorrection"])]
     public async Task<ActionResult> Delete(Guid id, CancellationToken cancellationToken)
     {
         var deleted = await _timeline.DeleteAsync(id, cancellationToken);
@@ -118,14 +141,26 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     /// running, no other starts, and the running one is returned. Read its progress with <see cref="GetRecorrection"/>.
     /// </summary>
     /// <param name="request">Optional UTC lower bound for every connector. When null, each starts from its own re-correction start.</param>
+    /// <param name="limiter">Bounds the syncs a delegated credential starts.</param>
+    /// <param name="tenant">The tenant whose allowance the syncs count against.</param>
     /// <param name="cancellationToken">Cancels the start, not the re-import.</param>
     [HttpPost("recorrect")]
     [RequireDeclaredWriteScope]
     [RemoteCommand(Invalidates = ["GetRecorrection"])]
     public async Task<ActionResult<Recorrection>> Recorrect(
         [FromBody] RecorrectRequest request,
-        CancellationToken cancellationToken) =>
-        Ok(await _recorrections.StartAsync(request.From, cancellationToken));
+        [FromServices] DelegatedConnectorSyncLimiter limiter,
+        [FromServices] ITenantAccessor tenant,
+        CancellationToken cancellationToken)
+    {
+        if (RequireInteractiveSessionAttribute.Refuses(HttpContext)
+            && limiter.Refuses(
+                tenant.TenantId,
+                (await _recorrections.ListConnectorsAsync(cancellationToken)).Select(r => r.ConnectorId)) is { } refused)
+            return refused;
+
+        return Ok(ConnectorStateReadScopeGuard.Redact(await _recorrections.StartAsync(request.From, cancellationToken), HttpContext));
+    }
 
     /// <summary>
     /// The re-import that is running, or else the last one, with how far each connector is or how it ended.
@@ -134,7 +169,7 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
     [RequireScope(Scope.TherapyRead)]
     [RemoteQuery]
     public async Task<ActionResult<Recorrection>> GetRecorrection(CancellationToken cancellationToken) =>
-        Ok(await _recorrections.GetLatestAsync(cancellationToken));
+        Ok(ConnectorStateReadScopeGuard.Redact(await _recorrections.GetLatestAsync(cancellationToken), HttpContext));
 
     /// <summary>
     /// Diagnostic view of the device-clock evidence behind automatic corrections: the stored
@@ -159,6 +194,10 @@ public class TimezoneTimelineController : ControllerBase, IWriteScopedController
 public record DeviceClockDiagnostics(
     IReadOnlyList<DeviceClockObservation> Observations,
     IReadOnlyList<DeviceClockSegment> Segments);
+
+/// <summary>A look at the timeline for what a person has to decide.</summary>
+/// <param name="Question">The open question, or null when there is none.</param>
+public record TimezoneCheck(TimezoneQuestion? Question);
 
 /// <summary>Request to create or update a timezone timeline entry.</summary>
 /// <param name="Id">Existing entry id to update, or null to create.</param>

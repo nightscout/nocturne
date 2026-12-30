@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { serverTime } from "@nocturne/app/stores/server-clock.svelte";
   import { Button } from "@nocturne/ui/ui/button";
   import ExternalLink from "@lucide/svelte/icons/external-link";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -15,6 +16,7 @@
   import { askWorkerToRefresh } from "../lib/messages";
   import { NotLinkedError, onLinkChanged, readLink, type Link } from "../lib/session";
   import { displayFrom, readDisplay, writeDisplay, type Display } from "../lib/settings";
+  import { readSummary } from "../lib/summary";
   import { applyTheme, storeTileColours } from "../lib/theme";
   import { setServer } from "../lib/sveltekit/app-paths";
   import { page } from "../lib/sveltekit/app-state.svelte";
@@ -33,7 +35,8 @@
   let notifications = $state<InAppNotificationDto[] | null>(null);
   let error = $state<string | null>(null);
   let loaded = $state(false);
-  let now = $state(Date.now());
+  let readAt = $state(Date.now());
+  const now = $derived(serverTime(readAt));
 
   const host = $derived(link ? new URL(link.server).host : null);
 
@@ -48,7 +51,6 @@
   }
 
   async function load() {
-    now = Date.now();
     try {
       const client = api ?? (await nocturne());
       api = client;
@@ -56,7 +58,7 @@
         await Promise.all([
           allowed(client.permissions.getMyPermissions(), null),
           allowed(client.preferences.getPreferences(), null),
-          allowed(client.summary.getSummary(0, false), null),
+          allowed(readSummary(client), null),
           allowed(client.alerts.getActiveAlerts(), []),
           client.notifications.getNotifications(),
         ]);
@@ -77,6 +79,9 @@
     } catch (e) {
       if (e instanceof NotLinkedError) link = await readLink();
       else error = describeError(e);
+    } finally {
+      // Also after a failed read, so that the values it leaves on screen go on aging.
+      readAt = Date.now();
     }
   }
 

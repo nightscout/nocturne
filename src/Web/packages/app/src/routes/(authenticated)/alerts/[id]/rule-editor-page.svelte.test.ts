@@ -492,6 +492,60 @@ describe("alert rule editor", () => {
       await expect.element(page.getByTestId("channel-state")).not.toBeInTheDocument();
     });
 
+    it.each([
+      ["kept", () => Promise.resolve({ channels: [webhook()] })],
+      ["not kept", () => Promise.reject(new Error("network down"))],
+    ])("lets no save start until a channel is %s", async (_, outcome) => {
+      answerWith(webhook());
+      let finish = () => {};
+      refusal.keep = () => new Promise<void>((resolve) => (finish = resolve)).then(outcome);
+      await open(webhook({ state: "stopped" }));
+      await page.getByLabelText("Name", { exact: true }).fill("First");
+      await expect.element(save()).toBeEnabled();
+
+      await keep().click();
+      await expect.element(save()).toBeDisabled();
+
+      finish();
+      await expect.element(save()).toBeEnabled();
+    });
+
+    it("keeps one channel at a time, so that no older answer comes last", async () => {
+      refusal.keep = () => new Promise(() => {});
+      await open(
+        webhook({ state: "stopped" }),
+        webhook({ id: "c-2", destination: "https://example.test/2", state: "stopped" })
+      );
+
+      await keep().first().click();
+
+      await expect.element(keep().nth(1)).toBeDisabled();
+    });
+
+    it("saves the removal of a secret that was cleared while the save that stored it ran", async () => {
+      let answer = () => {};
+      const sent: (typeof bodies)[number][] = [];
+      refusal.update = (input) => {
+        sent.push((input as { request: (typeof bodies)[number] }).request);
+        return new Promise((resolve) => {
+          answer = () => resolve({ ...rule, channels: [webhook({ hasSecret: true })] });
+        });
+      };
+      await open(webhook());
+      const secret = page.getByLabelText("Signing secret (optional)");
+      await secret.fill("typed");
+      await save().click();
+      await expect.poll(() => sent.length).toBe(1);
+      await secret.fill("");
+      answer();
+
+      await expect.element(save()).toBeEnabled();
+      await expect.element(secret).toHaveAttribute("placeholder", "Shared with your receiver");
+      await save().click();
+      await expect.poll(() => sent.length).toBe(2);
+      expect(sent.map((body) => body.channels[0].secret)).toEqual(["typed", ""]);
+    });
+
     it("no longer calls an address stopped that was saved over", async () => {
       answerWith(webhook({ id: "c-new", destination: "https://example.test/other" }));
       await open(webhook({ state: "stopped" }));
@@ -699,6 +753,23 @@ describe("alert rule editor", () => {
     await expect
       .element(page.getByTestId("relay-non-relay-first"))
       .toMatchTextContent("An urgent low alert needs a channel that does not use Nocturne Relay.");
+  });
+
+  it("names the permission that a save needs by its label", async () => {
+    refusal.update = () =>
+      Promise.reject({
+        status: 403,
+        body: { message: "English", code: "rule_data_unreadable", scopes: ["devices.read"] },
+      });
+    openRule(RULE_ID);
+
+    await render(RuleEditorPage, {});
+    await page.getByLabelText("Name", { exact: true }).fill("Night low");
+    await page.getByRole("button", { name: "Save" }).click();
+
+    await expect
+      .element(page.getByText(/you need the permission “View device status”/))
+      .toBeVisible();
   });
 
   describe("a save refused over the repeat interval", () => {

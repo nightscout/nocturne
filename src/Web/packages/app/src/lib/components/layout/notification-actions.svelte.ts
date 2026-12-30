@@ -71,11 +71,12 @@ export function createNotificationActions(onAction?: () => void) {
   }
 
   async function markRead(id: string) {
-    const restore = realtimeStore?.markNotificationsRead((n) => n.id === id);
+    const mark = realtimeStore?.markNotificationsRead((n) => n.id === id);
     try {
       await markAsRead(id);
+      mark?.settle();
     } catch (err) {
-      restore?.();
+      mark?.restore();
       toast.error(describeSubmitError(err));
     }
   }

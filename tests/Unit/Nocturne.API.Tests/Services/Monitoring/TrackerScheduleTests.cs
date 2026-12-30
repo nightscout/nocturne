@@ -208,4 +208,30 @@ public class TrackerScheduleTests
                 ]),
             StartedAt = Start,
         };
+
+    /// <summary>A stored run whose dates or hours reach past the last date is listed, with no step it cannot date.</summary>
+    [Theory]
+    [InlineData(int.MaxValue, int.MaxValue)]
+    [InlineData(int.MaxValue, -1)]
+    [InlineData(int.MinValue, int.MinValue)]
+    public void AStoredRunPastTheLastDate_IsListedBesideTheOthers(int lifespanHours, int hours)
+    {
+        foreach (var start in new[] { Start, new DateTime(9999, 12, 31, 0, 0, 0, DateTimeKind.Utc) })
+        {
+            var run = Run(TrackerMode.Duration, lifespanHours, (NotificationUrgency.Warn, hours)) with { StartedAt = start };
+
+            var dto = TrackerInstanceDto.From(run, Start);
+
+            dto.ExpectedEndAt.Should().BeNull();
+            (TrackerSchedule.UrgencyAt(run, Start) is null or NotificationUrgency.Warn).Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public void AReplacedRunWithALifespanNoTimeSpanHolds_WasReplacedEarly() =>
+        TrackerSchedule.ReasonForReplacement(int.MaxValue, Start, Start.AddDays(3)).Should().Be(CompletionReason.ReplacedEarly);
+
+    [Fact]
+    public void ARunThatReachesItsLifespanToTheInstant_Expired() =>
+        TrackerSchedule.ReasonForReplacement(77, Start, Start.AddHours(77)).Should().Be(CompletionReason.Expired);
 }

@@ -4,9 +4,11 @@ using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.API.Authorization;
 using Nocturne.API.Middleware;
+using Nocturne.API.Middleware.Handlers;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Auth;
+using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -160,6 +162,15 @@ public static class HttpContextExtensions
             ? authContext.TokenId
             : null;
     }
+
+    /// <summary>
+    /// The SHA-1, in lower-case hex, of the API secret the request authenticated with, or null when
+    /// another credential authenticated it.
+    /// </summary>
+    public static string? GetApiSecretHash(this HttpContext context) =>
+        context.GetAuthContext() is { AuthType: AuthType.ApiKey, TokenId: not null }
+            ? ApiKeyHandler.ReadSecretHash(context.Request)
+            : null;
 
     /// <summary>
     /// Check if the current request holds superuser permissions
@@ -467,6 +478,28 @@ public static class HttpContextExtensions
     }
 
     /// <summary>
+    /// Which Nightscout API tokens a list may show this caller, or null when it may show none: the
+    /// tokens the caller could create. A caller the create refuses (<see cref="DenyDemoSubjectAttribute"/>, <see cref="IsCallerInactiveAsync"/>,
+    /// <see cref="CredentialMakerAsync"/>) is shown none.
+    /// </summary>
+    public static async Task<SubjectTokenCeiling?> SubjectTokenCeilingAsync(this HttpContext context, CancellationToken ct)
+    {
+        if (await DenyDemoSubjectAttribute.RefusesAsync(context) || await context.IsCallerInactiveAsync(ct))
+        {
+            return null;
+        }
+
+        try
+        {
+            return new SubjectTokenCeiling((await context.CredentialMakerAsync(ct))?.AccessEndsAt, context.IsCallerHistoryClamped());
+        }
+        catch (MemberAccessChangedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Whether the caller may remove the expiry of a device credential, so it outlasts the member who
     /// set it up: an interactive session (<see cref="RequireInteractiveSessionAttribute"/>) of a caller
     /// who may give the managing of members and whose access to give does not end
@@ -511,11 +544,11 @@ public static class HttpContextExtensions
 
     /// <summary>The refusal of a change to the whole access of a member who holds a permission the caller could not grant.</summary>
     public const string MemberHoldsMoreDetail =
-        "This member has a permission that you cannot give, so you cannot remove them or change their end date or 24-hour limit.";
+        "This member has a permission that you cannot give, so you cannot remove, pause or resume them, or change their end date or 24-hour limit.";
 
     /// <summary>The refusal of any change to the access of a member with full history by a caller who can give only the last 24 hours.</summary>
     public const string MemberReadsMoreHistoryDetail =
-        "This member can see more history than you can give, so you cannot change their access or remove them.";
+        "This member can see more history than you can give, so you cannot change, pause or resume their access, or remove them.";
 
     /// <summary>The refusal of taking a permission the caller could not grant from a member or a role.</summary>
     public const string UngrantablePermissionRemovalDetail = "Cannot remove a permission you cannot grant.";

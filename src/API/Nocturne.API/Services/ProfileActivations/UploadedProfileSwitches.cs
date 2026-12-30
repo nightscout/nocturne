@@ -14,7 +14,10 @@ public enum UploadedProfileSwitchOutcome
     Created,
     Updated,
 
-    /// <summary>The switch was stored as sent already; nothing was written.</summary>
+    /// <summary>
+    /// Nothing was written: the switch was stored as sent already, or the caller's history clamp hides the stored one,
+    /// which stays as it is.
+    /// </summary>
     Unchanged,
 
     Deleted,
@@ -74,14 +77,15 @@ public sealed class UploadedProfileSwitches
 
     /// <summary>
     /// Writes the switch, or updates in place the one <paramref name="request"/>'s key already names,
-    /// and settles its neighbours. A switch stored as sent already is left alone.
+    /// and settles its neighbours. A switch stored as sent already is left alone, as is one the caller's history clamp
+    /// hides, which is answered as sent.
     /// </summary>
     public async Task<UploadedProfileSwitchResult> UpsertAsync(UpsertProfileActivationRequest request, CancellationToken ct)
     {
-        var stored = await _activations.FindBySyncIdentifierAsync(request.DataSource!, request.SyncIdentifier!, ct);
-        if (stored is not null && !IsUploaded(stored))
+        if (await _activations.IsHeldByAnotherWriterAsync(request.DataSource!, request.SyncIdentifier!, ct))
             return new(UploadedProfileSwitchOutcome.OwnedByAnother);
 
+        var stored = await _activations.FindBySyncIdentifierAsync(request.DataSource!, request.SyncIdentifier!, ct);
         var activation = MapToModel(request, stored);
 
         if (await PatientDeviceAttribution.ApplyAsync(activation, request.PatientDeviceId, stored?.PatientDeviceId,
@@ -92,19 +96,25 @@ public sealed class UploadedProfileSwitches
             return new(UploadedProfileSwitchOutcome.Unchanged, stored);
 
         var created = false;
+        ProfileActivation? leftAsStored = null;
         var written = await _writer.WriteAsync(activation, stored, async settled =>
         {
             try
             {
                 var upsert = await _activations.UpsertAsync(settled, WriteOrigin.Live, ct);
                 created = upsert.Created;
-                return upsert.Record;
+                if (upsert.LeftAsStored)
+                    leftAsStored = upsert.Record;
+                return upsert.LeftAsStored ? null : upsert.Record;
             }
             catch (RecreationBlockedException)
             {
                 return null;
             }
         }, ct);
+
+        if (leftAsStored is not null)
+            return new(UploadedProfileSwitchOutcome.Unchanged, leftAsStored);
 
         return written is null
             ? new(UploadedProfileSwitchOutcome.DeletedByOwner)

@@ -180,6 +180,10 @@ public interface IStateSpanService
     Task<IReadOnlyList<RestoredPumpSuspension>> RestoreEditedPumpSuspensionsAsync(
         IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.GetEndedByAPersonAsync"/>
+    Task<IReadOnlySet<Guid>> GetEndedByAPersonAsync(
+        IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="Nocturne.Core.Contracts.Repositories.IStateSpanRepository.IsPumpSuspensionCorrectedAsync"/>
     Task<bool> IsPumpSuspensionCorrectedAsync(
         IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
@@ -270,6 +274,9 @@ public interface IStateSpanService
         DateTime? from = null,
         DateTime? to = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>The number of activities <see cref="GetActivitiesAsync"/> returns with no page.</summary>
+    Task<int> CountActivitiesAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns the latest start timestamp across activity-category state spans written by

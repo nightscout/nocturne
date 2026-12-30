@@ -9,6 +9,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -71,7 +72,7 @@ public class AlertReplayServicePagingTests
         var enricherDeps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
+                TestTenantCache.Create(partition: null), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
             _treatmentService.Object,
@@ -413,6 +414,22 @@ public class AlertReplayServicePagingTests
         await sut.Invoking(s => s.ReplayDryRunAsync(
                 null, null, _dayStart, _dayStart.AddDays(30), ruleOverride, [], CancellationToken.None))
             .Should().ThrowAsync<ReplayWindowTooLargeException>();
+    }
+
+    [NativeTheory]
+    [InlineData("0001-01-01", "Pacific/Auckland")]
+    [InlineData("1969-12-31", null)]
+    [InlineData("9999-12-31", "America/Los_Angeles")]
+    public async Task ADayNoReadingCanHave_IsRefused(string day, string? timezone)
+    {
+        var sut = CreateSut(pageSize: 1000);
+        var date = DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture);
+        var midnight = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+
+        await sut.Invoking(s => s.ReplayAsync(date, timezone, null, null, [], CancellationToken.None))
+            .Should().ThrowAsync<ReplayWindowOutOfRangeException>();
+        await sut.Invoking(s => s.ReplayAsync(null, null, midnight, midnight.AddHours(1), [], CancellationToken.None))
+            .Should().ThrowAsync<ReplayWindowOutOfRangeException>();
     }
 
     private static AlertRuleSnapshot Rule(Guid id, AlertConditionType type, string json) =>

@@ -13,7 +13,7 @@
   import PersonTrace from "./PersonTrace.svelte";
   import PersonTrackers from "./PersonTrackers.svelte";
   import ReadingAge from "./ReadingAge.svelte";
-  import { getReadState, isShownAsCurrent } from "./read-state.js";
+  import { getReadState, isShownAsCurrent, serverNow } from "./read-state.js";
   import { ROW_GRID, ROW_ITEM } from "./row-grid.js";
 
   interface Props {
@@ -37,7 +37,7 @@
 {#snippet pumpAge()}
   {#if snapshotAt}
     <span class="text-xs text-muted-foreground" data-testid="pump-age">
-      {relativeAge(snapshotAt)}
+      {relativeAge(snapshotAt, { now: serverNow(read) })}
     </span>
   {/if}
 {/snippet}

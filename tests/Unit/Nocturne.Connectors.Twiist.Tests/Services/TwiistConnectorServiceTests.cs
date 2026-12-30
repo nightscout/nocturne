@@ -18,6 +18,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.V4;
 using Nocturne.Tests.Shared.Connectors;
+using Nocturne.Tests.Shared.Logging;
 using Xunit;
 
 namespace Nocturne.Connectors.Twiist.Tests.Services;
@@ -42,6 +43,31 @@ public class TwiistConnectorServiceTests
         result.Success.Should().BeTrue();
         // The package was fetched for the auto-discovered id, not an empty path.
         fixture.RequestedPaths.Should().Contain(p => p.Contains($"/pwd/{PwdId}/package"));
+    }
+
+    [Theory]
+    [InlineData("", ConnectorSyncReason.OtherPersonListed)]
+    [InlineData(PwdId, null)]
+    public async Task SyncDataAsync_WhenTheAccountFollowsAnotherPerson_ReadsNothingUnlessTheSettingsNameThem(
+        string patientId, ConnectorSyncReason? expected)
+    {
+        var store = new InMemoryConnectorStateStore();
+        store.Vendor[FollowedPerson.VendorStateKey] =
+            JsonSerializer.SerializeToNode(new FollowedPerson(new ListedPerson("someone-else", "Ann"), null))!;
+        var fixture = new ServiceFixture(
+            responses: new()
+            {
+                [TwiistConstants.OverviewsPath] = Json(new List<TwiistOverview> { new() { PwdId = PwdId, PwdNickname = "Pat" } }),
+                ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() }),
+            },
+            patientId: patientId,
+            publisher: new StoringConnectorPublisher(store));
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(expected);
+        fixture.RequestedPaths.Any(p => p.Contains("/package")).Should().Be(expected is null);
     }
 
     [Theory]
@@ -86,37 +112,79 @@ public class TwiistConnectorServiceTests
         result.Reason.Should().Be(expected);
     }
 
+    /// <summary>Which of the two to read is unknown, also when Twiist gives the id of only one.</summary>
     [Fact]
-    public async Task SyncDataAsync_MultipleFollowedPatients_ReportsUnhealthyWithNames()
+    public async Task SyncDataAsync_ASecondPersonHasNoId_ReadsNobody()
+    {
+        var fixture = new ServiceFixture(responses: new()
+        {
+            [TwiistConstants.OverviewsPath] = Json(new List<TwiistOverview>
+            {
+                new() { PwdId = PwdId, PwdNickname = "Pat" }, new() { PwdNickname = "Sam" },
+            }),
+            ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() })
+        });
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.TwiistFollowsSeveral);
+        fixture.RequestedPaths.Should().NotContain(p => p.Contains("/package"));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_TheOnePersonIsListedTwice_ReadsThatPerson()
+    {
+        var pat = new TwiistOverview { PwdId = PwdId, PwdNickname = "Pat" };
+        var fixture = new ServiceFixture(responses: new()
+        {
+            [TwiistConstants.OverviewsPath] = Json(new List<TwiistOverview> { pat, pat }),
+            ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() })
+        });
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeTrue();
+        fixture.RequestedPaths.Should().Contain(p => p.Contains($"/pwd/{PwdId}/package"));
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_MultipleFollowedPatients_NamesNobodyInTheErrorOrTheLog()
     {
         var overviews = new List<TwiistOverview>
         {
-            new() { PwdId = PwdId, PwdNickname = "Pat" },
-            new() { PwdId = "11111111-2222-3333-4444-555555555555", PwdNickname = "Sam" }
+            new() { PwdId = PwdId, PwdNickname = "Nickname-A" },
+            new() { PwdId = "11111111-2222-3333-4444-555555555555", PwdNickname = "Nickname-B" },
+            new() { PwdId = "22222222-2222-3333-4444-555555555555" }
         };
+        var logger = new ListLogger<TwiistConnectorService>();
         var fixture = new ServiceFixture(responses: new()
         {
             [TwiistConstants.OverviewsPath] = Json(overviews)
-        });
+        }, logger: logger);
 
         var result = await fixture.Service.SyncDataAsync(
             new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
 
         result.Success.Should().BeFalse();
         result.Errors.Should().ContainSingle()
-            .Which.Should().Contain("Pat").And.Contain("Sam");
+            .Which.Should().Contain("follows 3 people");
         result.Reason.Should().Be(ConnectorSyncReason.TwiistFollowsSeveral);
+        logger.Text.Should().NotBeEmpty();
+        result.Errors.Concat(logger.Text).Should().OnlyContain(text =>
+            overviews.All(o => !text.Contains(o.PwdId!) && (o.PwdNickname == null || !text.Contains(o.PwdNickname))));
     }
 
     [Fact]
-    public async Task SyncDataAsync_ReadsTheVendorsListOfFollowedPeople_AndPassesOverOneWithoutAnId()
+    public async Task SyncDataAsync_ReadsTheVendorsListOfFollowedPeople()
     {
         var fixture = new ServiceFixture(responses: new()
         {
             [TwiistConstants.OverviewsPath] = new HttpResponseMessage(HttpStatusCode.OK)
             {
                 Content = new StringContent(
-                    $$"""[{"pwdId":null,"pwdNickname":"Sam"},{"pwdId":"{{PwdId.ToUpperInvariant()}}","pwdNickname":"Pat"}]""",
+                    $$"""[{"pwdId":"{{PwdId.ToUpperInvariant()}}","pwdNickname":"Pat"}]""",
                     Encoding.UTF8, "application/json")
             },
             ["/package"] = Json(new TwiistPackage { PwdId = PwdId, Status = new TwiistStatus() })
@@ -948,7 +1016,8 @@ public class TwiistConnectorServiceTests
             string? timesOutOn = null,
             CancellationTokenSource? cancellation = null,
             IConnectorPublisher? publisher = null,
-            HttpResponseMessage[]? packageAnswers = null)
+            HttpResponseMessage[]? packageAnswers = null,
+            ILogger<TwiistConnectorService>? logger = null)
         {
             Config = new TwiistConnectorConfiguration
             {
@@ -979,7 +1048,7 @@ public class TwiistConnectorServiceTests
             Service = new TwiistConnectorService(
                 httpClient,
                 new ConnectorServerResolver<TwiistConnectorConfiguration>(null, null, null),
-                NullLogger<TwiistConnectorService>.Instance,
+                logger ?? NullLogger<TwiistConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 new FakeTwiistAuthTokenProvider(token),
                 Mock.Of<IConnectorConfigurationService>(),

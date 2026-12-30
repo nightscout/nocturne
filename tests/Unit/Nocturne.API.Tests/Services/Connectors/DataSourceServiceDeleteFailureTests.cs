@@ -1,3 +1,4 @@
+using Nocturne.API.Services;
 using Nocturne.API.Tests.TestDoubles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -134,6 +135,8 @@ public class DataSourceServiceDeleteFailureTests : IDisposable
             Nocturne.API.Tests.Infrastructure.ProfileActivationTestDeps.Writer(context),
             [],
             [],
+            new TenantRunGuard(),
+            SettableTenantAccessor.Resolved(),
             TimeProvider.System,
             NullLogger<DataSourceService>.Instance);
     }

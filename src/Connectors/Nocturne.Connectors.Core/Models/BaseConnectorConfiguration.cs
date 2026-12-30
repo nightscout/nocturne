@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using System.ComponentModel.DataAnnotations;
 using System.Reflection;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Utilities;
+using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
@@ -115,6 +117,8 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     private ConnectorSyncReason? _notSyncingReason;
     private string? _notSyncingDetail;
     private IReadOnlyList<string> _unreadableAddresses = [];
+    private bool _leavesOutInstanceSecrets;
+    private IReadOnlyCollection<string> _approvedOrigins = [];
 
     /// <summary>
     ///     Why the loader set <see cref="Enabled"/> to false, or null when the person turned the connector
@@ -145,7 +149,56 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     [JsonIgnore]
     public IReadOnlyList<string> UnreadableAddresses => _unreadableAddresses;
 
+    /// <summary>
+    ///     The stored secrets this run signs in with, by stored key: those the loader read, then those of the
+    ///     run's own last write. A run writes its secrets only while the store still holds these
+    ///     (<see cref="ConnectorSecretExtensions.MergeSecretsAsync"/>). Null when none were read.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyDictionary<string, string>? StoredSecrets { get; private set; }
+
+    /// <summary>
+    ///     Whether a write of this run found other secrets stored than <see cref="StoredSecrets"/>. What the
+    ///     run signed in with is then no longer the connector's, so nothing of its sign-in may outlive it.
+    /// </summary>
+    [JsonIgnore]
+    public bool StoredSecretsReplaced { get; private set; }
+
+    /// <summary>
+    ///     Whether the refresh token these settings hold belongs to another username than theirs, so that
+    ///     the connector does not send it (<see cref="AccountBoundRefreshToken"/>).
+    /// </summary>
+    [JsonIgnore]
+    public virtual bool HoldsTokenOfAnotherUsername => false;
+
+    /// <summary>Takes <paramref name="secrets"/> as the <see cref="StoredSecrets"/>.</summary>
+    public void HoldStoredSecrets(IReadOnlyDictionary<string, string> secrets) =>
+        StoredSecrets = new Dictionary<string, string>(secrets);
+
+    internal void MarkStoredSecretsReplaced() => StoredSecretsReplaced = true;
+
     internal void HoldUnreadableAddresses(IReadOnlyList<string> keys) => _unreadableAddresses = keys;
+
+    /// <summary>
+    ///     Whether the site names an address of its own, so the secrets the instance's settings hold were
+    ///     left out. Set when the tenant's configuration is read, never bound or stored.
+    /// </summary>
+    [JsonIgnore]
+    public bool LeavesOutInstanceSecrets => _leavesOutInstanceSecrets;
+
+    internal void LeaveOutInstanceSecrets() => _leavesOutInstanceSecrets = true;
+
+    /// <summary>
+    ///     The origins of this configuration that are on a private network and that a platform administrator
+    ///     saved. What the connector sends goes out under the
+    ///     <see cref="Nocturne.Infrastructure.Outbound.PrivateAddressPermit"/> for them. Set when the tenant's
+    ///     configuration is read, never bound or stored.
+    /// </summary>
+    [JsonIgnore]
+    public IReadOnlyCollection<string> ApprovedOrigins => _approvedOrigins;
+
+    /// <summary>Sets <see cref="ApprovedOrigins"/>.</summary>
+    public void ApproveOrigins(IReadOnlyCollection<string> origins) => _approvedOrigins = origins;
 
     /// <summary>
     ///     Whether this configuration has <paramref name="type"/> switched on. A data type with no
@@ -197,6 +250,20 @@ public abstract class BaseConnectorConfiguration : IConnectorConfiguration
     /// </summary>
     public virtual ConnectorHistoryReach HistoryReach() =>
         ConnectorRegistrationAttribute.Find(GetType())?.HistoryReach ?? ConnectorHistoryReach.Whole;
+
+    /// <summary>
+    ///     Has the configuration read its source as the stored records were read (<paramref name="readMode"/>, stored under
+    ///     <see cref="ConnectorVendorStateKeys.ReadMode"/>) when the settings ask for another way. Nothing for a connector
+    ///     with one way.
+    /// </summary>
+    public virtual void GoOnReading(JsonNode? readMode)
+    {
+    }
+
+    /// <summary>
+    ///     What <see cref="GoOnReading"/> takes to read as these settings ask. Null for a connector with one way.
+    /// </summary>
+    public virtual JsonNode? AskedReading() => null;
 
     /// <summary>
     ///     Where a re-correction of already-imported data starts when this configuration has the

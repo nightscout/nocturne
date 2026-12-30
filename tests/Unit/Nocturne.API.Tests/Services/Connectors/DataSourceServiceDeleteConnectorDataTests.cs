@@ -72,6 +72,8 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
     private readonly Mock<IRecordChangePublisher> _changes = new();
     private readonly Mock<IProfileProjectionService> _profiles = new();
 
+    private readonly TenantRunGuard _runGuard = new();
+
     private readonly AuditContext _auditContext = new()
     {
         SubjectId = Guid.Parse("00000000-0000-0000-0000-0000000000aa"),
@@ -118,6 +120,8 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         Nocturne.API.Tests.Infrastructure.ProfileActivationTestDeps.Writer(context),
         purgeGuards,
         dataPurges,
+        _runGuard,
+        SettableTenantAccessor.Resolved(),
         TimeProvider.System,
         NullLogger<DataSourceService>.Instance);
 
@@ -133,7 +137,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         purge.SetupGet(p => p.ConnectorName).Returns(GoogleHealthConnectorService.ConnectorName);
         purge.Setup(p => p.DescribeAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        purge.Setup(p => p.PurgeAsync(It.IsAny<bool>(), It.IsAny<IAuditContext>(), It.IsAny<CancellationToken>()))
+        purge.Setup(p => p.PurgeAsync(It.IsAny<bool>(), It.IsAny<IAuditContext>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, long> { ["Sleep"] = 1 });
         return purge;
     }
@@ -418,7 +422,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
 
         await using (var ctx = NewContext())
         {
-            var writer = new ProfileActivationWriter(
+            var writer = ProfileActivationTestDeps.Writer(
                 ProfileActivationTestDeps.Repository(ctx), reresolver.Object);
             var service = new DataSourceService(
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
@@ -427,7 +431,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
                 PurgingTreatments.Service,
                 new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object, Mock.Of<ITherapySettingsRepository>(),
                 RemoteControl(ctx), _auditContext,
-                _connectorConfig.Object, writer, [], [], TimeProvider.System, NullLogger<DataSourceService>.Instance);
+                _connectorConfig.Object, writer, [], [], _runGuard, SettableTenantAccessor.Resolved(), TimeProvider.System, NullLogger<DataSourceService>.Instance);
             (await service.DeleteConnectorDataAsync(ConnectorId)).Success.Should().BeTrue();
         }
 
@@ -557,6 +561,63 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         _connectorConfig.Verify(c => c.SetActiveAsync(
             ConnectorId, true, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Once);
     }
+
+    [Fact]
+    public async Task DeleteConnectorData_WhoseRequestEnds_StillDeletesEverythingAndReenables()
+    {
+        SeedOneOfEachType();
+        SetUpAnEnabledConnector();
+        using var request = new CancellationTokenSource();
+        _sensorGlucose
+            .Setup(r => r.DeleteAsync(It.IsAny<RecordSelector>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Callback(request.Cancel)
+            .ReturnsAsync(0);
+
+        await using (var ctx = NewContext())
+            (await CreateService(ctx).DeleteConnectorDataAsync(ConnectorId, allowReimport: true, cancellationToken: request.Token))
+                .Success.Should().BeTrue();
+
+        await using var db = NewContext();
+        (await db.Boluses.CountAsync()).Should().Be(0);
+        (await db.Notes.CountAsync()).Should().Be(0);
+        _connectorConfig.Verify(c => c.SetActiveAsync(ConnectorId, true, It.IsAny<string?>(), CancellationToken.None), Times.Once);
+    }
+
+    [Fact]
+    public async Task DeleteConnectorData_AllowingReimport_StaysDisabledWhenThePurgeFailsPartway()
+    {
+        SetUpAnEnabledConnector();
+        _sensorGlucose
+            .Setup(r => r.DeleteAsync(It.IsAny<RecordSelector>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InvalidOperationException());
+
+        await using var ctx = NewContext();
+        await FluentActions.Awaiting(() => CreateService(ctx).DeleteConnectorDataAsync(ConnectorId, allowReimport: true))
+            .Should().ThrowAsync<InvalidOperationException>();
+
+        _connectorConfig.Verify(
+            c => c.SetActiveAsync(ConnectorId, true, It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeleteConnectorData_WhileAnotherDeleteOfItRuns_IsRefusedAndDeletesNothing()
+    {
+        SeedOneOfEachType();
+        using var running = _runGuard.TryAcquire(TenantId, DataSourceService.PurgeRun("Nightscout"));
+
+        await using (var ctx = NewContext())
+            (await CreateService(ctx).DeleteConnectorDataAsync(ConnectorId)).ErrorCode
+                .Should().Be(DataSourceDeleteError.SyncRunning);
+
+        await using var db = NewContext();
+        (await db.Boluses.CountAsync()).Should().Be(1);
+        _connectorConfig.Verify(c => c.SetActiveAsync(
+            It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    private void SetUpAnEnabledConnector() => _connectorConfig
+        .Setup(c => c.GetConfigurationAsync(ConnectorId, It.IsAny<CancellationToken>()))
+        .ReturnsAsync(new ConnectorConfigurationResponse { ConnectorName = ConnectorId, IsActive = true });
 
     /// <summary>
     /// A connector keeps crawl state beside its configuration — among it how far its crawls reached,
@@ -882,7 +943,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
             result.DeletedCounts.Should().Contain(new KeyValuePair<string, long>("Sleep", 1));
         }
 
-        sleep.Verify(p => p.PurgeAsync(allowReimport, _auditContext, It.IsAny<CancellationToken>()), Times.Once);
+        sleep.Verify(p => p.PurgeAsync(allowReimport, _auditContext, null, It.IsAny<CancellationToken>()), Times.Once);
         await using var db = NewContext();
         (await db.HeartRates.Select(r => r.DataSource).ToListAsync()).Should().Equal("manual");
         (await db.StepCounts.Select(r => r.DataSource).ToListAsync()).Should().Equal("manual");
@@ -898,7 +959,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         await using (var ctx = NewContext())
             await CreateService(ctx, [sleep.Object]).DeleteConnectorDataAsync(ConnectorId);
 
-        sleep.Verify(p => p.PurgeAsync(It.IsAny<bool>(), It.IsAny<IAuditContext>(), It.IsAny<CancellationToken>()), Times.Never);
+        sleep.Verify(p => p.PurgeAsync(It.IsAny<bool>(), It.IsAny<IAuditContext>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         await using var db = NewContext();
         (await db.HeartRates.CountAsync()).Should().Be(2);
     }
@@ -940,7 +1001,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
             result.ErrorCode.Should().Be(DataSourceDeleteError.SyncRunning);
         }
 
-        sleep.Verify(p => p.PurgeAsync(It.IsAny<bool>(), It.IsAny<IAuditContext>(), It.IsAny<CancellationToken>()), Times.Never);
+        sleep.Verify(p => p.PurgeAsync(It.IsAny<bool>(), It.IsAny<IAuditContext>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         await using var db = NewContext();
         (await db.HeartRates.CountAsync()).Should().Be(2);
     }
@@ -1112,7 +1173,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
 
         await using (var ctx = NewContext())
         {
-            var writer = new ProfileActivationWriter(ProfileActivationTestDeps.Repository(ctx), reresolver.Object);
+            var writer = ProfileActivationTestDeps.Writer(ProfileActivationTestDeps.Repository(ctx), reresolver.Object);
             var service = new DataSourceService(
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
                 new SourceOwnedDataRepository(ctx.AsFactory(), _auditContext, Mock.Of<IStatusOverrideKeeper>()),
@@ -1120,7 +1181,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
                 PurgingTreatments.Service,
                 new ConnectorConfigurationRepository(ctx.AsFactory(), time: TimeProvider.System), _sensorGlucose.Object, _meterGlucose.Object, _calibrations.Object, Mock.Of<ITherapySettingsRepository>(),
                 RemoteControl(ctx), _auditContext,
-                _connectorConfig.Object, writer, [], [], TimeProvider.System, NullLogger<DataSourceService>.Instance);
+                _connectorConfig.Object, writer, [], [], _runGuard, SettableTenantAccessor.Resolved(), TimeProvider.System, NullLogger<DataSourceService>.Instance);
             (await service.DeleteWrittenDataAsync([Writer])).Success.Should().BeTrue();
         }
 

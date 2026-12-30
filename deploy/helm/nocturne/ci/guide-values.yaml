@@ -1,0 +1,37 @@
+# The domain that Nocturne answers on. Each site gets a subdomain of it.
+baseDomain: nocturne.example.com
+
+instanceKey:
+  existingSecret: nocturne-keys
+dataProtectionKey:
+  existingSecret: nocturne-keys
+
+externalDatabase:
+  host: postgres.example.com
+  port: 5432
+  database: nocturne
+  appSecret:
+    existingSecret: nocturne-db
+    existingSecretKey: app-password
+  migratorSecret:
+    existingSecret: nocturne-db
+    existingSecretKey: migrator-password
+  webSecret:
+    existingSecret: nocturne-db
+    existingSecretKey: web-password
+
+# Makes the three database roles that Nocturne uses.
+bootstrap:
+  adminSecret:
+    existingSecret: nocturne-db
+    existingSecretUsernameKey: admin-username
+    existingSecretPasswordKey: admin-password
+
+ingress:
+  enabled: true
+  className: traefik # the name of your ingress controller's class
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-dns # your issuer with DNS-01
+  tls:
+    enabled: true
+    secretName: nocturne-tls

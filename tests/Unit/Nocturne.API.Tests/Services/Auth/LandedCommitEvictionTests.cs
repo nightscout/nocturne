@@ -182,7 +182,7 @@ public sealed class LandedCommitEvictionTests : IDisposable
         await ShouldLandAndThrowAsync(() => kind switch
         {
             OAuthGrantTypes.Guest => new GuestLinkService(
-                Faulty, new OAuthGrantRepository(Healthy), Sessions, Revocation, TimeProvider.System,
+                Faulty, new OAuthGrantRepository(Healthy), Mock.Of<ITenantMembershipRepository>(), Sessions, Revocation, TimeProvider.System,
                 NullLogger<GuestLinkService>.Instance).RevokeAsync(grant.Id, _subjectId),
             OAuthGrantTypes.App => new OAuthGrantService(
                 Faulty, new OAuthGrantRepository(Healthy), Mock.Of<IOAuthClientService>(), Revocation,
@@ -222,7 +222,7 @@ public sealed class LandedCommitEvictionTests : IDisposable
         Sessions.Set(_tenantId, grant, null);
 
         var dismiss = () => new GuestLinkService(
-            Healthy, grants.Object, Sessions, Revocation, TimeProvider.System, NullLogger<GuestLinkService>.Instance)
+            Healthy, grants.Object, Mock.Of<ITenantMembershipRepository>(), Sessions, Revocation, TimeProvider.System, NullLogger<GuestLinkService>.Instance)
             .DismissAsync(grant, _subjectId);
 
         await dismiss.Should().ThrowAsync<IOException>();
@@ -256,7 +256,7 @@ public sealed class LandedCommitEvictionTests : IDisposable
         await ShouldLandAndThrowAsync(() => deletes
             ? roles.DeleteRoleAsync(_tenantId, role, caller: null, Ct)
             : roles.UpdateRoleAsync(
-                _tenantId, role, "Night", null, [], [Scope.GlucoseRead], [Scope.GlucoseRead], editor: null, Ct));
+                _tenantId, role, "Night", null, [], new TenantRoleRead("Night", null, [Scope.GlucoseRead]), [Scope.GlucoseRead], editor: null, allows: null, Ct));
 
         ShouldHaveEvicted([$"public-permissions:{_tenantId}"]);
     }

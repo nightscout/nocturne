@@ -14,9 +14,8 @@ export type ScopeCategoryGroup =
 
 /**
  * A category groups the scopes one row of a permission picker or summary grants. `read` and
- * `readwrite` are the two levels of a data category, `full` the single scope of a toggle.
- * `alsoGrants` lists scopes that holding `full` implies. The `oauth` group is scopes that only
- * OAuth clients and tokens hold, never a role.
+ * `readwrite` are the two levels of a data category, `full` the single scope of a toggle. The
+ * `oauth` group is scopes that only OAuth clients and tokens hold, never a role.
  */
 export interface ScopeCategory {
   label: string;
@@ -25,7 +24,6 @@ export interface ScopeCategory {
   read?: Scope;
   readwrite?: Scope;
   full?: Scope;
-  alsoGrants?: Scope[];
 }
 
 /** Built per call, as `reportCategories` is. */
@@ -45,7 +43,7 @@ export function scopeLabels(): Record<Scope, string> {
     "alerts.acknowledge": "Silence an alarm for all members for a time",
     "reports.read": "View reports and analytics",
     "goals.write": "Propose goals. Only an owner can set, accept, decline or retire a goal",
-    "identity.read": "View basic account info",
+    "identity.read": "View your email address and linked accounts",
     "sharing.readwrite": "Manage sharing settings",
     "heartrate.read": "View heart rate data",
     "heartrate.readwrite": "View, record and remove heart rate data",
@@ -193,7 +191,7 @@ export function scopeCategories(): ScopeCategory[] {
     },
     {
       label: "Identity",
-      description: "Display name, email, and account details",
+      description: "Email address and linked accounts",
       group: "account",
       read: "identity.read",
     },
@@ -244,7 +242,6 @@ export function scopeCategories(): ScopeCategory[] {
       description: labels["audit.manage"],
       group: "audit",
       full: "audit.manage",
-      alsoGrants: ["audit.read"],
     },
     {
       label: "All health data",

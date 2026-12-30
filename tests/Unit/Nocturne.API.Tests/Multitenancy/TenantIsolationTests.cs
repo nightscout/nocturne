@@ -17,6 +17,7 @@ using Nocturne.API.Hubs;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Monitoring;
+using Nocturne.API.Services.Notifications;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -323,7 +324,7 @@ public class TenantIsolationTests
 
         var service = new SignalRBroadcastService(
             mockDataHub.Object, mockAlarmHub.Object, mockConfigHub.Object, mockAlertHub.Object,
-            mockHaHub.Object, mockOverviewHub.Object, accessor,
+            mockHaHub.Object, mockOverviewHub.Object, accessor, new OverlayAlarmState(),
             Options.Create(new JsonHubProtocolOptions()), mockLogger.Object);
 
         return (service, dataClients, alarmClients, configClients, dataProxy, alarmProxy, configProxy);
@@ -446,21 +447,21 @@ public class TenantIsolationTests
     public async Task Broadcast_NotificationCreated_TargetsTenantSpecificUserAndRelayGroups()
     {
         var (service, dataClients, _, _, _, _, _) = CreateBroadcastService(TenantA);
-        var notification = new InAppNotificationDto { Id = Guid.NewGuid() };
+        var notification = new InAppNotificationDto { Id = Guid.NewGuid(), Type = EnumWireNames<InAppNotificationType>.Of(InAppNotificationType.MealMatchingSuggestedMatch) };
 
         await service.BroadcastNotificationCreatedAsync("user-123", notification);
 
-        dataClients.Verify(c => c.Group($"{TenantAId}:user-user-123"), Times.Once);
+        dataClients.Verify(c => c.Group($"{TenantAId}:user-user-123-meals"), Times.Once);
         // The tenant-wide copy goes to the infrastructure relay, which only the bridge joins — not
         // to the data group, which any member holding glucose read joins.
         dataClients.Verify(c => c.Group($"{TenantAId}:relay"), Times.Once);
         dataClients.Verify(c => c.Group($"{TenantAId}:authorized"), Times.Never);
-        dataClients.Verify(c => c.Group("user-user-123"), Times.Never);
+        dataClients.Verify(c => c.Group("user-user-123-meals"), Times.Never);
         dataClients.Verify(c => c.Group("relay"), Times.Never);
     }
 
     [Fact]
-    public async Task Broadcast_TrackerUpdate_TargetsTenantSpecificAuthorizedGroup()
+    public async Task Broadcast_TrackerUpdate_TargetsTenantSpecificTrackerGroup()
     {
         var (service, dataClients, _, _, _, _, _) = CreateBroadcastService(TenantA);
 
@@ -469,8 +470,8 @@ public class TenantIsolationTests
             new TrackerInstanceDto { Id = Guid.NewGuid() }
         );
 
-        dataClients.Verify(c => c.Group($"{TenantAId}:authorized"), Times.Once);
-        dataClients.Verify(c => c.Group("authorized"), Times.Never);
+        dataClients.Verify(c => c.Group($"{TenantAId}:trackers"), Times.Once);
+        dataClients.Verify(c => c.Group($"{TenantAId}:authorized"), Times.Never);
     }
 
     [Fact]
@@ -989,7 +990,8 @@ public class TenantIsolationTests
         var mockLogger = new Mock<ILogger<AlarmHub>>();
         var mockAuthorizer = new Mock<Nocturne.API.Services.Identity.IHubTokenAuthorizer>();
         var hub = new AlarmHub(
-            mockLogger.Object, mockAuthorizer.Object, Mock.Of<IAlarmAckHandler>(), Mock.Of<IEngineAlarmRelay>());
+            mockLogger.Object, mockAuthorizer.Object, Mock.Of<IAlarmAckHandler>(), Mock.Of<IEngineAlarmRelay>(),
+            new OverlayAlarmState());
 
         var httpContext = new DefaultHttpContext();
         httpContext.Items["TenantContext"] = tenantContext;

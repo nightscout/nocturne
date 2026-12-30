@@ -31,25 +31,21 @@ internal sealed class HomeAssistantProvider(
     /// Sends an alert payload to the HA instance identified by <paramref name="destination"/>
     /// (the OAuth client ID). Targets the SignalR group "ha:{destination}" within the tenant.
     /// Returns <c>true</c> if the instance is connected and the message was sent;
-    /// <c>false</c> if no connection is registered for the instance.
+    /// <c>false</c> if no connection is registered for the instance, although one of a member who only reads alerts
+    /// (<see cref="HomeAssistantHub.Subscribe"/>) still receives it.
     /// </summary>
     public async Task<bool> SendAsync(Guid tenantId, string destination, AlertPayload payload, CancellationToken ct)
     {
-        if (!connections.IsConnected(tenantId, destination))
-        {
-            logger.LogDebug("HA instance {Destination} not connected, skipping dispatch", destination);
-            return false;
-        }
-
+        var connected = connections.IsConnected(tenantId, destination);
         var group = TenantAwareHub.FormatTenantGroup(tenantId.ToString(), $"ha:{destination}");
 
         await hubContext.Clients.Group(group)
             .SendEventAsync(HubEvent.AlertDispatch, new object[] { payload }, ct);
 
         logger.LogDebug(
-            "HA alert dispatched to instance {Destination} for alert instance {InstanceId}",
-            destination, payload.InstanceId);
+            "HA alert dispatched to instance {Destination} for alert instance {InstanceId}, connected: {Connected}",
+            destination, payload.InstanceId, connected);
 
-        return true;
+        return connected;
     }
 }

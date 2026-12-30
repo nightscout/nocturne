@@ -57,7 +57,7 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
         var bolusInsulins = (await _insulinRepo.GetCurrentAsync(ct))
             .Where(i => i.Role is InsulinRole.Bolus or InsulinRole.Both)
             .ToList();
-        var timed = bolusInsulins.FirstOrDefault(i => i.Dia > 0);
+        var timed = bolusInsulins.FirstOrDefault(i => SetDia(i.Dia) is not null);
         return timed is not null
             ? new InsulinActionTime(source, hours, timed.Name, InsulinNotPrimary: true)
             : new InsulinActionTime(source, hours, bolusInsulins.FirstOrDefault()?.Name);
@@ -86,42 +86,44 @@ internal sealed class TherapySettingsResolver : ITherapySettingsResolver
             && (settings is null || !string.Equals(profileName, active.ProfileName, StringComparison.Ordinal));
 
         // An AID that manages the profile owns the DIA, so it outranks a recorded insulin.
-        if (!copyStands && settings is { IsExternallyManaged: true, Dia: > 0 })
-            return (InsulinActionTimeSource.ExternalProfile, settings.Dia, null);
+        if (!copyStands && settings is { IsExternallyManaged: true } && SetDia(settings.Dia) is { } externalDia)
+            return (InsulinActionTimeSource.ExternalProfile, externalDia, null);
 
         // A recorded insulin applies before any therapy settings exist.
         var primaryBolus = await _insulinRepo.GetPrimaryBolusInsulinAsync(ct);
-        if (primaryBolus is { Dia: > 0 })
-            return (InsulinActionTimeSource.PrimaryInsulin, primaryBolus.Dia, primaryBolus);
+        if (SetDia(primaryBolus?.Dia) is { } insulinDia)
+            return (InsulinActionTimeSource.PrimaryInsulin, insulinDia, primaryBolus);
 
-        var profileDia = copyStands ? snapshotDia : settings?.Dia;
-        return profileDia is > 0
+        return (copyStands ? snapshotDia : SetDia(settings?.Dia)) is { } profileDia
             ? (InsulinActionTimeSource.Profile, profileDia, primaryBolus)
             : (InsulinActionTimeSource.Unset, null, primaryBolus);
     }
 
     /// <summary>
     /// The DIA an activation was uploaded with: its insulin's, else its own, or null when neither is
-    /// set. A zero or negative value is not set.
+    /// set (<see cref="SetDia"/>).
     /// </summary>
     internal static double? SnapshotDia(ProfileActivationSnapshot snapshot) =>
-        snapshot.Insulin?.Dia is > 0 and var insulinDia ? insulinDia
-        : snapshot.Dia is > 0 and var dia ? dia
-        : null;
+        SetDia(snapshot.Insulin?.Dia) ?? SetDia(snapshot.Dia);
+
+    /// <summary>A zero or negative DIA is not set, nor is one past <see cref="ValueLimits.InsulinActionHours"/>.</summary>
+    private static double? SetDia(double? hours) =>
+        hours is > 0 and <= ValueLimits.InsulinActionHours ? hours : null;
 
     public async Task<double?> GetCarbAbsorptionRateAsync(long timeMills, string? specProfile = null, CancellationToken ct = default)
     {
         var (profileName, active) = await ActiveOrNamedAsync(timeMills, specProfile, ct);
-        if (active?.Schedules is { CarbsHr: > 0 } snapshot)
-            return snapshot.CarbsHr!.Value;
+        if (SetCarbsHr(active?.Schedules?.CarbsHr) is { } snapshotRate)
+            return snapshotRate;
 
         var timestamp = timeMills.ToUtcDateTime();
         var settings = await GetCachedSettingsAsync(profileName, timestamp, ct);
 
-        return settings?.CarbsHr is > 0 and var carbsHr
-            ? carbsHr
-            : await _patientRecordRepo.GetCarbAbsorptionRateAsync(ct) is > 0 and var ownRate ? ownRate : null;
+        return SetCarbsHr(settings?.CarbsHr) ?? SetCarbsHr(await _patientRecordRepo.GetCarbAbsorptionRateAsync(ct));
     }
+
+    /// <summary>A zero or negative rate is not set, nor is one past <see cref="ValueLimits.Grams"/> an hour.</summary>
+    internal static double? SetCarbsHr(double? rate) => rate is > 0 and <= ValueLimits.Grams ? rate : null;
 
     public async Task<bool> TakesNoInsulinAsync(CancellationToken ct = default) =>
         _takesNoInsulin ??= await _patientRecordRepo.GetFactsAsync(withTherapy: true, ct) is { Therapy: TherapyType.NoInsulin };

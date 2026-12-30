@@ -163,7 +163,7 @@ public class ProfileActivationWriterBatchTests : IDisposable
     public async Task ASwitchShortenedInPlaceReresolvesTheRatesInTheTimeItGaveUp()
     {
         var reresolver = new Mock<ITempBasalRateReresolver>();
-        var writer = new ProfileActivationWriter(_repository, reresolver.Object);
+        var writer = ProfileActivationTestDeps.Writer(_repository, reresolver.Object);
         var stored = Requested("Sick", T0);
         stored.RequestedDurationMs = 3_600_000;
         await writer.WriteBatchAsync([new(stored, null)], StoreRefusing(null), CancellationToken.None);
@@ -255,7 +255,7 @@ public class ProfileActivationWriterBatchTests : IDisposable
         var reresolver = new Mock<ITempBasalRateReresolver>();
         await _repository.DeleteAsync(deleted.Id, WriteOrigin.Live);
 
-        await new ProfileActivationWriter(_repository, reresolver.Object).ResettleAfterRemovalAsync([deleted.Id], CancellationToken.None);
+        await ProfileActivationTestDeps.Writer(_repository, reresolver.Object).ResettleAfterRemovalAsync([deleted.Id], CancellationToken.None);
 
         reresolver.Verify(r => r.AfterActivationsChangedAsync(
             It.Is<IReadOnlyCollection<(DateTime Start, DateTime? End)>>(spans => spans.Single().Start == T0 && spans.Single().End == T0.AddHours(1)),

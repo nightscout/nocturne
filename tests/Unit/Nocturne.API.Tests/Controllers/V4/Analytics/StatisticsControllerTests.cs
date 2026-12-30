@@ -971,9 +971,9 @@ public partial class StatisticsControllerTests
                 It.IsAny<IEnumerable<TempBasal>>(),
                 It.IsAny<PumpSuspensions>(),
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<long>(), It.IsAny<TimeZoneInfo?>(),
-                It.IsAny<IEnumerable<BasalInjection>?>()))
-            .Callback<IEnumerable<TempBasal>, PumpSuspensions, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?>(
-                (tempBasals, _, _, _, _, _, _) => synthesized = tempBasals.ToList())
+                It.IsAny<IEnumerable<BasalInjection>?>(), It.IsAny<bool>()))
+            .Callback<IEnumerable<TempBasal>, PumpSuspensions, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?, bool>(
+                (tempBasals, _, _, _, _, _, _, _) => synthesized = tempBasals.ToList())
             .Returns(new BasalAnalysisResponse());
 
         await CreateController().GetBasalAnalysis(start, start.AddDays(1));
@@ -1076,6 +1076,27 @@ public partial class StatisticsControllerTests
         hours.Where(h => h.Hour < firstHourWithheld || h.Hour > lastHourWithheld).Should().OnlyContain(h => h.Basal == 1);
     }
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 1)]
+    public async Task GetHourlyInsulinDelivery_CarriesTheProfileRate_OnlyWithTheTherapyScope(bool therapy, double rate)
+    {
+        var start = new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc);
+        SetupEmptyTreatments();
+        SetupProfileOf(1.0, start);
+        MockStateSpans.Hold(_stateSpanRepoMock);
+        var controller = CreateController(statisticsService: new StatisticsService(TimeProvider.System));
+        controller.ControllerContext = new ControllerContext { HttpContext = new DefaultHttpContext() };
+        controller.HttpContext.SetGrantedScopes(Scope.Normalize(
+            [Scope.ReportsRead, .. therapy ? new[] { Scope.TherapyRead } : []]));
+
+        var result = await controller.GetHourlyInsulinDelivery(start, start.AddDays(1));
+
+        result.Result.Should().BeOfType<OkObjectResult>().Subject
+            .Value.Should().BeOfType<HourlyInsulinDeliveryResponse>().Subject
+            .Hours.Should().OnlyContain(h => h.ProfileBasalRate == rate && h.Basal == 1);
+    }
+
     [Fact]
     public async Task GetHourlyInsulinDelivery_WithNoTempBasals_CountsNoScheduledBasalWhileThePumpIsSuspended()
     {
@@ -1118,9 +1139,9 @@ public partial class StatisticsControllerTests
                 It.IsAny<IEnumerable<TempBasal>>(),
                 It.IsAny<PumpSuspensions>(),
                 It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<long>(), It.IsAny<TimeZoneInfo?>(),
-                It.IsAny<IEnumerable<BasalInjection>?>()))
-            .Callback<IEnumerable<TempBasal>, PumpSuspensions, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?>(
-                (tempBasals, _, _, _, _, _, _) => synthesized = tempBasals.ToList())
+                It.IsAny<IEnumerable<BasalInjection>?>(), It.IsAny<bool>()))
+            .Callback<IEnumerable<TempBasal>, PumpSuspensions, DateTime, DateTime, long, TimeZoneInfo?, IEnumerable<BasalInjection>?, bool>(
+                (tempBasals, _, _, _, _, _, _, _) => synthesized = tempBasals.ToList())
             .Returns(new BasalAnalysisResponse());
 
         await CreateController().GetBasalAnalysis(start, start.AddDays(1));

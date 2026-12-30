@@ -1,6 +1,7 @@
 using FluentValidation;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 
 namespace Nocturne.API.Validators.V4;
 
@@ -27,6 +28,7 @@ public class UpsertDeviceEventRequestValidator : AbstractValidator<UpsertDeviceE
     {
         RuleFor(x => x.RecordId).ChosenRecordId(x => x.SyncIdentifier);
         RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();
@@ -36,5 +38,6 @@ public class UpsertDeviceEventRequestValidator : AbstractValidator<UpsertDeviceE
         RuleFor(x => x.Notes).MaximumLength(10000).When(x => x.Notes is not null);
         RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
         RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);
+        RuleFor(x => x.Site!).ValidSite(x => SiteEvents.KindInsertedBy(x.EventType)).When(x => x.Site is not null);
     }
 }

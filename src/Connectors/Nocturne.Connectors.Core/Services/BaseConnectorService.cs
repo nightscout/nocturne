@@ -157,7 +157,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     protected SyncResult AuthenticationFailedResult()
     {
-        var detail = _authenticationFailureDetail ?? _requestRefusal
+        var detail = _authenticationFailureDetail ?? _requestRefusal?.Message
                      ?? $"Sign-in failed: {SignInFailure}";
         return new SyncResult
         {
@@ -177,7 +177,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     /// </summary>
     protected ConnectorSyncReason SignInFailure =>
         _authenticationFailureReason
-        ?? (_requestRefusal is not null ? ConnectorSyncReason.RequestRefused : ConnectorSyncReason.SignInUnavailable);
+        ?? (_requestRefusal is { } refusal ? ConnectorFaults.ReasonOf(refusal) : ConnectorSyncReason.SignInUnavailable);
 
     /// <summary>
     ///     Runs one sync for the lifetime of <paramref name="progressReporter"/> and emits the
@@ -279,16 +279,16 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
         // A successful run's message describes the success, and the dialog shows only the message.
         if (result.Success)
-            result.Message = refusal;
+            result.Message = refusal.Message;
         result.Success = false;
-        result.Reason = ConnectorSyncReason.RequestRefused;
-        if (!result.Errors.Contains(refusal))
-            result.Errors.Add(refusal);
+        result.Reason = ConnectorFaults.ReasonOf(refusal);
+        if (!result.Errors.Contains(refusal.Message))
+            result.Errors.Add(refusal.Message);
 
         return result;
     }
 
-    private string? _requestRefusal;
+    private OutboundRefusedException? _requestRefusal;
 
     /// <summary>
     ///     Records a request a connector client did not send because the refusal is final
@@ -302,7 +302,7 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             ConnectorSource,
             operation,
             refusal.Message);
-        _requestRefusal ??= refusal.Message;
+        _requestRefusal ??= refusal;
     }
 
     /// <summary>
@@ -329,9 +329,9 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
             ? new SyncResult
             {
                 Success = false,
-                Reason = ConnectorSyncReason.RequestRefused,
-                Message = refusal,
-                Errors = { refusal },
+                Reason = ConnectorFaults.ReasonOf(refusal),
+                Message = refusal.Message,
+                Errors = { refusal.Message },
             }
             : null;
 
@@ -823,6 +823,12 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
+    ///     Whether the connector stores <paramref name="record"/>. One it leaves out is stored already in a way the
+    ///     record's own id does not show.
+    /// </summary>
+    protected virtual bool Stores(TConfig config, object record) => true;
+
+    /// <summary>
     ///     Publishes one record type's batch through its <see cref="PublishRoutes"/> entry when the
     ///     type is active, reporting progress and recording the outcome through
     ///     <see cref="RecordPublishOutcome(SyncResult, SyncDataType, int, bool, string?)"/>.
@@ -847,8 +853,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     optional arguments. The batch is stamped, gated and counted as the route's would be.
     /// </param>
     /// <returns>
-    ///     Whether the batch reached the tenant. An inactive type, an empty batch and a rejected
-    ///     publish are alike <c>false</c>: no record was accepted in any of them.
+    ///     Whether the batch reached the tenant, or the connector stores none of it (<see cref="Stores"/>). An
+    ///     inactive type, an empty batch and a rejected publish are alike <c>false</c>: no record was accepted in any of them.
     /// </returns>
     protected async Task<bool> PublishRecordTypeAsync<T>(
         SyncResult result,
@@ -870,22 +876,44 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
         if (!activeTypes.Contains(type)) return false;
 
-        if (records.Count == 0)
+        var stored = records.FindAll(record => Stores(config, record));
+        if (stored.Count == 0)
         {
             RecordPublishOutcome(result, type, 0, success: true);
-            return false;
+            return records.Count > 0;
         }
+
+        records = stored;
 
         await ReportSyncMessageAsync(SyncMessageType.PublishingDataType,
             new() { ["count"] = records.Count.ToString(), ["dataType"] = type.ToString() },
             cancellationToken);
 
-        var success = await DispatchAsync(route, records, config, false,
-            (publisher, resolved) => (publish ?? PublishOf(route))(publisher, records, ConnectorSource, resolved, cancellationToken),
-            origin,
-            publish is null ? RedateFor(route, records, cancellationToken) : null);
+        var success = await PublishApartAsync(records, config, origin, (part, given) => DispatchAsync(route, part, config, false,
+            (publisher, resolved) => (publish ?? PublishOf(route))(publisher, part, ConnectorSource, resolved, cancellationToken),
+            given,
+            publish is null ? RedateFor(route, part, cancellationToken) : null));
         RecordPublishOutcome(result, type, records.Count, success, context);
         return success;
+    }
+
+    /// <summary>
+    ///     The origin <paramref name="record"/> is published with, or null for that of the run: a source whose history is
+    ///     stored for the first time and one that is read on.
+    /// </summary>
+    protected virtual WriteOrigin? OriginOf(TConfig config, object record) => null;
+
+    /// <summary>
+    ///     Publishes <paramref name="records"/> through <paramref name="publish"/>, each with its own origin
+    ///     (<see cref="OriginOf"/>), those that are no news last. With an <paramref name="origin"/>, all under it.
+    /// </summary>
+    protected async Task<bool> PublishApartAsync<T>(
+        List<T> records, TConfig config, WriteOrigin? origin, Func<List<T>, WriteOrigin?, Task<bool>> publish) where T : class
+    {
+        var landed = true;
+        foreach (var part in records.GroupBy(record => origin ?? OriginOf(config, record)).OrderBy(part => part.Key is WriteOrigin.Backfill))
+            landed &= await publish([.. part], part.Key);
+        return landed;
     }
 
     /// <summary>
@@ -1039,13 +1067,15 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     protected async Task<int?> PublishRecentByRouteAsync<T>(
         IEnumerable<T> records,
         TConfig config,
-        CancellationToken cancellationToken) where T : class
+        CancellationToken cancellationToken,
+        WriteOrigin? origin = null) where T : class
     {
         var route = PublishRoutes.For<T>();
         var publishRecent = route.PublishRecent
             ?? throw new InvalidOperationException($"{typeof(T).Name} has no recent publish member.");
         return await DispatchAsync<T, int?>(route, records, config, null,
-            (publisher, origin) => publishRecent(publisher, records, ConnectorSource, origin, cancellationToken));
+            (publisher, resolved) => publishRecent(publisher, records, ConnectorSource, resolved, cancellationToken),
+            origin);
     }
 
     /// <summary>

@@ -45,6 +45,7 @@ public class ValidatorColumnCapTests
         ["ReservoirReport"] = ["PumpSnapshot", "DeviceEvent"],
         ["Activity"] = ["StateSpan", "HeartRate", "StepCount"],
         ["CarbIntakeFood"] = ["TreatmentFood"],
+        ["AcceptMatch"] = ["TreatmentFood"],
         ["Notification"] = ["InAppNotification"],
         ["StartTrackerInstance"] = ["TrackerInstance"],
         ["CompleteTrackerInstance"] = ["TrackerInstance"],
@@ -65,6 +66,7 @@ public class ValidatorColumnCapTests
         ["MarkFailed"] = ["AlertDelivery"],
         ["PlatformPolicyUpdate"] = ["PlatformPolicy"],
         ["ReinstatePeer"] = ["PeerKey"],
+        ["SiteRotationSettingsUpdate"] = ["SiteRotationSettings"],
     };
 
     private static readonly Dictionary<string, string> ColumnByRequestProperty = new()
@@ -136,6 +138,7 @@ public class ValidatorColumnCapTests
         ["MyTenantsController.GetOverview"] = ComputedResult,
         ["MyTenantsController.GetReview"] = ComputedResult,
         ["CareLinkConnectController.Complete"] = NotStored,
+        ["CareLinkConnectController.Confirm"] = CappedByTheAction,
         ["CareLinkConnectController.Start"] = NotStored,
         ["CompressionLowController.TriggerDetection"] = NotStored,
         ["ContentContributionsController.AcceptRelayedContribution"] = NotStored,

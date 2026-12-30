@@ -19,8 +19,6 @@ public partial class PublicCacheControlTests
 {
     private static readonly string[] Allowed =
     [
-        // An avatar by its content hash: the same bytes for everyone who holds the URL.
-        "src/API/Nocturne.API/Controllers/V4/Account/AvatarController.cs",
         // A public year-in-review image by its link token, on a host that carries no tenant or caller.
         "src/API/Nocturne.API/Controllers/V4/Wrapped/WrappedPublicController.cs",
     ];
