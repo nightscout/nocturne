@@ -270,4 +270,7 @@ public sealed record TeamAccessSiteOption(
     DateTime? LatestEnd);
 
 /// <summary>A role of a site that may be given to a team.</summary>
-public sealed record TeamAccessRoleOption(Guid Id, string Name, string Slug, IReadOnlyList<string> Permissions);
+public sealed record TeamAccessRoleOption(Guid Id, string Name, string Slug, IReadOnlyList<string> Permissions)
+{
+    public RoleAccessLevel? AccessLevel => RoleAccessLevels.Of(Permissions);
+}
