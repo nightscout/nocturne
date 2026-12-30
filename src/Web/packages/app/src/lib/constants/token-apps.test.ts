@@ -10,9 +10,8 @@ const apps: [string, TokenApp][] = Object.entries(TOKEN_APPS);
 
 describe("the access of a token for an app", () => {
   it("can change nothing", () => {
-    expect(apps.flatMap(([, { scopes }]) => scopes)).toSatisfyAll((scope: string) =>
-      scope.endsWith(".read")
-    );
+    const more = apps.filter(([, { scopes }]) => scopes.some((scope) => !scope.endsWith(".read")));
+    expect(more).toEqual([]);
     expect(VIEWER_SCOPES).toEqual(["glucose.read"]);
   });
 
@@ -22,16 +21,16 @@ describe("the access of a token for an app", () => {
       expect(rows, id).toEqual(expect.arrayContaining([...scopes]));
   });
 
-  it("is confirmed for these apps", () => {
-    const confirmed = apps.filter(([, app]) => app.confirmed).map(([id]) => id);
-    expect(confirmed).toEqual(["sugarpixel", "loopfollow"]);
-    expect(TOKEN_APPS.sugarpixel.scopes).toEqual(VIEWER_SCOPES);
-  });
-
-  it("is glucose only where nobody could confirm what the app reads", () => {
-    for (const [id, { scopes, confirmed }] of apps) {
-      if (!confirmed) expect(scopes, id).toEqual(VIEWER_SCOPES);
-    }
+  it("is glucose only, but for LoopFollow", () => {
+    const { loopfollow, ...others } = TOKEN_APPS;
+    for (const [id, { scopes }] of Object.entries(others))
+      expect(scopes, id).toEqual(VIEWER_SCOPES);
+    expect(loopfollow.scopes).toEqual([
+      "glucose.read",
+      "treatments.read",
+      "devices.read",
+      "therapy.read",
+    ]);
   });
 
   it("is no more than the same app asks for when it signs in by itself", () => {
