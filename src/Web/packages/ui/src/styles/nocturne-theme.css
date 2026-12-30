@@ -104,8 +104,8 @@
 
   /* The solid field behind the current glucose reading, and the text on it. A range field is the range
      colour itself; the dark scheme darkens it below, since a large area of it is too bright there.
-     Old, none (no reading) and unset (no range set) say nothing about the range, so they have no
-     range hue. */
+     Old, none (no reading) and unset (no range set) say nothing about the range, so no theme or
+     range palette changes them. */
   --glucose-field-very-low: var(--glucose-very-low);
   --glucose-field-low: var(--glucose-low);
   --glucose-field-in-range: var(--glucose-in-range);

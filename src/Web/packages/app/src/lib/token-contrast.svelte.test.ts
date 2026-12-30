@@ -124,7 +124,7 @@ describe("the field of the current glucose", () => {
   const isLight = ({ classes, island }: { classes: string; island: boolean }) =>
     !island && !/\b(dark|nightscout-theme)\b/.test(classes);
 
-  /** The lightness, chroma and hue of a colour expression, before the screen's gamut limits it. */
+  /** The lightness, chroma and hue of a colour expression, before sRGB limits it. */
   function oklch(color: string, host: Element): number[] {
     const probe = document.createElement("span");
     probe.style.color = `oklch(from ${color} l c h)`;
@@ -156,18 +156,45 @@ describe("the field of the current glucose", () => {
     }
   });
 
-  it.each(themes.filter((theme) => !isLight(theme)))(
-    "is darker than the range's colour, in its hue: $name",
-    (theme) => {
+  it.for(themes.filter((theme) => !isLight(theme)))(
+    "is a dark, less vivid grade of the range's colour: $name",
+    async (theme, { annotate }) => {
       const host = surfaceOf(theme);
+      const turns: string[] = [];
 
       for (const range of RANGES) {
         const [lightness, chroma, hue] = oklch(`var(--glucose-field-${range})`, host);
-        const [, rangeChroma, rangeHue] = oklch(`var(--glucose-${range})`, host);
-        expect(lightness, range).toBeLessThanOrEqual(0.46);
+        const [rangeLightness, rangeChroma, rangeHue] = oklch(`var(--glucose-${range})`, host);
+        // Clarity's very low is as dark as its field already.
+        expect(lightness, range).toBeLessThanOrEqual(Math.min(0.46, rangeLightness));
         expect(chroma, range).toBeLessThan(rangeChroma);
         expect(hue, range).toBeCloseTo(rangeHue, 1);
+
+        // sRGB has no dark yellow this vivid, so the browser clips it toward orange.
+        const channels = painted(`--glucose-field-${range}`, host);
+        const paintedHue = oklch(`rgb(${channels.join(" ")})`, host)[2];
+        const turn = ((paintedHue - rangeHue + 540) % 360) - 180;
+        expect(Math.abs(turn), range).toBeLessThan(20);
+        turns.push(`${range} ${turn.toFixed(0)}`);
       }
+
+      await annotate(`Degrees that sRGB turns the hue: ${turns.join(", ")}`);
+    }
+  );
+
+  it.for(themes.filter(({ classes }) => classes.includes(RANGE_PALETTE_CLASS)))(
+    "reports how far apart two ranges next to each other are: $name",
+    async (theme, { annotate }) => {
+      const host = surfaceOf(theme);
+      const fields = RANGES.map((range) => painted(`--glucose-field-${range}`, host));
+
+      const pairs = fields.slice(1).map((field, i) => {
+        const distance = Math.hypot(...field.map((channel, c) => channel - fields[i][c]));
+        expect(distance, `${RANGES[i]} and ${RANGES[i + 1]}`).toBeGreaterThan(20);
+        return `${RANGES[i]} and ${RANGES[i + 1]} ${contrast(fields[i], field).toFixed(2)}:1, distance ${distance.toFixed(0)}`;
+      });
+
+      await annotate(pairs.join("; "));
     }
   );
 
@@ -190,13 +217,16 @@ describe("the field of the current glucose", () => {
   // The ring is that of every control, not one for a field, so this reports and sets no limit.
   it.for(themes)("reports the contrast of the focus ring: $name", async (theme, { annotate }) => {
     const host = surfaceOf(theme);
+    expect(getComputedStyle(host).getPropertyValue("--ring")).not.toBe("");
     const ring = painted("--ring", host);
 
-    const measured = FIELDS.map((field) =>
-      contrast(ring, painted(`--glucose-field-${field}`, host))
-    );
+    const measured = FIELDS.map((field) => {
+      const surface = painted(`--glucose-field-${field}`, host);
+      // A control draws its border solid and the ring around it at half strength.
+      const halo = ring.map((channel, c) => (channel + surface[c]) / 2);
+      return `${field} ${contrast(ring, surface).toFixed(2)}:1 (halo ${contrast(halo, surface).toFixed(2)}:1)`;
+    });
 
-    expect(measured.every((ratio) => ratio >= 1)).toBe(true);
-    await annotate(FIELDS.map((field, i) => `${field} ${measured[i].toFixed(2)}:1`).join(", "));
+    await annotate(measured.join(", "));
   });
 });
