@@ -103,7 +103,7 @@ describe("connector sync reasons", () => {
     [ConnectorSyncReason.PatientNotFound, "correct the person in the settings"],
     [ConnectorSyncReason.OtherPersonListed, "until you choose whose data to use"],
     [ConnectorSyncReason.EversenseFollowsNobody, "does not follow anyone in Eversense NOW"],
-    [ConnectorSyncReason.EversenseFollowsSeveral, "set Patient username"],
+    [ConnectorSyncReason.EversenseFollowsSeveral, "select Show people"],
     [
       ConnectorSyncReason.GlookoOtherPatient,
       "Use the Glooko account of the person whose data you want",

@@ -163,6 +163,10 @@ public sealed class ConnectorSignInHold(
     private static string NameOf(BaseConnectorConfiguration config) =>
         ConnectorRegistrationAttribute.DeclaredOn(config.GetType()).ConnectorName;
 
+    /// <summary>Whether the two configurations sign in with different values (<see cref="SignInKeys"/>).</summary>
+    internal static bool SignInDiffers(BaseConnectorConfiguration one, BaseConnectorConfiguration other) =>
+        Fingerprint(one) != Fingerprint(other);
+
     /// <summary>The values of the <see cref="SignInKeys"/>. Stored encrypted only: a bare hash of a password can be guessed.</summary>
     internal static string Fingerprint(BaseConnectorConfiguration config)
     {

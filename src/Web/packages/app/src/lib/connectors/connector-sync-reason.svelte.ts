@@ -90,7 +90,7 @@ const reasonMessages: Record<ConnectorSyncReason, string> = {
   [ConnectorSyncReason.EversenseFollowsNobody]:
     "This account does not follow anyone in Eversense NOW. Nocturne needs an account that follows the person who wears the sensor. That person can send an invitation from their Eversense app. Accept it in Eversense NOW, then sync again.",
   [ConnectorSyncReason.EversenseFollowsSeveral]:
-    "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, set Patient username to the email address of the person whose data you want.",
+    "This account follows more than one person in Eversense NOW, and Nocturne does not know which one to use. In the connector settings, select Show people and choose the person whose data you want.",
   [ConnectorSyncReason.TandemNoPump]:
     "This Tandem Source account has no pump. Use the account that your pump uploads to, then sync again.",
   [ConnectorSyncReason.TandemPumpUnknown]:
