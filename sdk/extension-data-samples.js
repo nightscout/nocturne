@@ -9,6 +9,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'fs';
 import { dirname } from 'path';
+import { hasExtensionData, propertiesOf } from './extension-data.js';
 
 /** A field no model names. The test looks for it under the same name. */
 const UNKNOWN_FIELD = 'notInTheDescription';
@@ -21,16 +22,6 @@ if (!specPath || !samplesPath) {
 
 const schemas = JSON.parse(readFileSync(specPath, 'utf8')).components.schemas;
 const nameOf = ref => ref.replace('#/components/schemas/', '');
-
-/** The schema with every `$ref` and `allOf` part of it in one list. */
-function partsOf(schema) {
-  if (schema.$ref) return partsOf(schemas[nameOf(schema.$ref)]);
-  return [schema, ...(schema.allOf ?? []).flatMap(partsOf)];
-}
-
-const propertiesOf = schema => Object.assign({}, ...partsOf(schema).map(part => part.properties ?? {}));
-const hasExtensionData = schema =>
-  Object.keys(propertiesOf(schema)).length > 0 && partsOf(schema).some(part => part.additionalProperties);
 
 const STRINGS = {
   'date-time': '2026-01-02T03:04:05Z',
@@ -49,14 +40,14 @@ function sampleOf(schema, within = []) {
   if (schema.oneOf) return sampleOf(schema.oneOf[0], within);
   if (schema.enum) return schema.enum[0];
 
-  const properties = propertiesOf(schema);
+  const properties = propertiesOf(schemas, schema);
   if (Object.keys(properties).length > 0) {
     const sample = {};
     for (const [name, property] of Object.entries(properties)) {
       const value = sampleOf(property, within);
       if (value !== undefined) sample[name] = value;
     }
-    if (hasExtensionData(schema)) sample[UNKNOWN_FIELD] = { kept: [1, 'two'] };
+    if (hasExtensionData(schemas, schema)) sample[UNKNOWN_FIELD] = { kept: [1, 'two'] };
     return sample;
   }
   switch (schema.type) {
@@ -80,7 +71,7 @@ function sampleOf(schema, within = []) {
 
 const samples = {};
 for (const [name, schema] of Object.entries(schemas)) {
-  if (hasExtensionData(schema)) samples[name] = sampleOf(schema, [name]);
+  if (hasExtensionData(schemas, schema)) samples[name] = sampleOf(schema, [name]);
 }
 if (Object.keys(samples).length === 0) {
   throw new Error(`${specPath} has no model with extension data: was it already rewritten?`);

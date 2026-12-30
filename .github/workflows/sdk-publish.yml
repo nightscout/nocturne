@@ -277,6 +277,9 @@ jobs:
           sudo chown -R "$USER:$USER" sdk/kotlin/out
           chmod +x sdk/kotlin/out/gradlew
 
+      - name: Verify no model is a map with named fields
+        run: bash sdk/verify-kotlin-models.sh sdk/kotlin/out
+
       - name: Verify no Apache Oltu in generated sources
         run: |
           if grep -rn "org.apache.oltu" sdk/kotlin/out; then

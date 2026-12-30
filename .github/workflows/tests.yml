@@ -1606,7 +1606,8 @@ jobs:
   # Generates the Java SDK from the filtered spec of the API build and fails when a model rejects
   # an unknown response field or enum value, or gets its own type adapter instead of the shared one
   # (sdk/java/templates/README.md). Only sdk/** (filter, config, templates) or a generator bump can
-  # bring either back: the filter strips the setting from every schema the API emits.
+  # bring either back: the filter strips the setting from every schema the API emits, and the
+  # templates treat every model with extension data alike.
   sdk-tolerant-models:
     needs: [changes, build]
     if: needs.changes.outputs.sdk == 'true'
@@ -1654,7 +1655,7 @@ jobs:
         run: ./gradlew compileOkhttp3Floor test
 
   # Generates the Kotlin SDK from the filtered spec of the API build, as the publish-kotlin job of
-  # sdk-publish.yml builds it, and runs its tests. The generator turns some valid shapes into classes
+  # sdk-publish.yml generates it, and runs its tests. The generator turns some valid shapes into classes
   # that Gson leaves empty (sdk/kotlin/named-properties-only.js). The spec is generated, not tracked,
   # so any .NET change may add such a model.
   sdk-kotlin:
@@ -1690,6 +1691,8 @@ jobs:
         run: |
           sudo chown -R "$USER:$USER" sdk/kotlin/out
           chmod +x sdk/kotlin/out/gradlew
+      - name: Verify no model is a map with named fields
+        run: bash sdk/verify-kotlin-models.sh sdk/kotlin/out
       - uses: actions/setup-java@v5
         with:
           distribution: temurin

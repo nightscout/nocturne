@@ -39,7 +39,11 @@ public abstract class ExtensionDataTest {
 
       JsonObject held = new JsonObject();
       for (Map.Entry<String, Field> field : fieldsOf(model).entrySet()) {
-        held.add(field.getKey(), gson().toJsonTree(field.getValue().get(read), field.getValue().getGenericType()));
+        Object value = field.getValue().get(read);
+        // The sample leaves out a field that leads back to a model it is part of.
+        if (value != null) {
+          held.add(field.getKey(), gson().toJsonTree(value, field.getValue().getGenericType()));
+        }
       }
       assertEquals(named(sample.getValue()), named(held));
     }));
