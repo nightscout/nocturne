@@ -6,12 +6,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
-using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Nocturne.Infrastructure.Apns;
 using Nocturne.Services.Push.Contracts;
 using Nocturne.Tests.Shared.Apns;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -23,71 +18,41 @@ namespace Nocturne.Services.Push.Tests;
 /// <summary>The service on a real socket, which sends to a fake Apple server. The test server of ASP.NET has no body limit.</summary>
 public abstract class PushServiceTest : IAsyncLifetime
 {
-    protected const string Team = "TEAM000001";
-    protected const string AppleKeyId = "KEY0000001";
-    protected const string App = "org.example.app";
+    protected const string Team = RunningPushService.Team;
+    protected const string AppleKeyId = RunningPushService.AppleKeyId;
+    protected const string App = RunningPushService.App;
 
     protected static readonly DateTimeOffset Start = new(2026, 3, 1, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly List<WebApplication> _started = [];
     private readonly List<HttpClient> _clients = [];
+    private RunningPushService _service = null!;
 
     protected TimerObservingClock Clock { get; } = new(Start);
-    protected FakeAppleServer Apple { get; private set; } = null!;
-    protected ListLoggerProvider Logs { get; } = new();
-    protected string CallerKey { get; } = NewKey();
-    protected string ApplePem { get; private set; } = null!;
+    protected FakeAppleServer Apple => _service.Apple;
+    protected ListLoggerProvider Logs => _service.Logs;
+    protected string CallerKey => _service.CallerKey;
+    protected string ApplePem => _service.ApplePem;
 
-    public async Task InitializeAsync()
-    {
-        Apple = await FakeAppleServer.StartAsync(Clock);
-        using var key = ECDsa.Create();
-        key.ImportPkcs8PrivateKey(Apple.MakeKey(Team, AppleKeyId), out _);
-        ApplePem = key.ExportPkcs8PrivateKeyPem();
-    }
+    public async Task InitializeAsync() => _service = await RunningPushService.WithAppleAsync(Clock);
 
     public async Task DisposeAsync()
     {
         _clients.ForEach(client => client.Dispose());
-        foreach (var app in _started)
-            await app.DisposeAsync();
-        await Apple.DisposeAsync();
+        await _service.DisposeAsync();
     }
 
-    protected static string NewKey() => RandomNumberGenerator.GetHexString(64);
+    protected static string NewKey() => RunningPushService.NewKey();
 
-    protected Dictionary<string, string?> Settings(params (string Key, string? Value)[] changes)
-    {
-        var settings = new Dictionary<string, string?>
-        {
-            ["Push:Apple:TeamId"] = Team,
-            ["Push:Apple:KeyId"] = AppleKeyId,
-            ["Push:Apple:PrivateKey"] = ApplePem,
-            ["Push:Apple:AppIds:0"] = App,
-            ["Push:Callers:hosted:Keys:0"] = CallerKey,
-        };
-        foreach (var (key, value) in changes)
-            settings[key] = value;
-        return settings;
-    }
+    protected Dictionary<string, string?> Settings(params (string Key, string? Value)[] changes) => _service.Settings(changes);
 
     /// <summary>Starts the service, and returns a client with the key of the caller.</summary>
     protected async Task<HttpClient> StartAsync(
         IReadOnlyDictionary<string, string?>? settings = null, Action<IServiceCollection>? replace = null)
     {
-        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Production" });
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
-        builder.Configuration.AddInMemoryCollection(settings ?? Settings());
-        var app = PushHost.Build(builder, services =>
+        var client = new HttpClient
         {
-            services.AddSingleton<TimeProvider>(Clock);
-            services.AddSingleton<IApnsClient>(new ApnsClient(Clock, () => Apple.Lead(ApnsClient.CreateHandler())));
-            services.AddSingleton<ILoggerProvider>(Logs);
-            replace?.Invoke(services);
-        });
-        _started.Add(app);
-        await app.StartAsync();
-        var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()), Timeout = Eventually.DefaultPatience };
+            BaseAddress = await _service.StartAsync(settings, replace), Timeout = Eventually.DefaultPatience,
+        };
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CallerKey);
         _clients.Add(client);
         return client;

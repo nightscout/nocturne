@@ -96,10 +96,6 @@ public sealed class WidgetPushSubscriberTests : IAsyncDisposable
     }
 
     [Fact]
-    public void The_sender_of_a_server_with_none_set_up_sends_nothing() =>
-        new NoAppPushSender().CanSend.Should().BeFalse();
-
-    [Fact]
     public async Task A_ledger_that_hangs_or_throws_neither_fails_nor_holds_an_upload_and_the_next_reading_asks_again()
     {
         var hangs = new TaskCompletionSource();

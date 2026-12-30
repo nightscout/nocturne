@@ -99,7 +99,7 @@ internal sealed class WidgetPushJob(
                 return JobOutcome.Resume(null, TimeBounds.Later(time.GetUtcNow() + Pause, sender.HeldUntil));
             }
 
-            // Apple gives no time with some answers. The token was good for the app until the push was claimed at least.
+            // Apple gives no time with some answers. Then only a registration after the claim is newer than the answer.
             if (result.Outcome == AppPushOutcome.DeadToken)
                 await tokens.RemoveDeadAsync(target, result.DeadSince?.UtcDateTime ?? claimedAt, ct);
         }
