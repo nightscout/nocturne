@@ -112,6 +112,7 @@ describe.each([true, false])("when it is %s that the newest release reads the pl
     const zukka = every("zukka");
     expect(zukka.includes("select xDrip4iOS there")).toBe(!reads);
     expect(zukka.includes("select “Continue to dashboard”")).toBe(reads);
+    expect(zukka.includes("I cannot find Zukka")).toBe(reads);
     expect(every("xdrip4ios")).not.toContain("does not have xDrip4iOS");
     // xDrip+ sends its own name, which each release knows.
     plan({ ...PLAN, insulin: ["none"], phone: ["android"], app: ["xdrip"] });

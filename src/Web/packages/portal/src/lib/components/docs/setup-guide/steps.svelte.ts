@@ -753,7 +753,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         : "The words “You are in.” Select “Continue setting up”, and then come back here.",
       calm: calmSetup(),
       fixes: [],
-      stops: setupStops(product, { moves: false, carries: reader.carries }),
+      stops: setupStops(inNocturne(product), { moves: false, carries: reader.carries }),
     };
   },
   "connect-nightscout-in-setup": ({ product, reader }) => ({
@@ -809,7 +809,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     body: waitsForever(id)
       ? [
           `Go back to the page that you kept open. It continues to say “Waiting for data” when the data from ${name} arrives.`,
-          "Select “Back to data sources”, and then “Skip for now”. Then select “Continue setting up”. The connection stays.",
+          "Select “Back to data sources”, and then “Skip for now”. Then select “Continue setting up”.",
+          "Nocturne can say that no data source is connected. That is not correct, because the connection stays.",
         ]
       : [
           `Go back to the page that you kept open. It waits for the first data from ${name}.`,

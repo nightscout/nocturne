@@ -9,7 +9,7 @@ import { isDuckDns } from "../install/guide.svelte.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { RELEASE_KNOWS_GUIDE } from "#lib/data/nocturne-release.js";
-import { planOf, readAnswers, selectedOptions, type Reading } from "./answers.js";
+import { planOf, readAnswers, selectedOptions, withAnswer, type Reading } from "./answers.js";
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
 import { planProducts } from "./plan-link.js";
@@ -242,10 +242,8 @@ export class SetupGuide {
     if (id === "chat" && options.some((app) => !this.answers.chat?.includes(app))) {
       this.aside = this.aside.filter((part) => !CHAT_PARTS.includes(part));
     }
-    const known = this.answers.glucose !== undefined;
-    this.answers[id] = options;
+    this.answers = withAnswer(this.answers, id, options);
     this.open = this.open.filter((other) => other !== id);
-    if (id === "glucose") this.forgetApp(known);
     // The other docs pages then show the same path.
     if (id === "hosting" && options.length > 0) {
       hosting.choose(options[0] === "self-hosted" ? "self-host" : "managed");
@@ -295,7 +293,7 @@ export class SetupGuide {
 
   /** The finished parts that a new answer takes out of the plan, or opens again and changes. */
   undoneBy(id: QuestionId, options: string[]): Chapter[] {
-    const next = planOf(this.read({ ...this.answers, [id]: options }), this.done);
+    const next = planOf(this.read(withAnswer(this.answers, id, options)), this.done);
     // A part that only gets more steps keeps what the person did in it.
     const kept = (chapter: Chapter) =>
       next.chapters.some(
@@ -471,16 +469,6 @@ export class SetupGuide {
       .filter((id, index, all) => all.indexOf(id) === index);
     this.aside = [...saved.aside];
     this.mapped = saved.mapped;
-  }
-
-  /**
-   * An app that is not known to read the new sensor is asked again, and so is an app that was the
-   * answer before there was a sensor.
-   */
-  private forgetApp(hadSensor: boolean): void {
-    const { sensorApps } = this.reading.asker;
-    const unlisted = sensorApps.some((app) => app.unlisted && this.answers.app?.includes(app.id));
-    if (unlisted || !hadSensor) delete this.answers.app;
   }
 
   /** An older guide made a plan for the app of the sensor, and did not ask which app it is. */

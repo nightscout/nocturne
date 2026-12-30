@@ -252,8 +252,13 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const ofSystem = pump && system ? productOfSystem(pump, system) : null;
   const ofSensor = sensor ? SENSOR_ACCOUNT[sensor] : null;
 
+  const apps = withRole("app");
+  // An app that sends the readings has the place of the account of the sensor, also for insulin.
+  const sensorAccount = apps.some((id) => product(id).carries.includes("glucose"))
+    ? null
+    : ofSensor;
   const candidates = unique(
-    [ofSystem, ...withRole("app"), ofSensor, ...withRole("account")].filter((id) => id !== null)
+    [ofSystem, ...apps, sensorAccount, ...withRole("account")].filter((id) => id !== null)
   );
   // The maker's account of a pump has only the glucose of the sensors that the pump reads. A late one
   // that the person uses can collect from other makers too.

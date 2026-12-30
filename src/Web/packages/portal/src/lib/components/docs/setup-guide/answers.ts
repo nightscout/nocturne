@@ -11,6 +11,7 @@ import {
 } from "./products.js";
 import {
   DISPLAYS,
+  MAKER_APP,
   PEOPLE,
   PLACE_IDS,
   question,
@@ -60,6 +61,31 @@ function appsFor(
       ? [...listed, ...offered(others, selected).map((id) => ({ id, unlisted: true }))]
       : SENSOR_APPS.map((id) => ({ id }));
   return apps.filter(({ id }) => !phone || [undefined, phone].includes(onlyPhone(id)));
+}
+
+/**
+ * The answers after one of them changes. Another sensor asks again which app reads it, unless the
+ * answer fits both sensors. An empty answer is a question that waits, and a missing one is from a
+ * guide that did not ask.
+ */
+export function withAnswer(
+  answers: Answers,
+  id: QuestionId,
+  options: string[],
+  matrix: Matrix = pinnedMatrix
+): Answers {
+  const next = { ...answers, [id]: options };
+  const [before, after] = [answers.glucose?.[0], options[0]];
+  if (id !== "glucose" || !answers.app || before === after) return next;
+  const [app] = answers.app;
+  const listed = matrix.sensors
+    .filter((sensor) => sensor.id === after)
+    .flatMap((sensor) => matrix.sensorApps(sensor.id));
+  const fits =
+    app === MAKER_APP
+      ? matrix.sensors.some((sensor) => sensor.id === before)
+      : listed.some((other) => other.id === app);
+  return fits ? next : { ...next, app: [] };
 }
 
 export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinnedMatrix): Reading {

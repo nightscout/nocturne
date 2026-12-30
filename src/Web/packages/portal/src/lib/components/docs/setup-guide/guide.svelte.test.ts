@@ -164,6 +164,21 @@ describe("a guide from before the question about the app", () => {
   });
 });
 
+it("asks again which app reads another sensor, also after a new visit", () => {
+  const guide = answered();
+  guide.answer("app", ["zukka"]);
+  guide.reachMap();
+  const part = guide.plan.chapters.find(({ id }) => id === "get-ready")!;
+  finish(guide, "get-ready");
+  expect(guide.undoneBy("glucose", ["dexcom-g7"])).toEqual([]);
+  expect(guide.undoneBy("glucose", ["libre2"]).map(({ id }) => id)).toEqual([part.id]);
+  guide.answer("glucose", ["libre2"]);
+  for (const now of [guide, started()]) {
+    expect(now.answered("app")).toBe(false);
+    expect(now.after("glucose")).toBe("app");
+  }
+});
+
 it("names each app that has alarms", () => {
   const guide = answered();
   guide.answer("app", ["xdrip4ios"]);

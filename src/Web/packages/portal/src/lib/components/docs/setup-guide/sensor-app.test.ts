@@ -1,10 +1,10 @@
 import * as catalog from "osaid-compatibility-matrix";
 import { describe, expect, it } from "vitest";
-import { planOf, readAnswers, selectedOptions } from "./answers.js";
+import { planOf, readAnswers, selectedOptions, withAnswer } from "./answers.js";
 import { matrix as today, readMatrix, type Matrix } from "./matrix.js";
 import { pictureOf } from "./picture.svelte.js";
 import { planFor } from "./plan.js";
-import { SENSOR_APPS, onlyPhone, type ProductId } from "./products.js";
+import { SENSOR_ACCOUNT, SENSOR_APPS, onlyPhone, type ProductId } from "./products.js";
 import { MAKER_APP, question } from "./questions.svelte.js";
 import type { Answers } from "./types.js";
 
@@ -95,6 +95,29 @@ describe.each(matrices)("which app reads the sensor, with %s", (_, from) => {
     expect(steps.map(({ kind }) => kind)).toContain("enter-site-in-app");
     expect(plan.safeToStopAfter).toBe("first-reading");
   });
+
+  it.each(catalog.sensors.map(({ id }) => id))(
+    "leaves the account of %s out of each part",
+    (id) => {
+      const app = [SENSOR_APPS[0]];
+      const own = SENSOR_ACCOUNT[id];
+      for (const start of ["new", "nightscout", "nocturne"]) {
+        for (const treatment of [
+          { insulin: ["none"] },
+          { insulin: ["pen"] },
+          { insulin: ["pump"], pump: ["omnipod-dash"], runner: ["by-hand"] },
+          { insulin: ["pump"], pump: ["dana-i"], runner: ["by-hand"] },
+        ]) {
+          const plan = planned({ glucose: [id], start: [start], app, ...treatment }, from);
+          const products = plan.chapters.flatMap(({ steps }) =>
+            steps.map(({ product }) => product)
+          );
+          expect(products).toContain(app[0]);
+          if (own) expect(products).not.toContain(own);
+        }
+      }
+    }
+  );
 
   it("brings the glucose of a sensor that no account has", () => {
     expect(planned({ glucose: ["dexcom-one-plus"] }, from).safeToStopAfter).toBeNull();
@@ -233,4 +256,26 @@ it("shows the selected app as the answer", () => {
   expect(selectedOptions(reading, { ...G7, app: ["zukka"] }, "app").map(({ id }) => id)).toEqual([
     "zukka",
   ]);
+});
+
+describe("another sensor", () => {
+  const after = (app: string[], from: string[], to: string, matrix: Matrix = later) =>
+    withAnswer({ glucose: from, app }, "glucose", [to], matrix).app;
+
+  it("keeps the app that reads both, and asks again for each other one", () => {
+    expect(after(["zukka"], ["dexcom-g7"], "dexcom-one-plus")).toEqual(["zukka"]);
+    expect(after(["zukka"], ["dexcom-g7"], "guardian-4")).toEqual([]);
+    expect(after([MAKER_APP], ["dexcom-g7"], "guardian-4")).toEqual([MAKER_APP]);
+    // Nobody knows which apps read the new sensor.
+    expect(after(["zukka"], ["dexcom-g7"], "libre2", today)).toEqual([]);
+  });
+
+  it("asks when there was no sensor, and changes nothing for the same one", () => {
+    expect(after([MAKER_APP], [], "dexcom-g7")).toEqual([]);
+    expect(after([MAKER_APP], ["meter"], "dexcom-g7")).toEqual([]);
+    expect(after(["spike"], ["dexcom-g7"], "dexcom-g7")).toEqual(["spike"]);
+    expect(
+      withAnswer({ glucose: ["libre2"] }, "glucose", ["dexcom-g7"], later).app
+    ).toBeUndefined();
+  });
 });
