@@ -60,6 +60,7 @@ describe("the focus ring of a checkbox card in the setup guide", () => {
   it("does not show for a click with the mouse", async () => {
     await userEvent.click(cardOf(SCHOOL));
 
+    await expect.element(box(SCHOOL)).toHaveFocus();
     await expect.element(box(SCHOOL)).toHaveAttribute("aria-checked", "true");
     expect(ringWidth(cardOf(SCHOOL))).toBe(0);
     expect(ringWidth(box(SCHOOL).element())).toBe(0);
