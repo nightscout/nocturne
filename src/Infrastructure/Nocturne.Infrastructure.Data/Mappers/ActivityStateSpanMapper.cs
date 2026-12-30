@@ -73,6 +73,18 @@ public static class ActivityStateSpanMapper
     /// <summary><see cref="ActivityRouting.SleepSessionSource"/> as a sleep session row stores it.</summary>
     public static readonly string StoredSleepSessionSource = ActivityRouting.SleepSessionSource.ToString();
 
+    private static readonly TimeSpan LengthOfANewNight = TimeSpan.FromHours(8);
+
+    private static TimeSpan? LengthOf(Activity activity) =>
+        activity.Duration is > 0 and var minutes ? TimeSpan.FromMinutes(minutes) : null;
+
+    /// <summary>
+    /// Where a stored record ends once an activity sent without a duration is written over it: an activity that leaves out
+    /// the length does not say that there is none, so the record keeps its own, from the <paramref name="start"/> it is given.
+    /// </summary>
+    internal static DateTime EndOfKeptLength(DateTime start, DateTime storedStart, DateTime storedEnd) =>
+        start + (storedEnd - storedStart);
+
     /// <summary>
     /// Projects a v1 Activity with a sleep-type into a <see cref="SleepSession"/>.
     /// </summary>
@@ -81,9 +93,8 @@ public static class ActivityStateSpanMapper
         ArgumentNullException.ThrowIfNull(activity);
 
         var start = activity.Mills.ToUtcDateTime();
-        var end = activity.Duration is > 0
-            ? start.AddMinutes(activity.Duration.Value)
-            : start.AddHours(8); // default 8-hour session when no duration provided
+        var length = LengthOf(activity);
+        var end = start + (length ?? LengthOfANewNight);
 
         var durationMs = (long)(end - start).TotalMilliseconds;
 
@@ -100,6 +111,7 @@ public static class ActivityStateSpanMapper
             Metadata = BuildSleepMetadata(activity),
             DataSource = activity.DataSource,
             SentAsActivity = true,
+            SentWithoutLength = length is null,
         };
         ActivityRouting.KeySleepSession(session, activity.Id);
         return session;
@@ -200,6 +212,7 @@ public static class ActivityStateSpanMapper
                 ?? activity.Type ?? category.ToString().ToLowerInvariant(),
             StartTimestamp = activity.Mills.ToUtcDateTime(),
             EndTimestamp = CalculateEndTimestamp(activity, category),
+            SentWithoutLength = LengthOf(activity) is null,
             // The source scopes a resume watermark and decides who may claim the span. EnteredBy is
             // a name anyone may type, so it is kept in the metadata only.
             Source = activity.DataSource,
@@ -262,14 +275,14 @@ public static class ActivityStateSpanMapper
     /// <summary>
     /// The start plus the duration. An exercise sent with no duration ends at its start, as an exercise
     /// treatment does: the record says when it was, not that it goes on. An illness, a trip or a motion state
-    /// sent with none goes on until it is ended. The store decides when one is written over a running exercise
+    /// sent with none goes on until it is ended. The store decides when one is written over a stored record
     /// (<see cref="Nocturne.Infrastructure.Data.Repositories.StateSpanRepository"/>).
     /// </summary>
     private static DateTime? CalculateEndTimestamp(Activity activity, StateSpanCategory category)
     {
         var start = activity.Mills.ToUtcDateTime();
-        if (activity.Duration is > 0)
-            return start.AddMinutes(activity.Duration.Value);
+        if (LengthOf(activity) is { } length)
+            return start + length;
 
         return category == StateSpanCategory.Exercise ? start : null;
     }

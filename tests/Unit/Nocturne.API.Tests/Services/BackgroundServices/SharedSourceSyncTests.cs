@@ -10,7 +10,9 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.BackgroundServices;
+using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Jobs;
+using Nocturne.API.Tests.Services.Connectors;
 using Nocturne.Connectors.Core.Constants;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -412,6 +414,7 @@ public class SharedSourceSyncTests
                         builder.AdditionalHandlers.Remove(handler);
                 }));
             services.AddSingleton(new StoredSignInHolds(_clock).Open());
+            services.AddSingleton<IConnectorSignInNotices>(new RecordingSignInNotices());
             services.AddSingleton<IConnectorConfigurationLoader<DexcomConnectorConfiguration>>(new Loader(id));
 
             var configurations = new Mock<IConnectorConfigurationService>();
