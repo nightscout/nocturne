@@ -101,7 +101,7 @@ internal sealed class WidgetPushJob(
                 },
                 bound.Token).WaitAsync(bound.Token);
         }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
             // Not the exception itself: Apple's address of a push holds the token, and its text can name the address.
             logger.LogWarning(

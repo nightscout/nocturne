@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Nocturne.Core.Contracts.Jobs;
+using Nocturne.Core.Models;
 
 namespace Nocturne.API.Services.AppPush;
 
@@ -38,7 +39,7 @@ internal sealed class WidgetPushRequests(IJobLedger ledger, TimeProvider time, I
                 using var bound = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeout.Token);
                 await ledger.RequestAsync(WidgetPushJob.JobName, tenantId, bound.Token).WaitAsync(bound.Token);
             }
-            catch (Exception ex) when (!stoppingToken.IsCancellationRequested)
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
             {
                 logger.LogWarning(ex, "Could not request the widget pushes of tenant {TenantId}; its next reading asks again", tenantId);
             }

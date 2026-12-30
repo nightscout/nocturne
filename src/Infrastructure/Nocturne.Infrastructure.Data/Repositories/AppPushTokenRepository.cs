@@ -74,9 +74,10 @@ public class AppPushTokenRepository(
                 db.AppPushTokens.Add(row);
             }
 
-            // The gap is the token's, so it moves with the token from the row that held it.
+            // The gap is the token's, so it moves with the token from the row that held it. The time of a reading that
+            // another person was shown does not.
             if (row.TokenHash != hash)
-                (row.LastPushedReadingAt, row.LastPushAt) = (held?.LastPushedReadingAt, held?.LastPushAt);
+                (row.LastPushedReadingAt, row.LastPushAt) = (null, held?.LastPushAt);
             row.InstallId = write.InstallId;
             row.Token = write.Token.ToLowerInvariant();
             row.TokenHash = hash;
