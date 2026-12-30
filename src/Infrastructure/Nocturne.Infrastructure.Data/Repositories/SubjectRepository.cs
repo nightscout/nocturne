@@ -1572,6 +1572,7 @@ public class SubjectRepository : ISubjectRepository
         yield return db.AlertExcursionMutes.IgnoreQueryFilters().Where(m => m.TenantId == tenantId && subjectIds.Contains(m.SubjectId)).Select(m => m.Id);
         yield return db.MembershipRequests.IgnoreQueryFilters().Where(r => r.TenantId == tenantId && (subjectIds.Contains(r.SubjectId) || subjectIds.Contains(r.DecidedBySubjectId!.Value))).Select(r => r.Id);
         yield return db.ClientDevices.IgnoreQueryFilters().Where(d => d.TenantId == tenantId && subjectIds.Contains(d.SubjectId)).Select(d => d.Id);
+        yield return db.WidgetPushTokens.IgnoreQueryFilters().Where(t => t.TenantId == tenantId && subjectIds.Contains(t.SubjectId)).Select(t => t.Id);
         yield return db.OAuthDeviceCodes.IgnoreQueryFilters().Where(c => c.TenantId == tenantId && subjectIds.Contains(c.SubjectId!.Value)).Select(c => c.Id);
         yield return db.AlertInvites.IgnoreQueryFilters().Where(i => i.TenantId == tenantId && (subjectIds.Contains(i.CreatedBy) || subjectIds.Contains(i.UsedBy!.Value))).Select(i => i.Id);
         yield return db.AlertExcursionEvents.IgnoreQueryFilters().Where(e => e.TenantId == tenantId && e.ActorKind == AlertActorKind.Member && subjectIds.Contains(e.ActorId!.Value)).Select(e => e.Id);
