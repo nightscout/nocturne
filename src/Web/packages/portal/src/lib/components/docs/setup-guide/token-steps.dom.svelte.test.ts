@@ -94,6 +94,8 @@ describe.each([true, false])("when it is %s that the newest release knows the li
       expect(said(text).includes("The button opens “Create API token”")).toBe(knows);
       // Nobody can update to a release that does not exist.
       expect(JSON.stringify(text.fixes).includes("Update it")).toBe(knows);
+      // A session from a sign-in link has a sign-in there in place of the row.
+      expect(JSON.stringify(text.fixes).includes("Select “Sign in”")).toBe(!knows);
     }
   });
 

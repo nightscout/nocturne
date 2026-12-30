@@ -206,7 +206,12 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
               fix: "Your Nocturne can be older than this guide. Update it, and then open the page again.",
             },
           ]
-        : []),
+        : [
+            {
+              problem: "“Create API token” is not in the list",
+              fix: "Nocturne can ask you to sign in again first. Select “Sign in”, and then do this step again.",
+            },
+          ]),
       {
         problem: "Nocturne says that a permission is above my own access",
         fix: "Ask the owner of the site to create this token.",
