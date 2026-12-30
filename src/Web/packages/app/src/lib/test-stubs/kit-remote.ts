@@ -8,7 +8,10 @@ import { vi } from "vitest";
 import * as transport from "../../../node_modules/@sveltejs/kit/src/runtime/app/internal/transport.js";
 import { router } from "./kit-client";
 
-/** What each remote function answers, by name. A test may change it while the page is open. */
+/**
+ * What each remote function answers, by name. A test may change it while the page is open. A
+ * promise leaves the request open until it resolves.
+ */
 export const answers: Record<string, unknown> = {};
 /** The name of each request sent, in order. */
 export const sent: string[] = [];
@@ -42,7 +45,7 @@ export function answerRemotes(): { errors: string[]; stop(): void } {
     // Each answer to a looping command starts the loop again, which would hang the test.
     if (init?.method === "POST" && sent.filter((other) => other === name).length > ANSWER_LIMIT)
       return new Promise(() => {});
-    const value = answers[name];
+    const value = await answers[name];
     return Response.json({
       type: "result",
       data: transport.stringify(

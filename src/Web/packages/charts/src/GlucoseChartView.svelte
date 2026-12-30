@@ -69,6 +69,8 @@
     onDrawn?: () => void;
     plotWidth?: number;
     plotHeight?: number;
+    /** The box `onGlucosePlot` measures from. */
+    plotElement?: HTMLElement;
     inspection?: ChartInspector;
     onMarkerClick?: MarkerClick;
     timeHref?: (time: Date | undefined) => string;
@@ -107,6 +109,7 @@
     onDrawn,
     plotWidth = $bindable(0),
     plotHeight = $bindable(0),
+    plotElement = $bindable(),
     inspection,
     onMarkerClick,
     timeHref,
@@ -170,6 +173,7 @@
 <div
   class={["relative", heightClass]}
   data-testid="glucose-plot"
+  bind:this={plotElement}
   bind:clientWidth={plotWidth}
   bind:clientHeight={plotHeight}
 >
