@@ -1,7 +1,7 @@
 import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
 import { matrix as pinnedMatrix, type Matrix } from "./matrix.js";
 import { planFor, systemOptions, type Plan, type Selections } from "./plan.js";
-import { product, type ProductId, type StepKind } from "./products.js";
+import { PRODUCTS, product, type ProductId, type StepKind } from "./products.js";
 import {
   DISPLAYS,
   PEOPLE,
@@ -111,6 +111,14 @@ const SETUP_ENDS: readonly StepKind[] = [
   "skip-source-in-setup",
 ];
 
+/** The end of the first-run setup of a site with this hosting, for each source that it can connect. */
+export function setupEnds(hosting: NonNullable<Selections["hosting"]>): string[] {
+  const sources = ["nocturne", "meter", ...PRODUCTS.map(({ id }) => id)];
+  return sources.flatMap((source) =>
+    SETUP_ENDS.map((kind) => `${[source, hosting].sort().join("+")}/${kind}`)
+  );
+}
+
 /**
  * The plan for the answers and the finished steps. The first-run setup of a site runs one time:
  * when it is behind the person and they then change the first source, the new one is connected like
@@ -120,10 +128,8 @@ export function planOf({ selections }: Reading, done: readonly string[]): Plan {
   const plan = planFor(selections);
   const { hosting, hasSite } = selections;
   if (hasSite || !hosting) return plan;
-  const ends = (id: string) =>
-    SETUP_ENDS.some((kind) => id.endsWith(`/${kind}`)) &&
-    id.split("/")[0].split("+").includes(hosting);
-  const ended = done.filter(ends);
+  const ends = setupEnds(hosting);
+  const ended = done.filter((id) => ends.includes(id));
   if (ended.length === 0) return plan;
   const steps = plan.chapters.flatMap((chapter) => chapter.steps);
   return steps.some(({ id }) => ended.includes(id))

@@ -41,7 +41,7 @@ const failureMessages: Record<MigrationFailureCause, string> = {
   [MigrationFailureCause.ApiSecretRejected]:
     "Nightscout refused access to this data. Check the API secret and start the import again.",
   [MigrationFailureCause.Unreachable]:
-    "Nocturne could not reach Nightscout. Start the import again later.",
+    "Nocturne could not reach Nightscout. Check the address, or start the import again later.",
   [MigrationFailureCause.NotSent]:
     "Nocturne did not send the request because the address is not allowed. Check the URL.",
   [MigrationFailureCause.PrivateAddressNotAllowed]:
@@ -108,14 +108,19 @@ export function migrationProblemMessages(): ProblemCodeMessages {
 
 type RunOutcome = {
   state?: MigrationJobState;
+  /** Why the run ended. It can end before it reaches a collection. */
+  failureCause?: MigrationFailureCause | undefined;
   hasFailures?: boolean;
   hasUnimportedCollections?: boolean;
-  collectionProgress?: Record<string, { failureCause?: MigrationFailureCause | undefined }>;
+  collectionProgress?: Record<
+    string,
+    { failureCause?: MigrationFailureCause | undefined; documentsMigrated?: number }
+  >;
 };
 
 /**
- * The note under a run that ended, or null when its badge says all there is to say. The server does
- * not serve the text of a failure, so a failed run gets one fixed line.
+ * The note under a run that ended, or null when its badge says all there is to say. A failed run
+ * gets its own cause, unless a collection beside the note already says why it failed.
  */
 export function migrationRunNote(run: RunOutcome): string | null {
   switch (run.state) {
@@ -126,6 +131,11 @@ export function migrationRunNote(run: RunOutcome): string | null {
         )
       )
         return failureMessages[MigrationFailureCause.StarterRemoved];
+      if (
+        run.failureCause &&
+        !Object.values(run.collectionProgress ?? {}).some((c) => c.failureCause)
+      )
+        return stoppedImportText(run, { retryHere: false });
       return "The import failed. Check the source details, then start it again.";
     case MigrationJobState.Interrupted:
       return "The import stopped because the server restarted. Start it again.";
@@ -146,4 +156,74 @@ export function migrationRunNoteIsFault(run: RunOutcome): boolean {
     run.state === MigrationJobState.Interrupted ||
     (run.hasFailures ?? false)
   );
+}
+
+/** The causes that a change of the address or the API secret can end. */
+const SOURCE_CAUSES: readonly MigrationFailureCause[] = [
+  MigrationFailureCause.ApiSecretRejected,
+  MigrationFailureCause.NotSent,
+  MigrationFailureCause.PrivateAddressNotAllowed,
+  MigrationFailureCause.Unreachable,
+  MigrationFailureCause.Status,
+];
+
+/** What ends a whole run comes first, since a collection can have failed for less before it. */
+const CAUSES_BY_WEIGHT: readonly MigrationFailureCause[] = [
+  MigrationFailureCause.StarterRemoved,
+  ...SOURCE_CAUSES,
+  MigrationFailureCause.PartialAccess,
+  MigrationFailureCause.Internal,
+];
+
+function stoppedImportCause(run: RunOutcome): MigrationFailureCause | undefined {
+  if (run.failureCause && run.failureCause !== MigrationFailureCause.Unknown)
+    return run.failureCause;
+  const stored = Object.values(run.collectionProgress ?? {}).map((c) => c.failureCause);
+  return CAUSES_BY_WEIGHT.find((cause) => stored.includes(cause));
+}
+
+/** How many documents a run brought in, over all its collections. */
+export function documentsImported(run: RunOutcome): number {
+  return Object.values(run.collectionProgress ?? {}).reduce(
+    (sum, c) => sum + (c.documentsMigrated ?? 0),
+    0
+  );
+}
+
+/** How an import that completed ended. */
+export function completedImportResult(run: RunOutcome): "complete" | "partial" | "nothing" {
+  if (!migrationRunNoteIsFault(run)) return "complete";
+  return run.collectionProgress && documentsImported(run) === 0 ? "nothing" : "partial";
+}
+
+/** The address can be of a site that is not Nightscout: it answers, and nothing in it can be used. */
+function noUsableAnswer(run: RunOutcome): boolean {
+  return stoppedImportCause(run) === MigrationFailureCause.Internal && documentsImported(run) === 0;
+}
+
+/**
+ * Why an import stopped, for the page that shows only that import. `retryHere` says that the page
+ * has a "Try again" button.
+ */
+export function stoppedImportText(run: RunOutcome, { retryHere }: { retryHere: boolean }): string {
+  if (run.state === MigrationJobState.Cancelled) return "The import was canceled.";
+  if (run.state === MigrationJobState.Interrupted)
+    return retryHere
+      ? "The import stopped because the server restarted. Select Try again."
+      : "The import stopped because the server restarted. Start it again.";
+  if (noUsableAnswer(run))
+    return "Nocturne could not use the answer from Nightscout. Check the address and start the import again.";
+  return (
+    ownMessage(failureMessages, stoppedImportCause(run)) ??
+    (retryHere
+      ? "The import stopped before it finished. Select Try again."
+      : "The import stopped before it finished. Start it again.")
+  );
+}
+
+/** Whether another address or API secret can end what stopped the import. */
+export function stoppedAtSource(run: RunOutcome): boolean {
+  if (run.state !== MigrationJobState.Failed) return false;
+  const cause = stoppedImportCause(run);
+  return noUsableAnswer(run) || (cause !== undefined && SOURCE_CAUSES.includes(cause));
 }

@@ -337,8 +337,12 @@ describe("the storage of the browser", () => {
     answered();
     vi.setSystemTime(new Date("2027-03-31T00:00:00Z"));
     expect(started().begun).toBe(true);
-    vi.setSystemTime(new Date("2027-04-02T00:00:00Z"));
+    // That visit was a use, so the 90 days start again.
+    vi.setSystemTime(new Date("2027-06-28T00:00:00Z"));
+    expect(started().begun).toBe(true);
+    vi.setSystemTime(new Date("2027-09-27T00:00:00Z"));
     expect(started().begun).toBe(false);
+    expect(stored.has(KEY)).toBe(false);
   });
 
   it("can be blocked, and the guide works for this visit", () => {

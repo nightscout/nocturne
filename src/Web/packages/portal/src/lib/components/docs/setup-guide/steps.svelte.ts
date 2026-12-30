@@ -43,6 +43,10 @@ export interface StepReader {
   readonly alarms?: readonly ("sensor" | "pump" | { readonly app: string })[];
   /** The data goes to Nightscout now. */
   readonly moves?: boolean;
+  /** The setup of Nocturne has a step for something in the plan. */
+  readonly forSetup?: boolean;
+  /** The plan goes to that setup with the button, and the setup knows it. */
+  readonly carries?: boolean;
 }
 
 const CONNECTORS = { path: "/settings/connectors" } as const;
@@ -326,13 +330,21 @@ function prepare(need: NeedId | undefined, { product, reader }: About): StepText
 }
 
 /** The answers for the first screens of Nocturne's setup, in its order. */
-function firstAnswers({ who, asker }: StepReader, moves: boolean) {
+function firstAnswers({ who, asker, carries }: StepReader, moves: boolean) {
   const answers: Record<NonNullable<StepReader["who"]>, string> = {
     self: "“Me”",
     caregiver: "“Someone I care for”",
     helper: "“I'm setting it up for someone else”",
   };
   return [
+    ...(carries
+      ? [
+          {
+            asks: "Use the plan from your link?",
+            answer: "“Use this plan”. Nocturne then marks what you selected.",
+          },
+        ]
+      : []),
     { asks: "Who is Nocturne for?", answer: answers[who ?? "self"] },
     {
       asks: "How are you arriving?",
@@ -358,11 +370,18 @@ const units = ({ asker }: StepReader) => ({
   ),
 });
 
-/** Back to the setup, which the person has open. */
-const OPEN_SETUP = () => ({ label: "Open my site", path: "/", setup: "go-on" }) as const;
+const ONLY_NIGHTSCOUT = () =>
+  "Connect only Nightscout in the setup. The apps move later, in the order of this plan.";
 
-const setupBody = () => [
-  "Your new site asks some questions. It asks some of this again, because the guide does not send your answers.",
+/** Back to the setup, which the person has open. */
+const OPEN_SETUP = () => ({ label: "Open my site", path: "/setup", setup: "go-on" }) as const;
+
+const setupBody = ({ carries, forSetup }: StepReader) => [
+  carries
+    ? "Your new site asks some questions. It asks some of this again, because the button brings only the names of products."
+    : forSetup
+      ? "Your new site asks some questions. It asks some of this again, because Nocturne does not know your answers from this guide."
+      : "Your new site asks some questions. It asks some of this again, because the guide does not send your answers.",
   "Keep this page open, and come back to it for each answer.",
 ];
 
@@ -495,6 +514,12 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       ...(reader.asker.self
         ? []
         : ["Use your own phone or computer. A passkey belongs to the device that makes it."]),
+      ...(reader.carries
+        ? [
+            "The button also brings your plan to the site. Nocturne asks you before it uses the plan.",
+          ]
+        : []),
+      ...(reader.forSetup && reader.moves ? [ONLY_NIGHTSCOUT()] : []),
     ],
     device: "here",
     // The first screens of a new server, before the setup of the site.
@@ -518,8 +543,10 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             },
           ]
         : undefined,
-    action: { label: "Open my site", path: "/", setup: "start" },
-    sees: "Your new site, with the question “Who is Nocturne for?”",
+    action: { label: "Open my site", path: "/setup", setup: "start" },
+    sees: reader.carries
+      ? "Your new site, with the question “Use the plan from your link?” or “Who is Nocturne for?”"
+      : "Your new site, with the question “Who is Nocturne for?”",
     fixes: [
       {
         problem: "I see a message about a passkey",
@@ -548,7 +575,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     const scans = isApp && productOf(id).steps.includes("scan-code");
     return {
       title: "Go through the setup in Nocturne",
-      body: setupBody(),
+      body: setupBody(reader),
       device: "here",
       asked: [
         ...firstAnswers(reader, false),
@@ -586,7 +613,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   "connect-nightscout-in-setup": ({ product, reader }) => ({
     title: "Go through the setup in Nocturne",
     body: [
-      ...setupBody(),
+      ...setupBody(reader),
+      ...(reader.forSetup ? [ONLY_NIGHTSCOUT()] : []),
       "Nocturne only reads from Nightscout. It does not change the data there.",
     ],
     device: "here",
@@ -616,7 +644,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   }),
   "skip-source-in-setup": ({ reader }) => ({
     title: "Go through the setup in Nocturne",
-    body: setupBody(),
+    body: setupBody(reader),
     device: "here",
     asked: [
       ...firstAnswers(reader, false),

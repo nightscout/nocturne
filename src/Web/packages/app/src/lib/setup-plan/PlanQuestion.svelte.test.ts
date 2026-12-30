@@ -104,11 +104,29 @@ describe("PlanQuestion", () => {
   });
 
   it.each([
-    ["only things that setup has no step for", ["clock", "sms"], "core"],
-    ["only the move from Nightscout, after the first run", ["nightscout"], "hub"],
-  ] as const)("asks nothing of a plan with %s, and says why", async (_, ids, stage) => {
+    ["things that setup has no step for", ["clock", "sms"], "core", "A clock"],
+    ["the move from Nightscout, after the first run", ["nightscout"], "hub", "Nightscout"],
+    ["an app to move", ["nightscout", "loop"], "hub", "Move Loop with the guide."],
+  ] as const)("keeps a plan with only %s as a reminder", async (_, ids, stage, left) => {
     writePlan({ ids: [...ids] });
     await render(PlanQuestion, { stage, owner: true, ...parts });
+
+    await expect
+      .element(question().getByRole("heading", { name: "Continue your plan in the setup guide" }))
+      .toBeVisible();
+    expect(question().element().textContent).toContain(left);
+    expect(question().element().textContent).not.toContain("nothing left to do");
+    expect(page.getByRole("button", { name: "Use this plan" }).elements()).toHaveLength(0);
+
+    await page.getByRole("button", { name: "Keep this as a reminder" }).click();
+    expect(readPlan()).toEqual({ ids: [...ids], acceptedBy: ME });
+    await expect.element(inUse()).toBeVisible();
+  });
+
+  it("asks nothing of a plan with nothing left at all, and forgets it", async () => {
+    writePlan({ ids: ["dexcom"] });
+    const known = { connected: new Set(["dexcom"]) };
+    await render(PlanQuestion, { stage: "core", owner: true, known, ...parts });
 
     await expect
       .element(
@@ -117,11 +135,6 @@ describe("PlanQuestion", () => {
         })
       )
       .toBeVisible();
-    expect(listed("This setup has no step for these. Do these from the guide.")).toHaveLength(
-      ids.length
-    );
-    expect(page.getByRole("button", { name: "Use this plan" }).elements()).toHaveLength(0);
-
     await page.getByRole("button", { name: "Close" }).click();
     expect(readPlan()).toBeNull();
   });

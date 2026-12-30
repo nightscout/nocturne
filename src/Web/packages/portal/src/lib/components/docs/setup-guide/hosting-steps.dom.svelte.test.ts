@@ -574,7 +574,9 @@ describe("the new site", () => {
     expect(opened()).toEqual([`step/${stepOf("open-site").id}`]);
     await showStep("open-site");
     expect(text()).toContain("Do this now.");
-    expect(control("Open my site")?.getAttribute("href")).toBe("https://example.com/");
+    expect(control("Open my site")?.getAttribute("href")).toBe(
+      "https://example.com/setup#plan=dexcom"
+    );
   });
 
   it("does not hurry a person whose provider makes the site", async () => {

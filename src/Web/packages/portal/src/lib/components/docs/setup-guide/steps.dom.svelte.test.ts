@@ -348,8 +348,14 @@ describe("Nocturne's own setup", () => {
       { glucose: ["meter"] },
       { start: ["nightscout"] },
     ]) {
-      expect(setup(answers).text.action).toMatchObject({ path: "/", setup: "go-on" });
+      expect(setup(answers).text.action).toMatchObject({ path: "/setup", setup: "go-on" });
     }
+  });
+
+  it("answers the question about the plan of the link only when the button brings one", () => {
+    const first = (reader: StepReader) => setup({ glucose: ["dexcom-g7"] }, reader).text.asked![0];
+    expect(first({ ...SELF, carries: true }).asks).toBe("Use the plan from your link?");
+    expect(first(SELF).asks).toBe("Who is Nocturne for?");
   });
 
   it("calls the import what Nocturne calls it", () => {
