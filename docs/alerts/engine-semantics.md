@@ -2630,14 +2630,14 @@ acknowledgement or a snooze) outlasts that close, on the evidence of a record th
 | `at` | the time of the newest usable reading on which the rest of the rule was found true |
 | `mgdl` | the glucose of that reading |
 | `judged_at` | the `now` of the first evaluation that judged that reading, and never after a later evaluation's `now` |
-| `before` | the `judged_at` and `mgdl` of the reading judged before that one; absent when there is none, or when a check failed, the rule changed or a gap over `LONG_GAP` came between the two |
+| `before` | the `judged_at` and `mgdl` of the reading judged before that one; absent when there is none, or when a check failed, an evaluation had no reading, the rule changed or a gap over `LONG_GAP` came between the two |
 | `answered_mgdl` | the `mgdl` of the latest answer; absent while there is none |
 | `worse` | the glucose got worse since the answer, and the answer has not ended yet; absent when not |
 | `broken` | the answer cannot outlast the excursion; absent when it can |
 | `answer` | with no excursion open only: the lifecycle fields the closed one had (§6.5.1), but `silenced_since` and `watched_until` |
 
 `tracker_act` that records an acknowledgement or a snooze sets `answered_mgdl` to the glucose of the newest reading
-that had been judged (`judged_at`) by the time it was given, and clears `worse` and `broken`. That is `mgdl`, or `before` for one that reached the host after the next reading was
+that had been judged (`judged_at`) by the time it was given, and clears `worse`. It leaves `broken`, since the low can have ended under the first answer. That is `mgdl`, or `before` for one that reached the host after the next reading was
 judged. One given before both sets `worse`, since what the person saw is not known. An extension of a
 snooze is no answer of a person and sets nothing. The next evaluation sets
 `answered_mgdl` for an answer that a host stored without `tracker_act`. A host that itself acknowledges an alert that nobody
@@ -2659,7 +2659,7 @@ It is `broken` when any of these is so:
 - the fingerprint is another.
 
 `at` and `mgdl` then become those of the reading, where there is one, and `rule` the rule's. Neither mark goes away by
-itself.
+itself: `broken` stays until the record is written afresh.
 
 *While an excursion is open and unanswered*, each evaluation that finds the rest true, on such a reading and
 with a side, writes the record afresh from it. One that does not removes it. So does the evaluation that

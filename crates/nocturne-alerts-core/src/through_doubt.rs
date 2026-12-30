@@ -269,7 +269,8 @@ impl ThroughDoubt {
     }
 
     /// After an answer given at `now`, which is to the newest reading judged by
-    /// then. With none known, nobody can say that the glucose is not worse.
+    /// then. With none known, nobody can say that the glucose is not worse. A
+    /// broken record stays so: what broke it can be the end of the low.
     pub(crate) fn answered(self, now: DateTime<Utc>) -> Self {
         let seen = if now >= self.judged_at {
             Some(self.mgdl)
@@ -279,7 +280,6 @@ impl ThroughDoubt {
         ThroughDoubt {
             answered_mgdl: seen.or(Some(self.mgdl)),
             worse: seen.is_none(),
-            broken: false,
             ..self
         }
     }

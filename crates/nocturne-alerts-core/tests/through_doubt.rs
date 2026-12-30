@@ -43,6 +43,8 @@ struct Tick {
     mgdl: i64,
     basal: Basal,
     answer: Answer,
+    /// Whether the answer comes before the host closes an elapsed window.
+    before_the_close: bool,
 }
 
 fn tick() -> impl Strategy<Value = Tick> {
@@ -55,12 +57,14 @@ fn tick() -> impl Strategy<Value = Tick> {
             2 => Just(Answer::Acknowledge),
             1 => (3u32..40).prop_map(Answer::Snooze),
         ],
+        any::<bool>(),
     )
-        .prop_map(|(after, mgdl, basal, answer)| Tick {
+        .prop_map(|(after, mgdl, basal, answer, before_the_close)| Tick {
             after,
             mgdl,
             basal,
             answer,
+            before_the_close,
         })
 }
 
@@ -102,8 +106,10 @@ struct Answered {
     mgdl: i64,
     acknowledged: bool,
     snoozed_until: Option<DateTime<Utc>>,
-    /// A gap, after which it can outlast no close.
+    /// A gap or the end of the low, after which it can outlast no close.
     broken: bool,
+    /// Worse glucose that has not been told yet.
+    worse: bool,
 }
 
 fn worse(from: i64, to: i64) -> bool {
@@ -131,7 +137,7 @@ proptest! {
             prop_assert_eq!(opened, sounds && !was_open);
 
             let holds = answered.is_some_and(|a| {
-                low && !a.broken && tick.after <= 30
+                low && !a.broken && !a.worse && tick.after <= 30
                     && !worse(a.mgdl, tick.mgdl)
                     && (was_open || a.acknowledged || a.snoozed_until.is_some_and(|u| u > now))
             });
@@ -142,7 +148,7 @@ proptest! {
                     answered = None;
                 }
             } else if was_open && sounds {
-                if answered.is_some_and(|a| worse(a.mgdl, tick.mgdl)) {
+                if answered.is_some_and(|a| a.worse || worse(a.mgdl, tick.mgdl)) {
                     prop_assert!(resent, "a fall is told: {result}");
                     answered = None;
                 } else if let Some(a) = &mut answered {
@@ -156,16 +162,24 @@ proptest! {
                         answered = None;
                     }
                 }
-            } else if !holds {
+            } else if !was_open && !holds {
                 answered = None;
+            } else if let Some(a) = &mut answered {
+                a.broken |= !low || tick.after > 30;
+                a.worse |= low && worse(a.mgdl, tick.mgdl);
             }
 
-            let _ = state.tracker.close_elapsed_hysteresis(rule.id, now);
+            if !tick.before_the_close {
+                let _ = state.tracker.close_elapsed_hysteresis(rule.id, now);
+            }
             if !state.tracker.excursion_open(rule.id) {
                 continue;
             }
             let action = match tick.answer {
-                Answer::None => continue,
+                Answer::None => {
+                    let _ = state.tracker.close_elapsed_hysteresis(rule.id, now);
+                    continue;
+                }
                 Answer::Acknowledge => Action::Acknowledge,
                 Answer::Snooze(minutes) => Action::Snooze {
                     minutes,
@@ -176,12 +190,17 @@ proptest! {
             let _ = state.tracker.act(rule.id, &action, None, now);
             let lifecycle = state.tracker.state(rule.id).unwrap().lifecycle;
             let again = action == Action::Acknowledge && before.is_some_and(|a| a.acknowledged);
-            answered = Some(Answered {
-                mgdl: if again { before.unwrap().mgdl } else { tick.mgdl },
-                acknowledged: lifecycle.acknowledged_at.is_some(),
-                snoozed_until: lifecycle.snoozed_until,
-                broken: again && before.is_some_and(|a| a.broken),
-            });
+            // An answer to a low that has ended is to nothing that can come again.
+            if !again && (low || before.is_some()) {
+                answered = Some(Answered {
+                    mgdl: tick.mgdl,
+                    acknowledged: lifecycle.acknowledged_at.is_some(),
+                    snoozed_until: lifecycle.snoozed_until,
+                    broken: before.is_some_and(|a| a.broken),
+                    worse: false,
+                });
+            }
+            let _ = state.tracker.close_elapsed_hysteresis(rule.id, now);
         }
     }
 }
