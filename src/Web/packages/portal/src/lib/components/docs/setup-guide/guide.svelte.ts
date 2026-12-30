@@ -13,6 +13,8 @@ import { planOf, readAnswers, selectedOptions, type Reading } from "./answers.js
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
 import { planProducts } from "./plan-link.js";
+import { TIMES_KEY } from "./ids.js";
+import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
 import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
 import { product } from "./products.js";
@@ -111,6 +113,8 @@ export class SetupGuide {
   assembling = false;
   /** Where the logo of a new answer starts its way into the picture on a phone. */
   travelsFrom: DOMRect | undefined;
+
+  private readonly pace = new GuidePace();
 
   /** The last answer added a place, and the person did not say yet what they use there. */
   private hasNewPlace = false;
@@ -286,9 +290,40 @@ export class SetupGuide {
   }
 
   finish(step: PlanStep): void {
+    const chapter = this.find(step.id)?.chapter;
+    const before = chapter && this.finished(chapter);
     // A domain that comes later can add a step to an installation that is finished.
     for (const id of withEarlierSteps(step.id)) if (!this.done.includes(id)) this.done.push(id);
     this.save();
+    if (!chapter || before || !this.finished(chapter)) return;
+    const { selections } = this.reading;
+    this.pace.finished(chapter, selections);
+    if (chapter.id === "first-reading") this.pace.sawGlucose(selections);
+  }
+
+  /** The person opened a step, or its help. */
+  opened({ chapter, step }: StepPlace, stuck: boolean): void {
+    const { selections } = this.reading;
+    this.pace.began(chapter, selections);
+    if (stuck) this.pace.stuck(step, chapter, selections);
+  }
+
+  /** One more second on a step of `chapter`. */
+  used(chapter: Chapter): void {
+    this.pace.tick(chapter);
+  }
+
+  keepTimes(): void {
+    this.pace.save();
+  }
+
+  forgetTimes(): void {
+    this.pace.clear();
+  }
+
+  /** Counts a plan from here on, and not what the person did before. */
+  countOn(): void {
+    this.pace.resume(this.plan, this.done, this.mapped);
   }
 
   /** What `chapter` connected, for the screen that says that it is finished. */
@@ -317,11 +352,18 @@ export class SetupGuide {
     this.mapped = true;
     this.assembling = true;
     this.save();
+    this.pace.planned(this.reading.selections);
   }
 
-  /** Browser only. */
+  /** Browser only. Each time that the guide opens. */
   start(): void {
-    if (this.started) return;
+    if (!this.started) this.restore();
+    // The switch on another page can have deleted the times, also without a new load of the guide.
+    this.pace.start();
+    if (this.begun && this.pace.isEmpty) this.countOn();
+  }
+
+  private restore(): void {
     docsSite.start();
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
@@ -330,7 +372,10 @@ export class SetupGuide {
         this.load(saved);
         // A visit is a use, so the days start again.
         this.save();
-      } else if (raw !== null) localStorage.removeItem(STORAGE_KEY);
+      } else if (raw !== null) {
+        localStorage.removeItem(STORAGE_KEY);
+        this.pace.clear();
+      }
     } catch {
       // Storage is blocked. The guide then starts empty.
     }
@@ -342,6 +387,7 @@ export class SetupGuide {
    * back.
    */
   sync({ key, newValue }: Pick<StorageEvent, "key" | "newValue">): void {
+    if (key === null || key === TIMES_KEY) this.pace.start();
     if (key !== null && key !== STORAGE_KEY) return;
     this.load(readSaved(newValue) ?? EMPTY);
   }
@@ -354,6 +400,7 @@ export class SetupGuide {
     if (this.begun) this.clear();
     this.load({ answers, open: [...open], name: "", done: [...done], aside: [...aside], mapped });
     this.save();
+    this.countOn();
   }
 
   /** An older guide can have saved a question that is not here now. */
@@ -396,6 +443,7 @@ export class SetupGuide {
     this.load(EMPTY);
     docsSite.clear();
     forgetInstallations();
+    this.pace.clear();
     try {
       localStorage.removeItem(STORAGE_KEY);
     } catch {

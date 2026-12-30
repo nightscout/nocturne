@@ -34,21 +34,23 @@ export const suggestedGuide = (place: InstallPlaceId = "oracle-cloud"): SharedGu
   PLACE_GUIDES[place];
 
 /** The steps of the setup guide for an own server. `install-server` ends each installation. */
-export type InstallStepKind =
-  | "get-domain"
-  | "check-server"
-  | "create-oracle-account"
-  | "keep-free"
-  | "point-domain"
-  | "connect-to-server"
-  | "open-cloud-shell"
-  | "make-keys"
-  | "add-template"
-  | "add-repository"
-  | "set-options"
-  | "open-ports"
-  | "run-installer"
-  | "install-server";
+export const INSTALL_STEP_KINDS = [
+  "get-domain",
+  "check-server",
+  "create-oracle-account",
+  "keep-free",
+  "point-domain",
+  "connect-to-server",
+  "open-cloud-shell",
+  "make-keys",
+  "add-template",
+  "add-repository",
+  "set-options",
+  "open-ports",
+  "run-installer",
+  "install-server",
+] as const;
+export type InstallStepKind = (typeof INSTALL_STEP_KINDS)[number];
 
 export interface InstallStep {
   readonly kind: InstallStepKind;
@@ -115,7 +117,5 @@ export function installSteps(guide: SharedGuideId, ownDomain = false): readonly 
   }
 }
 
-const STEP_KINDS: readonly string[] = SHARED_GUIDE_IDS.flatMap((guide) =>
-  installSteps(guide, true).map(({ kind }) => kind)
-);
-export const isInstallStep = (kind: string): kind is InstallStepKind => STEP_KINDS.includes(kind);
+export const isInstallStep = (kind: string): kind is InstallStepKind =>
+  INSTALL_STEP_KINDS.some((other) => other === kind);

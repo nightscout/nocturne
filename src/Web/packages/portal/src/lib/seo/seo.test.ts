@@ -99,11 +99,15 @@ describe("the sitemap", () => {
     expect(sitePage(path, [])?.kind).toBe("unlisted");
     expect(xml).not.toContain(path);
     expect(llmsTxt(SITE, [])).not.toContain(path);
+    // The address, and not the folder of its components.
+    const address = /docs\/setup-guide(?!\/)/;
     const linking = readdirSync(src, { recursive: true, encoding: "utf8" })
       .map((name) => name.replaceAll("\\", "/"))
-      .filter((name) => /\.(?:svelte|svx|ts)$/.test(name) && !name.includes("setup-guide/"))
-      .filter((name) => readFileSync(resolve(src, name), "utf8").includes(path.slice(1)));
-    expect(linking.sort()).toEqual(["lib/seo/pages.ts", "lib/seo/seo.test.ts"]);
+      .filter(
+        (name) => /\.(?:svelte|svx|ts)$/.test(name) && !/setup-guide\/|\.test\.ts$/.test(name)
+      )
+      .filter((name) => readFileSync(resolve(src, name), "utf8").match(address));
+    expect(linking.sort()).toEqual(["lib/seo/pages.ts"]);
   });
 
   it("has the blog only while a post is listed, and search skips the empty blog", () => {

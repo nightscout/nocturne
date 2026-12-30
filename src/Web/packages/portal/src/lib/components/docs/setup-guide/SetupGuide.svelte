@@ -4,6 +4,7 @@
   import { onMount } from "svelte";
   import ChapterDone from "./ChapterDone.svelte";
   import ClearPlan from "./ClearPlan.svelte";
+  import CountNote from "./CountNote.svelte";
   import CompleteScreen from "./CompleteScreen.svelte";
   import CopyScreen from "./CopyScreen.svelte";
   import CutLinkScreen from "./CutLinkScreen.svelte";
@@ -20,7 +21,10 @@
   import { titleOf } from "./titles.svelte.js";
   import WelcomeBack from "./WelcomeBack.svelte";
 
-  onMount(() => guide.start());
+  // A step counts when it shows, and that is before this mounts. A guide that a person opened before
+  // is still in memory, so it can start at once.
+  if (guide.started) guide.start();
+  else onMount(() => guide.start());
 
   // `hash` is empty for a link that ends with its "#".
   const hash = $derived(page.url.hash || (page.url.href.endsWith("#") ? "#" : ""));
@@ -100,6 +104,7 @@
         : ''}"
     >
       <ClearPlan />
+      <CountNote />
     </div>
   {/if}
 </div>
