@@ -22,7 +22,13 @@
   import { QUESTION_OF, voice } from "./questions.svelte.js";
   import SiteButton from "./SiteButton.svelte";
   import SetupPicture from "./SetupPicture.svelte";
-  import { chapterFacts, chapterLimits, chapterResult, placeText } from "./steps.svelte.js";
+  import {
+    chapterFacts,
+    chapterLimits,
+    chapterNeeds,
+    chapterResult,
+    placeText,
+  } from "./steps.svelte.js";
   import { chapterTitle, coveredText, waitText } from "./text.svelte.js";
 
   const asker = $derived(guide.reading.asker);
@@ -228,7 +234,7 @@
           <p class="mt-1 text-muted-foreground">
             At the end: {chapterResult(next, guide.stepReader)}
           </p>
-          <PartNeeds chapter={next} />
+          <PartNeeds groups={chapterNeeds(next, guide.reading.selections.hosting)} />
           {#if chapterFacts(next)}
             <div class="mt-4 space-y-1 text-sm" data-facts>
               {#each chapterFacts(next) as fact (fact)}<p>{fact}</p>{/each}

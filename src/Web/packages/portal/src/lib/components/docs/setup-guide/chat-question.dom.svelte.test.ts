@@ -314,17 +314,23 @@ describe("the steps of a chat app", () => {
     plan();
     finish("alerts");
     guide.answer("chat", ["discord", "telegram", "whatsapp"]);
-    const needs = chapterNeeds(chapter("more-alerts")!);
-    expect(needs).toContain("A Telegram account");
-    expect(needs).toContain("A WhatsApp account");
-    expect(needs).toHaveLength(4);
+    const groups = chapterNeeds(chapter("more-alerts")!);
+    expect(groups.map((group) => group.of)).toEqual(["Telegram", "WhatsApp"]);
+    expect(groups[1].needs).toContain("A WhatsApp account");
   });
 
   it("do not speak of an own server when a provider runs the site", () => {
-    const part = { needs: product("slack").needs, steps: [] };
-    expect(chapterNeeds(part, "hosted").join(" ")).not.toMatch(/own server|your server/);
-    expect(chapterNeeds(part, "self-hosted").join(" ")).not.toContain("provider");
-    expect(chapterNeeds(part).join(" ")).toMatch(/own server.*provider/);
+    const part = {
+      needs: product("slack").needs,
+      steps: [{ id: "x", kind: "link-chat-account", product: "slack" }],
+    } as const;
+    const say = (hosting?: "hosted" | "self-hosted") =>
+      chapterNeeds(part, hosting)
+        .flatMap(({ needs }) => needs)
+        .join(" ");
+    expect(say("hosted")).not.toMatch(/own server|your server/);
+    expect(say("self-hosted")).not.toContain("provider");
+    expect(say()).toMatch(/own server.*provider/);
   });
 
   it("have help for more than a page that does not open", () => {

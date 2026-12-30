@@ -20,7 +20,14 @@
   import PartNeeds from "./PartNeeds.svelte";
   import ReadingPicture from "./ReadingPicture.svelte";
   import SiteButton from "./SiteButton.svelte";
-  import { chapterLimits, chapterReason, placeText, stepText } from "./steps.svelte.js";
+  import {
+    chapterReason,
+    placeText,
+    reasonStep,
+    stepLimits,
+    stepNeeds,
+    stepText,
+  } from "./steps.svelte.js";
   import StuckHelp from "./StuckHelp.svelte";
   import { chapterTitle } from "./text.svelte.js";
   import type { StepAction } from "./types.js";
@@ -73,19 +80,15 @@
       ? text.install.domain === undefined || docsSite.host !== null
       : (!action && !text.ways) || opened
   );
-  /**
-   * "Continue" after another part jumps over the plan, which says the same. A channel without the
-   * relay is not the product that the needs are about.
-   */
-  const isStart = $derived(
-    chapter.optional &&
-      place.index ===
-        steps.findIndex(
-          ({ kind, product }) =>
-            product && product !== "nightscout" && kind !== "add-channel-without-relay"
-        )
+  /** "Continue" after another part jumps over the plan, which says the same. */
+  const needs = $derived(
+    chapter.optional ? stepNeeds(step, chapter, guide.reading.selections.hosting) : []
   );
-  const reason = $derived(isStart ? chapterReason(chapter, guide.stepReader) : undefined);
+  const reason = $derived(
+    chapter.optional && reasonStep(chapter)?.id === step.id
+      ? chapterReason(chapter, guide.stepReader)
+      : undefined
+  );
   /** A part after the first glucose can wait, also when it is not finished. */
   const canWait = $derived(
     chapter.optional && !isExtra(chapter) && !guide.finished(chapter) && !asksViewers
@@ -211,13 +214,11 @@
         {#each text.body as line (line)}
           <p>{line}</p>
         {/each}
-        {#if place.index === 0}
-          {#each chapterLimits(chapter) as limit (limit)}
-            <p class="text-foreground">{limit}</p>
-          {/each}
-        {/if}
+        {#each stepLimits(step, chapter) as limit (limit)}
+          <p class="text-foreground">{limit}</p>
+        {/each}
       </div>
-      {#if isStart}<PartNeeds {chapter} />{/if}
+      <PartNeeds groups={needs} />
 
       {#if text.asked}
         <h2 class="mt-8 text-sm font-medium">What Nocturne asks, and what to answer</h2>

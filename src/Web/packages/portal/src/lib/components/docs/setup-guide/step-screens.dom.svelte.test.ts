@@ -18,11 +18,11 @@ import { guide } from "./guide.svelte.js";
 import OnePage from "./OnePage.svelte";
 import type { ChapterId, PlanStep } from "./plan.js";
 import PlanMap from "./PlanMap.svelte";
-import type { StepKind } from "./products.js";
+import { product, type StepKind } from "./products.js";
 import { questionText } from "./question-text.svelte.js";
 import StepScreen from "./StepScreen.svelte";
 import { chapterLimits, chapterNeeds, chapterResult, stepText } from "./steps.svelte.js";
-import { chapterTitle, noWayText } from "./text.svelte.js";
+import { chapterTitle, limitText, noWayText } from "./text.svelte.js";
 import type { Answers, QuestionId } from "./types.js";
 import WelcomeBack from "./WelcomeBack.svelte";
 
@@ -278,7 +278,7 @@ describe("a step", () => {
   it("says at the start of a part what it needs and what its limits are", () => {
     plan({ ...NEW, insulin: ["pump"], pump: ["omnipod-5"], runner: ["SmartAdjust"] });
     const part = chapter("insulin");
-    const said = [...chapterLimits(part), ...chapterNeeds(part)];
+    const said = [...chapterLimits(part), ...chapterNeeds(part).flatMap(({ needs }) => needs)];
     expect(said.length).toBeGreaterThan(2);
     showStep(part.steps[0]);
     for (const line of said) expect(text()).toContain(line);
@@ -287,7 +287,7 @@ describe("a step", () => {
     for (const line of said) expect(text()).not.toContain(line);
   });
 
-  it("has the limits of every part on its first step", () => {
+  it("has each limit of a part on one step: the first one of its product, or of the part", () => {
     let parts = 0;
     for (const answers of [
       { ...MOVING, runner: ["trio"], displays: ["sugarpixel"] },
@@ -297,8 +297,17 @@ describe("a step", () => {
       guide.clear();
       plan(answers);
       for (const part of guide.plan.chapters.filter(({ limits }) => limits.length > 0)) {
-        showStep(part.steps[0]);
-        for (const limit of chapterLimits(part)) expect(text(), part.id).toContain(limit);
+        const shown = part.steps.map((step) => {
+          showStep(step);
+          return text();
+        });
+        for (const limit of part.limits) {
+          const at = shown.flatMap((said, i) => (said.includes(limitText(limit)) ? [i] : []));
+          const about = part.steps.findIndex(
+            ({ product: id }) => id && product(id).limits.includes(limit)
+          );
+          expect(at, `${part.id} ${limit}`).toEqual([Math.max(about, 0)]);
+        }
         parts++;
       }
     }

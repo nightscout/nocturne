@@ -252,7 +252,9 @@ describe("a part of the plan", () => {
     expect(chapterReason(part, reader)).toBe(
       "The data of the Omnipod 5 goes to Glooko. Nocturne reads it there."
     );
-    expect(chapterNeeds(part)).toEqual([needText("glooko-account", "Glooko")]);
+    expect(chapterNeeds(part)).toEqual([
+      { of: undefined, needs: [needText("glooko-account", "Glooko")] },
+    ]);
     expect(chapterReason(insulin("tslim-x2", "Control-IQ"), reader)).toContain("Tandem");
     expect(chapterReason(insulin("omnipod-5", "loop"), reader)).toBeUndefined();
   });
@@ -482,7 +484,14 @@ describe("a person who sets it up for somebody else", () => {
           expect(wrong(chapterResult({ id, steps: some, optional }, PARENT)), id).toEqual([]);
         }
       }
-      expect(wrong(chapterNeeds(part).join(". ")), id).toEqual([]);
+      expect(
+        wrong(
+          chapterNeeds(part)
+            .flatMap(({ needs }) => needs)
+            .join(". ")
+        ),
+        id
+      ).toEqual([]);
       for (const moves of [true, false]) expect(wrong(chapterTitle(id, moves))).toEqual([]);
     }
     for (const limit of PRODUCTS.flatMap(({ limits }) => limits)) {

@@ -1456,32 +1456,79 @@ export function stepText(step: PlanStep, chapter: ChapterId, reader: StepReader)
 }
 
 /**
- * The limits of a chapter, each with the product that has it when the chapter is about more than
- * one. A limit of the plan has none.
+ * The first step that sets up a product in its part. Nightscout is only looked at in the parts that
+ * move an app away from it, and the channel without the relay is not about the chat app.
  */
-export function chapterLimits({ limits, steps }: Pick<Chapter, "limits" | "steps">): string[] {
+export const startsProduct = (step: PlanStep, steps: readonly PlanStep[]) =>
+  step.product !== undefined &&
+  step.product !== "nightscout" &&
+  steps.find(
+    ({ kind, product }) => product === step.product && kind !== "add-channel-without-relay"
+  )?.id === step.id;
+
+type Has = Pick<Chapter, "needs" | "limits" | "steps">;
+
+const productsOf = (steps: readonly PlanStep[]) =>
+  steps
+    .flatMap(({ product }) => product ?? [])
+    .filter((id, index, all) => all.indexOf(id) === index)
+    .map((id) => productOf(id));
+
+/** The limits of a chapter, each with the products that have it. A limit of the plan has none. */
+export function chapterLimits({ limits, steps }: Omit<Has, "needs">): string[] {
   // A move from Nightscout has steps about Nightscout too.
   const about = steps.map((step) => stepProduct(step).id).filter((id) => id !== "nightscout");
   if (about.length > 0 && about.every((id) => id === about[0])) return limits.map(limitText);
   return limits.map((limit) => {
-    const by = steps.find((step) => step.product && productOf(step.product).limits.includes(limit));
-    return by ? `${stepProduct(by).name}: ${limitText(limit)}` : limitText(limit);
+    const by = productsOf(steps).filter((known) => known.limits.includes(limit));
+    const names = formatList(by.map(({ name }) => name));
+    return names ? `${names}: ${limitText(limit)}` : limitText(limit);
   });
 }
 
-/** What a person needs for a chapter. */
-export function chapterNeeds(
-  { needs, steps }: Pick<Chapter, "needs" | "steps">,
-  hosting?: StepReader["hosting"]
-): string[] {
-  return needs.flatMap((need) => {
-    const by = steps.filter((step) => step.product && productOf(step.product).needs.includes(need));
-    const names = by.length > 0 ? by.map((step) => stepProduct(step).name) : ["Nocturne"];
-    return names
-      .map((name) => needText(need, name, hosting))
-      .filter((text, index, all) => all.indexOf(text) === index);
-  });
+/** The limits to say on a step: those of the product that it starts, and first those of the plan. */
+export function stepLimits(step: PlanStep, { limits, steps }: Omit<Has, "needs">): string[] {
+  const ofProducts = productsOf(steps).flatMap((known) => known.limits);
+  const own =
+    step.product && startsProduct(step, steps) ? productOf(step.product).limits : undefined;
+  const isFirst = steps[0]?.id === step.id;
+  return limits
+    .filter((limit) => (ofProducts.includes(limit) ? own?.includes(limit) : isFirst))
+    .map(limitText);
 }
+
+export interface Needs {
+  /** Missing for what the part needs itself, and when the part is about one product only. */
+  readonly of?: string;
+  readonly needs: readonly string[];
+}
+
+/** What a person needs for a chapter, by the product that needs it. */
+export function chapterNeeds(
+  { needs, steps }: Omit<Has, "limits">,
+  hosting?: StepReader["hosting"]
+): Needs[] {
+  const products = productsOf(steps);
+  const ofPart = needs.filter((need) => !products.some((known) => known.needs.includes(need)));
+  return [
+    { needs: ofPart.map((need) => needText(need, "Nocturne", hosting)) },
+    ...products.map(({ name, needs: own }) => ({
+      of: products.length > 1 ? name : undefined,
+      needs: own.filter((n) => needs.includes(n)).map((need) => needText(need, name, hosting)),
+    })),
+  ].filter((group) => group.needs.length > 0);
+}
+
+/** What a person needs for the product that this step starts, and nothing of another one. */
+export const stepNeeds = (
+  step: PlanStep,
+  { needs, steps }: Omit<Has, "limits">,
+  hosting?: StepReader["hosting"]
+): Needs[] => {
+  if (!step.product || !startsProduct(step, steps)) return [];
+  const own = productOf(step.product).needs.filter((need) => needs.includes(need));
+  return chapterNeeds({ needs: own, steps: [step] }, hosting);
+};
 
 /** The cost, the time and the delays of an own server, on the part that installs it. */
 export function chapterFacts({ steps }: Pick<Chapter, "steps">): readonly string[] | undefined {
@@ -1494,10 +1541,14 @@ export function chapterReason(
   { id, steps }: Pick<Chapter, "id" | "steps">,
   { pump }: StepReader
 ): string | undefined {
-  const from = steps.find((step) => step.product && step.product !== "nightscout")?.product;
+  const from = reasonStep({ steps })?.product;
   if (id !== "insulin" || !pump || !from || productOf(from).role !== "account") return undefined;
   return `The data of the ${pump} goes to ${productOf(from).name}. Nocturne reads it there.`;
 }
+
+/** The step that the reason is about. */
+export const reasonStep = ({ steps }: Pick<Chapter, "steps">): PlanStep | undefined =>
+  steps.find((step) => startsProduct(step, steps));
 
 /** What is true after the preparation of one need. */
 function preparedText({ need, product }: PlanStep): string {

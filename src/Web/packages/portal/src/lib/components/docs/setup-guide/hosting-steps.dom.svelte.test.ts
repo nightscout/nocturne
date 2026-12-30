@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { flushSync, tick, type Component } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { goto } from "$app/navigation";
-import { INSTALL_PLACE_IDS, suggestedGuide } from "#lib/components/docs/install/guide-ids.js";
+import { INSTALL_PLACE_IDS } from "#lib/components/docs/install/guide-ids.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import {
   close,
