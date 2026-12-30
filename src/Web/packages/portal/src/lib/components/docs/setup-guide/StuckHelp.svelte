@@ -97,7 +97,7 @@
       </details>
     {/each}
   </div>
-  {#if text.site}<SiteAddress />{/if}
+  {#if text.site}<SiteAddress help />{/if}
   {#if asksAddress}
     <div class="max-w-sm py-2">
       <p class="mb-3 text-sm text-muted-foreground">

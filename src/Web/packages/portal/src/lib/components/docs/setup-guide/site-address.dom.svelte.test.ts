@@ -134,7 +134,7 @@ describe("the address of the site", () => {
     "javascript:alert(1)",
     "<img src=x>.example.com",
     "sam@example.com:pw",
-    `${HOST}:8443`,
+    `http://${HOST}:8080`,
     "192.168.1.5",
   ])("is not shown for %j, which is no address of a site", async (typed) => {
     show(StepScreen, { place: placeOf("enter-site-in-app", "sugarmate"), stuck: false });
@@ -142,6 +142,42 @@ describe("the address of the site", () => {
     expect(copyLine()).toEqual([]);
     expect(guide.stepReader.site).toBeUndefined();
     expect(text()).toContain("Enter the address of your Nocturne site and the token");
+  });
+
+  it("keeps its port, in the address and in the links to the site", async () => {
+    show(StepScreen, { place: placeOf("open-site"), stuck: false });
+    await type("#docs-site", `${SITE}:8443/`);
+    expect(copyLine()).toEqual([`${SITE}:8443`]);
+    close();
+    show(StepScreen, { place: placeOf("create-read-token", "sugarmate"), stuck: false });
+    expect(document.querySelector("a[href*='create-token']")!.getAttribute("href")).toBe(
+      `${SITE}:8443/settings/connectors?create-token=sugarmate`
+    );
+  });
+
+  it("has help for a second site on an own server, wherever the help shows the address", () => {
+    const MORE =
+      "If your own server has more than one site, put the name of your site before the domain, for example https://myfamily.example.com.";
+    docsSite.set(HOST);
+    const { chapter } = placeOf("enter-site-in-app", "loop");
+    const using = () =>
+      places().filter(
+        ({ chapter: part, step }) => stepText(step, part.id, guide.stepReader).site === true
+      );
+    for (const hosting of ["self-hosted", "hosted"]) {
+      guide.answer("hosting", [hosting]);
+      const own = hosting === "self-hosted";
+      expect(using().length).toBeGreaterThan(3);
+      for (const place of using()) {
+        if (place.step.kind === "check-nobody-uses-nightscout") continue;
+        show(StepScreen, { place, stuck: true });
+        expect(text().includes(MORE), `${hosting} ${place.step.id}`).toBe(own);
+        show(StepScreen, { place, stuck: false });
+        expect(text()).not.toContain(MORE);
+      }
+      show(ViewersScreen, { chapter, onmoved: () => {}, onleave: () => {} });
+      expect(text().includes(MORE), hosting).toBe(own);
+    }
   });
 
   it("can be corrected on each screen that shows it, also when it was half typed", async () => {

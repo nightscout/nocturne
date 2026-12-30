@@ -31,7 +31,7 @@
     enter {guide.stepReader.site ?? "the address of your Nocturne site"}.
   </p>
 </div>
-<SiteAddress />
+<SiteAddress help />
 <div class="mt-6">
   <SiteButton label="Invite them to Nocturne" path="/settings/members" field={false} />
 </div>

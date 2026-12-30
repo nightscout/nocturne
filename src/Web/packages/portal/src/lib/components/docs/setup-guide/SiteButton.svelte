@@ -38,7 +38,7 @@
   // Read one time: a part of an address can be a valid one, and the field must not go away then.
   const asks = untrack(() => field && docsSite.host === null);
   // @wc-ignore
-  const url = $derived(docsSite.host ? `https://${docsSite.host}${path}` : undefined);
+  const url = $derived(docsSite.address ? `https://${docsSite.address}${path}` : undefined);
   // Only the setup knows the plan, and a code can end on the device of another person. A release that
   // does not read the plan ignores it, and a newer one asks about it by itself.
   const href = $derived(url && setup ? `${url}${linkedPlan(guide.products)}` : url);

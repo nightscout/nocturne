@@ -1016,6 +1016,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     title: "Add the Nocturne repository to Home Assistant",
     body: [
       "Home Assistant gets Nocturne from this address on GitHub. The version of Home Assistant decides where you add it.",
+      "To see the version, open Settings, and then About, in Home Assistant.",
     ],
     device: "here",
     copies: { label: "The Nocturne repository", text: HOME_ASSISTANT.repository },
@@ -1023,9 +1024,9 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       {
         title: `Version ${HOME_ASSISTANT.marketplaceFrom} or later`,
         body: [
+          "This needs a GitHub account. If it is not connected, the Marketplace tells you to connect it. You can make a free account at github.com.",
           "In Home Assistant, open Settings, and then Marketplace. The first time, it shows a warning. Read it and accept it.",
           `In the upper-right corner, select “${HOME_ASSISTANT.marketplace.add}”. Paste the address in “${HOME_ASSISTANT.marketplace.field}”, and select “Add”.`,
-          "This needs a GitHub account. If it is not connected, the Marketplace tells you to connect it. You can make a free account at github.com.",
         ],
       },
       {
@@ -1104,9 +1105,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   "connect-home-assistant": ({ reader }) => ({
     title: "Connect Home Assistant to Nocturne",
     body: [
-      reader.site
-        ? `Home Assistant needs ${reader.site} as its “Instance URL”.`
-        : "Home Assistant needs the address of your Nocturne site as its “Instance URL”.",
+      "Home Assistant asks two questions, and then opens a page of Nocturne.",
       "If the setup of Nocturne is open, use it. If not, go to Settings, then Devices & services, and add an integration. Search for Nocturne and select it.",
     ],
     device: "here",

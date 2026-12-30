@@ -91,7 +91,7 @@ export class InstallGuide {
   #choices = $state<Record<string, string>>({});
 
   get domain(): string {
-    return this.site.domain;
+    return this.host ?? this.site.domain;
   }
 
   get domainValid(): boolean {
