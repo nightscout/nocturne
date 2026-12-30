@@ -15,10 +15,12 @@
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
   import { isExtra } from "./progress.js";
+  import CopyLine from "./CopyLine.svelte";
   import InstallPart from "./InstallPart.svelte";
   import { endPart } from "./part-end.js";
   import PartNeeds from "./PartNeeds.svelte";
   import ReadingPicture from "./ReadingPicture.svelte";
+  import SiteAddress from "./SiteAddress.svelte";
   import SiteButton from "./SiteButton.svelte";
   import {
     chapterReason,
@@ -73,12 +75,15 @@
   const action = $derived(setup === "go-on" && docsSite.host === null ? undefined : text.action);
   // Read one time: a part of an address can be a valid one, and the field must not go away then.
   const asksAddress = untrack(() => docsSite.host === null);
+  const waysNeedAddress = $derived(
+    [action, ...(text.ways ?? []).map((way) => way.action)].some((to) => to && "path" in to)
+  );
   let opened = $state(false);
   /** After the main button, "I see this" is the main thing to do. */
   const looks = $derived(
     text.install
       ? text.install.domain === undefined || docsSite.host !== null
-      : (!action && !text.ways) || opened
+      : (!action && !text.ways?.every((way) => way.action)) || opened
   );
   /** "Continue" after another part jumps over the plan, which says the same. */
   const needs = $derived(
@@ -214,14 +219,31 @@
         {#each text.body as line (line)}
           <p>{line}</p>
         {/each}
+        {#if text.access}
+          <p id="step-access">{text.access.lead}</p>
+          <ul class="list-disc space-y-1 pl-5 text-foreground" aria-labelledby="step-access">
+            {#each text.access.rows as { permission, level } (permission)}
+              <li>{permission}: {level}</li>
+            {/each}
+          </ul>
+          {#each text.access.then as line (line)}
+            <p>{line}</p>
+          {/each}
+        {/if}
         {#each stepLimits(step, chapter) as limit (limit)}
           <p class="text-foreground">{limit}</p>
         {/each}
       </div>
       <PartNeeds groups={needs} />
+      {#if text.site}<SiteAddress />{/if}
+      {#if text.copies}
+        <div class="mt-6 max-w-prose"><CopyLine {...text.copies} /></div>
+      {/if}
 
       {#if text.asked}
-        <h2 class="mt-8 text-sm font-medium">What Nocturne asks, and what to answer</h2>
+        <h2 class="mt-8 text-sm font-medium">
+          What {text.askedBy ?? "Nocturne"} asks, and what to answer
+        </h2>
         <ol class="mt-3 list-none border-t border-border p-0">
           {#each text.asked as { asks, answer, permanent } (asks)}
             <li
@@ -254,7 +276,9 @@
 
       {#if text.ways}
         <!-- One field for both ways, because a page can have only one. -->
-        {#if asksAddress}<DocsSiteField class="mt-6 max-w-sm" />{/if}
+        {#if asksAddress && waysNeedAddress}
+          <DocsSiteField class="mt-6 max-w-sm" />
+        {/if}
         <ul class="mt-6 grid list-none gap-4 p-0 sm:grid-cols-2">
           {#each text.ways as way (way.title)}
             <!-- The buttons share a line of the grid, so a code that opens below one moves none of them. -->
@@ -265,13 +289,15 @@
               <div class="mt-2 mb-4 space-y-2 text-sm text-muted-foreground">
                 {#each way.body as line (line)}<p>{line}</p>{/each}
               </div>
-              <div class="min-w-0">{@render opener(way.action, false)}</div>
+              <div class="min-w-0">
+                {#if way.action}{@render opener(way.action, false)}{/if}
+              </div>
             </li>
           {/each}
         </ul>
       {/if}
       {#if action}
-        <div class="mt-6">{@render opener(action, !text.ways)}</div>
+        <div class="mt-6">{@render opener(action, !text.ways && !text.site)}</div>
       {/if}
       {#if text.picture?.kind === "screenshot" && text.picture.opened}
         <Screenshot id={text.picture.id} class="my-6" />
