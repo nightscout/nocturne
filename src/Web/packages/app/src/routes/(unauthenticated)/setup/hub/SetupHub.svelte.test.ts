@@ -549,6 +549,21 @@ describe("the plan of a setup guide link", () => {
       expect(left().element().textContent).not.toContain("Still to do");
     });
 
+    it.each([
+      ["both lines", ["dexcom", "glooko", "guest-link", "email"], /Still to do:.*Also in:/],
+      ["the sources only", ["dexcom", "glooko"], /Still to do:/],
+      ["the rows only", ["dexcom", "guest-link"], /Also in:/],
+    ] as const)("has one badge, for %s", async (_, ids, lines) => {
+      use(...ids);
+      sources.overview = {
+        availableConnectors: [{ id: "dexcom", isConfigured: true }, { id: "glooko" }],
+      };
+      await render(SetupHub);
+
+      await expect.element(left()).toMatchTextContent(lines);
+      expect(left().getByText("From your plan").elements()).toHaveLength(1);
+    });
+
     it("says that nothing is left when it is all connected", async () => {
       use("dexcom");
       sources.overview = { availableConnectors: [{ id: "dexcom", isConfigured: true }] };

@@ -24,6 +24,8 @@ const TOKEN = (): Fix => ({
 const CLAIM = () =>
   "When it works, open your new site immediately. The first person who opens it can create the owner account.";
 const SAVE_KEY = () => "At the end, it shows the instance key. Save it in a password manager.";
+const SAVE_ENV = () =>
+  "Also keep a copy of /opt/nocturne/.env in a location that is not this server, and not with the database backups. Without it, Nocturne does not start again from a backup. The last-resort repair deletes data, such as the setup of each authenticator app.";
 
 function domainWords(guide: SharedGuideId, ownDomain: boolean): Words {
   const words = {
@@ -119,7 +121,7 @@ function lastWords(guide: SharedGuideId, ownDomain: boolean): Words {
     case "install-script":
       return {
         title: "Run the installer",
-        body: [SAVE_KEY(), CLAIM()],
+        body: [SAVE_KEY(), SAVE_ENV(), CLAIM()],
         device: "server",
         sees: "The word “Done” from the installer.",
         fixes: [DNS(), TOKEN(), RUN_AGAIN(), PROVIDER()],

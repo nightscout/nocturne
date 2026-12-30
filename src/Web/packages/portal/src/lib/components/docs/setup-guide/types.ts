@@ -99,12 +99,15 @@ export type Device = "here" | "wearer" | "viewer" | "bedside" | "computer" | "se
 export const STEP_SCREENSHOTS = [
   "connections-add-cloud",
   "connector-dexcom-credentials",
-  "connector-dexcom-enable",
-  "api-token-create",
+  "connector-dexcom-enabled",
+  "api-token-sugarmate",
+  "api-token-sugarpixel",
+  "api-token-nightwatch",
+  "api-token-loopfollow",
   "alert-rule-channels",
   "sharing-invite-card",
   "sharing-guest-links",
-  "sharing-public-link",
+  "sharing-public-link-new",
 ] as const satisfies readonly ScreenshotId[];
 type StepScreenshot = (typeof STEP_SCREENSHOTS)[number];
 

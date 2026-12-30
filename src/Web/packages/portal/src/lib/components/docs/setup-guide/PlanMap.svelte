@@ -27,6 +27,7 @@
     chapterLimits,
     chapterNeeds,
     chapterResult,
+    needsDomain,
     placeText,
   } from "./steps.svelte.js";
   import { chapterTitle, coveredText, waitText } from "./text.svelte.js";
@@ -235,6 +236,12 @@
             At the end: {chapterResult(next, guide.stepReader)}
           </p>
           <PartNeeds groups={chapterNeeds(next, guide.reading.selections.hosting)} />
+          {#if needsDomain(next, (step) => guide.isDone(step))}
+            <p class="mt-3 text-sm text-muted-foreground" data-domain>
+              Your server also needs a domain name. A free one is sufficient. The first server step
+              has the full list.
+            </p>
+          {/if}
           {#if chapterFacts(next)}
             <div class="mt-4 space-y-1 text-sm" data-facts>
               {#each chapterFacts(next) as fact (fact)}<p>{fact}</p>{/each}

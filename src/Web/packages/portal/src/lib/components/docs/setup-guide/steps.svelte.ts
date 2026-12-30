@@ -3,6 +3,12 @@ import {
   type ConnectorId,
   type UploaderId,
 } from "@nocturne/api-client/data-sources";
+import {
+  isTokenAppId,
+  TOKEN_APPS,
+  VIEWER_SCOPES,
+  type TokenAppId,
+} from "@nocturne/app/constants/token-apps";
 import { formatList } from "@nocturne/app/utils/formatting";
 import { LINKS } from "#lib/data/links.js";
 import {
@@ -12,6 +18,8 @@ import {
   type InstallStepKind,
 } from "../install/guide-ids.js";
 import { installPlaces } from "../install/install-places.svelte.js";
+import { permissionRows } from "../known-client-rows.js";
+import { tokenPath } from "./app-screens.js";
 import { installStepText } from "./install-steps.svelte.js";
 import { matrix } from "./matrix.js";
 import type { Chapter, ChapterId, PlanStep } from "./plan.js";
@@ -49,6 +57,7 @@ export interface StepReader {
 }
 
 const CONNECTORS = { path: "/settings/connectors" } as const;
+const OPEN_CONNECTORS = () => ({ label: "Open Connectors & apps", ...CONNECTORS });
 
 const isUploader = (id: string): id is UploaderId =>
   PRODUCTS.some((known) => known.id === id && known.platforms.length > 0 && known.role === "app") ||
@@ -136,11 +145,54 @@ const NO_CONNECTION = (): Fix => ({
   problem: "The page does not open",
   fix: "Make sure that this device is online. Then open the page again.",
 });
-const LOST_TOKEN = (): Fix => ({
+const KEEP_OPEN = () => "Nocturne shows a token one time, so keep the page open.";
+const LOST_TOKEN = (action: Fix["action"] = OPEN_CONNECTORS()): Fix => ({
   problem: "I closed the page before I copied the token",
   fix: "Nocturne shows a token one time. Create a new one, and revoke the old one.",
-  action: { label: "Open Connectors & apps", ...CONNECTORS },
+  action,
 });
+
+/**
+ * The step that makes a token in the box that the link opens. TOKEN_APPS gives the label and the
+ * access to the box, to these words and to the picture.
+ */
+function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "title"> {
+  const app = id && TOKEN_APPS[id];
+  const access = permissionRows(app?.scopes ?? VIEWER_SCOPES);
+  const states = formatList(access.map((row) => `${row.permission} is set to ${row.level}`));
+  const changes = formatList(access.map((row) => `${row.permission} to ${row.level}`));
+  const rest = access.some((row) => row.id === "*")
+    ? "That covers all other permissions."
+    : "No other permission is set.";
+  const action = { label: "Create the token in Nocturne", path: tokenPath(id) };
+  return {
+    body: [
+      app
+        ? `The button opens “Create API token”. The label is ${app.label}, and ${states}. ${rest} Make sure that this is correct, and then select “Create token”.`
+        : `The button opens “Create API token”. Enter ${name} as the label, and set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
+      ...(app?.confirmed
+        ? []
+        : [
+            `We could not confirm all that ${name} reads, so this token gives only a small access. If data is missing in ${name}, create a new token and set only that data to Read.`,
+          ]),
+    ],
+    device: "here",
+    picture: id && { kind: "screenshot", id: `api-token-${id}` },
+    action,
+    sees: "A token with a button to copy it.",
+    fixes: [
+      LOST_TOKEN(action),
+      {
+        problem: "The box “Create API token” does not open",
+        fix: "Your Nocturne can be older than this guide. Update it, and then open the page again.",
+      },
+      {
+        problem: "Nocturne says that a permission is above my own access",
+        fix: "Ask the owner of the site to create this token.",
+      },
+    ],
+  };
+}
 
 /** The device in words, for the line above the title. `app` is what a viewer uses. */
 export function deviceText(device: Device, { asker, phone }: StepReader, app?: string): string {
@@ -801,7 +853,9 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         }
       : {
           title: `Find ${known.name} in Nocturne`,
-          body: ["The page lists what Nocturne can connect. Select Add a connection."],
+          body: [
+            "The page lists what Nocturne can connect. Select Add a connection, and then “A cloud account”.",
+          ],
           device: "here",
           picture: { kind: "screenshot", id: "connections-add-cloud" },
           action: { label: "Open Connectors & apps", ...CONNECTORS },
@@ -841,7 +895,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     body: ["The switch is on the same page."],
     device: "here",
     picture:
-      product.id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-enable" } : undefined,
+      product.id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-enabled" } : undefined,
     action: connectorAction(product),
     sees: "The switch is on.",
     fixes: [
@@ -899,44 +953,39 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
   }),
 
-  "create-app-token": ({ product: known }) =>
-    known.id === "loopfollow"
-      ? {
-          title: "Create a token for LoopFollow",
-          body: [
-            "Select Add a connection, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
-            "Enter LoopFollow as the label, and set All permissions to Full access.",
-            "LoopFollow uses this token one time, to make a token of its own. A token with All permissions can do everything, so use it only for LoopFollow and keep it secret.",
-            "Nocturne shows a token one time, so keep the page open.",
-          ],
-          device: "here",
-          action: { label: "Open Connectors & apps", ...CONNECTORS },
-          sees: "A token with a button to copy it.",
-          fixes: [LOST_TOKEN()],
-        }
-      : {
-          title: `Create a token for ${known.name}`,
-          body: [
-            "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
-            "Use one token for each app and phone. Then you can stop one and keep the others.",
-          ],
-          device: "here",
-          action: setupAction(known),
-          sees: "The address of your site and the token, each with a button to copy it.",
-          fixes: [LOST_TOKEN()],
-        },
-  "create-read-token": ({ product: { name } }) => ({
-    title: `Create a token for ${name} that can only read`,
-    body: [
-      `Enter ${name} as the label. Set All health data to No access, and then set only what ${name} needs to Read.`,
-      "Nocturne shows a token one time, so keep the page open.",
-    ],
-    device: "here",
-    picture: { kind: "screenshot", id: "api-token-create" },
-    action: { label: "Open Connectors & apps", ...CONNECTORS },
-    sees: "A token with a button to copy it.",
-    fixes: [LOST_TOKEN()],
-  }),
+  "create-app-token": ({ product: known }) => {
+    if (known.id === "loopfollow") {
+      const { body, ...step } = tokenStep(known.id, known.name);
+      return {
+        ...step,
+        title: "Create a token for LoopFollow",
+        body: [
+          ...body,
+          "LoopFollow uses this token one time, to make a token of its own. This token can do everything, so use it only for LoopFollow and keep it secret.",
+          KEEP_OPEN(),
+        ],
+      };
+    }
+    return {
+      title: `Create a token for ${known.name}`,
+      body: [
+        "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
+        "Use one token for each app and phone. Then you can stop one and keep the others.",
+      ],
+      device: "here",
+      action: setupAction(known),
+      sees: "The address of your site and the token, each with a button to copy it.",
+      fixes: [LOST_TOKEN()],
+    };
+  },
+  "create-read-token": ({ product: { id, name } }) => {
+    const { body, ...step } = tokenStep(isTokenAppId(id) ? id : undefined, name);
+    return {
+      ...step,
+      title: `Create a token for ${name} that can only read`,
+      body: [...body, KEEP_OPEN()],
+    };
+  },
   "enter-site-in-app": ({ step, product: { id, name }, inSetup, reader }) => {
     const sends = step.product !== undefined && productOf(step.product).role === "app";
     const key = inSetup ? "the API key" : "the token";
@@ -1110,7 +1159,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       ...limits.map(limitText),
     ],
     device: "here",
-    picture: { kind: "screenshot", id: "alert-rule-channels" },
+    picture: id === "webhook" ? { kind: "screenshot", id: "alert-rule-channels" } : undefined,
     action: { label: "Open Alerts", path: "/alerts" },
     sees: `The test alert in ${name}.`,
     fixes: [
@@ -1282,9 +1331,10 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     title: "Turn on the public link",
     body: [
       "Anyone who has the link can open it without an account. Send it only to people that you trust.",
+      "A new link shows only the blood glucose of the last 24 hours. You can change that on the same page.",
     ],
     device: "here",
-    picture: { kind: "screenshot", id: "sharing-public-link" },
+    picture: { kind: "screenshot", id: "sharing-public-link-new" },
     action: { label: "Open Sharing & privacy", path: "/settings/members" },
     sees: "The link, with the list of what it shows.",
     fixes: [NO_CONNECTION()],
@@ -1539,6 +1589,12 @@ export function chapterFacts({ steps }: Pick<Chapter, "steps">): readonly string
   const guide = steps.find(({ install }) => install)?.install?.guide;
   return guide && installPlaces().find(({ id }) => suggestedGuide(id) === guide)?.facts;
 }
+
+/** Whether a part installs a server that does not have its domain name yet. */
+export const needsDomain = (
+  { steps }: Pick<Chapter, "steps">,
+  isDone: (step: PlanStep) => boolean
+): boolean => steps.some((step) => step.kind === "get-domain" && !isDone(step));
 
 /** Why the insulin comes from an account that the person did not select. */
 export function chapterReason(

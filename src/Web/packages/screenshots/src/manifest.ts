@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import type { Locator, Page } from "@playwright/test";
+import { TOKEN_APPS, TOKEN_APP_PARAMETER } from "@nocturne/app/constants/token-apps";
 import { stringField } from "./json.js";
 import type { ArrangeContext, ScreenshotDefinition } from "./types.js";
 
@@ -15,6 +16,13 @@ async function openPublicShare({ fetch }: ArrangeContext): Promise<Record<string
   const shareUrl = stringField(rotated, "url");
   if (!shareUrl) throw new Error("rotating the share link returned no URL");
   return { shareUrl };
+}
+
+/** A link as the card makes it when a person turns it on, without the changes of another entry. */
+async function openNewPublicLink({ fetch }: ArrangeContext): Promise<Record<string, string>> {
+  await fetch("/api/v4/share", { method: "DELETE" });
+  await fetch("/api/v4/share/rotate", { method: "POST" });
+  return {};
 }
 
 /**
@@ -158,6 +166,37 @@ async function showOnly(page: Page, container: string, keep: string[]): Promise<
   await page.addStyleTag({
     content: `${container} > :not(${keep.join(", ")}) { display: none !important; }`,
   });
+}
+
+/** The row of "Create API token" that sets a permission, and its level, in the words of the box. */
+const TOKEN_ROWS: Record<
+  (typeof TOKEN_APPS)[keyof typeof TOKEN_APPS]["scopes"][number],
+  { row: string; level: string }
+> = {
+  "glucose.read": { row: "Blood glucose", level: "Read" },
+  "*": { row: "All permissions", level: "Full access" },
+};
+
+/**
+ * Waits until the box shows the label and the permissions that the picture is about, so that a
+ * capture of any other state fails.
+ */
+async function showsToken(
+  page: Page,
+  label: string,
+  set: readonly { row: string; level: string }[]
+): Promise<void> {
+  const dialog = page.getByTestId("api-token-dialog");
+  await dialog.locator("#token-label").waitFor();
+  if ((await dialog.locator("#token-label").inputValue()) !== label)
+    throw new Error(`the label of the token is not "${label}"`);
+
+  const none = ["All health data", "All permissions"].map((row) => ({ row, level: "No access" }));
+  const full = set.some(({ row }) => row === "All permissions");
+  for (const { row, level } of full ? set : [...set, ...none]) {
+    const shown = (await dialog.getByLabel(row, { exact: true }).innerText()).trim();
+    if (shown !== level) throw new Error(`${row} is "${shown}" and not "${level}"`);
+  }
 }
 
 /** The face the sample data seeds; {@link aSecondClockFace} adds another beside it. */
@@ -679,6 +718,20 @@ export const definitions: ScreenshotDefinition[] = [
       permissions: '[data-testid="api-token-permissions"] [aria-label="All health data"]',
     },
   },
+  ...Object.entries(TOKEN_APPS).map(([id, { label, scopes }]): ScreenshotDefinition => {
+    const set = scopes.map((scope) => TOKEN_ROWS[scope]);
+    const full = scopes.some((scope) => scope === "*");
+    return {
+      id: `api-token-${id}`,
+      route: `/settings/connectors?${TOKEN_APP_PARAMETER}=${id}`,
+      scenario: "patient",
+      // The row that gives full access is the last one of the box.
+      viewport: full ? "desktop-full" : "desktop",
+      prepare: (page) => showsToken(page, label, set),
+      clip: '[data-testid="api-token-dialog"]',
+      alt: `The Create API token box. The label is ${label}. ${set.map(({ row, level }) => `${row} is set to ${level}`).join(", ")}${full ? ", which covers all other permissions" : ", and no other permission is set"}.`,
+    };
+  }),
   ...TOKEN_UPLOADERS.map(({ id, name }): ScreenshotDefinition => ({
     id: `uploader-setup-${id}`,
     route: `/settings/connectors?connect=${id}`,
@@ -1022,6 +1075,15 @@ export const definitions: ScreenshotDefinition[] = [
     },
   },
   {
+    id: "sharing-public-link-new",
+    route: "/settings/members",
+    scenario: "patient",
+    arrange: openNewPublicLink,
+    prepare: settledPublicLink,
+    clip: '[data-testid="public-access-card"]',
+    alt: "The Public access card just after it is switched on. The address is hidden behind dots, with buttons to show it, copy it, and regenerate it. Blood glucose is the only kind of data that is shared, and the time window is the last 24 hours.",
+  },
+  {
     id: "sharing-invite-card",
     route: "/settings/members",
     scenario: "patient",
@@ -1340,5 +1402,25 @@ export const definitions: ScreenshotDefinition[] = [
     scenario: "patient",
     arrange: quietHours,
     alt: "The Do not disturb page. The Manual card has its switch on, with an optional box for when it should switch itself off. The Schedule card has quiet hours switched on from 10:00 PM to 07:00 AM, with a note that the times follow the time zone on your patient record.",
+  },
+  // Last, because the connector stays on in the tenant that the entries share.
+  {
+    id: "connector-dexcom-enabled",
+    route: "/settings/connectors/dexcom",
+    scenario: "patient",
+    arrange: async ({ fetch }) => {
+      await fetch("/api/v4/connectors/config/dexcom/active", {
+        method: "PATCH",
+        body: { isActive: true },
+      });
+      return {};
+    },
+    prepare: async (page) => {
+      await page
+        .locator('[data-testid="connector-enable"] [role="switch"][data-state="checked"]')
+        .waitFor();
+    },
+    clip: '[data-testid="connector-enable"]',
+    alt: "The Enable connector card of the Dexcom connection page, with its switch on.",
   },
 ];

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { SyncPhase } from "#lib/api/index.js";
   import { getStatus as getConnectorStatuses } from "#lib/api/generated/connectorStatus.generated.remote.js";
   import { getGoogleHealth } from "#lib/api/generated/googleHealths.generated.remote.js";
@@ -65,6 +66,8 @@
   import { page } from "$app/state";
   import { replaceState } from "$app/navigation";
   import { withoutQueryParam } from "#lib/navigation/query-param.js";
+  import { TOKEN_APP_PARAMETER, TOKEN_APPS, isTokenAppId } from "#lib/constants/token-apps.js";
+  import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { resolve } from "$app/paths";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
@@ -174,6 +177,10 @@
   let selectedUploader = $state<UploaderApp | null>(null);
   let showSetupDialog = $state(false);
   let apiTokenCreateOpen = $state(false);
+  let tokenPrefill = $state.raw<{ label: string; scopes: readonly string[] }>({
+    label: "",
+    scopes: [],
+  });
 
   let selectedConnectionId = $state<string | null>(null);
   let showDetailDialog = $state(false);
@@ -356,6 +363,31 @@
     const app = apps.find((candidate) => candidate.id === wanted);
     if (app && !handedOff) openUploaderSetup(app);
     else showAddDialog = true;
+  });
+
+  function openTokenCreate(prefill: typeof tokenPrefill) {
+    showAddDialog = false;
+    tokenPrefill = prefill;
+    apiTokenCreateOpen = true;
+  }
+
+  // A link to /settings/connectors?create-token=<app id> opens "Create API token" with the label
+  // and the permissions of that app. Anybody can write the link, so it names an app and nothing
+  // else: the access comes from TOKEN_APPS. A session that must sign in first keeps the parameter,
+  // so the box opens after the sign-in.
+  let askedToSignIn = false;
+  $effect(() => {
+    const wanted = page.url.searchParams.get(TOKEN_APP_PARAMETER);
+    if (wanted === null) return;
+    if (handedOff) {
+      if (!askedToSignIn) untrack(() => void confirmIdentity.request());
+      askedToSignIn = true;
+      return;
+    }
+    const url = withoutQueryParam(page.url, TOKEN_APP_PARAMETER);
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus one param, already resolved
+    if (url) replaceState(url, {});
+    openTokenCreate(isTokenAppId(wanted) ? TOKEN_APPS[wanted] : { label: "", scopes: [] });
   });
 
   async function runManualSync(connectorIds: string[], request: SyncRequestInput) {
@@ -718,17 +750,15 @@
   }
   baseUrl={servicesOverview?.apiEndpoint?.baseUrl}
   onSelectUploader={openUploaderSetup}
-  onCreateToken={() => {
-    showAddDialog = false;
-    apiTokenCreateOpen = true;
-  }}
+  onCreateToken={() => openTokenCreate({ label: "", scopes: ["health.readwrite"] })}
 />
 
 <UploaderSetupDialog bind:open={showSetupDialog} {selectedUploader} />
 
 <ApiTokenCreateDialog
   bind:open={apiTokenCreateOpen}
-  prefillScopes={["health.readwrite"]}
+  prefillLabel={tokenPrefill.label}
+  prefillScopes={tokenPrefill.scopes}
   baseUrl={servicesOverview?.apiEndpoint?.baseUrl}
   onCreated={(grantId) => (createdGrantId = grantId)}
   onCloseAutoFocus={focusCreatedToken}

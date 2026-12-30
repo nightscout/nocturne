@@ -37,7 +37,11 @@
 <div id="{uid}-code">
   {#if image}
     {#await image then src}
-      <img {src} alt="A code with the address of this page" class="mt-3 size-48 rounded-lg" />
+      <img
+        {src}
+        alt="A code with the address of this page"
+        class="mt-3 aspect-square h-auto w-48 max-w-full rounded-lg"
+      />
     {/await}
     <p class="mt-2 max-w-prose text-sm wrap-anywhere text-muted-foreground">
       Open the camera on the other device and point it at the code. It opens {url}

@@ -279,6 +279,70 @@
 			}
 		}
 	},
+	"api-token-loopfollow": {
+		"alt": "The Create API token box. The label is LoopFollow. All permissions is set to Full access, which covers all other permissions.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/api-token-loopfollow.light.webp",
+				"width": 1024,
+				"height": 2792
+			},
+			"dark": {
+				"file": "images/api-token-loopfollow.dark.webp",
+				"width": 1024,
+				"height": 2792
+			}
+		}
+	},
+	"api-token-nightwatch": {
+		"alt": "The Create API token box. The label is Nightwatch. Blood glucose is set to Read, and no other permission is set.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/api-token-nightwatch.light.webp",
+				"width": 1024,
+				"height": 1620
+			},
+			"dark": {
+				"file": "images/api-token-nightwatch.dark.webp",
+				"width": 1024,
+				"height": 1620
+			}
+		}
+	},
+	"api-token-sugarmate": {
+		"alt": "The Create API token box. The label is Sugarmate. Blood glucose is set to Read, and no other permission is set.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/api-token-sugarmate.light.webp",
+				"width": 1024,
+				"height": 1620
+			},
+			"dark": {
+				"file": "images/api-token-sugarmate.dark.webp",
+				"width": 1024,
+				"height": 1620
+			}
+		}
+	},
+	"api-token-sugarpixel": {
+		"alt": "The Create API token box. The label is SugarPixel. Blood glucose is set to Read, and no other permission is set.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/api-token-sugarpixel.light.webp",
+				"width": 1024,
+				"height": 1620
+			},
+			"dark": {
+				"file": "images/api-token-sugarpixel.dark.webp",
+				"width": 1024,
+				"height": 1620
+			}
+		}
+	},
 	"carb-entry-edit": {
 		"alt": "The Edit Record box for a carb entry. A line across the top gives when it was recorded and which app and device sent it; under that are the date and time, the grams of carbohydrate, and boxes for absorption time and carb time, both left empty by a source that reported neither. A Linked Records list at the bottom shows the other records written as part of the same event.",
 		"scale": 2,
@@ -484,6 +548,22 @@
 			},
 			"dark": {
 				"file": "images/connector-dexcom-enable.dark.webp",
+				"width": 1440,
+				"height": 256
+			}
+		}
+	},
+	"connector-dexcom-enabled": {
+		"alt": "The Enable connector card of the Dexcom connection page, with its switch on.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/connector-dexcom-enabled.light.webp",
+				"width": 1440,
+				"height": 256
+			},
+			"dark": {
+				"file": "images/connector-dexcom-enabled.dark.webp",
 				"width": 1440,
 				"height": 256
 			}
@@ -1314,6 +1394,22 @@
 				"y": 1220,
 				"width": 360,
 				"height": 64
+			}
+		}
+	},
+	"sharing-public-link-new": {
+		"alt": "The Public access card just after it is switched on. The address is hidden behind dots, with buttons to show it, copy it, and regenerate it. Blood glucose is the only kind of data that is shared, and the time window is the last 24 hours.",
+		"scale": 2,
+		"variants": {
+			"light": {
+				"file": "images/sharing-public-link-new.light.webp",
+				"width": 1696,
+				"height": 1585
+			},
+			"dark": {
+				"file": "images/sharing-public-link-new.dark.webp",
+				"width": 1696,
+				"height": 1585
 			}
 		}
 	},

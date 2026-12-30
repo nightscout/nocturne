@@ -183,6 +183,19 @@ describe.each(INSTALL_PLACE_IDS)("an own site on %s", (place) => {
     // The preparation is the next part of the plan.
     expect(all("[data-facts] p").map((el) => el.textContent)).toEqual(facts);
   });
+
+  it("says on the plan that the server needs a domain name, until it has one", () => {
+    guide.reachMap();
+    const domain = () => {
+      show(PlanMap, {});
+      return all("[data-domain]").map((el) => el.textContent!.replace(/\s+/g, " ").trim());
+    };
+    expect(domain()).toEqual([
+      "Your server also needs a domain name. A free one is sufficient. The first server step has the full list.",
+    ]);
+    guide.finish(stepOf("get-domain"));
+    expect(domain()).toEqual([]);
+  });
 });
 
 /** Words that only the correct section has, for each step with an own domain. */
