@@ -8,6 +8,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.API.Models.OAuth;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Identity;
@@ -346,7 +347,8 @@ public class OAuthController : ControllerBase
     /// <returns>An <see cref="OAuthTokenResponse"/> on success, or an <see cref="OAuthError"/> on failure.</returns>
     [HttpPost("token")]
     [AllowAnonymous]
-    [EnableRateLimiting("oauth-token")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.OAuthTokenRateLimitPolicy)]
+    [LimitRefreshesByToken]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(typeof(OAuthTokenResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
@@ -928,7 +930,7 @@ public class OAuthController : ControllerBase
     /// <param name="token_type_hint">Optional hint: <c>access_token</c> or <c>refresh_token</c>.</param>
     /// <returns>A <see cref="TokenIntrospectionResponse"/> with <c>active=false</c> for invalid, expired, or revoked tokens.</returns>
     [HttpPost("introspect")]
-    [EnableRateLimiting("oauth-token")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.OAuthTokenRateLimitPolicy)]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(typeof(TokenIntrospectionResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]

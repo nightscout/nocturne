@@ -76,6 +76,12 @@ public class V4WriteScopeGatingTests
         public const string IdentityAndDelegation = "identity/delegation state, governed by RBAC atoms";
 
         /// <summary>
+        /// The push tokens a connected app keeps for itself, held to its person and its grant in every query. They are no
+        /// record, and an app that only reads glucose needs them, so <c>glucose.read</c> and [RequireConnectedApp] admit it.
+        /// </summary>
+        public const string OwnPushToken = "the app's own push token, held to its person and grant";
+
+        /// <summary>
         /// A team: no tenant's data, and no data-category scope names it. Refused to every credential
         /// but the person's own sign-in by [RequireInteractiveSession], and each write finds the team
         /// only through the caller's own membership of it.
@@ -300,6 +306,10 @@ public class V4WriteScopeGatingTests
             // .svx file as an upstream pull request and stores nothing locally.
             ["ContentContributionsController.SubmitContribution"] = NotDataCategory.OutboundOnly,
             ["ContentContributionsController.AcceptRelayedContribution"] = NotDataCategory.AnonymousByDeclaration,
+
+            ["AppPushTokensController.RegisterAppPushToken"] = NotDataCategory.OwnPushToken,
+            ["AppPushTokensController.UpdateAppPushToken"] = NotDataCategory.OwnPushToken,
+            ["AppPushTokensController.RemoveAppPushToken"] = NotDataCategory.OwnPushToken,
 
             ["AlertsController.MarkSeen"] = NotDataCategory.AlertReceipt,
 
