@@ -10,6 +10,7 @@
   import { RadioGroup } from "@nocturne/ui/ui/radio-group";
   import { formatList } from "@nocturne/app/utils/formatting";
   import ChoiceCard from "@nocturne/app/components/wizard/ChoiceCard.svelte";
+  import ChoiceWash from "@nocturne/app/components/wizard/ChoiceWash.svelte";
   import { guide, NAME_LENGTH } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
   import NodeTile from "./NodeTile.svelte";
@@ -333,13 +334,21 @@
                 {#each shown.filter((option) => option.group === group) as option (option.id)}
                   <label
                     for="{uid}-{option.id}"
-                    class="relative block cursor-pointer rounded-lg border-2 p-4 transition-colors hover:bg-accent/50 {chosen.includes(
+                    class="relative isolate block cursor-pointer overflow-hidden rounded-lg border-2 p-4 transition-colors hover:bg-accent/50 {chosen.includes(
                       option.id
                     )
                       ? 'border-primary bg-accent/30'
                       : 'border-border'}"
                   >
-                    {@render content(option)}
+                    <ChoiceWash name={option.id} selected={chosen.includes(option.id)} still />
+                    <!-- As in ChoiceCard: muted copy is too weak on the fill. -->
+                    <span
+                      class="relative block {chosen.includes(option.id)
+                        ? '[--muted-foreground:var(--foreground)]'
+                        : ''}"
+                    >
+                      {@render content(option)}
+                    </span>
                     <span class="absolute right-4 top-4">
                       <Checkbox
                         id="{uid}-{option.id}"
@@ -362,7 +371,7 @@
           class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
         >
           {#each shown as option (option.id)}
-            <ChoiceCard value={option.id} id="{uid}-card-{option.id}">
+            <ChoiceCard value={option.id} id="{uid}-card-{option.id}" stillWash>
               {@render content(option)}
             </ChoiceCard>
           {/each}

@@ -1,21 +1,25 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import { Artwork, seedFromName } from "water-ui";
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
   import { cn } from "#lib/utils/index.js";
-  import { washInterior } from "#lib/watercolour-wash.js";
-  import { incidentalWatercolour } from "#lib/watercolour-deferral.svelte.js";
+  import ChoiceWash from "./ChoiceWash.svelte";
 
   interface Props {
     value: string;
     children: Snippet;
     class?: string;
+    /** Fills the chosen card with the fixed picture; see `still` of ChoiceWash. */
+    stillWash?: boolean;
     [key: string]: unknown;
   }
 
-  let { value, children: content, class: className, ...rest }: Props = $props();
-
-  const wash = incidentalWatercolour();
+  let {
+    value,
+    children: content,
+    class: className,
+    stillWash = false,
+    ...rest
+  }: Props = $props();
 </script>
 
 <!--
@@ -24,22 +28,7 @@
 -->
 <RadioGroup.Card {value} class={cn("isolate overflow-hidden", className)} {...rest}>
   {#snippet children({ checked })}
-    {#if checked && wash.shown}
-      <span
-        aria-hidden="true"
-        data-choice-wash
-        class="pointer-events-none absolute inset-0 opacity-60 dark:opacity-30"
-      >
-        <Artwork
-          artwork="wash"
-          palette="water"
-          seed={seedFromName(value)}
-          fit="fill"
-          crop={washInterior}
-          class="watercolour-incidental size-full"
-        />
-      </span>
-    {/if}
+    <ChoiceWash name={value} selected={checked} still={stillWash} />
     <span
       aria-hidden="true"
       data-choice-dot
