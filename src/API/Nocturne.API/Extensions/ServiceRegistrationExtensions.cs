@@ -1307,6 +1307,9 @@ public static class ServiceRegistrationExtensions
             Nocturne.Core.Contracts.ClientDevices.IClientDeviceService,
             Nocturne.API.Services.ClientDevices.ClientDeviceService>();
 
+        services.Configure<AppPushOptions>(configuration.GetSection(AppPushOptions.SectionName));
+        services.AddScoped<Nocturne.API.Services.AppPush.AppPushTokens>();
+
         // Notification action handlers (scoped -- they may depend on scoped services)
         services.AddScoped<INotificationActionHandler, MealMatchActionHandler>();
 
