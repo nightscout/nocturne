@@ -75,9 +75,10 @@ describe("UploaderSetupDialog API key", () => {
     await expect.element(page.getByText("noc_created")).not.toBeInTheDocument();
   });
 
-  it("adds the scope AAPSClient commands need when the user asks for them", async () => {
+  it("adds the scopes AAPSClient commands need, and says what they show, when the user asks for them", async () => {
     await render(UploaderSetupDialog, { open: true, selectedUploader: AAPS });
 
+    await expect.element(page.getByText(/including the pairing keys/)).toBeVisible();
     await page
       .getByRole("switch", { name: "Let this phone send commands to your AAPS phone" })
       .click();
@@ -86,7 +87,7 @@ describe("UploaderSetupDialog API key", () => {
     await expect.element(page.getByText(/send commands to your AAPS phone\./)).toBeVisible();
     expect(create).toHaveBeenCalledWith({
       label: "AAPSClient",
-      scopes: ["health.read", "therapy.readwrite"],
+      scopes: ["health.read", "therapy.readwrite", "settings.admin"],
     });
   });
 
