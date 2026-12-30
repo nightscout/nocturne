@@ -136,7 +136,12 @@ describe("a person without a site", () => {
       steps: [],
     });
     expect(plan.safeToStopAfter).toBeNull();
-    expect(stepsOf(plan, "site")).toEqual(["sign-up-provider", "open-site", "start-first-run"]);
+    expect(stepsOf(plan, "site")).toEqual([
+      "sign-up-provider",
+      "open-site",
+      "start-first-run",
+      "skip-source-in-setup",
+    ]);
   });
 
   it("is asked where the site runs", () => {
@@ -472,6 +477,7 @@ describe("moving the senders", () => {
     const plan = planFor({ ...NIGHTSCOUT, ...MOVED });
     expect(stepsOf(plan, "glucose")).toEqual([
       "check-nobody-uses-nightscout",
+      "check-alerts",
       "add-connector",
       "enter-account",
       "turn-on-connector",
@@ -479,6 +485,10 @@ describe("moving the senders", () => {
     ]);
     expect(productsOf(plan, "insulin")).toEqual(["glooko"]);
     expect(stepsOf(plan, "insulin")).not.toContain("check-nobody-uses-nightscout");
+    const checks = plan.chapters.flatMap(({ steps }) =>
+      steps.filter(({ kind }) => kind === "check-alerts").map(({ id }) => id)
+    );
+    expect(new Set(checks).size).toBe(2);
     // Glucose has no way of its own here, so the insulin is the first to move.
     const insulin = planFor({ ...NIGHTSCOUT, ...MOVED, sensor: "dexcom-one-plus" });
     expect(stepsOf(insulin, "insulin")[0]).toBe("check-nobody-uses-nightscout");
@@ -706,7 +716,7 @@ describe("the matrix with its later fields", () => {
     ),
     algorithms: catalog.algorithms,
     cloudAccounts: [{ id: "glooko", name: "Glooko" }],
-    apps: ["sugarpixel", "sugarmate", "xdrip", "xdrip4ios"].map((id) => ({
+    apps: ["nightguard", "sugarmate", "xdrip", "xdrip4ios"].map((id) => ({
       id,
       name: id,
       roles: ["display"],
@@ -720,7 +730,7 @@ describe("the matrix with its later fields", () => {
       planFor({ ...NIGHTSCOUT, ...MOVED, followerApps: [app] }, later).chapters.flatMap((c) =>
         c.steps.map(({ id }) => id)
       );
-    const kept = idsWith("sugarpixel").filter((id) => idsWith("xdrip").includes(id));
+    const kept = idsWith("nightguard").filter((id) => idsWith("xdrip").includes(id));
     expect(kept).toContain("nightscout/stop-nightscout");
     expect(kept.filter((id) => /check-(every-app|nobody)/.test(id))).toEqual([]);
   });
@@ -744,11 +754,11 @@ describe("the matrix with its later fields", () => {
   });
 
   it("adds a follower app that only the matrix lists", () => {
-    const followerApps = ["sugarpixel", "sugarmate", "xdrip", "unknown"];
+    const followerApps = ["nightguard", "sugarmate", "xdrip", "unknown"];
     const steps = chapter(planFor({ ...SITE, followerApps }, later), "followers").steps;
     expect(steps.map(({ kind, followerApp }) => [kind, followerApp])).toEqual([
-      ["create-read-token", "sugarpixel"],
-      ["enter-site-in-app", "sugarpixel"],
+      ["create-read-token", "nightguard"],
+      ["enter-site-in-app", "nightguard"],
       ["create-read-token", "xdrip"],
       ["enter-site-in-app", "xdrip"],
     ]);
