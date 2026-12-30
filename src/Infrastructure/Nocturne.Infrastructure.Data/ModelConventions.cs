@@ -54,12 +54,12 @@ internal static class ModelConventions
                 .HasFilter("deleted_at IS NULL");
         }
 
-        // The connector page's per-source count (CountsBySourceAsync, every table in V4RecordTables.All)
+        // The connector page's per-source count (CountsBySourceAsync, every table in V4RecordTables.Attributed)
         // and stats (StatsBySourceAsync, the same tables) read the rows only their Device names as ranges
         // of this index (SourceFilter.Parts). Without it each read goes through the tenant's rows of
         // that table, for every connector on every page load. Rows a connector writes usually carry
         // its id in both handles, so the ranges that leave out DataSource = Device are usually empty.
-        foreach (var entity in V4RecordTables.All
+        foreach (var entity in V4RecordTables.Attributed
                      .Select(t => t.Entity)
                      .Where(typeof(ISourcedEntity).IsAssignableFrom)
                      .Select(t => modelBuilder.Entity(t)))

@@ -21,7 +21,8 @@ public interface IPatientDeviceHistory
     /// <summary>
     /// Gives each device of <paramref name="written"/> that is still to have its history gone through
     /// (<see cref="IPatientDeviceRepository.GetUnexplainedAsync"/>) the records it now explains. The writer calls it once
-    /// all its devices are stored: a record that two of them could have sent is given to neither.
+    /// all its devices are stored: a record that two of them could have sent is given to neither. A deleted device loses
+    /// the sensor sessions inferred for it.
     /// </summary>
     /// <remarks>
     /// A failure is logged and does not keep the devices after it from their records. The job tries the device again
@@ -37,12 +38,6 @@ public interface IPatientDeviceHistory
     /// <returns>When the time of the next device's writer ends, or null when no device is left.</returns>
     /// <exception cref="InvalidOperationException">A device could not be finished. The others were gone through.</exception>
     Task<DateTimeOffset?> ExplainOverdueAsync(CancellationToken ct);
-
-    /// <summary>
-    /// Takes back the sensor sessions inferred for <paramref name="device"/>
-    /// (<see cref="ISensorSessionInferenceService.ForgetDeviceAsync"/>), which is about to be deleted.
-    /// </summary>
-    Task ForgetAsync(PatientDevice device, CancellationToken ct);
 }
 
 /// <inheritdoc />
@@ -73,7 +68,7 @@ internal sealed class PatientDeviceHistory(
     {
         var failed = await ExplainEachAsync(IsOverdue, ct);
         if (failed > 0)
-            throw new InvalidOperationException($"{failed} device(s) could not be given their records.");
+            throw new InvalidOperationException($"The history of {failed} device(s) could not be finished.");
 
         return (await patientDevices.GetUnexplainedAsync(ct)).FirstOrDefault() is { } next
             ? new DateTimeOffset(next.Since, TimeSpan.Zero) + IPatientDeviceRepository.ExplainDelay
@@ -111,39 +106,49 @@ internal sealed class PatientDeviceHistory(
             var finished = false;
             try
             {
-                finished = await ExplainAsync(listed.Device, ct);
+                finished = listed.IsDeleted
+                    ? await RunInferenceAsync(listed.Device, (inference, token) => inference.ForgetDeviceAsync(listed.Device, token), ct)
+                    : await ExplainAsync(listed.Device, ct);
             }
             finally
             {
                 // Also for a run that failed or was canceled, which can have written some of the sessions.
-                await SettleAsync(listed, finished && !reader.IsHistoryClamped, CancellationToken.None);
+                await SettleAsync(listed, finished && !IsToBeDoneAgain(listed), CancellationToken.None);
             }
 
             return finished;
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
-            logger.LogError(ex, "Failed to give device {DeviceId} its records", listed.Device.Id);
+            logger.LogError(ex, "Failed to go through the history of device {DeviceId}", listed.Device.Id);
             return false;
         }
     }
 
     /// <summary>
+    /// Whether the job goes through the device after its writer did: the writer does not read the older records, or the
+    /// live inference pass can have read the device before it was deleted and write a session after.
+    /// </summary>
+    private bool IsToBeDoneAgain(UnexplainedDevice device) =>
+        reader.IsHistoryClamped || (device.IsDeleted && !IsOverdue(device));
+
+    /// <summary>
     /// Takes the device out of the list when <paramref name="finished"/>. One that is no longer listed as
     /// <paramref name="listed"/> was changed, deleted or finished by another run meanwhile, so sensor sessions of the
-    /// older version can have been written last: it is listed again, or loses its sessions when it was deleted.
+    /// older version can have been written last: it is listed again.
     /// </summary>
     private async Task SettleAsync(UnexplainedDevice listed, bool finished, CancellationToken ct)
     {
         var asListed = finished
             ? await patientDevices.MarkExplainedAsync(listed, ct)
             : await IsStillListedAsync(listed, ct);
-        if (!asListed && !await patientDevices.MarkUnexplainedAsync(listed.Device.Id, ct))
-            await ForgetAsync(listed.Device, ct);
+        if (!asListed)
+            await patientDevices.MarkUnexplainedAsync(listed.Device.Id, ct);
     }
 
     private async Task<bool> IsStillListedAsync(UnexplainedDevice device, CancellationToken ct) =>
-        (await patientDevices.GetUnexplainedAsync(ct)).Any(d => d.Device.Id == device.Device.Id && d.Since == device.Since);
+        (await patientDevices.GetUnexplainedAsync(ct)).Any(
+            d => (d.Device.Id, d.Since, d.IsDeleted) == (device.Device.Id, device.Since, device.IsDeleted));
 
     /// <remarks>
     /// The inference runs for a device of every category: one that was a CGM before the change still has sensor
@@ -154,11 +159,6 @@ internal sealed class PatientDeviceHistory(
         var given = await reattribution.ReattributeForDeviceAsync(device, ct) is not null;
         return await RunInferenceAsync(device, (inference, token) => inference.InferHistoryAsync(device, token), ct) && given;
     }
-
-    public Task ForgetAsync(PatientDevice device, CancellationToken ct) =>
-        device.DeviceCategory == DeviceCategory.CGM
-            ? RunInferenceAsync(device, (inference, token) => inference.ForgetDeviceAsync(device, token), ct)
-            : Task.CompletedTask;
 
     /// <summary>The device is saved whether or not this works, so a failure is logged and does not reach the caller.</summary>
     private async Task<bool> RunInferenceAsync(

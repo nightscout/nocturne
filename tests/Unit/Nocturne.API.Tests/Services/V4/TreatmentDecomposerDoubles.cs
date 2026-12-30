@@ -73,6 +73,7 @@ internal static partial class TreatmentDecomposerDoubles
             new RemovedPumpEvents(
                 stateSpans, deviceEvent ??= Mock.Of<IDeviceEventRepository>(), pumpSnapshots ??= new PumpSnapshotRepository(contexts, audit, NullLogger<PumpSnapshotRepository>.Instance),
                 new PumpModeFolder(pumpSnapshots, stateSpans, deviceEvent)),
+            pumpSnapshots,
             profileActivationWriter ?? ProfileActivationTestDeps.Writer(profileActivations),
             foods ?? Mock.Of<ITreatmentFoodService>(),
             foodLogHolds ?? new FoodLogCarbHolds(carbIntake, audit),

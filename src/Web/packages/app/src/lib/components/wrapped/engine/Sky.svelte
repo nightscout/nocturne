@@ -2,16 +2,17 @@
   The sky the dot field's stars sit in: a gradient and a low glow that move from dusk to dawn as
   the chapters pass, and a painted horizon in each chapter's palette.
 
-  A chapter's sky fades in over the one before, and its horizon fades in over the last one, so a
-  chapter change only composites. The story's horizons load together, so each is ready before its
-  chapter.
+  A chapter's sky fades in over the one before, its horizon fades in over the last one, and the
+  shade behind the words fades and stretches, so a change only composites. The story's horizons
+  load together, so each is ready before its chapter.
 -->
 <script lang="ts">
   import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { prefersReducedMotion } from "svelte/motion";
-  import { CHAPTERS, wordsOnDawn } from "./chapters.js";
+  import { CHAPTERS } from "./chapters.js";
   import type { ChapterId } from "./chapter-ids.js";
+  import { shadeFor } from "./shade.js";
   import { HORIZONS, type HorizonPalette } from "./paintings.js";
   import { imageSettled } from "#lib/utils/image-settled.js";
   import { incidentalWatercolour } from "#lib/watercolour-deferral.svelte.js";
@@ -19,10 +20,13 @@
   let {
     chapter,
     ahead = [],
+    wordsEnd = 0.75,
   }: {
     chapter: ChapterId;
     /** The story's horizon palettes in chapter order, loaded before their chapters. */
     ahead?: readonly HorizonPalette[];
+    /** Where the words of the page end, as a share of the screen's height. */
+    wordsEnd?: number;
   } = $props();
 
   const palette = $derived(CHAPTERS[chapter].palette);
@@ -78,7 +82,7 @@
       {@attach imageSettled({ loaded: () => loaded.add(p) })}
     />
   {/each}
-  <div class={["shade", { dawn: wordsOnDawn(chapter) }]}></div>
+  <div class="shade" style:--shade={shadeFor(chapter, wordsEnd)} style:--words-end={wordsEnd}></div>
 </div>
 
 <style>
@@ -143,22 +147,27 @@
   .horizon.shown {
     opacity: 0.75;
   }
-  /* The words of a phone held sideways reach down to the light of dawn. */
+  /*
+   * Keeps the night behind the words, and leaves the light under them. At its full height the words
+   * end at the bottom of the screen, five sixths of the way down.
+   */
   .shade {
-    display: none;
     position: absolute;
-    inset: 0;
-    background: linear-gradient(to bottom, rgb(7 12 32 / 0.25), rgb(7 12 32 / 0.74));
-    opacity: 0;
-    transition: opacity 1.8s ease;
-  }
-  .shade.dawn {
-    opacity: 1;
-  }
-  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
-    .shade {
-      display: block;
-    }
+    inset: 0 0 auto;
+    height: 120%;
+    opacity: var(--shade);
+    transform: scaleY(var(--words-end));
+    transform-origin: top;
+    background: linear-gradient(
+      to bottom,
+      rgb(7 12 32 / 0.2),
+      rgb(7 12 32) 66%,
+      rgb(7 12 32) calc(100% / 1.2),
+      transparent
+    );
+    transition:
+      opacity 900ms ease,
+      transform 900ms ease;
   }
   @media (prefers-reduced-motion: reduce) {
     .shade {

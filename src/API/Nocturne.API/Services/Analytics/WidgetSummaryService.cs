@@ -172,7 +172,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         if (await _canonicalGlucose.GetPrimaryAsync(now.ToUtcDateTime(), cancellationToken) is { } primary)
             return MapPrimaryToGlucoseReading(primary);
 
-        if ((await ReadGlucoseAsync(hours: 0, now, cancellationToken)).FirstOrDefault() is not { } newest)
+        if ((await ReadGlucoseAsync(hours: 0, now, cancellationToken)).FirstOrDefault() is not { } newest || !HasValue(newest))
             return null;
         var reading = MapEntryToGlucoseReading(newest);
         reading.Delta = null;
@@ -207,7 +207,9 @@ public class WidgetSummaryService : IWidgetSummaryService
 
     /// <summary>
     /// Sets <paramref name="primary"/>, or without one the newest of <paramref name="entries"/>, as the current reading
-    /// and the entries before it as the history.
+    /// and the entries before it as the history. A reading without a value is stored as 0 and is in neither. When it is
+    /// the newest there is no current reading: a null value in one would make an installed widget drop the whole
+    /// summary, and an older reading is not the current one.
     /// </summary>
     private static void ProcessGlucoseReadings(V4SummaryResponse response, List<Entry> entries, SensorGlucose? primary)
     {
@@ -218,7 +220,7 @@ public class WidgetSummaryService : IWidgetSummaryService
                 primary.Mills + (long)CanonicalGlucoseService.PrimarySendsWithin.TotalMilliseconds;
             // A history that ran on past the current reading would draw a line back in time.
             response.History = entries
-                .Where(e => e.Mills < primary.Mills)
+                .Where(e => e.Mills < primary.Mills && HasValue(e))
                 .OrderBy(e => e.Mills)
                 .Select(MapEntryToGlucoseReading)
                 .ToList();
@@ -231,14 +233,16 @@ public class WidgetSummaryService : IWidgetSummaryService
         }
 
         var currentEntry = entries.First();
-        response.Current = MapEntryToGlucoseReading(currentEntry);
+        response.Current = HasValue(currentEntry) ? MapEntryToGlucoseReading(currentEntry) : null;
 
         response.History = entries
-            .Where(e => e.Id != currentEntry.Id)
+            .Where(e => e.Id != currentEntry.Id && HasValue(e))
             .OrderBy(e => e.Mills)
             .Select(MapEntryToGlucoseReading)
             .ToList();
     }
+
+    private static bool HasValue(Entry entry) => entry.GlucoseMgdl() > 0;
 
     private async Task ClassifyCurrentReadingAsync(
         V4SummaryResponse response,

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { browser } from "$app/env";
-  import { goto } from "$app/navigation";
+  import { beforeNavigate, goto } from "$app/navigation";
   import { resolve } from "$app/paths";
   import { page } from "$app/state";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
-  import { onMount, tick } from "svelte";
+  import { onMount, tick, untrack } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
@@ -12,6 +12,7 @@
   import Cable from "@lucide/svelte/icons/cable";
   import ShieldAlert from "@lucide/svelte/icons/shield-alert";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { completeOnboarding } from "#lib/api/generated/passkeys.generated.remote.js";
   import { markSetupComplete } from "./setup.remote";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { Progress } from "#lib/components/ui/progress/index.js";
@@ -32,6 +33,7 @@
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { resumeMigration, startOrResumeMigration } from "./migration-session";
   import { clearSetupProgress, readSetupProgress, writeSetupProgress } from "./setup-progress";
+  import type { SetupResume } from "./setup-resume";
   import { setupRefusalMessage } from "./setup-refusal.svelte";
   import { holdsUnsavedSignIn } from "#lib/components/auth/unsaved-sign-in.js";
   import { FormError } from "#lib/forms/index.js";
@@ -46,6 +48,12 @@
 
   import StepSidebar from "./StepSidebar.svelte";
   import SetupChrome from "./SetupChrome.svelte";
+  import PlanInSteps from "#lib/setup-plan/PlanInSteps.svelte";
+  import { connectedSources, planParts, type PlanSteps } from "#lib/setup-plan/plan-marks.js";
+  import PlanQuestion from "#lib/setup-plan/PlanQuestion.svelte";
+  import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+  import { plannedProducts } from "#lib/setup-plan/plan-meaning.svelte.js";
+  import { satisfiesScope } from "#lib/authorization/scopes.js";
   import TenantIdentity from "./steps/TenantIdentity.svelte";
   import AccountCreation from "./steps/AccountCreation.svelte";
   import WhoFor from "./steps/WhoFor.svelte";
@@ -59,6 +67,13 @@
   import Finish, { type ImportResult, type SourceResult } from "./steps/Finish.svelte";
   import StepArtwork, { type StepArt } from "./StepArtwork.svelte";
   import { retainQuery } from "#lib/api/retain-query.svelte.js";
+
+  let {
+    onAtEnd,
+  }: {
+    /** Told true once the end of setup is recorded and on screen, and false when the person goes on. */
+    onAtEnd?: (atEnd: boolean) => void;
+  } = $props();
 
   // Auth check is handled server-side in +page.server.ts:
   // - setupRequired=true → show two-step setup (tenant identity → account creation)
@@ -114,7 +129,12 @@
   }
 
   // ── State ───────────────────────────────────────────────────────────
-  let path = $state<"fresh" | "migration">("fresh");
+  /** Null until the person selects a path or goes on from the step that asks for it. */
+  let pickedPath = $state<"fresh" | "migration" | null>(null);
+  const path = $derived(
+    pickedPath ??
+      (plannedProducts(guidePlan.accepted, "migration").length > 0 ? "migration" : "fresh")
+  );
   let stepIndex = $state(0);
   let furthestStep = $state(0);
   let selectedConnectorId = $state<string | null>(null);
@@ -189,6 +209,8 @@
     ],
   } as const satisfies Record<string, readonly StepDef[]>);
 
+  /** The step that asks for the path. It and those before it are the same on each path. */
+  const PATH_STEP = 1;
   const steps = $derived(STEPS[path]);
   const currentStep = $derived(steps[stepIndex]);
 
@@ -240,14 +262,20 @@
           behavior: prefersReducedMotion.current ? "auto" : "smooth",
         });
       }
-      const heading = stepCard.querySelector<HTMLElement>("h1");
-      if (heading) {
-        heading.tabIndex = -1;
-        heading.focus({ preventScroll: true });
-      }
+      focusHeading();
     });
   });
 
+  function focusHeading() {
+    const heading = stepCard?.querySelector<HTMLElement>("h1");
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+
+  const importStopped = $derived(
+    currentStep?.id === "import" && (importResult === "failed" || migrationStartError !== undefined)
+  );
   const importBlocking = $derived(activeStep?.id === "import" && !importSettled);
 
   function handleJumpToStep(index: number) {
@@ -266,17 +294,95 @@
   // ── Navigation ──────────────────────────────────────────────────────
   // A fresh ImportProgress settles again on its own, so leaving the step forgets it.
   function goToStep(index: number) {
+    if (index > PATH_STEP) pickedPath = path;
     stepIndex = index;
     furthestStep = Math.max(furthestStep, index);
     importSettled = false;
+    resumed = false;
   }
 
   /** The steps after this one belong to the path, so another path has not reached any of them. */
   function choosePath(chosen: "fresh" | "migration") {
-    if (chosen === path) return;
-    path = chosen;
-    furthestStep = stepIndex;
+    if (chosen !== path) furthestStep = stepIndex;
+    pickedPath = chosen;
   }
+
+  // ── Plan of the setup guide ─────────────────────────────────────────
+  // The first account of a site owns it, and its permissions come only with the next page load.
+  const ownsSite = $derived(
+    !setupRequired && (accountCreated || satisfiesScope(page.data?.effectivePermissions ?? [], "*"))
+  );
+
+  const MIGRATION_CONNECTOR = "nightscout";
+
+  // The list of connectors was read before a source is saved here, so a save counts by itself.
+  let savedSources = $state.raw<string[]>([]);
+  const connectedNow = $derived(
+    new Set([
+      ...connectedSources(servicesData?.availableConnectors ?? [], activeDataSources),
+      ...savedSources,
+      ...(nightscoutConnected ? [MIGRATION_CONNECTOR] : []),
+    ])
+  );
+
+  const planNow = $derived(
+    planParts(guidePlan.accepted, {
+      stage: "core",
+      connected: connectedNow,
+      nightscout: path === "migration",
+    })
+  );
+
+  const planSteps = $derived.by<PlanSteps>(() => {
+    const indexOf = (step: string) => {
+      const index = steps.findIndex(({ id }) => id === step);
+      return index < 0 ? null : index;
+    };
+    return {
+      current: stepIndex,
+      path: PATH_STEP,
+      connect: indexOf("connect"),
+      source: indexOf("cgm"),
+      configuring:
+        currentStep?.id === "sync" ? (selectedConnectorId ?? selectedUploader?.id ?? null) : null,
+    };
+  });
+
+  // ── What the site already has ───────────────────────────────────────
+  const resume: SetupResume | null = page.data?.resume ?? null;
+  const resumePath =
+    resume?.step === "finish" ? resume.path : resume?.step ? "migration" : undefined;
+  let resumed = $state(false);
+
+  /** Opens the first step that is still to do, for a person who comes back without a place here. */
+  function openAtResume(point: SetupResume) {
+    pickedPath = resumePath ?? null;
+    stepIndex = steps.findIndex(({ id }) => id === point.step);
+    furthestStep = stepIndex;
+    nightscoutConnected = point.step === "units" || ("nightscout" in point && point.nightscout);
+    if (point.step === "import") migrationJobId = point.jobId;
+    if (point.step === "finish") {
+      if (point.path === "migration") importResult = point.importResult;
+      else sourceResult = point.source;
+    }
+    resumed = true;
+  }
+
+  // Before the first render, so the server already sends the right step.
+  if (resume) untrack(() => openAtResume(resume));
+
+  const alreadyDone = $derived.by(() => {
+    if (!resumed || resume?.step !== "units") return null;
+    return resume.startsImport
+      ? "Nightscout is already connected. The import starts after this step."
+      : "Nightscout is already connected.";
+  });
+
+  /** What the import step says of an import that was there before the page opened. */
+  const foundImport = $derived.by(() => {
+    if (!resumed || resume?.step !== "import") return undefined;
+    return resume.live ? "running" : "stopped";
+  });
 
   // ── Progress over a reload ──────────────────────────────────────────
   let progressRestored = $state(false);
@@ -290,8 +396,14 @@
 
   async function restoreProgress() {
     const stored = readSetupProgress(STEPS);
-    if (!stored) return;
-    path = stored.path;
+    if (!stored || isBehindSite(stored)) {
+      if (resume?.step === "import" && resume.live) watchImport(resume.jobId);
+      return;
+    }
+    resumed = false;
+    migrationJobId = undefined;
+    recorded = stored.recorded && page.data?.hub === true;
+    pickedPath = stored.path;
     furthestStep = stored.furthest;
     sourceResult = stored.source;
     importResult = stored.importResult;
@@ -303,19 +415,35 @@
     if (id === "sync" && !selectedConnectorId) stepIndex = stored.step - 1;
     else if (id === "import" && nightscoutConnected) await restoreImport(stored.step);
     else stepIndex = stored.step;
+    resumed = path === resumePath && currentStep?.id === resume?.step;
   }
 
   /**
-   * Goes on watching the import this session started. A reload is no request to start one, so with
-   * none to watch the person is on the step before, whose Continue starts it.
+   * Whether setup went further in another browser than here. A tab that is on another path, or that
+   * still gets a source, keeps its place: the person is at work there.
+   */
+  function isBehindSite(stored: NonNullable<ReturnType<typeof readSetupProgress>>) {
+    if (!resume) return false;
+    if (stored.path === null) return true;
+    if (stored.path !== "migration" || resumePath !== "migration") return false;
+    const furthest = steps[stored.furthest]?.id;
+    if (furthest === "connect" && resume.step === "units" && !resume.secret) return false;
+    return stored.furthest < steps.findIndex(({ id }) => id === resume.step);
+  }
+
+  /**
+   * Goes on watching the import of this setup, or shows the one that stopped. A reload is no
+   * request to start one, so with neither the person is on the step before, whose Continue starts
+   * it.
    */
   async function restoreImport(importIndex: number) {
     stepIndex = importIndex - 1;
     navigating = true;
     try {
       migrationJobId = await resumeMigration().catch(() => undefined);
-      if (!migrationJobId) return;
-      watchImport(migrationJobId);
+      if (migrationJobId) watchImport(migrationJobId);
+      else if (resume?.step === "import" && !resume.live) migrationJobId = resume.jobId;
+      else return;
       goToStep(importIndex);
     } finally {
       navigating = false;
@@ -323,26 +451,74 @@
   }
 
   $effect(() => {
-    if (!progressRestored || setupRequired) return;
+    if (!progressRestored || setupRequired || left) return;
     const step = steps[stepIndex];
     const furthest = steps[furthestStep];
     if (!step || !furthest) return;
     writeSetupProgress({
-      path,
+      path: pickedPath,
       step: step.id,
       furthest: furthest.id,
       connector:
         path === "fresh" ? selectedConnectorId : nightscoutConnected ? MIGRATION_CONNECTOR : null,
       source: sourceResult,
       importResult,
+      recorded,
     });
   });
 
-  /** Records setup as finished. A finished setup has no progress to go back to. */
+  // ── The end of setup ────────────────────────────────────────────────
+  let recorded = $state(false);
+  let recordFailed = $state(false);
+  const atEnd = $derived(currentStep?.id === "finish");
+
+  $effect(() => {
+    if (progressRestored && atEnd) untrack(() => void recordAtEnd());
+  });
+
+  // The person can close the page here, so the end is recorded on arrival. The cookies that let this
+  // browser into the app and end its setup of the site belong to leaving (`markSetupComplete`).
+  async function recordAtEnd() {
+    if (recorded) return;
+    recordFailed = false;
+    try {
+      await completeOnboarding();
+      recorded = true;
+      recordFailed = false;
+    } catch {
+      // The finish step words any refusal the same way, and its button tries again.
+      recordFailed = !recorded;
+    }
+  }
+
+  $effect(() => {
+    if (recorded) untrack(() => onAtEnd?.(true));
+  });
+
+  let left = $state(false);
+
+  /** A setup that is recorded and left has no place to go back to. */
+  function forgetProgress() {
+    left = true;
+    clearSetupProgress();
+  }
+
+  // A reload keeps the end on screen. Going on to another page is the end of it.
+  beforeNavigate(({ willUnload }) => {
+    if (recorded && !willUnload) forgetProgress();
+  });
+
+  /** Records setup as complete on the way out, and says whether the server has it. */
   async function finishSetup() {
-    const result = await markSetupComplete();
-    if (result?.completed) clearSetupProgress();
-    return result;
+    try {
+      const result = await markSetupComplete();
+      recorded ||= result?.completed === true;
+    } catch {
+      // The next line tells the person, and the same button tries again.
+    }
+    recordFailed = !recorded;
+    if (recorded) forgetProgress();
+    return recorded;
   }
 
   function handleBack() {
@@ -433,14 +609,9 @@
 
   // The core ends on the setup hub, which /setup serves only once the server has recorded the
   // core as complete; until then /setup is still the core, so a failure stays here to be retried.
-  let continueFailed = $state(false);
   async function handleContinueToHub() {
-    continueFailed = false;
-    const result = await finishSetup().catch(() => undefined);
-    if (!result?.completed) {
-      continueFailed = true;
-      return;
-    }
+    if (!(await finishSetup())) return;
+    onAtEnd?.(false);
     await goto(resolve("setup"), { refreshAll: true });
   }
 
@@ -463,6 +634,10 @@
     handleNext();
   }
 
+  function goToConnect() {
+    goToStep(steps.findIndex((s) => s.id === "connect"));
+  }
+
   function goToFinish() {
     const finishIdx = steps.findIndex((s) => s.id === "finish");
     if (finishIdx >= 0) goToStep(finishIdx);
@@ -470,21 +645,22 @@
 
   function handleConnectorSaved() {
     sourceResult = "connector-saved";
+    if (selectedConnectorId) savedSources = [...savedSources, selectedConnectorId];
     goToFinish();
   }
 
   function handleUploaderReceiving() {
     sourceResult = "uploader-receiving";
+    if (selectedUploader?.id) savedSources = [...savedSources, selectedUploader.id];
     goToFinish();
   }
 
   // The Nightscout history import is started from the saved connector. It lives here (a
   // deliberate action after the user connects their source) rather than auto-firing inside the
   // progress view, so it runs in the onboarding tenant's own request context.
-  const MIGRATION_CONNECTOR = "nightscout";
 
-  // startOrResumeMigration reuses a job still in flight or one this session completed, so a
-  // failed job is replaced rather than watched again.
+  // startOrResumeMigration reuses an import that is running or that finished, so a failed one is
+  // replaced rather than watched again.
   async function startImport() {
     if (path !== "migration" || !nightscoutConnected) return;
     try {
@@ -508,8 +684,7 @@
   // the app's own notice follows the rest of the run. Where the server cannot record setup as
   // finished, the finish step says the same and offers the retry.
   async function handleRecentDataReady() {
-    const result = await finishSetup().catch(() => undefined);
-    if (!result?.completed) {
+    if (!(await finishSetup())) {
       goToFinish();
       return;
     }
@@ -522,6 +697,7 @@
 
   async function retryImport() {
     retryingImport = true;
+    resumed = false;
     try {
       await startImport();
       importSettled = false;
@@ -530,6 +706,9 @@
     } finally {
       retryingImport = false;
     }
+    // The button that had the focus is gone.
+    await tick();
+    focusHeading();
   }
 </script>
 
@@ -561,265 +740,301 @@
       </div>
     </div>
   {:else}
-    <div class="@container/wizard">
-      <div
-        class="w-full max-w-280 mx-auto grid grid-cols-1 gap-6 @4xl/wizard:grid-cols-[240px_minmax(0,1fr)] @4xl/wizard:gap-10 @6xl/wizard:grid-cols-[320px_minmax(0,1fr)] @6xl/wizard:gap-14 items-start"
+    <div class="mx-auto w-full max-w-280">
+      <PlanQuestion
+        stage="core"
+        owner={ownsSite}
+        known={{ connected: connectedNow, nightscout: path === "migration" }}
       >
-        <aside class="@4xl/wizard:sticky @4xl/wizard:top-8">
-          <StepSidebar
-            path={setupRequired ? "fresh" : path}
-            currentStep={activeIndex}
-            furthestStep={activeFurthest}
-            steps={activeSteps}
-            {voice}
-            onJumpToStep={handleJumpToStep}
-          />
-        </aside>
-
-        <section
-          bind:this={stepCard}
-          class="@container/card relative rounded-3xl border bg-card text-card-foreground shadow-sm overflow-clip @4xl/wizard:min-h-135 flex flex-col"
-        >
+        {#snippet inUse()}<PlanInSteps parts={planNow} steps={planSteps} />{/snippet}
+        <div class="@container/wizard">
           <div
-            class="flex items-center justify-between flex-wrap gap-2.5 px-4 py-3.5 @xl/card:px-7 @xl/card:py-5 border-b"
+            class="w-full max-w-280 mx-auto grid grid-cols-1 gap-6 @4xl/wizard:grid-cols-[240px_minmax(0,1fr)] @4xl/wizard:gap-10 @6xl/wizard:grid-cols-[320px_minmax(0,1fr)] @6xl/wizard:gap-14 items-start"
           >
-            <div class="flex items-center gap-3 text-xs text-muted-foreground">
-              <span>Step {activeIndex + 1} of {activeSteps.length}</span>
-              <span aria-hidden="true">·</span>
-              <span>{activeStep?.short}</span>
-            </div>
-            <div class="flex items-center gap-3">
-              {#if !setupRequired}
-                <Badge variant="secondary">
-                  {#if path === "migration"}
-                    <Cable />
-                    Nightscout migration
-                  {:else}
-                    <Sprout />
-                    Fresh start
-                  {/if}
-                </Badge>
-              {/if}
-              <Progress value={progressPct} class="h-1 w-30" aria-label="Setup progress" />
-            </div>
-          </div>
-
-          <div
-            class="flex-1 px-1 py-3 @lg/card:px-5 @max-4xl/wizard:[&_:is(input,select,textarea,[role=combobox],[role=radio])]:scroll-mb-24"
-          >
-            <StepArtwork
-              art={activeStep?.art ?? "welcome"}
-              progress={artProgress}
-              class="mx-auto mt-4 size-28 @xl/card:size-40 @4xl/wizard:size-48"
-            />
-            {#if setupRequired}
-              <FormError issues={refusal} focusOnShow class="mx-4 mt-4" />
-            {/if}
-            {#if activeStep?.id === "tenant"}
-              <TenantIdentity onComplete={handleTenantCreated} />
-            {:else if activeStep?.id === "account"}
-              <AccountCreation onComplete={handleAccountCreated} onAttempt={handleAccountAttempt} />
-            {:else if activeStep?.id === "who"}
-              <WhoFor
-                bind:relationship={() => relationship, (value) => (chosenRelationship = value)}
-                bind:patientName={() => patientName, (value) => (chosenName = value)}
-                error={relationshipError}
-              />
-            {:else if activeStep?.id === "path"}
-              <PathChoice bind:path={() => path, choosePath} {voice} />
-            {:else if activeStep?.id === "units"}
-              <UnitsAndTimezone
-                bind:units={() => units, (value) => (chosenUnits = value)}
-                bind:timezone={() => timezone, (value) => (chosenTimezone = value)}
-                timezoneDetected={chosenTimezone === undefined && !unitsAnswer?.timezone}
-                nightscout={unitsAnswer?.nightscout}
-                nightscoutUnavailable={unitsAnswer?.nightscoutUnavailable}
+            <aside class="@4xl/wizard:sticky @4xl/wizard:top-8">
+              <StepSidebar
+                path={setupRequired ? "fresh" : path}
+                currentStep={activeIndex}
+                furthestStep={activeFurthest}
+                steps={activeSteps}
                 {voice}
-                error={unitsError}
+                onJumpToStep={handleJumpToStep}
               />
-            {:else if activeStep?.id === "connect"}
-              <NightscoutConnect
-                onComplete={() => {
-                  nightscoutConnected = true;
-                  migrationStartError = undefined;
-                  handleNext();
-                }}
-              />
-            {:else if activeStep?.id === "cgm"}
-              <div class="@container flex flex-col gap-8 px-4 py-8">
-                <div class="flex flex-col items-center gap-4 text-center">
-                  <h1
-                    class="font-brand font-hairline leading-tight tracking-tight text-3xl @lg:text-4xl @min-[40rem]:text-5xl"
-                  >
-                    Connect a <em class="not-italic font-light text-primary">data source</em>.
-                  </h1>
-                  <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
-                    {#if voice.kind === "self"}
-                      Choose a cloud service or phone app to start sending your glucose and
-                      treatment data to Nocturne. You can connect more later.
-                    {:else if voice.kind === "named"}
-                      Choose a cloud service or phone app to start sending {voice.name}'s glucose
-                      and treatment data to Nocturne. You can connect more later.
-                    {:else}
-                      Choose a cloud service or phone app to start sending the glucose and treatment
-                      data to Nocturne. You can connect more later.
-                    {/if}
-                  </p>
-                </div>
-                <DataSourceSelectionView
-                  {connectors}
-                  {uploaderApps}
-                  dataSources={activeDataSources}
-                  isLoading={servicesLoading}
-                  loadError={null}
-                  onSelectConnector={handleSelectConnector}
-                  onSelectUploader={handleSelectUploader}
-                  onSkip={goToFinish}
-                  signInRequiredForApps={isHandedOffSession()}
-                />
-              </div>
-            {:else if activeStep?.id === "sync"}
-              <div class="@container flex flex-col gap-8 px-4 py-8">
-                {#if selectedConnectorId}
-                  <div class="flex flex-col items-center gap-4 text-center">
-                    <h1
-                      class="font-brand font-hairline leading-tight tracking-tight text-3xl @lg:text-4xl @min-[40rem]:text-5xl"
-                    >
-                      Configure your <em class="not-italic font-light text-primary">connection</em>.
-                    </h1>
-                    <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
-                      {#if voice.kind === "self"}
-                        Enter your credentials and we will start syncing your data.
-                      {:else if voice.kind === "named"}
-                        Enter the service's sign-in details and we will start syncing
-                        {voice.name}'s data.
-                      {:else}
-                        Enter the service's sign-in details and we will start syncing the data.
-                      {/if}
-                    </p>
-                  </div>
-                  <ConnectorSetup
-                    connectorId={selectedConnectorId}
-                    variant="setup"
-                    primaryAction="save-and-finish"
-                    showToggle={false}
-                    showDangerZone={false}
-                    onComplete={handleConnectorSaved}
-                    onCancel={handleBack}
-                  />
-                {:else if selectedUploader}
-                  <div class="flex flex-col items-center gap-4 text-center">
-                    <h1
-                      class="font-brand font-hairline leading-tight tracking-tight text-3xl @lg:text-4xl @min-[40rem]:text-5xl"
-                    >
-                      Set up the <em class="not-italic font-light text-primary">app</em>.
-                    </h1>
-                    <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
-                      Follow the steps below to connect the phone app to Nocturne.
-                    </p>
-                  </div>
-                  <UploaderSetupView
-                    app={selectedUploader}
-                    setupResponse={uploaderSetupResponse}
-                    onBack={handleBack}
-                    onConnected={handleUploaderReceiving}
-                  />
-                {:else}
-                  <p class="px-4 py-8 text-center text-muted-foreground">
-                    No data source selected. Go back to choose one.
-                  </p>
-                {/if}
-              </div>
-            {:else if activeStep?.id === "import"}
-              {#key importAttempt}
-                <ImportProgress
-                  jobId={migrationJobId}
-                  startError={migrationStartError}
-                  {voice}
-                  onProgressChange={(pct) => (importProgress = pct)}
-                  onResult={(result) => (importResult = result)}
-                  onSettled={() => (importSettled = true)}
-                  onRecentReady={handleRecentDataReady}
-                  onComplete={goToFinish}
-                />
-              {/key}
-            {:else if activeStep?.id === "finish"}
-              <Finish
-                {path}
-                source={sourceResult}
-                {importResult}
-                {voice}
-                onContinue={handleContinueToHub}
-                {continueFailed}
-                onTakeTour={handleTakeTour}
-              />
-            {/if}
-          </div>
+            </aside>
 
-          {#if !setupRequired}
-            <div
-              class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 @xl/card:px-7 @xl/card:py-4.5 border-t bg-background @4xl/wizard:bg-muted/40 sticky bottom-0 z-10 @4xl/wizard:static"
+            <section
+              bind:this={stepCard}
+              class="@container/card relative rounded-3xl border bg-card text-card-foreground shadow-sm overflow-clip @4xl/wizard:min-h-135 flex flex-col"
             >
-              <div class="empty:hidden">
-                {#if stepIndex > 0 && currentStep?.id !== "finish" && !importBlocking}
-                  <Button variant="outline" onclick={handleBack}>
-                    <ArrowLeft class="h-4 w-4" />
-                    Back
-                  </Button>
+              <div
+                class="flex items-center justify-between flex-wrap gap-2.5 px-4 py-3.5 @xl/card:px-7 @xl/card:py-5 border-b"
+              >
+                <div class="flex items-center gap-3 text-xs text-muted-foreground">
+                  <span>Step {activeIndex + 1} of {activeSteps.length}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{activeStep?.short}</span>
+                </div>
+                <div class="flex items-center gap-3">
+                  {#if !setupRequired}
+                    <Badge variant="secondary">
+                      {#if path === "migration"}
+                        <Cable />
+                        Nightscout migration
+                      {:else}
+                        <Sprout />
+                        Fresh start
+                      {/if}
+                    </Badge>
+                  {/if}
+                  <Progress value={progressPct} class="h-1 w-30" aria-label="Setup progress" />
+                </div>
+              </div>
+
+              <div
+                class="flex-1 px-1 py-3 @lg/card:px-5 @max-4xl/wizard:[&_:is(input,select,textarea,[role=combobox],[role=radio])]:scroll-mb-24"
+              >
+                <StepArtwork
+                  art={activeStep?.art ?? "welcome"}
+                  progress={artProgress}
+                  class="mx-auto mt-4 size-28 @xl/card:size-40 @4xl/wizard:size-48"
+                />
+                {#if setupRequired}
+                  <FormError issues={refusal} focusOnShow class="mx-4 mt-4" />
+                {/if}
+                {#if alreadyDone}
+                  <p
+                    class="mx-4 mt-4 text-center text-sm text-muted-foreground"
+                    role="status"
+                    data-testid="already-done"
+                  >
+                    {alreadyDone}
+                  </p>
+                {/if}
+                {#if activeStep?.id === "tenant"}
+                  <TenantIdentity onComplete={handleTenantCreated} />
+                {:else if activeStep?.id === "account"}
+                  <AccountCreation
+                    onComplete={handleAccountCreated}
+                    onAttempt={handleAccountAttempt}
+                  />
+                {:else if activeStep?.id === "who"}
+                  <WhoFor
+                    bind:relationship={() => relationship, (value) => (chosenRelationship = value)}
+                    bind:patientName={() => patientName, (value) => (chosenName = value)}
+                    error={relationshipError}
+                  />
+                {:else if activeStep?.id === "path"}
+                  <PathChoice
+                    bind:path={() => path, choosePath}
+                    {voice}
+                    migrationPlanned={plannedProducts(guidePlan.accepted, "migration").length > 0}
+                  />
+                {:else if activeStep?.id === "units"}
+                  <UnitsAndTimezone
+                    bind:units={() => units, (value) => (chosenUnits = value)}
+                    bind:timezone={() => timezone, (value) => (chosenTimezone = value)}
+                    timezoneDetected={chosenTimezone === undefined && !unitsAnswer?.timezone}
+                    nightscout={unitsAnswer?.nightscout}
+                    nightscoutUnavailable={unitsAnswer?.nightscoutUnavailable}
+                    {voice}
+                    error={unitsError}
+                  />
+                {:else if activeStep?.id === "connect"}
+                  <NightscoutConnect
+                    onComplete={() => {
+                      nightscoutConnected = true;
+                      migrationStartError = undefined;
+                      handleNext();
+                    }}
+                  />
+                {:else if activeStep?.id === "cgm"}
+                  <div class="@container flex flex-col gap-8 px-4 py-8">
+                    <div class="flex flex-col items-center gap-4 text-center">
+                      <h1
+                        class="font-brand font-hairline leading-tight tracking-tight text-3xl @lg:text-4xl @min-[40rem]:text-5xl"
+                      >
+                        Connect a <em class="not-italic font-light text-primary">data source</em>.
+                      </h1>
+                      <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
+                        {#if voice.kind === "self"}
+                          Choose a cloud service or phone app to start sending your glucose and
+                          treatment data to Nocturne. You can connect more later.
+                        {:else if voice.kind === "named"}
+                          Choose a cloud service or phone app to start sending {voice.name}'s
+                          glucose and treatment data to Nocturne. You can connect more later.
+                        {:else}
+                          Choose a cloud service or phone app to start sending the glucose and
+                          treatment data to Nocturne. You can connect more later.
+                        {/if}
+                      </p>
+                    </div>
+                    <DataSourceSelectionView
+                      {connectors}
+                      {uploaderApps}
+                      dataSources={activeDataSources}
+                      planned={new Set(planNow.marked)}
+                      isLoading={servicesLoading}
+                      loadError={null}
+                      onSelectConnector={handleSelectConnector}
+                      onSelectUploader={handleSelectUploader}
+                      onSkip={goToFinish}
+                      signInRequiredForApps={isHandedOffSession()}
+                    />
+                  </div>
+                {:else if activeStep?.id === "sync"}
+                  <div class="@container flex flex-col gap-8 px-4 py-8">
+                    {#if selectedConnectorId}
+                      <div class="flex flex-col items-center gap-4 text-center">
+                        <h1
+                          class="font-brand font-hairline leading-tight tracking-tight text-3xl @lg:text-4xl @min-[40rem]:text-5xl"
+                        >
+                          Configure your
+                          <em class="not-italic font-light text-primary">connection</em>.
+                        </h1>
+                        <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
+                          {#if voice.kind === "self"}
+                            Enter your credentials and we will start syncing your data.
+                          {:else if voice.kind === "named"}
+                            Enter the service's sign-in details and we will start syncing
+                            {voice.name}'s data.
+                          {:else}
+                            Enter the service's sign-in details and we will start syncing the data.
+                          {/if}
+                        </p>
+                      </div>
+                      <ConnectorSetup
+                        connectorId={selectedConnectorId}
+                        variant="setup"
+                        primaryAction="save-and-finish"
+                        showToggle={false}
+                        showDangerZone={false}
+                        onComplete={handleConnectorSaved}
+                        onCancel={handleBack}
+                      />
+                    {:else if selectedUploader}
+                      <div class="flex flex-col items-center gap-4 text-center">
+                        <h1
+                          class="font-brand font-hairline leading-tight tracking-tight text-3xl @lg:text-4xl @min-[40rem]:text-5xl"
+                        >
+                          Set up the <em class="not-italic font-light text-primary">app</em>.
+                        </h1>
+                        <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
+                          Follow the steps below to connect the phone app to Nocturne.
+                        </p>
+                      </div>
+                      <UploaderSetupView
+                        app={selectedUploader}
+                        setupResponse={uploaderSetupResponse}
+                        onBack={handleBack}
+                        onConnected={handleUploaderReceiving}
+                      />
+                    {:else}
+                      <p class="px-4 py-8 text-center text-muted-foreground">
+                        No data source selected. Go back to choose one.
+                      </p>
+                    {/if}
+                  </div>
+                {:else if activeStep?.id === "import"}
+                  {#key importAttempt}
+                    <ImportProgress
+                      jobId={migrationJobId}
+                      startError={migrationStartError}
+                      found={foundImport}
+                      retryHere={nightscoutConnected}
+                      onChangeSource={goToConnect}
+                      {voice}
+                      onProgressChange={(pct) => (importProgress = pct)}
+                      onResult={(result) => (importResult = result)}
+                      onSettled={() => (importSettled = true)}
+                      onRecentReady={handleRecentDataReady}
+                      onComplete={goToFinish}
+                    />
+                  {/key}
+                {:else if activeStep?.id === "finish"}
+                  <Finish
+                    {path}
+                    source={sourceResult}
+                    {importResult}
+                    {voice}
+                    hasPlan={ownsSite && guidePlan.accepted.size > 0}
+                    onContinue={handleContinueToHub}
+                    continueFailed={recordFailed}
+                    onTakeTour={handleTakeTour}
+                  />
                 {/if}
               </div>
-              <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-                {#if currentStep?.id === "finish"}
-                  <Button onclick={handleContinueToHub}>
-                    Continue
-                    <ArrowRight class="h-4 w-4" />
-                  </Button>
-                {:else if currentStep?.id === "import"}
-                  {#if importSettled}
-                    {#if importResult === "failed" || migrationStartError}
-                      <Button variant="outline" onclick={retryImport} disabled={retryingImport}>
-                        Try again
+
+              {#if !setupRequired}
+                <div
+                  class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 @xl/card:px-7 @xl/card:py-4.5 border-t bg-background @4xl/wizard:bg-muted/40 {importStopped
+                    ? ''
+                    : 'sticky bottom-0 z-10'} @4xl/wizard:static"
+                >
+                  <div class="empty:hidden">
+                    {#if stepIndex > 0 && currentStep?.id !== "finish" && !importBlocking}
+                      <Button variant="outline" onclick={handleBack}>
+                        <ArrowLeft class="h-4 w-4" />
+                        Back
                       </Button>
                     {/if}
-                    <Button onclick={handleNext}>
-                      Continue
-                      <ArrowRight class="h-4 w-4" />
-                    </Button>
-                  {/if}
-                {:else if currentStep?.id === "who"}
-                  <Button variant="ghost" onclick={handleWhoForSkip}>Skip for now</Button>
-                  <Button onclick={handleWhoForContinue}>
-                    Continue
-                    <ArrowRight class="h-4 w-4" />
-                  </Button>
-                {:else if currentStep?.id === "units"}
-                  <Button variant="ghost" onclick={handleUnitsLeave} disabled={unitsSaving}>
-                    Skip for now
-                  </Button>
+                  </div>
+                  <div class="ml-auto flex flex-wrap items-center justify-end gap-2">
+                    {#if currentStep?.id === "finish"}
+                      <Button onclick={handleContinueToHub}>
+                        Continue
+                        <ArrowRight class="h-4 w-4" />
+                      </Button>
+                    {:else if currentStep?.id === "import"}
+                      {#if importSettled}
+                        {#if nightscoutConnected && importStopped}
+                          <Button variant="outline" onclick={retryImport} disabled={retryingImport}>
+                            Try again
+                          </Button>
+                        {/if}
+                        <Button onclick={handleNext}>
+                          Continue
+                          <ArrowRight class="h-4 w-4" />
+                        </Button>
+                      {/if}
+                    {:else if currentStep?.id === "who"}
+                      <Button variant="ghost" onclick={handleWhoForSkip}>Skip for now</Button>
+                      <Button onclick={handleWhoForContinue}>
+                        Continue
+                        <ArrowRight class="h-4 w-4" />
+                      </Button>
+                    {:else if currentStep?.id === "units"}
+                      <Button variant="ghost" onclick={handleUnitsLeave} disabled={unitsSaving}>
+                        Skip for now
+                      </Button>
 
-                  <Button onclick={handleUnitsLeave} disabled={unitsSaving || !units || !timezone}>
-                    Continue
-                    <ArrowRight class="h-4 w-4" />
-                  </Button>
-                {:else if currentStep?.id === "path"}
-                  <Button onclick={handleNext}>
-                    Continue
-                    <ArrowRight class="h-4 w-4" />
-                  </Button>
-                {:else if currentStep?.id !== "cgm"}
-                  <Button variant="ghost" onclick={handleNext}>Skip for now</Button>
-                  {#if currentStep?.id !== "sync" && currentStep?.id !== "connect"}
-                    <Button onclick={handleNext}>
-                      Continue
-                      <ArrowRight class="h-4 w-4" />
-                    </Button>
-                  {/if}
-                {/if}
-              </div>
-            </div>
-          {/if}
-        </section>
-      </div>
+                      <Button
+                        onclick={handleUnitsLeave}
+                        disabled={unitsSaving || !units || !timezone}
+                      >
+                        Continue
+                        <ArrowRight class="h-4 w-4" />
+                      </Button>
+                    {:else if currentStep?.id === "path"}
+                      <Button onclick={handleNext}>
+                        Continue
+                        <ArrowRight class="h-4 w-4" />
+                      </Button>
+                    {:else if currentStep?.id !== "cgm"}
+                      <Button variant="ghost" onclick={handleNext}>Skip for now</Button>
+                      {#if currentStep?.id !== "sync" && currentStep?.id !== "connect"}
+                        <Button onclick={handleNext}>
+                          Continue
+                          <ArrowRight class="h-4 w-4" />
+                        </Button>
+                      {/if}
+                    {/if}
+                  </div>
+                </div>
+              {/if}
+            </section>
+          </div>
+        </div>
+      </PlanQuestion>
     </div>
   {/if}
 </SetupChrome>

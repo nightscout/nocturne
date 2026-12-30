@@ -39,6 +39,7 @@ import StickyNote from "@lucide/svelte/icons/sticky-note";
 import Sun from "@lucide/svelte/icons/sun";
 import Target from "@lucide/svelte/icons/target";
 import Timer from "@lucide/svelte/icons/timer";
+import MapPin from "@lucide/svelte/icons/map-pin";
 import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
 import UtensilsCrossed from "@lucide/svelte/icons/utensils-crossed";
 import Wrench from "@lucide/svelte/icons/wrench";
@@ -104,6 +105,7 @@ const ENGLISH_PALETTE_KEYWORDS = {
   pageTools: ["tools", "utilities"],
   pageNotifications: ["notifications", "alerts", "messages"],
   pageTimeSpans: ["therapy timeline", "time spans", "profile history", "profile changes"],
+  pageBodySites: ["body sites", "site rotation", "infusion set", "injection", "sensor", "body map"],
   pageTrackers: ["trackers", "consumables", "sensor", "site change", "reminders", "appointments"],
   pageTenants: ["tenants", "organizations", "accounts", "platform admin"],
   pageInvitePeople: ["invite", "sign up", "new site", "new tenant", "platform admin"],
@@ -197,6 +199,15 @@ export function paletteKeywordWords(): Record<PaletteKeywordKey, string[]> {
     pageNotifications: ["notifications", "alerts", "messages"],
     // @wc-include
     pageTimeSpans: ["therapy timeline", "time spans", "profile history", "profile changes"],
+    // @wc-include
+    pageBodySites: [
+      "body sites",
+      "site rotation",
+      "infusion set",
+      "injection",
+      "sensor",
+      "body map",
+    ],
     // @wc-include
     pageTrackers: ["trackers", "consumables", "sensor", "site change", "reminders", "appointments"],
     // @wc-include
@@ -557,6 +568,15 @@ export function paletteItems(
       icon: Timer,
       href: "/trackers",
       anyScope: ["alerts.read"],
+    },
+    {
+      id: "page-body-sites",
+      label: "Body sites",
+      group: "pages",
+      keywords: paletteKeywords("pageBodySites", words),
+      icon: MapPin,
+      href: "/sites",
+      anyScope: ["devices.read"],
     },
 
     // ─── Settings ────────────────────────────────────────────────────────

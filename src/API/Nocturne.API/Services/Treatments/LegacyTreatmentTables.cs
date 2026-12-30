@@ -175,8 +175,9 @@ internal interface ILegacyTreatmentTable : ILegacyTreatmentLookup
         CancellationToken ct
     );
 
-    /// <summary>Every live record that starts exactly at <paramref name="instant"/>, non-primary copies included.</summary>
-    Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(NocturneDbContext context, DateTime instant, CancellationToken ct);
+    /// <summary>Every live record that starts exactly at one of <paramref name="instants"/>, non-primary copies included.</summary>
+    Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
+        NocturneDbContext context, IReadOnlyCollection<DateTime> instants, CancellationToken ct);
 
     /// <summary>
     /// A page of records changed at or after <paramref name="cursorMills"/>, oldest first, ending on
@@ -337,6 +338,10 @@ internal abstract class LegacyKeyedRecords
     /// <summary>The record <paramref name="key"/> names in this table, or none.</summary>
     internal abstract Task<IV4Record?> FindAsync(LegacyTreatmentRepositories repositories, LegacyRecordKey key, CancellationToken ct);
 
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetHeldLegacyIdsAsync"/>
+    internal abstract Task<HeldLegacyIds> GetHeldLegacyIdsAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> legacyIds, CancellationToken ct);
+
     /// <summary>The deleted records this table holds under <paramref name="id"/>.</summary>
     internal abstract Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(
         LegacyTreatmentRepositories repositories, string id, CancellationToken ct);
@@ -387,6 +392,10 @@ internal sealed class LegacyKeyedRecords<TRecord>(
         await key.FindInAsync(repository(repositories), ct) is { } record && (served?.Invoke(record) ?? true)
             ? record
             : null;
+
+    internal override Task<HeldLegacyIds> GetHeldLegacyIdsAsync(
+        LegacyTreatmentRepositories repositories, IReadOnlyCollection<string> legacyIds, CancellationToken ct) =>
+        repository(repositories).GetHeldLegacyIdsAsync(legacyIds, ct);
 
     internal override Task<IReadOnlyList<StoredTombstone>> GetTombstonesAsync(
         LegacyTreatmentRepositories repositories, string id, CancellationToken ct) =>
@@ -517,8 +526,8 @@ internal sealed class LegacyTreatmentTable<TRecord, TEntity>(
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
-        NocturneDbContext context, DateTime instant, CancellationToken ct) =>
-        [.. (await Table(context).AsNoTracking().AtInstants([instant]).InObservationOrder(descending: true).ToListAsync(ct)).Select(Fetch)];
+        NocturneDbContext context, IReadOnlyCollection<DateTime> instants, CancellationToken ct) =>
+        [.. (await Table(context).AsNoTracking().AtInstants(instants).InObservationOrder(descending: true).ToListAsync(ct)).Select(Fetch)];
 
     private IQueryable<TEntity> At(NocturneDbContext context, IReadOnlyCollection<DateTime> instants)
     {
@@ -874,8 +883,8 @@ internal sealed class LegacyStateSpanTable(
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
-        NocturneDbContext context, DateTime instant, CancellationToken ct) =>
-        [.. (await InStartOrder(Rows(context).AtInstants([instant]), descending: true).ToListAsync(ct)).Select(Fetched)];
+        NocturneDbContext context, IReadOnlyCollection<DateTime> instants, CancellationToken ct) =>
+        [.. (await InStartOrder(Rows(context).AtInstants(instants), descending: true).ToListAsync(ct)).Select(Fetched)];
 
     /// <inheritdoc />
     /// <remarks>As it runs when no copy is shown: which copies are shown is read before it.</remarks>
@@ -1271,8 +1280,8 @@ internal sealed class LegacyProfileActivationTable : ILegacyKeyedTreatmentTable
     /// <inheritdoc />
     /// <remarks>An activation is never linked as a duplicate.</remarks>
     public async Task<IReadOnlyList<FetchedRecord>> UploadsAtAsync(
-        NocturneDbContext context, DateTime instant, CancellationToken ct) =>
-        [.. (await At(context, [instant]).ToListAsync(ct)).Select(Fetched)];
+        NocturneDbContext context, IReadOnlyCollection<DateTime> instants, CancellationToken ct) =>
+        [.. (await At(context, instants).ToListAsync(ct)).Select(Fetched)];
 
     private static IQueryable<ProfileActivationEntity> At(
         NocturneDbContext context, IReadOnlyCollection<DateTime> instants)

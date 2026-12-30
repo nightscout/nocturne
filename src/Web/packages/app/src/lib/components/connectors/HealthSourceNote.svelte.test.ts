@@ -46,6 +46,23 @@ describe("HealthSourceNote", () => {
     await expect.element(note.getByRole("link")).toHaveAttribute("href", "/settings/data-quality");
   });
 
+  it("shows on the page of the connector that copied the sources of another Nocturne", async () => {
+    lists.steps = {
+      sources: [
+        {
+          dataSource: "nocturne-remote-connector/google-health-connector",
+          counts: true,
+          isPreferred: true,
+        },
+        { dataSource: "nocturne-remote-connector/xdrip", counts: true },
+      ],
+    };
+    await render(HealthSourceNote, { dataSource: "nocturne-remote-connector" });
+    await expect
+      .element(page.getByTestId("health-source-note").getByRole("listitem"))
+      .toHaveTextContent("Steps: Google Health Connector (from the followed Nocturne)");
+  });
+
   it("names the source without the link to a member who cannot change it", async () => {
     pageState.data = { effectivePermissions: ["stepcount.read"] };
     await render(HealthSourceNote, { dataSource: "glooko-connector" });

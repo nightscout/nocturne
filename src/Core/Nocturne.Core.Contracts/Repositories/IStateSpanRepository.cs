@@ -297,6 +297,14 @@ public interface IStateSpanRepository
     Task<IReadOnlyList<RestoredPumpSuspension>> RestoreEditedPumpSuspensionsAsync(
         IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken cancellationToken = default);
 
+    /// <summary>Those of the spans <paramref name="recordIds"/> whose end a person changed.</summary>
+    /// <remarks>
+    /// It is known by the audit row the edit left under the span's id, so an edit older than the tenant's audit retention is
+    /// not seen.
+    /// </remarks>
+    Task<IReadOnlySet<Guid>> GetEndedByAPersonAsync(
+        IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Whether a person corrected, at <paramref name="since"/> or later, the pump suspension that statuses from
     /// <paramref name="from"/> through <paramref name="through"/> repeat: deleted it, or edited it and it has ended. It is keyed to one of
