@@ -124,6 +124,15 @@ describe("the map", () => {
     expect(said.compareDocumentPosition(next)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
   });
 
+  it("leads from a sensor that Nocturne cannot read to the other apps", async () => {
+    plan({ ...NEW, glucose: ["dexcom-one-plus"], app: ["maker-app"] });
+    show(PlanMap, {});
+    await press("Select another app");
+    expect(opened().at(-1)).toBe("app");
+    guide.answer("app", ["zukka"]);
+    expect(guide.unreadable).toBeUndefined();
+  });
+
   it("does not offer a new site to a person who has one", () => {
     plan({ ...NEW, start: ["nocturne"], glucose: ["dexcom-one-plus"] });
     show(PlanMap, {});

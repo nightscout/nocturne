@@ -78,7 +78,8 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
         answers.glucose
       )[0];
   const [phone] = offered(["iphone", "android"], answers.phone);
-  const sensorApps = appsFor(sensor ? matrix.sensorApps(sensor) : [], phone);
+  const known = sensor ? matrix.sensorApps(sensor) : [];
+  const sensorApps = appsFor(known, phone);
   const readers = onlyMeter
     ? []
     : offered(
@@ -123,6 +124,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
       pump,
       places,
       sensorApps,
+      knowsApps: known.length > 0,
       chats,
       hasSite,
     },

@@ -146,6 +146,9 @@ describe("the apps to select from", () => {
 
   it("are all that send the glucose of a sensor, while the matrix has none", () => {
     expect(offers({}, today)).toEqual([MAKER_APP, ...SENSOR_APPS]);
+    // The list then does not say that each of them reads this sensor.
+    expect(question("app", read({}, today).asker).lead).toBeTruthy();
+    expect(question("app", read({}, later).asker).lead).toBeUndefined();
     expect(offers({ glucose: ["libre2"] })).toEqual([MAKER_APP, ...SENSOR_APPS]);
     expect(offers({ glucose: [] })).toEqual([MAKER_APP, ...SENSOR_APPS]);
   });

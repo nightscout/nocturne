@@ -51,6 +51,8 @@ export interface Asker {
   readonly places: readonly PlaceId[];
   /** The other apps that can read the sensor and send to Nocturne. */
   readonly sensorApps: readonly { readonly id: ProductId; readonly note?: string }[];
+  /** The matrix says which apps read the sensor. Else the list has each app, whatever it reads. */
+  readonly knowsApps: boolean;
   /** The chat apps for alerts, the first one first. */
   readonly chats: readonly ProductId[];
   /** The site is there already. */
@@ -382,6 +384,9 @@ export function question(id: QuestionId, asker: Asker): Question {
           `Which app reads ${asker.name}'s sensor?`,
           "Which app reads their sensor?"
         ),
+        lead: asker.knowsApps
+          ? undefined
+          : "Not every app in this list can read every sensor. Select the one that shows the readings now.",
         options: [makerApp(asker), ...asker.sensorApps.map(sensorApp)],
         help: [
           "Look at the phone that shows the glucose. The name of the app is below its icon.",
