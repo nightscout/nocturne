@@ -154,6 +154,41 @@ public class AppPushTokenRepository(
     }
 
     /// <inheritdoc />
+    public async Task GiveBackPushAsync(
+        AppPushTarget target, DateTime readingAt, DateTime claimedAt, CancellationToken ct = default)
+    {
+        var hash = CredentialHash.PushToken(target.Token);
+        await using var db = await contexts.CreateAsync(ct);
+        await db.AppPushTokens
+            .Where(t => t.Id == target.Id && t.TokenHash == hash && t.LastPushAt == claimedAt && t.LastPushedReadingAt == readingAt)
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(t => t.LastPushAt, target.LastPushAt)
+                    .SetProperty(t => t.LastPushedReadingAt, target.LastPushedReadingAt), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> RemoveDeadAsync(AppPushTarget target, DateTime deadSince, CancellationToken ct = default)
+    {
+        var hash = CredentialHash.PushToken(target.Token);
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                // The lock waits for a registration of the same token, and the row is then read as that left it.
+                var dead = await db.AppPushTokens
+                    .FromSql($"""
+                        SELECT * FROM app_push_tokens
+                        WHERE id = {target.Id} AND token_hash = {hash} AND last_registered_at <= {deadSince} FOR UPDATE
+                        """)
+                    .ToListAsync(token);
+                db.StagePushTokenRemoval(dead);
+                await db.SaveChangesAsync(token);
+                return dead.Count > 0;
+            },
+            ct: ct);
+    }
+
+    /// <inheritdoc />
     public async Task<int> RemoveUnusedAsync(DateTime cutoff, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);

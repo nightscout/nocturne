@@ -10,6 +10,12 @@ public sealed class AppPush
     public required string Token { get; init; }
     public required string Environment { get; init; }
     public required string AppId { get; init; }
+
+    /// <summary>How long Apple keeps the push for a phone that it cannot reach.</summary>
+    public required TimeSpan Lifetime { get; init; }
+
+    /// <summary>A push replaces an undelivered one with the same id. The same for each push of a kind, so it says nothing.</summary>
+    public required string CollapseId { get; init; }
 }
 
 /// <summary>Carries pushes to Apple.</summary>
@@ -22,15 +28,34 @@ public interface IAppPushSender
     bool CanSend { get; }
 
     /// <summary>
-    /// Sends <paramref name="push"/> once. The caller has claimed it and never sends it again, also when this throws.
+    /// Until when nothing can be sent, because of a fault that concerns every push. Null or past when there is none. A
+    /// push that is claimed before then only loses its gap.
     /// </summary>
-    Task SendAsync(AppPush push, CancellationToken ct);
+    DateTimeOffset? HeldUntil { get; }
+
+    /// <summary>
+    /// Sends <paramref name="push"/> once. The caller has claimed it, and sends it again only after
+    /// <see cref="AppPushOutcome.TooMany"/>.
+    /// </summary>
+    Task<AppPushResult> SendAsync(AppPush push, CancellationToken ct);
 }
 
-/// <summary>The sender of a server that no push service is set up for.</summary>
-internal sealed class NoAppPushSender : IAppPushSender
+public enum AppPushOutcome
 {
-    public bool CanSend => false;
+    /// <summary>Apple took the push.</summary>
+    Sent,
 
-    public Task SendAsync(AppPush push, CancellationToken ct) => Task.CompletedTask;
+    /// <summary>It was not sent, or nobody knows whether it was.</summary>
+    Failed,
+
+    /// <summary>The push service took no request for now, and nothing went to Apple.</summary>
+    TooMany,
+
+    /// <summary>Apple says that the token is not one of the app any more.</summary>
+    DeadToken,
 }
+
+/// <param name="Outcome">What became of the push.</param>
+/// <param name="DeadSince">With <see cref="AppPushOutcome.DeadToken"/>: since when, if Apple says so.</param>
+/// <param name="Detail">Why the push was not sent, for the log. It holds nothing of the request.</param>
+public sealed record AppPushResult(AppPushOutcome Outcome, DateTimeOffset? DeadSince = null, string? Detail = null);

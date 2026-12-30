@@ -1321,7 +1321,7 @@ public static class ServiceRegistrationExtensions
         services.Configure<AppPushOptions>(configuration.GetSection(AppPushOptions.SectionName));
         services.AddScoped<Nocturne.API.Services.AppPush.AppPushTokens>();
         services.AddScoped<GrantAccess>();
-        services.AddSingleton<Nocturne.API.Services.AppPush.IAppPushSender, Nocturne.API.Services.AppPush.NoAppPushSender>();
+        services.AddPushService();
         services.AddSingleton<Nocturne.API.Services.AppPush.WidgetPushRequests>();
         services.AddHostedService(sp => sp.GetRequiredService<Nocturne.API.Services.AppPush.WidgetPushRequests>());
         services.AddScoped<IRecordChangeSubscriber, Nocturne.API.Services.AppPush.WidgetPushSubscriber>();
