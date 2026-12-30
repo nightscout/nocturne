@@ -113,14 +113,15 @@ public class PushTelemetryTests : PushServiceTest
     public async Task A_key_in_a_header_that_cannot_be_read_is_in_no_line_of_the_log_whatever_the_settings()
     {
         const string BadRequests = "Microsoft.AspNetCore.Server.Kestrel.BadRequests";
-        var service = await StartAsync(
-            Settings(($"Logging:LogLevel:{BadRequests}", "Trace"), ($"Logging:Console:LogLevel:{BadRequests}", "Trace")),
-            services =>
+        var service = await StartAsync(replace: services =>
+        {
+            Watch(services);
+            foreach (var provider in new[] { null, "Console" })
             {
-                Watch(services);
                 services.Configure<LoggerFilterOptions>(options =>
-                    options.Rules.Add(new LoggerFilterRule("Console", BadRequests, LogLevel.Trace, null)));
-            });
+                    options.Rules.Add(new LoggerFilterRule(provider, BadRequests, LogLevel.Trace, null)));
+            }
+        });
 
         using var socket = new TcpClient();
         await socket.ConnectAsync(service.BaseAddress!.Host, service.BaseAddress.Port);

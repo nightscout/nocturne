@@ -6,7 +6,6 @@ namespace Nocturne.Services.Push;
 /// <summary>The callers that the operator allows, by their keys.</summary>
 internal sealed class Callers
 {
-    /// <summary>It also tells which part of an address can be a key (<see cref="PushHost"/>).</summary>
     internal const int ShortestKey = 32;
 
     private const string Scheme = "Bearer ";
