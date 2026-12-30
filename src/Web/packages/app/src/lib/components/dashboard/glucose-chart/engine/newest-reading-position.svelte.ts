@@ -19,8 +19,11 @@ export interface NewestReadingPosition {
 
 interface Options {
   view: Pick<ChartDataView, "glucoseData" | "displayDateRange" | "nowMinute">;
-  /** The time the plot shows. */
-  shown: () => { from: Date; to: Date };
+  /** Whether the first plot is complete. */
+  ready: () => boolean;
+  /** The time axis when not zoomed. */
+  axis: () => { from: Date; to: Date };
+  zoom: () => [Date, Date] | null;
   card: () => HTMLElement | undefined;
   plot: () => HTMLElement | undefined;
   /** What else in the card can move the plot without a change to its size. */
@@ -51,12 +54,16 @@ export function trackNewestReading(options: Options): {
   let toPixel = $state.raw<ToPixel | null>(null);
   let moved = $state(0);
   let reported: NewestReadingPosition | null = null;
+  let listener: ReturnType<Options["report"]>;
 
   const reading = $derived.by(() => {
-    const newest = options.view.glucoseData.at(-1);
-    if (!newest || options.view.displayDateRange.to.getTime() < options.view.nowMinute) return null;
-    const { from, to } = options.shown();
-    return newest.time >= from && newest.time <= to ? newest : null;
+    if (!options.ready() || options.view.displayDateRange.to.getTime() < options.view.nowMinute)
+      return null;
+    const axis = options.axis();
+    // The server's readings can run past the end of the axis, which is the start of the minute.
+    const newest = options.view.glucoseData.findLast(({ time }) => time <= axis.to);
+    const [from, to] = options.zoom() ?? [axis.from, axis.to];
+    return newest && newest.time >= from && newest.time <= to ? newest : null;
   });
 
   function locate(): NewestReadingPosition | null {
@@ -78,11 +85,16 @@ export function trackNewestReading(options: Options): {
   function tell(position: NewestReadingPosition | null) {
     if (sameAs(position, reported)) return;
     reported = position;
-    untrack(() => options.report()?.(position));
+    untrack(() => listener?.(position));
   }
 
   $effect(() => {
-    if (!options.report()) return;
+    const report = options.report();
+    if (report !== listener) {
+      listener = report;
+      reported = null;
+    }
+    if (!listener) return;
     void moved;
     tell(locate());
   });

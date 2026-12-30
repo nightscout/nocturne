@@ -236,10 +236,9 @@
   let headerElement = $state<HTMLElement | null>(null);
   const newestReading = trackNewestReading({
     view: engine,
-    shown: () => ({
-      from: brushDomain?.[0] ?? engine.displayDateRange.from,
-      to: brushDomain?.[1] ?? engine.displayDateRangeWithPredictions.to,
-    }),
+    ready: () => !awaitingFirstPlot,
+    axis: () => (print.active ? engine.displayDateRange : engine.displayDateRangeWithPredictions),
+    zoom: () => brushDomain,
     card: () => cardElement,
     plot: () => plotElement,
     above: () => headerElement,

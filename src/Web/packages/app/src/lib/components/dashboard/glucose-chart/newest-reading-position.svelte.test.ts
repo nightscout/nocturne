@@ -51,6 +51,8 @@ function drawnNewest() {
   return centres.reduce((a, b) => (b.x > a.x ? b : a));
 }
 
+const drawnPoints = () => plot().querySelectorAll("svg circle.opacity-90").length;
+
 /** After the next frame is laid out and painted. */
 const painted = () =>
   new Promise<void>((resolve) =>
@@ -135,17 +137,45 @@ describe.each([390, 1280])("the newest reading's position, %ipx wide", (width) =
     expect(last()!.mgdl).toBe(sgv);
   });
 
-  it("is reported once for a chart that stands still, and again only with a change", async () => {
-    const { reports, store } = await drawn();
+  it("is reported once for a chart that stands still, also when the card grows below the plot", async () => {
+    const { reports } = await drawn();
     const before = reports.length;
+    expect(before).toBe(1);
 
-    window.dispatchEvent(new Event("resize"));
-    cardElement().scrollIntoView();
-    store.glucoseRevision += 0;
+    const card = cardElement() as HTMLElement;
+    const measured = vi.spyOn(plot(), "getBoundingClientRect");
+    card.style.height = `${card.offsetHeight + 40}px`;
+    await vi.waitFor(() => expect(measured).toHaveBeenCalled());
     glucoseUnits.current = "mmol";
     await settled();
     expect(reports.slice(before)).toEqual([]);
     onTheCurve(reports.at(-1));
+  });
+
+  it("tells a listener that comes back, or a new one, where the reading is", async () => {
+    const { rerender, reports, last } = await drawn();
+    const at = last();
+    await rerender({ silent: true });
+    await rerender({ silent: false });
+    await vi.waitFor(() => expect(reports).toHaveLength(2));
+    expect(last()).toEqual(at);
+
+    const other = vi.fn();
+    await rerender({ onreport: other });
+    await vi.waitFor(() => expect(other.mock.calls).toEqual([[at]]));
+  });
+
+  it("stays on the last reading in view while the server has one of the running minute", async () => {
+    const minute = Math.floor(Date.now() / MINUTE) * MINUTE;
+    const readings = [...readingsTo(3, 6, minute), { time: minute + 20_000, sgv: 180 }];
+    const { last, store } = await mount({ readings });
+    store.now = minute + 30_000;
+    await vi.waitFor(() => expect(last()?.time.getTime()).toBe(readings.at(-2)!.time));
+
+    store.now = minute + MINUTE;
+    await vi.waitFor(() => expect(last()!.time.getTime()).toBe(minute + 20_000));
+    await settled();
+    onTheCurve(last());
   });
 
   it("follows each painted frame of a resize", async () => {
@@ -208,7 +238,7 @@ describe.each([390, 1280])("the newest reading's position, %ipx wide", (width) =
   it("moves to a new reading, also one that raises the axis", async () => {
     const { last, store } = await drawn();
     const old = last()!;
-    const mills = Math.floor(Date.now() / MINUTE) * MINUTE;
+    const mills = Math.floor(store.now / MINUTE) * MINUTE;
     store.entries = [{ _id: "new", type: "sgv", mills, sgv: 390 }] as never;
 
     await vi.waitFor(() => expect(last()!.time.getTime()).toBe(mills));
@@ -309,8 +339,14 @@ describe.each([390, 1280])("the newest reading's position, %ipx wide", (width) =
     await settled();
     expect(reports).toEqual([]);
 
+    const complete = vi.fn();
+    const watch = new MutationObserver(() => reports.length === 0 && complete(drawnPoints()));
+    watch.observe(plot(), { childList: true, subtree: true });
     await rerender({ card: { deferDrawing: false } });
     await vi.waitFor(() => onTheCurve(last()));
+    watch.disconnect();
+    // The curve came before the first report.
+    expect(Math.max(...complete.mock.calls.map(([points]) => points))).toBeGreaterThan(0);
     await rerender({ hidden: true });
     await vi.waitFor(() => expect(last()).toBeNull());
     await rerender({ hidden: false });
