@@ -272,7 +272,7 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
             await ReportFromPumpAsync(2);
         else
             await UploadAsync("v1 POST", Uploaded(2));
-        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+        await UploadAsync("v1 POST", And(MealOfALoop(MongoObjectId.NewObjectId()), d => d["notes"] = "lunch"));
         // Nightscout holds what each of two apps sent it.
         (await HeldAsync()).Sum(d => d.Insulin).Should().Be(behindAPump ? 2 : 4);
         await EditCarbsAsync(await OneV4Async(Carbs), 40);

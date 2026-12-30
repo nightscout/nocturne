@@ -923,7 +923,8 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
         {
             var forms = LegacyIdCase.LookupForms(ofOneHalf);
             var beside = new List<KeptSend>();
-            foreach (var table in DecomposedTreatmentTables.All)
+            // A note under the id was sent with the dose, but holds none.
+            foreach (var table in DecomposedTreatmentTables.All.Where(table => table.Model == typeof(Bolus) || table.Model == typeof(CarbIntake)))
                 beside.AddRange(await table.KeptSendsUnderAsync(db, forms, ct));
             var alone = await OnlyTheirDocumentHoldsAsync(db, [.. beside.Select(send => send.Id)], ct);
             withNoOther.UnionWith(beside.Where(send => alone.Contains(send.Id)).Select(send => LegacyIdCase.Stored(send.Key)!));
