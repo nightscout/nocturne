@@ -326,22 +326,26 @@
   );
 
   let createdGrantId: string | undefined;
+  let addButton = $state<HTMLElement | null>(null);
 
-  /** Hands focus to the row of the token the dialog made, in place of the page top. */
-  function focusCreatedToken(event: Event) {
+  /**
+   * Hands focus to the row of the token the dialog made, or to "Add a connection" when it made
+   * none, in place of the page top. A link opens the dialog with nothing focused before it.
+   */
+  function focusAfterToken(event: Event) {
     const grantId = createdGrantId;
     createdGrantId = undefined;
-    if (!grantId) return;
 
-    const created = connections.find((c) =>
-      c.credentials?.some((credential) => credential.grantId === grantId)
-    );
+    const created = grantId
+      ? connections.find((c) => c.credentials?.some((credential) => credential.grantId === grantId))
+      : undefined;
     const row = created?.id ? document.getElementById(connectionRowId(created.id)) : null;
-    if (!row) return;
+    const target = row ?? addButton;
+    if (!target) return;
 
     event.preventDefault();
-    row.scrollIntoView({ block: "nearest" });
-    row.focus();
+    target.scrollIntoView({ block: "nearest" });
+    target.focus();
   }
 
   function openUploaderSetup(uploader: UploaderApp) {
@@ -589,7 +593,7 @@
                 Sync all connectors
               </Button>
             {/if}
-            <Button size="sm" onclick={() => (showAddDialog = true)}>
+            <Button size="sm" bind:ref={addButton} onclick={() => (showAddDialog = true)}>
               <Plus class="h-4 w-4" />
               Add a connection
             </Button>
@@ -770,7 +774,7 @@
   prefillScopes={tokenPrefill.scopes}
   baseUrl={servicesOverview?.apiEndpoint?.baseUrl}
   onCreated={(grantId) => (createdGrantId = grantId)}
-  onCloseAutoFocus={focusCreatedToken}
+  onCloseAutoFocus={focusAfterToken}
 />
 
 <ConnectionDetailDialog

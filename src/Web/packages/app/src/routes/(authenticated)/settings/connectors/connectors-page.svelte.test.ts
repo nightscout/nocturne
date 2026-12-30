@@ -1557,6 +1557,21 @@ describe("a link that names an app for a token", () => {
     await expect.element(box().getByLabelText("Label")).toHaveValue("Sugarmate");
   });
 
+  it.each(["create-token=sugarmate", "create-token=nonesuch"])(
+    "hands focus to Add a connection when the person closes the box of %s",
+    async (query) => {
+      await follow(query);
+      await expect.element(create()).toBeVisible();
+
+      await userEvent.keyboard("{Escape}");
+
+      await expect.element(box()).not.toBeInTheDocument();
+      await expect
+        .element(browserPage.getByRole("button", { name: "Add a connection" }).first())
+        .toHaveFocus();
+    }
+  );
+
   it("leaves the button on the page as it was", async () => {
     await follow("create-token=sugarmate");
     await expect.element(box().getByLabelText("Label")).toHaveValue("Sugarmate");

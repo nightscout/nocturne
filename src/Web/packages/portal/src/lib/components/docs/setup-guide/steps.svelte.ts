@@ -184,7 +184,7 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
         : [
             "Open Connectors & apps. If “Create API token” does not open there, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
             full
-              ? `Enter ${label} as the label, and set ${changes}. That covers all other permissions. Then select “Create token”.`
+              ? `Enter ${label} as the label, and set ${changes}. It is at the end of the list, and it covers all other permissions. Then select “Create token”.`
               : `Enter ${label} as the label. Set All health data to No access, and then set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
           ]),
       ...(app?.confirmed

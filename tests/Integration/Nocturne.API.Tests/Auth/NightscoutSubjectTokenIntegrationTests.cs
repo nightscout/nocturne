@@ -263,6 +263,64 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
         (await ListAsync(owner)).Should().BeEmpty();
     }
 
+    /// <summary>A key with full access, made as the box "Create API token" makes it.</summary>
+    private async Task<(HttpClient Session, Guid Id, string Key)> FullAccessKeyAsync()
+    {
+        var session = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        var made = await session.PostAsJsonAsync(
+            "/api/auth/direct-grants", new { label = "LoopFollow", scopes = new[] { Scope.FullAccess } });
+        var body = await made.Content.ReadAsStringAsync();
+        made.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        var grant = JsonNode.Parse(body)!;
+        return (session, grant["id"]!.GetValue<Guid>(), grant["token"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task TheTokenLoopFollowMakesOnlyReadsAndWorksAfterTheFullAccessKeyIsRevoked()
+    {
+        var (session, keyId, key) = await FullAccessKeyAsync();
+        using var _session = session;
+        using var asKey = WithSecret(HashUtils.Sha1Hex(key));
+        var created = await PostAsync(asKey);
+        var own = Token(created);
+
+        var scopes = await ScalarAsync<string[]>("SELECT scopes FROM oauth_grants WHERE id = @id", Guid.Parse(Id(created)));
+        scopes.Should().Contain(Scope.GlucoseRead).And.OnlyContain(scope => scope.EndsWith(".read"));
+        using var asOwn = AuthTestHelpers.CreateBearerClient(Fixture, own);
+        foreach (var path in new[] { "/api/v1/entries", "/api/v1/treatments", "/api/v1/devicestatus", "/api/v1/profile", Subjects })
+            (await asOwn.PostAsJsonAsync(path, new { })).StatusCode.Should().Be(HttpStatusCode.Forbidden, path);
+
+        (await session.DeleteAsync($"/api/auth/direct-grants/{keyId}")).IsSuccessStatusCode.Should().BeTrue();
+
+        await IsRefusedEverywhereAsync(key);
+        (await asKey.GetAsync(Subjects)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        await SignsInEverywhereAsync(own);
+        foreach (var path in new[] { "treatments", "devicestatus", "profiles" })
+            (await ApiClient.GetAsync($"/api/v1/{path}.json?token={own}")).StatusCode.Should().Be(HttpStatusCode.OK, path);
+    }
+
+    /// <summary>
+    /// LoopFollow 9.1.0 tests a value that is entered as a token with this request, and makes a token of its own
+    /// only when the answer is a refusal, or when the person selects "Create one for me".
+    /// </summary>
+    [Fact]
+    public async Task AFullAccessKeyEnteredAsATokenIsAcceptedSoLoopFollowKeepsUsingIt()
+    {
+        var (session, keyId, key) = await FullAccessKeyAsync();
+        using var _session = session;
+
+        var answer = await ApiClient.GetAsync($"/api/v1/status.json?token={key}");
+
+        answer.StatusCode.Should().Be(HttpStatusCode.OK);
+        var status = (await answer.Content.ReadFromJsonAsync<JsonNode>())!;
+        status["authorized"]!["permissionGroups"]!.ToJsonString().Should().Contain("\"*\"");
+        (await QueryAsync(key)).Should().Be(HttpStatusCode.OK);
+
+        (await session.DeleteAsync($"/api/auth/direct-grants/{keyId}")).IsSuccessStatusCode.Should().BeTrue();
+        await IsRefusedEverywhereAsync(key);
+    }
+
     [Theory]
     [InlineData("demo")]
     [InlineData("clamped")]

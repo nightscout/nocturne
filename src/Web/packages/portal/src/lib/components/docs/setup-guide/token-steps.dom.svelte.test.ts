@@ -99,6 +99,12 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     }
   });
 
+  it("says where All permissions is only when the person must set it by hand", () => {
+    for (const { id, text } of steps()) {
+      expect(said(text).includes("at the end of the list"), id).toBe(!knows && id === "loopfollow");
+    }
+  });
+
   it("says that it only reads where it does, and what nobody could confirm", () => {
     for (const { id, kind, text } of steps()) {
       const { scopes, confirmed }: TokenApp = TOKEN_APPS[id];
