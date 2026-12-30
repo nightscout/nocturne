@@ -397,11 +397,14 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
         return (Math.Round(days.Sum(d => (double)d!["basal"]!) * 100) / 100, Math.Round(days.Sum(d => (double)d!["bolus"]!) * 100) / 100);
     }
 
+    /// <summary>The units of the whole window. The endpoint averages over the days with data, two when the window crosses midnight.</summary>
     private async Task<(double Basal, double Bolus)> HourlySplitAsync(HttpClient client)
     {
         var statistics = await client.GetFromJsonAsync<JsonObject>("/api/v4/statistics/hourly-insulin-delivery" + Window);
         var hours = statistics!["hours"]!.AsArray();
-        return (Math.Round(hours.Sum(h => (double)h!["basal"]!) * 10) / 10, Math.Round(hours.Sum(h => (double)h!["manualBolus"]!) * 10) / 10);
+        var days = (int)statistics["daysWithData"]!;
+        double Units(string part) => Math.Round(hours.Sum(h => (double)h![part]!) * days, 1);
+        return (Units("basal"), Units("manualBolus"));
     }
 
     private async Task<double> BasalAnalysisAsync(HttpClient client) =>
