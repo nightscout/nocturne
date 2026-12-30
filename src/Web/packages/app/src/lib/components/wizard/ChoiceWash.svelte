@@ -30,6 +30,8 @@
     data-choice-wash
     class={[
       "pointer-events-none absolute inset-0 opacity-45 dark:opacity-30",
+      // Dark in every scheme, and without `.dark` in a light one: DARK_ONLY_COLOR_THEMES.
+      "in-[.nightscout-theme]:opacity-30",
       still && "animate-in fade-in-0 duration-300 motion-reduce:animate-none",
     ]}
   >
