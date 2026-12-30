@@ -48,7 +48,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
   const by = reading.asker.pump && system ? productOfSystem(reading.asker.pump, system) : null;
   const hub = by && product(by).role === "app" ? runner : undefined;
   const sends: PictureNode[] = [
-    ...(sensor ? [] : [{ id: "empty-in", title: "Glucose", icon: Droplet, empty: true }]),
+    ...(sensor || app ? [] : [{ id: "empty-in", title: "Glucose", icon: Droplet, empty: true }]),
     ...(hub
       ? [node("app", hub, [by ?? undefined])]
       : app

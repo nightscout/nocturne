@@ -14,6 +14,7 @@ import {
   PEOPLE,
   PLACE_IDS,
   question,
+  type AppChoice,
   type Asker,
   type PlaceId,
 } from "./questions.svelte.js";
@@ -41,15 +42,22 @@ const chatsOf = ({ chat = [] }: Answers) =>
 
 /**
  * The apps that can read the sensor on the phone and send to Nocturne. When the matrix has no apps
- * for the sensor, nobody knows which of them can, so the person sees each one.
+ * for the sensor, nobody knows which of them can, so the person sees each one. An app that the
+ * person selected stays when a newer matrix does not list it: a gap there is not a no.
  */
-function appsFor(known: readonly SensorApp[], phone: string | undefined) {
+function appsFor(
+  known: readonly SensorApp[],
+  phone: string | undefined,
+  selected: readonly string[] = []
+): AppChoice[] {
+  const listed = known.flatMap(({ id, ...facts }) => {
+    const app = SENSOR_APPS.find((other) => other === id);
+    return app ? [{ id: app, ...facts }] : [];
+  });
+  const others = SENSOR_APPS.filter((id) => !listed.some((app) => app.id === id));
   const apps =
     known.length > 0
-      ? known.flatMap(({ id, note }) => {
-          const app = SENSOR_APPS.find((other) => other === id);
-          return app ? [{ id: app, note }] : [];
-        })
+      ? [...listed, ...offered(others, selected).map((id) => ({ id, unlisted: true }))]
       : SENSOR_APPS.map((id) => ({ id }));
   return apps.filter(({ id }) => !phone || [undefined, phone].includes(onlyPhone(id)));
 }
@@ -79,7 +87,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
       )[0];
   const [phone] = offered(["iphone", "android"], answers.phone);
   const known = sensor ? matrix.sensorApps(sensor) : [];
-  const sensorApps = appsFor(known, phone);
+  const sensorApps = appsFor(known, phone, answers.app);
   const readers = onlyMeter
     ? []
     : offered(

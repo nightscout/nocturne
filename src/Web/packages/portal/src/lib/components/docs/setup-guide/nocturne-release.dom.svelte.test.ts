@@ -106,4 +106,19 @@ describe.each([true, false])("when it is %s that the newest release reads the pl
       expect(text(), kind).toContain(only);
     }
   });
+
+  it("leads Zukka to an app that the release has, and out of a page that never ends", () => {
+    const every = (app: string) => everyScreen({ ...PLAN, insulin: ["none"], app: [app] });
+    const zukka = every("zukka");
+    expect(zukka.includes("select xDrip4iOS there")).toBe(!reads);
+    expect(zukka.includes("select “Continue to dashboard”")).toBe(reads);
+    expect(every("xdrip4ios")).not.toContain("does not have xDrip4iOS");
+    // xDrip+ sends its own name, which each release knows.
+    plan({ ...PLAN, insulin: ["none"], phone: ["android"], app: ["xdrip"] });
+    show(StepScreen, {
+      place: guide.find(steps().find((s) => s.kind === "finish-first-run")!.id)!,
+      stuck: false,
+    });
+    expect(text()).toContain("select “Continue to dashboard”");
+  });
 });

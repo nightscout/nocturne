@@ -157,6 +157,8 @@ public class DataSourceServiceDiscoveryTests : IDisposable
     [InlineData("ABBOTT3MH000AAAAA", "xDrip4iOS", "xdrip4ios")]
     [InlineData("E07A-000AAAAAAAA", "Juggluco", "juggluco")]
     [InlineData("DXCM1A", "spike", "spike")]
+    [InlineData("DEXCOM4W", "Zukka", "zukka")]
+    [InlineData("Libre 2/2+ Gen 2", "xDrip4iOS", "xdrip4ios")]
     public async Task Discovery_NamesATransmitterByTheAppItsTokenIsFor(string device, string label, string sourceType)
     {
         SeedSent(device, SeedToken(label), DateTime.UtcNow);
@@ -197,6 +199,7 @@ public class DataSourceServiceDiscoveryTests : IDisposable
         var token = SeedToken("Zukka");
         SeedSent("xDrip-DexcomG5", token, DateTime.UtcNow);
         SeedSent("DXCM1A", token, DateTime.UtcNow, Connector);
+        SeedSent("DEXCOM4W", token, DateTime.UtcNow, Connector);
 
         var types = (await DiscoverAsync()).Select(s => s.SourceType);
 

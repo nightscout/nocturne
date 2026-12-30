@@ -36,8 +36,6 @@ public class DataSourceService : IDataSourceService
     /// </summary>
     internal const int DiscoveryWindowDays = 30;
 
-    private const string UnknownSource = "unknown";
-
     private readonly ISourceOwnedDataReader _sourceData;
     private readonly ISourceOwnedDataPurge _sourcePurge;
     private readonly IDemoDataPurge _demoPurge;
@@ -337,7 +335,7 @@ public class DataSourceService : IDataSourceService
             .Select(device => (device, info: CreateDataSourceInfo(device.Device, device.DataSource, SourceHandle.Device)))
             .ToList();
         await NameByTokenAsync(
-            [.. described.Select(d => d.info).Where(info => info.SourceType == UnknownSource)], windowStart, cancellationToken);
+            [.. described.Where(d => NamesNoApp(d.device)).Select(d => d.info)], windowStart, cancellationToken);
 
         foreach (var (device, info) in described)
         {
@@ -672,7 +670,7 @@ public class DataSourceService : IDataSourceService
         else
         {
             info.Name = CleanDeviceName(deviceId);
-            info.SourceType = UnknownSource;
+            info.SourceType = "unknown";
             info.Category = "unknown";
             info.Icon = "device";
             info.Description = deviceId;
@@ -694,17 +692,29 @@ public class DataSourceService : IDataSourceService
     }
 
     /// <summary>
+    /// Whether neither the device string nor the data source of the readings says what sent them. The name
+    /// of a transmitter can have the name of its maker in it, as "DEXCOM1A" has.
+    /// </summary>
+    private static bool NamesNoApp(GlucoseDeviceStats device)
+    {
+        if (ConnectorMetadataService.GetByDataSourceId(device.DataSource) is not null) return false;
+        var name = device.Device.ToLowerInvariant();
+        return RecognizedSources.FirstOrDefault(s => s.Matches(name, device.DataSource)) is not { } source
+            || !DataSourceNames.Brands.ContainsKey(source.SourceId);
+    }
+
+    /// <summary>
     /// Names each source whose device string says only which transmitter or sensor it is, as xDrip4iOS, Zukka,
     /// Spike and Juggluco send it, by the app its token is for. A token made in the setup of an app has the
     /// brand of the app as its label; any other label names nothing here.
     /// </summary>
     private async Task NameByTokenAsync(
-        IReadOnlyCollection<DataSourceInfo> unknown, DateTime windowStart, CancellationToken ct)
+        IReadOnlyCollection<DataSourceInfo> unnamed, DateTime windowStart, CancellationToken ct)
     {
-        if (unknown.Count == 0) return;
+        if (unnamed.Count == 0) return;
 
-        var labels = await _sourceData.GlucoseTokenLabelsAsync([.. unknown.Select(i => i.DeviceId)], windowStart, ct);
-        foreach (var info in unknown)
+        var labels = await _sourceData.GlucoseTokenLabelsAsync([.. unnamed.Select(i => i.DeviceId)], windowStart, ct);
+        foreach (var info in unnamed)
         {
             if (labels.FirstOrDefault(l => l.Device == info.DeviceId)?.Label.Trim() is not { } label) continue;
             if (RecognizedSources.FirstOrDefault(s => string.Equals(

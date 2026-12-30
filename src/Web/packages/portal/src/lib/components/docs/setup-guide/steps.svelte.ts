@@ -66,8 +66,30 @@ const isUploader = (id: string): id is UploaderId =>
   PRODUCTS.some((known) => known.id === id && known.platforms.length > 0 && known.role === "app") ||
   id === "prelude";
 
+/** The product to select in Nocturne. A release without Zukka has the app that Zukka is a build of. */
+function inNocturne({ id, name }: Pick<Product, "id" | "name">): Pick<Product, "id" | "name"> {
+  return id === "zukka" && !RELEASE_KNOWS_GUIDE ? productOf("xdrip4ios") : { id, name };
+}
+
+/** Why the step says another name than the app of the person. */
+function notListed(product: Pick<Product, "id" | "name">): string[] {
+  const { id, name } = inNocturne(product);
+  if (id === product.id) return [];
+  return [
+    `Nocturne does not have ${product.name} in its list yet, so select ${name} there. ${product.name} has the same settings.`,
+  ];
+}
+
+/**
+ * These apps send the name of the transmitter or the sensor with a reading. An older release waits
+ * for the name of the app, and never says that the data arrives.
+ */
+const waitsForever = (id: string) =>
+  !RELEASE_KNOWS_GUIDE && ["xdrip4ios", "zukka", "juggluco", "spike"].includes(id);
+
 /** The page of a connector, or the setup of an app, on the person's own Nocturne. */
-function setupAction({ id, name }: Pick<Product, "id" | "name">) {
+function setupAction(product: Pick<Product, "id" | "name">) {
+  const { id, name } = inNocturne(product);
   if (!isUploader(id)) return { label: "Open Connectors & apps", ...CONNECTORS };
   // @wc-ignore
   return { label: `Open ${name} in Nocturne`, path: `/settings/connectors?connect=${id}` as const };
@@ -682,12 +704,12 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
   }),
   "connect-in-setup": ({ product, reader }) => {
-    const { id, name } = product;
+    const { id, name } = inNocturne(product);
     const isApp = isUploader(id);
     const scans = isApp && productOf(id).steps.includes("scan-code");
     return {
       title: "Go through the setup in Nocturne",
-      body: setupBody(reader),
+      body: [...setupBody(reader), ...notListed(product)],
       device: "here",
       asked: [
         ...firstAnswers(reader, false),
@@ -774,20 +796,29 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     fixes: [],
     stops: setupStops(undefined, { moves: false }),
   }),
-  "finish-first-run": ({ product: { name } }) => ({
+  "finish-first-run": ({ product: { id, name } }) => ({
     title: "Finish the setup in Nocturne",
-    body: [
-      `Go back to the page that you kept open. It waits for the first data from ${name}.`,
-      "When it says “Receiving data”, select “Continue to dashboard”. Then select “Continue setting up”.",
-    ],
+    body: waitsForever(id)
+      ? [
+          `Go back to the page that you kept open. It continues to say “Waiting for data” when the data from ${name} arrives.`,
+          "Select “Back to data sources”, and then “Skip for now”. Then select “Continue setting up”. The connection stays.",
+        ]
+      : [
+          `Go back to the page that you kept open. It waits for the first data from ${name}.`,
+          "When it says “Receiving data”, select “Continue to dashboard”. Then select “Continue setting up”.",
+        ],
     device: "here",
     action: OPEN_SETUP(),
     sees: "The words “You are in.”, and then a list of more things to set up.",
     fixes: [
-      {
-        problem: "It still says “Waiting for data”",
-        fix: `Open ${name} on the phone. The first data can need some minutes.`,
-      },
+      ...(waitsForever(id)
+        ? []
+        : [
+            {
+              problem: "It still says “Waiting for data”",
+              fix: `Open ${name} on the phone. The first data can need some minutes.`,
+            },
+          ]),
       {
         problem: "The button opens the first question again",
         fix: "Close that tab, and look for the tab that you kept open.",
@@ -1009,6 +1040,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     return {
       title: `Create a token for ${known.name}`,
       body: [
+        ...notListed(known),
         "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
         "Use one token for each app and phone. Then you can stop one and keep the others.",
       ],
@@ -1088,19 +1120,23 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "check-active": ({ product: { name } }) => ({
-    title: `Make sure that ${name} reaches Nocturne`,
-    body: [`Find ${name} in the list of connections. The first data can need some minutes.`],
-    device: "here",
-    action: { label: "Open Connectors & apps", ...CONNECTORS },
-    sees: `The word Active beside ${name}.`,
-    fixes: [
-      {
-        problem: `${name} is not Active`,
-        fix: `Open ${name} on its phone, or look at its sign-in in Nocturne. Then look again.`,
-      },
-    ],
-  }),
+  "check-active": ({ product }) => {
+    const { name } = product;
+    const listed = inNocturne(product).name;
+    return {
+      title: `Make sure that ${name} reaches Nocturne`,
+      body: [`Find ${listed} in the list of connections. The first data can need some minutes.`],
+      device: "here",
+      action: { label: "Open Connectors & apps", ...CONNECTORS },
+      sees: `The word Active beside ${listed}.`,
+      fixes: [
+        {
+          problem: `${name} is not Active`,
+          fix: `Open ${name} on its phone, or look at its sign-in in Nocturne. Then look again.`,
+        },
+      ],
+    };
+  },
 
   "keep-device-alarms": ({ reader }) => ({
     title: "Keep the device alarms on",

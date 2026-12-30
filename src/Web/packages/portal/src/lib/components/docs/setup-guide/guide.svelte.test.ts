@@ -143,6 +143,17 @@ describe("a guide from before the question about the app", () => {
     expect(again.after("glucose")).toBe("app");
   });
 
+  it("does not ask a person who skipped the sensor, until they answer it", () => {
+    const guide = answered();
+    guide.leaveOpen("glucose");
+    guide.reachMap();
+    saveOld(guide);
+    const again = started();
+    expect(again.after("who")).toBeNull();
+    again.answer("glucose", ["dexcom-g7"]);
+    expect(again.after("glucose")).toBe("app");
+  });
+
   it("keeps the plan of its link", () => {
     const { answers, open, done, aside, plan } = answered();
     const { app: _, ...old } = answers;

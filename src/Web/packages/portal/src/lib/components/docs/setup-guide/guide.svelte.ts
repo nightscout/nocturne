@@ -242,8 +242,10 @@ export class SetupGuide {
     if (id === "chat" && options.some((app) => !this.answers.chat?.includes(app))) {
       this.aside = this.aside.filter((part) => !CHAT_PARTS.includes(part));
     }
+    const known = this.answers.glucose !== undefined;
     this.answers[id] = options;
     this.open = this.open.filter((other) => other !== id);
+    if (id === "glucose") this.forgetApp(known);
     // The other docs pages then show the same path.
     if (id === "hosting" && options.length > 0) {
       hosting.choose(options[0] === "self-hosted" ? "self-host" : "managed");
@@ -471,9 +473,19 @@ export class SetupGuide {
     this.mapped = saved.mapped;
   }
 
+  /**
+   * An app that is not known to read the new sensor is asked again, and so is an app that was the
+   * answer before there was a sensor.
+   */
+  private forgetApp(hadSensor: boolean): void {
+    const { sensorApps } = this.reading.asker;
+    const unlisted = sensorApps.some((app) => app.unlisted && this.answers.app?.includes(app.id));
+    if (unlisted || !hadSensor) delete this.answers.app;
+  }
+
   /** An older guide made a plan for the app of the sensor, and did not ask which app it is. */
   private keepMakerApp(mapped: boolean): void {
-    if (!mapped || this.answers.app || !this.answers.glucose) return;
+    if (!mapped || this.answers.app) return;
     if (!readAnswers(this.answers).questions.includes("app")) return;
     this.answers.app = [MAKER_APP];
     this.open = this.open.filter((id) => id !== "app");

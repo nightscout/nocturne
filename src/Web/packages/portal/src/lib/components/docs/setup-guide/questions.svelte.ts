@@ -19,7 +19,7 @@ import User from "@lucide/svelte/icons/user";
 import Users from "@lucide/svelte/icons/users";
 import { installPlaces } from "../install/install-places.svelte.js";
 import { deviceLook, lookOf } from "./looks.js";
-import { matrix, type PumpId, type SensorId } from "./matrix.js";
+import { matrix, type PumpId, type SensorApp, type SensorId } from "./matrix.js";
 import {
   productOfSystem,
   systemOptions,
@@ -37,6 +37,13 @@ import {
 } from "./products.js";
 import { QUESTION_IDS, type Option, type Question, type QuestionId } from "./types.js";
 
+/** An app that can read the sensor and send to Nocturne, beside the app of its maker. */
+export interface AppChoice extends Omit<SensorApp, "id"> {
+  readonly id: ProductId;
+  /** The person selected it, and the matrix does not say that it reads this sensor. */
+  readonly unlisted?: boolean;
+}
+
 /** What the wording and the options of a question depend on. */
 export interface Asker {
   /** The person who reads the guide has the diabetes. */
@@ -49,8 +56,7 @@ export interface Asker {
   readonly makerApp: string | undefined;
   readonly pump: PumpId | undefined;
   readonly places: readonly PlaceId[];
-  /** The other apps that can read the sensor and send to Nocturne. */
-  readonly sensorApps: readonly { readonly id: ProductId; readonly note?: string }[];
+  readonly sensorApps: readonly AppChoice[];
   /** The matrix says which apps read the sensor. Else the list has each app, whatever it reads. */
   readonly knowsApps: boolean;
   /** The chat apps for alerts, the first one first. */
@@ -189,11 +195,15 @@ function makerApp({ sensor, sensorMaker, makerApp: name }: Asker): Option {
   };
 }
 
-const sensorApp = ({ id, note }: Asker["sensorApps"][number]): Option => ({
+const sensorApp = ({ id, note, only, unlisted }: AppChoice): Option => ({
   id,
   title: product(id).name,
   description: platformText(id),
-  facts: note ? [note] : undefined,
+  facts: [
+    ...(only ?? []).map((version) => `Only for this version of the sensor: ${version}`),
+    ...(note ? [note] : []),
+    ...(unlisted ? ["Nobody checked yet that this app can read this sensor."] : []),
+  ],
   search: wordsOf(id),
   ...lookOf(id, "app"),
 });

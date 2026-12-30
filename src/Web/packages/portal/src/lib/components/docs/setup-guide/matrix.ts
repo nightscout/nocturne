@@ -29,7 +29,7 @@ type Profile = Pick<Device, "compat" | "commercialAid" | "pairsWith"> & LaterPro
 
 /** Only what the guide reads, so that a field the matrix adds to `Device` cannot clash with it. */
 type MatrixDevice<Id extends string> = { readonly id: Id } & Pick<Device, "name" | "maker"> &
-  Profile & { readonly variants?: readonly (Pick<Variant, "id"> & Profile)[] };
+  Profile & { readonly variants?: readonly (Pick<Variant, "id" | "name"> & Profile)[] };
 
 export interface MatrixApp {
   readonly id: string;
@@ -67,6 +67,8 @@ export interface SensorApp {
   readonly id: string;
   /** What limits it, or the app that it gets the readings from. */
   readonly note?: string;
+  /** The names of the versions of the sensor that it shows, when it does not show each of them. */
+  readonly only?: readonly string[];
 }
 
 export interface PumpAccount {
@@ -97,10 +99,17 @@ export function readMatrix(source: MatrixSource) {
 
   function sensorApps(id: SensorId): SensorApp[] {
     const device = sensorOf(id);
-    const apps = [device, ...(device?.variants ?? [])].flatMap((profile) => profile?.apps ?? []);
+    const variants = device?.variants ?? [];
+    const general = device?.apps ?? [];
+    const apps = [...general, ...variants.flatMap((variant) => variant.apps ?? [])];
     return [...new Set(apps.map(({ app }) => app))].map((app) => ({
       id: app,
       note: apps.find((entry) => entry.app === app)?.note,
+      only: general.some((entry) => entry.app === app)
+        ? undefined
+        : variants
+            .filter((variant) => variant.apps?.some((entry) => entry.app === app))
+            .map(({ name }) => name),
     }));
   }
 

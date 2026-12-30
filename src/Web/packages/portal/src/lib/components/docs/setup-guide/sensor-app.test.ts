@@ -162,6 +162,36 @@ describe("the apps to select from", () => {
     const [, xdrip] = question("app", read({ glucose: ["eversense-365"] }).asker).options;
     expect(xdrip.facts).toEqual(["Reads another app."]);
   });
+
+  it("say which version of the sensor they are for", () => {
+    const variant = { id: "eu", name: "European build", apps: [{ app: "zukka" }] };
+    const split = readMatrix({
+      ...catalog,
+      sensors: catalog.sensors.map((sensor) =>
+        sensor.id === "libre2"
+          ? { ...sensor, apps: [{ app: "xdrip4ios" }], variants: [variant] }
+          : sensor
+      ),
+    });
+    const [, xdrip4ios, zukka] = question(
+      "app",
+      read({ glucose: ["libre2"] }, split).asker
+    ).options;
+    expect(xdrip4ios.facts).toEqual([]);
+    expect(zukka.facts).toEqual([expect.stringContaining("European build")]);
+  });
+
+  it("keep the plan of a person when a newer matrix does not list the app", () => {
+    for (const { id } of catalog.sensors) {
+      for (const app of SENSOR_APPS) {
+        const answers = { glucose: [id], app: [app] };
+        expect(ids(answers, later), `${id} ${app}`).toEqual(ids(answers, today));
+        expect(offers(answers, later)).toContain(app);
+      }
+    }
+    const [, ...others] = question("app", read({ app: ["glucotracker"] }).asker).options;
+    expect(others.at(-1)).toMatchObject({ id: "glucotracker", facts: [expect.any(String)] });
+  });
 });
 
 describe("the picture", () => {
@@ -174,6 +204,11 @@ describe("the picture", () => {
     const { sends, through } = picture({ app: ["zukka"] });
     expect(sends[0]).toMatchObject({ id: "app", title: "Zukka", needs: ["zukka"] });
     expect(through.map(({ id }) => id)).toEqual(["sensor"]);
+  });
+
+  it("has no empty place for glucose that an app brings", () => {
+    const { sends } = picture({ glucose: [], app: ["zukka"] });
+    expect(sends.map(({ id }) => id)).toEqual(["app"]);
   });
 
   it("does not change for the app of the maker", () => {

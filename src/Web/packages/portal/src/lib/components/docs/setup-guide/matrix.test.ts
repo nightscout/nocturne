@@ -23,7 +23,9 @@ const later: MatrixSource = {
       ? {
           ...sensor,
           apps: [{ app: "libre-app" }, { app: "juggluco", note: "A limit." }],
-          variants: [{ id: "eu", apps: [{ app: "xdrip" }, { app: "juggluco" }] }],
+          variants: [
+            { id: "eu", name: "European build", apps: [{ app: "xdrip" }, { app: "juggluco" }] },
+          ],
         }
       : sensor
   ),
@@ -76,7 +78,7 @@ it("takes the best support over the variants of a pump", () => {
       {
         ...pump,
         compat: { loop: { status: "partial" } },
-        variants: [{ id: "new", compat: { loop: { status: "yes" } } }],
+        variants: [{ id: "new", name: "New", compat: { loop: { status: "yes" } } }],
       },
     ],
   });
@@ -96,9 +98,9 @@ describe("the fields that the matrix gets later", () => {
   it("are read when the matrix has them", () => {
     const full = readMatrix(later);
     expect(full.sensorApps("libre2")).toEqual([
-      { id: "libre-app", note: undefined },
-      { id: "juggluco", note: "A limit." },
-      { id: "xdrip", note: undefined },
+      { id: "libre-app", note: undefined, only: undefined },
+      { id: "juggluco", note: "A limit.", only: undefined },
+      { id: "xdrip", note: undefined, only: ["European build"] },
     ]);
     expect(full.makerAppOf("libre2")).toBe("Libre");
     expect(full.pumpAccounts("omnipod-5")).toEqual([
