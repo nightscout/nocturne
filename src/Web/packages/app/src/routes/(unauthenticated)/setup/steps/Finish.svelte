@@ -17,6 +17,7 @@
     source,
     importResult,
     voice,
+    hasPlan = false,
     onContinue,
     continueFailed = false,
     onTakeTour,
@@ -25,6 +26,8 @@
     source: SourceResult;
     importResult: ImportResult;
     voice: PatientVoice;
+    /** The person uses a plan of the setup guide. It stays in this tab only. */
+    hasPlan?: boolean;
     /** Leaves the core for the setup hub. */
     onContinue: () => void;
     /** The last continue could not record the finished setup, so it is offered again. */
@@ -87,6 +90,12 @@
         can connect one from Settings at any time.
       {/if}
     </p>
+
+    {#if hasPlan}
+      <p class="text-sm text-muted-foreground">
+        To see your plan here again, open the link from the guide.
+      </p>
+    {/if}
 
     {#if continueFailed}
       <Alert.Root variant="warning" data-testid="finish-failed">

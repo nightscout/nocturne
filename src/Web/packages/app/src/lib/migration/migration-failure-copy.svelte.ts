@@ -147,3 +147,49 @@ export function migrationRunNoteIsFault(run: RunOutcome): boolean {
     (run.hasFailures ?? false)
   );
 }
+
+/** The causes that a change of the address or the API secret can end. */
+const SOURCE_CAUSES: readonly MigrationFailureCause[] = [
+  MigrationFailureCause.ApiSecretRejected,
+  MigrationFailureCause.NotSent,
+  MigrationFailureCause.PrivateAddressNotAllowed,
+  MigrationFailureCause.Unreachable,
+  MigrationFailureCause.Status,
+];
+
+/** What ends a whole run comes first, since a collection can have failed for less before it. */
+const CAUSES_BY_WEIGHT: readonly MigrationFailureCause[] = [
+  MigrationFailureCause.StarterRemoved,
+  ...SOURCE_CAUSES,
+  MigrationFailureCause.PartialAccess,
+  MigrationFailureCause.Internal,
+];
+
+function stoppedImportCause(run: RunOutcome): MigrationFailureCause | undefined {
+  const stored = Object.values(run.collectionProgress ?? {}).map((c) => c.failureCause);
+  return CAUSES_BY_WEIGHT.find((cause) => stored.includes(cause));
+}
+
+/**
+ * Why an import stopped, for the page that shows only that import. `retryHere` says that the page
+ * has a "Try again" button.
+ */
+export function stoppedImportText(run: RunOutcome, { retryHere }: { retryHere: boolean }): string {
+  if (run.state === MigrationJobState.Cancelled) return "The import was canceled.";
+  if (run.state === MigrationJobState.Interrupted)
+    return retryHere
+      ? "The import stopped because the server restarted. Select Try again."
+      : "The import stopped because the server restarted. Start it again.";
+  return (
+    ownMessage(failureMessages, stoppedImportCause(run)) ??
+    (retryHere
+      ? "The import stopped before it finished. Select Try again."
+      : "The import stopped before it finished. Start it again.")
+  );
+}
+
+/** Whether another address or API secret can end what stopped the import. */
+export function stoppedAtSource(run: RunOutcome): boolean {
+  const cause = run.state === MigrationJobState.Failed ? stoppedImportCause(run) : undefined;
+  return cause !== undefined && SOURCE_CAUSES.includes(cause);
+}

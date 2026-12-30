@@ -9,10 +9,13 @@
   import {
     migrationRunNote,
     migrationRunNoteIsFault,
+    stoppedAtSource,
+    stoppedImportText,
   } from "#lib/migration/migration-failure-copy.svelte.js";
   import { resumeMigration } from "../migration-session";
   import CollectionLanes from "#lib/components/migration/CollectionLanes.svelte";
   import TimeRemaining from "#lib/components/migration/TimeRemaining.svelte";
+  import { Button } from "#lib/components/ui/button/index.js";
   import { Progress } from "#lib/components/ui/progress/index.js";
   import type { ImportResult } from "./Finish.svelte";
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
@@ -21,7 +24,10 @@
   let {
     jobId,
     startError,
+    found,
+    retryHere = false,
     voice,
+    onChangeSource,
     onProgressChange,
     onResult,
     onSettled,
@@ -31,7 +37,13 @@
     jobId?: string;
     /** Why the run could not be started, when that was attempted and failed. */
     startError?: string;
+    /** The import was there before the page opened, and this is what the server said of it. */
+    found?: "running" | "stopped";
+    /** The page around this has a "Try again" button for an import that stopped. */
+    retryHere?: boolean;
     voice: PatientVoice;
+    /** Goes to where the address and the API secret of Nightscout can be changed. */
+    onChangeSource?: () => void;
     onProgressChange?: (pct: number) => void;
     /** Fires once the server reports the run ended, including a run that ended before this mounted. */
     onResult?: (result: Exclude<ImportResult, null>) => void;
@@ -53,6 +65,7 @@
   let error = $state<string | null>(null);
   let startReason = $state<string | null>(null);
   let failed = $state(false);
+  let atSource = $state(false);
   // A run can complete having imported only part of what was asked for; the server says which
   // collections did not arrive. Without this the wizard shows that run as an unqualified success.
   let caveat = $state<string | null>(null);
@@ -73,7 +86,11 @@
   let startedAt = $state(0);
 
   const hasCollections = $derived(Object.keys(collections).length > 0);
-  const nothingToShow = $derived(error !== null && !hasCollections);
+  // A run that stopped with nothing imported has only its reason to show.
+  const nothingToShow = $derived(
+    error !== null && (!hasCollections || (failed && totalMigrated === 0))
+  );
+  const copying = $derived(!failed && !done && found !== "stopped");
   const faulted = $derived(failed || (done && caveatIsFault));
 
   $effect(() => {
@@ -152,12 +169,8 @@
             status.state === MigrationJobState.Interrupted
           ) {
             failed = true;
-            error =
-              status.state === MigrationJobState.Cancelled
-                ? "The import was canceled."
-                : status.state === MigrationJobState.Interrupted
-                  ? "The import stopped because the server restarted. Start it again from Settings."
-                  : "The import failed. Check the source details, then start it again from Settings.";
+            error = stoppedImportText(status, { retryHere });
+            atSource = stoppedAtSource(status);
             onResult?.("failed");
             onSettled?.();
             break;
@@ -255,6 +268,14 @@
   });
 </script>
 
+{#snippet changeSource()}
+  {#if atSource && onChangeSource}
+    <Button variant="outline" class="self-center" onclick={onChangeSource}>
+      Check the Nightscout address and API secret
+    </Button>
+  {/if}
+{/snippet}
+
 <div class="@container flex flex-col gap-8 px-4 py-8">
   <!-- Heading -->
   <div class="flex flex-col items-center gap-4 text-center">
@@ -269,10 +290,15 @@
         Bringing the <em class="not-italic font-light text-primary">history</em> across.
       {/if}
     </h1>
-    {#if !nothingToShow}
-      <p class="max-w-140 text-base leading-relaxed text-muted-foreground">
-        Nocturne is copying entries, treatments, and profiles from Nightscout. The import continues
-        on the server if you close this page.
+    {#if copying && !nothingToShow}
+      <p class="max-w-140 text-base leading-relaxed text-muted-foreground" data-testid="copying">
+        {#if found === "running"}
+          The import from Nightscout is still running. It continues on the server if you close this
+          page.
+        {:else}
+          Nocturne is copying entries, treatments, and profiles from Nightscout. The import
+          continues on the server if you close this page.
+        {/if}
       </p>
     {/if}
   </div>
@@ -285,10 +311,11 @@
   {:else if nothingToShow}
     <div class="flex flex-col items-center justify-center py-16 gap-4">
       <AlertTriangle class="h-12 w-12 text-warning" />
-      <p class="text-sm text-muted-foreground">{error}</p>
+      <p class="max-w-120 text-center text-sm text-muted-foreground" role="status">{error}</p>
       {#if startReason}
         <p class="text-xs text-muted-foreground">{startReason}</p>
       {/if}
+      {@render changeSource()}
     </div>
   {:else}
     <div class="flex flex-col gap-3">
@@ -321,6 +348,8 @@
         {/if}
       </p>
     </div>
+
+    {@render changeSource()}
 
     {#if hasCollections}
       <CollectionLanes {collections} {currentCollection} />

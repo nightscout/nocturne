@@ -9,6 +9,7 @@ const site = vi.hoisted(() => ({
   runs: [] as { id: string; state: MigrationJobState }[],
   recentDataReady: false,
   hasFailures: false,
+  failureCause: undefined as MigrationFailureCause | undefined,
   /** The saved connectors, and whether their sign-in was saved too. */
   connectors: {} as Record<string, boolean>,
   appSends: false,
@@ -51,7 +52,7 @@ vi.mock("#lib/api/generated/migrations.generated.remote.js", () => ({
     createQueryResource(async () => ({
       ...site.runs.find((run) => run.id === id),
       progressPercentage: 40,
-      collectionProgress: {},
+      collectionProgress: { entries: { failureCause: site.failureCause } },
       recentDataReady: site.recentDataReady,
       hasFailures: site.hasFailures,
     })),
@@ -91,7 +92,7 @@ vi.mock("./hub/SetupHub.svelte", async () => ({
 
 import { goto } from "$app/navigation";
 import { page as appPage } from "$app/state";
-import { MigrationJobState } from "#lib/api/index.js";
+import { MigrationFailureCause, MigrationJobState } from "#lib/api/index.js";
 import SetupRoute from "./+page@.svelte";
 import { resumePoint } from "./setup-resume";
 
@@ -99,6 +100,7 @@ const step = (n: number) => page.getByText(`Step ${n} of 6`);
 const anyStep = () => page.getByText(/Step \d of 6/);
 const button = (name: string) => page.getByRole("button", { name, exact: true });
 const done = () => page.getByTestId("already-done");
+const copying = () => page.getByTestId("copying");
 
 type Kept = [string, string][];
 
@@ -171,6 +173,7 @@ beforeEach(async () => {
     runs: [],
     recentDataReady: false,
     hasFailures: false,
+    failureCause: undefined,
     connectors: {},
     appSends: false,
     historyUnreadable: false,
@@ -286,7 +289,8 @@ describe("setup closed during the import", () => {
     await open();
 
     await expect.element(step(5)).toBeVisible();
-    await expect.element(done()).toMatchTextContent("The import from Nightscout is still running.");
+    await expect.element(copying()).toMatchTextContent(/still running/);
+    await expect.element(done()).not.toBeInTheDocument();
     await expect.element(page.getByText("40%")).toBeVisible();
     expect(calls.start).toHaveBeenCalledOnce();
     expect(localStorage.getItem("nocturne.import.watched-job")).toContain("job-1");
@@ -303,7 +307,8 @@ describe("setup closed during the import", () => {
     await open(session);
 
     await expect.element(step(5)).toBeVisible();
-    await expect.element(done()).toMatchTextContent("The import from Nightscout is still running.");
+    await expect.element(copying()).toMatchTextContent(/still running/);
+    await expect.element(done()).not.toBeInTheDocument();
   });
 
   it("is complete as soon as the recent data is there", async () => {
@@ -340,10 +345,45 @@ describe("setup closed during the import", () => {
     await open();
 
     await expect.element(step(5)).toBeVisible();
-    await expect.element(page.getByText(/The import failed/)).toBeVisible();
+    await expect
+      .element(page.getByText("The import stopped before it finished. Select Try again."))
+      .toBeVisible();
+    await expect.element(copying()).not.toBeInTheDocument();
     expect(calls.start).not.toHaveBeenCalled();
     await button("Try again").click();
     await expect.poll(() => calls.start.mock.calls.length).toBe(1);
+    await expect.element(copying()).toMatchTextContent(/^Nocturne is copying/);
+  });
+
+  it("goes to the Nightscout step after a refused secret, and starts again from there", async () => {
+    site.connectors = { nightscout: true };
+    site.runs = [{ id: "job-1", state: MigrationJobState.Failed }];
+    site.failureCause = MigrationFailureCause.ApiSecretRejected;
+    await open();
+    await expect.element(page.getByText(/Check the API secret/)).toBeVisible();
+
+    await button("Check the Nightscout address and API secret").click();
+    await expect.element(step(3)).toBeVisible();
+    await button("Stub: complete").click();
+    await button("Continue").click();
+
+    await expect.element(step(5)).toBeVisible();
+    expect(calls.start).toHaveBeenCalledOnce();
+  });
+
+  it("offers no Try again when Nightscout is not saved, since it could start nothing", async () => {
+    site.runs = [{ id: "job-1", state: MigrationJobState.Running }];
+    await open();
+    await expect.element(step(5)).toBeVisible();
+
+    site.runs = [{ id: "job-1", state: MigrationJobState.Failed }];
+
+    await expect
+      .element(page.getByText("The import stopped before it finished. Start it again."), {
+        timeout: 8000,
+      })
+      .toBeVisible();
+    await expect.element(button("Try again")).not.toBeInTheDocument();
   });
 });
 
@@ -455,7 +495,7 @@ describe("setup in two browsers", () => {
 
     const laptopAgain = await open(laptopKept);
     await expect.element(step(5)).toBeVisible();
-    await expect.element(done()).toMatchTextContent(/still running/);
+    await expect.element(copying()).toMatchTextContent(/still running/);
     await laptopAgain.unmount();
 
     site.recentDataReady = true;

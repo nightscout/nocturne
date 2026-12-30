@@ -81,6 +81,24 @@ describe("Finish", () => {
     await expect.element(page.getByText(body)).toBeVisible();
   });
 
+  it("says where the plan can be seen again, to a person who has one", async () => {
+    const plan = page.getByText("To see your plan here again, open the link from the guide.");
+    const props = {
+      path: "fresh" as const,
+      source: null,
+      importResult: null,
+      voice: patientVoice(null),
+      onContinue: noop,
+      onTakeTour: noop,
+    };
+    const view = await render(Finish, { ...props, hasPlan: true });
+    await expect.element(plan).toBeVisible();
+    await view.unmount();
+
+    await render(Finish, props);
+    await expect.element(plan).not.toBeInTheDocument();
+  });
+
   it("ends the core by continuing to the setup hub", async () => {
     const onContinue = vi.fn();
     await render(Finish, {

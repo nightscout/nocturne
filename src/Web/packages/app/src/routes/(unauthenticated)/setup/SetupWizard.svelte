@@ -366,13 +366,16 @@
   if (resume) untrack(() => openAtResume(resume));
 
   const alreadyDone = $derived.by(() => {
-    if (!resumed || !resume) return null;
-    if (resume.step === "units")
-      return resume.startsImport
-        ? "Nightscout is already connected. The import starts after this step."
-        : "Nightscout is already connected.";
-    if (resume.step !== "import" || importSettled) return null;
-    return resume.live ? "The import from Nightscout is still running." : null;
+    if (!resumed || resume?.step !== "units") return null;
+    return resume.startsImport
+      ? "Nightscout is already connected. The import starts after this step."
+      : "Nightscout is already connected.";
+  });
+
+  /** What the import step says of an import that was there before the page opened. */
+  const foundImport = $derived.by(() => {
+    if (!resumed || resume?.step !== "import") return undefined;
+    return resume.live ? "running" : "stopped";
   });
 
   // ── Progress over a reload ──────────────────────────────────────────
@@ -623,6 +626,10 @@
     handleNext();
   }
 
+  function goToConnect() {
+    goToStep(steps.findIndex((s) => s.id === "connect"));
+  }
+
   function goToFinish() {
     const finishIdx = steps.findIndex((s) => s.id === "finish");
     if (finishIdx >= 0) goToStep(finishIdx);
@@ -682,6 +689,7 @@
 
   async function retryImport() {
     retryingImport = true;
+    resumed = false;
     try {
       await startImport();
       importSettled = false;
@@ -920,6 +928,9 @@
                     <ImportProgress
                       jobId={migrationJobId}
                       startError={migrationStartError}
+                      found={foundImport}
+                      retryHere={nightscoutConnected}
+                      onChangeSource={goToConnect}
                       {voice}
                       onProgressChange={(pct) => (importProgress = pct)}
                       onResult={(result) => (importResult = result)}
@@ -934,6 +945,7 @@
                     source={sourceResult}
                     {importResult}
                     {voice}
+                    hasPlan={ownsSite && guidePlan.accepted.size > 0}
                     onContinue={handleContinueToHub}
                     continueFailed={recordFailed}
                     onTakeTour={handleTakeTour}
@@ -961,7 +973,9 @@
                       </Button>
                     {:else if currentStep?.id === "import"}
                       {#if importSettled}
-                        {#if importResult === "failed" || migrationStartError}
+                        {#if
+                          nightscoutConnected && (importResult === "failed" || migrationStartError)
+                        }
                           <Button variant="outline" onclick={retryImport} disabled={retryingImport}>
                             Try again
                           </Button>

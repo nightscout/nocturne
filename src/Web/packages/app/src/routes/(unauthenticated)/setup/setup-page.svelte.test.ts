@@ -995,6 +995,20 @@ describe("the plan of a setup guide link", () => {
     expect(startFromConnector).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])("says at the end where the plan is, with a plan: %s", async (accepts) => {
+    await render(SetupPage);
+    if (accepts) await ask().click();
+    else await page.getByRole("button", { name: "Do not use it" }).click();
+    await skipButton().click();
+    await freshCard().click();
+    await skipToDataSource();
+    await page.getByRole("button", { name: "Stub: choose dexcom" }).click();
+    await page.getByRole("button", { name: "Stub: connector saved" }).click();
+
+    await expect.element(page.getByText("Step 6 of 6")).toBeVisible();
+    expect(page.getByText(/To see your plan here again/).elements()).toHaveLength(accepts ? 1 : 0);
+  });
+
   it("chooses nothing before the yes", async () => {
     writePlan(null);
     await renderAtPath();

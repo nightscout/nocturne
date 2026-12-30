@@ -355,42 +355,157 @@ describe("ImportProgress", () => {
     await expect.element(page.getByText("Counting the records in Nightscout")).toBeVisible();
   });
 
-  // A server of an earlier build may still send the stored text. The wizard shows its own sentence.
-  it("shows one fixed sentence for a failed run, not text the server sent", async () => {
-    status = {
-      state: MigrationJobState.Failed,
-      progressPercentage: 10,
-      hasFailures: true,
-      collectionProgress: { entries: { collectionName: "entries", documentsMigrated: 5 } },
-      ...({ errorMessage: "Could not connect to mongodb://owner:hunter2@db.example/ns" } as object),
-    };
+  describe("a run that stopped", () => {
+    const SECRET =
+      "Nightscout refused access to this data. Check the API secret and start the import again.";
+    const UNREACHABLE = "Nocturne could not reach Nightscout. Start the import again later.";
+    const connect = () => page.getByRole("button", { name: /Check the Nightscout address/ });
 
-    await render(ImportProgress, { voice, jobId: "job-failed-text", onComplete: () => {} });
-
-    await expect
-      .element(
-        page.getByText(
-          "The import failed. Check the source details, then start it again from Settings."
-        )
-      )
-      .toBeVisible();
-    await expect.element(page.getByText(/hunter2/)).not.toBeInTheDocument();
-  });
-
-  it.each([
-    [MigrationJobState.Cancelled, "The import was canceled."],
-    [MigrationJobState.Interrupted, /The import stopped because the server restarted/],
-  ] as const)("words a run that ended %s", async (state, expected) => {
-    status = {
+    const stopped = (
+      state: MigrationJobState,
+      failureCause?: MigrationFailureCause,
+      documentsMigrated = 0
+    ): MigrationJobStatus => ({
       state,
       progressPercentage: 10,
-      collectionProgress: { entries: { collectionName: "entries", documentsMigrated: 5 } },
-    };
+      hasFailures: true,
+      collectionProgress: {
+        entries: { collectionName: "entries", documentsMigrated, isComplete: true, failureCause },
+      },
+      // A server of an earlier build may still send the text of the failure.
+      ...({ errorMessage: "Could not connect to mongodb://owner:hunter2@db.example/ns" } as object),
+    });
 
-    await render(ImportProgress, { voice, jobId: `job-ended-${state}`, onComplete: () => {} });
+    // In setup, "Try again" is a button of the wizard. Elsewhere there is none to name.
+    it.each([
+      ["a reason", MigrationFailureCause.Internal, /could not save this data/, null, false],
+      ["a refused secret", MigrationFailureCause.ApiSecretRejected, SECRET, null, true],
+      ["an address with no answer", MigrationFailureCause.Unreachable, UNREACHABLE, null, true],
+      [
+        "an address that is not allowed",
+        MigrationFailureCause.NotSent,
+        /address is not allowed. Check the URL/,
+        null,
+        true,
+      ],
+      [
+        "no reason",
+        undefined,
+        "The import stopped before it finished. Select Try again.",
+        "The import stopped before it finished. Start it again.",
+        false,
+      ],
+      [
+        "a reason that an old run did not keep",
+        MigrationFailureCause.Unknown,
+        "The import stopped before it finished. Select Try again.",
+        "The import stopped before it finished. Start it again.",
+        false,
+      ],
+    ] as const)(
+      "says why with %s, in setup and outside it",
+      async (_, cause, inside, outside, source) => {
+        for (const retryHere of [true, false]) {
+          status = stopped(MigrationJobState.Failed, cause);
+          const view = await render(ImportProgress, {
+            voice,
+            jobId: "job-stopped",
+            retryHere,
+            onChangeSource: retryHere ? () => {} : undefined,
+            onComplete: () => {},
+          });
 
-    await expect.element(page.getByText(expected)).toBeVisible();
-    await expect.element(page.getByTestId("import-progress")).toHaveClass("bg-warning/20");
+          await expect
+            .element(page.getByText(retryHere ? inside : (outside ?? inside)))
+            .toBeVisible();
+          await expect.element(page.getByText(/hunter2|Settings/)).not.toBeInTheDocument();
+          await expect.element(page.getByTestId("copying")).not.toBeInTheDocument();
+          if (!retryHere) await expect.element(page.getByText(/Try again/)).not.toBeInTheDocument();
+          expect(connect().elements()).toHaveLength(retryHere && source ? 1 : 0);
+          await view.unmount();
+        }
+      }
+    );
+
+    it.each([
+      [true, "The import stopped because the server restarted. Select Try again."],
+      [false, "The import stopped because the server restarted. Start it again."],
+    ])("says that the server restarted (in setup: %s)", async (retryHere, expected) => {
+      status = stopped(MigrationJobState.Interrupted, undefined, 5);
+
+      await render(ImportProgress, {
+        voice,
+        jobId: "job-interrupted",
+        retryHere,
+        onChangeSource: () => {},
+        onComplete: () => {},
+      });
+
+      await expect.element(page.getByText(expected)).toBeVisible();
+      await expect.element(page.getByTestId("copying")).not.toBeInTheDocument();
+      await expect.element(page.getByTestId("import-progress")).toHaveClass("bg-warning/20");
+      expect(connect().elements()).toHaveLength(0);
+    });
+
+    it("says that a person canceled it", async () => {
+      status = stopped(MigrationJobState.Cancelled);
+
+      await render(ImportProgress, { voice, jobId: "job-canceled", onComplete: () => {} });
+
+      await expect.element(page.getByText("The import was canceled.")).toBeVisible();
+    });
+
+    it("names what ended the run before what one collection met", async () => {
+      status = stopped(MigrationJobState.Failed, MigrationFailureCause.Internal);
+      status.collectionProgress!.treatments = {
+        collectionName: "treatments",
+        failureCause: MigrationFailureCause.ApiSecretRejected,
+      };
+
+      await render(ImportProgress, { voice, jobId: "job-two-causes", onComplete: () => {} });
+
+      await expect.element(page.getByText(SECRET)).toBeVisible();
+    });
+
+    it("goes to the Nightscout step from its button", async () => {
+      status = stopped(MigrationJobState.Failed, MigrationFailureCause.ApiSecretRejected);
+      const onChangeSource = vi.fn();
+      await render(ImportProgress, {
+        voice,
+        jobId: "job-secret",
+        retryHere: true,
+        onChangeSource,
+        onComplete: () => {},
+      });
+
+      await connect().click();
+
+      expect(onChangeSource).toHaveBeenCalledOnce();
+    });
+  });
+
+  it("says once that an import found running still runs, and no copying before a stopped one is read", async () => {
+    status = { state: MigrationJobState.Running, progressPercentage: 40, collectionProgress: {} };
+    const view = await render(ImportProgress, {
+      voice,
+      jobId: "job-running",
+      found: "running",
+      onComplete: () => {},
+    });
+    await expect
+      .element(page.getByTestId("copying"))
+      .toMatchTextContent(/^The import from Nightscout is still running\./);
+    await view.unmount();
+
+    statusUnreachable = true;
+    await render(ImportProgress, {
+      voice,
+      jobId: "job-stopped",
+      found: "stopped",
+      onComplete: () => {},
+    });
+    await expect.element(page.getByTestId("import-progress")).toBeVisible();
+    await expect.element(page.getByTestId("copying")).not.toBeInTheDocument();
   });
 
   // The summary of what failed has to stay up until it is read; Finish has no way back to it.
