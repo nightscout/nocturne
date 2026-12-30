@@ -39,20 +39,20 @@ internal sealed class OverlappedWriteBack<T>(IDataEventSink<T> sends, IUpstreamD
     public Task OnBulkDeletedAsync(long deletedCount, CancellationToken ct = default) => sends.OnBulkDeletedAsync(deletedCount, ct);
 
     public async Task<TResult> DeletingAsync<TResult>(
-        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default)
+        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default,
+        Action<IReadOnlyCollection<string>>? committed = null)
     {
         var began = served.Begin();
-        var result = await deletion.DeletingAsync(ids, async () =>
+        IReadOnlyCollection<string> gone = [];
+        var result = await deletion.DeletingAsync(ids, delete, deleted, ct, all =>
         {
-            var done = await delete();
-            if (deleted(done))
-                served.Note(ids);
-            return done;
-        }, deleted, ct);
+            gone = all;
+            served.NoteUpstreamDelete(all);
+            committed?.Invoke(all);
+        });
 
-        // The removal may have taken the document of a write that stored the record again meanwhile.
-        if (deleted(result))
-            await CorrectAsync(ids, [], began);
+        // The removal may have taken the document of a write that stored a record again meanwhile.
+        await CorrectAsync(gone, [], began);
         return result;
     }
 
@@ -66,7 +66,8 @@ internal sealed class OverlappedWriteBack<T>(IDataEventSink<T> sends, IUpstreamD
         await CorrectAsync(sentIds, [], began: 0);
     }
 
-    public Task RemoveAcceptedAsync(T sent, CancellationToken ct = default) => deletion.RemoveAcceptedAsync(sent, ct);
+    public Task RemoveAcceptedAsync(T sent, bool deletedUpstream, CancellationToken ct = default) =>
+        deletion.RemoveAcceptedAsync(sent, deletedUpstream, ct);
 
     /// <summary>
     /// Runs <paramref name="send"/> with those of <paramref name="items"/> that are not deleted yet, then sends what
@@ -119,7 +120,7 @@ internal sealed class OverlappedWriteBack<T>(IDataEventSink<T> sends, IUpstreamD
             }
             else if (sent.Remove(id, out var left))
             {
-                await deletion.RemoveAcceptedAsync(left, CancellationToken.None);
+                await deletion.RemoveAcceptedAsync(left, served.IsDeletedUpstream(id, began), CancellationToken.None);
             }
         }, began);
 }

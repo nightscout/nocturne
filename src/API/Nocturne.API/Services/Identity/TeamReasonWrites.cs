@@ -18,7 +18,8 @@ namespace Nocturne.API.Services.Identity;
 /// declining a staff member, setting who decides about the team's staff, or stopping one person through
 /// every team or removing the stop, and a manager changing the team's groups or which people its staff reach,
 /// bring the reasons of the staff they reach into line with the team's rows.
-/// A member whose last reason goes loses the membership with what a direct removal takes
+/// A paused member whose last reason goes also gets the site's stop, so no team gives them access again until an
+/// owner removes it. A member whose last reason goes loses the membership with what a direct removal takes
 /// (<see cref="MembershipRemoval.StageLossAsync"/>), what they made stopped at once; a member whose end
 /// moves earlier has what they made capped at it.
 /// </summary>
@@ -48,7 +49,7 @@ internal static class TeamReasonWrites
         RunWithNoticesAsync<OwnerDecision>(
             "stop",
             token => DbUnitOfWork.OpenForTenantAsync(contexts, tenantId, token),
-            async (unit, token) => await TeamRepository.LockAccessStopAsync(unit, tenantId, teamId, stoppedBy, now, token),
+            (unit, token) => TeamRepository.LockAccessStopAsync(unit, tenantId, teamId, stoppedBy, now, token),
             grantRevocation, now, ct);
 
     /// <summary>
@@ -62,7 +63,7 @@ internal static class TeamReasonWrites
         RunWithNoticesAsync<TeamDeletion>(
             "team deletion",
             token => DbUnitOfWork.OpenPlatformAsync(contexts, token),
-            async (unit, token) => await TeamRepository.LockTeamDeletionAsync(unit, teamId, callerSubjectId, token),
+            (unit, token) => TeamRepository.LockTeamDeletionAsync(unit, teamId, callerSubjectId, token),
             grantRevocation, now, ct);
 
     /// <summary>

@@ -30,6 +30,7 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@tailwindcss/vite": "^4.3.0",
     "@types/eslint": "^9.6.1",
+    "@types/qrcode": "^1.5.6",
     "@typescript/native-preview": "7.0.0-dev.20260504.1",
     "@vitest/coverage-v8": "5.1.2",
     "bits-ui": "^2.14.4",
@@ -60,6 +61,8 @@
     "water-ui": "workspace:*",
     "lucide": "^1.47.0",
     "marked": "^18.0.2",
+    "qrcode": "^1.5.4",
+    "osaid-compatibility-matrix": "github:nightscout/osaid-compatibility-matrix#3d771c1e079f4ef9952c4745df5b506d004de682",
     "zod": "^4.1.13"
   },
   "imports": {

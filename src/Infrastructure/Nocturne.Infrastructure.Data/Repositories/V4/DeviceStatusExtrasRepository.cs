@@ -90,6 +90,51 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
     public async Task<IEnumerable<UploadedStatusExtras>> FindUploadedAsync(
         IReadOnlyCollection<string> uploadedIds, CancellationToken ct = default)
     {
+        var ranges = RangesOf(uploadedIds);
+        if (ranges.Count == 0)
+            return [];
+
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var blocking = ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking().WhereBlocksRecreation();
+        var found = await ctx.WriteWithHistoryClampLiftedAsync(token => StoredUnderAsync(ctx, blocking, ranges, token), ct);
+        return [.. found.GroupBy(row => row.UploadedId, StringComparer.Ordinal).Select(rows => rows.OrderByDescending(row => row.Live).First())];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> GetDeletedUploadedIdsAsync(
+        IReadOnlyCollection<string> uploadedIds, CancellationToken ct = default)
+    {
+        var ranges = RangesOf(uploadedIds);
+        if (ranges.Count == 0)
+            return new HashSet<string>();
+
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var deleted = ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking().Where(e => e.DeletedAt != null);
+        return (await StoredUnderAsync(ctx, deleted, ranges, ct))
+            .Select(row => row.UploadedId)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
+    /// <inheritdoc />
+    public async Task StoreDeletedAsync(IReadOnlyCollection<DeviceStatusExtras> records, CancellationToken ct = default)
+    {
+        if (records.Count == 0)
+            return;
+
+        await using var ctx = await _contextFactory.CreateAsync(ct);
+        var deletedAt = DateTime.UtcNow;
+        foreach (var record in records)
+        {
+            var row = DeviceStatusExtrasMapper.ToEntity(record);
+            row.DeletedAt = deletedAt;
+            ctx.DeviceStatusExtras.Add(row);
+        }
+
+        await ctx.SaveChangesAsync(ct);
+    }
+
+    private static List<(string Id, Guid Low, Guid High)> RangesOf(IReadOnlyCollection<string> uploadedIds)
+    {
         var ranges = new List<(string Id, Guid Low, Guid High)>();
         foreach (var id in uploadedIds.Distinct(StringComparer.Ordinal))
         {
@@ -97,16 +142,13 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
                 ranges.Add((id, low, high));
         }
 
-        if (ranges.Count == 0)
-            return [];
-
-        await using var ctx = await _contextFactory.CreateAsync(ct);
-        var found = await ctx.WriteWithHistoryClampLiftedAsync(token => StoredUnderAsync(ctx, ranges, token), ct);
-        return [.. found.GroupBy(row => row.UploadedId, StringComparer.Ordinal).Select(rows => rows.OrderByDescending(row => row.Live).First())];
+        return ranges;
     }
 
+    /// <summary>The rows of <paramref name="stored"/>, and the blocks, whose id begins with that of one of <paramref name="ranges"/>.</summary>
     private static async Task<List<UploadedStatusExtras>> StoredUnderAsync(
-        NocturneDbContext ctx, List<(string Id, Guid Low, Guid High)> ranges, CancellationToken ct)
+        NocturneDbContext ctx, IQueryable<DeviceStatusExtrasEntity> stored, List<(string Id, Guid Low, Guid High)> ranges,
+        CancellationToken ct)
     {
         var found = new List<UploadedStatusExtras>();
         foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
@@ -115,8 +157,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             var asked = chunk.Length == 1
                 ? chunk
                 : [.. chunk, .. Enumerable.Repeat(chunk[^1], LegacyWireIdLookups.OwnIdRangesPerQuery - chunk.Length)];
-            var rows = await ctx.DeviceStatusExtras.IncludingDeleted().AsNoTracking()
-                .WhereBlocksRecreation()
+            var rows = await stored
                 .Where(LegacyWireIdLookups.IdInAnyRange<DeviceStatusExtrasEntity>(asked))
                 .Select(e => new { e.Id, e.CorrelationId, Live = e.DeletedAt == null, Sent = e.WriteBackSentId != null })
                 .ToListAsync(ct);
@@ -179,6 +220,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             return [];
 
         var ids = candidates.Select(c => c.CorrelationId).ToHashSet();
+        var alone = candidates.Where(c => c.Id != Guid.Empty).Select(c => c.CorrelationId).ToHashSet();
         await using var ctx = await _contextFactory.CreateAsync(ct);
         var stored = (await ctx.DeviceStatusExtras.AsNoTracking()
                 .Where(e => ids.Contains(e.CorrelationId))
@@ -186,15 +228,21 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             .ToLookup(e => e.CorrelationId);
 
         return [.. candidates.Select(DeviceStatusExtrasMapper.ToEntity)
-            .Where(sent => stored[sent.CorrelationId].Any(held => !HoldsSame(held, sent)))
+            .Where(sent => stored[sent.CorrelationId].Any(held => !HoldsSame(held, sent) || IsClaimedBy(held, sent)))
             .Select(sent => sent.CorrelationId)
             .Distinct()];
 
         static bool HoldsSame(DeviceStatusExtrasEntity held, DeviceStatusExtrasEntity sent) =>
             held.Timestamp == sent.Timestamp
-            && (held.Device is null || held.Device == sent.Device)
+            && (held.Device is null || held.Device == SourceFilter.StoredDevice<DeviceStatusExtrasEntity>(sent.Device ?? ""))
             && (held.UtcOffset is null || held.UtcOffset == sent.UtcOffset)
             && JsonbStringComparer.Instance.Equals(held.ExtrasJson, sent.ExtrasJson);
+
+        // The source of a status beside a snapshot is the snapshot's, so a missing one is no reason to write its extras.
+        bool IsClaimedBy(DeviceStatusExtrasEntity held, DeviceStatusExtrasEntity sent) =>
+            alone.Contains(sent.CorrelationId)
+            && held.DataSource != sent.DataSource
+            && StoredDataSourceExtensions.UpsertClaims(held.DataSource, sent.DataSource);
     }
 
     /// <inheritdoc />
@@ -207,7 +255,10 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             .Where(e => byCorrelationId.Keys.Contains(e.CorrelationId))
             .ToListAsync(ct);
         foreach (var entity in entities)
-            DeviceStatusExtrasMapper.UpdateEntity(entity, byCorrelationId[entity.CorrelationId]);
+        {
+            entity.UpsertKeepingSyncKey(() => DeviceStatusExtrasMapper.UpdateEntity(entity, byCorrelationId[entity.CorrelationId]));
+        }
+
         await ctx.SaveChangesAsync(ct);
         return entities.Select(DeviceStatusExtrasMapper.ToDomainModel);
     }
@@ -219,7 +270,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
         if (await ctx.DeviceStatusExtras.FirstOrDefaultAsync(e => e.Id == model.Id, ct) is not { } entity)
             return null;
 
-        DeviceStatusExtrasMapper.UpdateEntity(entity, model);
+        entity.EditKeepingSyncKey(() => DeviceStatusExtrasMapper.UpdateEntity(entity, model));
         await ctx.SaveChangesAsync(ct);
         return DeviceStatusExtrasMapper.ToDomainModel(entity);
     }
@@ -269,7 +320,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
 
             return stored[candidate.Timestamp].FirstOrDefault(e => e.Device is null
                     ? JsonNode.DeepEquals(Parse(e.ExtrasJson), modelledOnly)
-                    : e.Device == (candidate.Device ?? "") && JsonNode.DeepEquals(Parse(e.ExtrasJson), extras))
+                    : e.Device == SourceFilter.StoredDevice<DeviceStatusExtrasEntity>(candidate.Device ?? "") && JsonNode.DeepEquals(Parse(e.ExtrasJson), extras))
                 is { } match ? DeviceStatusExtrasMapper.ToDomainModel(match) : null;
         })];
 

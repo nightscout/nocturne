@@ -261,6 +261,6 @@ public class TreatmentDecomposerFixedQueryTests : IDisposable
             stamper: Double<IPatientDeviceStamper>().Object,
             activeProfiles: profiles.Object,
             insulin: Double<IPatientInsulinRepository>().Object,
-            relativeTempBasalRates: new RelativeTempBasalRates(basal.Object));
+            relativeTempBasalRates: TempBasalTestDeps.Rates(basal.Object));
     }
 }

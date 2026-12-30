@@ -516,7 +516,7 @@ export function displayedGlucose(store: GlucoseSource | null | undefined): Displ
       return held()?.direction ?? store?.direction ?? "";
     },
     get status() {
-      // The server classifies a reading without a value as a value of 0.
+      // The store can hold a reading without a value, which has no status.
       if (this.value === null) return undefined;
       return held()?.status ?? currentGlucoseStatus(store?.currentEntry);
     },

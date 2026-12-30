@@ -390,17 +390,17 @@ public interface IStatisticsService
     );
 
     /// <summary>
-    /// The share of a report period a CGM was delivering readings, from readings a canonical
-    /// selection has already reduced to one stream per instant. Each reading covers the time from
-    /// it to the next reading of its stream, up to one cadence: its device's catalogue cadence, or
-    /// the usual interval of its source where that is longer, or, for a reading no given device
-    /// claims, the cadence its own stream keeps across all of its readings. Covered time is counted
-    /// once however many readings cover it. Where <paramref name="cgmDevices"/> is given the period
-    /// is the union of their windows clipped to the report (sensors worn at once are one stretch of
-    /// time), and only covered time inside it counts. Where no devices are given the period is the
-    /// report itself, which runs from the first reading to the last where
-    /// <paramref name="reportStart"/> or <paramref name="reportEnd"/> is absent. The period ends no later
-    /// than now: a report that has not finished owes no readings yet for the time still to come.
+    /// The share of a report period a CGM was delivering readings, from readings a canonical selection
+    /// has already reduced to one stream per instant. Each reading covers the time from it to the next
+    /// reading of its stream, up to one cadence: its device's catalogue cadence, or the interval its
+    /// source sends at around that time where that is longer, or, for a reading no given device claims,
+    /// the interval its readings show around that time. Covered time is counted once however many
+    /// readings cover it. Where <paramref name="cgmDevices"/> is given the period is the union of their
+    /// windows clipped to the report (sensors worn at once are one stretch of time), and only covered
+    /// time inside it counts. Where no devices are given the period is the report itself, which runs
+    /// from the first reading to the last where <paramref name="reportStart"/> or
+    /// <paramref name="reportEnd"/> is absent. The period ends no later than now: a report that has not finished
+    /// owes no readings yet for the time still to come.
     /// </summary>
     /// <returns><c>null</c> without readings, or without a period to measure them against.</returns>
     double? CalculateCgmActivePercent(
@@ -469,6 +469,10 @@ public interface IStatisticsService
     /// <param name="endDate">UTC.</param>
     /// <param name="userTimeZone">The zone that buckets the hours; null leaves them empty.</param>
     /// <param name="basalInjections">MDI basal doses.</param>
+    /// <param name="extendedBolusIsBasal">
+    /// Counts all of an extended bolus delivered as a temp basal, and not only its basal part, which is what
+    /// <see cref="CalculateInsulinDeliveryStatistics"/> counts as basal.
+    /// </param>
     BasalAnalysisResponse CalculateBasalAnalysis(
         IEnumerable<TempBasal> tempBasals,
         PumpSuspensions suspensions,
@@ -476,7 +480,8 @@ public interface IStatisticsService
         DateTime endDate,
         long untilMills,
         TimeZoneInfo? userTimeZone = null,
-        IEnumerable<BasalInjection>? basalInjections = null);
+        IEnumerable<BasalInjection>? basalInjections = null,
+        bool extendedBolusIsBasal = false);
 
     /// <summary>
     /// Calculate the average insulin delivered per hour of day, from temp basals (with any profile

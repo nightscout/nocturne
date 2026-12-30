@@ -29,6 +29,7 @@
     createLegendState,
     forecastFor,
     plotPadding,
+    type MarkerClick,
   } from "@nocturne/charts";
   import PredictionSettings from "../PredictionSettings.svelte";
   import MiniOverviewChart from "../MiniOverviewChart.svelte";
@@ -208,7 +209,7 @@
       carbMarkers: () => engine.carbMarkers,
     },
     () => glucoseUnits,
-    canLogEvents,
+    (time) => canLogEvents() || findAllNearbyEntries(time).length > 0,
     () => basalMayBeHidden(page.data)
   );
 
@@ -279,6 +280,7 @@
       [
         ["bolus", engine.bolusMarkers],
         ["carbs", engine.carbMarkers],
+        ["bgCheck", engine.bgCheckMarkers],
         ["deviceEvent", engine.deviceEventMarkers],
         [
           "basalInjection",
@@ -295,9 +297,9 @@
     );
   }
 
-  function handleMarkerClick(recordId: string) {
-    void entryActions?.openRecord(recordId);
-  }
+  const handleMarkerClick: MarkerClick = (recordId, time) => {
+    void entryActions?.openRecord(recordId, time);
+  };
 
   const hasTreatmentContext = $derived(
     inspection.entry != null ||
@@ -305,13 +307,15 @@
       inspection.context?.nearbyCarbs != null
   );
 
-  /** The record that Edit in the treatment details opens, when the person may change it. */
-  const editableRecordId = $derived.by(() => {
+  /** The marker whose record Edit in the treatment details opens, when the person may change it. */
+  const editableMarker = $derived.by(() => {
     const { nearbyBolus, nearbyCarbs } = inspection.context ?? {};
-    if (nearbyBolus?.recordId) {
-      return canWriteEntryKind("bolus") ? nearbyBolus.recordId : undefined;
-    }
-    return canWriteEntryKind("carbs") ? nearbyCarbs?.recordId : undefined;
+    const [kind, marker] = nearbyBolus?.recordId
+      ? (["bolus", nearbyBolus] as const)
+      : (["carbs", nearbyCarbs] as const);
+    return marker?.recordId && canWriteEntryKind(kind)
+      ? { recordId: marker.recordId, time: marker.time }
+      : undefined;
   });
 
   function closeAllInspections() {
@@ -578,11 +582,11 @@
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
       onEditEntry={
-        editableRecordId
+        editableMarker
           ? () => {
-              const recordId = editableRecordId;
+              const { recordId, time } = editableMarker;
               closeAllInspections();
-              handleMarkerClick(recordId);
+              handleMarkerClick(recordId, time);
             }
           : undefined
       }

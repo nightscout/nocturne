@@ -20,7 +20,7 @@ internal static class TeamWrites
     {
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, tenantId);
         return await unit.CommitAsync(async ct =>
-            (await TeamRepository.LockAccessStopAsync(unit, tenantId, teamId, stoppedBy: null, DateTime.UtcNow, ct)).Changes is { } changes
+            (await TeamRepository.LockAccessStopAsync(unit, tenantId, teamId, stoppedBy: null, DateTime.UtcNow, ct))!.Value.Changes is { } changes
             && await ApplyAsync(unit, changes, ct, DateTime.UtcNow));
     }
 
@@ -29,7 +29,7 @@ internal static class TeamWrites
         await using var unit = await DbUnitOfWork.OpenPlatformAsync(contexts);
         return await unit.CommitAsync(async ct =>
         {
-            var (outcome, changes) = await TeamRepository.LockTeamDeletionAsync(unit, teamId, callerSubjectId, ct);
+            var (outcome, changes) = (await TeamRepository.LockTeamDeletionAsync(unit, teamId, callerSubjectId, ct))!.Value;
             if (changes is not null)
                 await ApplyAsync(unit, changes, ct, DateTime.UtcNow);
             return outcome;

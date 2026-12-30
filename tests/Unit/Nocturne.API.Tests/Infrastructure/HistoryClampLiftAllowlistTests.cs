@@ -8,7 +8,7 @@ namespace Nocturne.API.Tests.Infrastructure;
 /// write may reach. A new caller is added here deliberately or not at all.
 /// </summary>
 /// <remarks>
-/// The <c>NocturneDbContext.SaveChangesAsync</c> entry is not one write but all of them: every save
+/// The <c>NocturneDbContext.SaveStampedAsync</c> entry is not one write but all of them: every save
 /// by a clamped reader that only inserts runs lifted, wherever it is made. That is safe while an
 /// insert can return nothing but the row it wrote, which <see cref="HistoryClampLiftPremiseTests"/>
 /// holds: no <c>ON CONFLICT</c> (which would update and return an existing row), no trigger, and no
@@ -22,7 +22,11 @@ public class HistoryClampLiftAllowlistTests
 
     private static readonly string[] Allowed =
     [
-        "src/Infrastructure/Nocturne.Infrastructure.Data/NocturneDbContext.cs: NocturneDbContext.SaveChangesAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/NocturneDbContext.cs: NocturneDbContext.SaveStampedAsync",
+        // The end of a site worn for days depends on events and sites the clamp hides, and an event that a clamped
+        // writer adds ends it. They decide what is written to site_placements and are never answered.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/SitePlacementSettlement.cs: SitePlacementSettlement.AnyAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Extensions/SitePlacementSettlement.cs: SitePlacementSettlement.SettleAsync",
         // The recent carbs that have a food say only which treatments clients are told of after a write of a food. Only ids leave it.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/TreatmentFoodRepository.cs: TreatmentFoodRepository.GetCarbIntakesWithFoodAsync",
         // A user's delete reaches every copy of the record's duplicate group, hidden copies included, by statement.
@@ -96,14 +100,15 @@ public class HistoryClampLiftAllowlistTests
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSentStamp.RunAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSentStamp.RemovingAsync",
         // Which documents a delete removes upstream, and which one an edit goes onto, is decided by rows the clamp hides too.
-        // Only the ids that go upstream come back.
+        // Only ids come back: they go upstream, or tell the sends under way of a delete, and never to the caller.
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetDeletedDocumentsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetHeldCopyKeyAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.IsWrittenOntoAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetStayedDocumentsAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/DecomposedTreatmentKeys.cs: DecomposedTreatmentKeys.GetSentRowsAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSendAcceptedQuery.SentDocumentsAsync",
-        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSendAcceptedQuery.AnyOfASiteAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSendAcceptedQuery.RowsOfDeleteAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSendAcceptedQuery.SentDocumentsOfDeletedAsync",
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentStamp.cs: WriteBackSendAcceptedQuery.DocumentsOfOvertakenAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/WriteBackSentIds.cs: WriteBackSentIds.StampAsync",
         // The pump fold judges each status against the ones around it and the spans already folded, hidden or not,
         // so a clamped upload folds as an unclamped one does, but changes no hidden span. They decide what it writes and are never answered.

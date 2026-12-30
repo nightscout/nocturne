@@ -1,0 +1,138 @@
+import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
+import { matrix as pinnedMatrix, type Matrix } from "./matrix.js";
+import { planFor, systemOptions, type Plan, type Selections } from "./plan.js";
+import { PRODUCTS, product, type ProductId, type StepKind } from "./products.js";
+import {
+  DISPLAYS,
+  PEOPLE,
+  PLACE_IDS,
+  question,
+  type Asker,
+  type PlaceId,
+} from "./questions.svelte.js";
+import { QUESTION_IDS, type Answers, type Option, type QuestionId } from "./types.js";
+
+/** What the answers mean now: the questions that apply, and what the plan is made from. */
+export interface Reading {
+  readonly asker: Asker;
+  readonly questions: readonly QuestionId[];
+  readonly selections: Selections;
+}
+
+const chose = (answers: Answers, id: QuestionId, option: string) =>
+  answers[id]?.includes(option) === true;
+
+/** The offered ones of the ids that a person selected. A saved id can be of an older guide. */
+const offered = <T extends string>(ids: readonly T[], chosen: readonly string[] = []) =>
+  ids.filter((id) => chosen.includes(id));
+
+/** The way into Nocturne that a sensor still needs, when an app has to bring its glucose. */
+function appsFor(selections: Selections, matrix: Matrix): ProductId[] {
+  const asking = planFor(selections, matrix).chapters.find(({ asks }) =>
+    asks.includes("sensor-app")
+  );
+  return (asking?.alternatives ?? []).filter((id) => product(id).role === "app");
+}
+
+export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinnedMatrix): Reading {
+  const self = !chose(answers, "who", "caregiver") && !chose(answers, "who", "helper");
+  const both = chose(answers, "start", "both");
+  const hasSite = both || chose(answers, "start", "nocturne");
+  const onlyMeter = chose(answers, "glucose", "meter");
+  const usesPump = chose(answers, "insulin", "pump");
+  const answeredInsulin = usesPump || offered(["pen", "none"], answers.insulin).length > 0;
+  const pumpIds = matrix.pumps.map(({ id }) => id);
+  const pump = usesPump ? offered(pumpIds, answers.pump)[0] : undefined;
+  const places: PlaceId[] = offered(PLACE_IDS, answers.places);
+  const [hosting] = hasSite ? [] : offered(["hosted", "self-hosted"], answers.hosting);
+
+  const followers: ProductId[] = [
+    ...places.flatMap((place) => offered(DISPLAYS[place], answers.displays)),
+    ...offered(["family", "school", "clinic"], answers.people).map((id) => PEOPLE[id]),
+  ];
+  const withoutApp: Selections = {
+    start: both || chose(answers, "start", "nightscout") ? "nightscout" : "new",
+    hasSite,
+    hosting,
+    server: hosting === "self-hosted" ? offered(INSTALL_PLACE_IDS, answers.server)[0] : undefined,
+    sensor: onlyMeter
+      ? "none"
+      : offered(
+          matrix.sensors.map(({ id }) => id),
+          answers.glucose
+        )[0],
+    pump: answeredInsulin && !usesPump ? "none" : pump,
+    handOver: chose(answers, "who", "helper"),
+    system: pump && systemOptions(pump, matrix).find(({ id }) => chose(answers, "runner", id))?.id,
+    products: [...new Set(followers)],
+  };
+  // The question is about the phone of the answer before it.
+  const phone = { iphone: "iOS", android: "Android" }[
+    offered(["iphone", "android"], answers.phone)[0] ?? ""
+  ];
+  const allApps = appsFor(withoutApp, matrix);
+  const onPhone = allApps.filter((id) => !phone || product(id).platforms.includes(phone));
+  // The plan still asks, so a person can always answer.
+  const sensorApps = onPhone.length > 0 ? onPhone : allApps;
+
+  const applies: Partial<Record<QuestionId, boolean>> = {
+    phone: !onlyMeter,
+    app: sensorApps.length > 0,
+    pump: usesPump,
+    runner: pump !== undefined,
+    displays: places.length > 0,
+    hosting: !hasSite,
+    server: hosting === "self-hosted",
+  };
+  return {
+    asker: { self, name, pump, places, sensorApps },
+    questions: QUESTION_IDS.filter((id) => applies[id] ?? true),
+    selections: {
+      ...withoutApp,
+      products: [...withoutApp.products!, ...offered(sensorApps, answers.app)],
+    },
+  };
+}
+
+/** The selected options of a question, in its own order. An answer that does not apply has none. */
+export function selectedOptions(
+  { questions, asker }: Reading,
+  answers: Answers,
+  id: QuestionId
+): Option[] {
+  if (!questions.includes(id)) return [];
+  return question(id, asker).options.filter((option) => chose(answers, id, option.id));
+}
+
+/** The last steps of the first-run setup of a site. */
+const SETUP_ENDS: readonly StepKind[] = [
+  "connect-in-setup",
+  "connect-nightscout-in-setup",
+  "skip-source-in-setup",
+];
+
+/** The end of the first-run setup of a site with this hosting, for each source that it can connect. */
+export function setupEnds(hosting: NonNullable<Selections["hosting"]>): string[] {
+  const sources = ["nocturne", "meter", ...PRODUCTS.map(({ id }) => id)];
+  return sources.flatMap((source) =>
+    SETUP_ENDS.map((kind) => `${[source, hosting].sort().join("+")}/${kind}`)
+  );
+}
+
+/**
+ * The plan for the answers and the finished steps. The first-run setup of a site runs one time:
+ * when it is behind the person and they then change the first source, the new one is connected like
+ * on each other site that exists.
+ */
+export function planOf({ selections }: Reading, done: readonly string[]): Plan {
+  const plan = planFor(selections);
+  const { hosting, hasSite } = selections;
+  if (hasSite || !hosting) return plan;
+  const ends = setupEnds(hosting);
+  const ended = done.filter((id) => ends.includes(id));
+  if (ended.length === 0) return plan;
+  const steps = plan.chapters.flatMap((chapter) => chapter.steps);
+  return steps.some(({ id }) => ended.includes(id))
+    ? plan
+    : planFor({ ...selections, hasSite: true });
+}

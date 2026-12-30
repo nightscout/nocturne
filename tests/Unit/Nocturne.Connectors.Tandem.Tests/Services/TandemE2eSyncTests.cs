@@ -2383,6 +2383,8 @@ public partial class TandemE2eSyncTests
 
         public Task<bool> RedateBGChecksAsync(IEnumerable<BGCheck> records, string source, CancellationToken ct = default) =>
             FailRedates ? Task.FromResult(false) : Record(RedatedBGChecks, records);
+        public Task<bool> RecordAidConfigurationAsync(Settings document, string source, CancellationToken ct = default) => Task.FromResult(true);
+
         public Task<bool> RedateDeviceEventsAsync(IEnumerable<DeviceEvent> records, string source, CancellationToken ct = default) =>
             FailRedates ? Task.FromResult(false) : Record(RedatedDeviceEvents, records);
         public List<PumpSnapshot> RedatedPumpSnapshots { get; } = [];
@@ -2423,6 +2425,9 @@ public partial class TandemE2eSyncTests
 
         public Task<IReadOnlyList<Bolus>> GetStoredBolusesAsync(string source, DateTime from, DateTime to, CancellationToken ct = default) =>
             Task.FromResult<IReadOnlyList<Bolus>>([]);
+
+        public Task<IReadOnlyList<DeletedCarbs>> GetDeletedCarbIntakesAsync(string source, DateTime from, DateTime to, TimeSpan sameMeal, CancellationToken ct = default) =>
+            throw new NotSupportedException();
 
         public Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default) =>
             throw new NotSupportedException();

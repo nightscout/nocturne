@@ -112,6 +112,7 @@
     </p>
     <div
       class="plot clock"
+      data-square
       use:plot={{
         slide: entry,
         build: clockMatches(match.matches ?? [], (v) => shownToMgdl(v, view.unit)),
@@ -284,7 +285,7 @@
     <p class="font-brand text-wrapped-lead font-wrapped-lead text-balance wrapped-rise">
       All year, your insulin came to <em>{numberText(ml, 1)} mL</em>.
     </p>
-    <div class="plot cup" use:plot={{ slide: entry, build: vessel(held.fill) }}>
+    <div class="plot cup" data-square use:plot={{ slide: entry, build: vessel(held.fill) }}>
       <svg viewBox="0 0 100 100" aria-hidden="true" class="wrapped-rise" style:--d="1600ms">
         <path d={vesselPath} class="cup-line" />
       </svg>
@@ -320,7 +321,7 @@
     <div class="plot tower" use:plot={{ slide: entry, build: tower(metres, top) }}>
       {#if landmark}
         <div
-          class="landmark wrapped-rise bottom-(--bottom)"
+          class={["landmark wrapped-rise bottom-(--bottom)", { under: metres > landmarkMetres }]}
           style:--d="1600ms"
           style:--bottom="{(landmarkMetres / top) * 100}%"
         >
@@ -556,6 +557,10 @@
     top: -17px;
     font-size: 12px;
     font-weight: 600;
+  }
+  /* The line of a taller tower would run through the name. */
+  .landmark.under span {
+    top: 3px;
   }
   .top span {
     left: 0;

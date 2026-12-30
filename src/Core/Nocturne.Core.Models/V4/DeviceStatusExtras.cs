@@ -40,6 +40,12 @@ public class DeviceStatusExtras
     /// </summary>
     public string? Device { get; set; }
 
+    /// <summary>
+    /// The source the status was first stored from; null for one uploaded without a source and on a row stored before it
+    /// was kept.
+    /// </summary>
+    public string? DataSource { get; set; }
+
     /// <summary>The status's UTC offset in minutes; null on a row stored before it was kept.</summary>
     public int? UtcOffset { get; set; }
 

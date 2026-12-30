@@ -14,6 +14,7 @@
   import { PRELUDE, XDRIP } from "#lib/components/quick-connect/quick-connect-apps.svelte.js";
   import RockitQuickConnect from "#lib/components/RockitQuickConnect.svelte";
   import AapsClientSetupCode from "#lib/components/AapsClientSetupCode.svelte";
+  import TokenAccessSwitch from "#lib/components/connectors/TokenAccessSwitch.svelte";
   import type { UploaderApp } from "@nocturne/api-client";
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
@@ -40,37 +41,52 @@
   );
 
   let apiToken = $state<string | null>(null);
-  let apiTokenFor = $state<string | null>(null);
   let apiTokenLoading = $state(false);
   let apiTokenError = $state<string | null>(null);
 
-  // A token belongs to the uploader it was made for; switching uploaders starts over.
+  /**
+   * Paired AAPSClient phones write their commands as v3 `settings` documents. The AAPS phone gets
+   * them only from the live stream of that collection, which needs `settings.admin`.
+   */
+  const COMMAND_SCOPES = ["health.readwrite", "settings.admin"];
+  let getsCommands = $state(false);
+  const apiTokenScopes = $derived(
+    selectedUploader?.id === "aaps" && getsCommands ? COMMAND_SCOPES : ["health.readwrite"]
+  );
+
+  // A token belongs to the uploader it was made for: another uploader, or the box opened again,
+  // starts over, and an answer to a request made before that is dropped.
+  const session = $derived(open ? selectedUploader?.id : undefined);
+  let sessionCount = 0;
   $effect(() => {
-    if (selectedUploader?.id !== apiTokenFor) {
-      apiToken = null;
-      apiTokenError = null;
-    }
+    void session;
+    sessionCount++;
+    apiToken = null;
+    apiTokenError = null;
+    apiTokenLoading = false;
+    getsCommands = false;
   });
 
   async function generateApiToken() {
     if (!selectedUploader || apiTokenLoading) return;
+    const startedIn = sessionCount;
     apiTokenLoading = true;
     apiTokenError = null;
     try {
       const result = await createGrant({
         label: selectedUploader.name,
-        scopes: ["health.readwrite"],
+        scopes: apiTokenScopes,
       });
-      apiToken = result.token ?? null;
-      apiTokenFor = selectedUploader.id ?? null;
+      if (startedIn === sessionCount) apiToken = result.token ?? null;
     } catch (err) {
+      if (startedIn !== sessionCount) return;
       confirmIdentity.askAfterRefusal(err);
       apiTokenError = describeSubmitError(
         err,
         "Could not create the API token. Create one from Add a connection in the Connections card."
       );
     } finally {
-      apiTokenLoading = false;
+      if (startedIn === sessionCount) apiTokenLoading = false;
     }
   }
 
@@ -179,8 +195,24 @@
                 </div>
                 <p class="text-xs text-muted-foreground">
                   Copy this now. It cannot be shown again.
+                  {#if getsCommands}
+                    This token has full access to Nightscout settings.
+                  {/if}
                 </p>
               {:else}
+                {#if selectedUploader.id === "aaps"}
+                  <TokenAccessSwitch
+                    label="Let your AAPS phone get commands from paired phones"
+                    scopes={COMMAND_SCOPES}
+                    bind:checked={getsCommands}
+                    disabled={apiTokenLoading}
+                  >
+                    Your AAPS phone needs this if you pair AAPSClient phones that send commands to
+                    it. Without it, your AAPS phone gets no commands and shows no error. With this
+                    on, the API token can also find all Nightscout settings, including the pairing
+                    keys of all paired phones. It can read, change, and delete them.
+                  </TokenAccessSwitch>
+                {/if}
                 <div>
                   <Button
                     variant="outline"
@@ -197,8 +229,13 @@
                     Create API token
                   </Button>
                   <p class="text-xs text-muted-foreground mt-1.5">
-                    Creates an API token for {selectedUploader.name} with read and write access to
-                    health data.
+                    {#if getsCommands}
+                      Creates an API token for {selectedUploader.name} with read and write access to
+                      health data, and full access to Nightscout settings.
+                    {:else}
+                      Creates an API token for {selectedUploader.name} with read and write access to
+                      health data.
+                    {/if}
                   </p>
                 </div>
                 {#if apiTokenError}

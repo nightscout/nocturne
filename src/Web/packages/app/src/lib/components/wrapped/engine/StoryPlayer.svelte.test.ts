@@ -1,4 +1,4 @@
-import { createRawSnippet } from "svelte";
+import { createRawSnippet, tick } from "svelte";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
@@ -398,5 +398,54 @@ describe("StoryPlayer", () => {
       await expect.poll(() => document.querySelectorAll("[data-story-slide]")).toHaveLength(1);
       expect(registry.regs).toHaveLength(1);
     }
+  });
+});
+
+describe("the shade behind the words", () => {
+  const LINE = 20;
+  /** Each page has one line, further down than the page before, that rises into place. */
+  const TOPS: Record<string, number> = { cover: 100, readings: 300, kit: 500, coda: 600 };
+  const rising_snippet = createRawSnippet((entry: () => SlideEntry<StorySlide>) => ({
+    render: () => `<div>
+      <style>@keyframes rise-far { from { transform: translateY(200px) } }</style>
+      <p style="position:fixed;top:${TOPS[kindOf(entry())]}px;margin:0;line-height:${LINE}px;
+        animation:rise-far 5s both">Slide ${kindOf(entry())}</p></div>`,
+  }));
+
+  /** How far down the shade reaches, in pixels. */
+  const reach = () =>
+    Number(document.querySelector<HTMLElement>(".shade")!.style.getPropertyValue("--words-end")) *
+    innerHeight;
+  const near = (kind: string) => {
+    const end = TOPS[kind]! + LINE;
+    expect(reach()).toBeGreaterThan(end - 5);
+    expect(reach()).toBeLessThanOrEqual(end + 1);
+  };
+
+  it("reaches to where the words come to rest, not to where they rise from", async () => {
+    await page.viewport(390, 844);
+    await player({ slide: rising_snippet, index: 3, paused: true });
+
+    await vi.waitFor(() => near("kit"));
+    await document.fonts.ready;
+    near("kit");
+    const line = page.getByText("Slide kit").element();
+    expect(line.getBoundingClientRect().top).toBeGreaterThan(TOPS.kit! + 20);
+  });
+
+  it("is that of the page on screen when the reader goes on and at once back", async () => {
+    await page.viewport(390, 844);
+    await player({ slide: rising_snippet, index: 2, paused: true });
+    await vi.waitFor(() => near("readings"));
+    const first = document.querySelector("[data-story-slide]");
+
+    const press = (key: string) => dispatchEvent(new KeyboardEvent("keydown", { key }));
+    press("ArrowRight");
+    await tick();
+    near("kit");
+    press("ArrowLeft");
+    await vi.waitFor(() => near("readings"));
+    // The page that was still fading came back; it was not built again.
+    expect(first!.isConnected).toBe(true);
   });
 });

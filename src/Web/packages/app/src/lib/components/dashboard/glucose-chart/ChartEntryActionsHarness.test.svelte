@@ -8,7 +8,7 @@
   interface Props {
     inspection?: PointInspection;
     findNearby: (time: Date) => EntryRef[];
-    onready: (editRecord: (id: string) => Promise<void>) => void;
+    onready: (openRecord: (id: string, time?: Date) => Promise<void>) => void;
     onstore?: (store: RealtimeStore) => void;
   }
 
@@ -16,7 +16,6 @@
     timestamp: null,
     activeDialog: null,
     pickerOptions: [],
-    bgCheckSummary: null,
     close: () => {},
   } as unknown as PointInspection;
 
@@ -28,7 +27,7 @@
 
   let actions: ChartEntryActions | undefined = $state();
   $effect(() => {
-    if (actions) onready((id) => actions!.openRecord(id));
+    if (actions) onready((id, time = new Date()) => actions!.openRecord(id, time));
   });
 </script>
 

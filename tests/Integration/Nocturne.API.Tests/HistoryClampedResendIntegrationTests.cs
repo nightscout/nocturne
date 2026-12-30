@@ -280,6 +280,75 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<DateTime?>(LiveActivationEnd, id)).Should().Equal([at.AddHours(1)]);
     }
 
+    /// <summary>
+    /// A switch that ended before the window, sent again through the V4 API under its key. Sent an hour long inside a
+    /// temporary switch the credential reads, it would end that one too.
+    /// </summary>
+    [Theory]
+    [InlineData(-50, null, HttpStatusCode.OK)]
+    [InlineData(-48, 60, HttpStatusCode.OK)]
+    [InlineData(-27, 60, HttpStatusCode.OK)]
+    [InlineData(-2, 60, HttpStatusCode.Conflict)]
+    [InlineData(-27, 600, HttpStatusCode.Conflict)]
+    [InlineData(-27, null, HttpStatusCode.Conflict)]
+    public async Task An_uploaded_profile_switch_stored_before_the_window_stays_as_stored_with_its_neighbours(
+        int resentAtHours, int? resentMinutes, HttpStatusCode expected)
+    {
+        var now = DateTime.UtcNow;
+        now = new DateTime(now.Ticks - now.Ticks % TimeSpan.TicksPerSecond, DateTimeKind.Utc);
+        var source = $"uploader-{NewLegacyId()}";
+        object Switch(string key, int atHours, int? minutes, string? notes = null) => new
+        {
+            timestamp = Iso(now.AddHours(atHours)),
+            dataSource = source,
+            syncIdentifier = key,
+            baseProfileName = key,
+            durationMinutes = minutes,
+            notes,
+        };
+        const string uploads = "/api/v4/profile/activations/uploads";
+        foreach (var made in new[]
+        {
+            Switch("Weekday", -80, null),
+            Switch("Weekend", -50, null, "the stored note"),
+            Switch("Night", -30, null),
+            Switch("Sport", -28, 600),
+        })
+            (await AuthenticatedClient.PostAsJsonAsync(uploads, made)).StatusCode.Should().Be(HttpStatusCode.Created);
+
+        const string stored = """
+            SELECT concat_ws(' ', base_profile_name, round(extract(epoch FROM start_timestamp - @now) / 3600),
+                round(extract(epoch FROM end_timestamp - @now) / 3600), requested_duration_ms, additional_properties, sys_updated_at)
+            FROM profile_activations WHERE data_source = @key AND deleted_at IS NULL ORDER BY start_timestamp
+            """;
+        async Task<List<string>> StoredAsync()
+        {
+            await using var conn = await TenantConnectionAsync();
+            return await conn.QueryAsync(stored, reader => reader.GetString(0), ("key", source), ("now", now));
+        }
+        var before = await StoredAsync();
+        before.Should().HaveCount(4);
+        before[0].Should().StartWith("Weekday -80 -50");
+        before[1].Should().StartWith("Weekend -50 -30");
+        before[3].Should().StartWith("Sport -28 -18");
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var response = await clamped.PostAsJsonAsync(uploads, Switch("Weekend", resentAtHours, resentMinutes));
+
+        var answer = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(expected, answer);
+        (await StoredAsync()).Should().Equal(before);
+        answer.Should().NotContain("the stored note");
+        if (expected != HttpStatusCode.OK)
+            return;
+
+        long Mills(double hours) => new DateTimeOffset(now.AddHours(hours)).ToUnixTimeMilliseconds();
+        var answered = JsonNode.Parse(answer)!;
+        answered["startMills"]!.GetValue<long>().Should().Be(Mills(resentAtHours));
+        answered["endMills"]!.GetValue<long>().Should().Be(
+            Mills(resentMinutes is { } minutes ? resentAtHours + minutes / 60.0 : -30), "the next switch the credential reads starts there");
+    }
+
     [Fact]
     public async Task A_profile_switch_stored_before_the_window_resent_as_a_note_is_dropped_and_the_switch_it_ended_runs_on()
     {
@@ -1238,6 +1307,24 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<Guid>(LiveCarbs, retyped)).Should().BeEmpty();
     }
 
+    /// <summary>The window hides the span, and its dose is still one sent with it.</summary>
+    [Fact]
+    public async Task A_dose_sent_with_an_exercise_before_the_window_keeps_the_half_that_is_sent_again()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        object Upload(double? carbs) =>
+            Sourced(new { _id = id, eventType = "Exercise", duration = 30, insulin = 2.0, carbs, created_at = Iso(at) }, "loop");
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Upload(24) });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Upload(null) });
+
+        (await ColumnAsync<double>("SELECT insulin FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", id)).Should().Equal([2.0]);
+        (await ColumnAsync<Guid>(LiveCarbs, id)).Should().BeEmpty();
+        (await ColumnAsync<Guid>("SELECT id FROM state_spans WHERE original_id = @key AND deleted_at IS NULL", id)).Should().ContainSingle();
+    }
+
     /// <param name="uploaded">Whether the calculation is an uploaded wizard's, and not a pump connector's.</param>
     /// <param name="typed">Whether the wizard was stored with its type, as those before it was kept are not.</param>
     [Theory]
@@ -1618,6 +1705,26 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         alone.StatusCode.Should().Be(HttpStatusCode.Conflict, await alone.Content.ReadAsStringAsync());
         (await ColumnAsync<DateTime>(starts, hiddenId)).Should().Equal(stored);
         (await ColumnAsync<DateTime>(starts, newId)).Should().ContainSingle();
+    }
+
+    /// <summary>The refused activity makes the store write each of the others again alone, from what was sent.</summary>
+    [Fact]
+    public async Task A_hidden_activity_sent_without_a_duration_beside_a_refused_one_keeps_its_length_and_does_not_answer_it()
+    {
+        var (hiddenId, movedId) = (NewLegacyId(), NewLegacyId());
+        var at = ThreeDaysAgo();
+        object Exercise(string id, DateTime when, int? duration) => new { _id = id, type = "Exercise", duration, created_at = Iso(when) };
+        await PostAsync(AuthenticatedClient, "/api/v1/activity", new[] { Exercise(hiddenId, at, 45), Exercise(movedId, at, 30) });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var answer = JsonNode.Parse(await PostAsync(
+            clamped, "/api/v1/activity", new[] { Exercise(hiddenId, at, null), Exercise(movedId, DateTime.UtcNow.AddHours(-2), 30) }))!.AsArray();
+
+        var answered = answer.Should().ContainSingle(activity => activity!["_id"]!.GetValue<string>() == hiddenId).Subject!;
+        answered["duration"].Should().BeNull();
+        (await ColumnAsync<double>(
+            "SELECT extract(epoch FROM end_timestamp - start_timestamp)::float8 / 60 FROM state_spans WHERE original_id = @key AND deleted_at IS NULL", hiddenId))
+            .Should().Equal(45);
     }
 
     /// <summary>

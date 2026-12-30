@@ -189,6 +189,93 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             Source, WriteOrigin.Live),
         edit: null, (services, row) => services.GetRequiredService<IDeviceStatusService>().DeleteDeviceStatusAsync(row.Key));
 
+    /// <summary>A mirror cannot prove that a profile switch was deleted, so it only reads them.</summary>
+    [Fact]
+    public async Task Profile_switches()
+    {
+        var tenant = await NewTenantAsync();
+        string[] ids = [.. Enumerable.Range(0, 3).Select(_ => Guid.CreateVersion7().ToString())];
+        Task PublishAsync() => InScopeAsync(tenant, async services =>
+            (await services.GetRequiredService<IConnectorPublisher>().Metadata.PublishProfileActivationsAsync(
+                [.. ids.Select((id, i) => new ProfileActivation { SyncIdentifier = id, StartTimestamp = _t0.AddMinutes(100 * i), BaseProfileName = $"P{i}" })],
+                Source, WriteOrigin.Live)).Should().BeTrue());
+        await PublishAsync();
+
+        await AsPersonAsync(tenant, async services =>
+        {
+            var activations = services.GetRequiredService<IProfileActivationRepository>();
+            var deleted = await activations.FindBySyncIdentifierAsync(Source, ids[1]);
+            await activations.DeleteAsync(deleted!.Id, WriteOrigin.Live);
+        });
+        await PublishAsync();
+
+        await InScopeAsync(tenant, async services =>
+        {
+            var copied = services.GetRequiredService<IConnectorPublisher>().Copied;
+            const CopiedRowKind Kind = CopiedRowKind.ProfileActivation;
+            (await copied.GetRowsAsync(Kind, Source, _t0, _t0.AddMinutes(200))).Select(row => (row.Key, row.At, row.EditedByPerson))
+                .Should().BeEquivalentTo([(ids[0], _t0, false), (ids[2], _t0.AddMinutes(200), false)]);
+            (await copied.GetRowsAsync(Kind, Source, _t0.AddMinutes(1), _t0.AddMinutes(200))).Select(row => row.Key).Should().Equal(ids[2]);
+            (await copied.GetRowsAsync(Kind, "another-source", _t0, _t0.AddMinutes(200))).Should().BeEmpty();
+            (await copied.GetHeldRowsAsync(Kind, Source, [.. ids, Guid.NewGuid().ToString()])).Should().BeEquivalentTo([ids[0], ids[2]]);
+            (await copied.GetRowsChangedByPersonAsync(Kind, Source, _t0, _t0.AddMinutes(200)))
+                .Select(row => (row.Key, row.At)).Should().Equal((ids[1], _t0.AddMinutes(100)));
+            (await copied.GetRowsChangedByPersonAsync(Kind, Source, _t0.AddMinutes(150), _t0.AddMinutes(200))).Should().BeEmpty();
+        });
+    }
+
+    /// <summary>
+    /// A status from before the newest one says that the pump was suspended, an override ran and the battery was low. None of
+    /// that is so now.
+    /// </summary>
+    [Theory]
+    [InlineData(WriteOrigin.Live)]
+    [InlineData(WriteOrigin.Backfill)]
+    public async Task A_late_device_status_changes_nothing_that_is_current(WriteOrigin origin)
+    {
+        var tenant = await NewTenantAsync();
+        DeviceStatus Status(double minutes, bool then) => new()
+        {
+            Id = Guid.CreateVersion7().ToString(),
+            Mills = _t0.AddMinutes(minutes).ToMills(),
+            CreatedAt = IsoTimestamp.Format(_t0.AddMinutes(minutes)),
+            Device = "loop://phone",
+            Loop = new LoopStatus { Timestamp = IsoTimestamp.Format(_t0.AddMinutes(minutes)), Iob = new LoopIob { Iob = then ? 4 : 1 } },
+            Uploader = new UploaderStatus { Battery = then ? 5 : 80 },
+            Override = new OverrideStatus { Active = then, Name = then ? "Run" : null, Timestamp = IsoTimestamp.Format(_t0.AddMinutes(minutes)) },
+            Pump = new PumpStatus
+            {
+                Clock = IsoTimestamp.Format(_t0.AddMinutes(minutes)),
+                Reservoir = then ? 3 : 150,
+                Status = new PumpStatusDetails { Suspended = then, Status = then ? "suspended" : "normal" },
+            },
+        };
+        Task PublishAsync(Func<IDevicePublisher, Task> publish) =>
+            InScopeAsync(tenant, services => publish(services.GetRequiredService<IConnectorPublisher>().Device));
+        await PublishAsync(async device => (await device.PublishDeviceStatusAsync([Status(0, then: false)], Source, WriteOrigin.Live)).Should().BeTrue());
+        await PublishAsync(async device => (await device.PublishDeviceStatusAsync([Status(100, then: false)], Source, WriteOrigin.Live)).Should().BeTrue());
+
+        var late = Status(50, then: true);
+        await PublishAsync(async device => (await device.PublishRecentDeviceStatusAsync([late], Source, origin)).Should().Be(1));
+
+        await InScopeAsync(tenant, async services =>
+        {
+            var pump = await services.GetRequiredService<IPumpSnapshotRepository>().GetLatestAsync(asOf: null);
+            (pump!.Reservoir, pump.Suspended).Should().Be((150, false));
+            (await services.GetRequiredService<IUploaderSnapshotRepository>().GetLatestWithUploaderAsync(_t0))!.Battery.Should().Be(80);
+            await using var db = await services.GetRequiredService<INocturneDbContextFactory>().CreateAsync();
+            (await db.ApsSnapshots.OrderByDescending(aps => aps.Timestamp).FirstAsync()).Iob.Should().Be(1);
+            var spans = await db.StateSpans.Where(span => span.StartTimestamp <= _t0.AddMinutes(100)
+                && (span.EndTimestamp == null || span.EndTimestamp > _t0.AddMinutes(100))).Select(span => $"{span.Category} {span.State}").ToListAsync();
+            spans.Should().NotContain(state => state.Contains("Suspended") || state.StartsWith("Override"));
+            (await services.GetRequiredService<IConnectorPublisher>().Copied.GetHeldRowsAsync(CopiedRowKind.DeviceStatus, Source, [late.Id!]))
+                .Should().ContainSingle("the status itself is stored");
+        });
+
+        await AsPersonAsync(tenant, services => services.GetRequiredService<IDeviceStatusService>().DeleteDeviceStatusAsync(late.Id!));
+        await PublishAsync(async device => (await device.PublishRecentDeviceStatusAsync([late], Source, origin)).Should().Be(0, "a person deleted it"));
+    }
+
     /// <summary>A write of the food whose events or send upstream are under way then ends with the delete.</summary>
     [Fact]
     public async Task ADeletedFood_IsNotedForAWriteThatOverlapsTheDelete()
@@ -247,6 +334,9 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         });
         (await StoredAsync()).Where(row => row.EditedByPerson).Select(row => row.Key).Should().Equal(edit is null ? [] : [ids[1]]);
         (await StoredAsync("another-source")).Should().BeEmpty();
+        if (kind == CopiedRowKind.DeviceStatus)
+            await InScopeAsync(tenant, async services => (await services.GetRequiredService<IConnectorPublisher>().Copied
+                .GetRowsChangedByPersonAsync(kind, Source, _t0, _t0.AddMinutes(300))).Should().BeEmpty());
         if (kind is CopiedRowKind.StateSpan or CopiedRowKind.SleepSession)
             await InScopeAsync(tenant, async services =>
             {
@@ -526,9 +616,12 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         deleted.Should().Be(0);
     }
 
-    /// <summary>A bolus calculation marks no edited field, so one that a person edited stays whole.</summary>
-    [Fact]
-    public async Task A_correction_leaves_a_bolus_calculation_a_person_edited()
+    /// <summary>A calculation whose edits are all marked follows its source in the rest. One with an edit from before the marks stays whole.</summary>
+    [Theory]
+    [InlineData("CarbInput", 1)]
+    [InlineData("PreBolus", 0)]
+    [InlineData(null, 0)]
+    public async Task A_correction_leaves_a_bolus_calculation_a_person_edited(string? marked, int movedBy)
     {
         var tenant = await NewTenantAsync();
         string[] ids = [.. Enumerable.Range(0, 2).Select(_ => Guid.CreateVersion7().ToString())];
@@ -547,6 +640,9 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             stored.CarbInput = 14;
             await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
         });
+        await using (var db = Fixture.CreateDbContext(tenant.TenantId))
+            await db.BolusCalculations.Where(c => c.LegacyId == ids[1])
+                .ExecuteUpdateAsync(c => c.SetProperty(e => e.EditedFields, marked == null ? null : new[] { marked }));
 
         await InScopeAsync(tenant, async services =>
             (await services.GetRequiredService<IConnectorPublisher>().Copied.CorrectAsync(Served(10, 1), Source)).Should().BeTrue());
@@ -554,7 +650,7 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         await InScopeAsync(tenant, async services =>
             (await services.GetRequiredService<IBolusCalculationRepository>().GetByLegacyIdsAsync(ids))
                 .OrderBy(c => c.Timestamp).Select(c => (c.CarbInput, c.Timestamp)).Should().Equal(
-                    (10d, _t0.AddMinutes(1)), (14d, _t0.AddMinutes(100))));
+                    (10d, _t0.AddMinutes(1)), (14d, _t0.AddMinutes(100 + movedBy))));
     }
 
     /// <summary>

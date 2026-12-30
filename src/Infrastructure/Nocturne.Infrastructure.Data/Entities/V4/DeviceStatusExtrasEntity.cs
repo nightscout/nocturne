@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
+using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
@@ -10,7 +11,7 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.DeviceStatusExtras
 /// </summary>
 [Table("device_status_extras")]
-public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified, IWriteBackSentId
+public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified, ISourcedEntity, IObservationTimestamped, IWriteBackSentId, IWriterStamped
 {
     /// <inheritdoc />
     [AuditIgnored]
@@ -49,8 +50,20 @@ public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletabl
     public DateTime Timestamp { get; set; }
 
     /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceStatusExtras.Device"/>
-    [Column("device")]
+    [Column("device", TypeName = "text")]
+    [MaxLength(RecordColumnLengths.Provenance)]
+    [FitToColumn]
     public string? Device { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceStatusExtras.DataSource"/>
+    [Column("data_source")]
+    [MaxLength(RecordColumnLengths.Provenance)]
+    public string? DataSource { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("writer_grant_id")]
+    public Guid? WriterGrantId { get; set; }
 
     /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceStatusExtras.UtcOffset"/>
     [Column("utc_offset")]

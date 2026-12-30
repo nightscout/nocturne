@@ -884,6 +884,12 @@ importers:
       marked:
         specifier: ^18.0.2
         version: 18.0.2
+      osaid-compatibility-matrix:
+        specifier: github:nightscout/osaid-compatibility-matrix#3d771c1e079f4ef9952c4745df5b506d004de682
+        version: https://codeload.github.com/nightscout/osaid-compatibility-matrix/tar.gz/3d771c1e079f4ef9952c4745df5b506d004de682
+      qrcode:
+        specifier: ^1.5.4
+        version: 1.5.4
       water-ui:
         specifier: workspace:*
         version: link:../../vendor/water-ui/packages/water-ui
@@ -921,6 +927,9 @@ importers:
       '@types/eslint':
         specifier: ^9.6.1
         version: 9.6.1
+      '@types/qrcode':
+        specifier: ^1.5.6
+        version: 1.5.6
       '@typescript/native-preview':
         specifier: 7.0.0-dev.20260504.1
         version: 7.0.0-dev.20260504.1
@@ -6701,6 +6710,10 @@ packages:
 
   orderedmap@2.1.1:
     resolution: {integrity: sha512-TvAWxi0nDe1j/rtMcWcIj94+Ffe6n7zhow33h40SKxmsmozs6dz/e+EajymfoFcHd7sxNn8yHM8839uixMOV6g==}
+
+  osaid-compatibility-matrix@https://codeload.github.com/nightscout/osaid-compatibility-matrix/tar.gz/3d771c1e079f4ef9952c4745df5b506d004de682:
+    resolution: {gitHosted: true, integrity: sha512-zHYWJrPMxKle5ItQW4Q4Kuqn6E6Wen530Ge6mpImvZZaUESpIjlLCyvtsVkVp9YDe5UwOoWByL/I8nky6Q+XiA==, tarball: https://codeload.github.com/nightscout/osaid-compatibility-matrix/tar.gz/3d771c1e079f4ef9952c4745df5b506d004de682}
+    version: 0.1.0
 
   oxc-parser@0.148.0:
     resolution: {integrity: sha512-syxUKHeUll89RIABQADcI7sikYrwyssvA6gj4phSSIPezKVM8yMaLAiLLSc7fmzVvrwybfFGFbW5zme9sX87rg==}
@@ -14022,6 +14035,8 @@ snapshots:
       word-wrap: 1.2.5
 
   orderedmap@2.1.1: {}
+
+  osaid-compatibility-matrix@https://codeload.github.com/nightscout/osaid-compatibility-matrix/tar.gz/3d771c1e079f4ef9952c4745df5b506d004de682: {}
 
   oxc-parser@0.148.0:
     dependencies:

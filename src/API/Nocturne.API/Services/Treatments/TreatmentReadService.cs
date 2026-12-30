@@ -205,8 +205,8 @@ internal class TreatmentReadService : ITreatmentStore
         await _store.ResolveAsync(id, ct) is { } resolved ? await resolved.ReadUploadAsync(ct) : null;
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default) =>
-        _projection.GetUploadsAtAsync(mills, ct);
+    public Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(IReadOnlyCollection<long> instants, CancellationToken ct = default) =>
+        _projection.GetUploadsAtAsync(instants, ct);
 
     /// <inheritdoc />
     public Task<bool> NamesAProfileSwitchAsync(IReadOnlyCollection<string> ids, bool create, CancellationToken ct = default) =>
@@ -236,6 +236,10 @@ internal class TreatmentReadService : ITreatmentStore
 
         return projected.OrderByDescending(t => t.Mills).ToList();
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<Treatment>> GetAtAsync(IReadOnlyCollection<long> instants, CancellationToken ct = default) =>
+        [.. await _projection.GetProjectedTreatmentsAtAsync(instants, ct)];
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<Treatment>> GetModifiedSinceAsync(
@@ -524,9 +528,9 @@ internal class TreatmentReadService : ITreatmentStore
         _projection.GetReshapedAsync(write, besideStored, ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyCollection<SentDocument>> GetDeletedDocumentsAsync(
+    public async Task<IReadOnlyCollection<DeletedDocument>> GetDeletedDocumentsAsync(
         IReadOnlyCollection<Guid> rows, bool asOneDocument, CancellationToken ct = default) =>
-        [.. (await _sentRecords.GetDeletedDocumentsAsync(rows, asOneDocument, ct)).Where(d => !d.HeldLive).Select(d => d.Document).Distinct()];
+        [.. (await _sentRecords.GetDeletedDocumentsAsync(rows, asOneDocument, ct)).Where(d => !d.HeldLive)];
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(

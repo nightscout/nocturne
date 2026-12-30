@@ -123,19 +123,34 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
     }
 
     /// <inheritdoc />
-    public async Task<bool> IsHeldBeforeAsync(string key, CancellationToken ct = default)
+    public async Task<IReadOnlyList<SentDocument>> GetDocumentsOfOvertakenAsync(string key, CancellationToken ct = default)
     {
         var forms = LegacyIdCase.LookupForms(key);
         var rowIds = WriteBackSendAcceptedQuery.RowIds([key]);
         await using var db = await contexts.CreateAsync(ct);
-        return await db.AnyOfASiteAsync([Sources(db.SensorGlucose), Sources(db.MeterGlucose), Sources(db.Calibrations)], ct);
+        return await this.DocumentsOfOvertakenAsync(db, key, [Named(db.SensorGlucose), Named(db.MeterGlucose), Named(db.Calibrations)], ct);
 
-        IQueryable<string?> Sources<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase =>
-            rows.IncludingDeleted().Where(e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id)).Select(e => e.DataSource);
+        IQueryable<NamedRow> Named<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase =>
+            rows.IncludingDeleted().Where(e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id))
+                .Select(e => new NamedRow(e.Id, e.DataSource, e.DeletedAt));
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<SentDocument>> GetSentDocumentsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    public async Task<IReadOnlyList<RowOfDelete>> GetRowsOfDeleteAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        var forms = LegacyIdCase.LookupForms(ids);
+        var rowIds = WriteBackSendAcceptedQuery.RowIds(ids);
+        return [.. await FromAsync(db.SensorGlucose), .. await FromAsync(db.MeterGlucose), .. await FromAsync(db.Calibrations)];
+
+        Task<IEnumerable<RowOfDelete>> FromAsync<T>(IQueryable<T> live) where T : V4TimeSeriesEntityBase, IWriteBackSent =>
+            db.RowsOfDeleteAsync(
+                live, e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id),
+                e => new KeyValuePair<Guid, string?>(e.Id, e.LegacyId), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SentDocument>> GetSentDocumentsOfDeletedAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
         List<SentDocument> documents =
@@ -144,14 +159,12 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
         ];
         return [.. documents.Distinct()];
 
-        Task<IEnumerable<SentDocument>> FromAsync<T>(IQueryable<T> live) where T : V4TimeSeriesEntityBase, IWriteBackSent
-        {
-            var forms = LegacyIdCase.LookupForms(ids);
-            var rowIds = WriteBackSendAcceptedQuery.RowIds(ids);
-            return db.SentDocumentsAsync(
-                live, e => (e.LegacyId != null && forms.Contains(e.LegacyId)) || rowIds.Contains(e.Id),
-                e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!), ct);
-        }
+        Task<IEnumerable<SentDocument>> FromAsync<T>(IQueryable<T> rows) where T : V4TimeSeriesEntityBase, IWriteBackSent =>
+            db.SentDocumentsOfDeletedAsync(
+                rows, rowIds,
+                e => new KeptSend(e.Id, e.LegacyId, e.DataSource, e.WriteBackSentFingerprint!)
+                { DeletedByPerson = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) },
+                ct);
     }
 
     /// <inheritdoc />
@@ -184,7 +197,7 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
 
     /// <inheritdoc />
     public Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
-        => StampAsync(records, WriteBackSentStamp.Accepted, ct);
+        => StampAsync(records, WriteBackSentStamp.Accepted, ct, deletedToo: true);
 
     /// <inheritdoc />
     public Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
@@ -212,11 +225,19 @@ public sealed class DecomposedEntryKeys(INocturneDbContextFactory contexts, Time
     private Task StampAsync(
         IReadOnlyList<WriteBackSentRecord> records,
         Func<string?, WriteBackSentRecord, DateTimeOffset, string?> next,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool deletedToo = false)
         => WriteBackSentStamp.RunAsync(contexts, time, records, next, async (db, stamp, token) =>
         {
-            await stamp.WriteAsync(db.SensorGlucose, token);
-            await stamp.WriteAsync(db.MeterGlucose, token);
-            await stamp.WriteAsync(db.Calibrations, token);
+            await WriteAsync(deleted: null);
+            if (deletedToo && stamp.Unwritten() is { Any: true } deleted)
+                await WriteAsync(deleted);
+
+            async Task WriteAsync(WriteBackSentStamp.RowNames? deleted)
+            {
+                await stamp.WriteAsync(db.SensorGlucose, token, deleted);
+                await stamp.WriteAsync(db.MeterGlucose, token, deleted);
+                await stamp.WriteAsync(db.Calibrations, token, deleted);
+            }
         }, ct);
 }
