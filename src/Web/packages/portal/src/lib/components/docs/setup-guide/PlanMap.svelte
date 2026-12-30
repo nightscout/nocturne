@@ -3,6 +3,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import CirclePause from "@lucide/svelte/icons/circle-pause";
   import Printer from "@lucide/svelte/icons/printer";
+  import Smartphone from "@lucide/svelte/icons/smartphone";
   import { untrack } from "svelte";
   import { prefersReducedMotion } from "svelte/motion";
   import { MediaQuery } from "svelte/reactivity";
@@ -10,15 +11,17 @@
   import { formatList } from "@nocturne/app/utils/formatting";
   import { Button } from "@nocturne/ui/ui/button";
   import { Item } from "@nocturne/ui/ui/item";
+  import { RELEASE_READS_PLAN } from "#lib/data/nocturne-release.js";
   import { endingOf } from "./ending.svelte.js";
   import { guide } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
   import type { Chapter } from "./plan.js";
   import PartNeeds from "./PartNeeds.svelte";
-  import { product } from "./products.js";
+  import { product, type StepKind } from "./products.js";
   import { isExtra } from "./progress.js";
   import { QUESTION_OF, voice } from "./questions.svelte.js";
+  import SiteButton from "./SiteButton.svelte";
   import SetupPicture from "./SetupPicture.svelte";
   import { chapterFacts, chapterLimits, chapterResult, placeText } from "./steps.svelte.js";
   import { chapterTitle, coveredText, waitText } from "./text.svelte.js";
@@ -67,6 +70,28 @@
     opacity: 1,
     delay: assembling ? order * 50 : 0,
     duration: assembling ? 300 : 0,
+  });
+  /** Before the site is there, its own step opens it. */
+  const opensSetup = $derived(guide.products.length > 0 && guide.siteReady);
+  /** Why an app that sends to Nightscout must stay there for now. */
+  const senderWait = $derived.by(() => {
+    const waitsFor = plan.chapters.flatMap((chapter) => chapter.waitsFor);
+    const isLeft = (kind: StepKind) =>
+      plan.chapters.some(
+        (chapter) =>
+          !isExtra(chapter) &&
+          chapter.steps.some((step) => step.kind === kind && !guide.isDone(step))
+      );
+    const asksViewers = isLeft("check-nobody-uses-nightscout");
+    const followersLeft = plan.chapters.some(
+      (chapter) => chapter.id === "followers" && !guide.finished(chapter)
+    );
+    if (waitsFor.includes("followers") || (asksViewers && followersLeft)) {
+      return "Other parts of this plan come first, because people still use Nightscout.";
+    }
+    const other = waitsFor.find((reason) => reason === "alerts" || reason === "new-owner");
+    if (other) return waitText({ status: "not-yet", waitsFor: [other] });
+    return asksViewers || isLeft("check-alerts") ? "The steps of this plan come first." : undefined;
   });
   // A phone shows only the parts that come first.
   const wide = new MediaQuery("min-width: 64rem");
@@ -359,12 +384,39 @@
       </ul>
     </details>
 
-    <div class="mt-10 border-t border-border pt-6">
-      <Button variant="outline" onclick={() => open({ kind: "print" })}>
-        <Printer aria-hidden="true" />
-        One page to print
-      </Button>
-    </div>
+    <section class="mt-10 border-t border-border pt-6" aria-labelledby="map-take">
+      <h2 id="map-take" class="text-lg font-semibold">Take your plan with you</h2>
+      <div class="mt-3 flex flex-wrap gap-3">
+        <Button variant="outline" onclick={() => open({ kind: "device" })}>
+          <Smartphone aria-hidden="true" />
+          Continue on another device
+        </Button>
+        <Button variant="outline" onclick={() => open({ kind: "print" })}>
+          <Printer aria-hidden="true" />
+          One page to print
+        </Button>
+      </div>
+      {#if opensSetup}
+        <div class="mt-6 max-w-prose">
+          {#if RELEASE_READS_PLAN}
+            <p class="mb-3 text-sm text-muted-foreground">
+              Your Nocturne can show what is left of the plan. It asks you before it uses the plan.
+            </p>
+          {/if}
+          {#if senderWait}
+            <p class="mb-3 text-sm">
+              Do not connect an app that sends to Nightscout yet. {senderWait}
+            </p>
+          {/if}
+          <SiteButton
+            label={RELEASE_READS_PLAN ? "Open my site with this plan" : "Open my site"}
+            path="/setup"
+            setup="start"
+            variant="outline"
+          />
+        </div>
+      {/if}
+    </section>
   </div>
 
   <aside class="hidden lg:block" aria-label="Your setup">

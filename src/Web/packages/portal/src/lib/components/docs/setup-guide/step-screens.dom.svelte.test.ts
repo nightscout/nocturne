@@ -236,7 +236,7 @@ describe("a step", () => {
 
     showStep(step);
     await press("Open my site");
-    expect(visits).toEqual(["https://sam.example.com/"]);
+    expect(visits).toEqual(["https://sam.example.com/setup#plan=dexcom.clock"]);
     await press("Open my site");
     // A second visit loads the page again, and what the person typed there is gone.
     expect(visits).toHaveLength(1);
@@ -492,6 +492,8 @@ it("prints the plan, and leaves the name out when the person wants that", async 
   plan(NEW, "Sam");
   show(OnePage, {});
   expect(text()).toContain("Nocturne setup for Sam");
+  // The paper is not the phone that shows the guide.
+  expect(text()).not.toContain("On this phone");
   expect(text()).toContain(chapterResult(chapter("first-reading"), guide.stepReader));
   document.querySelector<HTMLElement>("#print-name")!.click();
   flushSync();

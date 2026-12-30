@@ -30,6 +30,10 @@ export function titleOf(screen: Screen, guide: SetupGuide): string {
     }
     case "complete":
       return `${endingOf(guide).title} · ${own}`;
+    case "device":
+      return `Continue on another device · ${own}`;
+    case "copy":
+      return `A plan from a link · ${own}`;
     case "print":
       return `One page to print · ${own}`;
   }
