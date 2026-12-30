@@ -23,11 +23,13 @@ function painted(property: string, host: Element): number[] {
   return [...context.getImageData(0, 0, 1, 1).data].slice(0, 3);
 }
 
+function linear(channel: number): number {
+  const s = channel / 255;
+  return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+}
+
 function luminance(channels: number[]): number {
-  const [r, g, b] = channels.map((channel) => {
-    const s = channel / 255;
-    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-  });
+  const [r, g, b] = channels.map(linear);
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
@@ -124,6 +126,18 @@ describe("the field of the current glucose", () => {
   const isLight = ({ classes, island }: { classes: string; island: boolean }) =>
     !island && !/\b(dark|nightscout-theme)\b/.test(classes);
 
+  /**
+   * Whether the Clarity palette sets the dark fields. The Nightscout theme keeps its range colours,
+   * and so its fields, wherever .dark is set.
+   */
+  const hasClarityFields = (theme: { classes: string; island: boolean }) =>
+    theme.classes.includes(RANGE_PALETTE_CLASS) &&
+    !isLight(theme) &&
+    !(
+      theme.classes.includes("nightscout-theme") &&
+      (theme.island || /\bdark\b/.test(theme.classes))
+    );
+
   /** The lightness, chroma and hue of a colour expression, before sRGB limits it. */
   function oklch(color: string, host: Element): number[] {
     const probe = document.createElement("span");
@@ -156,7 +170,7 @@ describe("the field of the current glucose", () => {
     }
   });
 
-  it.for(themes.filter((theme) => !isLight(theme)))(
+  it.for(themes.filter((theme) => !isLight(theme) && !hasClarityFields(theme)))(
     "is a dark, less vivid grade of the range's colour: $name",
     async (theme, { annotate }) => {
       const host = surfaceOf(theme);
@@ -165,8 +179,8 @@ describe("the field of the current glucose", () => {
       for (const range of RANGES) {
         const [lightness, chroma, hue] = oklch(`var(--glucose-field-${range})`, host);
         const [rangeLightness, rangeChroma, rangeHue] = oklch(`var(--glucose-${range})`, host);
-        // Clarity's very low is as dark as its field already.
-        expect(lightness, range).toBeLessThanOrEqual(Math.min(0.46, rangeLightness));
+        expect(lightness, range).toBeLessThanOrEqual(0.46);
+        expect(lightness, range).toBeLessThan(rangeLightness);
         expect(chroma, range).toBeLessThan(rangeChroma);
         expect(hue, range).toBeCloseTo(rangeHue, 1);
 
@@ -182,21 +196,122 @@ describe("the field of the current glucose", () => {
     }
   );
 
-  it.for(themes.filter(({ classes }) => classes.includes(RANGE_PALETTE_CLASS)))(
-    "reports how far apart two ranges next to each other are: $name",
-    async (theme, { annotate }) => {
-      const host = surfaceOf(theme);
-      const fields = RANGES.map((range) => painted(`--glucose-field-${range}`, host));
+  describe("of the Clarity palette in the dark", () => {
+    const VISIONS = Object.entries({
+      normal: [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+      ],
+      // Machado, Oliveira and Fernandes 2009, at full severity.
+      protan: [
+        [0.152286, 1.052583, -0.204868],
+        [0.114503, 0.786281, 0.099216],
+        [-0.003882, -0.048116, 1.051998],
+      ],
+      deutan: [
+        [0.367322, 0.860646, -0.227968],
+        [0.280085, 0.672501, 0.047413],
+        [-0.01182, 0.04294, 0.968881],
+      ],
+    });
 
-      const pairs = fields.slice(1).map((field, i) => {
-        const distance = Math.hypot(...field.map((channel, c) => channel - fields[i][c]));
-        expect(distance, `${RANGES[i]} and ${RANGES[i + 1]}`).toBeGreaterThan(20);
-        return `${RANGES[i]} and ${RANGES[i + 1]} ${contrast(fields[i], field).toFixed(2)}:1, distance ${distance.toFixed(0)}`;
+    /** The channels of a colour as an eye with this matrix sees them. */
+    function seen(channels: number[], matrix: number[][]): number[] {
+      const rgb = channels.map(linear);
+      return matrix.map((row) => {
+        const value = row.reduce((sum, weight, i) => sum + weight * rgb[i], 0);
+        const s = Math.min(1, Math.max(0, value));
+        return 255 * (s <= 0.0031308 ? s * 12.92 : 1.055 * s ** (1 / 2.4) - 0.055);
       });
-
-      await annotate(pairs.join("; "));
     }
-  );
+
+    const clarityThemes = themes.filter(hasClarityFields);
+
+    it.each(clarityThemes)("is darker than the range's colour, in its hue: $name", (theme) => {
+      const host = surfaceOf(theme);
+
+      for (const range of ["very-low", "low", "high", "very-high"]) {
+        const field = painted(`--glucose-field-${range}`, host);
+        const fill = painted(`--glucose-${range}`, host);
+        expect(luminance(field), range).toBeLessThan(0.8 * luminance(fill));
+        const [fieldHue, fillHue] = [field, fill].map(
+          (channels) => oklch(`rgb(${channels.join(" ")})`, host)[2]
+        );
+        expect(Math.abs(fieldHue - fillHue), range).toBeLessThan(12);
+      }
+    });
+
+    it.for(clarityThemes)(
+      "sets each pair apart by lightness, for red-green colour blindness too: $name",
+      async (theme, { annotate }) => {
+        const host = surfaceOf(theme);
+        const fields = RANGES.map((range) => painted(`--glucose-field-${range}`, host));
+        const card = painted("--card", host);
+
+        for (const [vision, matrix] of VISIONS) {
+          const eye = fields.map((field) => seen(field, matrix));
+          const [veryLow, low, , high, veryHigh] = eye;
+          const minimum = vision === "normal" ? 2 : 1.7;
+
+          expect(luminance(low), vision).toBeGreaterThan(luminance(veryLow));
+          expect(luminance(high), vision).toBeGreaterThan(luminance(veryHigh));
+          expect(contrast(veryLow, low), vision).toBeGreaterThan(minimum);
+          expect(contrast(high, veryHigh), vision).toBeGreaterThan(minimum);
+          expect(contrast(low, veryHigh), vision).toBeGreaterThan(1.2);
+          expect(contrast(veryLow, seen(card, matrix)), vision).toBeGreaterThan(1.2);
+
+          const pairs = eye.flatMap((a, i) =>
+            eye
+              .slice(i + 1)
+              .map((b, k) => `${RANGES[i]} and ${RANGES[i + 1 + k]} ${contrast(a, b).toFixed(2)}`)
+          );
+          await annotate(
+            `${vision}: ${pairs.join(", ")}, very-low and card ${contrast(veryLow, seen(card, matrix)).toFixed(2)}`
+          );
+        }
+      }
+    );
+
+    it.each(themes.filter(({ classes }) => classes.includes(RANGE_PALETTE_CLASS)))(
+      "goes with the range colours in force, and leaves the other fields: $name",
+      (theme) => {
+        const fieldsOf = (classes: string) => {
+          const host = surfaceOf({ ...theme, classes });
+          return {
+            fill: painted("--glucose-low", host),
+            ranges: RANGES.map((range) => painted(`--glucose-field-${range}`, host)),
+            others: ["in-range", "old", "none", "unset"].flatMap((field) => [
+              painted(`--glucose-field-${field}`, host),
+              painted(`--glucose-field-${field}-foreground`, host),
+            ]),
+          };
+        };
+        const plain = fieldsOf(theme.classes.replace(RANGE_PALETTE_CLASS, ""));
+        const clarity = fieldsOf(theme.classes);
+
+        expect(clarity.others).toEqual(plain.others);
+        if (clarity.fill.join() === plain.fill.join()) expect(clarity.ranges).toEqual(plain.ranges);
+        else expect(clarity.ranges).not.toEqual(plain.ranges);
+      }
+    );
+  });
+
+  it.each([
+    ["trio", "832A2B 755000 165534 734000 7F2828"],
+    ["aaps", "930806 6B5700 005E00 664900 8F0504"],
+    ["classic", "930806 635A00 006100 5D4E00 8F0504"],
+    ["nightscout", "950000 5F5D00 005D00 585100 900000"],
+  ] as const)("is the dark colour of its own theme: %s", (theme, expected) => {
+    root.className = `${THEME_ROOT_CLASS[theme]} dark`;
+
+    expected.split(" ").forEach((hex, i) => {
+      painted(`--glucose-field-${RANGES[i]}`, document.body).forEach((channel, c) => {
+        const wanted = parseInt(hex.slice(2 * c, 2 * c + 2), 16);
+        expect(Math.abs(channel - wanted), RANGES[i]).toBeLessThanOrEqual(1);
+      });
+    });
+  });
 
   it.each([
     ["light", "", "E7000B F54A00 009689 6684FC DD003F DBDEE3 EEF0F4 182544"],
