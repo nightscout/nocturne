@@ -32,8 +32,17 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
 {
     private const string Phone = "openaps://phone";
 
-    /// <summary>The start of the temp basals, 5 hours ago on a whole minute.</summary>
-    private readonly DateTimeOffset _start = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddHours(-5).ToUnixTimeSeconds() / 60 * 60);
+    /// <summary>
+    /// The start of the temp basals, 5 hours ago on a whole minute, or 7 when the 2 hours after it would go past
+    /// midnight: a report by the hour gives the mean of the days it covers.
+    /// </summary>
+    private readonly DateTimeOffset _start = StartOn(DateTimeOffset.UtcNow.AddHours(-5));
+
+    private static DateTimeOffset StartOn(DateTimeOffset at)
+    {
+        var minute = DateTimeOffset.FromUnixTimeSeconds(at.ToUnixTimeSeconds() / 60 * 60);
+        return minute.Hour >= 22 ? minute.AddHours(-2) : minute;
+    }
 
     private static readonly TimeSpan Settled = TempBasalOriginCorroborationJob.SettlingDelay + TimeSpan.FromMinutes(1);
 
