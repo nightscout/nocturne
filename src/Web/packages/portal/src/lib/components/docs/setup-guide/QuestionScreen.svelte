@@ -341,7 +341,7 @@
                       : 'border-border'}"
                   >
                     <ChoiceWash name={option.id} selected={chosen.includes(option.id)} still />
-                    <!-- As in ChoiceCard: muted copy is too weak on the fill. -->
+                    <!-- See ChoiceCard for the color. -->
                     <span
                       class="relative block {chosen.includes(option.id)
                         ? '[--muted-foreground:var(--foreground)]'

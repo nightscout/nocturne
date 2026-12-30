@@ -49,6 +49,10 @@ describe("the fill of a card", () => {
       expect(card.className.split(" ")).toEqual(
         expect.arrayContaining(["relative", "isolate", "overflow-hidden"])
       );
+      // Without a position, the text is under the fill, although it comes after it.
+      const text = card.querySelector("[data-choice-wash] + *")!;
+      expect(text.textContent).toContain(card.textContent.trim().slice(0, 5));
+      expect(text.classList.contains("relative")).toBe(true);
     }
     expect(fills()).toHaveLength(2);
 

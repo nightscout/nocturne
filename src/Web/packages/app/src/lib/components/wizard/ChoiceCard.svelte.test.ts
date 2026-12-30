@@ -70,6 +70,18 @@ describe("ChoiceCard", () => {
     expect(muted("Migrate Nightscout data")).not.toBe(foregroundColour);
   });
 
+  it("keeps the chosen card's copy above the wash", async () => {
+    await render(ChoiceCard);
+
+    const copy = card("Start with a blank slate").element().lastElementChild!;
+    expect(copy.textContent).toContain("Start with a blank slate");
+    expect(getComputedStyle(copy).position).toBe("relative");
+    expect(
+      document.querySelector("[data-choice-wash]")!.compareDocumentPosition(copy) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
   it("fills the chosen card's dot", async () => {
     await render(ChoiceCard);
 
