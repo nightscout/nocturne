@@ -991,7 +991,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         title: "Create a token for LoopFollow",
         body: [
           ...body,
-          "LoopFollow uses this token one time, to make a token of its own. This token can do everything, so use it only for LoopFollow and keep it secret.",
+          "LoopFollow reads the data with this token. The token can do everything, so use it only for LoopFollow and keep it secret.",
           KEEP_OPEN(),
         ],
       };
@@ -1028,6 +1028,12 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         ...(sends
           ? [
               `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,
+            ]
+          : []),
+        // Its first setup makes a token of its own only on a site whose /api/v1/status.json answers 401.
+        ...(id === "loopfollow"
+          ? [
+              "Do not revoke this token while you use LoopFollow. LoopFollow continues to read the data with it.",
             ]
           : []),
       ],

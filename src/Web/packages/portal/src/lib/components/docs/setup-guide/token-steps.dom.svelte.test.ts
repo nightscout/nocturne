@@ -105,6 +105,18 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     }
   });
 
+  it("says of LoopFollow only what is true on a Nocturne site", () => {
+    const token = said(steps().find(({ id }) => id === "loopfollow")!.text);
+    expect(token).toContain("LoopFollow reads the data with this token.");
+    expect(token).not.toMatch(/one time, to make|token of its own/);
+
+    const enter = (id: TokenAppId) =>
+      said(stepText({ id: "x", kind: "enter-site-in-app", product: id }, "followers", SELF));
+    expect(enter("loopfollow")).toContain("Do not revoke this token while you use LoopFollow.");
+    expect(enter("loopfollow")).not.toMatch(/can be revoked|you can revoke|Create one for me/);
+    expect(enter("sugarmate")).not.toContain("revoke");
+  });
+
   it("says that it only reads where it does, and what nobody could confirm", () => {
     for (const { id, kind, text } of steps()) {
       const { scopes, confirmed }: TokenApp = TOKEN_APPS[id];

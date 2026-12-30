@@ -301,8 +301,22 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
     }
 
     /// <summary>
-    /// LoopFollow 9.1.0 tests a value that is entered as a token with this request, and makes a token of its own
-    /// only when the answer is a refusal, or when the person selects "Create one for me".
+    /// LoopFollow 9.1.0 asks this before it shows its page with "Create one for me", and shows that page only on a
+    /// 401. The answer is 200 on a site that refuses its data, so there LoopFollow makes no token of its own.
+    /// </summary>
+    [Theory]
+    [InlineData("?token=")]
+    [InlineData("?token=noc_wrong")]
+    public async Task TheStatusThatLoopFollowAsksFirstIsNotRefusedWithoutAToken(string query)
+    {
+        using var anonymous = CreateHttpClient(ServiceNames.NocturneApi);
+
+        (await anonymous.GetAsync("/api/v1/entries.json?count=1")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        (await anonymous.GetAsync($"/api/v1/status.json{query}")).StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    /// <summary>
+    /// The same request tests a value that is entered as a token, and LoopFollow keeps a value that it accepts.
     /// </summary>
     [Fact]
     public async Task AFullAccessKeyEnteredAsATokenIsAcceptedSoLoopFollowKeepsUsingIt()

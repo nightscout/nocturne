@@ -16,7 +16,7 @@ export const TOKEN_APPS = {
   sugarmate: { label: "Sugarmate", scopes: ["glucose.read"], confirmed: false },
   sugarpixel: { label: "SugarPixel", scopes: ["glucose.read"], confirmed: false },
   nightwatch: { label: "Nightwatch", scopes: ["glucose.read"], confirmed: false },
-  // It makes its own read-only token through /api/v2/authorization/subjects, which needs full access.
+  // Its "Create one for me" makes a token through /api/v2/authorization/subjects, which needs full access.
   loopfollow: { label: "LoopFollow", scopes: ["*"], confirmed: true },
 } as const satisfies Readonly<Record<string, TokenApp>>;
 
