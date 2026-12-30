@@ -490,7 +490,7 @@ const VIEWS = [
     searchTerms: ["Loop Follow"],
     platforms: [],
     role: "view",
-    steps: ["create-app-token", "enter-site-in-app"],
+    steps: READ,
     links: [KEYS],
     support: "supported",
     lastChecked: CHECKED,

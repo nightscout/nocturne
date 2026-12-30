@@ -234,20 +234,18 @@ describe("the alarms of the devices", () => {
   });
 });
 
-it("sets LoopFollow up on its own phone, with a token that has the access it needs", () => {
+it("sets LoopFollow up on its own phone, with a token that can only read", () => {
   const { steps } = planFor({
     start: "nightscout",
     hosting: "hosted",
     products: ["loopfollow"],
   }).chapters.find(({ id }) => id === "followers")!;
-  expect(steps.map(({ kind }) => kind)).toEqual(["create-app-token", "enter-site-in-app"]);
+  expect(steps.map(({ kind }) => kind)).toEqual(["create-read-token", "enter-site-in-app"]);
   const [token, enter] = steps.map((step) => stepText(step, "followers", SELF));
-  expect(token.body.join(" ")).toContain("All permissions");
-  expect(token.body.join(" ")).toContain("Full access");
-  expect(token.body.join(" ")).not.toContain("only read");
+  for (const row of ["Blood glucose", "Treatments", "Device status", "Therapy settings"])
+    expect(token.body.join(" ")).toContain(`${row} to Read`);
+  expect(token.body.join(" ")).not.toMatch(/All permissions|Full access|write/);
   expect(enter.device).toBe("viewer");
-  const loop = stepText({ id: "x", kind: "create-app-token", product: "loop" }, "glucose", SELF);
-  expect(loop.body.join(" ")).not.toContain("All permissions");
 });
 
 it("says to keep the file with the keys on the route whose installer writes it there", () => {

@@ -9,9 +9,10 @@ import type { TokenApp } from "./token-apps.js";
 const apps: [string, TokenApp][] = Object.entries(TOKEN_APPS);
 
 describe("the access of a token for an app", () => {
-  it("can change nothing, but for the one app that makes a token of its own", () => {
-    const more = apps.filter(([, { scopes }]) => scopes.some((scope) => !scope.endsWith(".read")));
-    expect(more.map(([id, { scopes }]) => [id, scopes])).toEqual([["loopfollow", ["*"]]]);
+  it("can change nothing", () => {
+    expect(apps.flatMap(([, { scopes }]) => scopes)).toSatisfyAll((scope: string) =>
+      scope.endsWith(".read")
+    );
     expect(VIEWER_SCOPES).toEqual(["glucose.read"]);
   });
 
@@ -19,6 +20,12 @@ describe("the access of a token for an app", () => {
     const rows: string[] = scopeCategories().flatMap(scopesOf);
     for (const [id, { scopes }] of apps)
       expect(rows, id).toEqual(expect.arrayContaining([...scopes]));
+  });
+
+  it("is confirmed for these apps", () => {
+    const confirmed = apps.filter(([, app]) => app.confirmed).map(([id]) => id);
+    expect(confirmed).toEqual(["sugarpixel", "loopfollow"]);
+    expect(TOKEN_APPS.sugarpixel.scopes).toEqual(VIEWER_SCOPES);
   });
 
   it("is glucose only where nobody could confirm what the app reads", () => {

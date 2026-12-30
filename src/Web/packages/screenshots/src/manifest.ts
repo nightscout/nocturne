@@ -174,7 +174,9 @@ const TOKEN_ROWS: Record<
   { row: string; level: string }
 > = {
   "glucose.read": { row: "Blood glucose", level: "Read" },
-  "*": { row: "All permissions", level: "Full access" },
+  "treatments.read": { row: "Treatments", level: "Read" },
+  "devices.read": { row: "Device status", level: "Read" },
+  "therapy.read": { row: "Therapy settings", level: "Read" },
 };
 
 /**
@@ -198,12 +200,7 @@ async function showsToken(
       level: button.textContent.trim(),
     }))
   );
-  // All permissions sets the level of each other row, so only its own is the choice of the person.
-  const chosen = shown.filter(
-    ({ row, level }) =>
-      level !== "No access" &&
-      (row === "All permissions" || !set.some((s) => s.row === "All permissions"))
-  );
+  const chosen = shown.filter(({ level }) => level !== "No access");
   if (JSON.stringify(chosen) !== JSON.stringify(set))
     throw new Error(`the token for ${label} has ${JSON.stringify(chosen)}`);
 }
@@ -729,16 +726,15 @@ export const definitions: ScreenshotDefinition[] = [
   },
   ...Object.entries(TOKEN_APPS).map(([id, { label, scopes }]): ScreenshotDefinition => {
     const set = scopes.map((scope) => TOKEN_ROWS[scope]);
-    const full = scopes.some((scope) => scope === "*");
     return {
       id: `api-token-${id}`,
       route: `/settings/connectors?${TOKEN_APP_PARAMETER}=${id}`,
       scenario: "patient",
-      // The row that gives full access is the last one of the box.
-      viewport: full ? "desktop-full" : "desktop",
+      // The first row is always in view. The box scrolls to the others in a lower window.
+      viewport: scopes.length > 1 ? "desktop-full" : "desktop",
       prepare: (page) => showsToken(page, label, set),
       clip: '[data-testid="api-token-dialog"]',
-      alt: `The Create API token box. The label is ${label}. ${set.map(({ row, level }) => `${row} is set to ${level}`).join(", ")}${full ? ", which covers all other permissions" : ", and no other permission is set"}.`,
+      alt: `The Create API token box. The label is ${label}. ${set.map(({ row, level }) => `${row} is set to ${level}`).join(", ")}, and no other permission is set.`,
     };
   }),
   ...TOKEN_UPLOADERS.map(({ id, name }): ScreenshotDefinition => ({

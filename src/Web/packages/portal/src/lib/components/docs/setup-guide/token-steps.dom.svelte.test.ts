@@ -67,10 +67,8 @@ describe.each([true, false])("when it is %s that the newest release knows the li
       } else {
         expect(said(text), id).toContain(`Enter ${label} as the label`);
         // The box starts with write access to all health data when the person opens it by hand.
-        const first = rows.some(({ permission }) => permission === "All permissions")
-          ? []
-          : [{ permission: "All health data", level: "No access" }];
-        expect(changes(said(text)), id).toEqual([...first, ...rows]);
+        const first = { permission: "All health data", level: "No access" };
+        expect(changes(said(text)), id).toEqual([first, ...rows]);
       }
     }
   });
@@ -99,32 +97,28 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     }
   });
 
-  it("says where All permissions is only when the person must set it by hand", () => {
-    for (const { id, text } of steps()) {
-      expect(said(text).includes("at the end of the list"), id).toBe(!knows && id === "loopfollow");
-    }
-  });
-
-  it("says of LoopFollow only what is true on a Nocturne site", () => {
-    const token = said(steps().find(({ id }) => id === "loopfollow")!.text);
-    expect(token).toContain("LoopFollow reads the data with this token.");
-    expect(token).not.toMatch(/one time, to make|token of its own/);
-
+  it("says of LoopFollow where the token goes, and to look at the glucose", () => {
     const enter = (id: TokenAppId) =>
-      said(stepText({ id: "x", kind: "enter-site-in-app", product: id }, "followers", SELF));
-    expect(enter("loopfollow")).toContain("Do not revoke this token while you use LoopFollow.");
-    expect(enter("loopfollow")).not.toMatch(/can be revoked|you can revoke|Create one for me/);
-    expect(enter("sugarmate")).not.toContain("revoke");
+      stepText({ id: "x", kind: "enter-site-in-app", product: id }, "followers", SELF);
+    const text = enter("loopfollow");
+    expect(said(text)).toContain("open Menu, then Settings, and select Nightscout");
+    expect(said(text)).toContain("the token as Access Token");
+    expect(said(text)).toContain("also when the token is wrong or missing");
+    expect(said(text)).toContain("open Home, and make sure that it shows your glucose");
+    expect(JSON.stringify(text)).not.toMatch(/revoke|one time|Create one for me|token is wrong"/);
+    expect(said(enter("sugarmate"))).not.toContain("wrong or missing");
   });
 
-  it("says that it only reads where it does, and what nobody could confirm", () => {
+  it("gives read access only, and says what nobody could confirm", () => {
+    const unconfirmed = [];
     for (const { id, kind, text } of steps()) {
-      const { scopes, confirmed }: TokenApp = TOKEN_APPS[id];
-      const readsOnly = scopes.every((scope) => scope.endsWith(".read"));
-      expect(kind === "create-read-token", id).toBe(readsOnly);
-      expect(text.title.includes("only read"), id).toBe(readsOnly);
-      expect(said(text).includes("could not confirm"), id).toBe(!confirmed);
+      const { scopes }: TokenApp = TOKEN_APPS[id];
+      expect(scopes.every((scope) => scope.endsWith(".read")), id).toBe(true);
+      expect(kind, id).toBe("create-read-token");
+      expect(text.title, id).toContain("only read");
+      if (JSON.stringify(text).includes("could not confirm")) unconfirmed.push(id);
     }
+    expect(unconfirmed.toSorted()).toEqual(["nightwatch", "sugarmate"]);
   });
 
   it("asks for the smallest access for an app that the list does not have", () => {
