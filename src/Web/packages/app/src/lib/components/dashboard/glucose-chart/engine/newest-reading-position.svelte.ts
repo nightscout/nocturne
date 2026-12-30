@@ -48,8 +48,7 @@ const sameAs = (a: NewestReadingPosition | null, b: NewestReadingPosition | null
 export function trackNewestReading(options: Options): {
   onGlucosePlot: (toPixel: ToPixel) => void;
 } {
-  // With the plot it came from: a remounted plot has none until its own chart has measured itself.
-  let drawn = $state.raw<{ toPixel: ToPixel; plot: HTMLElement | undefined } | null>(null);
+  let toPixel = $state.raw<ToPixel | null>(null);
   let moved = $state(0);
   let reported: NewestReadingPosition | null = null;
 
@@ -63,11 +62,11 @@ export function trackNewestReading(options: Options): {
   function locate(): NewestReadingPosition | null {
     const card = options.card();
     const plot = options.plot();
-    if (!reading || !drawn || !card || !plot || drawn.plot !== plot) return null;
+    if (!reading || !toPixel || !card || !plot) return null;
     const box = plot.getBoundingClientRect();
     if (box.width === 0 || box.height === 0) return null;
     const origin = card.getBoundingClientRect();
-    const { x, y } = drawn.toPixel(reading.time, reading.sgv);
+    const { x, y } = toPixel(reading.time, reading.sgv);
     return {
       x: hundredths(box.left - origin.left + x),
       y: hundredths(box.top - origin.top + y),
@@ -99,6 +98,6 @@ export function trackNewestReading(options: Options): {
   $effect(() => () => tell(null));
 
   return {
-    onGlucosePlot: (toPixel) => (drawn = { toPixel, plot: untrack(options.plot) }),
+    onGlucosePlot: (drawn) => (toPixel = drawn),
   };
 }
