@@ -1,4 +1,10 @@
 import {
+  installSteps,
+  suggestedGuide,
+  type SharedGuideId,
+  type InstallPlaceId,
+} from "../install/guide-ids.js";
+import {
   matrix as pinnedMatrix,
   type Matrix,
   type AlgorithmId,
@@ -32,8 +38,10 @@ export interface Selections {
   /** The person has a Nocturne site, so its first-run setup is behind them. */
   hasSite?: boolean;
   hosting?: "hosted" | "self-hosted";
-  /** The person has no server yet, and makes one for a self-hosted site. */
-  newServer?: boolean;
+  /** Where a self-hosted site will run. */
+  server?: InstallPlaceId;
+  /** The domain of the site is not from DuckDNS. Missing while the person has none. */
+  ownDomain?: boolean;
   /** The person sets it up for someone else, who then owns the site and chooses its alerts. */
   handOver?: boolean;
   /** Missing means not answered, and "none" that only a meter measures glucose. */
@@ -84,6 +92,13 @@ export interface PlanStep {
   readonly followerApp?: string;
   /** What to prepare, for a `prepare` step. */
   readonly need?: NeedId;
+  /** The section of an installation guide that has the text of the step. */
+  readonly install?: {
+    readonly guide: SharedGuideId;
+    readonly section: string;
+    /** The domain is not from DuckDNS, so the person makes its records. */
+    readonly ownDomain: boolean;
+  };
 }
 
 export interface Chapter {
@@ -380,6 +395,9 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     onlyMeter || (!fromNightscout && glucoseDraft?.status === "not-yet")
       ? ["no-glucose-alerts"]
       : [];
+  const liveAlerts = alerts.filter((id) => product(id).support !== "not-yet");
+  // A provider decides itself how its bot sends.
+  const onRelay = liveAlerts.filter((id) => product(id).relay && hosting !== "hosted");
   const alertsChapter: Draft = {
     ...chapterOf("alerts", alerts),
     status: "to-do",
@@ -390,7 +408,11 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         ? []
         : [
             step("make-alert-rule"),
-            ...alerts.filter((id) => product(id).support !== "not-yet").flatMap(stepsOf),
+            // Nocturne wants this channel in the rule before it takes one on the relay.
+            ...onRelay
+              .slice(0, 1)
+              .map((id) => step("add-channel-without-relay", [id], { product: id })),
+            ...liveAlerts.flatMap(stepsOf),
             // The page that makes the rules also tests them.
             ...(alerts.length > 0 ? [step("test-rule", alerts)] : []),
           ]),
@@ -413,13 +435,22 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
 
   function getReadyChapter(): Draft | null {
     const id = "get-ready";
+    const server = suggestedGuide(selections.server);
     const ownServer =
       hosting === "self-hosted"
-        ? [step("get-domain", [hosting]), step("install-server", [hosting])]
+        ? installSteps(server, selections.ownDomain).map(({ kind, section }) =>
+            // The domain stays when the person selects another server.
+            step(kind, [kind === "get-domain" ? hosting : server], {
+              install: { guide: server, section, ownDomain: selections.ownDomain === true },
+            })
+          )
         : [];
     const serverNeeds: readonly NeedId[] =
       ownServer.length > 0
-        ? [selections.newServer ? "new-server" : "own-server", "domain-name"]
+        ? [
+            suggestedGuide(selections.server) === "oracle-cloud" ? "new-server" : "own-server",
+            "domain-name",
+          ]
         : [];
     if (firstSource === null) {
       const rest: Draft = { id, needs: serverNeeds, steps: ownServer };

@@ -16,6 +16,7 @@ import Stethoscope from "@lucide/svelte/icons/stethoscope";
 import Syringe from "@lucide/svelte/icons/syringe";
 import User from "@lucide/svelte/icons/user";
 import Users from "@lucide/svelte/icons/users";
+import { installPlaces } from "../install/install-places.svelte.js";
 import { deviceLook, lookOf } from "./looks.js";
 import { matrix, type PumpId } from "./matrix.js";
 import {
@@ -468,13 +469,23 @@ export function question(id: QuestionId, asker: Asker): Question {
             id: "hosted",
             title: "A provider runs it",
             description: "You sign up, and the provider stores the data.",
+            facts: [
+              "Cost: the provider sets the price.",
+              "Time: you install nothing.",
+              "Later: the provider nocturne.run does the updates and the backups. For another one, read its page.",
+            ],
             icon: Cloud,
             search: "managed hosted cloud",
           },
           {
             id: "self-hosted",
             title: "I run it on my own server",
-            description: "You install it and keep it up to date.",
+            description: "You install it, and the data stays on your server.",
+            facts: [
+              "Cost: from nothing to a monthly price for a rented server.",
+              "Time: longer than with a provider, because you install it.",
+              "Later: on most servers, Nocturne updates itself. In Home Assistant, you install each update. The backups and the rest of the server are your job.",
+            ],
             icon: Server,
             search: "self-host docker raspberry pi vps linux",
           },
@@ -490,27 +501,11 @@ export function question(id: QuestionId, asker: Asker): Question {
         topic: "hosting",
         title: "Which server do you have?",
         lead: "The guide selects an installation guide from your answer.",
-        options: [
-          {
-            id: "linux",
-            title: "A Linux server",
-            description: "A VPS, a home server or a Raspberry Pi",
-            icon: Server,
-            search: "ubuntu debian",
-          },
-          {
-            id: "oracle-cloud",
-            title: "No server yet",
-            description: "Make a free one at Oracle Cloud.",
-            logo: "oracle",
-          },
-          { id: "proxmox", title: "Proxmox VE", logo: "proxmox" },
-          { id: "portainer", title: "Portainer", logo: "portainer.jpg", search: "docker" },
-          { id: "home-assistant", title: "Home Assistant", logo: "home-assistant" },
-        ],
+        options: installPlaces(),
         help: [
+          "If you do not know, you probably have no server. A provider can run Nocturne for you, or you can make a free server at Oracle Cloud.",
           "If you rented a server or use a Raspberry Pi, select A Linux server.",
-          "Without an answer, the plan uses the install script for Linux.",
+          "If you skip this question, the plan makes a free server at Oracle Cloud.",
         ],
       };
   }

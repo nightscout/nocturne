@@ -20,7 +20,7 @@
   import { isExtra } from "./progress.js";
   import { QUESTION_OF, voice } from "./questions.svelte.js";
   import SetupPicture from "./SetupPicture.svelte";
-  import { chapterLimits, chapterResult, placeText } from "./steps.svelte.js";
+  import { chapterFacts, chapterLimits, chapterResult, placeText } from "./steps.svelte.js";
   import { chapterTitle, coveredText, waitText } from "./text.svelte.js";
 
   const asker = $derived(guide.reading.asker);
@@ -205,6 +205,11 @@
             At the end: {chapterResult(next, guide.stepReader)}
           </p>
           <PartNeeds chapter={next} />
+          {#if chapterFacts(next)}
+            <div class="mt-4 space-y-1 text-sm" data-facts>
+              {#each chapterFacts(next) as fact (fact)}<p>{fact}</p>{/each}
+            </div>
+          {/if}
           {#each chapterLimits(next) as limit (limit)}
             <p class="mt-4 text-sm">{limit}</p>
           {/each}

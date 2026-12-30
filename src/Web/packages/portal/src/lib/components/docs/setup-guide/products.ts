@@ -1,3 +1,4 @@
+import type { InstallStepKind } from "../install/guide-ids.js";
 import type { ResolvedPathname } from "$app/types";
 import {
   CONNECTOR_SOURCES,
@@ -70,8 +71,7 @@ export type LimitId =
 export type StepKind =
   | "prepare"
   | "sign-up-provider"
-  | "get-domain"
-  | "install-server"
+  | InstallStepKind
   | "open-site"
   | "finish-first-run"
   | "connect-in-setup"
@@ -105,6 +105,7 @@ export type StepKind =
   | "open-guide"
   | "link-chat-account"
   | "make-alert-rule"
+  | "add-channel-without-relay"
   | "add-channel"
   | "test-rule"
   | "keep-device-alarms"
@@ -140,6 +141,8 @@ export interface Product {
   readonly leadsTo?: ProductId;
   /** The owner of a self-hosted server must set it up before anybody can use it. */
   readonly ownerSetsUp?: true;
+  /** Nocturne Relay can carry it, so a server does not need a bot of its own for it. */
+  readonly relay?: true;
   /** The day a person compared the entry with the code and the docs. */
   readonly lastChecked: CheckedOn;
 }
@@ -566,6 +569,7 @@ const ALERTS = [
     links: ["/docs/bots/discord", "/docs/bots"],
     support: "supported",
     ownerSetsUp: true,
+    relay: true,
     lastChecked: CHECKED,
   },
   {

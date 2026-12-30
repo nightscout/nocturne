@@ -9,6 +9,7 @@ export const APP_SCREENS = [
   "/setup/alerts",
   "/setup/connect-data",
   "/setup/sharing",
+  "/settings/admin",
   "/settings/connectors",
   "/settings/connectors/[connector]",
   "/settings/connectors/google-health",
@@ -23,6 +24,7 @@ export const APP_SCREENS = [
 /** An address on the person's own site. */
 export type AppPath =
   | Exclude<(typeof APP_SCREENS)[number], `${string}[${string}`>
+  | "/settings/admin?tab=integrations"
   | `/settings/connectors/${ConnectorId}`
   | `/settings/connectors?connect=${UploaderId}`;
 

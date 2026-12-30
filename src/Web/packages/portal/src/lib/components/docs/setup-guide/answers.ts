@@ -1,3 +1,4 @@
+import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
 import { matrix as pinnedMatrix, type Matrix } from "./matrix.js";
 import { planFor, systemOptions, type Plan, type Selections } from "./plan.js";
 import { product, type ProductId, type StepKind } from "./products.js";
@@ -53,7 +54,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     start: both || chose(answers, "start", "nightscout") ? "nightscout" : "new",
     hasSite,
     hosting,
-    newServer: hosting === "self-hosted" && chose(answers, "server", "oracle-cloud"),
+    server: hosting === "self-hosted" ? offered(INSTALL_PLACE_IDS, answers.server)[0] : undefined,
     sensor: onlyMeter
       ? "none"
       : offered(
