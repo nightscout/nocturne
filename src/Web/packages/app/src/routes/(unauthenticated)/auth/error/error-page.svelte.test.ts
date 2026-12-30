@@ -21,6 +21,7 @@ vi.mock("#lib/api/generated/passkeys.generated.remote.js", () => ({
   getAuthStatus: () => remoteQuery(() => ({ emailRecoveryOffered: state.emailRecoveryOffered })),
 }));
 
+import { AuthErrorCode } from "@nocturne/api-client";
 import ErrorPage from "./+page.svelte";
 
 async function visit(code: string, flow?: "recovery") {
@@ -72,6 +73,43 @@ describe("Authentication error page", () => {
       .element(page.getByText("The sign-in provider returned an error."))
       .toBeInTheDocument();
     await expect.element(page.getByText("INJECTED")).not.toBeInTheDocument();
+  });
+
+  it.each(Object.values(AuthErrorCode))(
+    "knows the code %s and does not show the general title",
+    async (code) => {
+      await visit(code);
+
+      await expect.element(page.getByText(code, { exact: true })).toBeInTheDocument();
+      await expect
+        .element(page.getByText("Authentication error", { exact: true }))
+        .not.toBeInTheDocument();
+    }
+  );
+
+  it.each([
+    ["invalid_state", "The sign-in request is not valid or has expired."],
+    ["expired_state", "The sign-in request is not valid or has expired."],
+    ["invalid_intent", "The sign-in request is not valid or has expired."],
+    ["invalid_provider", "This sign-in provider is not available here."],
+    ["token_exchange_failed", "The setup of this sign-in provider is possibly not correct."],
+    ["invalid_issuer", "The setup of this sign-in provider is possibly not correct."],
+    ["invalid_id_token", "The setup of this sign-in provider is possibly not correct."],
+    ["invalid_nonce", "The setup of this sign-in provider is possibly not correct."],
+    ["unauthorized_client", "The setup of this sign-in provider is possibly not correct."],
+    ["unsupported_response_type", "The setup of this sign-in provider is possibly not correct."],
+    ["invalid_scope", "The setup of this sign-in provider is possibly not correct."],
+    ["invalid_request", "The sign-in did not finish."],
+    ["server_error", "The sign-in did not finish."],
+    ["temporarily_unavailable", "The sign-in did not finish."],
+    ["callback_failed", "The sign-in did not finish."],
+    ["link_failed", "The sign-in did not finish."],
+    ["subject_not_found", "The sign-in did not finish."],
+  ])("gives %s the text of its group and shows the exact code", async (code, sentence) => {
+    await visit(code);
+
+    await expect.element(page.getByText(sentence, { exact: true })).toBeInTheDocument();
+    await expect.element(page.getByText(code, { exact: true })).toBeInTheDocument();
   });
 
   it("words a Nocturne Relay error itself", async () => {
