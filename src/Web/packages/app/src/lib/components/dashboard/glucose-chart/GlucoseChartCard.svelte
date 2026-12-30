@@ -38,6 +38,10 @@
   import type { ChartDataEngineOptions } from "./engine/chart-data-engine.svelte";
   import { createChartDataEngine } from "./engine/chart-data-engine.svelte";
   import { createPointInspection, syncInspectionDialogs } from "./engine/point-inspection.svelte";
+  import {
+    trackNewestReading,
+    type NewestReadingPosition,
+  } from "./engine/newest-reading-position.svelte";
   import { getPredictionStatus, type PredictionData } from "#lib/api/predictions.remote.js";
   import ForecastOffNote from "#lib/components/shared/ForecastOffNote.svelte";
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
@@ -84,6 +88,13 @@
     legend?: ReturnType<typeof createLegendState>;
     /** Heads the card in place of "Blood glucose". */
     title?: string;
+    /**
+     * Puts the title, the forecast controls and Reset zoom below the plot, and leaves 36px free
+     * above it for what the page joins to the chart. The Nightscout theme has no header to move.
+     */
+    headerBelowPlot?: boolean;
+    /** See {@link trackNewestReading}. */
+    onNewestReading?: (position: NewestReadingPosition | null) => void;
   }
 
   let {
@@ -103,6 +114,8 @@
     recordsPlotSize = false,
     legend = createLegendState(),
     title,
+    headerBelowPlot = false,
+    onNewestReading,
   }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
@@ -135,6 +148,7 @@
   // The Nightscout theme draws cgm-remote-monitor's focus and context charts: no card chrome,
   // no legend, ticks inside the right edge. Paper keeps the default chart.
   const nightscout = $derived(colorTheme.current === "nightscout" && !print.active);
+  const headerBelow = $derived(headerBelowPlot && !nightscout);
   /** Below this the focus chart has no room for its treatment bubbles. */
   const NIGHTSCOUT_MIN_HEIGHT = 360;
 
@@ -216,6 +230,21 @@
   // ===== BRUSH / ZOOM =====
   let brushDomain = $state<[Date, Date] | null>(null);
   const isZoomed = $derived(brushDomain !== null);
+
+  let cardElement = $state<HTMLElement>();
+  let plotElement = $state<HTMLElement>();
+  let headerElement = $state<HTMLElement | null>(null);
+  const newestReading = trackNewestReading({
+    view: engine,
+    shown: () => ({
+      from: brushDomain?.[0] ?? engine.displayDateRange.from,
+      to: brushDomain?.[1] ?? engine.displayDateRangeWithPredictions.to,
+    }),
+    card: () => cardElement,
+    plot: () => plotElement,
+    above: () => headerElement,
+    report: () => onNewestReading,
+  });
 
   function resetZoom() {
     brushDomain = null;
@@ -361,9 +390,16 @@
   </div>
 {/snippet}
 
-{#snippet chartBody()}
+{#snippet header()}
   {#if !nightscout}
-    <CardHeader class="pb-2 px-1 @2xl/chart-card:px-6">
+    <CardHeader
+      bind:ref={headerElement}
+      class={
+        headerBelow
+          ? "pt-4 pb-2 px-1 @max-md/main:px-3 @2xl/chart-card:px-4"
+          : "pb-2 px-1 @2xl/chart-card:px-6"
+      }
+    >
       <div class="flex items-center justify-between flex-wrap gap-2">
         <CardTitle class="flex items-center gap-2">
           {#if title}{title}{:else}Blood glucose{/if}
@@ -399,12 +435,29 @@
       </div>
     </CardHeader>
   {/if}
+{/snippet}
+
+{#snippet zoomIndicator()}
+  <ZoomIndicator {isZoomed} brushXDomain={brushDomain} onResetZoom={resetZoom} />
+{/snippet}
+
+{#snippet chartBody()}
+  {#if !headerBelow}
+    {@render header()}
+  {/if}
 
   <!-- The bare plot reaches into the page's gutter only while <main> is phone-width, where
        pages pad p-3: a narrow chart on a wide page, e.g. a clock builder preview, stays in
        its box. -->
-  <CardContent class={nightscout ? "p-0" : "p-0 @max-md/main:-mx-2 @2xl/chart-card:p-2"}>
-    <ZoomIndicator {isZoomed} brushXDomain={brushDomain} onResetZoom={resetZoom} />
+  <CardContent
+    class={[
+      nightscout ? "p-0" : "p-0 @max-md/main:-mx-2 @2xl/chart-card:p-2",
+      headerBelow && "pt-9 @2xl/chart-card:pt-9",
+    ]}
+  >
+    {#if !headerBelow}
+      {@render zoomIndicator()}
+    {/if}
 
     <GlucoseChartView
       view={engine}
@@ -425,6 +478,8 @@
       placeholder={awaitingFirstPlot && plotSnapshot ? snapshot : undefined}
       bind:plotWidth
       bind:plotHeight
+      bind:plotElement
+      onGlucosePlot={onNewestReading ? newestReading.onGlucosePlot : undefined}
       appearance={{
         lineColorMode: chartLineColorMode.current,
         lineColor: chartLineColor.current,
@@ -439,6 +494,10 @@
       timeHref={chartTimeHref()}
     >
       {#snippet belowPlot()}
+        {#if headerBelow}
+          {@render header()}
+          {@render zoomIndicator()}
+        {/if}
         {#if engine.glucoseData.length > 0}
           <MiniOverviewChart
             variant={nightscout ? "nightscout" : "default"}
@@ -468,7 +527,7 @@
   </CardContent>
 {/snippet}
 
-<div class="@container/chart-card" bind:clientWidth={cardWidth}>
+<div class="@container/chart-card" bind:this={cardElement} bind:clientWidth={cardWidth}>
   {#if nightscout}
     <div
       bind:this={nightscoutFrame}
@@ -480,7 +539,7 @@
       {@render chartBody()}
     </div>
   {:else}
-    <Card bareWhenNarrow size="compactPrint" class="@container">
+    <Card bareWhenNarrow size="compactPrint" class={["@container", headerBelow && "pt-0"]}>
       {@render chartBody()}
     </Card>
   {/if}
