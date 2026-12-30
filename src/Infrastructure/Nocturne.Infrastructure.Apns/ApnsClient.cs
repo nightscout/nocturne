@@ -47,6 +47,9 @@ public sealed class ApnsClient : IApnsClient, IDisposable
     private const int Attempts = 2;
     private const int MaxAnswerBytes = 16 * 1024;
 
+    /// <summary>For one value. It is far above what Apple takes, and far below where the runtime refuses to send.</summary>
+    private const int MaxValueLength = 4096;
+
     /// <summary>For one try. It is longer than a dead connection needs to show (<see cref="CreateHandler"/>).</summary>
     internal static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(7);
 
@@ -141,7 +144,7 @@ public sealed class ApnsClient : IApnsClient, IDisposable
         return new ApnsResult(ApnsOutcome.NoAnswer, Detail: string.Join("; then ", met));
     }
 
-    /// <summary>The caller stops sending before it disposes this: a push on its way is cut off.</summary>
+    /// <summary>The caller stops sending before it disposes this: a push on its way is cut off, and can throw.</summary>
     public void Dispose() => _connections.Dispose();
 
     private static ApnsResult Invalid(string why) => new(ApnsOutcome.InvalidPush, Detail: why);
@@ -159,8 +162,8 @@ public sealed class ApnsClient : IApnsClient, IDisposable
     /// </summary>
     private static string? WhyUnsendable(ApnsPush push)
     {
-        if (push.Token.Length == 0 || !push.Token.All(char.IsAsciiHexDigit))
-            return "the push token is not in hexadecimal digits";
+        if (push.Token.Length is 0 or > MaxValueLength || !push.Token.All(char.IsAsciiHexDigit))
+            return "the push token is not in hexadecimal digits, or is too long";
         if (!Fits(push.Topic))
             return "the topic is not a header value";
         if (!Fits(push.PushType))
@@ -169,7 +172,7 @@ public sealed class ApnsClient : IApnsClient, IDisposable
             return "the collapse id is not a header value";
         return null;
 
-        static bool Fits(string value) => value.Length > 0 && !value.AsSpan().ContainsAnyExcept(HeaderCharacters);
+        static bool Fits(string value) => value.Length is > 0 and <= MaxValueLength && !value.AsSpan().ContainsAnyExcept(HeaderCharacters);
     }
 
     private static HttpRequestMessage Request(string host, ApnsPush push, string jwt)
@@ -216,8 +219,9 @@ public sealed class ApnsClient : IApnsClient, IDisposable
             using var document = await JsonDocument.ParseAsync(body, cancellationToken: either);
             (reason, since) = Refusal(document.RootElement);
         }
-        // Apple refused, and the status says so also without a reason. A second try would be a second push.
-        catch (Exception e) when (e is JsonException or HttpRequestException or IOException)
+        // Apple refused, and the status says so also without a reason. A second try would be a second push. JSON text
+        // that is not valid Unicode is an InvalidOperationException.
+        catch (Exception e) when (e is JsonException or InvalidOperationException or HttpRequestException or IOException)
         {
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)

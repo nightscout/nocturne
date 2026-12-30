@@ -75,6 +75,8 @@ public class FakeAppleServerTests : AppleTest
 
         (await PostAsync(good)).Should().Be((403, "InvalidProviderToken"));
         (await PostAsync("nonsense")).Should().Be((403, "InvalidProviderToken"));
+        (await PostAsync("a.b.c")).Should().Be((403, "InvalidProviderToken"));
+        (await PostAsync("e30.e30.e30")).Should().Be((403, "InvalidProviderToken"));
         (await PostAsync(null)).Should().Be((403, "MissingProviderToken"));
     }
 

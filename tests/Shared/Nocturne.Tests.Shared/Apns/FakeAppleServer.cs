@@ -39,7 +39,8 @@ public sealed record ReceivedPush(
 /// <para>
 /// It judges a push as Apple's documentation says (<see href="https://developer.apple.com/documentation/usernotifications/establishing-a-token-based-connection-to-apns"/>):
 /// a signed token of a key that it knows (<see cref="Trust"/>), not more than an hour old, and on each connection one
-/// team, one key, and no new token within twenty minutes. Apple does not say which reason a second team gets. This
+/// team, one key, and no new token within twenty minutes. Apple also takes keys that belong together on a connection;
+/// this server knows no such keys. Apple does not say which reason a second team gets. This
 /// server says <c>InvalidProviderToken</c>. A push that passes gets the answer of <see cref="Answer"/>, or a 200.
 /// </para>
 /// </remarks>
@@ -248,6 +249,18 @@ public sealed class FakeAppleServer : IAsyncDisposable
         var parts = jwt.Split('.');
         if (parts.Length != 3)
             return null;
+        try
+        {
+            return Read(parts);
+        }
+        catch (Exception e) when (e is FormatException or JsonException or InvalidOperationException or KeyNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    private (string Team, string Key, long IssuedAt)? Read(string[] parts)
+    {
         using var header = JsonDocument.Parse(Base64Url.DecodeFromChars(parts[0]));
         using var claims = JsonDocument.Parse(Base64Url.DecodeFromChars(parts[1]));
         var team = claims.RootElement.GetProperty("iss").GetString()!;

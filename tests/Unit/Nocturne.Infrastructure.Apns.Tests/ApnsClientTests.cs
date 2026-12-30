@@ -160,6 +160,17 @@ public class ApnsClientTests : AppleTest
     }
 
     [Fact]
+    public async Task A_value_too_long_to_be_sent_is_not_reported_as_a_push_without_an_answer()
+    {
+        var value = new string('a', 200_000);
+        ApnsPush[] pushes =
+            [Push() with { Token = value }, Push() with { Topic = value }, Push() with { CollapseId = value }];
+
+        foreach (var push in pushes)
+            (await SendAsync(push)).Outcome.Should().Be(ApnsOutcome.InvalidPush);
+    }
+
+    [Fact]
     public async Task A_410_says_since_when_the_push_token_is_not_valid()
     {
         var since = Start.AddDays(-3).AddMilliseconds(123);
@@ -221,6 +232,7 @@ public class ApnsClientTests : AppleTest
     [InlineData("""{"reason":7,"timestamp":"soon"}""")]
     [InlineData("""{"timestamp":99999999999999999}""")]
     [InlineData("""{"timestamp":-1}""")]
+    [InlineData("""{"reason":"\ud800"}""")]
     public async Task An_answer_in_an_unknown_form_is_still_a_refusal(string body)
     {
         Apple.Answer = _ => Answer(AppleAnswer.Raw(502, body));
@@ -378,6 +390,14 @@ public class ApnsClientTests : AppleTest
         ["a broken file"] = () => "-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----"u8.ToArray(),
         ["an RSA key"] = () => { using var rsa = RSA.Create(2048); return rsa.ExportPkcs8PrivateKey(); },
         ["a key on another curve"] = () => { using var key = ECDsa.Create(ECCurve.NamedCurves.nistP384); return key.ExportPkcs8PrivateKey(); },
+        ["a key on a curve that does not exist"] = () =>
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            var bytes = key.ExportPkcs8PrivateKey();
+            byte[] curve = [0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x03, 0x01, 0x07];
+            bytes[bytes.AsSpan().IndexOf(curve) + curve.Length - 1] = 0x7F;
+            return bytes;
+        },
         ["a public key"] = () => { using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256); return Encoding.ASCII.GetBytes(key.ExportSubjectPublicKeyInfoPem()); },
         ["a file with a password"] = () =>
         {

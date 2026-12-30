@@ -5,7 +5,7 @@ internal readonly record struct ConnectionIdentity(string Host, KeyIdentity Key)
 
 /// <summary>
 /// The open connections to Apple, one pool for each environment, team and key. Apple ties a connection to the team
-/// and the key of its first push, and refuses another one on it.
+/// of its first push, and refuses another team on it, and a key that does not belong with the first one.
 /// </summary>
 /// <remarks>
 /// At the limit, the pool that was idle for the longest time closes. A pool that sends is never closed: when all of

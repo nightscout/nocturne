@@ -116,7 +116,7 @@ internal sealed class ProviderTokens(TimeProvider time, int limit)
                 return key;
             }
         }
-        catch (Exception e) when (e is CryptographicException or ArgumentException)
+        catch (Exception e) when (e is CryptographicException or ArgumentException or PlatformNotSupportedException)
         {
             // Not a key: the caller says so, in words that have nothing of it.
         }
