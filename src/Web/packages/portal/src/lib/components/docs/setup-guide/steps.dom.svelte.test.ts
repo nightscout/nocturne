@@ -580,3 +580,22 @@ it("says where xDrip4iOS and Zukka have the settings, in their own words", () =>
   const follows = { id: "", kind: "enter-site-in-app", followerApp: "xdrip4ios" } as const;
   expect(body(follows)).not.toContain("Upload to Nightscout");
 });
+
+it("says that nobody checked CareLink without a phone, and does not let the person wait", () => {
+  const step = (kind: "prepare" | "check-active"): PlanStep => ({
+    id: "",
+    kind,
+    product: "carelink",
+    need: kind === "prepare" ? "carelink-account" : undefined,
+  });
+  for (const reader of [{ phone: "none" }, { noApp: true }] as const) {
+    for (const kind of ["prepare", "check-active"] as const) {
+      const { body } = stepText(step(kind), "insulin", { ...SELF, ...reader });
+      expect(body.join(" "), kind).toContain("Nobody checked yet");
+    }
+    const { fixes } = stepText(step("check-active"), "insulin", { ...SELF, ...reader });
+    expect(JSON.stringify(fixes)).toContain("do not wait");
+  }
+  const { body } = stepText(step("check-active"), "insulin", SELF);
+  expect(body.join(" ")).not.toContain("Nobody checked yet");
+});

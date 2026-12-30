@@ -48,6 +48,8 @@ export interface StepReader {
   readonly asker: Pick<Asker, "self" | "name">;
   readonly who?: "self" | "caregiver" | "helper";
   readonly phone?: Asker["phone"];
+  /** Only a receiver or a reader shows the readings. */
+  readonly noApp?: boolean;
   readonly server?: InstallPlaceId;
   readonly hosting?: "hosted" | "self-hosted";
   readonly pump?: string;
@@ -325,8 +327,8 @@ interface About {
 }
 
 /** What nobody knows about an account when no app on a phone can send to it. */
-function uncheckedWithoutPhone(id: string, { phone }: StepReader): string[] {
-  return id === "carelink" && phone === NO_PHONE
+function uncheckedWithoutPhone(id: string, { phone, noApp }: StepReader): string[] {
+  return id === "carelink" && (phone === NO_PHONE || noApp)
     ? ["Nobody checked yet that CareLink gets new data without an app on a phone."]
     : [];
 }

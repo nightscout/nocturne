@@ -14,6 +14,7 @@ import type { Answers, Option, PictureNode, QuestionId, SetupPictureModel } from
 export function pictureOf(reading: Reading, answers: Answers, plan: Plan): SetupPictureModel {
   const selected = (id: QuestionId) => selectedOptions(reading, answers, id);
   const sources = sourcesOf(plan);
+  const { noApp } = reading.selections;
   const node = (
     id: string,
     option: Option,
@@ -38,7 +39,12 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
       ? [
           sensor.id === "meter"
             ? node("sensor", sensor, ["meter"], "You enter the values")
-            : node("sensor", sensor, [sources.glucose]),
+            : node(
+                "sensor",
+                sensor,
+                [sources.glucose],
+                noApp && !sources.glucose ? "Does not send to Nocturne" : undefined
+              ),
         ]
       : []),
     ...(pump ? [node("pump", pump, [sources.insulin])] : []),

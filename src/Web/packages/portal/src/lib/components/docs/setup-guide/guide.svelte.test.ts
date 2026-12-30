@@ -202,6 +202,28 @@ describe("a person without a phone", () => {
     expect(guide.glucoseShows).toBe(false);
   });
 
+  it("reads the reason for its sensor also beside Nightscout, which keeps the glucose", () => {
+    const guide = without("dexcom-g7");
+    guide.answer("start", ["nightscout"]);
+    guide.answer("app", ["no-app"]);
+    guide.reachMap();
+    expect(guide.unreadable).toContain("only from an app on a phone");
+    expect(guide.unreadable).toContain("Leave Nightscout on");
+    expect(guide.unreadable).not.toContain("Do not expect glucose");
+    guide.answer("app", ["maker-app"]);
+    expect(guide.unreadable).toBeUndefined();
+  });
+
+  it("is not asked about the app when each answer gives the same plan", () => {
+    const guide = without("dexcom-g7");
+    guide.answer("insulin", ["pump"]);
+    guide.answer("pump", ["omnipod-dash"]);
+    guide.answer("runner", ["loop"]);
+    guide.reachMap();
+    expect(guide.answered("app")).toBe(false);
+    expect(guide.asksForApp).toBe(false);
+  });
+
   it("keeps an older plan as it is, and asks", () => {
     const old = without("dexcom-g7");
     old.answer("app", ["maker-app"]);

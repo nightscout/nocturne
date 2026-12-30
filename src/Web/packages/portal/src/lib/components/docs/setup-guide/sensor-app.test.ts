@@ -232,6 +232,17 @@ describe("the picture", () => {
     expect(through.map(({ id }) => id)).toEqual(["sensor"]);
   });
 
+  it("says that a receiver sends nothing, and not when another source has the glucose", () => {
+    const detail = (more: Answers) =>
+      picture({ phone: ["none"], app: [NO_APP], ...more }).sends.find(({ id }) => id === "sensor")
+        ?.detail;
+    expect(detail({})).toBeTruthy();
+    expect(
+      detail({ insulin: ["pump"], pump: ["tslim-x2"], runner: ["Control-IQ"] })
+    ).toBeUndefined();
+    expect(detail({ phone: ["iphone"], app: [MAKER_APP] })).toBeUndefined();
+  });
+
   it("has no empty place for glucose that an app brings", () => {
     const { sends } = picture({ glucose: [], app: ["zukka"] });
     expect(sends.map(({ id }) => id)).toEqual(["app"]);

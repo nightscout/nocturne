@@ -35,7 +35,7 @@ iAPS) already uploads to Nightscout. Then choose from the table.
 
 | Source | Way in | What the person enters |
 | --- | --- | --- |
-| Dexcom (G6, G7, via Share or Clarity) | Connector **Dexcom** | The Dexcom account used with the Share app, and the server region |
+| Dexcom (G6, G7, via Share) | Connector **Dexcom** | The Dexcom account used with the Share app, and the server region |
 | FreeStyle Libre | Connector **LibreLinkUp** | The LibreLinkUp account, region, and the patient if the account follows more than one |
 | Eversense | Connector **Eversense** (follower) | The account the wearer shares with |
 | Medtronic (MiniMed, 780G) | Connector **Medtronic CareLink** | The CareLink account and country |

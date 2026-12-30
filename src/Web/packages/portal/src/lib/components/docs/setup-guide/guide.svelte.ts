@@ -12,7 +12,7 @@ import { planProducts } from "./plan-link.js";
 import { TIMES_KEY, type ChapterId } from "./ids.js";
 import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
-import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
+import { productOfSystem, type Chapter, type Plan, type PlanStep } from "./plan.js";
 import { PHONE_ACCOUNTS, SENSOR_ACCOUNT, product } from "./products.js";
 import {
   connections,
@@ -179,25 +179,32 @@ export class SetupGuide {
   readonly unreadable = $derived.by(() => {
     const { chapters } = this.plan;
     const [sensor] = this.selected("glucose");
-    const waits = chapters.some(({ id, status }) => id === "first-reading" && status === "not-yet");
-    if (!waits || !sensor) return undefined;
-    const hasSite = !chapters.some((c) => c.id === "site" && !this.finished(c));
     const { sensor: id, noApp } = this.reading.selections;
+    const waits = (part: ChapterId) =>
+      chapters.some((chapter) => chapter.id === part && chapter.status === "not-yet");
+    if (!sensor || !(waits("first-reading") || (noApp && waits("glucose")))) return undefined;
+    const hasSite = !chapters.some((c) => c.id === "site" && !this.finished(c));
     if (!noApp || !id || id === "none") return noWayText(sensor.title, hasSite);
     const account = SENSOR_ACCOUNT[id];
     const from = account && {
       name: product(account).name,
       onPhone: PHONE_ACCOUNTS.includes(account),
     };
-    return noAppText(sensor.title, from, hasSite);
+    return noAppText(sensor.title, from, { hasSite, fromNightscout: this.moves });
   });
-  /** The person has no phone, and did not say yet if an app reads the sensor. */
-  readonly asksForApp = $derived(
-    this.mapped &&
-      this.reading.asker.phone === NO_PHONE &&
-      this.reading.questions.includes("app") &&
-      !this.answered("app")
-  );
+  /**
+   * The person has no phone, and did not say yet if an app reads the sensor, which changes the
+   * plan.
+   */
+  readonly asksForApp = $derived.by(() => {
+    const { asker, questions } = this.reading;
+    if (!this.mapped || asker.phone !== NO_PHONE) return false;
+    if (!questions.includes("app") || this.answered("app")) return false;
+    const without = planOf(this.read({ ...this.answers, app: [NO_APP] }), this.done);
+    const stepsOf = ({ chapters }: Plan) =>
+      chapters.map(({ id, status, steps }) => [id, status, ...steps.map((step) => step.id)].join());
+    return stepsOf(without).join(" ") !== stepsOf(this.plan).join(" ");
+  });
   /**
    * The browser prints the screen now. A page of paper can get to other people, so a step then has
    * no address in it.
@@ -210,6 +217,7 @@ export class SetupGuide {
     asker: this.reading.asker,
     who: this.pick("who", ["self", "caregiver", "helper"]),
     phone: this.pick("phone", ["iphone", "android", "none"]),
+    noApp: this.reading.selections.noApp,
     server: this.pick("server", INSTALL_PLACE_IDS),
     hosting: this.reading.selections.hosting,
     pump: this.selected("pump")[0]?.title,

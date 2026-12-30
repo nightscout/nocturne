@@ -303,7 +303,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     if (noLivePath && !sensor) {
       return { id, status: "needs-answer", asks: ["sensor"], alternatives: late };
     }
-    if (glucose.by === null) return { id, status: "not-yet" };
+    if (glucose.by === null) return { id, status: "not-yet", waitsFor: ["glucose"] };
     return chapterOf(id, [glucose.by], { alternatives: glucose.alternatives });
   }
 
