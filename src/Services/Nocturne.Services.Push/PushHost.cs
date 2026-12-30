@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using Nocturne.Infrastructure.Apns;
 using Nocturne.Services.Push.Contracts;
@@ -10,7 +11,7 @@ namespace Nocturne.Services.Push;
 /// never be on a self-hosted server, so this runs only at the publisher, and no self-hosted bundle has it.
 /// </summary>
 /// <remarks>It stores nothing: what it knows is in its settings and in the request that it answers.</remarks>
-internal static class PushHost
+internal static partial class PushHost
 {
     /// <summary>Room for the largest body that Apple takes, and the fields around it.</summary>
     internal const int MaxRequestBodySize = 8 * 1024;
@@ -22,7 +23,7 @@ internal static class PushHost
         // Ahead of the configuration rules, so that a Logging:LogLevel setting still raises it.
         builder.Services.Configure<LoggerFilterOptions>(options =>
             options.Rules.Insert(0, new LoggerFilterRule(null, "Microsoft.AspNetCore", LogLevel.Warning, null)));
-        builder.Services.AddRequestPathRedactor<KnownPathsOnly>();
+        builder.Services.AddRequestPathRedactor<LongPartsHidden>();
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.AddServerHeader = false;
@@ -50,14 +51,15 @@ internal static class PushHost
         return app;
     }
 
-    /// <summary>Hides each path that is not one of the service's own: a caller with a wrong address can put a push token in it.</summary>
-    private sealed class KnownPathsOnly : IRequestPathRedactor
+    /// <summary>
+    /// Hides each part of an address that is long enough for a push token or a caller key: a caller with a wrong
+    /// address can put one there. The redactor sees every text of the log, so what is short stays readable.
+    /// </summary>
+    private sealed partial class LongPartsHidden : IRequestPathRedactor
     {
-        private static readonly string[] Known = ["/", PushRoutes.Push, "/health", "/alive"];
-
         public bool TryRedact(string path, [NotNullWhen(true)] out string? redacted)
         {
-            redacted = Known.Contains(path, StringComparer.Ordinal) ? null : "/{path}";
+            redacted = LongPart().IsMatch(path) ? LongPart().Replace(path, "{hidden}") : null;
             return redacted is not null;
         }
 
@@ -66,5 +68,8 @@ internal static class PushHost
             redacted = null;
             return false;
         }
+
+        [GeneratedRegex("[^/?&=]{32,}")]
+        private static partial Regex LongPart();
     }
 }

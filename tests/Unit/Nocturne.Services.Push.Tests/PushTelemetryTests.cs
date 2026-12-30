@@ -9,6 +9,8 @@ using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Logging.Console;
 using Nocturne.Services.Push.Contracts;
 using Nocturne.Tests.Shared.Apns;
 using Nocturne.Tests.Shared.Infrastructure;
@@ -35,7 +37,7 @@ public class PushTelemetryTests : PushServiceTest
         var wrongKey = NewKey();
         var shortKey = "short-" + NewKey()[..12];
         var service = await StartAsync(
-            Settings(("Push:Callers:relay:Keys:0", shortKey), ("Push:Limits:AtOnce", "1")), Watch(LogLevel.Trace));
+            Settings(("Push:Callers:relay:Keys:0", shortKey), ("Push:Limits:AtOnce", "1")), Watch);
         var token = Widget().Token;
         var request = Widget() with { Token = token };
         var answers = new List<string>();
@@ -87,27 +89,35 @@ public class PushTelemetryTests : PushServiceTest
     [Fact]
     public async Task A_push_token_in_a_wrong_address_is_in_no_span_and_no_line_of_the_log()
     {
-        var service = await StartAsync(replace: Watch(LogLevel.Information));
+        var console = new ConsoleLines();
+        var service = await StartAsync(replace: services =>
+        {
+            Watch(services);
+            services.AddSingleton<ConsoleFormatter>(console);
+            services.Configure<ConsoleLoggerOptions>(options => options.FormatterName = console.Name);
+        });
         var token = Widget().Token;
 
         await service.PostAsJsonAsync($"/push/{token}", Widget());
         await service.PostAsJsonAsync($"/push?token={token}", Widget());
 
         await Eventually.UntilAsync("both spans", () => _spans.Seen.Count(span => span.Contains("url.path=")) >= 2);
-        _spans.Seen.Concat(Logs.Logger.Messages).Should().NotContain(text => text.Contains(token));
+        _spans.Seen.Should().Contain(span => span.Contains("url.path=/push/{hidden}"));
+        console.Seen.Should().Contain(line => line.Contains("/push/{hidden}"), "every level is written");
+        console.Seen.Should().Contain(
+            line => line.Contains($"//{service.BaseAddress!.Authority}"), "the log says where the service listens");
+        _spans.Seen.Concat(console.Seen).Should().NotContain(text => text.Contains(token));
     }
 
-    private Action<IServiceCollection> Watch(LogLevel level) => services =>
+    private void Watch(IServiceCollection services)
     {
         services.ConfigureOpenTelemetryTracerProvider(tracing => tracing.AddProcessor(_spans));
         services.Configure<LoggerFilterOptions>(options =>
         {
-            if (level != LogLevel.Trace)
-                return;
             options.Rules.Clear();
-            options.MinLevel = level;
+            options.MinLevel = LogLevel.Trace;
         });
-    };
+    }
 
     private MeterListener Measure()
     {
@@ -135,5 +145,18 @@ public class PushTelemetryTests : PushServiceTest
             .. span.TagObjects.Select(tag => $"{tag.Key}={tag.Value}"),
             .. span.Events.SelectMany(e => e.Tags.Select(tag => $"{e.Name} {tag.Key}={tag.Value}")),
         ]));
+    }
+
+    /// <summary>What the console gets, which is what the operator reads.</summary>
+    private sealed class ConsoleLines() : ConsoleFormatter("lines")
+    {
+        public ConcurrentQueue<string> Seen { get; } = new();
+
+        public override void Write<TState>(in LogEntry<TState> entry, IExternalScopeProvider? scopes, TextWriter console)
+        {
+            var text = $"{entry.State} {entry.Formatter(entry.State, entry.Exception)} {entry.Exception}";
+            scopes?.ForEachScope((scope, _) => text += $" {scope}", 0);
+            Seen.Enqueue(text);
+        }
     }
 }

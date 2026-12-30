@@ -159,7 +159,7 @@ public class PushTests : PushServiceTest
     }
 
     public static TheoryData<string> BadBodies => new(
-        "", "null", "[]", "\"widget\"", "{", "{}", """{"kind":7}""", """{"kind":null}""",
+        "", "null", "[]", "\"widget\"", "{", "{}", """{"kind":"\ud800"}""", """{"\ud800":1}""", """{"kind":7}""", """{"kind":null}""",
         With("glucose", 120), With("environment", "development"), With("token", "not hex"), With("token", null),
         With("collapseId", "a b"), With("collapseId", null), With("appId", null), With("lifetimeSeconds", -1),
         With("lifetimeSeconds", PushRequest.LongestLifetimeSeconds + 1), With("lifetimeSeconds", "600"),

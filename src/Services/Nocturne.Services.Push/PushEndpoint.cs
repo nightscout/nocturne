@@ -66,7 +66,8 @@ internal sealed class PushEndpoint(
             if (body.Deserialize<PushRequest>(Json) is { } request)
                 return (request, null);
         }
-        catch (JsonException)
+        // JSON text that is not valid Unicode is an InvalidOperationException.
+        catch (Exception e) when (e is JsonException or InvalidOperationException)
         {
         }
         catch (BadHttpRequestException e) when (e.StatusCode == StatusCodes.Status413PayloadTooLarge)

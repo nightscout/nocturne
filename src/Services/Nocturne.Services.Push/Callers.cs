@@ -6,6 +6,7 @@ namespace Nocturne.Services.Push;
 /// <summary>The callers that the operator allows, by their keys.</summary>
 internal sealed class Callers
 {
+    /// <summary>It also tells which part of an address can be a key (<see cref="PushHost"/>).</summary>
     internal const int ShortestKey = 32;
 
     private const string Scheme = "Bearer ";
@@ -16,9 +17,9 @@ internal sealed class Callers
     {
         foreach (var (caller, settings) in options.Callers)
         {
-            foreach (var key in settings.Keys.Where(key => !string.IsNullOrWhiteSpace(key)))
+            foreach (var key in settings.Keys.Select(key => key?.Trim()).OfType<string>().Where(key => key.Length > 0))
             {
-                if (key!.Length < ShortestKey)
+                if (key.Length < ShortestKey)
                 {
                     log.LogWarning(
                         "A key of the caller {Caller} is not used, because it has fewer than {Shortest} characters",

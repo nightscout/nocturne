@@ -120,7 +120,12 @@ public class ShippedBundleTests
     [Fact]
     public void NothingSelfHostedNamesThePushService()
     {
-        string[] selfHosted = ["deploy", "e2e", Path.Combine("src", "Aspire"), Path.Combine("docs", "postgres")];
+        string[] selfHosted =
+        [
+            "deploy", "e2e", Path.Combine("src", "Aspire"), Path.Combine("docs", "postgres"),
+            // The portal shows a self-hoster these files and commands.
+            Path.Combine("src", "Web", "packages", "portal", "src"),
+        ];
         string[] names = ["nocturne-push", "Nocturne.Services.Push", "Push__", "Push:Apple"];
 
         var files = selfHosted.SelectMany(directory => RepoTree.EnumerateFiles(Path.Combine(RepoTree.Root, directory)))

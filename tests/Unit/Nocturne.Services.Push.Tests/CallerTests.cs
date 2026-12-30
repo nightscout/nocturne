@@ -1,6 +1,8 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
 using FluentAssertions;
 using Microsoft.Extensions.Options;
 using Nocturne.Services.Push.Contracts;
@@ -36,6 +38,37 @@ public class CallerTests : PushServiceTest
         }
 
         Apple.Connections.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_key_whose_digest_begins_or_ends_as_that_of_the_caller_is_refused()
+    {
+        var service = await StartAsync();
+        var right = Digest(CallerKey);
+
+        foreach (var place in new[] { 0, right.Length - 1 })
+        {
+            string wrong;
+            do
+                wrong = NewKey();
+            while (Digest(wrong)[place] != right[place]);
+
+            service.DefaultRequestHeaders.Authorization = new("Bearer", wrong);
+            using var response = await service.PostAsJsonAsync(PushRoutes.Push, Widget());
+            (await RefusalAsync(response, HttpStatusCode.Unauthorized)).Should().Be(PushRefusals.UnknownCaller);
+        }
+
+        Apple.Connections.Should().Be(0);
+
+        static byte[] Digest(string key) => SHA256.HashData(Encoding.UTF8.GetBytes(key));
+    }
+
+    [Fact]
+    public async Task A_key_from_a_file_with_a_line_end_works()
+    {
+        var service = await StartAsync(Settings(("Push:Callers:hosted:Keys:0", CallerKey + "\n")));
+
+        (await AnswerAsync(service)).Outcome.Should().Be(PushOutcomes.Accepted);
     }
 
     [Fact]
