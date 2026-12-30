@@ -148,10 +148,10 @@ public class ProfileActivationsController : ControllerBase
     /// <remarks>
     /// Answers <c>201 Created</c> for a new switch and <c>200 OK</c> for one updated, or stored as sent
     /// already. A credential limited to the last 24 hours changes no switch that ended before them: it gets
-    /// <c>200 OK</c> with the switch as sent, or <c>409 Conflict</c> when that switch would run into those
-    /// hours. A key held by a switch the owner deleted is refused with <c>409 Conflict</c>, since deleting
-    /// a record stops its source from uploading it again, as is a key that names a treatment's,
-    /// connector's or person's activation.
+    /// <c>200 OK</c> with the switch as sent, or <c>409 Conflict</c> when it changed the switch and the
+    /// changed one would run into those hours. A key held by a switch the owner deleted is refused with
+    /// <c>409 Conflict</c>, since deleting a record stops its source from uploading it again, as is a key
+    /// that names a treatment's, connector's or person's activation.
     /// </remarks>
     [HttpPost("uploads")]
     [RequireScope(Scope.TherapyReadWrite)]

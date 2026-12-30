@@ -79,9 +79,16 @@ public class ConnectorRegistrationAttribute(
     public string ServiceName { get; } = serviceName;
 
     /// <summary>
-    ///     Environment variable prefix (e.g., "ServiceNames.ConnectorEnvironment.FreeStylePrefix")
+    ///     The part of the connector's variables that names it, <c>CONNECT_{EnvironmentPrefix}_*</c>
+    ///     (e.g. "LIBRE"): what the settings schema shows and what is read.
     /// </summary>
     public string EnvironmentPrefix { get; } = environmentPrefix;
+
+    /// <summary>
+    ///     A prefix the variables were read under while the schema showed <see cref="EnvironmentPrefix"/>,
+    ///     or null. A server may still use it: it is read too, and <see cref="EnvironmentPrefix"/> wins.
+    /// </summary>
+    public string? LegacyEnvironmentPrefix { get; init; }
 
     /// <summary>
     ///     ConnectSource enum value (e.g., "ConnectSource.LibreLinkUp")

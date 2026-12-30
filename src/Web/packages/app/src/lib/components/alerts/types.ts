@@ -1213,9 +1213,7 @@ export function toChannelRequest(c: ChannelDef): CreateAlertRuleChannelRequest {
     // device_action carries its selected capabilities as a JSON object;
     // the server serialises it to JSONB. Omit for channels without metadata.
     metadata: c.metadata ?? undefined,
-    // Omitted keeps the stored secret, empty clears it — the editor only ever
-    // knows whether one exists, never what it is.
-    secret: c.secret ? c.secret : keepsStoredSecret(c) ? undefined : "",
+    secret: channelSecretToSave(c),
     sendsFollowUps: c.channelType === ChannelType.Webhook ? (c.sendsFollowUps ?? false) : undefined,
   };
 }
@@ -1262,7 +1260,7 @@ export function isDestinationWithheld(channel: Pick<ChannelDef, "destination">):
  * Whether the row still is the channel the API stored. Its id, state and recipient describe the
  * stored destination, so they say nothing about another one typed or picked in its place.
  */
-export function isStoredChannel(channel: ChannelDef): boolean {
+export function isStoredChannel(channel: Partial<ChannelDef>): boolean {
   return channel.storedDestination === channel.destination;
 }
 
@@ -1284,8 +1282,16 @@ export function currentChannelState(channel: ChannelDef): ChannelState {
  * Whether a save that carries no secret keeps the stored one. The server holds a secret against the
  * channel's type and destination, so another address has none until the stored one is back.
  */
-export function keepsStoredSecret(channel: ChannelDef): boolean {
+export function keepsStoredSecret(channel: Partial<ChannelDef>): boolean {
   return channel.hasSecret === true && isStoredChannel(channel);
+}
+
+/**
+ * The signing secret to send with a channel: omitted it keeps the stored one, and empty it clears
+ * it. An editor knows only whether one is stored, never what it is.
+ */
+export function channelSecretToSave(channel: Partial<ChannelDef>): string | undefined {
+  return channel.secret ? channel.secret : keepsStoredSecret(channel) ? undefined : "";
 }
 
 /**
