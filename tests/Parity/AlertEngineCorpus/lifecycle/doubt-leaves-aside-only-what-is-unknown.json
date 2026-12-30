@@ -1,0 +1,111 @@
+{
+  "schema_version": 1,
+  "name": "doubt-leaves-aside-only-what-is-unknown",
+  "description": "the scheduled rate alone is missing: a leaf on the share is left aside and one on the rate is known",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "percent_of_scheduled",
+                    "operator": ">",
+                    "value": 150
+                  }
+                }
+              }
+            },
+            {
+              "type": "temp_basal",
+              "temp_basal": {
+                "metric": "rate",
+                "operator": ">",
+                "value": 0.5
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z",
+        "active_temp_basal": {
+          "rate": 2,
+          "started_at": "2026-01-05T11:00:00Z"
+        }
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:05:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "percent_of_scheduled",
+                    "operator": ">",
+                    "value": 150
+                  }
+                }
+              }
+            },
+            {
+              "type": "temp_basal",
+              "temp_basal": {
+                "metric": "rate",
+                "operator": ">",
+                "value": 3
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:05:00Z",
+        "last_reading_at": "2026-01-05T12:05:00Z",
+        "active_temp_basal": {
+          "rate": 2,
+          "started_at": "2026-01-05T11:00:00Z"
+        }
+      }
+    }
+  ]
+}

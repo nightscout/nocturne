@@ -234,6 +234,7 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
                           hysteresis_started_at?, awaiting_rearm?,
                           held_since?},
                  auto_resolved?, acknowledgement_ended?, renotify?,
+                 temp_basal_aside?, answer_kept?,
                  timer_ops[], next_change_at?,
                  clock_anomaly?, met_by?, held_back_by? */ },
   "timers": { "sustained": "2026-01-05T12:00:00Z" },  // full post-state; persist verbatim
@@ -250,6 +251,7 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
     "renotify_count": 1,                               // present once the open excursion has repeated (§6.5.7)
     "renotify_from": "…",                              // present while the open excursion has a repeat clock
     "watched_until": "…"                               // present while an acknowledged excursion has a gap to measure (§6.5.8)
+    "through_doubt": { /* … */ }                       // only for a rule with `temp_basal_unknown` (§6.6)
   }
 }
 ```
@@ -281,6 +283,19 @@ the context's reading, so a batch that arrives late fills the gap. A reading
 received more than 30 minutes after it was taken does not count, there or in the
 context (`latest_received_at`). A host that receives the sensor itself leaves it out. Additive, so
 `schema_version` stays 1.
+
+A rule may carry `"temp_basal_unknown": "not_met"` for a host that loses track of the
+temporary basal and prefers the alert (`docs/alerts/engine-semantics.md` §6.6). Any other word is an
+error, and without it nothing in this paragraph happens. A root that is unknown under
+`on_unknown: "hold"` is then read once more with each unknown `temp_basal` leaf as not met; where that makes
+it true, `root` is true and the result carries `"temp_basal_aside": true`. The tracker carries
+`through_doubt`, one object: store it as it is, with an excursion open or not, and send it back. One the
+engine cannot read is as none, which sounds an alert too often and never too seldom. An opening that a
+doubt alone caused can carry `"answer_kept": true`: the returned tracker has the acknowledgement or the snooze
+of the excursion that a known temporary basal closed, and the host raises the excursion with them and
+sends nothing. When the glucose got worse since the answer, the result carries
+`"acknowledgement_ended": true`, the tracker has neither acknowledgement nor snooze, and `result.renotify` is
+`{"type": "renotify", "worse": true}`. `nocturne_alerts_tracker_process` drops `through_doubt`, since it judges no rule.
 
 A root or leaf that is unknown (`docs/alerts/engine-semantics.md` §2.4) reads
 `false` with `"unknown": true` beside it; the flag is absent otherwise, so a

@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "scenario": "doubt-clock-put-back-within-tolerance",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T12:42:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "acknowledged"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:31:00Z"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "hysteresis_started",
+        "tracker": {
+          "state": "hysteresis",
+          "excursion": 1,
+          "hysteresis_started_at": "2026-01-05T12:35:00Z",
+          "acknowledged_at": "2026-01-05T12:31:00Z",
+          "watched_until": "2026-01-05T12:35:00Z"
+        },
+        "next_change_at": "2026-01-05T12:35:00.000000100Z"
+      },
+      "tracker": {
+        "state": "hysteresis",
+        "acknowledged_at": "2026-01-05T12:31:00Z",
+        "watched_until": "2026-01-05T12:35:00Z"
+      }
+    },
+    {
+      "transition": {
+        "type": "closed",
+        "excursion_ordinal": 1,
+        "close_reason": "hysteresis"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "opened",
+        "answer_kept": true,
+        "tracker": {
+          "state": "active",
+          "excursion": 2,
+          "acknowledged_at": "2026-01-05T12:31:00Z",
+          "watched_until": "2026-01-05T12:35:00Z"
+        },
+        "next_change_at": "2026-01-05T12:42:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "acknowledged_at": "2026-01-05T12:31:00Z",
+        "watched_until": "2026-01-05T12:35:00Z"
+      }
+    }
+  ]
+}

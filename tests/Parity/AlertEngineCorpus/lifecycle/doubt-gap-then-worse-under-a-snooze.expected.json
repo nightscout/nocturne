@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "scenario": "doubt-gap-then-worse-under-a-snooze",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T12:12:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    },
+    {
+      "transition": {
+        "type": "snoozed"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T14:01:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "snoozed_until": "2026-01-05T14:01:00Z",
+          "snooze_count": 1
+        },
+        "next_change_at": "2026-01-05T12:43:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T14:01:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1,
+          "snoozed_until": "2026-01-05T14:01:00Z",
+          "snooze_count": 1
+        },
+        "next_change_at": "2026-01-05T12:48:00Z"
+      },
+      "tracker": {
+        "state": "active",
+        "snoozed_until": "2026-01-05T14:01:00Z",
+        "snooze_count": 1
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "continues",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "acknowledgement_ended": true,
+        "renotify": {
+          "type": "renotify",
+          "worse": true
+        },
+        "next_change_at": "2026-01-05T12:53:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}
