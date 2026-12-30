@@ -13,13 +13,7 @@
     [key: string]: unknown;
   }
 
-  let {
-    value,
-    children: content,
-    class: className,
-    stillWash = false,
-    ...rest
-  }: Props = $props();
+  let { value, children: content, class: className, stillWash = false, ...rest }: Props = $props();
 </script>
 
 <!--

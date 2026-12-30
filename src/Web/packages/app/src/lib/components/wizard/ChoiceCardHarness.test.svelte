@@ -2,8 +2,7 @@
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
   import ChoiceCard from "./ChoiceCard.svelte";
 
-  let { value = $bindable("fresh"), stillWash }: { value?: string; stillWash?: boolean } =
-    $props();
+  let { value = $bindable("fresh"), stillWash }: { value?: string; stillWash?: boolean } = $props();
 </script>
 
 <RadioGroup.Root bind:value aria-label="Path">

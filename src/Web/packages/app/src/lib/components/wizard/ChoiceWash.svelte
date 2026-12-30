@@ -8,8 +8,9 @@
     name: string;
     selected: boolean;
     /**
-     * Draws the library's fixed picture, faded in, on every card. Without it, a card draws a painted
-     * wash once the paint engine is ready and has room for it, and the fixed picture before that.
+     * Draws the library's fixed picture, faded in, on every card. Without it, a card draws a
+     * painted wash once the paint engine is ready and has room for it, and the fixed picture before
+     * that.
      */
     still?: boolean;
   }
