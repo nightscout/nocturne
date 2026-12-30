@@ -682,11 +682,11 @@
                   progress={artProgress}
                   class="mx-auto mt-4 size-28 @xl/card:size-40 @4xl/wizard:size-48"
                 />
-                {#if setupRequired}
-                  <FormError issues={refusal} focusOnShow class="mx-4 mt-4" />
-                {/if}
                 {#if planHere}
                   <div class="flex justify-center px-4 pt-4"><PlanBadge /></div>
+                {/if}
+                {#if setupRequired}
+                  <FormError issues={refusal} focusOnShow class="mx-4 mt-4" />
                 {/if}
                 {#if activeStep?.id === "tenant"}
                   <TenantIdentity onComplete={handleTenantCreated} />
