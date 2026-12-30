@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { TOKEN_APPS, type TokenApp, type TokenAppId } from "@nocturne/app/constants/token-apps";
 import manifest from "@nocturne/screenshots/manifest.json";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,7 +36,7 @@ const pairs = (text: string, pattern: RegExp) =>
 const states = (text: string) => pairs(text, new RegExp(`([A-Z][\\w &]*) is set to ${LEVEL}`, "g"));
 /** The rows that a text tells the person to set. */
 const changes = (text: string) =>
-  pairs(text, new RegExp(`(?:[Ss]et|, |and) ([A-Z][\\w &]*) to ${LEVEL}`, "g"));
+  pairs(text, new RegExp(`(?:[Ss]et |, and |, | and )([A-Z][\\w &]*) to ${LEVEL}`, "g"));
 const said = ({ body }: StepText) => body.join(" ");
 
 it("is a step for each app of the list, and each read step is for an app of the list", () => {
@@ -103,6 +105,9 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     const text = enter("loopfollow");
     expect(said(text)).toContain("open Menu, then Settings, and select Nightscout");
     expect(said(text)).toContain("the token as Access Token");
+    expect(said(text)).toContain("asks only for the address, and not for the token");
+    expect(text.fixes[0]).toMatchObject({ problem: "LoopFollow shows no glucose" });
+    expect(text.fixes[0].fix).toContain("Copy the token to Access Token again");
     expect(said(text)).toContain("also when the token is wrong or missing");
     expect(said(text)).toContain("open Home, and make sure that it shows a glucose number");
     expect(JSON.stringify(text)).not.toMatch(/revoke|one time|Create one for me|token is wrong"/);
@@ -127,4 +132,16 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     expect(changes(said(text)).at(-1)).toEqual({ permission: "Blood glucose", level: "Read" });
     expect(said(text)).toContain("could not confirm");
   });
+});
+
+it("gives LoopFollow the same access as the page about app keys", () => {
+  const page = readFileSync(
+    resolve(import.meta.dirname, "../../../../content/docs/connecting-apps/aid-app-keys.svx"),
+    "utf8"
+  );
+  const part = page.split("\n## ").find((text) => text.startsWith("LoopFollow\n"))!;
+  const listed = [...part.matchAll(/^- \*\*(.+)\*\*$/gm)].map(([, row]) => row);
+  expect(part).toContain("set these four to **Read**");
+  expect(listed).toEqual(rowsOf("loopfollow").map(({ permission }) => permission));
+  expect(rowsOf("loopfollow").every(({ level }) => level === "Read")).toBe(true);
 });

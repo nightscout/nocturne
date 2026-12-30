@@ -1393,7 +1393,10 @@ describe("a link that names an app for a token", () => {
   const level = (row: string) => box().getByRole("button", { name: row, exact: true });
   const create = () => box().getByRole("button", { name: "Create token" });
 
-  async function follow(query: string, delegable = [...HEALTH, "*"]) {
+  /** The server lists each scope that an owner may give, and not only the one that covers all. */
+  const OWNER = [...HEALTH, ...TOKEN_APPS.loopfollow.scopes, "*"];
+
+  async function follow(query: string, delegable = OWNER) {
     mocks.delegableScopes = delegable;
     page.url = new URL(`http://localhost/settings/connectors?${query}`);
     await render(ConnectorsPage);
@@ -1425,8 +1428,10 @@ describe("a link that names an app for a token", () => {
   it("creates nothing until the person selects Create, and then only what the box shows", async () => {
     await follow("create-token=loopfollow");
 
-    for (const row of ["Blood glucose", "Treatments", "Device status", "Therapy settings"])
-      await expect.element(level(row)).toHaveTextContent(/^Read$/);
+    for (const row of ["Blood glucose", "Treatments", "Device status", "Therapy settings"]) {
+      await expect.element(level(row)).toHaveTextContent("Read");
+      await expect.element(level(row)).not.toHaveTextContent("write");
+    }
     for (const row of ["All health data", "All permissions"])
       await expect.element(level(row)).toHaveTextContent("No access");
     await expect.element(create()).toBeEnabled();

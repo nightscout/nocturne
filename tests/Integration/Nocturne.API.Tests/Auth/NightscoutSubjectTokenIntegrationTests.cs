@@ -306,6 +306,7 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
             ($"v1/{Newest("Insulin%20Change")}", "Insulin Change"),
             ("v1/devicestatus.json?count=1", "\"iob\":2.5"),
             ($"v1/devicestatus.json?count=30&find[created_at][$gte]={Iso(since)}&find[created_at][$lt]={Iso(until)}", "\"iob\":2.5"),
+            ($"v1/devicestatus.json?count=1&find[created_at][$gte]={Iso(since)}&find[created_at][$lte]={Iso(until)}&find[$or][0][loop][$exists]=true&find[$or][1][openaps][$exists]=true", "\"iob\":2.5"),
             ($"v1/profiles.json?count=1&find[startDate][$lte]={Iso(until)}", "\"basal\""),
             ("v2/properties/dbsize", "dbsize"),
         ];

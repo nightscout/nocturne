@@ -548,7 +548,7 @@ it("prints the plan, and leaves the name out when the person wants that", async 
 });
 
 describe("a doubt about a product", () => {
-  const DOUBT = /nobody checked|not checked|could not confirm|unconfirmed|works with limits/i;
+  const DOUBT = /nobody checked|not checked|could not confirm|unconfirmed/i;
   /** The card of the choice, the map, the plan on paper, and each step with its help open. */
   function screens(answers: Answers, card: QuestionId): string[] {
     plan(answers);
