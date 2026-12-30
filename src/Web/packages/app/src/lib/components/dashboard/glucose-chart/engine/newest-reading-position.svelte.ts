@@ -91,8 +91,8 @@ export function trackNewestReading(options: Options): {
   $effect(() => {
     const report = options.report();
     if (report !== listener) {
+      tell(null);
       listener = report;
-      reported = null;
     }
     if (!listener) return;
     void moved;

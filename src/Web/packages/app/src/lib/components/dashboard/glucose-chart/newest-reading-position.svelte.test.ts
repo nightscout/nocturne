@@ -157,12 +157,22 @@ describe.each([390, 1280])("the newest reading's position, %ipx wide", (width) =
     const at = last();
     await rerender({ silent: true });
     await rerender({ silent: false });
-    await vi.waitFor(() => expect(reports).toHaveLength(2));
-    expect(last()).toEqual(at);
+    await vi.waitFor(() => expect(reports).toEqual([at, null, at]));
 
     const other = vi.fn();
     await rerender({ onreport: other });
     await vi.waitFor(() => expect(other.mock.calls).toEqual([[at]]));
+  });
+
+  it("does not leave a withdrawn listener with a reading that has gone", async () => {
+    glucoseChartLookback.current = 1;
+    const { rerender, store, last } = await drawn();
+    await rerender({ silent: true });
+    store.now += 2 * HOUR;
+    await settled();
+    await rerender({ silent: false });
+    await settled();
+    expect(last()).toBeNull();
   });
 
   it("stays on the last reading in view while the server has one of the running minute", async () => {
