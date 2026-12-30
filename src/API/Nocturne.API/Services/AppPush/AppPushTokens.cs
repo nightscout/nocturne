@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
+using Nocturne.API.Services.Auth;
 using Nocturne.Core.Contracts.AppPush;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
@@ -11,6 +12,7 @@ public sealed class AppPushTokens(
     IAppPushTokenRepository tokens,
     ITenantMembershipRepository members,
     ITenantAccessor tenant,
+    IAppPushSender sender,
     IOptionsMonitor<AppPushOptions> options,
     TimeProvider time)
 {
@@ -26,8 +28,8 @@ public sealed class AppPushTokens(
     /// </summary>
     public static readonly TimeSpan UnusedAfter = TimeSpan.FromDays(60);
 
-    /// <summary>Whether this server sends pushes. Nothing sends them yet.</summary>
-    public static bool CanSend => false;
+    /// <inheritdoc cref="IAppPushSender.CanSend"/>
+    public bool CanSend => sender.CanSend;
 
     /// <summary>
     /// <see cref="IAppPushTokenRepository.RegisterAsync"/> for an app the operator allowed. Null for any other app, and
@@ -60,9 +62,7 @@ public sealed class AppPushTokens(
                 is not { IsActive: true, Membership.Access.EffectivePermissions: { } permissions })
                 continue;
 
-            sendable.AddRange(ofPerson.Where(target => Scope.Satisfies(
-                MemberScopeResolver.Resolve(permissions, AuthType.OAuthAccessToken, Scope.Normalize(target.GrantScopes)),
-                Scope.GlucoseRead)));
+            sendable.AddRange(ofPerson.Where(target => GrantAccess.Gives(permissions, target.GrantScopes, Scope.GlucoseRead)));
         }
 
         return sendable;

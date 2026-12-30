@@ -106,7 +106,7 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
             AppPushTokenOutcome.Registered => Ok(new AppPushTokenRegistration
             {
                 Registration = token!,
-                CanSendPushes = AppPushTokens.CanSend,
+                CanSendPushes = rules.CanSend,
             }),
             AppPushTokenOutcome.NotFound => NotFound(),
             AppPushTokenOutcome.LimitReached => this.ProblemWithCode(

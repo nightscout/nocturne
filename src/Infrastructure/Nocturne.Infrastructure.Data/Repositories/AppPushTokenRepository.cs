@@ -74,7 +74,7 @@ public class AppPushTokenRepository(INocturneDbContextFactory contexts, TimeProv
 
             // No push went to the new token yet.
             if (row.TokenHash != hash)
-                row.LastPushedReadingAt = null;
+                row.LastPushedReadingAt = row.LastPushAt = null;
             row.InstallId = write.InstallId;
             row.Token = write.Token.ToLowerInvariant();
             row.TokenHash = hash;
@@ -129,9 +129,25 @@ public class AppPushTokenRepository(INocturneDbContextFactory contexts, TimeProv
                 Environment = row.t.Environment,
                 AppId = row.t.AppId,
                 LastPushedReadingAt = row.t.LastPushedReadingAt,
+                LastPushAt = row.t.LastPushAt,
                 GrantScopes = row.Scopes,
             })
             .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> ClaimPushAsync(
+        AppPushTarget target, DateTime readingAt, DateTime now, TimeSpan minimumGap, CancellationToken ct = default)
+    {
+        var hash = CredentialHash.PushToken(target.Token);
+        var before = now - minimumGap;
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.AppPushTokens
+            .Where(t => t.Id == target.Id && t.TokenHash == hash
+                && (t.LastPushAt == null || t.LastPushAt <= before)
+                && (t.LastPushedReadingAt == null || t.LastPushedReadingAt < readingAt))
+            .ExecuteUpdateAsync(
+                set => set.SetProperty(t => t.LastPushAt, now).SetProperty(t => t.LastPushedReadingAt, readingAt), ct) == 1;
     }
 
     /// <inheritdoc />
