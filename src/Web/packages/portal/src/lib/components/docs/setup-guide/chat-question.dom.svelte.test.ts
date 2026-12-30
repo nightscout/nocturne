@@ -149,6 +149,11 @@ describe("the question about a chat app", () => {
     }
     await press("Back");
     expect(lastOpened()).toBe("chat");
+    ask();
+    expect(control("Save this answer")).toBeUndefined();
+    await press("Continue");
+    expect(lastOpened()).toBe("hosting");
+    showQuestion("hosting");
     await press("It runs on my own server");
     await press("Continue");
     expect(lastOpened()).toBe("step/slack/set-up-on-server");
@@ -163,6 +168,10 @@ describe("the question about a chat app", () => {
     await press("Continue without an answer");
     expect(guide.open).toContain("hosting");
     expect(lastOpened()).toBe("step/slack/link-chat-account");
+    // A person who comes back for it later comes from the map.
+    showQuestion("hosting");
+    await press("Back");
+    expect(lastOpened()).toBe("map");
   });
 
   it("takes one more app later, which has a part of its own", async () => {
@@ -200,7 +209,7 @@ describe("the question about a chat app", () => {
     finish("server", "alerts");
     ask();
     await press("Telegram");
-    expect(text()).toMatch(/This changes parts that you finished: [^.]*Set up alerts\./);
+    expect(text()).toContain("This changes parts that you finished: Set up alerts.");
   });
 
   it("does not come before the part about alerts for a caregiver", () => {

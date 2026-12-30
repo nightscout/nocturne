@@ -152,7 +152,7 @@
   {#if "href" in target}
     <Button
       size="cta"
-      variant={looks || text.install || (text.ways && action) ? "outline" : "default"}
+      variant={looks || (text.ways && action) ? "outline" : "default"}
       href={target.href}
       target="_blank"
       rel="external noopener noreferrer"

@@ -363,6 +363,19 @@ it("sends a person to the ports of Proxmox while its installer waits for them", 
   expect(says("install-server").body[0]).toContain("only if the installer did not end with “Done”");
 });
 
+it("shows the records of an own domain for Portainer, whose form does not wait for them", async () => {
+  guide.answer("server", ["portainer"]);
+  docsSite.set("example.org");
+  await showStep("get-domain");
+  expect(document.querySelector("article")!.textContent).toMatch(
+    /example\.org\s+A\s+<the IP.*\*\.example\.org\s+A\s+<the IP/s
+  );
+  expect(stepText(stepOf("get-domain"), "get-ready", guide.stepReader).sees).toContain("records");
+  docsSite.set("name.duckdns.org");
+  await showStep("get-domain");
+  expect(document.querySelector("article")!.textContent).toContain("update ip");
+});
+
 it("stops a person with the wrong Home Assistant at the first step", async () => {
   guide.answer("server", ["home-assistant"]);
   await showStep(installKinds()[0].kind);
@@ -393,6 +406,7 @@ it.each([
   await showStep(kind);
   const settings = document.querySelector("article")!.textContent!;
   expect(settings).toContain("proxy_set_header X-Forwarded-Host");
+  expect(settings).toContain("HostRegexp");
   expect(settings).toContain("*.share.");
 });
 

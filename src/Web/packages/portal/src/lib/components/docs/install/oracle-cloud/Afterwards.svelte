@@ -75,9 +75,9 @@
       on the server one time. It adds the key, and Nocturne then encrypts the stored keys. Data that
       these keys protect stays readable.
     </li>
-    <li>
-      To remove everything, terminate the instance in the Oracle console, then delete the reserved
-      public IP and the <strong>nocturne</strong> virtual cloud network.
-    </li>
   {/if}
+  <li>
+    To remove everything, terminate the instance in the Oracle console, then delete the reserved
+    public IP and the <strong>nocturne</strong> virtual cloud network.
+  </li>
 </ul>

@@ -427,8 +427,21 @@ describe("the plan of a setup guide link", () => {
     await done.unmount();
 
     hub.status = hubWith(0);
+    sources.overview = { availableConnectors: [{ id: "dexcom" }] };
     await render(SetupHub);
     await expect.poll(badges).toEqual(["hub-item-connect-data", "hub-item-sharing"]);
+  });
+
+  it.each([
+    ["the source is connected", ["dexcom"], [{ id: "dexcom", isConfigured: true }]],
+    ["only the guide moves the app", ["loop"], [{ id: "nightscout", isConfigured: true }]],
+  ] as const)("puts no badge on the row for a source when %s", async (_, ids, connectors) => {
+    appPage.data = { effectivePermissions: ["*"], user: { subjectId: "subject-1" } };
+    writePlan({ ids: [...ids, "guest-link"], acceptedBy: "subject-1" });
+    hub.status = hubWith(0);
+    sources.overview = { availableConnectors: [...connectors] };
+    await render(SetupHub);
+    await expect.poll(badges).toEqual(["hub-item-sharing"]);
   });
 
   it("puts no badge on the list before the yes, or without a plan", async () => {

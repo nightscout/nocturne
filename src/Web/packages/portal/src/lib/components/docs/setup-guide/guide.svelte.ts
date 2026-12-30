@@ -150,6 +150,10 @@ export class SetupGuide {
   );
   /** "Set up alerts" asks this one time. */
   readonly asksChat = $derived(this.questions.includes("chat") && !this.answered("chat"));
+  /** The person selected a chat app a moment ago, and the guide does not know yet who runs the site. */
+  readonly asksHosting = $derived(
+    this.reading.asker.hasSite && this.reading.asker.chats.length > 0 && this.waits("hosting")
+  );
   /** The site is there, and the person went through its first-run setup. */
   readonly siteReady = $derived(
     this.plan.chapters.every((chapter) => chapter.id !== "site" || this.finished(chapter))
@@ -278,16 +282,17 @@ export class SetupGuide {
     return isFinished(chapter, this.done);
   }
 
-  /** The finished parts that lose a step with a new answer, or leave the plan. */
+  /** The finished parts that a new answer takes out of the plan, or opens again and changes. */
   undoneBy(id: QuestionId, options: string[]): Chapter[] {
     const next = planOf(this.read({ ...this.answers, [id]: options }), this.done);
     // A part that only gets more steps keeps what the person did in it.
     const kept = (chapter: Chapter) =>
       next.chapters.some(
-        ({ id, status, steps }) =>
-          id === chapter.id &&
-          status === "to-do" &&
-          chapter.steps.every((step) => steps.some((other) => other.id === step.id))
+        (after) =>
+          after.id === chapter.id &&
+          (this.finished(after) ||
+            (after.status === "to-do" &&
+              chapter.steps.every(({ id }) => after.steps.some((step) => step.id === id))))
       );
     return this.plan.chapters.filter((chapter) => this.finished(chapter) && !kept(chapter));
   }

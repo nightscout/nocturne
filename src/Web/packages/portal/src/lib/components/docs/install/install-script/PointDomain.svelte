@@ -1,5 +1,6 @@
 <script lang="ts">
   import CodeBlock from "../../CodeBlock.svelte";
+  import WildcardNote from "../WildcardNote.svelte";
   import StepRef from "../StepRef.svelte";
   import { requireInstallGuide } from "../guide.svelte.js";
 
@@ -24,11 +25,8 @@
     public IP address of the server.
   </p>
   <CodeBlock code={dnsRecords} class="mb-4" />
-  <p class="text-muted-foreground mb-8">
-    The second one is a wildcard. It makes every site's subdomain resolve without a record each. If
-    you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's
-    proxy cannot carry the certificates Nocturne issues for its own subdomains. You can also do this
-    step later: the installer shows the two records with the address that it found, and waits for
-    them.
-  </p>
+  <WildcardNote>
+    You can also do this step later: the installer shows the two records with the address that it
+    found, and waits for them.
+  </WildcardNote>
 {/if}

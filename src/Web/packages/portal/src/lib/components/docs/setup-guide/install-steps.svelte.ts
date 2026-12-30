@@ -25,7 +25,7 @@ const CLAIM = () =>
   "When it works, open your new site immediately. The first person who opens it can create the owner account.";
 const SAVE_KEY = () => "At the end, it shows the instance key. Save it in a password manager.";
 
-function domainWords(guide: SharedGuideId): Words {
+function domainWords(guide: SharedGuideId, ownDomain: boolean): Words {
   const words = {
     title: "Get a domain name",
     body: [
@@ -45,10 +45,12 @@ function domainWords(guide: SharedGuideId): Words {
         ...words,
         body: [
           ...words.body,
-          "At your domain provider, make an A record with the address of your server. For more than one site, also make one with *. before the name.",
+          "The domain must point to your server before you install. If you own a domain, enter it, and this step shows its records.",
         ],
         fixes: words.fixes.slice(1),
-        sees: "Your own domain name. A DuckDNS name also has the address of your server.",
+        sees: ownDomain
+          ? "The two records at your domain provider, with the address of your server."
+          : "Your own domain name, with the address of your server.",
       }
     : {
         ...words,
@@ -74,7 +76,9 @@ function checkWords(guide: SharedGuideId): Words {
     case "portainer":
       return {
         title: "Check your Portainer server",
-        body: ["Make sure that your server has all of this before you start."],
+        body: [
+          "Make sure that your server has all of this before you start. The next step is about the domain.",
+        ],
         device: "computer",
         sees: "The web page of Portainer, with the two ports of the server open.",
         fixes: [ports, PROVIDER()],

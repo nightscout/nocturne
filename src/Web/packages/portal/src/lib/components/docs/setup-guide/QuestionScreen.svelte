@@ -48,7 +48,7 @@
   /** The part asks it now, and nobody changes an old answer. */
   const asked = untrack(
     () =>
-      (id === "chat" && guide.asksChat) ||
+      (id === "chat" && (guide.asksChat || guide.asksHosting)) ||
       (id === "hosting" && guide.reading.asker.hasSite && !guide.answered(id))
   );
   const undone = $derived(editing && !asked ? guide.undoneBy(id, chosen) : []);
@@ -149,7 +149,7 @@
 
   function back() {
     if (asked && id === "hosting") {
-      open({ kind: "question", id: "chat" });
+      open(guide.asksHosting ? { kind: "question", id: "chat" } : { kind: "map" });
       return;
     }
     const rule = asked && guide.plan.chapters.flatMap(({ steps }) => steps);
