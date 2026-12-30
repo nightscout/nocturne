@@ -19,6 +19,7 @@ public class ShippedBundleTests
     [
         Path.Combine("deploy", "docker-compose", "docker-compose.yaml"),
         Path.Combine("deploy", "portainer", "docker-compose.yaml"),
+        Path.Combine("deploy", "vm", "bundle", "docker-compose.yaml"),
     ];
 
     public static TheoryData<string> Bundles => new(BundlePaths);
@@ -174,6 +175,7 @@ public class ShippedBundleTests
     {
         { Path.Combine("deploy", "docker-compose", "docker-compose.yaml"), Path.Combine("deploy", "docker-compose", ".env.example") },
         { Path.Combine("deploy", "portainer", "docker-compose.yaml"), Path.Combine("deploy", "portainer", ".env.example") },
+        { Path.Combine("deploy", "vm", "bundle", "docker-compose.yaml"), Path.Combine("deploy", "vm", "bundle", ".env.example") },
     };
 
     [Theory]
@@ -230,6 +232,6 @@ public class ShippedBundleTests
             $"${{POSTGRES_DISK_PROBE_PATH:-nocturne-disk-probe}}:{target}:ro");
     }
 
-    private static YamlMappingNode ShippedService(string bundle, string name)
+    internal static YamlMappingNode ShippedService(string bundle, string name)
         => Service(File.ReadAllText(Path.Combine(RepoTree.Root, bundle)), name);
 }
