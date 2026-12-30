@@ -51,7 +51,7 @@ describe("Sugarmate and Home Assistant", () => {
     plan({ ...HOME, displays: ["sugarmate", "homeassistant"] });
     const shown = lists("homeassistant");
     expect(shown).toHaveLength(1);
-    expect(shown[0]).toContain("or an older version with HACS");
+    expect(shown[0]).toContain("Or an older version with HACS");
     for (const { id, steps } of guide.plan.chapters) {
       if (id !== "followers") for (const step of steps) guide.finish(step);
     }

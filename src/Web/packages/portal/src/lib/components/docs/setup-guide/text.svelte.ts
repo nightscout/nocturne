@@ -30,7 +30,7 @@ export function needText(
     "myfitnesspal-account": "The MyFitnessPal account",
     "google-account": "The Google account that has the Google Health data",
     "oura-export": "A data export from Oura",
-    "home-assistant": `Home Assistant ${HOME_ASSISTANT.marketplaceFrom} or later with an administrator and a GitHub account, or an older version with HACS`,
+    "home-assistant": `Home Assistant ${HOME_ASSISTANT.marketplaceFrom} or later, an administrator account in it, and a GitHub account. Or an older version with HACS`,
     "amazon-developer": "An Amazon developer account, which is free",
     "webhook-receiver": "A tool with a public address that accepts webhooks",
     "chat-account": `A ${product} account`,

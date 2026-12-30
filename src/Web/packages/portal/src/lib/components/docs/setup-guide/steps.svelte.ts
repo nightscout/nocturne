@@ -1038,6 +1038,10 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         fix: `Only an administrator of Home Assistant sees it, so sign in as one. A version before ${HOME_ASSISTANT.marketplaceFrom} does not have it. Then use HACS, or update Home Assistant.`,
       },
       {
+        problem: "I had HACS before, and it is gone",
+        fix: `HACS moved into the Marketplace when Home Assistant got version ${HOME_ASSISTANT.marketplaceFrom}, with the repositories that you added. You cannot install HACS on this version, and you do not need it.`,
+      },
+      {
         problem: "The Marketplace wants a connection to GitHub",
         fix: "It needs a GitHub account to add Nocturne and to find its updates. A free account is sufficient. The connection cannot see private repositories, and it cannot change anything.",
       },
@@ -1083,7 +1087,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
       {
         problem: "The setup does not open",
-        fix: "Look in Settings, then System, then Repairs. If a restart is necessary, a repair there says so and can do it. If there is none, continue with the next step.",
+        fix: "Look in Settings, then System, then Repairs. If a restart is necessary, a repair there says so and can do it. Automations do not run during the restart. If there is no repair, continue with the next step.",
       },
       {
         problem: "Home Assistant does not come back after a restart",
