@@ -22,6 +22,6 @@
   <p>{summary.alerts}</p>
   {#if summary.others.length > 0}
     <p>This role also gives these permissions:</p>
-    <PermissionList permissions={summary.others} />
+    <PermissionList permissions={summary.others} class="list-disc pl-4 text-xs" />
   {/if}
 </div>
