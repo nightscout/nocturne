@@ -545,6 +545,7 @@ msgstr ""
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
 #: src/lib/components/settings/LinkedOidcIdentities.svelte
+#: src/lib/components/sites/SiteDialog.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/teams/AddToGroupDialog.svelte
 #: src/lib/components/teams/InviteDialog.svelte
@@ -638,6 +639,7 @@ msgstr ""
 #~ msgid "<0/> Log Out"
 #~ msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/actogram/Actogram.svelte
@@ -771,6 +773,7 @@ msgstr ""
 #: src/routes/(authenticated)/settings/admin/+page.svelte
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 #: src/routes/(authenticated)/settings/weight/+page.svelte
+#: src/routes/(authenticated)/sites/+page.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
 #: src/routes/(authenticated)/trackers/+page.svelte
@@ -845,6 +848,7 @@ msgstr ""
 
 #: src/lib/components/admin/RoleDialog.svelte
 #: src/lib/components/admin/SubjectEditDialog.svelte
+#: src/lib/components/sites/SiteDialog.svelte
 #: src/lib/components/trackers/TrackerCompletionDialog.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 msgid "Notes (optional)"
@@ -902,6 +906,8 @@ msgstr ""
 #: src/lib/components/schedule/ProfileActionTimeCard.svelte
 #: src/lib/components/schedule/ScheduleEditor.svelte
 #: src/lib/components/settings/GlucoseSourceDefaultsDialog.svelte
+#: src/lib/components/sites/SiteDialog.svelte
+#: src/lib/components/sites/SiteSettingsCard.svelte
 #: src/lib/components/trackers/TrackerEditorDialog.svelte
 #: src/lib/components/trackers/TrackerRunEditDialog.svelte
 #: src/lib/components/treatments/TreatmentFoodEntryEditDialog.svelte
@@ -1621,6 +1627,7 @@ msgstr ""
 
 #: src/lib/coach-marks/copy.svelte.ts
 #: src/lib/components/auth/LoginForm.svelte
+#: src/lib/components/sites/BodyMap.svelte
 #: src/lib/components/teams/InviteDialog.svelte
 msgid "Back"
 msgstr ""
@@ -1907,6 +1914,8 @@ msgstr ""
 msgid "<0/> Complete"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+#: ../portal/src/lib/components/docs/setup-guide/WelcomeBack.svelte
 #: src/lib/components/auth/RecoveryCodes.svelte
 #: src/routes/(unauthenticated)/join/recovery-email/+page.svelte
 msgid "Continue"
@@ -1942,6 +1951,7 @@ msgstr "Последняя синхронизация помпы"
 #~ msgid "2d 4h"
 #~ msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
 #: src/lib/components/clock-builder/ClockBuilderHeader.svelte
 #: src/lib/components/connectors/AddConnectionDialog.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
@@ -3632,6 +3642,7 @@ msgstr ""
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
 #: src/lib/components/entries/BGCheckSection.svelte
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
+#: src/lib/components/sites/site-labels.svelte.ts
 #: src/lib/components/trackers/category-labels.svelte.ts
 #: src/lib/components/trackers/legacy-kind-label.svelte.ts
 msgid "Sensor"
@@ -7278,6 +7289,7 @@ msgstr ""
 
 #: src/lib/components/trackers/TrackerHistoryTab.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
+#: src/routes/(authenticated)/sites/+page.svelte
 msgid "History"
 msgstr ""
 
@@ -7381,6 +7393,7 @@ msgstr ""
 msgid "Schedule"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
 #: src/lib/components/reports/custom/workspace/TimeOfDayEditor.svelte
 #: src/lib/components/trackers/TrackerStartDialog.svelte
 #: src/routes/(authenticated)/reports/data-quality/gaps/+page.svelte
@@ -7861,6 +7874,7 @@ msgid "None"
 msgstr ""
 
 #: ../portal/src/lib/components/AuroraPool.svelte
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
 #: ../portal/src/routes/features/+page.svelte
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/routes/(authenticated)/settings/appearance/+page.svelte
@@ -9250,8 +9264,9 @@ msgstr ""
 msgid "Welcome to Nocturne"
 msgstr "Добро пожаловать в Nocturne"
 
-#~ msgid "Migrating from Nightscout"
-#~ msgstr ""
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Migrating from Nightscout"
+msgstr ""
 
 #~ msgid "Let's get your data <0>flowing.</0>"
 #~ msgstr ""
@@ -9421,6 +9436,7 @@ msgstr "Нет данных за 90 дней"
 #~ msgid "View Day in Review <0/>"
 #~ msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: src/lib/components/dashboard/widgets/TddWidget.svelte
 #: src/lib/components/people/people-filter-text.svelte.ts
 msgid "No insulin"
@@ -11411,6 +11427,7 @@ msgstr ""
 #. 0: preset.name
 #. 0: face.name || newClockName()
 #. 0: report.name
+#. 0: placementZoneLabel(placement)
 #: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/patient/PatientInsulinManager.svelte
@@ -11422,6 +11439,7 @@ msgstr ""
 #: src/lib/components/trackers/TrackerPresetsTab.svelte
 #: src/routes/(authenticated)/clock/+page.svelte
 #: src/routes/(authenticated)/reports/custom/+page.svelte
+#: src/routes/(authenticated)/sites/+page.svelte
 msgid "Delete {0}"
 msgstr ""
 
@@ -11632,6 +11650,7 @@ msgstr ""
 msgid "Name your passkey"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
 #: src/routes/(authenticated)/settings/account/+page.svelte
 msgid "Skip"
 msgstr ""
@@ -14968,6 +14987,7 @@ msgstr ""
 msgid "Troubleshooting"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: ../portal/src/routes/docs/installation/+page.svelte
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
@@ -15258,6 +15278,7 @@ msgstr ""
 #. 0: fixedPercent(growth?.from ?? 0, digits); 1: fixedPercent(growth?.to ?? 0, digits)
 #. 0: mFrom; 1: mTo
 #. 0: rFrom; 1: rTo
+#. 0: formatMediumDateTime(placement.timestamp); 1: formatMediumDateTime(placement.removedAt)
 #: src/lib/components/people/WallLegend.svelte
 #: src/lib/components/people/WallLegend.svelte
 #: src/lib/components/people/WallLegend.svelte
@@ -15271,6 +15292,7 @@ msgstr ""
 #: src/lib/components/wrapped/slides/headlines.svelte.ts
 #: src/routes/(authenticated)/settings/audit/+page.svelte
 #: src/routes/(authenticated)/settings/audit/+page.svelte
+#: src/routes/(authenticated)/sites/+page.svelte
 msgid "{0} to {1}"
 msgstr ""
 
@@ -16249,6 +16271,7 @@ msgstr ""
 #: src/lib/components/patient/PatientDeviceManager.svelte
 #: src/lib/components/settings/ActiveSessions.svelte
 #: src/lib/components/settings/TrustedDevices.svelte
+#: src/lib/components/sites/SiteDialog.svelte
 msgid "Unknown device"
 msgstr ""
 
@@ -17692,6 +17715,7 @@ msgstr ""
 #~ msgid "GlucoTracker"
 #~ msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: ../portal/src/routes/docs/installation/+page.svelte
 msgid "Home Assistant"
 msgstr ""
@@ -21983,6 +22007,7 @@ msgstr ""
 #~ msgstr ""
 
 #: ../portal/src/lib/components/docs/install/InstallGuideBar.svelte
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
 #: src/lib/clock-builder/labels.svelte.ts
 #: src/lib/components/goals/GoalEditorForm.svelte
 #: src/lib/components/settings/RecoveryEmailSection.svelte
@@ -23548,6 +23573,7 @@ msgstr ""
 #. 0: instance.definitionName
 #. 0: run.definitionName
 #. 0: row.displayName
+#. 0: placementZoneLabel(placement)
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/schedule/ProfileScheduleCard.svelte
 #: src/lib/components/teams/TeamStaffSection.svelte
@@ -23556,6 +23582,7 @@ msgstr ""
 #: src/lib/components/trackers/TrackerHistoryTab.svelte
 #: src/lib/components/trackers/TrackerRunEditDialog.svelte
 #: src/routes/(authenticated)/settings/admin/tenants/+page.svelte
+#: src/routes/(authenticated)/sites/+page.svelte
 msgid "Edit {0}"
 msgstr ""
 
@@ -25154,6 +25181,7 @@ msgstr ""
 msgid "No recipient"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: src/lib/components/alerts/ChannelsSection.svelte
 #: src/lib/components/alerts/ChannelsSection.svelte
 #: src/lib/components/alerts/ChannelsSection.svelte
@@ -28454,6 +28482,7 @@ msgstr ""
 #: src/lib/components/calendar/CalendarDayCell.svelte
 #: src/lib/components/reports/loop-analysis/exercise-adjustment-labels.svelte.ts
 #: src/lib/components/reports/loop-analysis/settings-evidence-labels.svelte.ts
+#: src/lib/components/sites/site-labels.svelte.ts
 msgid "Not used"
 msgstr ""
 
@@ -31168,22 +31197,27 @@ msgstr ""
 msgid "Times of day, like overnight alerts and daily reports, follow this timezone."
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: src/routes/(unauthenticated)/setup/steps/WhoFor.svelte
 msgid "I have diabetes."
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: src/routes/(unauthenticated)/setup/steps/WhoFor.svelte
 msgid "Someone I care for"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: src/routes/(unauthenticated)/setup/steps/WhoFor.svelte
 msgid "A child, partner, or parent."
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: src/routes/(unauthenticated)/setup/steps/WhoFor.svelte
 msgid "I'm setting it up for someone else"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: src/routes/(unauthenticated)/setup/steps/WhoFor.svelte
 msgid "I will hand it over to them when it is ready."
 msgstr ""
@@ -32253,10 +32287,12 @@ msgstr ""
 msgid "Sleep night report"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
 #: ../portal/src/routes/docs/+page.svelte
 msgid "Quick start"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
 #: ../portal/src/routes/docs/+page.svelte
 #: ../portal/src/routes/docs/installation/+page.svelte
 msgid "Installation guide"
@@ -39275,6 +39311,8 @@ msgstr ""
 msgid "Before you start"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
@@ -42322,6 +42360,7 @@ msgid "What the chart shows"
 msgstr ""
 
 #: src/lib/components/reports/custom/workspace/EventViewRail.svelte
+#: src/lib/components/sites/site-labels.svelte.ts
 msgid "Up"
 msgstr ""
 
@@ -42812,9 +42851,11 @@ msgstr ""
 
 #. 0: offered.name
 #. 0: rangeLabel(need.preset.id)
+#. 0: zoneLabel(suggested)
 #. 0: zone
 #: src/lib/components/patient/InsulinFormFields.svelte
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
+#: src/lib/components/sites/SitePicker.svelte
 #: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Use {0}"
 msgstr ""
@@ -44658,6 +44699,7 @@ msgstr ""
 msgid "Flagged"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
 #: src/lib/components/people/PeopleRoster.svelte
 msgid "Other people"
 msgstr ""
@@ -45369,6 +45411,7 @@ msgid "BG"
 msgstr ""
 
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 #: src/lib/navigation/report-navigation.svelte.ts
 msgid "sensor"
@@ -45564,6 +45607,7 @@ msgstr ""
 msgid "site"
 msgstr ""
 
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/command-palette/command-palette-items.svelte.ts
 #: src/lib/components/reports/custom/workspace/vocabulary-words.svelte.ts
 msgid "infusion set"
@@ -51790,6 +51834,7 @@ msgstr ""
 msgid "<0/> Add a filter"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
 #: src/lib/components/people/PeopleSearch.svelte
 #: src/lib/components/people/PeopleSearch.svelte
 #: src/lib/components/people/PeopleViewsManager.svelte
@@ -61039,6 +61084,7 @@ msgstr ""
 msgid "A year in review needs at least seven days of glucose readings from {0} to {1}."
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: ../portal/src/routes/docs/installation/+page.svelte
 msgid "Proxmox VE"
 msgstr ""
@@ -70279,6 +70325,7 @@ msgid "Older entries are not on this page."
 msgstr ""
 
 #: src/lib/components/aid-setup/AidSetupHistory.svelte
+#: src/routes/(authenticated)/sites/+page.svelte
 msgid "Show more"
 msgstr ""
 
@@ -71999,9 +72046,8 @@ msgstr ""
 msgid "Keep the alarms of your CGM app, pump and loop app on. Nocturne does not replace them."
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne, and that your alert rules in Nocturne reach you."
-msgstr ""
+#~ msgid "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne, and that your alert rules in Nocturne reach you."
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "Make sure that each app that sent data to Nightscout shows Active in Nocturne, and that each person who follows you can open Nocturne."
@@ -72188,25 +72234,20 @@ msgstr ""
 msgid "Turn Nightscout off"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Where will your Nocturne site run?"
-msgstr ""
+#~ msgid "Where will your Nocturne site run?"
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Which glucose sensor do you use?"
-msgstr ""
+#~ msgid "Which glucose sensor do you use?"
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Which pump do you use?"
-msgstr ""
+#~ msgid "Which pump do you use?"
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "What runs your pump?"
-msgstr ""
+#~ msgid "What runs your pump?"
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Which phone app shows your glucose?"
-msgstr ""
+#~ msgid "Which phone app shows your glucose?"
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "Member account"
@@ -72230,4 +72271,1046 @@ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "Pebble watchface"
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+#: src/lib/navigation/app-navigation.svelte.ts
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Body sites"
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "body sites"
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "site rotation"
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "injection"
+msgstr ""
+
+#: src/lib/components/command-palette/command-palette-items.svelte.ts
+msgid "body map"
+msgstr ""
+
+#: src/lib/components/sites/BodyMap.svelte
+msgid "Front"
+msgstr ""
+
+#. 0: name; 1: formatMediumDate(zone.restingUntilMills)
+#: src/lib/components/sites/BodyMap.svelte
+msgid "{0}: resting until {1}"
+msgstr ""
+
+#: src/lib/components/sites/BodyMap.svelte
+msgid "<0/> Suggested"
+msgstr ""
+
+#: src/lib/components/sites/SiteDialog.svelte
+msgid "Could not save the site"
+msgstr ""
+
+#: src/lib/components/sites/SiteDialog.svelte
+msgid "Edit body site"
+msgstr ""
+
+#: src/lib/components/sites/SiteDialog.svelte
+msgid "Add body site"
+msgstr ""
+
+#: src/lib/components/sites/SiteDialog.svelte
+msgid "Placed"
+msgstr ""
+
+#: src/lib/components/sites/SiteDialog.svelte
+msgid "A site cannot end before it starts. Correct one of the times."
+msgstr ""
+
+#: src/lib/components/sites/SiteDialog.svelte
+msgid "Removed (optional)"
+msgstr ""
+
+#: src/lib/components/sites/SiteDialog.svelte
+msgid "If this is empty, the next change of the device ends the site."
+msgstr ""
+
+#: src/lib/components/sites/SiteDialog.svelte
+#: src/lib/components/sites/SiteDialog.svelte
+msgid "No device"
+msgstr ""
+
+#: src/lib/components/sites/SiteDialog.svelte
+msgid "Device (optional)"
+msgstr ""
+
+#: src/lib/components/sites/SiteDialog.svelte
+msgid "The next change of this device in the next 48 hours takes this site."
+msgstr ""
+
+#: src/lib/components/sites/SitePicker.svelte
+msgid "Nocturne could not load the body map. You can record the place later."
+msgstr ""
+
+#: src/lib/components/sites/SitePicker.svelte
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Loading the body map."
+msgstr ""
+
+#: src/lib/components/sites/SitePicker.svelte
+msgid "No place that you use has rested long enough. This one has rested longest."
+msgstr ""
+
+#: src/lib/components/sites/SitePicker.svelte
+msgid "Of the places that you use, this one has rested longest."
+msgstr ""
+
+#: src/lib/components/sites/SitePicker.svelte
+msgid "Show usual places only"
+msgstr ""
+
+#: src/lib/components/sites/SitePicker.svelte
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Show all places"
+msgstr ""
+
+#: src/lib/components/sites/SitePicker.svelte
+msgid "Clear the place"
+msgstr ""
+
+#: src/lib/components/sites/SitePicker.svelte
+#: src/lib/components/sites/SitePicker.svelte
+msgid "Not recorded"
+msgstr ""
+
+#: src/lib/components/sites/SitePicker.svelte
+msgid "Arrow (optional)"
+msgstr ""
+
+#. 0: required ? "" \\: "(optional)"
+#: src/lib/components/sites/SitePicker.svelte
+msgid "Place on the body {0}"
+msgstr ""
+
+#: src/lib/components/sites/SiteSettingsCard.svelte
+msgid "Could not save the settings"
+msgstr ""
+
+#: src/lib/components/sites/SiteSettingsCard.svelte
+msgid "Settings saved"
+msgstr ""
+
+#: src/lib/components/sites/SiteSettingsCard.svelte
+msgid "What to record"
+msgstr ""
+
+#: src/lib/components/sites/SiteSettingsCard.svelte
+msgid "For each kind that is on, the forms ask where it went. A place rests after something comes out of it. Sites that an app sends always show here."
+msgstr ""
+
+#: src/lib/components/sites/SiteSettingsCard.svelte
+msgid "Could not load the settings."
+msgstr ""
+
+#: src/lib/components/sites/SiteSettingsCard.svelte
+msgid "Rest in days"
+msgstr ""
+
+#. 0: MAX_REST_DAYS
+#: src/lib/components/sites/SiteSettingsCard.svelte
+msgid "Enter a whole number of days from 0 to {0}."
+msgstr ""
+
+#: src/lib/components/sites/ZoneSelect.svelte
+msgid "Select a place"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right upper chest"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left upper chest"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right upper arm, side"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left upper arm, side"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right upper arm, back"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left upper arm, back"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right upper abdomen, side"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left upper abdomen, side"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right lower abdomen, side"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left lower abdomen, side"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right upper abdomen, front"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left upper abdomen, front"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right lower abdomen, front"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left lower abdomen, front"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right buttock"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left buttock"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right lower back"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left lower back"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right upper thigh, front"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left upper thigh, front"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right lower thigh, front"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left lower thigh, front"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right upper thigh, side"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left upper thigh, side"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right lower thigh, side"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left lower thigh, side"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Other place"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Infusion set or pod"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Injection"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "In use"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Resting"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Rested"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Up and right"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Right"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Down and right"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Down"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Down and left"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Left"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Up and left"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "Center"
+msgstr ""
+
+#: src/lib/components/sites/site-labels.svelte.ts
+msgid "An arrow shows a place within the zone, or the way that a pod points."
+msgstr ""
+
+#: src/lib/components/status-pills/TrackerPill.svelte
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "<0/> Add body site"
+msgstr ""
+
+#: src/lib/components/trackers/TrackerStartDialog.svelte
+msgid "The tracker started, but the place was not saved. Add it on Body sites."
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Could not delete the site"
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Body sites - Nocturne"
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "See which places on the body were used, and which ones can rest."
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "You can see only the last 24 hours, so the map shows only the places that are in use."
+msgstr ""
+
+#. 0: zoneLabel(map.current.suggestedZone)
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Every place that you use still rests. {0} has rested longest."
+msgstr ""
+
+#. 0: zoneLabel(map.current.suggestedZone)
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Suggested next place: {0}."
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Nocturne suggests a place when it knows places that you used."
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Body map"
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Could not load the body map."
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Select a place on the map to see only its sites. <0/>"
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "All places"
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Place"
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Could not load the sites."
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Loading the sites."
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "No sites are recorded in this place."
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "No sites are recorded."
+msgstr ""
+
+#. 0: arrowLabel(placement.arrow)
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Arrow: {0} <0/>"
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "Delete this body site?"
+msgstr ""
+
+#: src/routes/(authenticated)/sites/+page.svelte
+msgid "The device change or injection that it belongs to stays."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/ClearPlan.svelte
+#: ../portal/src/lib/components/docs/setup-guide/ClearPlan.svelte
+#: ../portal/src/lib/components/docs/setup-guide/ClearPlan.svelte
+msgid "Clear my plan"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/ClearPlan.svelte
+msgid "Keep my plan"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/ClearPlan.svelte
+msgid "This deletes your answers, the name, the site address and your finished steps from this browser. It does not change Nocturne or your devices."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Managed service providers"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Connect Loop, Trio or AAPS"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Share your data"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "You can stop at any time. This browser keeps your place."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Your answers stay in this browser. The guide does not send them."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Your sensor, pump and their alarms stay on. Nothing changes until you do a step."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "This guide needs JavaScript. These pages have the same steps:"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Read the guides instead"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Set up Nocturne, one step at a time"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/FrontPage.svelte
+msgid "Tell the guide what you use now. It makes a plan for you and shows you each step."
+msgstr ""
+
+#. 0: names.join(", ")
+#: ../portal/src/lib/components/docs/setup-guide/PictureStrip.svelte
+msgid "Your setup now: {0}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PictureStrip.svelte
+msgid "Your setup is empty now"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Your plan"
+msgstr ""
+
+#. 0: asker.name
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "The plan for {0}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Their plan"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "See the picture of the setup"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Questions you left open"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "An answer makes the plan more exact."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Change an answer"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "No answer"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/SetupPicture.svelte
+msgid "Your Nocturne"
+msgstr ""
+
+#. 0: asker.name
+#: ../portal/src/lib/components/docs/setup-guide/SetupPicture.svelte
+msgid "{0}'s Nocturne"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/SetupPicture.svelte
+msgid "Their Nocturne"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/SetupPicture.svelte
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "A provider runs it"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/SetupPicture.svelte
+msgid "On your own server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/SetupPicture.svelte
+msgid "A picture of your setup"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "<0/> Search"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "I'm not sure"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "Continue without an answer"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "That is fine."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "Change your plan"
+msgstr ""
+
+#. 0: topic; 1: guide.topics.length
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "Part {0} of {1}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "Search the answers"
+msgstr ""
+
+#. 0: elsewhere.title; 1: elsewhere.question
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "{0} is an answer to a different question: “{1}”"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "What is their first name? (optional)"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "The steps then say, for example, “On Sam's iPhone”. The name stays in this browser."
+msgstr ""
+
+#. 0: formatList(undone.map((chapter) => chapterTitle(chapter.id)))
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "This changes parts that you finished: {0}. If you change back later, they are finished again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "Keep my old answer"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "Leave it open"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "Save this answer"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/WelcomeBack.svelte
+msgid "Your answers are still here. You can continue with the next question."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/WelcomeBack.svelte
+msgid "Your answers are still here, and your plan is ready."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/WelcomeBack.svelte
+msgid "Open my plan"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/WelcomeBack.svelte
+msgid "Welcome back"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "You enter the values"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "Pen or syringe"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "You enter the doses"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "Stays on"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/picture.svelte.ts
+msgid "Where you see it"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Nobody checked yet that Nocturne can read it directly."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "A meter with test strips"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "You enter each value. Nocturne cannot alert you about them."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "An iPhone app"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "An Android app"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "No automation"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The pump does what a person sets on it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The automation of the pump or its app"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "There is no app to install."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Nocturne on a spare phone or tablet"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "A glucose display that you buy. Nobody checked yet that it works with Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "An app for followers"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Not yet in Nocturne"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "On a phone"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Beside the bed"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "On a computer"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "At home"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "There is no answer with that name. You can continue without it, and the rest of the guide works."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Who is this setup for?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Think of the person whose glucose you want to see."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If that is you, select Me. Without an answer, the guide speaks to you as that person."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Do you use Nocturne or Nightscout now?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "No, I am new to both"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "I use Nightscout"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "It stays on while you try Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "I have a Nocturne site"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "You want to connect more to it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "I have both"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Your Nocturne site does not replace Nightscout yet."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Both are websites that show glucose. If you do not know the names, you are new to both."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, the plan starts from the beginning."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "What measures your glucose?"
+msgstr ""
+
+#. 0: asker.name
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "What measures {0}'s glucose?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "What measures their glucose?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Look at the box of the sensor, or at the app that shows the glucose."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, the plan can prepare your site, but it cannot connect the sensor. You can answer later."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Which phone shows the readings?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "An iPhone"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "An Android phone"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "No phone"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "A receiver or a reader shows them."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Nocturne gets the readings of most sensors from the app on a phone, and not from a receiver or a reader."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If the back of the phone has an apple on it, it is an iPhone. Other phones are usually Android."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, the steps say only “the phone”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Which app shows the readings?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Look at the phone that shows the glucose. The name of the app is below its icon."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, the plan cannot connect the sensor. You can answer later."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "How do you take insulin?"
+msgstr ""
+
+#. 0: asker.name
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "How does {0} take insulin?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "How do they take insulin?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "With a pump"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "With a pen or a syringe"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "A pump stays on the body and gives insulin by itself. A pen or a syringe is used for each dose."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, the plan sets up glucose only. You can add insulin later."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Which pump is it?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The name is on the pump, or on the first screen of its app."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, the plan sets up glucose only. You can add the pump later."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "What runs the pump?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "This tells the guide which app or account has the data of the pump."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If a person built a special app for the pump, select the name of that app."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, the plan sets up glucose only. You can answer later."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Where do you want to see the glucose?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Select all the places that you want."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "With a speaker, or in a smart home"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Start with one place. A phone is a good first one."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, you see glucose on your Nocturne site. You can add places later."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "What do you want to use there?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Select the things that you have, or that you want to try."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "You do not need to buy anything. A browser shows your Nocturne site on each device."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, you see glucose on your Nocturne site. You can add things later."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Who else wants to see it?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Each person gets their own access. You can remove it at any time."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Family or friends"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "School or childcare"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "A care team"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "A link for one visit. It works one time and stops after 48 hours."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Nobody else"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "You can invite people on any day after the setup. A care team that needs access for a longer time can get an account too."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, the plan invites nobody."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Where will your Nocturne run?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Nocturne is a website of your own. It needs a computer that is always on."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "You sign up, and the provider stores the data."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "I run it on my own server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "You install it and keep it up to date."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If you do not know what a server is, a provider is the shorter way."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, the plan stops before the site. You can answer later."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Which server do you have?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "The guide selects an installation guide from your answer."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "A Linux server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "A VPS, a home server or a Raspberry Pi"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "No server yet"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Make a free one at Oracle Cloud."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If you rented a server or use a Raspberry Pi, select A Linux server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Without an answer, the plan uses the install script for Linux."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Continue the first-run setup without a data source."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In the Treatment log, add a BG check with the last value of your meter."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Open the address of your site on the phone, and sign in."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nobody checked yet that this works with Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne in the browser"
+msgstr ""
+
+#. 0: own
+#: ../portal/src/lib/components/docs/setup-guide/titles.svelte.ts
+msgid "The plan · {0}"
 msgstr ""
