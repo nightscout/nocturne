@@ -13,7 +13,7 @@
   <More title="Settings for Traefik">
     <p>
       Traefik cannot read these labels from another computer. Put the same rule and the same names
-      into its own configuration.
+      into its own configuration, and send the requests to the address from above.
     </p>
     <ProxySettings id="traefik" />
   </More>
