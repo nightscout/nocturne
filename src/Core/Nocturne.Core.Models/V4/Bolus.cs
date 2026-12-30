@@ -203,7 +203,7 @@ public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISy
     [Description("The records hidden behind this one, oldest first. Nocturne took these for the same dose. "
         + "That is a guess from the time and the amount. Present only when asked for with includeCopies.")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<HiddenCopy>? HiddenCopies { get; set; }
+    public List<HiddenCopy>? HiddenCopies { get; set; }
 
     /// <inheritdoc />
     [Description("The ID of the bolus listed in place of this one, when this one is a hidden copy. "

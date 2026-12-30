@@ -40,7 +40,7 @@ public interface IStandsForCopies : IV4Record
     /// <summary>
     /// The records hidden behind this one, oldest first, as far as the reader may read them; empty when there are none.
     /// </summary>
-    IReadOnlyList<HiddenCopy>? HiddenCopies { get; set; }
+    List<HiddenCopy>? HiddenCopies { get; set; }
 
     /// <summary>The ID of the record that is shown in place of this one, when this one is hidden and the reader may read that one.</summary>
     Guid? ShownAsId { get; set; }

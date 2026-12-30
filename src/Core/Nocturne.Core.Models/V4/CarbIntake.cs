@@ -72,7 +72,7 @@ public class CarbIntake : V4RecordBase, ISyncIdentified, IPersonEditable, IStand
     [Description("The records hidden behind this one, oldest first. Nocturne took these for the same carbs. "
         + "That is a guess from the time and the amount. Present only when asked for with includeCopies.")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public IReadOnlyList<HiddenCopy>? HiddenCopies { get; set; }
+    public List<HiddenCopy>? HiddenCopies { get; set; }
 
     /// <inheritdoc />
     [Description("The ID of the carb intake listed in place of this one, when this one is a hidden copy. "
