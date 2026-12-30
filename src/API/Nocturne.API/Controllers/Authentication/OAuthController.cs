@@ -8,6 +8,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.API.Models.OAuth;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Identity;
@@ -347,6 +348,7 @@ public class OAuthController : ControllerBase
     [HttpPost("token")]
     [AllowAnonymous]
     [EnableRateLimiting("oauth-token")]
+    [LimitRefreshesByToken]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(typeof(OAuthTokenResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]

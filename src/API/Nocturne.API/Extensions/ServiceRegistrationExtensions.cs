@@ -144,6 +144,7 @@ public static class ServiceRegistrationExtensions
     /// </summary>
     internal static readonly (string Policy, Func<HttpContext, string> PartitionKey, int PermitLimit, TimeSpan Window)[] FixedWindowPolicies =
     [
+        // The token endpoint, but for its refresh requests (RefreshRequestLimiter), and introspection.
         ("oauth-token", ClientRateLimitKey.Resolve, 30, TimeSpan.FromMinutes(1)),
         ("oauth-device", ClientRateLimitKey.Resolve, 10, TimeSpan.FromMinutes(1)),
         // RFC 7591 Dynamic Client Registration.
@@ -577,8 +578,9 @@ public static class ServiceRegistrationExtensions
             {
                 options.AddPolicy(
                     policy,
-                    context =>
-                        RateLimitPartition.GetFixedWindowLimiter(
+                    context => RefreshRequestLimitMiddleware.HasCounted(context)
+                        ? RateLimitPartition.GetNoLimiter(nameof(RefreshRequestLimiter))
+                        : RateLimitPartition.GetFixedWindowLimiter(
                             partitionKey: partitionKeys[policy](context),
                             factory: _ => new FixedWindowRateLimiterOptions
                             {
@@ -633,6 +635,7 @@ public static class ServiceRegistrationExtensions
                 context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter) ? retryAfter : null,
                 ct));
         });
+        services.AddSingleton<RefreshRequestLimiter>();
         services.AddSingleton<DelegatedConnectorSyncLimiter>();
         services.AddSingleton<GuestActivationLimiter>();
         services.AddSingleton<TeamCreationLimiter>();

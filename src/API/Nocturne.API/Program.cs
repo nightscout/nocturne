@@ -34,6 +34,7 @@ using Nocturne.API.Reports;
 using Nocturne.API.Middleware;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.OpenApi;
+using Nocturne.API.RateLimiting;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Scalar.AspNetCore;
 using Nocturne.Connectors.Core.Interfaces;
@@ -480,6 +481,7 @@ app.UseRequestDecompression();
 // withholds: all but one partition on pre-auth request data (the remote address or the Host),
 // and translation-drafts partitions on the raw credential because HttpContext.Items["AuthContext"]
 // is not populated until AuthenticationMiddleware, further down.
+app.UseMiddleware<RefreshRequestLimitMiddleware>();
 app.UseRateLimiter();
 
 app.UseMiddleware<PublicDocsMiddleware>();
