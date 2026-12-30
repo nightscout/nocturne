@@ -5,6 +5,7 @@
   import { copyToClipboard } from "@nocturne/ui/utils";
   import { installStepBefore, track } from "#lib/analytics.js";
   import { getInstallGuide } from "./guide.svelte.js";
+  import StepLink from "./StepLink.svelte";
 
   interface Props {
     /** The id of the step that makes the file, for the link shown while the file is not ready. */
@@ -49,7 +50,7 @@
       </p>
     {:else if !guide.keysReady}
       <p class="m-0 text-sm text-muted-foreground">
-        <a href="#{keysStep}" class="text-primary hover:underline">Download and save the file</a>
+        <StepLink to={keysStep}>Download and save the file</StepLink>
         first. Then you can copy it.
       </p>
     {/if}

@@ -59,7 +59,7 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
 
     public static TheoryData<string> TenantRowsNamingASubject() => new(
         "login code", "member invite it created", "grant it holds", "grant it created", "authorization code",
-        "excursion mute", "membership request", "membership request it decided", "client device", "device code",
+        "excursion mute", "membership request", "membership request it decided", "client device", "app push token", "device code",
         "alert invite it created", "alert invite it used", "excursion receipt", "excursion event it did", "team access it approved",
         "public link it made", "public link it deleted");
 
@@ -259,6 +259,9 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
                 break;
             case "client device":
                 db.ClientDevices.Add(new ClientDeviceEntity { Id = Guid.CreateVersion7(), TenantId = tenant, SubjectId = subject, InstallId = "i", Kind = "k" });
+                break;
+            case "app push token":
+                db.AppPushTokens.Add(new AppPushTokenEntity { Id = Guid.CreateVersion7(), TenantId = tenant, SubjectId = subject, GrantId = other, Kind = "k", InstallId = "i", Token = "t", TokenHash = "h" });
                 break;
             case "device code":
                 db.OAuthDeviceCodes.Add(new OAuthDeviceCodeEntity

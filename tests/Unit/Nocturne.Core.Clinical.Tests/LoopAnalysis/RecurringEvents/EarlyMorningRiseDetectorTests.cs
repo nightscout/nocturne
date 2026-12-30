@@ -161,6 +161,15 @@ public class EarlyMorningRiseDetectorTests
     }
 
     [Fact]
+    public void NightsBeforeTheSensorSendsMoreOften_AreStillChecked()
+    {
+        var result = Result(Rise(new RecurringEventsScenario { Days = 7, EveryMinuteFrom = Local(5, 12) }, 1));
+
+        result.Count.Should().Be(1);
+        result.Breakdown!.Of.Should().Be(7);
+    }
+
+    [Fact]
     public void TheBreakdown_IsTheMedianStart_AndTheShareOfNightsChecked()
     {
         var scenario = new RecurringEventsScenario { Days = 4 };

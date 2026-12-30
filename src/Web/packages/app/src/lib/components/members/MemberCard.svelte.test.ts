@@ -72,6 +72,7 @@ async function openEditor(
   const screen = await render(MemberCard, props);
   await page.getByRole("button", { name: "Edit" }).click();
   await screen.rerender({ ...props, isExpanded: true });
+  return screen;
 }
 
 describe("MemberCard", () => {
@@ -115,7 +116,9 @@ describe("MemberCard", () => {
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    expect(onSave.mock.calls).toEqual([[{ roleIds: [ownerRoleId] }]]);
+    expect(onSave.mock.calls).toEqual([
+      [{ roleIds: [ownerRoleId], seenRoleIds: [ownerRoleId, caretakerRoleId] }],
+    ]);
   });
 
   it("saves only the direct permissions when a permission changed", async () => {
@@ -131,7 +134,22 @@ describe("MemberCard", () => {
     await page.getByRole("option", { name: "Read & write", exact: true }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    expect(onSave.mock.calls).toEqual([[{ permissions: ["glucose.read", "glucose.readwrite"] }]]);
+    expect(onSave.mock.calls).toEqual([
+      [{ permissions: ["glucose.read", "glucose.readwrite"], seenPermissions: ["glucose.read"] }],
+    ]);
+  });
+
+  it("saves the change from what the editor opened with when the member is read again meanwhile", async () => {
+    const onSave = vi.fn();
+    const screen = await openEditor(onSave, { ...ownerMember, directPermissions: ["food.read"] });
+    await screen.rerender({ member: { ...ownerMember, roles: [], directPermissions: [] } });
+
+    await page.getByRole("checkbox", { name: "Caretaker" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+
+    expect(onSave.mock.calls).toEqual([
+      [{ roleIds: [ownerRoleId], seenRoleIds: [ownerRoleId, caretakerRoleId] }],
+    ]);
   });
 });
 
@@ -767,7 +785,9 @@ describe("MemberCard reasons", () => {
     await page.getByRole("checkbox", { name: "Caretaker" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
 
-    expect(onSave.mock.calls).toEqual([[{ roleIds: [viewerRoleId, caretakerRoleId] }]]);
+    expect(onSave.mock.calls).toEqual([
+      [{ roleIds: [viewerRoleId, caretakerRoleId], seenRoleIds: [viewerRoleId] }],
+    ]);
   });
 
   it("shows the end of a reason that has one", async () => {

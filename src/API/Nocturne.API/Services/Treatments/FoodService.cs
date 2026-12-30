@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Foods;
 using Nocturne.API.Services.Uploads;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Audit;
@@ -34,6 +35,7 @@ public class FoodService : IFoodService
     private readonly ILogger<FoodService> _logger;
     private readonly IRejectedUploadRecorder? _rejected;
     private readonly IUpstreamDeletion<Food>? _upstreamDeletion;
+    private readonly ServedFoodNames? _names;
 
     /// <summary>
     /// Initializes a new instance of <see cref="FoodService"/>.
@@ -45,6 +47,7 @@ public class FoodService : IFoodService
     /// <param name="logger">The logger instance.</param>
     /// <param name="rejected">Keeps the foods that were refused; none in tests that do not look.</param>
     /// <param name="upstreamDeletion">Removes the upstream copy of a food a person deletes; none without a write-back connector.</param>
+    /// <param name="names">Tells of the treatments a write of a food changes; none in tests that do not look.</param>
     /// <exception cref="ArgumentNullException">Thrown when any required parameter is <see langword="null"/>.</exception>
     public FoodService(
         IFoodRepository food,
@@ -53,7 +56,8 @@ public class FoodService : IFoodService
         IAuditContext auditContext,
         ILogger<FoodService> logger,
         IRejectedUploadRecorder? rejected = null,
-        IUpstreamDeletion<Food>? upstreamDeletion = null
+        IUpstreamDeletion<Food>? upstreamDeletion = null,
+        ServedFoodNames? names = null
     )
     {
         _food =
@@ -68,7 +72,11 @@ public class FoodService : IFoodService
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _rejected = rejected;
         _upstreamDeletion = upstreamDeletion;
+        _names = names;
     }
+
+    /// <summary>Runs <paramref name="write"/>, which writes the catalog, as <see cref="ServedFoodNames.AnnouncingFoodsAsync{T}"/> does.</summary>
+    private Task<T> NamingAsync<T>(Func<Task<T>> write, CancellationToken ct) => _names?.AnnouncingFoodsAsync(write, ct) ?? write();
 
     /// <inheritdoc />
     public async Task<IEnumerable<Food>> GetFoodAsync(
@@ -306,7 +314,7 @@ public class FoodService : IFoodService
             {
                 var deleted = announce
                     ? await DeleteAsync(food.Id!, upstream: null, cancellationToken)
-                    : await _food.DeleteFoodAsync(food.Id!, WriteOrigin.Backfill, cancellationToken);
+                    : await NamingAsync(() => _food.DeleteFoodAsync(food.Id!, WriteOrigin.Backfill, cancellationToken), cancellationToken);
                 if (deleted)
                     invalidated.Add(food);
             }
@@ -325,7 +333,7 @@ public class FoodService : IFoodService
         {
             var rows = announce
                 ? await PersistCreatedAsync(writing, cancellationToken)
-                : (await _food.CreateFoodAsync(writing, WriteOrigin.Backfill, cancellationToken)).ToList();
+                : (await NamingAsync(() => _food.CreateFoodAsync(writing, WriteOrigin.Backfill, cancellationToken), cancellationToken)).ToList();
             leftDeleted = LeftDeleted(rows);
             foreach (var (food, row) in writing.Zip(rows))
                 served[food] = row;
@@ -345,7 +353,7 @@ public class FoodService : IFoodService
 
     private async Task<List<Food>> PersistCreatedAsync(List<Food> processedList, CancellationToken cancellationToken)
     {
-        var createdFoods = await _food.CreateFoodAsync(processedList, WriteOrigin.Live, cancellationToken);
+        var createdFoods = await NamingAsync(() => _food.CreateFoodAsync(processedList, WriteOrigin.Live, cancellationToken), cancellationToken);
         var resultList = createdFoods.ToList();
 
         var announced = resultList.Where(f => f.IsValid != false)
@@ -413,7 +421,7 @@ public class FoodService : IFoodService
         _logger.LogDebug("Updating food record with ID: {Id}", id);
 
         await UnstorableText.RefuseEditAsync(food, UnstorableText.ReasonFor, UnstorableText.Of, _rejected);
-        var updatedFood = await _food.UpdateFoodAsync(id, food, cancellationToken);
+        var updatedFood = await NamingAsync(() => _food.UpdateFoodAsync(id, food, cancellationToken), cancellationToken);
 
         if (updatedFood != null)
         {
@@ -438,7 +446,7 @@ public class FoodService : IFoodService
         // The caller may name the food by its row or by the id v3 serves, and it goes upstream under neither.
         var deleted = await upstream.AroundAsync(
             existing?.Id ?? id,
-            () => _food.DeleteFoodAsync(id, WriteOrigin.Live, cancellationToken),
+            () => NamingAsync(() => _food.DeleteFoodAsync(id, WriteOrigin.Live, cancellationToken), cancellationToken),
             done => done,
             cancellationToken);
 
@@ -461,7 +469,7 @@ public class FoodService : IFoodService
         // Stryker disable once Statement,String : a debug trace line, not behaviour
         _logger.LogDebug("Bulk deleting food records matching: {Find}", find);
 
-        var deletedCount = await _food.BulkDeleteFoodAsync(find, cancellationToken);
+        var deletedCount = await NamingAsync(() => _food.BulkDeleteFoodAsync(find, cancellationToken), cancellationToken);
 
         await _events.OnBulkDeletedAsync(deletedCount, cancellationToken);
 

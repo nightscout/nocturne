@@ -38,7 +38,7 @@ internal sealed class ActiveProfileResolver : IActiveProfileResolver
         var stores = await _stores.GetAsync(ct);
         var spans = new List<ProfileSpan>();
         var cursor = fromMs;
-        foreach (var segment in await _activations.GetRangeAsync(fromMs, toMs, ct))
+        await foreach (var segment in _activations.GetRangeAsync(fromMs, toMs, ct))
         {
             if (segment.StartMills > cursor)
                 AddCut(spans, stores, cursor, segment.StartMills, null);

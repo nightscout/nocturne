@@ -120,6 +120,14 @@ internal static class WritingTreatmentService
             return await CreateAsync(treatments, origin, ct, stored, mode);
         }
 
+        async Task<ServedByRows> ITreatmentStore.ReadServedRowsAsync(IReadOnlyCollection<Guid> rows, CancellationToken ct)
+        {
+            var read = await ReadServedRowsAsync(rows, ct);
+            if (between is not null)
+                await between.ReachedAsync(WriteStep.AfterTheCorrectionRead);
+            return read;
+        }
+
         async Task<TreatmentReadBack> ITreatmentStore.ReadBackAsync(IReadOnlyList<StoredTreatment> stored, CancellationToken ct)
         {
             var read = await ReadBackAsync(stored, ct);

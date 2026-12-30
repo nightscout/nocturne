@@ -105,9 +105,14 @@ describe("RolesSection", () => {
 
     await expect.element(page.getByText("Role updated successfully.")).toBeVisible();
     await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
-    expect(sent).toMatchObject({
+    expect(sent).toEqual({
       id: caretaker.id,
-      request: { name: "Carer", permissions: ["glucose.read"] },
+      request: {
+        name: "Carer",
+        description: undefined,
+        permissions: ["glucose.read"],
+        seen: { name: "Caretaker", description: undefined, permissions: ["glucose.read"] },
+      },
     });
   });
 

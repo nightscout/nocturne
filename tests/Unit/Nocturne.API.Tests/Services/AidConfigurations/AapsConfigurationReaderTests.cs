@@ -112,6 +112,13 @@ public class AapsConfigurationReaderTests
         OfDocument(Signed(RunningConfig, signedAt))!.At.Should().Be(At.Date.AddHours(hour));
 
     [Theory]
+    [InlineData("\"2026-12-01T06:00:00Z\"", 7, 6)]
+    [InlineData("\"2026-12-01T09:00:00Z\"", 7, 7)]
+    [InlineData("null", 7, 7)]
+    public void A_document_is_dated_no_later_than_the_server_took_it(string signedAt, int writtenHour, int hour) =>
+        OfDocument(Signed(RunningConfig, signedAt), writtenAt: At.Date.AddHours(writtenHour))!.At.Should().Be(At.Date.AddHours(hour));
+
+    [Theory]
     [InlineData("not json")]
     [InlineData("[]")]
     [InlineData("null")]
@@ -168,9 +175,9 @@ public class AapsConfigurationReaderTests
             Extras = new() { ["configuration"] = Json(configuration), ["app"] = app is null ? null : Json($"\"{app}\"") },
         });
 
-    private static AidConfigurationObservation? OfDocument(string signed, string key = "aaps") =>
+    private static AidConfigurationObservation? OfDocument(string signed, string key = "aaps", DateTime? writtenAt = null) =>
         AapsConfigurationReader.OfDocument(
-            new Settings { Key = key, App = "AAPS", AdditionalProperties = new() { ["signed"] = JsonSerializer.SerializeToElement(signed) } }, At);
+            new Settings { Key = key, App = "AAPS", SrvModified = writtenAt?.ToMills(), AdditionalProperties = new() { ["signed"] = JsonSerializer.SerializeToElement(signed) } }, At);
 
     private static string Signed(string runningConfig, string signedAt) =>
         $$"""{"signedAt":{{signedAt}},"runningConfig":{{runningConfig}}}""";

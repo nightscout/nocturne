@@ -85,7 +85,7 @@ vi.mock("#lib/api/generated/shareLinks.generated.remote.js", () => ({
   revealShareLink: vi.fn(),
   disableShareLink: vi.fn(),
   setShareLinkFullHistory: vi.fn(),
-  setShareLinkScopes: vi.fn(),
+  setShareLinkScope: vi.fn(),
 }));
 
 import SharingPage from "./+page.svelte";
