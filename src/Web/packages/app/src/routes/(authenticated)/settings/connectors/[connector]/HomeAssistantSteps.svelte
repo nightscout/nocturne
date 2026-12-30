@@ -54,12 +54,13 @@
       <li class="pl-2">
         <p class="font-medium">Add the Nocturne repository</p>
         <div class="mt-1 space-y-2 text-sm text-muted-foreground">
+          <p>To see the version, open Settings, and then About, in Home Assistant.</p>
           <p>
-            Home Assistant {HOME_ASSISTANT.marketplaceFrom} or later: as an administrator, open
-            Settings, and then Marketplace. The first time, read the warning and accept it. In the
-            upper-right corner, select "{HOME_ASSISTANT.marketplace.add}". Paste this address in "{
-              HOME_ASSISTANT.marketplace.field
-            }", and select "Add". This needs a GitHub account. A free one is sufficient.
+            Home Assistant {HOME_ASSISTANT.marketplaceFrom} or later: this needs a GitHub account. A
+            free one is sufficient. As an administrator, open Settings, and then Marketplace. The
+            first time, read the warning and accept it. In the upper-right corner, select "{
+              HOME_ASSISTANT.marketplace.add
+            }". Paste this address in "{HOME_ASSISTANT.marketplace.field}", and select "Add".
           </p>
           <p>
             Home Assistant {HOME_ASSISTANT.hacsUntil} or older: in HACS, select the three dots in

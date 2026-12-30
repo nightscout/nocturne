@@ -222,7 +222,7 @@ export class SetupGuide {
   printing = $state(false);
   /** The store lets only a domain through, so this has no path and no end of its own. */
   // @wc-ignore
-  readonly site = $derived(docsSite.host === null ? undefined : `https://${docsSite.host}`);
+  readonly site = $derived(docsSite.address === null ? undefined : `https://${docsSite.address}`);
   readonly stepReader = $derived<StepReader>({
     asker: this.reading.asker,
     who: this.pick("who", ["self", "caregiver", "helper"]),

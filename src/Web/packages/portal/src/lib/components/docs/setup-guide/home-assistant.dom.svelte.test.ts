@@ -49,11 +49,17 @@ describe("Home Assistant in the guide", () => {
     const [add] = texts();
     show(StepScreen, { place: places()[0], stuck: false });
     expect(document.querySelector("code")?.textContent).toBe(HOME_ASSISTANT.repository);
+    const said = text();
+    const version = said.indexOf(
+      "To see the version, open Settings, and then About, in Home Assistant."
+    );
+    expect(version).toBeGreaterThan(-1);
+    expect(version).toBeLessThan(said.indexOf(add.ways![0].title));
     expect(control("Copy")).toBeDefined();
     const [marketplace, hacs] = add.ways!;
     expect(marketplace.title).toBe(`Version ${HOME_ASSISTANT.marketplaceFrom} or later`);
     expect(marketplace.body.join(" ")).toMatch(
-      /Marketplace.*warning.*accept it.*“Add from link”.*“GitHub link”.*free account at github\.com/
+      /^This needs a GitHub account.*free account at github\.com.*warning.*accept it.*“Add from link”.*“GitHub link”/
     );
     expect(marketplace.body.join(" ")).not.toMatch(/custom repositor/i);
     expect(marketplace.action).toBeUndefined();
@@ -97,6 +103,8 @@ describe("Home Assistant in the guide", () => {
     const connect = texts()[2];
     show(StepScreen, { place: places()[2], stuck: false });
     expect(text()).toContain("What Home Assistant asks, and what to answer");
+    // To copy it, and as the answer.
+    expect(text().split("https://zebedee.example.com")).toHaveLength(3);
     expect(connect.asked).toEqual([
       { asks: "Instance URL", answer: "https://zebedee.example.com" },
       {
