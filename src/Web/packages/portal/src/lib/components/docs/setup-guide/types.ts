@@ -92,11 +92,9 @@ export const STEP_SCREENSHOTS = [
   "connections-add-cloud",
   "connector-dexcom-credentials",
   "connector-dexcom-enable",
-  "api-token-create",
   "alert-rule-channels",
   "sharing-invite-card",
   "sharing-guest-links",
-  "sharing-public-link",
 ] as const satisfies readonly ScreenshotId[];
 type StepScreenshot = (typeof STEP_SCREENSHOTS)[number];
 
