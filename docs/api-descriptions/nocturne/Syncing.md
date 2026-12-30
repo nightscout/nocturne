@@ -51,7 +51,18 @@ Clients that integrate over the REST API supply their own stable identifier on e
 
 Use this when **you** control the writer and can guarantee a stable ID that survives retries.
 
-A pump and an app can both report the same bolus or carbs. Nocturne links the two records and lists one. To delete by key:
+A pump and an app can both report the same bolus or carbs. Nocturne links the two records and lists one. The other is a hidden copy: it counts in no total, chart or list.
+
+Nocturne took these for the same dose. That is a guess from the time and the amount: two records from different sources, a few minutes apart, with equal amounts. Two equal doses given close together can look the same. If they were two doses, the total is too low by the hidden one.
+
+To learn what a listed record stands for, add `includeCopies=true` to `GET /api/v4/insulin/boluses` or `GET /api/v4/nutrition/carbs`, or to the read of one record by its ID. The records, pages, filters and totals stay the same. Each record then has:
+
+- `hiddenCopies`: the records hidden behind it, oldest first, each with its `id`, `dataSource`, `app`, `timestamp`, `mills` and `amount` (units of insulin, or grams). The list is empty when there is none. A copy can lie outside `from` and `to`.
+- `shownAsId`: only on a record that is itself a hidden copy, which you can read by its ID. It is the ID of the record that is listed in its place.
+
+A deleted or withdrawn record is not named. A credential limited to the last 24 hours is not told of an older record. A public share link gets neither field. Without `includeCopies` both fields are absent.
+
+To delete by key:
 
 - `DELETE .../by-sync-id` deletes the dose: your record and every copy of it from other sources.
 - `DELETE .../by-sync-id/own` withdraws only your record. A copy from another source stays and counts. Boluses and carb intakes have this operation. Basal injections have it too, but two reports of one basal injection are not linked: both are listed until you withdraw yours. Use it when your app replaces its own provisional record with the one from the pump.

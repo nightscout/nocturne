@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
 
@@ -22,7 +23,7 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="Bolus"/>
 /// <seealso cref="MealEvent"/>
 [JsonSchemaFlatten]
-public class CarbIntake : V4RecordBase, ISyncIdentified, IPersonEditable
+public class CarbIntake : V4RecordBase, ISyncIdentified, IPersonEditable, IStandsForCopies
 {
     /// <inheritdoc />
     [JsonIgnore]
@@ -66,4 +67,16 @@ public class CarbIntake : V4RecordBase, ISyncIdentified, IPersonEditable
     /// bulk endpoints, the meal reads and the correlated read fill it; the realtime <c>carbIntake</c> record does not.
     /// </summary>
     public string? FoodType { get; set; }
+
+    /// <inheritdoc />
+    [Description("The records of other sources hidden behind this one, oldest first. Nocturne took these for the same carbs. "
+        + "That is a guess from the time and the amount. Present only when asked for with includeCopies.")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<HiddenCopy>? HiddenCopies { get; set; }
+
+    /// <inheritdoc />
+    [Description("The ID of the carb intake listed in place of this one, when this one is a hidden copy. "
+        + "Present only when asked for with includeCopies.")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ShownAsId { get; set; }
 }

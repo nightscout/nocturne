@@ -67,6 +67,16 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
     protected override bool HoldsAmount(CarbIntakeEntity row, double amount) => row.Carbs == amount;
 
     /// <inheritdoc />
+    public async Task NameCopiesAsync(IReadOnlyCollection<CarbIntake> records, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        await CopyNaming.NameAsync<CarbIntakeEntity, CarbIntake>(
+            ctx, RecordType.CarbIntake, records,
+            e => new HiddenCopy { Id = e.Id, DataSource = e.DataSource, App = e.App, Timestamp = e.Timestamp, Amount = e.Carbs },
+            ct);
+    }
+
+    /// <inheritdoc />
     public async Task<bool> DeleteUnchangedAsync(
         string dataSource, CarbIntake row, WriteOrigin origin, CancellationToken ct = default)
     {

@@ -54,6 +54,16 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
     protected override bool HoldsAmount(BolusEntity row, double amount) => row.Insulin == amount;
 
     /// <inheritdoc />
+    public async Task NameCopiesAsync(IReadOnlyCollection<Bolus> records, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        await CopyNaming.NameAsync<BolusEntity, Bolus>(
+            ctx, RecordType.Bolus, records,
+            e => new HiddenCopy { Id = e.Id, DataSource = e.DataSource, App = e.App, Timestamp = e.Timestamp, Amount = e.Insulin },
+            ct);
+    }
+
+    /// <inheritdoc />
     protected override async Task<int> SaveWriteAsync(
         NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct)
     {
