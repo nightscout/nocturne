@@ -6,15 +6,22 @@
   import GuideHeading from "./GuideHeading.svelte";
   import SetupPicture from "./SetupPicture.svelte";
   import { open } from "./open.js";
+  import { productGuides } from "./product-guides.js";
 
   const GUIDES = [
     { href: resolve("/docs/getting-started"), title: "Quick start" },
     { href: resolve("docs/migrating-from-nightscout"), title: "Migrating from Nightscout" },
     { href: resolve("/docs/managed-service"), title: "Managed service providers" },
     { href: resolve("/docs/installation"), title: "Installation guide" },
-    { href: resolve("docs/connecting-apps/aid-app-keys"), title: "Connect Loop, Trio or AAPS" },
     { href: resolve("docs/sharing"), title: "Share your data" },
   ];
+
+  const products = $derived(productGuides());
+  const GROUPS = $derived([
+    { title: "Apps and accounts that send data", guides: products.sources },
+    { title: "Places to see your data", guides: products.views },
+    { title: "Places to get alerts", guides: products.alerts },
+  ]);
 </script>
 
 {#snippet guides()}
@@ -26,6 +33,20 @@
       </li>
     {/each}
   </ul>
+  <!-- Two names can be the same words in a translation, so the keys are not text. -->
+  {#each GROUPS as { title, guides } (guides)}
+    <h2 class="mt-6 text-sm font-semibold text-foreground">{title}</h2>
+    <ul class="mt-1 flex max-w-prose list-none flex-wrap gap-x-5 p-0">
+      {#each guides as guide (guide)}
+        <li>
+          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the products hold resolved addresses -->
+          <a href={guide.href} class="inline-block py-1 underline underline-offset-4">
+            {guide.name}
+          </a>
+        </li>
+      {/each}
+    </ul>
+  {/each}
 {/snippet}
 
 <div
