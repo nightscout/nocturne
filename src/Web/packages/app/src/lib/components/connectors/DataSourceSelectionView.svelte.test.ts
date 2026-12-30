@@ -104,4 +104,44 @@ describe("DataSourceSelectionView", () => {
     expect(page.getByRole("button", { name: "Android", exact: true }).elements()).toHaveLength(0);
     expect(props.onSelectUploader).not.toHaveBeenCalled();
   });
+
+  it("puts what the person planned first, with a mark, and selects none of it", async () => {
+    const loop: UploaderApp = { ...xdrip, id: "loop", name: "Loop" };
+    await render(DataSourceSelectionView, {
+      ...props,
+      connectors: [
+        { id: "dexcom", name: "Dexcom", available: true },
+        { id: "glooko", name: "Glooko", available: true },
+      ],
+      uploaderApps: [xdrip, loop],
+      planned: new Set(["glooko", "loop"]),
+    });
+
+    const names = page
+      .getByRole("button", { name: /Dexcom|Glooko|xDrip|Loop/ })
+      .elements()
+      .map((button) => button.textContent ?? "");
+    expect(names.map((name) => name.match(/Dexcom|Glooko|xDrip|Loop/)?.[0])).toEqual([
+      "Glooko",
+      "Dexcom",
+      "Loop",
+      "xDrip",
+    ]);
+    expect(names.map((name) => name.includes("In your plan"))).toEqual([true, false, true, false]);
+    expect(props.onSelectConnector).not.toHaveBeenCalled();
+    expect(props.onSelectUploader).not.toHaveBeenCalled();
+  });
+
+  it("does not call a planned app connected when a connector copied its readings", async () => {
+    const copied = { sourceType: "xdrip", connectorId: "nightscout" };
+    await render(DataSourceSelectionView, {
+      ...props,
+      connectors: [],
+      uploaderApps: [xdrip],
+      dataSources: [copied],
+      planned: new Set(["xdrip"]),
+    });
+    await expect.element(page.getByRole("button", { name: /xDrip/ })).toBeVisible();
+    expect(page.getByText("Connected", { exact: true }).elements()).toHaveLength(0);
+  });
 });
