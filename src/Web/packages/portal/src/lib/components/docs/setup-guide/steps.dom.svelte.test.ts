@@ -243,9 +243,15 @@ it("sets LoopFollow up on its own phone, with a token that can only read", () =>
   }).chapters.find(({ id }) => id === "followers")!;
   expect(steps.map(({ kind }) => kind)).toEqual(["create-read-token", "enter-site-in-app"]);
   const [token, enter] = steps.map((step) => stepText(step, "followers", SELF));
-  for (const row of ["Blood glucose", "Treatments", "Device status", "Therapy settings"])
-    expect(token.body.join(" ")).toContain(`${row} to Read`);
-  expect(token.body.join(" ")).not.toMatch(/All permissions|Full access|write/);
+  expect(token.access?.rows.map(({ permission, level }) => `${permission}: ${level}`)).toEqual([
+    "Blood glucose: Read",
+    "Treatments: Read",
+    "Device status: Read",
+    "Therapy settings: Read",
+  ]);
+  expect(JSON.stringify([token.body, token.access])).not.toMatch(
+    /All permissions|Full access|write/
+  );
   expect(enter.device).toBe("viewer");
 });
 

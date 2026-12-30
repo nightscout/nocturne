@@ -158,6 +158,12 @@ export interface StepText {
   readonly title: string;
   /** What a person must know to do it. */
   readonly body: readonly string[];
+  /** The access of the token that the step makes, as a list between two parts of the text. */
+  readonly access?: {
+    readonly lead: string;
+    readonly rows: readonly { readonly permission: string; readonly level: string }[];
+    readonly then: readonly string[];
+  };
   readonly device: Device;
   readonly picture?: Picture;
   /** The step uses the address of the person's site, so the screen shows it, or asks for it. */

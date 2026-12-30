@@ -219,6 +219,17 @@
         {#each text.body as line (line)}
           <p>{line}</p>
         {/each}
+        {#if text.access}
+          <p id="step-access">{text.access.lead}</p>
+          <ul class="list-disc space-y-1 pl-5 text-foreground" aria-labelledby="step-access">
+            {#each text.access.rows as { permission, level } (permission)}
+              <li>{permission}: {level}</li>
+            {/each}
+          </ul>
+          {#each text.access.then as line (line)}
+            <p>{line}</p>
+          {/each}
+        {/if}
         {#each stepLimits(step, chapter) as limit (limit)}
           <p class="text-foreground">{limit}</p>
         {/each}

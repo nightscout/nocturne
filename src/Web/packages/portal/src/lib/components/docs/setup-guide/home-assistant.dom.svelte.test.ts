@@ -52,7 +52,10 @@ describe("Home Assistant in the guide", () => {
     expect(control("Copy")).toBeDefined();
     const [marketplace, hacs] = add.ways!;
     expect(marketplace.title).toBe(`Version ${HOME_ASSISTANT.marketplaceFrom} or later`);
-    expect(marketplace.body.join(" ")).toMatch(/Marketplace.*Do not install HACS/);
+    expect(marketplace.body.join(" ")).toMatch(
+      /Marketplace.*warning.*accept it.*“Add from link”.*“GitHub link”.*free account at github\.com/
+    );
+    expect(marketplace.body.join(" ")).not.toMatch(/custom repositor/i);
     expect(marketplace.action).toBeUndefined();
     expect(hacs.title).toBe(`Version ${HOME_ASSISTANT.hacsUntil} or older`);
     expect(hacs.body.join(" ")).toContain("“Custom repositories”");
@@ -64,10 +67,29 @@ describe("Home Assistant in the guide", () => {
     expect(document.querySelector("#docs-site")).toBeNull();
   });
 
-  it("says that nobody confirmed the Marketplace", () => {
-    expect(texts()[0].body.join(" ")).toContain(
-      "We could not confirm that the Marketplace accepts it"
+  it("has a restart only for HACS, or when a repair of Home Assistant says so", () => {
+    const [marketplace, hacs] = texts()[1].ways!;
+    expect(marketplace.body.join(" ")).toMatch(/“Install”.*“Install” again.*opens by itself/);
+    expect(marketplace.body.join(" ")).not.toContain("restart");
+    expect(hacs.body.join(" ")).toContain("Then restart Home Assistant.");
+    const others = texts()
+      .flatMap(({ body, fixes }) => [...body, ...fixes.map(({ fix }) => fix)])
+      .filter((line) => /restart/i.test(line) && !line.startsWith("A restart can need"));
+    expect(others.length).toBeGreaterThan(0);
+    for (const line of others) expect(line).toContain("Repairs");
+  });
+
+  it("helps where a person can stop in the Marketplace, and shows no doubt about it", () => {
+    const problems = texts().flatMap(({ fixes }) => fixes.map(({ problem }) => problem));
+    expect(problems).toEqual(
+      expect.arrayContaining([
+        "Settings has no Marketplace",
+        "The Marketplace wants a connection to GitHub",
+        "It says that the repository is there already",
+        "I closed the setup",
+      ])
     );
+    expect(JSON.stringify(texts())).not.toMatch(/confirm|possibly/i);
   });
 
   it("names the settings of the integration in its own words", () => {

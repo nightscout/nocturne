@@ -210,9 +210,7 @@ const LOST_TOKEN = (action: Fix["action"] = OPEN_CONNECTORS()): Fix => ({
  */
 function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "title"> {
   const app = id && TOKEN_APPS[id];
-  const access = permissionRows(app?.scopes ?? VIEWER_SCOPES);
-  const states = formatList(access.map((row) => `${row.permission} is set to ${row.level}`));
-  const changes = formatList(access.map((row) => `${row.permission} to ${row.level}`));
+  const rows = permissionRows(app?.scopes ?? VIEWER_SCOPES);
   // A release that does not know the parameter opens the page without the box. A site can also be
   // newer than the release, so the words for that case fit both.
   const action = {
@@ -221,30 +219,38 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
   };
   const label = app?.label ?? name;
   return {
-    body: [
-      ...(RELEASE_KNOWS_GUIDE
-        ? [
-            app
-              ? `The button opens “Create API token”. The label is ${label}, and ${states}. No other permission is set. Make sure that this is correct, and then select “Create token”.`
-              : `The button opens “Create API token”. Enter ${label} as the label, and set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
-          ]
-        : [
-            "Open Connectors & apps. If “Create API token” does not open there, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
-            `Enter ${label} as the label. Set All health data to No access, and then set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
-          ]),
-      ...(app
-        ? []
-        : [
-            `We could not confirm all that ${name} reads, so this token gives only a small access. If data is missing in ${name}, create a new token and set only that data to Read.`,
-          ]),
-    ],
+    body: RELEASE_KNOWS_GUIDE
+      ? [
+          app
+            ? `The button opens “Create API token”. The label is ${label}.`
+            : `The button opens “Create API token”. Enter ${label} as the label.`,
+        ]
+      : [
+          "Open Connectors & apps. If “Create API token” does not open there, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
+          `Enter ${label} as the label. Set All health data to No access. The other rows of health data open after that. Until then, they are locked.`,
+        ],
+    access: {
+      lead: RELEASE_KNOWS_GUIDE && app ? "The permissions are:" : "Then set the permissions:",
+      rows,
+      then: [
+        RELEASE_KNOWS_GUIDE && app
+          ? "No other permission is set. Make sure that this is correct, and then select “Create token”."
+          : "Leave all other permissions at No access. Then select “Create token”.",
+        ...(app
+          ? []
+          : [
+              `We could not confirm all that ${name} reads, so this token gives only a small access. If data is missing in ${name}, create a new token and set only that data to Read.`,
+            ]),
+        KEEP_OPEN(),
+      ],
+    },
     device: "here",
     picture: id && { kind: "screenshot", id: `api-token-${id}`, opened: true },
     action,
     sees: "A token with a button to copy it.",
     fixes: [
       LOST_TOKEN(action),
-      ...(app && access.length === 1
+      ...(app && rows.length === 1
         ? [
             {
               problem: `Data is missing in ${name}`,
@@ -1073,7 +1079,6 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     title: "Add the Nocturne repository to Home Assistant",
     body: [
       "Home Assistant gets Nocturne from this address on GitHub. The version of Home Assistant decides where you add it.",
-      "People installed Nocturne through HACS. We could not confirm that the Marketplace accepts it, so that way possibly does not work yet.",
     ],
     device: "here",
     copies: { label: "The Nocturne repository", text: HOME_ASSISTANT.repository },
@@ -1081,46 +1086,80 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       {
         title: `Version ${HOME_ASSISTANT.marketplaceFrom} or later`,
         body: [
-          "In Home Assistant, open Settings, and then the Marketplace. Add the address there as a custom repository. It is an integration.",
-          "Do not install HACS on this version. The Marketplace takes its place.",
+          "In Home Assistant, open Settings, and then Marketplace. The first time, it shows a warning. Read it and accept it.",
+          `In the upper-right corner, select “${HOME_ASSISTANT.marketplace.add}”. Paste the address in “${HOME_ASSISTANT.marketplace.field}”, and select “Add”.`,
+          "This needs a GitHub account. If it is not connected, the Marketplace tells you to connect it. You can make a free account at github.com.",
         ],
       },
       {
         title: `Version ${HOME_ASSISTANT.hacsUntil} or older`,
         body: [
-          "In HACS, open the menu and select “Custom repositories”. Paste the address, and select “Integration”.",
+          `In HACS, select the three dots in the top right corner, and then “${HOME_ASSISTANT.hacs.add}”. Paste the address, select the type “Integration”, and select “ADD”.`,
           "If you do not have HACS, install it first.",
         ],
         action: { label: "Open hacs.xyz", href: "https://hacs.xyz" },
       },
     ],
-    sees: "Nocturne in the Marketplace or in HACS.",
+    sees: "Nocturne in the list of the Marketplace or of HACS.",
     fixes: [
       {
-        problem: "I do not know my version",
-        fix: "Look for the Marketplace in the Settings of Home Assistant. If it is there, use it. If not, use HACS.",
+        problem: "Settings has no Marketplace",
+        fix: `Only an administrator of Home Assistant sees it, so sign in as one. A version before ${HOME_ASSISTANT.marketplaceFrom} does not have it. Then use HACS, or update Home Assistant.`,
       },
       {
-        problem: "Home Assistant does not accept the address",
-        fix: "Copy the full address again, and make sure that you selected an integration. If it still does not work, get help from a person below.",
+        problem: "I had HACS before, and it is gone",
+        fix: `HACS moved into the Marketplace when Home Assistant got version ${HOME_ASSISTANT.marketplaceFrom}, with the repositories that you added. You cannot install HACS on this version, and you do not need it.`,
+      },
+      {
+        problem: "The Marketplace wants a connection to GitHub",
+        fix: "It needs a GitHub account to add Nocturne and to find its updates. A free account is sufficient. The connection cannot see private repositories, and it cannot change anything.",
+      },
+      {
+        problem: "It says that the repository is there already",
+        fix: "Then this step is done. Continue with the next one.",
+      },
+      {
+        problem: "It wants to know the type",
+        fix: "Select “Integration” as the type, and then select “Add” again.",
       },
     ],
   }),
   "install-in-home-assistant": () => ({
     title: "Install Nocturne in Home Assistant",
-    body: [
-      "In the Marketplace or in HACS, search for Nocturne and install it.",
-      "Then restart Home Assistant. It finds Nocturne only after a restart. Automations do not run until it is on again.",
-    ],
+    body: ["Do this in the same place where you added the repository."],
     device: "here",
-    sees: "Home Assistant works again after the restart, and Nocturne is installed.",
+    ways: [
+      {
+        title: "In the Marketplace",
+        body: [
+          `Open the page of Nocturne. Select “${HOME_ASSISTANT.marketplace.install}”, and then “${HOME_ASSISTANT.marketplace.install}” again in the box that opens.`,
+          "The setup of Nocturne then opens by itself. Keep it open, and continue here.",
+        ],
+      },
+      {
+        title: "In HACS",
+        body: [
+          "Find Nocturne and download it. Then restart Home Assistant.",
+          "Automations do not run until Home Assistant is on again.",
+        ],
+      },
+    ],
+    sees: "The setup “Connect to Nocturne”. With HACS, Home Assistant works again after the restart.",
     fixes: [
       {
         problem: "I cannot find Nocturne",
         fix: "Go back one step, and add the repository again.",
       },
       {
-        problem: "Home Assistant does not come back",
+        problem: "The Marketplace does not install it",
+        fix: "Accept the warning that the Marketplace shows the first time. Before that, it installs nothing.",
+      },
+      {
+        problem: "The setup does not open",
+        fix: "Look in Settings, then System, then Repairs. If a restart is necessary, a repair there says so and can do it. Automations do not run during the restart. If there is no repair, continue with the next step.",
+      },
+      {
+        problem: "Home Assistant does not come back after a restart",
         fix: "A restart can need some minutes. Then load the page again.",
       },
     ],
@@ -1131,7 +1170,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       reader.site
         ? `Home Assistant needs ${reader.site} as its “Instance URL”.`
         : "Home Assistant needs the address of your Nocturne site as its “Instance URL”.",
-      "In Home Assistant, go to Settings, then Devices & Services, then Add Integration. Search for Nocturne and select it.",
+      "If the setup of Nocturne is open, use it. If not, go to Settings, then Devices & services, and add an integration. Search for Nocturne and select it.",
     ],
     device: "here",
     site: true,
@@ -1147,8 +1186,12 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "Nocturne in the list of integrations in Home Assistant.",
     fixes: [
       {
+        problem: "I closed the setup",
+        fix: "Go to Settings, then Devices & services, and add an integration. Search for Nocturne and select it.",
+      },
+      {
         problem: "Nocturne is not in the search",
-        fix: "Restart Home Assistant one more time. Then search again.",
+        fix: "Look in Settings, then System, then Repairs. If a restart is necessary, a repair there can do it. With HACS, restart Home Assistant. Then search again.",
       },
       {
         problem: "Home Assistant cannot connect to Nocturne",
@@ -1181,7 +1224,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
       {
         problem: "I want a different unit, or the unit is not the one of my site",
-        fix: "An older Nocturne can report the wrong unit. Go to Settings, then Devices & Services, then Nocturne, then Configure. Set “Glucose units” to “mg/dL” or “mmol/L”. Check the automations first. A limit such as 70 means something else in mmol/L.",
+        fix: "An older Nocturne can report the wrong unit. Go to Settings, then Devices & services, then Nocturne, then Configure. Set “Glucose units” to “mg/dL” or “mmol/L”. Check the automations first. A limit such as 70 means something else in mmol/L.",
       },
       {
         problem: "Home Assistant says that Nocturne shows a different unit",
@@ -1210,14 +1253,10 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "“Nocturne URL” and the token, each with a button to copy it.",
     fixes: [LOST_TOKEN()],
   }),
-  "create-read-token": ({ product: { id, name } }) => {
-    const { body, ...step } = tokenStep(isTokenAppId(id) ? id : undefined, name);
-    return {
-      ...step,
-      title: `Create a token for ${name} that can only read`,
-      body: [...body, KEEP_OPEN()],
-    };
-  },
+  "create-read-token": ({ product: { id, name } }) => ({
+    ...tokenStep(isTokenAppId(id) ? id : undefined, name),
+    title: `Create a token for ${name} that can only read`,
+  }),
   "enter-site-in-app": ({ step, product: { id, name }, inSetup, reader }) => {
     const sends = step.product !== undefined && productOf(step.product).role === "app";
     const key = inSetup ? "the API key" : "the token";

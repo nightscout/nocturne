@@ -2,6 +2,7 @@
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
   import Check from "@lucide/svelte/icons/check";
   import Printer from "@lucide/svelte/icons/printer";
+  import { formatList } from "@nocturne/app/utils/formatting";
   import { Button } from "@nocturne/ui/ui/button";
   import { Label } from "@nocturne/ui/ui/label";
   import { Switch } from "@nocturne/ui/ui/switch";
@@ -108,6 +109,14 @@
                 </span>
                 {#if step.kind === "check-nobody-uses-nightscout"}
                   <span class="block text-sm font-medium print:text-xs">{text.body[0]}</span>
+                {/if}
+                {#if text.access}
+                  <span class="block text-sm print:text-xs">
+                    Permissions of the token:
+                    {formatList(
+                      text.access.rows.map(({ permission, level }) => `${permission} (${level})`)
+                    )}. No other permission.
+                  </span>
                 {/if}
                 {#if text.asked}
                   <span class="mt-1 block text-sm print:text-xs">

@@ -27,14 +27,19 @@ it("has the Marketplace before HACS, each with its versions", async () => {
 
   expect(container.textContent!.replace(/\s+/g, " ")).toMatch(
     new RegExp(
-      `Home Assistant ${HOME_ASSISTANT.marketplaceFrom} or later: open Settings, and then the Marketplace.*` +
+      `Home Assistant ${HOME_ASSISTANT.marketplaceFrom} or later: as an administrator, open Settings, and then Marketplace.*` +
         `Home Assistant ${HOME_ASSISTANT.hacsUntil} or older: in HACS`
     )
   );
 });
 
 it.each([
-  "We could not confirm that the Marketplace accepts it",
+  ...[...Object.values(HOME_ASSISTANT.marketplace), HOME_ASSISTANT.hacs.add].map(
+    (name) => `"${name}"`
+  ),
+  "read the warning and accept it",
+  "This needs a GitHub account",
+  "In HACS, find Nocturne and download it. Then restart Home Assistant.",
   'Enter this address as "Instance URL". For "Glucose units", select "Same as Nocturne"',
   '"Active Basal Rate" and "Pump Reservoir" can be unavailable',
 ])("says %s", async (words) => {
