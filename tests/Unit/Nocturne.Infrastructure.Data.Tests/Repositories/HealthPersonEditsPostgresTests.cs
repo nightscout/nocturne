@@ -654,6 +654,16 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
         (await NightAsync(night.Id!)).TotalSleepMs.Should().Be(5 * 3_600_000);
     }
 
+    public static TheoryData<string, bool, bool, double?, int> NightsWithoutALength()
+    {
+        var data = new TheoryData<string, bool, bool, double?, int>();
+        foreach (var (writer, copy) in new[] { ("person", false), ("app", false), ("app", true), ("connector", true) })
+            foreach (var cameAsActivity in new[] { false, true })
+                foreach (var (duration, laterBy) in new (double?, int)[] { (null, 0), (null, 25), (0, 0) })
+                    data.Add(writer, copy, cameAsActivity, duration, laterBy);
+        return data;
+    }
+
     public static readonly TheoryData<string, bool> ActivityWriters = new()
     {
         { "person", false }, { "person", true }, { "app", false }, { "app", true }, { "connector", true },
@@ -692,19 +702,80 @@ public sealed class HealthPersonEditsPostgresTests(HealthPersonEditsPostgresTest
         $"{stored.Metadata!["googleSleepType"]}".Should().Be("STAGES");
     }
 
-    [Fact]
-    public async Task A_night_its_source_withdrew_and_an_app_sends_as_an_activity_holds_only_what_the_app_sent()
+    [Theory]
+    [MemberData(nameof(NightsWithoutALength))]
+    public async Task A_night_sent_as_an_activity_without_a_length_keeps_its_own(
+        string writer, bool copy, bool cameAsActivity, double? duration, int laterBy)
+    {
+        IAuditContext actor = writer switch { "person" => Person(), "app" => App(), _ => Connector };
+        var sent = cameAsActivity
+            ? ActivityStateSpanMapper.ToSleepSession(new Activity { Type = "sleep", Mills = Noon.ToMills(), Duration = 390 })
+            : Night(1);
+        (sent.OriginalId, sent.DataSource) = ("night-1", DataSources.NightscoutConnector);
+        sent.EndTime = sent.StartTime.AddMinutes(390);
+        var night = await NightAsync((await Nights(Connector).UpsertSessionAsync(sent)).Id!);
+        var activity = ActivityStateSpanMapper.SleepSessionToActivity(night);
+        (activity.Notes, activity.Duration, activity.Mills) = ("slept badly", duration, night.StartMills + laterBy * 60_000);
+        var edit = ActivityStateSpanMapper.ToSleepSession(activity);
+        edit.Id = night.Id;
+
+        if (copy)
+            await Nights(actor).UpsertSessionAsync(edit);
+        else
+            await Nights(actor).UpdateSessionAsync(Guid.Parse(night.Id!), edit);
+
+        var stored = await NightAsync(night.Id!);
+        (stored.StartTime, stored.EndTime, stored.DurationMs, stored.TotalSleepMs).Should().Be(
+            (night.StartTime.AddMinutes(laterBy), night.EndTime.AddMinutes(laterBy), night.DurationMs, night.TotalSleepMs));
+        string[] marks = laterBy == 0 ? ["Metadata/notes"] : ["Metadata/notes", "Timestamp"];
+        (await MarksOfTheNightAsync()).Should().BeEquivalentTo(writer == "person" ? marks : null);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_length_a_person_gave_a_night_stays_theirs_when_an_app_sends_it_without_one(bool deleted)
     {
         var night = await StoredNightAsync();
-        (await Nights(Connector).RetireAsync(night.Source, night.SourceApp!, [Guid.Parse(night.Id!)], Noon)).Should().Be(1);
-        var copy = ActivityStateSpanMapper.ToSleepSession(ActivityStateSpanMapper.SleepSessionToActivity(night));
+        night.EndTime = night.StartTime.AddMinutes(300);
+        night.DurationMs = 300 * 60_000;
+        await Nights(Person()).UpdateSessionAsync(Guid.Parse(night.Id!), night);
+        if (deleted)
+        {
+            // A delete whose re-import was allowed leaves a row that no longer blocks its night.
+            await using var db = Context(Connector);
+            await db.SleepSessions.ExecuteUpdateAsync(set => set.SetProperty(s => s.DeletedAt, Noon));
+        }
+        var copy = ActivityStateSpanMapper.ToSleepSession(new Activity { Type = "sleep", Mills = night.StartMills });
         copy.Id = night.Id;
 
         await Nights(App()).UpsertSessionAsync(copy);
 
         var stored = await NightAsync(night.Id!);
+        (stored.EndTime, stored.DurationMs).Should().Be((night.EndTime, night.DurationMs));
+        (await MarksOfTheNightAsync()).Should().Equal("Timestamp");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_night_its_source_withdrew_and_a_client_sends_as_an_activity_holds_only_what_was_sent(bool person)
+    {
+        var sent = Night(1);
+        sent.EndTime = sent.StartTime.AddHours(6);
+        var night = await NightAsync((await Nights(Connector).UpsertSessionAsync(sent)).Id!);
+        (await Nights(Connector).RetireAsync(night.Source, night.SourceApp!, [Guid.Parse(night.Id!)], Noon)).Should().Be(1);
+        var activity = ActivityStateSpanMapper.SleepSessionToActivity(night);
+        activity.Duration = null;
+        var copy = ActivityStateSpanMapper.ToSleepSession(activity);
+        copy.Id = night.Id;
+
+        await Nights(person ? Person() : App()).UpsertSessionAsync(copy);
+
+        var stored = await NightAsync(night.Id!);
         (stored.SleepScore, stored.DeepSleepMs, stored.Timezone, stored.SourceApp).Should().Be((null, null, null, null));
         (stored.Stages!.Count, stored.BiometricSamples!.Count).Should().Be((0, 0));
+        stored.EndTime.Should().Be(stored.StartTime.AddHours(8), "the length its source gave went with it");
     }
 
     [Fact]

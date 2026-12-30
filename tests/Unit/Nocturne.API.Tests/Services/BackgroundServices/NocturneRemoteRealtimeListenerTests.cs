@@ -1,3 +1,5 @@
+using Nocturne.API.Services.Connectors;
+using Nocturne.API.Tests.Services.Connectors;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Tests.Shared.Connectors;
 using System.Collections.Concurrent;
@@ -1808,6 +1810,7 @@ public class NocturneRemoteRealtimeListenerTests
 
         services.AddScoped<ITenantAccessor, Nocturne.API.Multitenancy.HttpContextTenantAccessor>();
         services.AddScoped(_ => (holds ?? new StoredSignInHolds()).Open());
+        services.AddSingleton<IConnectorSignInNotices>(new RecordingSignInNotices());
 
         // After the installer, whose own loader reads the tenant's stored configuration.
         if (urls != null)

@@ -184,6 +184,12 @@ public class SleepSession
     public bool SentAsActivity { get; set; }
 
     /// <summary>
+    /// Whether the activity gave no length, so that the end and the length here are a guess for a new night.
+    /// </summary>
+    [JsonIgnore]
+    public bool SentWithoutLength { get; set; }
+
+    /// <summary>
     /// Source-specific metadata (stored as JSON).
     /// </summary>
     [JsonPropertyName("metadata")]
