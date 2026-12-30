@@ -4212,6 +4212,7 @@ msgstr "Dashboard"
 msgid "Reports"
 msgstr "Berichte"
 
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 #: src/lib/components/alerts/receipts.svelte.ts
 #: src/lib/components/dashboard/widgets/ClockWidget.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
@@ -13112,8 +13113,9 @@ msgstr "3-32 Zeichen: Buchstaben, Zahlen, Punkte, Unterstriche und Bindestriche.
 #~ msgid "Add follower access with one link"
 #~ msgstr "Follower-Zugriff mit einem Link hinzufügen"
 
-#~ msgid "Set up alerts"
-#~ msgstr "Alarme einrichten"
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Set up alerts"
+msgstr "Alarme einrichten"
 
 #~ msgid "Your first report"
 #~ msgstr "Dein erster Bericht"
@@ -14607,6 +14609,7 @@ msgstr "Einstellungen - Nocturne"
 msgid "{0}u insulin"
 msgstr "{0}u Insulin"
 
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 #: src/lib/components/alerts/channelText.svelte.ts
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
@@ -18090,8 +18093,9 @@ msgstr "Legacy"
 #~ msgid "Medtrum"
 #~ msgstr ""
 
-#~ msgid "Twilio / SMS"
-#~ msgstr ""
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Twilio / SMS"
+msgstr ""
 
 #~ msgid "Messaging"
 #~ msgstr ""
@@ -52070,6 +52074,7 @@ msgstr "nicht exakt"
 msgid "not OK, so Nocturne does not use the glucose value"
 msgstr "nicht in Ordnung; Nocturne verwendet den Glukosewert daher nicht"
 
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 #: src/lib/components/alerts/receipts.svelte.ts
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Public link"
@@ -71833,4 +71838,396 @@ msgstr ""
 #. 0: selectedUploader.name
 #: src/lib/components/connectors/UploaderSetupDialog.svelte
 msgid "Creates an API token for {0} with read and write access to health data, and full access to Nightscout settings."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Have this ready for {0}."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Select a managed service, or use your own server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Select a provider and sign up. The provider gives you the address of your site."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Get a domain name and point it to your server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Install Nocturne on your server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Open your site and create your account."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Start the first-run setup of Nocturne and answer its questions."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In the first-run setup, select {0} as the data source and follow the steps on the screen."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In the first-run setup, select to migrate your Nightscout data. Enter the address and the API secret. Nocturne then imports your history and continues to read from Nightscout."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Open Legacy > Move from Nightscout and import your history. The import only reads from Nightscout."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Compare some days that you know in Nocturne and in Nightscout."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Connectors & apps, add the Nightscout connector and turn it on. Do not change your apps yet."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Connectors & apps, add {0}."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Enter the details of your {0} account."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Turn the {0} connection on."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In the settings of the Glooko connector, open Advanced and turn on Include CGM backfill."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "While mylife Cloud answers, add the mylife connector and use Fill in missing history."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Connectors & apps, open {0} and import the file of your export."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Connectors & apps, open Google Health, select Connect Google Health, and select the data to import."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Connectors & apps, create an API token for {0}. Use one token for each app and phone."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In {0}, open the Nightscout settings. Enter the address of your Nocturne site and the token."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Connectors & apps, add {0} and scan the QR code with the app."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Make sure that {0} shows Active in Site settings > Connectors & apps."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Make sure that your glucose shows in Nocturne."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Set up {0} on your server. You do this one time for all the people on the server."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Create an API token that can only read, for {0}."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Sharing & privacy, create an invite and send the link to the person."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Sharing & privacy, create a guest link."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Sharing & privacy, turn on the public link."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In the Clock section, make a clock and open its link on the screen."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Follow the guide for {0}."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Link your {0} account to your Nocturne account."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Alerts, make an alert rule for each alarm that you want from Nocturne."
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Add {0} as a channel of the alert rule."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Test each alert rule."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Keep the alarms of your CGM app, pump and loop app on. Nocturne does not replace them."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne, and that your alert rules in Nocturne reach you."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Make sure that each app that sent data to Nightscout shows Active in Nocturne, and that each person who follows you can open Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Make sure that your alert rules in Nocturne reach you."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Turn the Nightscout connector off in Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Export the database of Nightscout and keep the file."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Stop the Nightscout site."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The Dexcom account that you use with the Dexcom app, with Share turned on"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "A LibreLinkUp account that follows the sensor and shows its glucose. If LibreLinkUp shows no glucose, Nocturne gets none from it"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "An Eversense NOW account that follows the person who wears the sensor"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The CareLink account and its country"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The Tandem Source account and its region"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The account that follows the person who wears the pump"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The Glooko account that gets the data of the pump"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The Tidepool account"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The Gluroo Global Connect secret"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The address and the API secret of the Nightscout site"
+msgstr ""
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} on the phone, and it shows your glucose"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The address of the other Nocturne site and an access token from it"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The MyFitnessPal account"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The Google account that has your Google Health data"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "A data export from Oura"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Home Assistant with HACS"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "An Amazon developer account, which is free"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "A tool with a public address that accepts webhooks"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "An account with the chat service"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The server must have this turned on. On your own server, you set it up first. With a managed service, ask your provider"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "This data arrives late, sometimes by hours. Alerts on it are late too."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "It does not show how much insulin is in the reservoir, or the level of the pump battery."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne does not get new data by itself. Import a new export each time."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "When you delete or change a record in Trio, the old record stays in Nocturne and still counts in the totals."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Until the widget is in the Microsoft Store, you must build it yourself."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "This service ends, and you cannot get its history after the end."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Works with Nocturne"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Works with limits"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Ends soon"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Not yet"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Get ready"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Create your Nocturne site"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "See the first reading"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Copy your history"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Run Nightscout and Nocturne side by side"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Get your glucose into Nocturne"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Add your insulin and carbs"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Prepare your server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Add more data"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Share with other people and screens"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Turn Nightscout off"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Where will your Nocturne site run?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Which glucose sensor do you use?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Which pump do you use?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "What runs your pump?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Which phone app shows your glucose?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Member account"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Guest link"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Browser extension"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Windows 11 widget"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Windows tray app"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Pebble watchface"
 msgstr ""
