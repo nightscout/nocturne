@@ -387,7 +387,7 @@ const setupBody = ({ carries }: StepReader) => [
 /** The help for the long step in Nocturne: it asks first where the person stopped. */
 function setupStops(
   product: Pick<Product, "id" | "name"> | undefined,
-  moves: boolean
+  { moves, carries }: { readonly moves: boolean; readonly carries?: boolean }
 ): StepText["stops"] {
   return [
     {
@@ -414,7 +414,9 @@ function setupStops(
               : [
                   {
                     problem: `I cannot find ${product.name}`,
-                    fix: "Nocturne has the lists “From your plan”, “Cloud services” and “Phone apps”. Look in each of them.",
+                    fix: carries
+                      ? "Nocturne has the lists “From your plan”, “Cloud services” and “Phone apps”. Look in each of them."
+                      : "Nocturne has two lists: “Cloud services” and “Phone apps”. Look in both.",
                   },
                   {
                     problem: "Nocturne does not accept the sign-in",
@@ -619,7 +621,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         : "The words “You are in.” Select “Continue setting up”, and then come back here.",
       calm: calmSetup(),
       fixes: [],
-      stops: setupStops(product, false),
+      stops: setupStops(product, { moves: false, carries: reader.carries }),
     };
   },
   "connect-nightscout-in-setup": ({ product, reader }) => ({
@@ -652,7 +654,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "The dashboard of Nocturne, or a last screen with “Continue setting up”. Then come back here.",
     calm: "Nightscout works as before.",
     fixes: [],
-    stops: setupStops(product, true),
+    stops: setupStops(product, { moves: true }),
   }),
   "skip-source-in-setup": ({ reader }) => ({
     title: "Go through the setup in Nocturne",
@@ -668,7 +670,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "The words “You are in.” Select “Continue setting up”, and then come back here.",
     calm: calmSetup(),
     fixes: [],
-    stops: setupStops(undefined, false),
+    stops: setupStops(undefined, { moves: false }),
   }),
   "finish-first-run": ({ product: { name } }) => ({
     title: "Finish the setup in Nocturne",

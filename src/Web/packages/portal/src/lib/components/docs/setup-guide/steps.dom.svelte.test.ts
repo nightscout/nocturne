@@ -365,6 +365,13 @@ describe("Nocturne's own setup", () => {
     expect(badge).toContain("From your plan");
     expect(source(true)).toContain("below “From your plan”");
     expect(source(false)).toContain("below “Cloud services”");
+    // A release that does not know the plan has only the two other lists.
+    for (const answers of [{ glucose: ["dexcom-g7"] }, { glucose: ["libre2"] }]) {
+      const said = (carries: boolean) => JSON.stringify(setup(answers, { ...SELF, carries }).text);
+      expect(said(true).split("“From your plan”")).toHaveLength(3);
+      expect(said(false)).not.toMatch(/from your (?:plan|link)/i);
+      expect(said(false)).toContain("two lists: “Cloud services” and “Phone apps”");
+    }
     const first = (reader: StepReader) => setup({ glucose: ["dexcom-g7"] }, reader).text.asked![0];
     expect(first({ ...SELF, carries: true }).asks).toBe("Use the plan from your link?");
     expect(first(SELF).asks).toBe("Who is Nocturne for?");
