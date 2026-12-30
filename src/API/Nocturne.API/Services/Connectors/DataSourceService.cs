@@ -36,6 +36,8 @@ public class DataSourceService : IDataSourceService
     /// </summary>
     internal const int DiscoveryWindowDays = 30;
 
+    private const string UnknownSource = "unknown";
+
     private readonly ISourceOwnedDataReader _sourceData;
     private readonly ISourceOwnedDataPurge _sourcePurge;
     private readonly IDemoDataPurge _demoPurge;
@@ -331,9 +333,14 @@ public class DataSourceService : IDataSourceService
             ApplyStatus(info, now, activeMinutes, staleMinutes);
         }
 
-        foreach (var device in entryDevices)
+        var described = entryDevices
+            .Select(device => (device, info: CreateDataSourceInfo(device.Device, device.DataSource, SourceHandle.Device)))
+            .ToList();
+        await NameByTokenAsync(
+            [.. described.Select(d => d.info).Where(info => info.SourceType == UnknownSource)], windowStart, cancellationToken);
+
+        foreach (var (device, info) in described)
         {
-            var info = CreateDataSourceInfo(device.Device, device.DataSource, SourceHandle.Device);
             info.LastSeen = new DateTimeOffset(device.Latest, TimeSpan.Zero);
             info.FirstSeen = new DateTimeOffset(device.Oldest, TimeSpan.Zero);
             info.TotalEntries = device.Count;
@@ -665,7 +672,7 @@ public class DataSourceService : IDataSourceService
         else
         {
             info.Name = CleanDeviceName(deviceId);
-            info.SourceType = "unknown";
+            info.SourceType = UnknownSource;
             info.Category = "unknown";
             info.Icon = "device";
             info.Description = deviceId;
@@ -684,6 +691,29 @@ public class DataSourceService : IDataSourceService
         }
 
         return info;
+    }
+
+    /// <summary>
+    /// Names each source whose device string says only which transmitter or sensor it is, as xDrip4iOS, Zukka,
+    /// Spike and Juggluco send it, by the app its token is for. A token made in the setup of an app has the
+    /// brand of the app as its label; any other label names nothing here.
+    /// </summary>
+    private async Task NameByTokenAsync(
+        IReadOnlyCollection<DataSourceInfo> unknown, DateTime windowStart, CancellationToken ct)
+    {
+        if (unknown.Count == 0) return;
+
+        var labels = await _sourceData.GlucoseTokenLabelsAsync([.. unknown.Select(i => i.DeviceId)], windowStart, ct);
+        foreach (var info in unknown)
+        {
+            if (labels.FirstOrDefault(l => l.Device == info.DeviceId)?.Label.Trim() is not { } label) continue;
+            if (RecognizedSources.FirstOrDefault(s => string.Equals(
+                    DataSourceNames.Brands.GetValueOrDefault(s.SourceId), label, StringComparison.OrdinalIgnoreCase))
+                is not { } app) continue;
+
+            Describe(info, app);
+            info.Description = info.DeviceId;
+        }
     }
 
     private static void Describe(DataSourceInfo info, RecognizedSource source)

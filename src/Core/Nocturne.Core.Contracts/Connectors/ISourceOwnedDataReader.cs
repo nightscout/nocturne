@@ -16,6 +16,13 @@ public interface ISourceOwnedDataReader
     Task<IReadOnlyList<GlucoseDeviceStats>> GlucoseDevicesAsync(
         DateTime windowStart, DateTime last24Hours, CancellationToken ct);
 
+    /// <summary>
+    /// The label of the token that last sent sensor glucose from <paramref name="windowStart"/> on, for each of
+    /// <paramref name="devices"/> that a labelled token sent any of.
+    /// </summary>
+    Task<IReadOnlyList<DeviceTokenLabel>> GlucoseTokenLabelsAsync(
+        IReadOnlyCollection<string> devices, DateTime windowStart, CancellationToken ct);
+
     /// <summary>APS snapshots from <paramref name="windowStart"/> on, by non-empty <c>Device</c>.</summary>
     Task<IReadOnlyList<ApsDeviceLastSeen>> ApsSnapshotDevicesAsync(DateTime windowStart, CancellationToken ct);
 

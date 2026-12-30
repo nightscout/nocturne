@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models.Services;
 using Nocturne.Core.Models.V4;
@@ -105,6 +106,26 @@ public class SourceOwnedDataRepository : ISourceOwnedDataReader, ISourceOwnedDat
         return devices
             .Select(d => new GlucoseDeviceStats(
                 d.Device, d.DataSource, d.TotalCount, d.Last24HCount, d.LastTimestamp, d.FirstTimestamp))
+            .ToList();
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<IReadOnlyList<DeviceTokenLabel>> GlucoseTokenLabelsAsync(
+        IReadOnlyCollection<string> devices, DateTime windowStart, CancellationToken ct)
+    {
+        await using var db = await _contexts.CreateAsync(ct);
+        var labels = await db.SensorGlucose
+            .Where(e => e.Timestamp >= windowStart && e.Device != null && devices.Contains(e.Device))
+            .Join(
+                db.OAuthGrants.Where(g => g.GrantType == OAuthGrantTypes.Direct && g.Label != null),
+                e => e.WriterGrantId, g => g.Id, (e, g) => new { e.Device, g.Label, e.Timestamp })
+            .GroupBy(e => new { e.Device, e.Label })
+            .Select(g => new { g.Key.Device, g.Key.Label, Latest = g.Max(e => e.Timestamp) })
+            .ToListAsync(ct);
+
+        return labels
+            .GroupBy(l => l.Device!)
+            .Select(g => new DeviceTokenLabel(g.Key, g.MaxBy(l => l.Latest)!.Label!))
             .ToList();
     }
 
