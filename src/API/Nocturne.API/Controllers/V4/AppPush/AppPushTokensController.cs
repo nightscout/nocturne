@@ -52,7 +52,9 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
     /// </summary>
     /// <remarks>
     /// 400 with <c>app_not_allowed</c> when the operator did not allow the app. 409 with <c>too_many_tokens</c> when the
-    /// app holds the most tokens of the kind it may: remove one that is no longer used.
+    /// app holds the most tokens of the kind it may: remove one that is no longer used. A sign-out of the app on one phone
+    /// removes its tokens on every phone, so each has to register again. A token that is not registered again for 60 days
+    /// is removed.
     /// </remarks>
     [HttpPost]
     [ProducesResponseType(typeof(AppPushTokenRegistration), StatusCodes.Status200OK)]
