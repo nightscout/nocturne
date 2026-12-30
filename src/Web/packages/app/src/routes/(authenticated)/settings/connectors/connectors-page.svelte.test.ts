@@ -1426,7 +1426,7 @@ describe("a link that names an app for a token", () => {
     await follow("create-token=loopfollow");
 
     for (const row of ["Blood glucose", "Treatments", "Device status", "Therapy settings"])
-      await expect.element(level(row)).toHaveTextContent(/^Read$/);
+      await expect.element(level(row)).toHaveTextContent(/^\s*Read\s*$/);
     for (const row of ["All health data", "All permissions"])
       await expect.element(level(row)).toHaveTextContent("No access");
     await expect.element(create()).toBeEnabled();
