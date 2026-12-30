@@ -27,7 +27,9 @@ without it.
 
 ## `build.gradle.mustache`
 
-Removes the `{{#hasOAuthMethods}}` block declaring the Oltu dependency.
+Removes the `{{#hasOAuthMethods}}` block declaring the Oltu dependency, and
+replaces the stock kotlintest runner with JUnit Jupiter, which the tests that
+`../../add-tests.sh` adds are written for.
 
 ## `libraries/jvm-retrofit2/infrastructure/ApiClient.kt.mustache`
 

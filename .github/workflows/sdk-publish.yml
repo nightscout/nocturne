@@ -254,6 +254,13 @@ jobs:
           name: openapi-v4-spec
           path: sdk/
 
+      # `./gradlew build` below runs them.
+      - name: Add the SDK tests
+        run: bash sdk/add-tests.sh kotlin
+
+      - name: Leave the models their named properties only
+        run: node sdk/kotlin/named-properties-only.js sdk/openapi-v4.json
+
       - name: Generate Kotlin SDK
         uses: docker://openapitools/openapi-generator-cli:v7.21.0
         with:
@@ -520,6 +527,10 @@ jobs:
           name: openapi-v4-spec
           path: sdk/
 
+      # `./gradlew build` below runs them.
+      - name: Add the SDK tests
+        run: bash sdk/add-tests.sh java
+
       - name: Name integer enum members in Java style
         run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json java
 
@@ -544,12 +555,6 @@ jobs:
 
       - name: Verify models share one type adapter
         run: bash sdk/verify-slim-java-models.sh sdk/java/out
-
-      # `./gradlew build` below runs it.
-      - name: Add the shared model adapter test
-        run: |
-          mkdir -p sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne
-          cp sdk/java/tests/*.java sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne/
 
       - name: Setup Java
         uses: actions/setup-java@v5

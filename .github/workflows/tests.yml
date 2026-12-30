@@ -1623,6 +1623,8 @@ jobs:
           path: src/Web/packages
       - name: Filter spec to SDK endpoints (V4 + OAuth)
         run: node sdk/filter-v4-spec.js src/Web/packages/api-client/src/openapi.json sdk/openapi-v4.json
+      - name: Add the SDK tests
+        run: bash sdk/add-tests.sh java
       - name: Name integer enum members in Java style
         run: node sdk/name-integer-enum-members.js sdk/openapi-v4.json java
       - name: Generate Java SDK
@@ -1642,10 +1644,6 @@ jobs:
         run: |
           sudo chown -R "$USER:$USER" sdk/java/out
           chmod +x sdk/java/out/gradlew
-      - name: Add the shared model adapter test
-        run: |
-          mkdir -p sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne
-          cp sdk/java/tests/*.java sdk/java/out/src/test/java/org/nightscoutfoundation/nocturne/
       - uses: actions/setup-java@v5
         with:
           distribution: temurin
@@ -1654,6 +1652,53 @@ jobs:
       - name: Compile against the OkHttp 3.12 floor and run the SDK tests
         working-directory: sdk/java/out
         run: ./gradlew compileOkhttp3Floor test
+
+  # Generates the Kotlin SDK from the filtered spec of the API build, as the publish-kotlin job of
+  # sdk-publish.yml builds it, and runs its tests. The generator turns some valid shapes into classes
+  # that Gson leaves empty (sdk/kotlin/named-properties-only.js). The spec is generated, not tracked,
+  # so any .NET change may add such a model.
+  sdk-kotlin:
+    needs: [changes, build]
+    if: needs.changes.outputs.dotnet == 'true' || needs.changes.outputs.sdk == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@v8
+        with:
+          name: api-client
+          path: src/Web/packages
+      - name: Filter spec to SDK endpoints (V4 + OAuth)
+        run: node sdk/filter-v4-spec.js src/Web/packages/api-client/src/openapi.json sdk/openapi-v4.json
+      - name: Add the SDK tests
+        run: bash sdk/add-tests.sh kotlin
+      - name: Leave the models their named properties only
+        run: node sdk/kotlin/named-properties-only.js sdk/openapi-v4.json
+      - name: Generate Kotlin SDK
+        uses: docker://openapitools/openapi-generator-cli:v7.21.0
+        with:
+          args: >-
+            generate
+            -i sdk/openapi-v4.json
+            -c sdk/kotlin/config.yaml
+            -o sdk/kotlin/out
+            --ignore-file-override sdk/kotlin/.openapi-generator-ignore
+      - name: Fix file permissions
+        run: |
+          sudo chown -R "$USER:$USER" sdk/kotlin/out
+          chmod +x sdk/kotlin/out/gradlew
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Compile the SDK and run its tests
+        working-directory: sdk/kotlin/out
+        # The generated sources outgrew the default Gradle and Kotlin daemon heaps.
+        run: ./gradlew test -Dorg.gradle.jvmargs=-Xmx4g -Pkotlin.daemon.jvmargs=-Xmx4g
 
   # Generates the Rust SDK from the filtered spec of the API build and type-checks it, as the
   # publish-rust job of sdk-publish.yml builds it. The stock Rust templates fail to compile some
@@ -1773,6 +1818,7 @@ jobs:
       - migration-overlap
       - compose-bundle-drift
       - sdk-tolerant-models
+      - sdk-kotlin
       - sdk-rust
       - slots
       - setup-script
