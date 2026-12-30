@@ -356,6 +356,15 @@ describe("Nocturne's own setup", () => {
   });
 
   it("answers the question about the plan of the link only when the button brings one", () => {
+    const source = (carries: boolean) =>
+      setup({ glucose: ["dexcom-g7"] }, { ...SELF, carries }).text.asked!.find(
+        ({ asks }) => asks === "Connect a data source"
+      )!.answer;
+    const app = resolve(import.meta.dirname, "../../../../../../app/src/lib");
+    const badge = readFileSync(resolve(app, "setup-plan/PlanBadge.svelte"), "utf8");
+    expect(badge).toContain("From your plan");
+    expect(source(true)).toContain("below “From your plan”");
+    expect(source(false)).toContain("below “Cloud services”");
     const first = (reader: StepReader) => setup({ glucose: ["dexcom-g7"] }, reader).text.asked![0];
     expect(first({ ...SELF, carries: true }).asks).toBe("Use the plan from your link?");
     expect(first(SELF).asks).toBe("Who is Nocturne for?");

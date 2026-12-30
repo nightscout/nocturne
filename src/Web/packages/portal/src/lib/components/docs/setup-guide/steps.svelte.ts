@@ -414,7 +414,7 @@ function setupStops(
               : [
                   {
                     problem: `I cannot find ${product.name}`,
-                    fix: "Nocturne has two lists: “Cloud services” and “Phone apps”. Look in both.",
+                    fix: "Nocturne has the lists “From your plan”, “Cloud services” and “Phone apps”. Look in each of them.",
                   },
                   {
                     problem: "Nocturne does not accept the sign-in",
@@ -590,7 +590,11 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         units(reader),
         {
           asks: "Connect a data source",
-          answer: isApp ? `${name}, below “Phone apps”` : `${name}, below “Cloud services”`,
+          answer: reader.carries
+            ? `${name}, below “From your plan”`
+            : isApp
+              ? `${name}, below “Phone apps”`
+              : `${name}, below “Cloud services”`,
         },
         ...(isApp
           ? []
