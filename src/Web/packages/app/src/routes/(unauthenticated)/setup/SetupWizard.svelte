@@ -318,6 +318,13 @@
     })
   );
 
+  /** The step on the screen signs in to a service of the plan. */
+  const planHere = $derived.by(() =>
+    currentStep?.id === "connect"
+      ? planNow.marked.includes(MIGRATION_CONNECTOR)
+      : planNow.marked.some((id) => id === planSteps.configuring)
+  );
+
   const planSteps = $derived.by<PlanSteps>(() => {
     const indexOf = (step: string) => {
       const index = steps.findIndex(({ id }) => id === step);
@@ -332,13 +339,6 @@
         currentStep?.id === "sync" ? (selectedConnectorId ?? selectedUploader?.id ?? null) : null,
     };
   });
-
-  /** The step on the screen signs in to a service of the plan. */
-  const planHere = $derived(
-    currentStep?.id === "connect"
-      ? planNow.marked.includes(MIGRATION_CONNECTOR)
-      : planNow.marked.some((id) => id === planSteps.configuring)
-  );
 
   // ── Progress over a reload ──────────────────────────────────────────
   let progressRestored = $state(false);
