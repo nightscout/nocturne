@@ -27,6 +27,12 @@ internal interface IEntryDecomposer
     Task<DecompositionResult> EditAsync(Entry entry, IV4Record stored, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
+    /// Gives each of the uploaded <paramref name="entries"/> whose id is the ObjectId a stored text id is served as
+    /// (<see cref="MongoObjectId.Coerce"/>) that stored id, looking only among the ids stored about its time.
+    /// </summary>
+    Task SettleServedIdsAsync(IEnumerable<Entry> entries, CancellationToken ct = default);
+
+    /// <summary>
     /// Deletes all v4 records that were decomposed from a legacy Entry with the given ID.
     /// </summary>
     /// <param name="legacyId">The legacy Entry ID</param>
@@ -45,6 +51,9 @@ internal interface IEntryDecomposer
     /// <param name="ct">Cancels the operation.</param>
     /// <returns>Total number of v4 records deleted; 0 when none was still stored.</returns>
     Task<int> DeleteStoredAsync(IV4Record stored, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>Delete at most one reading across all entry types, returning null on ambiguity.</summary>
+    Task<long?> DeleteSingleAsync(string clientId, DateTime timestamp, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
     /// Bulk-deletes V4 records matching the given MongoDB-style find query.

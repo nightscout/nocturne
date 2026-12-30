@@ -17,6 +17,7 @@ vi.mock("#lib/api/browser-clients.js", () => ({
   bgCheckClient: () => ({ getAll: api.emptyPage }),
   noteClient: () => ({ getAll: api.emptyPage }),
   deviceEventClient: () => ({ getAll: api.emptyPage }),
+  basalInjectionClient: () => ({ getAll: api.emptyPage }),
   trackersClient: () => ({
     getDefinitions: api.getTrackerDefinitions,
     getActiveInstances: api.getActiveTrackerInstances,
@@ -134,6 +135,7 @@ type TestStore = StoreInternals &
     | "carbIntakes"
     | "bgChecks"
     | "deviceEvents"
+    | "basalInjections"
     | "treatmentRevision"
     | "statusRevision"
     | "noteTreatmentWrite"
@@ -773,6 +775,46 @@ describe("RealtimeStore entry create batching", () => {
       "existing",
     ]);
 
+    store.destroy();
+  });
+});
+
+describe("RealtimeStore events for a live reading", () => {
+  const event = (id: string, sgv: number, mills: number): StorageEvent => ({
+    colName: "entries",
+    doc: { _id: id, type: "sgv", sgv, mills },
+  });
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("does not add a reading that was deleted right after it was created", async () => {
+    const store = makeStore();
+
+    store.handleCreate(event("deleted", 120, 1_000));
+    store.handleDelete(event("deleted", 120, 1_000));
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(store.entries).toEqual([]);
+    store.destroy();
+  });
+
+  it("adds an edited reading it does not hold", async () => {
+    const store = makeStore();
+    store.entries = [{ _id: "held", type: "sgv", sgv: 100, mills: 2_000 }];
+
+    store.handleUpdate(event("older", 150, 1_000));
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(store.entries.map((entry) => [entry._id, entry.sgv])).toEqual([
+      ["held", 100],
+      ["older", 150],
+    ]);
     store.destroy();
   });
 });
@@ -2314,17 +2356,19 @@ describe("RealtimeStore capped merging", () => {
         .mockResolvedValueOnce({ data: some(3, "c") })
         .mockResolvedValueOnce({ data: some(4, "g") })
         .mockResolvedValueOnce({ data: some(5, "n") })
-        .mockResolvedValueOnce({ data: some(6, "d") });
+        .mockResolvedValueOnce({ data: some(6, "d") })
+        .mockResolvedValueOnce({ data: some(7, "i") });
 
       await store.performBackfillIfNeeded(true);
 
-      expect(toast.success).toHaveBeenCalledWith("Synced 21 missed data points");
+      expect(toast.success).toHaveBeenCalledWith("Synced 28 missed data points");
       expect(store.entries).toHaveLength(1);
       expect(store.boluses).toHaveLength(2);
       expect(store.carbIntakes).toHaveLength(3);
       expect(store.bgChecks).toHaveLength(4);
       expect(store.notes).toHaveLength(5);
       expect(store.deviceEvents).toHaveLength(6);
+      expect(store.basalInjections).toHaveLength(7);
       store.destroy();
     });
 
@@ -2403,7 +2447,14 @@ describe("RealtimeStore capped merging", () => {
 describe("RealtimeStore backfill", () => {
   const NOW = Date.parse("2026-10-20T12:00:00Z");
   const MINUTE = 60_000;
-  const CARE_LISTS = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
+  const CARE_LISTS = [
+    "boluses",
+    "carbIntakes",
+    "bgChecks",
+    "notes",
+    "deviceEvents",
+    "basalInjections",
+  ] as const;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -2445,7 +2496,9 @@ describe("RealtimeStore backfill", () => {
 
   /** The `from` of each care list's read in the latest backfill, in minutes before now. */
   function careReadsFrom(): Record<(typeof CARE_LISTS)[number], number> {
-    const calls = api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500).slice(-5);
+    const calls = api.emptyPage.mock.calls
+      .filter(([, , limit]) => limit === 500)
+      .slice(-CARE_LISTS.length);
     return Object.fromEntries(
       CARE_LISTS.map((list, i) => [list, (Date.now() - Date.parse(calls[i][0])) / MINUTE])
     ) as Record<(typeof CARE_LISTS)[number], number>;
@@ -2488,7 +2541,9 @@ describe("RealtimeStore backfill", () => {
     store.handleCreate(event("bolus", "live"));
     vi.setSystemTime(NOW + 130 * MINUTE);
     expect(store.lacksRowsSince(0, "boluses")).toBe(true);
-    expect(store.lacksRowsSince(0, "carbIntakes", "bgChecks", "notes", "deviceEvents")).toBe(false);
+    expect(
+      store.lacksRowsSince(0, "carbIntakes", "bgChecks", "notes", "deviceEvents", "basalInjections")
+    ).toBe(false);
     expect(store.lacksRowsSince(0, "carbIntakes", "boluses")).toBe(true);
 
     await store.performBackfillIfNeeded(true);
@@ -2499,6 +2554,7 @@ describe("RealtimeStore backfill", () => {
       bgChecks: 12,
       notes: 12,
       deviceEvents: 12,
+      basalInjections: 12,
     });
     expect(store.readFailed("boluses")).toBe(false);
     expect(store.lacksRowsSince(0, "boluses")).toBe(false);
@@ -2527,11 +2583,13 @@ describe("RealtimeStore backfill", () => {
       doc: { _id: "a", type: "sgv", sgv: 100, mills: NOW + 8 * MINUTE },
     });
     await vi.advanceTimersByTimeAsync(100);
-    readServerClock(Date.now() + 10 * MINUTE, Date.now());
+    const asked = Date.now();
+    readServerClock(asked + 10 * MINUTE, asked);
 
     expect(store.timeSinceReading).toBe("2m ago");
 
-    readServerClock(Date.now(), Date.now());
+    const reset = Date.now();
+    readServerClock(reset, reset);
     store.destroy();
   });
 
@@ -2675,6 +2733,7 @@ describe("RealtimeStore backfill", () => {
       await vi.advanceTimersByTimeAsync(0);
 
       expect(careReadsFrom().boluses).toBe(24 * 60);
+      expect([store.statusRevision, store.treatmentRevision]).toEqual([1, 1]);
       store.destroy();
     });
 
@@ -2710,16 +2769,16 @@ describe("RealtimeStore backfill", () => {
       expect(store.statusRevision).toBeGreaterThan(statusRevision);
       expect(store.trackerActiveRevision).toBeGreaterThan(trackerActiveRevision);
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(5);
+      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(6);
 
       store.websocketClient.eventHandlers.relay_returned?.();
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(10);
+      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(12);
 
       store.websocketClient.eventHandlers.relay_returned?.();
       store.destroy();
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(10);
+      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(12);
       vi.mocked(Math.random).mockRestore();
     });
 
@@ -2763,8 +2822,28 @@ describe("RealtimeStore backfill", () => {
     const from = api.emptyPage.mock.calls
       .filter(([, , limit]) => limit === 500)
       .map(([start]) => (NOW - Date.parse(start)) / MINUTE);
-    expect(from).toEqual([2, 2, 2, 2, 2, 24 * 60]);
+    expect(from).toEqual([...CARE_LISTS.map(() => 2), 24 * 60]);
     expect(store.boluses).toEqual([{ id: "b1", mills }]);
+    store.destroy();
+  });
+
+  it("does not bring back a deleted reading when the next one arrives", async () => {
+    const store = await start();
+    const arrives = (id: string, sgv: number) =>
+      store.handleCreate({
+        colName: "entries",
+        doc: { _id: id, type: "sgv", sgv, mills: Date.now() },
+      });
+    arrives("deleted", 120);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(store.entries.map((entry) => entry._id)).toEqual(["deleted"]);
+
+    await store.performBackfillIfNeeded(true);
+    expect(store.entries).toEqual([]);
+    arrives("next", 130);
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(store.entries.map((entry) => entry._id)).toEqual(["next"]);
     store.destroy();
   });
 
@@ -2899,7 +2978,9 @@ describe("RealtimeStore backfill", () => {
     await store.performBackfillIfNeeded(true);
 
     expect(store.readFailed("boluses")).toBe(true);
-    expect(store.readFailed("carbIntakes", "bgChecks", "notes", "deviceEvents")).toBe(false);
+    expect(
+      store.readFailed("carbIntakes", "bgChecks", "notes", "deviceEvents", "basalInjections")
+    ).toBe(false);
     expect(store.deviceEvents).toEqual([{ id: "c1", mills: NOW }]);
     store.destroy();
   });
@@ -3213,6 +3294,7 @@ describe("RealtimeStore starting reads", () => {
       "bgChecks",
       "notes",
       "deviceEvents",
+      "basalInjections",
       "trackers",
       "notifications",
     ] as const;
@@ -3324,7 +3406,14 @@ describe("RealtimeStore starting reads", () => {
     const refusal = (status: number) => new ApiException("Refused", status, "", {}, null);
     const failedLists = (store: TestStore) => READ_LISTS.filter((list) => store.readFailed(list));
     /** The day-record lists in the order the first load reads them. */
-    const RECORD_LISTS = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
+    const RECORD_LISTS = [
+      "boluses",
+      "carbIntakes",
+      "bgChecks",
+      "notes",
+      "deviceEvents",
+      "basalInjections",
+    ] as const;
 
     async function start(): Promise<TestStore> {
       const { store } = connectingStore();
@@ -3770,6 +3859,7 @@ describe("RealtimeStore starting reads", () => {
       ["bgCheck", "bgChecks"],
       ["note", "notes"],
       ["deviceEvent", "deviceEvents"],
+      ["basalInjection", "basalInjections"],
     ] as const)(
       "shows a %s event in a failed list, which stays failed",
       async (recordType, list) => {

@@ -43,9 +43,20 @@ public static class TreatmentUploadedEventType
     {
         var uploaded = Of(record);
         return !bolus.Automatic
-            && (string.Equals(uploaded, TreatmentTypes.Smb, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(uploaded, TreatmentTypes.AutomaticBolus, StringComparison.OrdinalIgnoreCase))
+            && (TreatmentTypes.Is(uploaded, TreatmentTypes.Smb)
+                || TreatmentTypes.Is(uploaded, TreatmentTypes.AutomaticBolus))
             ? null
             : uploaded;
     }
+
+    /// <summary>
+    /// The event type <paramref name="calculation"/>, made for <paramref name="bolus"/>, was uploaded with as a treatment, or
+    /// null for a pump connector's. One stored before the type was kept is known by its bolus, which only an upload links
+    /// to it under the same id.
+    /// </summary>
+    public static string? For(BolusCalculation calculation, Bolus? bolus) =>
+        Of(calculation.AdditionalProperties)
+        ?? (bolus?.BolusCalculationId == calculation.Id && calculation.LegacyId is { Length: > 0 } id && bolus.LegacyId == id
+            ? TreatmentTypes.BolusWizard
+            : null);
 }

@@ -218,6 +218,22 @@ describe("keepSummaryFresh on a reading", () => {
     expect(summary.read).not.toHaveBeenCalled();
   });
 
+  it("reads once for a reading without a value, for which the summary has no current reading", async () => {
+    const answerReads = openReads();
+    startLoading();
+    land(Date.now());
+    expect(summary.read).not.toHaveBeenCalled();
+
+    source.currentEntry = { mills: 1000, sgv: 0 };
+    flushSync();
+    expect(summary.read).toHaveBeenCalledTimes(1);
+    await answerReads(Date.now() + 1);
+    await vi.advanceTimersByTimeAsync(SUMMARY_CHECK_MS);
+
+    expect(summary.read).toHaveBeenCalledTimes(1);
+    expect(store.currentGlucoseStatus(source.currentEntry)).toBeUndefined();
+  });
+
   it("leaves the first load as the only request", () => {
     summary.ready = false;
     summary.loading = true;
@@ -546,10 +562,10 @@ describe("keepSummaryFresh on other records", () => {
 describe("keepSummaryFresh with no event", () => {
   beforeEach(() => landRefreshFor(1000));
 
-  it("refreshes a summary that has reached its largest age", async () => {
+  it("refreshes a summary once it is 5 minutes old", async () => {
     startWithReading(1000);
 
-    await vi.advanceTimersByTimeAsync(SUMMARY_MAX_AGE_MS - 1);
+    await vi.advanceTimersByTimeAsync(5 * 60_000 - 1);
     expect(summary.read).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
 

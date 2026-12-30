@@ -84,8 +84,7 @@ public class MyFitnessPalAuthTokenProvider(
         if (!string.IsNullOrWhiteSpace(config.RefreshToken))
         {
             _logger.LogInformation(
-                "Refreshing MyFitnessPal token for account {Username} (attempt {Attempt})",
-                config.Username,
+                "Refreshing MyFitnessPal token (attempt {Attempt})",
                 attempt + 1);
 
             var (refreshed, _) = await PostTokenRequestAsync(
@@ -107,14 +106,13 @@ public class MyFitnessPalAuthTokenProvider(
         if (string.IsNullOrWhiteSpace(config.Password))
         {
             _logger.LogError("MyFitnessPal refresh token is unusable and no password is configured");
-            if (AttemptRefusedCredentials)
+            if (AttemptRefusedCredentials || string.IsNullOrWhiteSpace(config.RefreshToken))
                 RecordLoginAnswer(ConnectorSyncReason.SignInReconnectRequired);
             return (null, false);
         }
 
         _logger.LogInformation(
-            "Authenticating with MyFitnessPal for account {Username} (attempt {Attempt})",
-            config.Username,
+            "Authenticating with MyFitnessPal (attempt {Attempt})",
             attempt + 1);
 
         return await PostTokenRequestAsync(

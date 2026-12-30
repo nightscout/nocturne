@@ -36,6 +36,7 @@ public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses, 
     {
         processing.SanitizeNamed(record, named);
         record.Device ??= string.Empty;
+        LegacyRetime.ToCreatedAt(record, named);
     }
 
     protected override void Retime(DeviceStatus record) => LegacyRetime.Release(record);
@@ -43,8 +44,12 @@ public sealed class DeviceStatusSocketCollection(IDeviceStatusService statuses, 
     protected override async Task<IReadOnlyList<DeviceStatus>> GetAsync(string id, CancellationToken cancellationToken) =>
         NoneOrOne(await statuses.GetDeviceStatusByIdAsync(id, cancellationToken));
 
-    protected override async Task<IReadOnlyList<DeviceStatus>> GetUploadedAsync(string id, CancellationToken cancellationToken) =>
-        NoneOrOne(await statuses.GetDeviceStatusByUploadedIdAsync(id, cancellationToken));
+    protected override async Task<IReadOnlyList<DeviceStatus>> GetUploadedAsync(
+        DeviceStatus record, string id, CancellationToken cancellationToken)
+    {
+        await statuses.SettleServedIdsAsync([record], cancellationToken);
+        return NoneOrOne(await statuses.GetDeviceStatusByUploadedIdAsync(record.Id ?? id, cancellationToken));
+    }
 
     protected override async Task<IReadOnlyList<DeviceStatus>> CreateAsync(
         DeviceStatus record, CancellationToken cancellationToken) =>

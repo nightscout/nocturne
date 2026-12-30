@@ -50,6 +50,21 @@ public static class RecreationBlockStore
         where TEntity : class =>
         HeldSinceAsync<TEntity>(db, kind, keys, dataSource, ct);
 
+    /// <summary>When the record behind each of <paramref name="legacyIds"/> that a block holds was deleted, by the id in its stored form.</summary>
+    public static async Task<IReadOnlyDictionary<string, DateTime>> ErasedAtAsync<TEntity>(
+        this NocturneDbContext db, IEnumerable<string> legacyIds, CancellationToken ct = default)
+        where TEntity : class
+    {
+        var table = TableOf<TEntity>(db);
+        var asked = LegacyKeyCase.LookupForms<TEntity>(legacyIds);
+        return (await db.RecreationBlocks.AsNoTracking()
+                .Where(b => b.RecordTable == table && b.KeyKind == RecreationBlockKind.LegacyId && asked.Contains(b.Key))
+                .Select(b => new { b.Key, b.DeletedAt })
+                .ToListAsync(ct))
+            .GroupBy(b => LegacyKeyCase.Stored<TEntity>(b.Key)!, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.Min(b => b.DeletedAt), StringComparer.Ordinal);
+    }
+
     private static async Task<IReadOnlySet<string>> HeldAsync<TEntity>(
         NocturneDbContext db, string kind, IEnumerable<string> keys, string? dataSource, CancellationToken ct)
         where TEntity : class =>
@@ -115,14 +130,19 @@ public static class RecreationBlockStore
     /// <summary>
     /// Removes the blocks <paramref name="selector"/> names from <typeparamref name="TEntity"/>'s table,
     /// as a re-import release clears the user tombstones of the same rows, with the blocks of the
-    /// status extras that share their correlation id: extras carry no source of their own and are
-    /// released with the snapshots they came with, as <c>V4RecordTables.StatusExtrasLeftBy</c> releases
-    /// their tombstones.
+    /// status extras that share their correlation id, which are released with the snapshots they came with,
+    /// as <c>V4RecordTables.StatusExtrasLeftBy</c> releases their tombstones.
     /// </summary>
     public static async Task ReleaseAsync<TEntity>(
         this NocturneDbContext db, RecordSelector selector, CancellationToken ct = default)
         where TEntity : class
     {
+        // A block holds no time of its record. One released beyond the part's start lets its sender send the record again,
+        // and the sender knows where the part starts.
+        if (selector is RecordSelector.BySource { Part: { } part }
+            && (V4RecordTables.ModelOf(typeof(TEntity)) is not { } model || !part.Kinds.ContainsKey(model)))
+            return;
+
         var table = TableOf<TEntity>(db);
         var blocks = db.RecreationBlocks.Where(b => b.RecordTable == table);
         var released = selector switch
@@ -202,12 +222,14 @@ public static class RecreationBlockStore
             var keys = new List<(string, string)> { (RecreationBlockKind.Id, "d.id::text") };
             if (Column(nameof(ILegacyIdentified.LegacyId)) is { } legacyId)
                 keys.Add((RecreationBlockKind.LegacyId, $"NULLIF({legacyId}, '')"));
+            if (typeof(IWireHashedKey).IsAssignableFrom(type.ClrType))
+                keys.AddRange(WireNames(Column).Select(name => (RecreationBlockKind.LegacyId, name)));
             if (Column(nameof(IOriginalIdentified.OriginalId)) is { } originalId)
                 keys.Add((RecreationBlockKind.OriginalId, $"NULLIF({originalId}, '')"));
             // A sleep session has both, and its key is (Source, OriginalId): its data_source is only the connector.
             var dataSource = typeof(ISourcedEntity).IsAssignableFrom(type.ClrType)
                 ? Column(nameof(ISourcedEntity.DataSource))
-                : Column("Source") ?? Column(nameof(ISourcedEntity.DataSource));
+                : Column("Source") ?? Column(nameof(ISourcedEntity.DataSource)) ?? Column("ExternalSource");
             if (typeof(ISyncDedupable).IsAssignableFrom(type.ClrType)
                 && dataSource is not null
                 && Column(nameof(ISyncDedupable.SyncIdentifier)) is { } syncIdentifier)
@@ -223,6 +245,28 @@ public static class RecreationBlockStore
             return new Source(table, keys, dataSource ?? "NULL::text", device ?? "NULL::text", writer ?? "NULL::uuid",
                 columns.Distinct(StringComparer.Ordinal).ToList());
         }
+
+        /// <summary>
+        /// The ids Nightscout may hold a treatment under beside its legacy id: the hash of that id, the prefix of a uuid,
+        /// the hash its split-off carbs go under, and the row's own uuid and its prefix. A block of the legacy id kind holds
+        /// each, since a pull that finds no row for such an id writes the document under that id itself.
+        /// </summary>
+        /// <remarks><see cref="Services.WireHashBackfill"/> gives the blocks stored before this the same ids.</remarks>
+        private static IEnumerable<string> WireNames(Func<string, string?> column)
+        {
+            yield return column(nameof(IWireHashedKey.LegacyIdHash))!;
+            yield return UuidPrefix(column(nameof(ILegacyIdentified.LegacyId))!);
+            yield return "d.id::text";
+            yield return UuidPrefix("d.id::text");
+            if (column(nameof(CarbIntakeEntity.SplitCarbsHash)) is { } splitCarbs)
+                yield return splitCarbs;
+        }
+
+        /// <summary><see cref="MongoObjectId.FromGuid"/> of a uuid in either spelling, or null for any other id.</summary>
+        /// <remarks>It holds no brace, which the statements around it would read as a parameter.</remarks>
+        private static string UuidPrefix(string sql) =>
+            $"CASE WHEN length({sql}) IN (32, 36) AND length(replace({sql}, '-', '')) = 32 AND replace({sql}, '-', '') ~* '^[0-9a-f]+$' "
+            + $"THEN left(replace(lower({sql}), '-', ''), 24) END";
 
         /// <summary>
         /// An <c>INSERT</c> of a block for each identity of the rows of <paramref name="from"/>, aliased

@@ -1,7 +1,10 @@
+using System.ComponentModel.DataAnnotations.Schema;
 using System.Linq.Expressions;
+using System.Reflection;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Mappers;
 
 namespace Nocturne.Infrastructure.Data.Extensions;
@@ -16,6 +19,11 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// The source, the one a connector displaced into the metadata (<see cref="StateSpanMetadataExtensions.OriginSourceKey"/>)
 /// and the credential that wrote the row are withheld. <c>enteredBy</c> and the other names an uploader typed into the
 /// metadata are part of the span and are served, as its state and times are.
+/// <para>
+/// A profile activation is a span of the same kind, marked by <see cref="ProfileActivationEntity.ReopenedIntoWindow"/>.
+/// Its source is also what tells whose activations end one another and which one applies, so a read of activations keeps it
+/// and the answer leaves it out (<see cref="Core.Models.V4.ProfileActivation.ServedDataSource"/>).
+/// </para>
 /// </remarks>
 public static class WithheldSpanSources
 {
@@ -77,28 +85,39 @@ public static class WithheldSpanSources
             ? spans
             : spans.Select(WithSourceWithheld);
 
-    internal static readonly Expression<Func<StateSpanEntity, StateSpanEntity>> WithSourceWithheld = s => new StateSpanEntity
+    /// <inheritdoc cref="WithSourcesShownTo(IQueryable{StateSpanEntity}, NocturneDbContext)"/>
+    internal static IQueryable<ProfileActivationEntity> WithSourcesShownTo(
+        this IQueryable<ProfileActivationEntity> activations, NocturneDbContext db) =>
+        !db.HistoryClamped ? activations : activations.Select(ActivationWithSourceWithheld);
+
+    /// <inheritdoc cref="WhoseSourceIsShownTo(IQueryable{StateSpanEntity}, NocturneDbContext)"/>
+    internal static IQueryable<ProfileActivationEntity> WhoseSourceIsShownTo(
+        this IQueryable<ProfileActivationEntity> activations, NocturneDbContext db) =>
+        db.HistoryClamped ? activations.Where(a => !a.ReopenedIntoWindow) : activations;
+
+    internal static readonly Expression<Func<StateSpanEntity, StateSpanEntity>> WithSourceWithheld =
+        Withholding<StateSpanEntity>(
+            nameof(StateSpanEntity.ReopenedIntoWindow), nameof(StateSpanEntity.Source), nameof(StateSpanEntity.WriterGrantId));
+
+    internal static readonly Expression<Func<ProfileActivationEntity, ProfileActivationEntity>> ActivationWithSourceWithheld =
+        Withholding<ProfileActivationEntity>(
+            nameof(ProfileActivationEntity.ReopenedIntoWindow), nameof(ProfileActivationEntity.DataSource),
+            nameof(ProfileActivationEntity.WriterGrantId));
+
+    /// <summary>Every column of a row, but <paramref name="withheld"/> null where <paramref name="mark"/> is set.</summary>
+    private static Expression<Func<T, T>> Withholding<T>(string mark, params string[] withheld)
+        where T : class, new()
     {
-        Id = s.Id,
-        TenantId = s.TenantId,
-        Category = s.Category,
-        State = s.State,
-        StartTimestamp = s.StartTimestamp,
-        EndTimestamp = s.EndTimestamp,
-        Source = s.ReopenedIntoWindow ? null : s.Source,
-        WriterGrantId = s.ReopenedIntoWindow ? null : s.WriterGrantId,
-        MetadataJson = s.MetadataJson,
-        LegacyId = s.LegacyId,
-        SupersededById = s.SupersededById,
-        ReopenedIntoWindow = s.ReopenedIntoWindow,
-        IsDuplicate = s.IsDuplicate,
-        WrittenLive = s.WrittenLive,
-        UpstreamFingerprint = s.UpstreamFingerprint,
-        WriteBackSentFingerprint = s.WriteBackSentFingerprint,
-        DeletedAt = s.DeletedAt,
-        CreatedAt = s.CreatedAt,
-        UpdatedAt = s.UpdatedAt,
-        SysCreatedAt = s.SysCreatedAt,
-        SysUpdatedAt = s.SysUpdatedAt,
-    };
+        var row = Expression.Parameter(typeof(T), "row");
+        return Expression.Lambda<Func<T, T>>(
+            Expression.MemberInit(
+                Expression.New(typeof(T)),
+                typeof(T).GetProperties(BindingFlags.Public | BindingFlags.Instance)
+                    .Where(p => p.CanWrite && p.GetCustomAttribute<NotMappedAttribute>() is null)
+                    .Select(p => Expression.Bind(p, withheld.Contains(p.Name)
+                        ? Expression.Condition(
+                            Expression.Property(row, mark), Expression.Constant(null, p.PropertyType), Expression.Property(row, p))
+                        : Expression.Property(row, p)))),
+            row);
+    }
 }

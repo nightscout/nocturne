@@ -113,6 +113,19 @@ public interface IConnectorFoodEntryRepository
         CancellationToken ct = default);
 
     /// <summary>
+    /// Marks the entries of <paramref name="connectorSource"/> stored under <paramref name="externalEntryIds"/> as
+    /// <see cref="MarkMissingAsDeletedAsync"/> does, for entries the source says that it deleted. Beside the pending
+    /// ones it takes those matched to a carb intake that is deleted, so that one the source sends again is matched to
+    /// its new carbs.
+    /// </summary>
+    /// <returns>The ids of the entries marked.</returns>
+    Task<IReadOnlyList<Guid>> MarkDeletedAsync(
+        string connectorSource,
+        IReadOnlyCollection<string> externalEntryIds,
+        DateTimeOffset resolvedAt,
+        CancellationToken ct = default);
+
+    /// <summary>
     /// The entries of <paramref name="connectorSource"/> consumed in <c>[from, to)</c> that are not
     /// withdrawn, whatever else their status.
     /// </summary>
@@ -174,7 +187,7 @@ public interface IConnectorFoodEntryRepository
         string connectorSource, DateTime? since, DateTime last24Hours, CancellationToken ct = default);
 
     /// <summary>
-    /// Erases every entry of <paramref name="connectorSource"/>. With <paramref name="keepOut"/> each
+    /// Erases every entry of <paramref name="connectorSource"/>, or those consumed from <paramref name="since"/> on. With <paramref name="keepOut"/> each
     /// leaves a block that stops a resync re-creating it; without, the source's blocks are released too.
     /// </summary>
     /// <remarks>
@@ -182,7 +195,8 @@ public interface IConnectorFoodEntryRepository
     /// leaves a withdrawn row with its ids, time and carbs, which names the carb intake. <see cref="UpsertAsync"/> matches
     /// the entry to it again when the source reports the entry as it was, so the person is not asked for it twice.
     /// </remarks>
-    Task<ConnectorFoodEntryPurge> PurgeSourceAsync(string connectorSource, bool keepOut, CancellationToken ct = default);
+    Task<ConnectorFoodEntryPurge> PurgeSourceAsync(
+        string connectorSource, bool keepOut, DateTime? since = null, CancellationToken ct = default);
 }
 
 /// <summary>What a purge of a source's entries erased.</summary>

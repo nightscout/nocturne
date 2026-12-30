@@ -8,6 +8,7 @@ using Nocturne.API.Middleware;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models.Identity;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -23,7 +24,7 @@ public sealed class RoleControllerNameCollisionTests
     {
         _roles
             .Setup(s => s.GetRoleHoldersAsync(It.IsAny<Guid>(), It.IsAny<DateTime?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new RoleHolders([], [], [], new HashSet<Guid>()));
+            .ReturnsAsync(new RoleHolders([], [], new HashSet<Guid>()));
         _roles
             .Setup(s => s.GetRoleByIdAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CancellationToken>()))
@@ -79,12 +80,12 @@ public sealed class RoleControllerNameCollisionTests
         var roleId = Guid.CreateVersion7();
         _roles
             .Setup(s => s.UpdateRoleAsync(
-                _tenantId, roleId, "Day Shift", null, It.IsAny<List<string>>(), It.IsAny<IReadOnlyList<string>>(),
-                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
+                _tenantId, roleId, "Day Shift", null, It.IsAny<List<string>>(), It.IsAny<TenantRoleRead>(),
+                It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CallerStanding?>(), It.IsAny<Func<IReadOnlyList<string>, bool>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
 
         var result = await BuildController()
-            .UpdateRole(roleId, new UpdateRoleRequest("Day Shift", null, ["glucose.read"]), TestPublicAccessCache.Create(), CancellationToken.None);
+            .UpdateRole(roleId, new UpdateRoleRequest("Day Shift", null, ["glucose.read"]), CancellationToken.None);
 
         ShouldBeConflictProblem(result, refusal);
     }
@@ -100,8 +101,8 @@ public sealed class RoleControllerNameCollisionTests
         _roles
             .Setup(s => s.UpdateRoleAsync(
                 _tenantId, roleId, "Nights", null, It.IsAny<List<string>>(),
-                It.Is<IReadOnlyList<string>>(read => read.SequenceEqual(new[] { "glucose.read" })),
-                It.IsAny<IReadOnlyCollection<string>>(), It.Is<CallerStanding?>(c => c != null && c.SubjectId == editor), It.IsAny<CancellationToken>()))
+                It.Is<TenantRoleRead>(read => read.Permissions.SequenceEqual(new[] { "glucose.read" })),
+                It.IsAny<IReadOnlyCollection<string>>(), It.Is<CallerStanding?>(c => c != null && c.SubjectId == editor), It.IsAny<Func<IReadOnlyList<string>, bool>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
         var controller = BuildController();
         controller.HttpContext.Items["AuthContext"] = new AuthContext
@@ -117,7 +118,7 @@ public sealed class RoleControllerNameCollisionTests
             .StoreOn(controller.HttpContext);
 
         var result = await controller
-            .UpdateRole(roleId, new UpdateRoleRequest("Nights", null, ["glucose.read"]), TestPublicAccessCache.Create(), CancellationToken.None);
+            .UpdateRole(roleId, new UpdateRoleRequest("Nights", null, ["glucose.read"]), CancellationToken.None);
 
         ShouldBeConflictProblem(result, refusal);
     }
@@ -143,7 +144,7 @@ public sealed class RoleControllerNameCollisionTests
             .Setup(s => s.DeleteRoleAsync(_tenantId, roleId, It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(refusal);
 
-        var result = await BuildController().DeleteRole(roleId, TestPublicAccessCache.Create(), CancellationToken.None);
+        var result = await BuildController().DeleteRole(roleId, CancellationToken.None);
 
         result.ShouldBeProblem(StatusCodes.Status400BadRequest, code, detail).Title.Should().Be(code);
     }
@@ -175,12 +176,12 @@ public sealed class RoleControllerNameCollisionTests
         new RequestMembership(person, _tenantId, null).StoreOn(controller.HttpContext);
 
         await controller.UpdateRole(
-            roleId, new UpdateRoleRequest("Nights", null, []), TestPublicAccessCache.Create(), CancellationToken.None);
+            roleId, new UpdateRoleRequest("Nights", null, []), CancellationToken.None);
 
         _roles.Verify(
             s => s.UpdateRoleAsync(
-                _tenantId, roleId, "Nights", null, It.IsAny<List<string>>(), It.IsAny<IReadOnlyList<string>>(),
-                It.IsAny<IReadOnlyCollection<string>>(), null, It.IsAny<CancellationToken>()),
+                _tenantId, roleId, "Nights", null, It.IsAny<List<string>>(), It.IsAny<TenantRoleRead>(),
+                It.IsAny<IReadOnlyCollection<string>>(), null, It.IsAny<Func<IReadOnlyList<string>, bool>?>(), It.IsAny<CancellationToken>()),
             Times.Once);
     }
 
@@ -208,11 +209,11 @@ public sealed class RoleControllerNameCollisionTests
         _roles
             .Setup(s => s.UpdateRoleAsync(
                 It.IsAny<Guid>(), It.IsAny<Guid>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<List<string>>(),
-                It.IsAny<IReadOnlyList<string>>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CallerStanding?>(), It.IsAny<CancellationToken>()))
+                It.IsAny<TenantRoleRead>(), It.IsAny<IReadOnlyCollection<string>>(), It.IsAny<CallerStanding?>(), It.IsAny<Func<IReadOnlyList<string>, bool>?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((SaveRoleResult?)null);
 
         var result = await BuildController()
-            .UpdateRole(Guid.CreateVersion7(), new UpdateRoleRequest("x", null, ["glucose.read"]), TestPublicAccessCache.Create(), CancellationToken.None);
+            .UpdateRole(Guid.CreateVersion7(), new UpdateRoleRequest("x", null, ["glucose.read"]), CancellationToken.None);
 
         result.Should().BeOfType<NotFoundResult>();
     }

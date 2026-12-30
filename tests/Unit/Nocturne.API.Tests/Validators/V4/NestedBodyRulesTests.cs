@@ -44,6 +44,23 @@ public class NestedBodyRulesTests
     }
 
     [Fact]
+    public void A_tracker_definition_holds_its_most_notifications_and_no_more()
+    {
+        var most = Enumerable.Range(0, CreateNotificationThresholdRequestValidator.MaxPerTracker)
+            .Select(_ => new CreateNotificationThresholdRequest()).ToList();
+        List<CreateNotificationThresholdRequest> more = [.. most, new()];
+
+        Errors(new CreateTrackerDefinitionRequestValidator(), new CreateTrackerDefinitionRequest { Name = "Sensor", NotificationThresholds = most })
+            .Should().BeEmpty();
+        Errors(new UpdateTrackerDefinitionRequestValidator(), new UpdateTrackerDefinitionRequest { NotificationThresholds = most })
+            .Should().BeEmpty();
+        Errors(new CreateTrackerDefinitionRequestValidator(), new CreateTrackerDefinitionRequest { Name = "Sensor", NotificationThresholds = more })
+            .Should().Contain("NotificationThresholds");
+        Errors(new UpdateTrackerDefinitionRequestValidator(), new UpdateTrackerDefinitionRequest { NotificationThresholds = more })
+            .Should().Contain("NotificationThresholds");
+    }
+
+    [Fact]
     public void An_imported_food_name_longer_than_the_food_column_is_refused()
     {
         var entry = new ConnectorFoodEntryImport { Food = new ConnectorFoodImport { Name = new string('a', ColumnLengths.Food.Name + 1) } };
@@ -181,6 +198,20 @@ public class NestedBodyRulesTests
 
         Errors(new SetGlucoseProcessingSourceDefaultsRequestValidator(), request)
             .Should().Equal(accepted ? [] : ["Rules[0].Processing"]);
+    }
+
+    [Fact]
+    public void A_list_of_source_defaults_and_each_text_in_it_is_bounded()
+    {
+        var validator = new SetGlucoseProcessingSourceDefaultsRequestValidator();
+        SetGlucoseProcessingSourceDefaultsRequest Of(int count, int length) => new()
+        {
+            Rules = [.. Enumerable.Range(0, count).Select(_ => SourceDefault(new string('a', length), "device"))],
+        };
+
+        Errors(validator, Of(100, 256)).Should().BeEmpty();
+        Errors(validator, Of(101, 10)).Should().Equal("Rules");
+        Errors(validator, Of(1, 257)).Should().Equal("Rules[0].Match");
     }
 
     [Fact]

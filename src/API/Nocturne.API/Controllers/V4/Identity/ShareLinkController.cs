@@ -1,8 +1,10 @@
+using System.Text.Json.Serialization;
 using Nocturne.API.Authorization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Identity;
 using OpenApi.Remote.Attributes;
 using Nocturne.API.Models.Responses;
@@ -122,6 +124,12 @@ public class ShareLinkController : ControllerBase
     /// <c>share_link_on</c>) while the link is on, so a link that was turned on meanwhile keeps working. Without it, a
     /// link that is off is turned on and a link that is on is replaced.
     /// </param>
+    /// <param name="linkCreatedAt">
+    /// The <see cref="ShareLinkDto.LinkCreatedAt"/> of the link the caller means to replace, which makes
+    /// <paramref name="replace"/> true unless it is given. While a link made at another time is on, the change is
+    /// refused (409, <c>share_link_replaced</c>), so a link the caller has not read keeps working. Without it,
+    /// whichever link is on is replaced.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     [HttpPost("rotate")]
     [RequireInteractiveSession]
@@ -131,7 +139,9 @@ public class ShareLinkController : ControllerBase
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<ShareLinkDto>> RotateShareLink(
-        [FromQuery] bool? replace = null, CancellationToken ct = default)
+        [FromQuery] bool? replace = null,
+        [FromQuery] DateTime? linkCreatedAt = null,
+        CancellationToken ct = default)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
@@ -140,10 +150,10 @@ public class ShareLinkController : ControllerBase
             return dated;
 
         return await ChangeAsync(
-            link => IntentRefusal(link, replace)
+            link => IntentRefusal(link, replace, linkCreatedAt)
                 ?? this.SharingRefusal(link.Enabled ? link.Scopes : link.NewLinkScopes, link.FullHistory),
             allows => _shareLinkService.RotateAsync(_tenantAccessor.TenantId, allows, HttpContext.MemberCaller(), ct),
-            () => RotateShareLink(replace, ct), ct);
+            () => RotateShareLink(replace, linkCreatedAt, ct), ct);
     }
 
     /// <summary>Disable public sharing and invalidate the current link.</summary>
@@ -205,13 +215,51 @@ public class ShareLinkController : ControllerBase
     [HttpPut("scopes")]
     [RequireInteractiveSession]
     [RequireScope(Scope.SharingManage)]
+    [ProducesResponseType(typeof(ShareLinkDto), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
+    public Task<ActionResult<ShareLinkDto>> SetShareLinkScopes(
+        [FromBody] SetShareScopesRequest request, CancellationToken ct) =>
+        ChangeScopesAsync(
+            _ => request.Scopes,
+            allows => _shareLinkService.SetScopesAsync(
+                _tenantAccessor.TenantId, request.Scopes, allows, HttpContext.MemberCaller(), ct),
+            () => SetShareLinkScopes(request, ct), ct);
+
+    /// <summary>
+    /// Turn one data category of the link on or off, and leave the others as they are stored, whatever the caller last
+    /// read. Judged on what the link then shares, and refused, as the full list is (<c>PUT /api/v4/share/scopes</c>).
+    /// A category that is already as asked for stays so.
+    /// </summary>
+    /// <param name="scope">The category, one of <c>shareableScopes</c>.</param>
+    /// <param name="request">Whether the link shares it.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpPut("scopes/{scope}")]
+    [RequireInteractiveSession]
+    [RequireScope(Scope.SharingManage)]
     [RemoteCommand(Invalidates = ["GetShareLink"])]
     [ProducesResponseType(typeof(ShareLinkDto), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<ActionResult<ShareLinkDto>> SetShareLinkScopes(
-        [FromBody] SetShareScopesRequest request, CancellationToken ct)
+    public Task<ActionResult<ShareLinkDto>> SetShareLinkScope(
+        string scope, [FromBody] SetShareScopeRequest request, CancellationToken ct) =>
+        ChangeScopesAsync(
+            link => ShareLinkService.Switched(link.Scopes, scope, request.Shared),
+            allows => _shareLinkService.SwitchScopeAsync(
+                _tenantAccessor.TenantId, scope, request.Shared, allows, HttpContext.MemberCaller(), ct),
+            () => SetShareLinkScope(scope, request, ct), ct);
+
+    /// <summary>
+    /// <see cref="ChangeAsync"/> for a change after which the link shares <paramref name="result"/> of the link it
+    /// changes.
+    /// </summary>
+    private async Task<ActionResult<ShareLinkDto>> ChangeScopesAsync(
+        Func<ShareLinkDto, IReadOnlyList<string>> result,
+        Func<Func<ShareLinkDto, bool>?, Task<ShareLinkDto?>> change,
+        Func<Task<ActionResult<ShareLinkDto>>> again,
+        CancellationToken ct)
     {
         if (await HttpContext.IsCallerInactiveAsync(ct))
             return Challenge();
@@ -222,11 +270,9 @@ public class ShareLinkController : ControllerBase
         try
         {
             return await ChangeAsync(
-                link => LinkOffRefusal(link, ShareLinkProblemCodes.ChangeWhileOffDetail) ?? this.SharingRefusal(
-                    request.Scopes, link.FullHistory && request.Scopes.Except(link.Scopes).Any()),
-                allows => _shareLinkService.SetScopesAsync(
-                    _tenantAccessor.TenantId, request.Scopes, allows, HttpContext.MemberCaller(), ct),
-                () => SetShareLinkScopes(request, ct), ct);
+                link => LinkOffRefusal(link, ShareLinkProblemCodes.ChangeWhileOffDetail)
+                    ?? this.SharingRefusal(result(link), link.FullHistory && result(link).Except(link.Scopes).Any()),
+                change, again, ct);
         }
         catch (ArgumentException)
         {
@@ -268,16 +314,33 @@ public class ShareLinkController : ControllerBase
             ? null
             : this.ProblemWithCode(ShareLinkProblemCodes.LinkOff, detail, StatusCodes.Status409Conflict);
 
-    /// <summary>The 409 for a caller of rotate who takes the link for on while it is off, or for off while it is on.</summary>
-    private ObjectResult? IntentRefusal(ShareLinkDto link, bool? replace) => replace switch
+    /// <summary>
+    /// The 409 for a caller of rotate who takes the link for on while it is off, for off while it is on, or for another
+    /// link than the one that is on.
+    /// </summary>
+    private ObjectResult? IntentRefusal(ShareLinkDto link, bool? replace, DateTime? linkCreatedAt)
     {
-        true => LinkOffRefusal(link, "Public access is off, so there is no link to replace."),
+        if (!link.Enabled)
+            return replace ?? linkCreatedAt is not null
+                ? LinkOffRefusal(link, "Public access is off, so there is no link to replace.")
+                : null;
+
         // A link read with its URL is the one this request made (IShareLinkService.RotateAsync).
-        false when link is { Enabled: true, Url: null } => this.ProblemWithCode(
-            ShareLinkProblemCodes.LinkOn, "Public access is already on, so the link was not replaced.",
-            StatusCodes.Status409Conflict),
-        _ => null,
-    };
+        if (link.Url is not null)
+            return null;
+
+        if (replace == false)
+            return this.ProblemWithCode(
+                ShareLinkProblemCodes.LinkOn, "Public access is already on, so the link was not replaced.",
+                StatusCodes.Status409Conflict);
+
+        // In milliseconds, since a caller may have read the time into a type that holds no more.
+        return linkCreatedAt is { } meant && link.LinkCreatedAt?.ToMills() != meant.ToMills()
+            ? this.ProblemWithCode(
+                ShareLinkProblemCodes.LinkReplaced, "The link was replaced elsewhere, so the link that is on now was not changed.",
+                StatusCodes.Status409Conflict)
+            : null;
+    }
 
     /// <summary>What the link shows anyone who has it: nothing while it is off.</summary>
     private static IReadOnlyList<string> SharedNow(ShareLinkDto link) => link.Enabled ? link.Scopes : [];
@@ -294,6 +357,9 @@ public static class ShareLinkProblemCodes
     /// <summary>The caller turns the link on, and it is on.</summary>
     public const string LinkOn = "share_link_on";
 
+    /// <summary>The caller replaces a link, and another link is on.</summary>
+    public const string LinkReplaced = "share_link_replaced";
+
     /// <summary>The detail of <see cref="LinkOff"/> for a change to what the link shares.</summary>
     public const string ChangeWhileOffDetail = "Public access is off. Turn it on before you change what the link shares.";
 }
@@ -301,3 +367,5 @@ public static class ShareLinkProblemCodes
 public record SetShareFullHistoryRequest(bool FullHistory);
 
 public record SetShareScopesRequest(List<string> Scopes);
+
+public record SetShareScopeRequest([property: JsonRequired] bool Shared);

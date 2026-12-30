@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.API.Multitenancy;
 using Microsoft.AspNetCore.Http.Connections.Client;
 using Microsoft.AspNetCore.SignalR.Client;
@@ -61,108 +62,137 @@ public class NocturneRemoteConnectorBackgroundService
         var tenants = await _activeTenants.GetAsync(cancellationToken);
         await StopInactiveListenersAsync(_hubConnections, tenants, StopAndDisposeAsync);
 
-        foreach (var tenant in tenants)
+        await StartListenersAsync(tenants, StartListenerForTenantAsync, cancellationToken);
+    }
+
+    private async Task StartListenerForTenantAsync(ActiveTenant tenant, CancellationToken cancellationToken)
+    {
+        // Reconnection is infinite, so anything short of Disconnected is still a live listener.
+        await ListenerNeedsStartAsync(
+            _hubConnections, tenant.Id, tenant.Slug,
+            c => c.State != HubConnectionState.Disconnected, StopAndDisposeAsync);
+
+        await using var tenantScope = TenantJobScope.Open(
+            _serviceProvider,
+            new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, true, IsDemo: false),
+            AuditEndpoint);
+
+        var loader = tenantScope.ServiceProvider
+            .GetRequiredService<IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>>();
+
+        NocturneRemoteConnectorConfiguration config;
+        try
         {
-            try
+            config = await loader.LoadForTenantAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            Logger.LogWarning(
+                ex,
+                "Failed to load NocturneRemote config for tenant {TenantSlug}, skipping real-time listener",
+                tenant.Slug);
+            return;
+        }
+
+        // The connection goes on after this method, under the permit it was opened under.
+        using var reach = PrivateAddressPermit.Enter(config.ApprovedOrigins);
+
+        var baseUrl = config.Enabled && !string.IsNullOrWhiteSpace(config.Url)
+            && !await IsHeldAsync(tenantScope.ServiceProvider, config, cancellationToken)
+            ? ResolveListenerBaseUrl(config.Url, tenant.Slug)
+            : null;
+        var token = baseUrl is null ? null : ConfiguredOriginToken.For(new Uri(baseUrl), config.AccessToken);
+        if (baseUrl is not null && token is null)
+        {
+            Logger.LogWarning(
+                "The NocturneRemote access token for tenant {TenantSlug} cannot be sent in a header, skipping real-time listener",
+                tenant.Slug);
+        }
+
+        var target = baseUrl is null || token is null
+            ? null
+            : ListenerTarget.Of(new Uri(baseUrl), config.AccessToken);
+        if (await ListenerIsCurrentAsync(_hubConnections, tenant.Id, tenant.Slug, target, StopAndDisposeAsync)
+            || token is null || target is null)
+            return;
+
+        var hubUrl = $"{baseUrl}/hubs/data";
+        var tenantId = tenant.Id;
+
+        var connection = new HubConnectionBuilder()
+            .WithUrl(hubUrl, options =>
             {
-                // Reconnection is infinite, so anything short of Disconnected is still a live listener.
-                await ListenerNeedsStartAsync(
-                    _hubConnections, tenant.Id, tenant.Slug,
-                    c => c.State != HubConnectionState.Disconnected, StopAndDisposeAsync);
+                SendThroughConnectorClient(
+                    options,
+                    _serviceProvider.GetRequiredService<IHttpClientFactory>(),
+                    _serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
+                    token,
+                    UpgradeTimeout,
+                    Clock);
+            })
+            .WithAutomaticReconnect(new InfiniteRetryPolicy())
+            .Build();
 
-                await using var tenantScope = TenantJobScope.Open(
-                    _serviceProvider,
-                    new TenantContext(tenant.Id, tenant.Slug, tenant.DisplayName, true, IsDemo: false),
-                    AuditEndpoint);
+        foreach (var hubEvent in new[] { HubEvent.DataUpdate, HubEvent.Create, HubEvent.Update })
+            connection.On<object>(EnumWireNames<HubEvent>.Of(hubEvent), _ => RequestImmediateSync(tenantId));
 
-                var loader = tenantScope.ServiceProvider
-                    .GetRequiredService<IConnectorConfigurationLoader<NocturneRemoteConnectorConfiguration>>();
+        using var deadline = new CancellationTokenSource(ConnectTimeout, Clock);
+        using var connect = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+        var starting = connection.StartAsync(connect.Token);
+        try
+        {
+            await starting.WaitAsync(connect.Token);
+        }
+        catch (Exception ex)
+        {
+            _ = DisposeOnceStartEndsAsync(connection, starting, tenant.Slug);
+            if (!IsFailedConnect(ex, cancellationToken))
+                throw;
 
-                NocturneRemoteConnectorConfiguration config;
-                try
-                {
-                    config = await loader.LoadForTenantAsync(cancellationToken);
-                }
-                catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
-                {
-                    Logger.LogWarning(
-                        ex,
-                        "Failed to load NocturneRemote config for tenant {TenantSlug}, skipping real-time listener",
-                        tenant.Slug);
-                    continue;
-                }
+            Logger.LogWarning(
+                ex,
+                "Failed to connect SignalR for tenant {TenantSlug} at {Url}, will rely on polling",
+                tenant.Slug, ConnectorAddress.Shown(hubUrl));
+            return;
+        }
 
-                var baseUrl = config.Enabled && !string.IsNullOrWhiteSpace(config.Url)
-                    && !await IsHeldAsync(tenantScope.ServiceProvider, config, cancellationToken)
-                    ? ResolveListenerBaseUrl(config.Url, tenant.Slug)
-                    : null;
-                var token = baseUrl is null ? null : ConfiguredOriginToken.For(new Uri(baseUrl), config.AccessToken);
-                if (baseUrl is not null && token is null)
-                {
-                    Logger.LogWarning(
-                        "The NocturneRemote access token for tenant {TenantSlug} cannot be sent in a header, skipping real-time listener",
-                        tenant.Slug);
-                }
+        if (!TrackListener(_hubConnections, tenantId, connection, target))
+        {
+            await StopAndDisposeAsync(connection);
+            return;
+        }
 
-                var target = baseUrl is null || token is null
-                    ? null
-                    : ListenerTarget.Of(new Uri(baseUrl), config.AccessToken);
-                if (await ListenerIsCurrentAsync(_hubConnections, tenant.Id, tenant.Slug, target, StopAndDisposeAsync)
-                    || token is null || target is null)
-                    continue;
+        Logger.LogInformation(
+            "Started real-time listener for NocturneRemote tenant {TenantSlug}",
+            tenant.Slug);
+    }
 
-                var hubUrl = $"{baseUrl}/hubs/data";
-                var tenantId = tenant.Id;
-
-                var connection = new HubConnectionBuilder()
-                    .WithUrl(hubUrl, options =>
-                    {
-                        SendThroughConnectorClient(
-                            options,
-                            _serviceProvider.GetRequiredService<IHttpClientFactory>(),
-                            _serviceProvider.GetRequiredService<IHttpMessageHandlerFactory>(),
-                            token);
-                    })
-                    .WithAutomaticReconnect(new InfiniteRetryPolicy())
-                    .Build();
-
-                foreach (var hubEvent in new[] { HubEvent.DataUpdate, HubEvent.Create, HubEvent.Update })
-                    connection.On<object>(EnumWireNames<HubEvent>.Of(hubEvent), _ => RequestImmediateSync(tenantId));
-
-                try
-                {
-                    await connection.StartAsync(cancellationToken);
-                }
-                catch (Exception ex) when (IsFailedConnect(ex, cancellationToken))
-                {
-                    Logger.LogWarning(
-                        ex,
-                        "Failed to connect SignalR for tenant {TenantSlug} at {Url}, will rely on polling",
-                        tenant.Slug, ConnectorAddress.Shown(hubUrl));
-
-                    await connection.DisposeAsync();
-                    continue;
-                }
-
-                if (!TrackListener(_hubConnections, tenantId, connection, target))
-                {
-                    await StopAndDisposeAsync(connection);
-                    continue;
-                }
-
-                Logger.LogInformation(
-                    "Started real-time listener for NocturneRemote tenant {TenantSlug}",
-                    tenant.Slug);
-            }
-            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
-            {
-                Logger.LogWarning(
-                    ex,
-                    "Unexpected error starting real-time listener for tenant {TenantSlug}",
-                    tenant.Slug);
-            }
+    /// <summary>
+    /// Disposes a connection that did not start in time, once its start has ended. The SignalR client does not take the
+    /// token of a start to the requests it sends and ends a cancelled start with, so a remote that leaves one of them
+    /// open would hold the caller well past the token.
+    /// </summary>
+    private async Task DisposeOnceStartEndsAsync(HubConnection connection, Task starting, string tenantSlug)
+    {
+        await starting.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        try
+        {
+            await connection.DisposeAsync();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(
+                ex, "Error disposing a SignalR connection that did not start for tenant {TenantSlug}", tenantSlug);
         }
     }
+
+    /// <summary>
+    /// How long a remote has to answer a WebSocket upgrade: half of the connect, so the other half is
+    /// left for the transport the SignalR client tries next. The upgrade needs a limit of its own
+    /// because the client puts none on it when it reconnects, and a reconnect that waits for ever still
+    /// reads as a live listener.
+    /// </summary>
+    private TimeSpan UpgradeTimeout => ConnectTimeout / 2;
 
     /// <summary>
     /// Sends everything a connection opens through the
@@ -173,21 +203,28 @@ public class NocturneRemoteConnectorBackgroundService
     /// <see cref="ClientWebSocket"/>, which <see cref="HttpConnectionOptions.HttpMessageHandlerFactory"/>
     /// does not reach, so the socket is opened here. A connection opens only through a connector
     /// client (<see cref="ConnectorClientHandler.Guarded"/>). Its requests and its sockets carry the
-    /// site's stored token where <paramref name="token"/> gives it.
+    /// site's stored token where <paramref name="token"/> gives it. A WebSocket opens within
+    /// <paramref name="upgradeTimeout"/> or fails.
     /// </summary>
     internal static void SendThroughConnectorClient(
         HttpConnectionOptions options,
         IHttpClientFactory clients,
         IHttpMessageHandlerFactory handlers,
-        ConfiguredOriginToken token)
+        ConfiguredOriginToken token,
+        TimeSpan upgradeTimeout,
+        TimeProvider clock)
     {
         options.HttpMessageHandlerFactory = _ => new ConnectionCookies(
             options.Cookies,
             new ConfiguredOriginAuthorization(
                 token,
                 ConnectorClientHandler.Guarded(handlers, NocturneRemoteConnectorInstaller.RealtimeHttpClientName)));
-        options.WebSocketFactory = (context, cancellationToken) =>
-            OpenWebSocketAsync(context, clients, handlers, token, cancellationToken);
+        options.WebSocketFactory = async (context, cancellationToken) =>
+        {
+            using var deadline = new CancellationTokenSource(upgradeTimeout, clock);
+            using var upgrade = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
+            return await OpenWebSocketAsync(context, clients, handlers, token, upgrade.Token);
+        };
     }
 
     /// <summary>
@@ -241,7 +278,7 @@ public class NocturneRemoteConnectorBackgroundService
             socket.HttpResponseHeaders = null;
 
             connected = true;
-            return socket;
+            return new HubMessageLimitWebSocket(socket);
         }
         finally
         {
@@ -380,15 +417,25 @@ public class NocturneRemoteConnectorBackgroundService
         }
     }
 
-    private static async Task StopAndDisposeAsync(HubConnection connection)
+    /// <summary>
+    /// Stops and disposes <paramref name="connection"/>, waiting for the remote no longer than
+    /// <see cref="ConnectorBackgroundService{TConfig}.ConnectTimeout"/>: on long polling the client asks the remote to end the connection,
+    /// and one that does not answer would hold the caller. The stop then ends behind it.
+    /// </summary>
+    private Task StopAndDisposeAsync(HubConnection connection)
     {
-        try
+        return EndAsync().WaitAsync(ConnectTimeout, Clock);
+
+        async Task EndAsync()
         {
-            await connection.StopAsync();
-        }
-        finally
-        {
-            await connection.DisposeAsync();
+            try
+            {
+                await connection.StopAsync();
+            }
+            finally
+            {
+                await connection.DisposeAsync();
+            }
         }
     }
 
@@ -419,7 +466,7 @@ public class NocturneRemoteConnectorBackgroundService
             {
                 await StopAndDisposeAsync(connection);
             }
-            catch (Exception ex) when (IsFailedConnect(ex, CancellationToken.None))
+            catch (Exception ex) when (ex is TimeoutException || IsFailedConnect(ex, CancellationToken.None))
             {
                 Logger.LogWarning(
                     ex,

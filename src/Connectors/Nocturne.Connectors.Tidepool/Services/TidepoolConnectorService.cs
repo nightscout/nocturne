@@ -8,6 +8,7 @@ using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Tidepool.Configurations;
 using Nocturne.Connectors.Tidepool.Mappers;
 using Nocturne.Connectors.Tidepool.Models;
+using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -16,12 +17,13 @@ namespace Nocturne.Connectors.Tidepool.Services;
 
 /// <summary>
 ///     Connector service for Tidepool data source.
-///     Fetches glucose readings and bolus/food entries, writing V4 models directly.
+///     Fetches sensor glucose, finger sticks and bolus/food entries, writing V4 models directly.
 /// </summary>
-public class TidepoolConnectorService
+public partial class TidepoolConnectorService
     : TokenConnectorService<TidepoolConnectorConfiguration, TidepoolAuthTokenProvider>
 {
     private readonly TidepoolSensorGlucoseMapper _sensorGlucoseMapper;
+    private readonly TidepoolFingerStickMapper _fingerStickMapper;
     private readonly TidepoolV4TreatmentMapper _v4TreatmentMapper;
 
     public TidepoolConnectorService(
@@ -36,6 +38,7 @@ public class TidepoolConnectorService
         : base(httpClient, serverResolver, logger, retryDelayStrategy, tokenProvider, timeProvider, publisher)
     {
         _sensorGlucoseMapper = new TidepoolSensorGlucoseMapper(logger, ConnectorSource);
+        _fingerStickMapper = new TidepoolFingerStickMapper(logger, ConnectorSource);
         _v4TreatmentMapper = new TidepoolV4TreatmentMapper(logger, ConnectorSource);
     }
 
@@ -65,13 +68,17 @@ public class TidepoolConnectorService
 
     /// <remarks>A reset that re-pulls a type looks back for it again on the next scheduled run.</remarks>
     protected override IReadOnlyDictionary<string, IReadOnlyCollection<SyncDataType>> ResumeStamps { get; } =
-        TreatmentTypes.Append(SyncDataType.Glucose)
+        TreatmentTypes.Append(SyncDataType.ManualBG)
             .SelectMany(type => new[] { TidepoolConstants.LookBackReadStamp(type), TidepoolConstants.LookBackAttemptStamp(type) }
                 .Select(stamp => KeyValuePair.Create<string, IReadOnlyCollection<SyncDataType>>(stamp, [type])))
             .Append(KeyValuePair.Create<string, IReadOnlyCollection<SyncDataType>>(
                 TidepoolConstants.SensorLookBackReadStamp, [SyncDataType.Glucose]))
             .Append(KeyValuePair.Create<string, IReadOnlyCollection<SyncDataType>>(
                 TidepoolConstants.SensorLookBackAttemptStamp, [SyncDataType.Glucose]))
+            .Append(KeyValuePair.Create<string, IReadOnlyCollection<SyncDataType>>(
+                TidepoolConstants.FingerStickHistoryReadStamp, [SyncDataType.ManualBG]))
+            .Append(KeyValuePair.Create<string, IReadOnlyCollection<SyncDataType>>(
+                TidepoolConstants.FingerStickHistoryAttemptStamp, [SyncDataType.ManualBG]))
             .ToDictionary();
 
     private Task<DateTime?> LookBackStampAsync(string stamp, CancellationToken cancellationToken) =>
@@ -178,50 +185,37 @@ public class TidepoolConnectorService
     }
 
     /// <summary>
-    ///     Reads the glucose readings of the look-back, as <see cref="SyncScheduledTreatmentsAsync"/> reads the
-    ///     treatments: a CGM that reports all the time moves the resume point past the readings of a meter, pump or
-    ///     receiver uploaded later. Sensor readings are stored only where none are (<see cref="LateReadings"/>).
+    ///     Reads the sensor glucose of the look-back, as <see cref="SyncScheduledTreatmentsAsync"/> reads the
+    ///     treatments: a CGM that reports all the time moves the resume point past the readings of a pump or
+    ///     receiver uploaded later. They are stored only where none are (<see cref="LateReadings"/>).
     /// </summary>
     private async Task SyncGlucoseLookBackAsync(
-        TypeSync sync, SyncRequest request, GlucoseLookBack lookBack, CancellationToken cancellationToken)
+        TypeSync sync, SyncRequest request, CancellationToken cancellationToken)
     {
         var now = Clock.GetUtcNow().UtcDateTime;
-        var lastRead = await LookBackStampAsync(lookBack.ReadStamp, cancellationToken);
-        if (!await LookBackIsDueAsync(lookBack.AttemptStamp, lastRead, lookBack.Interval, now, cancellationToken))
+        var lastRead = await LookBackStampAsync(TidepoolConstants.SensorLookBackReadStamp, cancellationToken);
+        if (!await LookBackIsDueAsync(
+                TidepoolConstants.SensorLookBackAttemptStamp, lastRead, TidepoolConstants.SensorLookBackInterval, now, cancellationToken))
             return;
 
-        await RecordLookBackAsync([lookBack.AttemptStamp], now, cancellationToken);
+        await RecordLookBackAsync([TidepoolConstants.SensorLookBackAttemptStamp], now, cancellationToken);
 
         DateTime? from = now - TidepoolConstants.LookBack;
         var to = WindowStart(request, ResumeFamily.Glucose);
-        if (from < to
-            && !await SyncGlucoseAsync(sync, lookBack.DataType, from, to, cancellationToken, lookBack.OnlyWhereMissing))
+        if (from < to && !await SyncGlucoseAsync(sync, from, to, cancellationToken, onlyWhereMissing: true))
             return;
 
-        await RecordLookBackAsync([lookBack.ReadStamp], now, cancellationToken);
+        await RecordLookBackAsync([TidepoolConstants.SensorLookBackReadStamp], now, cancellationToken);
     }
 
-    private sealed record GlucoseLookBack(
-        string DataType, TimeSpan Interval, string ReadStamp, string AttemptStamp, bool OnlyWhereMissing);
-
-    private static readonly GlucoseLookBack[] GlucoseLookBacks =
-    [
-        new(TidepoolConstants.DataTypes.Smbg, TidepoolConstants.LookBackInterval,
-            TidepoolConstants.LookBackReadStamp(SyncDataType.Glucose),
-            TidepoolConstants.LookBackAttemptStamp(SyncDataType.Glucose), OnlyWhereMissing: false),
-        new(TidepoolConstants.DataTypes.Cbg, TidepoolConstants.SensorLookBackInterval,
-            TidepoolConstants.SensorLookBackReadStamp, TidepoolConstants.SensorLookBackAttemptStamp, OnlyWhereMissing: true),
-    ];
-
-    /// <summary>Reads the glucose readings of <paramref name="dataTypes"/> and publishes them.</summary>
-    /// <returns>Whether they were read and saved.</returns>
+    /// <summary>Reads the sensor glucose of a range and publishes it.</summary>
+    /// <returns>Whether it was read and saved.</returns>
     private async Task<bool> SyncGlucoseAsync(
-        TypeSync sync, string dataTypes, DateTime? from, DateTime? to, CancellationToken cancellationToken,
-        bool onlyWhereMissing = false)
+        TypeSync sync, DateTime? from, DateTime? to, CancellationToken cancellationToken, bool onlyWhereMissing = false)
     {
         var (result, activeTypes, config, session) = sync;
         var (bgValues, refusal, failure) = await FetchDataAsync<TidepoolBgValue[]>(
-            config, session, dataTypes, from, to, cancellationToken);
+            config, session, TidepoolConstants.DataTypes.Cbg, from, to, cancellationToken);
         if (bgValues is null)
         {
             RecordFetchFailure(result, SyncDataType.Glucose, activeTypes, refusal, failure);
@@ -257,7 +251,11 @@ public class TidepoolConnectorService
 
     /// <summary>What every read of one run works with.</summary>
     private sealed record TypeSync(
-        SyncResult Result, HashSet<SyncDataType> ActiveTypes, TidepoolConnectorConfiguration Config, TokenSession Session);
+        SyncResult Result, HashSet<SyncDataType> ActiveTypes, TidepoolConnectorConfiguration Config, TokenSession Session)
+    {
+        /// <inheritdoc cref="AccountSinceAsync"/>
+        public DateTime? AccountSince { get; init; }
+    }
 
     /// <summary>Reads the boluses and foods of one window each and publishes them.</summary>
     /// <returns>The types that were read and saved.</returns>
@@ -285,10 +283,15 @@ public class TidepoolConnectorService
             inExchanges = ofRange.CarbsInExchanges;
         }
 
+        var answered = treatments;
         if (foods is not null && activeTypes.Contains(SyncDataType.CarbIntake))
-            treatments = await WithStoredFoodsAsync(treatments, foods, cancellationToken);
+            treatments = await WithStoredCarbsAsync(answered, foods, cancellationToken);
         var mappedBoluses = treatments.Boluses.Where(bolus => bolus.Insulin > 0).ToList();
         var mappedCarbs = treatments.CarbIntakes;
+        if (activeTypes.Contains(SyncDataType.Boluses)
+            && Unread.Take(UnreadRecordKind.Insulin, TidepoolV4TreatmentMapper.BolusRecords(boluses)) is > 0 and var unread)
+            _logger.LogWarning(
+                "[{ConnectorSource}] Left out {Count} boluses with no amount or time", ConnectorSource, unread);
         if (activeTypes.Contains(SyncDataType.CarbIntake))
         {
             mappedCarbs = await WithoutUnstoredZerosAsync(mappedCarbs, cancellationToken);
@@ -318,15 +321,53 @@ public class TidepoolConnectorService
 
         if (foods is not null
             && (await PublishRecordTypeAsync(
-                    result, activeTypes, mappedCarbs, config, cancellationToken,
-                    publish: treatments.MealEntries.Count == 0
-                        ? null
-                        : (publisher, carbs, source, origin, token) =>
-                            publisher.Treatments.PublishMealCarbsAsync(carbs, treatments.MealEntries, source, origin, token))
+                    result, activeTypes, mappedCarbs, config, cancellationToken, publish: MealPublishOf(treatments))
                 || mappedCarbs.Count == 0))
             landed.Add(SyncDataType.CarbIntake);
 
+        // After both publishes, so that a delete that fails holds back no dose and no meal.
+        if (landed.Contains(SyncDataType.Boluses) && activeTypes.Contains(SyncDataType.Boluses))
+            await DeleteRemovedBolusesAsync(
+                AnswerOf(boluses!.Select(bolus => bolus?.Id), bolusFrom, to), sync.AccountSince, cancellationToken);
+        if (landed.Contains(SyncDataType.CarbIntake) && activeTypes.Contains(SyncDataType.CarbIntake))
+        {
+            var deleted = await DeleteRemovedCarbIntakesAsync(
+                AnswerOf(foods!.Select(food => food?.Id), foodFrom, to), sync.AccountSince, cancellationToken);
+
+            // A deleted food can have held back the carbs of its wizard, which then are to be stored.
+            if (deleted > 0 && treatments.MealEntries.Count > 0
+                && !await PublishByRouteAsync(
+                    mappedCarbs, config, cancellationToken,
+                    publish: MealPublishOf(await WithStoredCarbsAsync(answered, foods!, cancellationToken))))
+            {
+                landed.Remove(SyncDataType.CarbIntake);
+                RecordPublishOutcome(result, SyncDataType.CarbIntake, 0, success: false);
+            }
+        }
+
         return landed;
+
+        static Func<IConnectorPublisher, IEnumerable<CarbIntake>, string, WriteOrigin, CancellationToken, Task<bool>>? MealPublishOf(
+            TidepoolTreatments treatments) =>
+            treatments.MealEntries.Count == 0
+                ? null
+                : (publisher, carbs, source, origin, token) =>
+                    publisher.Treatments.PublishMealCarbsAsync(carbs, treatments.MealEntries, source, origin, token);
+    }
+
+    /// <summary>
+    ///     What an answer over a range says of the stored records there, or null when one of them has no
+    ///     id. Tidepool gives every record of the range, and none that was removed.
+    /// </summary>
+    private static SourceAnswer? AnswerOf(IEnumerable<string?> ids, DateTime? from, DateTime? to)
+    {
+        var named = ids.ToList();
+        return named.Exists(string.IsNullOrEmpty)
+            ? null
+            : new SourceAnswer(
+                from?.ToUniversalTime() ?? DateTime.UnixEpoch,
+                to?.ToUniversalTime() ?? DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc),
+                named.Select(TidepoolV4TreatmentMapper.LegacyIdOf).ToHashSet(StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -361,32 +402,55 @@ public class TidepoolConnectorService
     {
         var inside = read.CarbIntakes.Select(carbs => carbs.LegacyId!).ToHashSet(StringComparer.Ordinal);
         var meals = treatments.MealEntries.GroupBy(entry => entry.Boluses[0].LegacyId)
-            .Where(meal => inside.Contains(meal.Key) || meal.Any(entry => inside.Contains(entry.LegacyId)))
+            .Where(meal => meal.SelectMany(RecordsOf).Any(inside.Contains))
             .ToList();
-        inside.UnionWith(meals.SelectMany(meal => meal.Select(entry => entry.LegacyId).Append(meal.Key)));
+        inside.UnionWith(meals.SelectMany(meal => meal.SelectMany(RecordsOf)));
         return treatments with
         {
             CarbIntakes = [.. treatments.CarbIntakes.Where(carbs => inside.Contains(carbs.LegacyId!))],
+            Wizards = Inside(treatments.Wizards),
+            Foods = Inside(treatments.Foods),
             MealEntries = [.. meals.SelectMany(meal => meal)],
         };
+
+        List<List<CarbIntake>> Inside(IReadOnlyList<IReadOnlyList<CarbIntake>> entries) =>
+        [
+            .. entries.Select(copies => copies.Where(copy => inside.Contains(copy.LegacyId!)).ToList())
+                .Where(copies => copies.Count > 0),
+        ];
+
+        static IEnumerable<string> RecordsOf(MealEntry entry) =>
+            entry.Boluses.Select(wizard => wizard.LegacyId).Append(entry.LegacyId);
     }
 
     /// <summary>
     ///     <paramref name="treatments"/> with each stored record beside a wizard that the answer lacks. A food that was
-    ///     removed from Tidepool stays stored, and the carbs of its wizard were held back for it.
+    ///     removed from Tidepool can stay stored (<see cref="SourceAnswer"/>), and the carbs of its wizard were held back for it.
+    ///     Carbs that a person deleted count too: Tidepool can give their meal again under another id.
     /// </summary>
-    private async Task<TidepoolTreatments> WithStoredFoodsAsync(
+    private async Task<TidepoolTreatments> WithStoredCarbsAsync(
         TidepoolTreatments treatments, TidepoolFood[] foods, CancellationToken cancellationToken)
     {
-        var wizardIds = foods.Where(food => food?.Type == TidepoolConstants.DataTypes.Wizard && !string.IsNullOrEmpty(food.Id))
-            .Select(food => TidepoolV4TreatmentMapper.LegacyIdOf(food.Id)).ToHashSet(StringComparer.Ordinal);
-        var wizards = treatments.CarbIntakes.Where(carbs => carbs.Carbs > 0 && wizardIds.Contains(carbs.LegacyId!)).ToList();
-        if (wizards.Count == 0 || Publisher is not { IsAvailable: true } publisher)
+        var carbs = treatments.Wizards.Concat(treatments.Foods).SelectMany(copies => copies).ToList();
+        if (carbs.Count == 0 || Publisher is not { IsAvailable: true } publisher)
             return treatments;
 
-        var window = TidepoolV4TreatmentMapper.SameMealWindow;
+        var window = TidepoolV4TreatmentMapper.SameMealWindow + DuplicateMatchingWindow.Width;
         var answered = foods.Select(food => TidepoolV4TreatmentMapper.LegacyIdOf(food?.Id))
             .Concat(treatments.Boluses.Select(bolus => bolus.LegacyId!)).ToHashSet(StringComparer.Ordinal);
+        // A record that is given with no carbs now was corrected, and is no meal.
+        var withoutCarbs = answered.Except(carbs.Select(record => record.LegacyId!)).ToHashSet(StringComparer.Ordinal);
+        var deleted = (await publisher.Treatments.GetDeletedCarbIntakesAsync(
+                ConnectorSource, carbs.Min(record => record.Timestamp) - window, carbs.Max(record => record.Timestamp) + window,
+                TidepoolV4TreatmentMapper.SameMealWindow, cancellationToken))
+            .Where(row => !withoutCarbs.Contains(row.Carbs.LegacyId!)).ToList();
+        if (deleted.Count > 0)
+            treatments = TidepoolV4TreatmentMapper.WithDeleted(treatments, deleted);
+
+        var wizards = treatments.Wizards.SelectMany(copies => copies).ToList();
+        if (wizards.Count == 0)
+            return treatments;
+
         var ids = (await publisher.Treatments.GetStoredTreatmentIdsAsync(
                 ConnectorSource, wizards.Min(wizard => wizard.Timestamp) - window, wizards.Max(wizard => wizard.Timestamp) + window,
                 cancellationToken))
@@ -395,13 +459,8 @@ public class TidepoolConnectorService
         if (ids.Count == 0)
             return treatments;
 
-        // An amount a person changed says nothing of what the food was.
         var entries = (await publisher.Treatments.GetStoredCarbIntakesAsync(ids, cancellationToken)).Values
-            .Select(food => (Food: food, Wizard: wizards.Find(wizard => food.EditedFields?.Contains(nameof(CarbIntake.Carbs)) == true
-                ? TidepoolV4TreatmentMapper.IsBeside(food, wizard)
-                : TidepoolV4TreatmentMapper.Repeats(food, wizard))))
-            .Where(pair => pair.Wizard is not null)
-            .Select(pair => TidepoolV4TreatmentMapper.EntryOf(pair.Food, pair.Wizard!));
+            .Select(stored => TidepoolV4TreatmentMapper.EntryOfStored(stored, treatments)).OfType<MealEntry>();
         return treatments with { MealEntries = [.. treatments.MealEntries, .. entries] };
     }
 
@@ -435,14 +494,12 @@ public class TidepoolConnectorService
         var sync = new TypeSync(result, activeTypes, config, session);
         var glucoseLanded = false;
 
-        // CBG and SMBG both map to SensorGlucose.
         if (activeTypes.Contains(SyncDataType.Glucose))
         {
             try
             {
                 glucoseLanded = await SyncGlucoseAsync(
-                    sync, $"{TidepoolConstants.DataTypes.Cbg},{TidepoolConstants.DataTypes.Smbg}",
-                    GaplessWindowStart(request, ResumeFamily.Glucose), request.To, cancellationToken);
+                    sync, GaplessWindowStart(request, ResumeFamily.Glucose), request.To, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -450,10 +507,27 @@ public class TidepoolConnectorService
             }
         }
 
+        if (activeTypes.Contains(SyncDataType.ManualBG))
+        {
+            try
+            {
+                await SyncFingerSticksAsync(sync, request, cancellationToken);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+            {
+                RecordTypeSyncError(result, SyncDataType.ManualBG, ex);
+            }
+        }
+
         if (activeTypes.Overlaps(TreatmentTypes))
         {
             try
             {
+                sync = sync with
+                {
+                    AccountSince = await AccountSinceAsync(
+                        (await TokenProvider.GetCachedSessionAsync())?.Metadata?.GetValueOrDefault("UserId"), cancellationToken),
+                };
                 await (request.Resume.Scheduled
                     ? SyncScheduledTreatmentsAsync(sync, request, cancellationToken)
                     : SyncTreatmentRangeAsync(sync, request, cancellationToken));
@@ -465,18 +539,27 @@ public class TidepoolConnectorService
         }
 
         // After the treatments, so a look-back that is slow or fails holds back no new dose.
+        if (request.Resume.Scheduled && (request.DataTypes.Count == 0 || request.DataTypes.Contains(SyncDataType.ManualBG)))
+        {
+            try
+            {
+                await SyncFingerStickLookBackAsync(sync, cancellationToken);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+            {
+                RecordTypeSyncError(result, SyncDataType.ManualBG, ex);
+            }
+        }
+
         if (glucoseLanded && request.Resume.Scheduled)
         {
-            foreach (var lookBack in GlucoseLookBacks)
+            try
             {
-                try
-                {
-                    await SyncGlucoseLookBackAsync(sync, request, lookBack, cancellationToken);
-                }
-                catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
-                {
-                    RecordTypeSyncError(result, ConnectorRead.Glucose, ex);
-                }
+                await SyncGlucoseLookBackAsync(sync, request, cancellationToken);
+            }
+            catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
+            {
+                RecordTypeSyncError(result, ConnectorRead.Glucose, ex);
             }
         }
 

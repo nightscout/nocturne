@@ -21,6 +21,8 @@
   } from "#lib/components/shared/index.js";
   import { time } from "#lib/utils/formatting.js";
   import { entryDetails, entryLabel } from "#lib/utils/entry-summary.svelte.js";
+  import { canWriteEntryKind } from "#lib/components/entries/can-log-events.js";
+  import { loadEntryGroup } from "#lib/components/entries/entry-group.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { DAY_MS } from "#lib/stores/initial-reads.js";
 
@@ -38,13 +40,21 @@
     subtitle = "Last 24 hours",
   }: ComponentProps = $props();
 
-  const LISTS = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
+  const LISTS = [
+    "boluses",
+    "carbIntakes",
+    "bgChecks",
+    "notes",
+    "deviceEvents",
+    "basalInjections",
+  ] as const;
   const LIST_CATEGORIES = {
     boluses: "bolus",
     carbIntakes: "carbs",
     bgChecks: "bgCheck",
     notes: "note",
     deviceEvents: "deviceEvent",
+    basalInjections: "basalInjection",
   } as const;
 
   const realtimeStore = getRealtimeStore();
@@ -66,11 +76,19 @@
   const entryEditDialog = lazyComponent(
     () => import("#lib/components/entries/EntryEditDialog.svelte")
   );
+  const detailsDialog = lazyComponent(
+    () => import("./glucose-chart/dialogs/TreatmentInspectionDialog.svelte")
+  );
 
-  function handleEntryClick(entry: EntryRecord) {
-    selectedEntry = entry;
-    correlatedRecords = realtimeStore.findCorrelatedEntries(entry);
-    entryEditDialog.open = true;
+  let clicks = 0;
+
+  async function handleEntryClick(clicked: EntryRecord) {
+    const nth = ++clicks;
+    const group = await loadEntryGroup(realtimeStore, clicked);
+    if (!group || nth !== clicks) return;
+    selectedEntry = group.entry;
+    correlatedRecords = group.correlated;
+    (canWriteEntryKind(group.entry.kind) ? entryEditDialog : detailsDialog).open = true;
   }
 </script>
 
@@ -150,6 +168,16 @@
     </CardContent>
   </svelte:boundary>
 </Card>
+
+{#if detailsDialog.component && selectedEntry}
+  <detailsDialog.component
+    bind:open={detailsDialog.open}
+    timestamp={new Date(selectedEntry.data.mills ?? 0)}
+    entry={selectedEntry}
+    {correlatedRecords}
+    onClose={() => (detailsDialog.open = false)}
+  />
+{/if}
 
 {#if entryEditDialog.component}
   <entryEditDialog.component

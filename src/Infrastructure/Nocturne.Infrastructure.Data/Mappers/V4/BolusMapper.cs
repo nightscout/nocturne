@@ -18,6 +18,7 @@ public static class BolusMapper
     {
         return new BolusEntity
         {
+            InlineSite = model.InlineSite,
             EditedFields = model.EditedFields,
             Insulin = model.Insulin,
             Programmed = model.Programmed,
@@ -32,6 +33,7 @@ public static class BolusMapper
             InsulinContextJson = model.InsulinContext is not null
                 ? JsonSerializer.Serialize(model.InsulinContext)
                 : null,
+            KeepsStoredInsulin = model.KeepsStoredInsulin,
             Unabsorbed = model.Unabsorbed,
             DeviceId = model.DeviceId,
             PatientDeviceId = model.PatientDeviceId,
@@ -50,6 +52,7 @@ public static class BolusMapper
     {
         return new Bolus
         {
+            InlineSite = entity.InlineSite,
             EditedFields = entity.EditedFields,
             Insulin = entity.Insulin,
             Programmed = entity.Programmed,
@@ -64,6 +67,7 @@ public static class BolusMapper
             InsulinContext = MapperHelpers.DeserializeJson<TreatmentInsulinContext>(
                 entity.InsulinContextJson
             ),
+            KeepsStoredInsulin = entity.KeepsStoredInsulin,
             Unabsorbed = entity.Unabsorbed,
             DeviceId = entity.DeviceId,
             PatientDeviceId = entity.PatientDeviceId,
@@ -81,6 +85,7 @@ public static class BolusMapper
     public static void UpdateEntity(BolusEntity entity, Bolus model)
     {
         V4RecordHeaderMapper.UpdateHeader(entity, model);
+        entity.InlineSite = model.InlineSite;
         entity.Insulin = model.Insulin;
         entity.Programmed = model.Programmed;
         entity.Delivered = model.Delivered;
@@ -90,10 +95,18 @@ public static class BolusMapper
         entity.Duration = model.Duration;
         entity.ImmediateInsulin = model.ImmediateInsulin;
         entity.SyncIdentifier = model.SyncIdentifier;
-        entity.InsulinType = model.InsulinType;
-        entity.InsulinContextJson = model.InsulinContext is not null
-            ? JsonSerializer.Serialize(model.InsulinContext)
-            : null;
+        if (model.KeepsStoredInsulin
+            && MapperHelpers.DeserializeJson<TreatmentInsulinContext>(entity.InsulinContextJson) is { } stored)
+        {
+            entity.InsulinType = Bolus.KeptInsulinType(model.InsulinType, entity.InsulinType, stored);
+        }
+        else
+        {
+            entity.InsulinType = model.InsulinType;
+            entity.InsulinContextJson = model.InsulinContext is not null
+                ? JsonSerializer.Serialize(model.InsulinContext)
+                : null;
+        }
         entity.Unabsorbed = model.Unabsorbed;
         entity.DeviceId = model.DeviceId;
         entity.PatientDeviceId = model.PatientDeviceId;

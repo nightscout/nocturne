@@ -12,8 +12,8 @@ namespace Nocturne.Core.Models;
 /// </summary>
 /// <remarks>
 /// <para>
-/// CCP scales sensitivity and carb ratio inversely (<c>value × 100 ÷ pct</c>), as the per-instant
-/// resolvers do.
+/// The percentage and timeshift apply as <see cref="ScheduleShift"/> rules, as the per-instant
+/// resolvers apply them.
 /// </para>
 /// <para>
 /// Schedule entries are sorted once at construction so each lookup is a forward
@@ -38,7 +38,8 @@ public sealed class TherapySnapshot
         double? ccpPercentage,
         long ccpTimeshiftMs,
         IEnumerable<ScheduleEntry>? sensitivityEntries,
-        IEnumerable<ScheduleEntry>? carbRatioEntries
+        IEnumerable<ScheduleEntry>? carbRatioEntries,
+        bool takesNoInsulin = false
     )
     {
         Dia = dia;
@@ -48,6 +49,7 @@ public sealed class TherapySnapshot
         CcpTimeshiftMs = ccpTimeshiftMs;
         _sensitivityEntries = Sorted(sensitivityEntries);
         _carbRatioEntries = Sorted(carbRatioEntries);
+        TakesNoInsulin = takesNoInsulin;
     }
 
     private readonly record struct TimedValue(int Seconds, double Value);
@@ -67,6 +69,12 @@ public sealed class TherapySnapshot
     /// </summary>
     public double? CarbsPerHour { get; }
 
+    /// <summary>
+    /// The person takes no insulin, so carbs on board need no carb ratio. Only read where no carb ratio is set,
+    /// and false where one is.
+    /// </summary>
+    public bool TakesNoInsulin { get; }
+
     /// <summary>Resolved IANA timezone for time-of-day lookup, or <c>null</c> for UTC.</summary>
     public TimeZoneInfo? Timezone { get; }
 
@@ -85,7 +93,7 @@ public sealed class TherapySnapshot
     /// </summary>
     public double? FindSensitivityAt(long timeMills) =>
         _sensitivityEntries is not null
-        && LookupAt(_sensitivityEntries, ShiftedSecondsFromMidnight(timeMills)) is > 0 and var sensitivity
+        && LookupAt(_sensitivityEntries, ScheduleSecondAt(timeMills)) is > 0 and var sensitivity
             ? ApplyInverseCcp(sensitivity)
             : null;
 
@@ -95,7 +103,7 @@ public sealed class TherapySnapshot
     /// </summary>
     public double? CarbRatioAt(long timeMills) =>
         _carbRatioEntries is not null
-        && LookupAt(_carbRatioEntries, ShiftedSecondsFromMidnight(timeMills)) is > 0 and var ratio
+        && LookupAt(_carbRatioEntries, ScheduleSecondAt(timeMills)) is > 0 and var ratio
             ? ApplyInverseCcp(ratio)
             : null;
 
@@ -109,7 +117,8 @@ public sealed class TherapySnapshot
             .Append(CarbsPerHour?.ToString() ?? "~").Append(':')
             .Append(Timezone?.Id ?? "~").Append(':')
             .Append(CcpPercentage?.ToString() ?? "~").Append(':')
-            .Append(CcpTimeshiftMs);
+            .Append(CcpTimeshiftMs).Append(':')
+            .Append(TakesNoInsulin);
         AppendEntries(sb, 's', _sensitivityEntries);
         AppendEntries(sb, 'c', _carbRatioEntries);
     }
@@ -127,8 +136,9 @@ public sealed class TherapySnapshot
             sb.Append(entry.Seconds).Append('=').Append(entry.Value).Append(',');
     }
 
-    private int ShiftedSecondsFromMidnight(long timeMills) =>
-        ScheduleEntryTime.SecondsOfDay(timeMills + CcpTimeshiftMs, Timezone);
+    /// <summary>The schedule second this snapshot's schedules are read at, at <paramref name="timeMills"/>.</summary>
+    public int ScheduleSecondAt(long timeMills) =>
+        ScheduleShift.SecondOfDayAt(timeMills, Timezone, CcpTimeshiftMs);
 
     private static double? LookupAt(IReadOnlyList<TimedValue> sortedEntries, int secondsFromMidnight)
     {
@@ -138,7 +148,7 @@ public sealed class TherapySnapshot
     }
 
     private double ApplyInverseCcp(double value) =>
-        CcpPercentage is { } pct ? value * 100.0 / pct : value;
+        CcpPercentage is { } pct ? ScheduleShift.Inverse(value, pct) : value;
 }
 
 /// <summary>

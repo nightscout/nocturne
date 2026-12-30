@@ -1,3 +1,5 @@
+using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
@@ -35,6 +37,7 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
     private readonly SqliteTestDatabase _db = TestDbContextFactory.CreateSqliteWithTenant(Tenant);
     private readonly NocturneDbContext _context;
     private readonly PatientDeviceRepository _devices;
+    private readonly Mock<IPatientDeviceHistory> _history = new();
     private readonly PublishSkipTally _skips = new();
     private readonly DevicePublisher _publisher;
 
@@ -46,14 +49,14 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
         _publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(),
             Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IPatientDeviceStamper>(),
+            Mock.Of<IPatientDeviceStamper>(), _history.Object, Mock.Of<IPrimaryCgm>(),
             new AuditContext(),
             Mock.Of<IApsSnapshotRepository>(),
             _devices,
             Mock.Of<IPumpSnapshotRepository>(),
             Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<ITreatmentService>(),
-            Mock.Of<IDecomposedDeviceStatusKeys>(),
+            Mock.Of<IDecomposedDeviceStatusKeys>(), AidConfigurationDoubles.Recorder(), TimeProvider.System,
             _skips,
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
@@ -64,6 +67,21 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
     {
         _context.Dispose();
         _db.Dispose();
+    }
+
+    private static PatientDevice Sent(string name, string model = "G7") => new()
+    {
+        Id = new Guid(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(name))),
+        DeviceCategory = DeviceCategory.CGM,
+        Manufacturer = "Dexcom",
+        Model = model,
+    };
+
+    private async Task<bool> PublishAsync(params PatientDevice[] sent)
+    {
+        var published = await _publisher.PublishPatientDevicesAsync(sent, DataSources.GlookoConnector, WriteOrigin.Live);
+        _context.ChangeTracker.Clear();
+        return published;
     }
 
     private static GlookoSsv2Device Pump(string? brand = "Insulet", string? model = "Omnipod 5", string? serial = "sn-1", bool active = true) =>
@@ -159,5 +177,87 @@ public sealed class GlookoPatientDeviceResyncTests : IDisposable
         await _context.SaveChangesAsync();
 
         (await SyncAsync(Pump())).Should().BeNull();
+    }
+
+    /// <summary>What is still to be given its records each time the publish asks for that.</summary>
+    private List<List<Guid>> AskedFor()
+    {
+        List<List<Guid>> asked = [];
+        _history
+            .Setup(h => h.ExplainWrittenAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyCollection<Guid> written, CancellationToken _) => asked.Add(
+                [.. (await _devices.GetUnexplainedAsync()).Select(device => device.Device.Id).Where(written.Contains)]));
+        return asked;
+    }
+
+    [Fact]
+    public async Task New_devices_are_given_the_records_they_explain_once_all_are_stored()
+    {
+        var asked = AskedFor();
+
+        (await PublishAsync(Sent("a"), Sent("b"))).Should().BeTrue();
+
+        asked.Should().ContainSingle().Which.Should().BeEquivalentTo((await _devices.GetAllAsync()).Select(device => device.Id)).And.HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_device_sent_again_is_given_its_records_only_when_it_changed()
+    {
+        await PublishAsync(Sent("same"), Sent("changed"));
+        await FinishAsync();
+        var asked = AskedFor();
+        var changed = Sent("changed");
+        changed.SerialNumber = "sn-2";
+
+        await PublishAsync(Sent("same"), changed);
+
+        var serial = (await _devices.GetAllAsync()).Single(device => device.SerialNumber == "sn-2");
+        asked.Should().ContainSingle().Which.Should().Equal(serial.Id);
+    }
+
+    [Fact]
+    public async Task A_device_that_did_not_get_its_records_stays_listed_when_it_is_sent_again()
+    {
+        await PublishAsync(Sent("a"));
+        var asked = AskedFor();
+
+        (await PublishAsync(Sent("a"))).Should().BeTrue();
+
+        asked.Should().ContainSingle().Which.Should().ContainSingle();
+    }
+
+    private async Task FinishAsync()
+    {
+        foreach (var device in await _devices.GetUnexplainedAsync())
+            await _devices.MarkExplainedAsync(device);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("dexcom-g7-15-day")]
+    public async Task The_catalog_entry_of_a_stored_device_stays(string? stored)
+    {
+        await PublishAsync(Sent("a"));
+        var device = (await _devices.GetAllAsync()).Single();
+        device.CatalogId = stored;
+        await _devices.UpdateAsync(device.Id, device, WriteOrigin.Live);
+        _context.ChangeTracker.Clear();
+        var again = Sent("a");
+        again.CatalogId = "dexcom-g7";
+
+        await PublishAsync(again);
+
+        (await _devices.GetAllAsync()).Single().CatalogId.Should().Be(stored);
+    }
+
+    [Fact]
+    public async Task A_new_device_is_stored_with_its_catalog_entry()
+    {
+        var sent = Sent("a");
+        sent.CatalogId = "dexcom-g7";
+
+        await PublishAsync(sent);
+
+        (await _devices.GetAllAsync()).Single().CatalogId.Should().Be("dexcom-g7");
     }
 }

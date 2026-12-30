@@ -95,7 +95,6 @@ public class V3ImmutableFieldTests
     {
         _treatments.Setup(s => s.GetTreatmentToEditAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _treatments.Setup(s => s.GetUploadedTreatmentAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
-        _treatments.Setup(s => s.GetUploadsAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _treatments.Setup(s => s.GetTreatmentTombstonesAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
         _treatments.Setup(s => s.PatchTreatmentAsync(Id, It.IsAny<JsonElement>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(stored);
@@ -442,6 +441,7 @@ public class V3ImmutableFieldTests
         _entries.Setup(s => s.GetUploadedEntryAsync(Id, It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _entries.Setup(s => s.PatchEntryAsync(Id, It.IsAny<JsonElement>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         _entries.Setup(s => s.UpdateEntryAsync(Id, It.IsAny<Entry>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
+        _entries.Setup(s => s.ReplaceEntryAsync(It.IsAny<string>(), It.IsAny<Entry>(), It.IsAny<CancellationToken>())).ReturnsAsync(stored);
         var documents = new Mock<IDocumentProcessingService>();
         documents.Setup(d => d.ProcessEntry(It.IsAny<Entry>())).Returns((Entry e) => e);
         return WithRequest(

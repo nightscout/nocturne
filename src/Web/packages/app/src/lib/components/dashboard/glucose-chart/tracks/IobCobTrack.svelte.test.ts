@@ -7,8 +7,14 @@ import { computeNightscoutTrackLayout } from "@nocturne/charts/core";
 const baseTime = new Date("2026-01-01T12:00:00Z").getTime();
 const minutes = (n: number) => new Date(baseTime + n * 60 * 1000);
 
-const meal = { time: minutes(60), carbs: 40, treatmentId: "meal1" };
-const offset = { time: minutes(90), carbs: 15, treatmentId: "meal1", isOffset: true };
+const meal = { time: minutes(60), carbs: 40, treatmentId: "meal1", recordId: "carbs1" };
+const offset = {
+  time: minutes(90),
+  carbs: 15,
+  treatmentId: "meal1",
+  recordId: "carbs1",
+  isOffset: true,
+};
 
 function carbGlyphs(container: HTMLElement): SVGPolygonElement[] {
   return Array.from(container.querySelectorAll("polygon"));
@@ -95,6 +101,25 @@ describe("IobCobTrack with an IOB range the server sent empty", () => {
   });
 });
 
+describe("IobCobTrack where the amount on board is not known", () => {
+  const known = (value: number) =>
+    [0, 30, 60, 90, 120, 150, 180].map((m) => ({
+      time: minutes(m),
+      value: m === 90 ? null : value,
+    }));
+
+  it.each([
+    ["COB", { cobData: known(30), maxCob: 30 }, "path.fill-carbs\\/40"],
+    ["IOB", { iobData: known(2) }, "path.fill-iob-basal\\/60"],
+  ])("leaves a gap in the %s area, not a fall to 0", async (_, series, selector) => {
+    const { container } = await render(Harness, { minIob: 0, maxIob: 2, ...series });
+
+    const stretches = () =>
+      container.querySelector(selector)?.getAttribute("d")?.match(/M/g)?.length;
+    await expect.poll(stretches).toBe(2);
+  });
+});
+
 describe("IobCobTrack carb markers", () => {
   it("renders a meal and its offset marker that share one treatmentId", async () => {
     const { container } = await render(Harness, { carbMarkers: [meal, offset] });
@@ -102,7 +127,7 @@ describe("IobCobTrack carb markers", () => {
     await vi.waitFor(() => expect(carbGlyphs(container)).toHaveLength(2));
   });
 
-  it("opens the parent meal when the offset marker is clicked", async () => {
+  it("opens the parent meal, at its own time, when the offset marker is clicked", async () => {
     const onMarkerClick = vi.fn();
     const { container } = await render(Harness, { carbMarkers: [meal, offset], onMarkerClick });
 
@@ -111,7 +136,7 @@ describe("IobCobTrack carb markers", () => {
       new MouseEvent("click", { bubbles: true })
     );
 
-    expect(onMarkerClick).toHaveBeenCalledWith("meal1");
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("carbs1", offset.time);
   });
 
   it("renders every carb marker that has no treatmentId", async () => {
@@ -220,12 +245,27 @@ describe("IobCobTrack Nightscout bubbles", () => {
     expect(y).toBeCloseTo(nearest, 0);
   });
 
+  it("pins an entry after the last reading to that reading", async () => {
+    const { container } = await render(Harness, {
+      variant: "nightscout",
+      glucoseData: [reading(0, 100), reading(55, 120), reading(60, 140)],
+      carbMarkers: [{ time: minutes(61), carbs: 20, treatmentId: "meal3" }],
+    });
+
+    await vi.waitFor(() => expect(halves(container).carbs).toHaveLength(1));
+    const group = halves(container).carbs[0].parentElement!;
+    const y = Number(/translate\([^,]+,\s*([-\d.]+)\)/.exec(group.getAttribute("transform")!)![1]);
+    expect(y).toBeCloseTo(computeNightscoutTrackLayout(300, 400, 1).glucose.axisScale(140), 0);
+  });
+
   it("opens the entry when its pie is clicked", async () => {
     const onMarkerClick = vi.fn();
     const { container } = await render(Harness, {
       variant: "nightscout",
       glucoseData,
-      bolusMarkers: [{ time: minutes(120), insulin: 1, treatmentId: "bolus1" }],
+      bolusMarkers: [
+        { time: minutes(120), insulin: 1, treatmentId: "upload1", recordId: "bolus1" },
+      ],
       onMarkerClick,
     });
 
@@ -234,7 +274,7 @@ describe("IobCobTrack Nightscout bubbles", () => {
       new MouseEvent("click", { bubbles: true })
     );
 
-    expect(onMarkerClick).toHaveBeenCalledWith("bolus1");
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("bolus1", minutes(120));
   });
 
   it("draws no IOB/COB track", async () => {

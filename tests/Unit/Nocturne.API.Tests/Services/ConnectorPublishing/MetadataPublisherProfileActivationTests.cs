@@ -66,6 +66,7 @@ public sealed class MetadataPublisherProfileActivationTests : IDisposable
             ProfileActivationTestDeps.Writer(_context),
             Mock.Of<IBasalScheduleRepository>(),
             Mock.Of<ITherapySettingsRepository>(),
+            TestAuditHorizon.NeverPurged(),
             new AuditContext(),
             new PublishSkipTally(),
             Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);
@@ -122,6 +123,21 @@ public sealed class MetadataPublisherProfileActivationTests : IDisposable
         stored.Should().HaveCount(2);
         stored[0].EndTimestamp.Should().Be(T0.AddHours(2), "the next reading ends the program that was running");
         stored[1].EndTimestamp.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ALateReading_RunsBetweenItsNeighbours_AndLeavesTheCurrentOneOpen()
+    {
+        await _publisher.PublishProfileActivationsAsync(
+            [Reading("p-1", T0, "A"), Reading("p-3", T0.AddHours(5), "C")], Source, WriteOrigin.Live);
+        var late = Reading("p-2", T0.AddHours(2), "B");
+        late.EndTimestamp = T0.AddHours(5);
+
+        await _publisher.PublishProfileActivationsAsync([late], Source, WriteOrigin.Live);
+
+        (await _context.ProfileActivations.AsNoTracking().OrderBy(a => a.Timestamp).ToListAsync())
+            .Select(a => (a.SyncIdentifier, a.EndTimestamp)).Should().Equal(
+                ("p-1", T0.AddHours(2)), ("p-2", T0.AddHours(5)), ("p-3", (DateTime?)null));
     }
 
     [Fact]

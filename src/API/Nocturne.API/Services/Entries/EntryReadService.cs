@@ -81,7 +81,7 @@ internal class EntryReadService : IEntryStore
         var descending = !query.ReverseResults;
         var sort = query.SortField;
         var (source, excludeDemo) = ResolveDemoFilter();
-        var parsed = FindQuery.Parse(query.Find).WithStoredDevice();
+        var parsed = FindQuery.Parse(query.Find).WithStoredDevice().WithIdentifierAsId();
         var find = query.IncludesDeletedWhenNamed ? parsed : parsed.OnlyValid();
 
         if (ModifiedSearch.CursorFor(find, sort, descending) is { } after)
@@ -93,7 +93,7 @@ internal class EntryReadService : IEntryStore
         // A find[type]=x equality routes like an explicit type so the fetch stays single-repo
         var type = !string.IsNullOrEmpty(query.Type) ? query.Type : find.GetEqualityValue("type");
 
-        if (FindById.NamedIds(find) is { } ids)
+        if (FindById.NamedIds(find, FindById.MaxScanningLookups) is { } ids)
         {
             var named = (await FindById.ResolveAsync(find, ids, GetByIdAsync, KeyOf, ct))
                 .Where(e => string.IsNullOrEmpty(type) || e.Type == type);
@@ -168,7 +168,7 @@ internal class EntryReadService : IEntryStore
     {
         var (matching, truncated) = await FindFilteredFetch.MatchWindowAsync(
             limit => QueryByTypeAsync(type, from, to, source, excludeDemo, limit, 0, descending, sort, find.ReadsDeleted, ct),
-            find.Matches, (long)count + skip, MaxFilterFetch);
+            find.Matches, (long)count + skip, MaxFilterFetch, ct);
 
         if (truncated)
             _logger.LogWarning(
@@ -217,7 +217,8 @@ internal class EntryReadService : IEntryStore
 
     /// <inheritdoc />
     public async Task<EditedEntry?> GetUploadAsync(string id, CancellationToken ct = default) =>
-        await GetNamedByIdAsync(id, ct) is { } named && ProjectStored(named) is { } entry
+        await GetNamedByIdAsync(id, ct) is { } named
+            && (named is SensorGlucose reading ? EntryProjection.FromSensorGlucose(reading) : ProjectStored(named)) is { } entry
             ? new EditedEntry(entry, named, Primary: null)
             : null;
 
@@ -247,13 +248,16 @@ internal class EntryReadService : IEntryStore
     /// </summary>
     private async Task<(IV4Record? Named, SensorGlucose? Primary)> ReachedByIdAsync(string id, CancellationToken ct)
     {
-        var named = await GetNamedByIdAsync(id, ct);
+        var named = await GetNamedByIdAsync(id, ct) ?? await GetByLegacyIdHashAsync(id, ct);
         return named is SensorGlucose sg && await _sgRepo.GetServedPrimaryIdAsync(sg.Id, ct) is { } primaryId
             ? (named, await _sgRepo.GetByIdAsync(primaryId, ct))
             : (named, null);
     }
 
-    /// <summary>The stored record <paramref name="id"/> names, before a duplicate group's identity reaches its primary.</summary>
+    /// <summary>
+    /// The stored record <paramref name="id"/> names, before a duplicate group's identity reaches its primary. The ObjectId
+    /// a text id is served as names none here (<see cref="GetByLegacyIdHashAsync"/>).
+    /// </summary>
     private async Task<IV4Record?> GetNamedByIdAsync(string id, CancellationToken ct)
     {
         // A uuid-shaped id may also be a client-supplied legacy id, or the dashless uuid an older v1
@@ -411,12 +415,12 @@ internal class EntryReadService : IEntryStore
     /// <inheritdoc />
     public async Task<long> CountAsync(string? find = null, string? type = null, CancellationToken ct = default)
     {
-        var findQuery = FindQuery.Parse(find).WithStoredDevice();
+        var findQuery = FindQuery.Parse(find).WithStoredDevice().WithIdentifierAsId();
         if (ResolveTimeRange(new EntryQuery { Find = find }, findQuery) is not var (from, to))
             return 0;
         var effectiveType = !string.IsNullOrEmpty(type) ? type : findQuery.GetEqualityValue("type");
 
-        if (FindById.NamedIds(findQuery) is { } ids)
+        if (FindById.NamedIds(findQuery, FindById.MaxScanningLookups) is { } ids)
             return (await FindById.ResolveAsync(findQuery, ids, GetByIdAsync, KeyOf, ct))
                 .Count(e => string.IsNullOrEmpty(effectiveType) || e.Type == effectiveType);
 
@@ -815,6 +819,13 @@ internal class EntryReadService : IEntryStore
             ?? await _mgRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct) as IV4Record
             ?? await _calRepo.GetByLegacyIdUuidPrefixAsync(objectId, ct);
 
+    private async Task<IV4Record?> GetByLegacyIdHashAsync(string objectId, CancellationToken ct)
+        => MongoObjectId.IsObjectId(objectId)
+            ? await _sgRepo.GetByLegacyIdHashAsync(objectId, ct) as IV4Record
+                ?? await _mgRepo.GetByLegacyIdHashAsync(objectId, ct) as IV4Record
+                ?? await _calRepo.GetByLegacyIdHashAsync(objectId, ct)
+            : null;
+
     #endregion
 
     #region Private — Duplicate check helpers
@@ -956,10 +967,10 @@ internal class EntryReadService : IEntryStore
 
     /// <summary>
     /// The half-open range <c>[mills, mills + 1 ms)</c>, whose ends a chunk of probes takes from its first
-    /// and last probe.
+    /// and last probe. An entry the write refuses for its time is probed too, as V3 looks for a duplicate first.
     /// </summary>
     private static (DateTime From, DateTime To) MillisecondOf(long mills) =>
-        (mills.ToUtcDateTime(), (mills + 1).ToUtcDateTime());
+        (RepresentableInstant.Clamp(mills).ToUtcDateTime(), RepresentableInstant.Clamp(RepresentableInstant.Clamp(mills) + 1).ToUtcDateTime());
 
     #endregion
 

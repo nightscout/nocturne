@@ -6,6 +6,7 @@ using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
@@ -56,6 +57,12 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// How <see cref="CreateBulk"/> names this controller's records when it rejects a payload.
     /// </summary>
     protected abstract V4BulkNaming BulkNaming { get; }
+
+    /// <summary>
+    /// The clock a write of this controller's records is refused by when it is dated past
+    /// <see cref="FutureDatedReadings.Margin"/>. Null for a type whose dates have no such limit.
+    /// </summary>
+    protected virtual TimeProvider? FutureDatedClock => null;
 
     /// <summary>
     /// Whether a created record that names no group gets a <see cref="IV4Record.CorrelationId"/> of its own, so
@@ -120,6 +127,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         }
         await MintGroupsAsync([model], ct);
 
+        if (FutureDatedProblem([model]) is { } futureDated)
+            return futureDated;
         if (await OnBeforeCreateAsync(model, request, ct) is { } result)
             return result;
 
@@ -127,9 +136,11 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
         await RecordUpsertTargetsAsync(footprint, [model], ct);
         if (repeated is not null)
             footprint?.Add(repeated.Timestamp);
-        var created = once is null
-            ? await Repository.CreateAsync(model, WriteOrigin.Live, ct)
-            : await ((IRepeatableCreateRepository<TModel>)Repository).CreateOnceAsync(model, once.IsRepeat, WriteOrigin.Live, ct);
+        Task<TModel> CreateOnceAsync() =>
+            ((IRepeatableCreateRepository<TModel>)Repository).CreateOnceAsync(model, once.IsRepeat, WriteOrigin.Live, ct);
+        var created = once is null ? await CreateRecordAsync(model, ct)
+            : repeated is null ? await CreateOnceAsync()
+            : await this.AnnouncingRowsAsync(typeof(TModel), [repeated.Id], CreateOnceAsync, ct, joins: model.CorrelationId);
         footprint?.Add(created.Timestamp);
         if (repeated is not null && repeated.CorrelationId != created.CorrelationId)
             HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.Regrouped(created, repeated.CorrelationId);
@@ -184,6 +195,8 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
             models.Add(MapCreateToModel(request));
         await MintGroupsAsync(models, ct);
 
+        if (FutureDatedProblem(models, bulk: true) is { } futureDated)
+            return futureDated;
         if (await OnBeforeBulkCreateAsync(models, requests, ct) is { } error)
             return error;
 
@@ -222,12 +235,15 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
 
         var model = MapUpdateToModel(id, request, existing);
 
+        if (FutureDatedProblem([model]) is { } futureDated)
+            return futureDated;
         if (await OnBeforeUpdateAsync(model, request, existing, ct) is { } result)
             return result;
 
         try
         {
-            var updated = await Repository.UpdateAsync(id, model, WriteOrigin.Live, ct);
+            var updated = await this.AnnouncingRowsAsync(
+                typeof(TModel), [id], () => UpdateRecordAsync(existing, model, ct), ct, joins: model.CorrelationId);
             if (existing.CorrelationId != updated.CorrelationId)
                 HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.Regrouped(updated, existing.CorrelationId);
             TenantCacheWriteFootprint.Of(HttpContext)?.AddRange([existing.Timestamp, updated.Timestamp]);
@@ -266,6 +282,20 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
             return NotFound();
         }
     }
+
+    /// <summary>
+    /// Creates the record, or updates the one its sync key names. Override where the write reaches further than the repository.
+    /// </summary>
+    protected virtual Task<TModel> CreateRecordAsync(TModel model, CancellationToken ct) =>
+        Repository.CreateAsync(model, WriteOrigin.Live, ct);
+
+    /// <summary>
+    /// Writes <paramref name="model"/> onto <paramref name="existing"/>. Override where the write reaches further than the
+    /// repository.
+    /// </summary>
+    /// <exception cref="KeyNotFoundException">No live record has the id.</exception>
+    protected virtual Task<TModel> UpdateRecordAsync(TModel existing, TModel model, CancellationToken ct) =>
+        Repository.UpdateAsync(existing.Id, model, WriteOrigin.Live, ct);
 
     /// <summary>
     /// Deletes the record. Override where the delete reaches further than the repository.
@@ -384,6 +414,26 @@ public abstract class V4CrudControllerBase<TModel, TCreateRequest, TUpdateReques
     /// <param name="ct">Cancellation token. A cancellation of the request is not swallowed.</param>
     protected Task EnrichCommittedAsync(IReadOnlyCollection<TModel> records, CancellationToken ct)
         => CommittedWriteEnrichment.RunAsync(this, records, () => OnBeforeReturnAsync(records, ct), ct);
+
+    /// <summary>
+    /// A 400 when a record is dated past the margin of <see cref="FutureDatedClock"/>, naming the first
+    /// such item of a bulk payload. A V4 write is refused whole, as for any item that fails validation.
+    /// </summary>
+    private ObjectResult? FutureDatedProblem(IReadOnlyList<TModel> models, bool bulk = false)
+    {
+        if (FutureDatedClock?.GetUtcNow().UtcDateTime is not { } now)
+            return null;
+
+        for (var i = 0; i < models.Count; i++)
+        {
+            if (FutureDatedReadings.IsRefused(models[i].Timestamp, now))
+                return this.BadRequestProblem(bulk
+                    ? $"{BulkNaming.Subject} at index {i} is invalid: Timestamp: {FutureDatedReadings.Message}"
+                    : FutureDatedReadings.Message);
+        }
+
+        return null;
+    }
 
     /// <summary>
     /// Gives each of <paramref name="models"/> that names no group one of its own (<see cref="MintsGroup"/>). A record

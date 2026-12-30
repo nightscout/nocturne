@@ -220,6 +220,21 @@ public class MongoObjectIdTests
         }
     }
 
+    [Theory]
+    [InlineData("5f0c1e2d3a4b5c6d7e8f9a0b")]
+    [InlineData("5F0C1E2D3A4B5C6D7E8F9A0B")]
+    [InlineData("an-id-of-another-shape")]
+    public void NewRowId_IsAFreshUuidServedAndFoundAsTheUploadedId(string id)
+    {
+        var row = MongoObjectId.NewRowId(id);
+
+        MongoObjectId.FromGuid(row).Should().BeEquivalentTo(MongoObjectId.Coerce(id));
+        MongoObjectId.NewRowId(id).Should().NotBe(row);
+        MongoObjectId.TryGetUploadedIdRange(id, out var low, out var high).Should().BeTrue();
+        row.CompareTo(low).Should().BeGreaterThanOrEqualTo(0);
+        row.CompareTo(high).Should().BeLessThanOrEqualTo(0);
+    }
+
     [Fact]
     public void NewObjectId_IsAFreshObjectIdTheWirePassesThrough()
     {
@@ -299,4 +314,20 @@ public class MongoObjectIdTests
         MongoObjectId.IsOlder(id, made, Now).Should().BeFalse();
         MongoObjectId.IsOlder(made, id, Now).Should().BeFalse();
     }
+
+    [Theory]
+    [InlineData("pump-history-42")]
+    [InlineData("5F1A2B3C4D5E6F7A8B9C0D1E")]
+    [InlineData("0190a5c2-7b1e-0c3d-8e4f-5a6b7c8d9e0f")]
+    [InlineData("{0190a5c2-7b1e-7c3d-8e4f-5a6b7c8d9e0f}")]
+    public void HashOf_IsTheWireIdOfAnIdItDoesNotTurnBackInto(string id) =>
+        MongoObjectId.HashOf(id).Should().Be(MongoObjectId.Coerce(id));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("65a1b2c3d4e5f60718293a4b")]
+    [InlineData("0190a5c2-7b1e-7c3d-8e4f-5a6b7c8d9e0f")]
+    [InlineData("0190A5C27B1E7C3D8E4F5A6B7C8D9E0F")]
+    public void HashOf_IsNoneForAnIdFoundWithoutIt(string? id) => MongoObjectId.HashOf(id).Should().BeNull();
 }

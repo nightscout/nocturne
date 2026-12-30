@@ -8,6 +8,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.API.Models.OAuth;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Identity;
@@ -59,6 +60,15 @@ namespace Nocturne.API.Controllers.Authentication;
 [Tags("Authentication")]
 public class OAuthController : ControllerBase
 {
+    /// <summary>The length of the columns a registered client's <c>software_id</c> and <c>client_name</c> are stored in.</summary>
+    private const int MaxClientTextLength = 255;
+
+    /// <summary>The length of the columns a registered client's <c>client_uri</c> and <c>logo_uri</c> are stored in.</summary>
+    private const int MaxClientAddressLength = 2048;
+
+    private static bool Fits(string? value, int maxLength) =>
+        value is null || (value.Length <= maxLength && !value.Contains('\0'));
+
     private readonly IOAuthClientService _clientService;
     private readonly IOAuthGrantService _grantService;
     private readonly IOAuthTokenService _tokenService;
@@ -103,11 +113,11 @@ public class OAuthController : ControllerBase
     /// <param name="state">Optional state value passed back to the redirect URI.</param>
     /// <param name="code_challenge">PKCE code challenge (required).</param>
     /// <param name="code_challenge_method">Must be <c>S256</c>.</param>
-    /// <returns>Redirect to the consent page, or directly issues an authorization code if a valid grant already covers all requested scopes.</returns>
+    /// <returns>Redirect to the consent page, or directly issues an authorization code if the caller is the person's own sign-in and a valid grant already covers all requested scopes.</returns>
     [HttpGet("authorize")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status302Found)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> Authorize(
         [FromQuery] string client_id,
         [FromQuery] string redirect_uri,
@@ -208,9 +218,10 @@ public class OAuthController : ControllerBase
         // Normalize the requested scopes
         var normalizedScopes = Scope.Normalize(requestedScopes);
 
-        // Check if an active grant exists with sufficient scopes
+        // Only the person's own sign-in is approved without asking. A token reaches the consent page,
+        // whose approval it cannot give (ApproveConsent).
         var existingGrant = await _grantService.GetActiveGrantAsync(client.Id, subjectId);
-        if (existingGrant != null)
+        if (existingGrant != null && !RequireInteractiveSessionAttribute.Refuses(HttpContext))
         {
             var existingSet = new HashSet<string>(existingGrant.Scopes);
             var allSatisfied = normalizedScopes.All(s => Scope.Satisfies(existingSet, s));
@@ -231,12 +242,7 @@ public class OAuthController : ControllerBase
             }
         }
 
-        // Redirect to consent page, passing existing scopes for the upgrade UI
-        var existingScopeString = existingGrant != null
-            ? string.Join(" ", existingGrant.Scopes)
-            : null;
-        var consentUrl = BuildConsentUrl(client_id, redirect_uri, scope!, state, code_challenge, existingScopeString);
-        return Redirect(consentUrl);
+        return Redirect(BuildConsentUrl(client_id, redirect_uri, scope!, state, code_challenge));
     }
 
     /// <summary>
@@ -247,7 +253,7 @@ public class OAuthController : ControllerBase
     [HttpPost("authorize")]
     [RequireInteractiveSession]
     [ProducesResponseType(StatusCodes.Status302Found)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> ApproveConsent([FromForm] ConsentApprovalRequest request)
     {
         if (!TryGetSubject(out var subjectId, out var subjectError))
@@ -341,7 +347,8 @@ public class OAuthController : ControllerBase
     /// <returns>An <see cref="OAuthTokenResponse"/> on success, or an <see cref="OAuthError"/> on failure.</returns>
     [HttpPost("token")]
     [AllowAnonymous]
-    [EnableRateLimiting("oauth-token")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.OAuthTokenRateLimitPolicy)]
+    [LimitRefreshesByToken]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(typeof(OAuthTokenResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
@@ -497,9 +504,8 @@ public class OAuthController : ControllerBase
         var verificationUriComplete = $"{verificationUri}?user_code={Uri.EscapeDataString(result.UserCode)}";
 
         _logger.LogInformation(
-            "Device authorization initiated for client {ClientId}, user_code={UserCode}",
-            client_id,
-            result.UserCode
+            "Device authorization initiated for client {ClientId}",
+            client_id
         );
 
         return Ok(new OAuthDeviceAuthorizationResponse
@@ -520,20 +526,12 @@ public class OAuthController : ControllerBase
     /// <returns>A <see cref="DeviceCodeInfo"/> with the associated client and requested scopes, or <c>404</c> / <c>400</c> if invalid or expired.</returns>
     [HttpGet("device-info")]
     [ProducesResponseType(typeof(DeviceCodeInfo), StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<DeviceCodeInfo>> GetDeviceInfo(
         [FromQuery] string user_code
     )
     {
-        if (string.IsNullOrEmpty(user_code))
-        {
-            return BadRequest(new OAuthError
-            {
-                Error = OAuthErrorCode.InvalidRequest,
-                ErrorDescription = "Missing required parameter: user_code.",
-            });
-        }
-
         var info = await _deviceCodeService.GetByUserCodeAsync(user_code);
         if (info == null)
         {
@@ -568,7 +566,7 @@ public class OAuthController : ControllerBase
     [EnableRateLimiting("oauth-device-approve")]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> DeviceApprove(
         [FromForm] DeviceApprovalRequest request
     )
@@ -625,6 +623,7 @@ public class OAuthController : ControllerBase
     [AllowAnonymous]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> Revoke(
         [FromForm] string token,
         [FromForm] string? token_type_hint = null
@@ -639,10 +638,12 @@ public class OAuthController : ControllerBase
     /// </summary>
     /// <param name="client_id">The client identifier to look up.</param>
     /// <param name="scope">The space-delimited scopes the client is requesting.</param>
-    /// <returns>An <see cref="OAuthClientInfoResponse"/> with the client's display name, whether it is a known first-party client, and what the requested scopes allow it to delete (null when no scope is sent).</returns>
+    /// <returns>An <see cref="OAuthClientInfoResponse"/> with the client's display name, whether it is a known app, and what the requested scopes allow it to delete (null when no scope is sent).</returns>
     [HttpGet("client-info")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(OAuthClientInfoResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<OAuthClientInfoResponse>> GetClientInfo(
         [FromQuery] string client_id,
         [FromQuery] string? scope = null
@@ -658,17 +659,30 @@ public class OAuthController : ControllerBase
             });
         }
 
+        var identity = KnownOAuthClients.IdentityOf(client.IsKnown, client.SoftwareId, approvedByDeviceCode: false);
         return Ok(new OAuthClientInfoResponse
         {
             ClientId = client.ClientId,
             DisplayName = client.DisplayName,
-            IsKnown = client.IsKnown,
+            IsKnown = identity == OAuthClientIdentity.Verified,
+            IsClaimed = identity == OAuthClientIdentity.Claimed,
             Homepage = client.ClientUri,
             LogoUri = client.LogoUri,
             DeletionAccess = string.IsNullOrWhiteSpace(scope)
                 ? null
                 : Scope.DeletionAccess(scope.Split(' ', StringSplitOptions.RemoveEmptyEntries)),
+            ApprovedScopes = await ApprovedScopesAsync(client.Id),
         });
+    }
+
+    private async Task<IReadOnlyList<string>> ApprovedScopesAsync(Guid clientId)
+    {
+        if (!HttpContext.IsAuthenticated()
+            || RequireInteractiveSessionAttribute.Refuses(HttpContext)
+            || HttpContext.GetSubjectId() is not { } subjectId)
+            return [];
+
+        return await _grantService.GetActiveGrantAsync(clientId, subjectId) is { } grant ? [.. grant.Scopes] : [];
     }
 
     /// <summary>
@@ -770,8 +784,7 @@ public class OAuthController : ControllerBase
         string redirectUri,
         string scope,
         string? state,
-        string codeChallenge,
-        string? existingScopes = null
+        string codeChallenge
     )
     {
         var qs = $"client_id={Uri.EscapeDataString(clientId)}" +
@@ -782,11 +795,6 @@ public class OAuthController : ControllerBase
         if (!string.IsNullOrEmpty(state))
         {
             qs += $"&state={Uri.EscapeDataString(state)}";
-        }
-
-        if (!string.IsNullOrEmpty(existingScopes))
-        {
-            qs += $"&existing_scopes={Uri.EscapeDataString(existingScopes)}";
         }
 
         return $"/oauth/consent?{qs}";
@@ -816,7 +824,8 @@ public class OAuthController : ControllerBase
     [HttpDelete("grants/{grantId}")]
     [RequireInteractiveSession]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteGrant(Guid grantId)
     {
         if (!TryGetSubject(out var subjectId, out var subjectError))
@@ -845,7 +854,7 @@ public class OAuthController : ControllerBase
     [Consumes("application/json")]
     [ProducesResponseType(typeof(OAuthGrantDto), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
-    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<OAuthGrantDto>> UpdateGrant(
         Guid grantId,
         [FromBody] UpdateGrantRequest request
@@ -904,7 +913,7 @@ public class OAuthController : ControllerBase
     /// <summary>
     /// Token introspection endpoint (RFC 7662).
     /// Returns metadata about a token including its active status, scopes, and subject.
-    /// Per RFC 7662, an authenticated caller always gets 200 OK; invalid tokens get <c>active=false</c>.
+    /// Per RFC 7662, an authenticated caller gets 200 OK for any token it sends; invalid tokens get <c>active=false</c>.
     /// A request with no identity is refused. A token issued to another subject reads as inactive.
     /// </summary>
     /// <remarks>
@@ -921,9 +930,10 @@ public class OAuthController : ControllerBase
     /// <param name="token_type_hint">Optional hint: <c>access_token</c> or <c>refresh_token</c>.</param>
     /// <returns>A <see cref="TokenIntrospectionResponse"/> with <c>active=false</c> for invalid, expired, or revoked tokens.</returns>
     [HttpPost("introspect")]
-    [EnableRateLimiting("oauth-token")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.OAuthTokenRateLimitPolicy)]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(typeof(TokenIntrospectionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<TokenIntrospectionResponse>> Introspect(
         [FromForm] string token,
@@ -932,11 +942,6 @@ public class OAuthController : ControllerBase
         if (!TryGetSubject(out var callerSubjectId, out var subjectError))
         {
             return subjectError;
-        }
-
-        if (string.IsNullOrEmpty(token))
-        {
-            return Ok(new TokenIntrospectionResponse { Active = false });
         }
 
         // Deliberately looser than TokenFormat.IsJwt: introspection reports on whatever it is
@@ -956,8 +961,9 @@ public class OAuthController : ControllerBase
                 }
 
                 // A revoked or expired grant takes its outstanding access tokens with it
-                if (claims is { GrantId: not null, TenantId: not null } &&
-                    !await _grantService.IsGrantLiveAsync(claims.GrantId.Value, claims.TenantId.Value))
+                if (claims is { GrantId: { } grantId, TenantId: { } grantTenantId }
+                    && (await _grantService.FindLiveGrantAsync(grantId, grantTenantId) is not { } grant
+                        || !claims.TryNarrowTo(grant)))
                 {
                     return Ok(new TokenIntrospectionResponse { Active = false });
                 }
@@ -1012,21 +1018,23 @@ public class OAuthController : ControllerBase
         [FromServices] RedirectUriValidator redirectUriValidator,
         CancellationToken ct)
     {
-        if (request is null)
-        {
-            return BadRequest(new OAuthError
-            {
-                Error = OAuthErrorCode.InvalidClientMetadata,
-                ErrorDescription = "Request body is required.",
-            });
-        }
-
         if (request.SoftwareId == ScalarAuthProvider.ScalarSoftwareId)
         {
             return BadRequest(new OAuthError
             {
                 Error = OAuthErrorCode.InvalidClientMetadata,
                 ErrorDescription = "This software_id is reserved.",
+            });
+        }
+
+        if (!Fits(request.SoftwareId, MaxClientTextLength) || !Fits(request.ClientName, MaxClientTextLength)
+            || !Fits(request.ClientUri, MaxClientAddressLength) || !Fits(request.LogoUri, MaxClientAddressLength))
+        {
+            return BadRequest(new OAuthError
+            {
+                Error = OAuthErrorCode.InvalidClientMetadata,
+                ErrorDescription =
+                    $"software_id and client_name have at most {MaxClientTextLength} characters, client_uri and logo_uri at most {MaxClientAddressLength}, and none a NUL character.",
             });
         }
 

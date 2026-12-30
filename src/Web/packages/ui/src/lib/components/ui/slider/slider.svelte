@@ -59,7 +59,7 @@
             ? thumbValueText(thumbValue(thumb)!, thumb)
             : undefined
         }
-        class="border-primary bg-background ring-ring/50 focus-visible:outline-hidden block size-4 shrink-0 rounded-full border shadow-sm transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 disabled:pointer-events-none disabled:opacity-50"
+        class="border-primary bg-background ring-ring focus-visible:outline-hidden block size-4 shrink-0 rounded-full border shadow-sm transition-[color,box-shadow] hover:ring-4 focus-visible:ring-4 disabled:pointer-events-none disabled:opacity-50"
       />
     {/each}
   {/snippet}

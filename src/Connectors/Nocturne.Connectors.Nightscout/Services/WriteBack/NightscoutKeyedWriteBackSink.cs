@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
-using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -14,10 +13,8 @@ namespace Nocturne.Connectors.Nightscout.Services.WriteBack;
 /// each, which also removes the copies of the records a person deletes.
 /// </summary>
 /// <remarks>
-/// A delete is sent for the keys <see cref="IWriteBackSentKeys.GetSentKeysAsync"/> answers, and removes the copies
-/// upstream holds with one as their <c>identifier</c>, which write-back gives every document it creates. One held by
-/// its <c>_id</c> alone is the original a migration imported or an app uploaded, which an edit wrote onto. A delete
-/// that fails upstream is not retried, so the copy stays there.
+/// A delete is sent for the documents <see cref="IWriteBackSentKeys.GetSentDocumentsOfDeletedAsync"/> answers. One that fails upstream is
+/// not retried, so the copy stays there.
 /// </remarks>
 public abstract class NightscoutKeyedWriteBackSink<T>(
     HttpClient httpClient,
@@ -29,54 +26,26 @@ public abstract class NightscoutKeyedWriteBackSink<T>(
     : NightscoutRecordedWriteBackSink<T>(httpClient, configLoader, circuitBreaker, tenant, keys, logger), IUpstreamDeletion<T>
     where T : ProcessableDocumentBase
 {
-    /// <summary>Whether a delete the collection offers reaches <paramref name="copy"/>.</summary>
-    protected virtual bool CanRemove(UpstreamCopy copy) => true;
-
-    public async Task<TResult> DeletingAsync<TResult>(
-        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default)
-    {
-        IReadOnlySet<string> sent = new HashSet<string>();
-        await LoggingFailureAsync(async () =>
-        {
-            if (!NightscoutPull.IsUnderWay && await ResolveIfReadyAsync(ct) is not null)
-                sent = await keys.GetSentKeysAsync(ids, ct);
-        }, ct);
-
-        var result = await delete();
-        if (sent.Count > 0 && deleted(result))
-            // The delete stands by now, so its caller giving up must not keep it from being answered and announced.
-            await LoggingFailureAsync(() => RemoveHeldAsync(sent, CancellationToken.None), CancellationToken.None);
-        return result;
-    }
-
-    private async Task RemoveHeldAsync(IReadOnlySet<string> sent, CancellationToken ct)
-    {
-        foreach (var key in sent)
-        {
-            if (await ResolveIfReadyAsync(ct) is not { } config)
-                return;
-
-            var held = await FindHeldAsync(config, key, _ => false, ct) ?? [];
-            foreach (var copy in held.Where(copy => LegacyIdCase.NamesUpstream(copy.Identifier, key)))
+    public Task<TResult> DeletingAsync<TResult>(
+        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default,
+        Action<IReadOnlyCollection<string>>? committed = null) =>
+        DeletingAsync(
+            async () =>
             {
-                if (CanRemove(copy))
-                    await RemoveAsync(config, copy, ct);
-                else
-                    logger.LogWarning(
-                        "Nightscout holds {CopyId} under an id its {Endpoint} delete cannot reach, so it stays there", copy.Id, Endpoint);
-            }
-        }
-    }
+                // A sleep session is named by its uuid also when it has a legacy id.
+                var rows = await keys.GetRowsOfDeleteAsync(ids, ct);
+                return new ToDelete(
+                    [.. rows.Select(row => row.Key), .. rows.Select(row => row.Id.ToString())],
+                    async () => rows.Count == 0 ? [] : await keys.GetSentDocumentsOfDeletedAsync([.. rows.Select(row => row.Id)], CancellationToken.None));
+            },
+            ids, delete, deleted, ct, committed);
 
-    private async Task LoggingFailureAsync(Func<Task> act, CancellationToken ct)
-    {
-        try
-        {
-            await act();
-        }
-        catch (Exception ex) when (ex is UnusableConnectorAddressException || ConnectorFaults.IsStoreFailure(ex, ct))
-        {
-            LogNotSent(ex, HttpMethod.Delete);
-        }
-    }
+    /// <summary>The key upstream holds <paramref name="item"/> under.</summary>
+    protected virtual string? KeyOf(T item) => item.Id;
+
+    protected override async Task<IReadOnlyCollection<SentDocument>> DocumentsOfAsync(T sent, CancellationToken ct) =>
+        KeyOf(sent) is { Length: > 0 } key ? await keys.GetDocumentsOfOvertakenAsync(key, ct) : [];
+
+    protected override Task<bool> RemoveSentAsync(NightscoutConnectorConfiguration config, SentDocument document, CancellationToken ct) =>
+        keys.RecordRemovalAsync(document.Id, () => base.RemoveSentAsync(config, document, ct), ct);
 }

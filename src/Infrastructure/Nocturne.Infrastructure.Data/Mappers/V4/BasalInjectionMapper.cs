@@ -19,6 +19,8 @@ public static class BasalInjectionMapper
     {
         return new BasalInjectionEntity
         {
+            EditedFields = model.EditedFields,
+            InlineSite = model.InlineSite,
             SyncIdentifier = model.SyncIdentifier,
             PatientDeviceId = model.PatientDeviceId,
             Units = model.Units,
@@ -26,6 +28,7 @@ public static class BasalInjectionMapper
             InsulinContextJson = model.InsulinContext is not null
                 ? JsonSerializer.Serialize(model.InsulinContext)
                 : null,
+            KeepsStoredInsulin = model.KeepsStoredInsulin,
         }.WithHeaderFrom(model);
     }
 
@@ -38,6 +41,8 @@ public static class BasalInjectionMapper
     {
         return new BasalInjection
         {
+            EditedFields = entity.EditedFields,
+            InlineSite = entity.InlineSite,
             SyncIdentifier = entity.SyncIdentifier,
             PatientDeviceId = entity.PatientDeviceId,
             Units = entity.Units,
@@ -45,6 +50,7 @@ public static class BasalInjectionMapper
             InsulinContext = MapperHelpers.DeserializeJson<TreatmentInsulinContext>(
                 entity.InsulinContextJson
             ),
+            KeepsStoredInsulin = entity.KeepsStoredInsulin,
         }.WithHeaderFrom(entity);
     }
 
@@ -56,12 +62,16 @@ public static class BasalInjectionMapper
     public static void UpdateEntity(BasalInjectionEntity entity, BasalInjection model)
     {
         V4RecordHeaderMapper.UpdateHeader(entity, model);
+        entity.InlineSite = model.InlineSite;
         entity.SyncIdentifier = model.SyncIdentifier;
         entity.PatientDeviceId = model.PatientDeviceId;
         entity.Units = model.Units;
         entity.Notes = model.Notes;
-        entity.InsulinContextJson = model.InsulinContext is not null
-            ? JsonSerializer.Serialize(model.InsulinContext)
-            : null;
+        if (!model.KeepsStoredInsulin || entity.InsulinContextJson is null)
+        {
+            entity.InsulinContextJson = model.InsulinContext is not null
+                ? JsonSerializer.Serialize(model.InsulinContext)
+                : null;
+        }
     }
 }

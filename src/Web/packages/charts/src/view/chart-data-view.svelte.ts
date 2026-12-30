@@ -53,7 +53,10 @@ export interface BolusMarkerData {
   bolusType?: string;
   isOverride?: boolean;
   treatmentId?: string;
+  recordId?: string;
   dataSource?: string;
+  /** The basal area shows when the extended part of this bolus was given. */
+  extendedPartInBasal?: boolean;
   [key: string]: unknown;
 }
 
@@ -64,6 +67,7 @@ export interface CarbMarkerData {
   label?: string;
   mealPeriod?: MealPeriod;
   treatmentId?: string;
+  recordId?: string;
   isOffset?: boolean;
   dataSource?: string;
   [key: string]: unknown;
@@ -76,6 +80,7 @@ export interface DeviceEventMarkerData {
   renewal?: LegacyConsumableKind;
   color: string;
   treatmentId?: string;
+  recordId?: string;
   isInferred?: boolean;
   [key: string]: unknown;
 }
@@ -109,6 +114,7 @@ export interface BgCheckMarkerData {
   glucose: number;
   glucoseType?: string | null;
   treatmentId?: string | null;
+  recordId?: string | null;
 }
 
 /** A note from the chart data. One that does not stand alone has no mark of its own. */
@@ -303,8 +309,8 @@ export interface ChartDataView {
   readonly minIOB: number | undefined;
   readonly maxCob: number | undefined;
   readonly maxBasalRate: number | undefined;
-  /** Whether an unknown IOB in `iobData` is unknown because no insulin action time is set. */
-  readonly noInsulinActionTime: boolean;
+  /** The settings whose absence left an IOB in `iobData` null; empty when the server gave none. */
+  readonly iobMissingSettings: readonly MissingTherapySetting[];
   /** The settings whose absence left a COB in `cobData` null; empty when the server gave none. */
   readonly cobMissingSettings: readonly MissingTherapySetting[];
 
@@ -465,7 +471,7 @@ export function createChartDataView(
   const maxIOB = $derived(serverChartData?.maxIob);
   const minIOB = $derived(serverChartData?.minIob);
   const maxCob = $derived(serverChartData?.maxCob);
-  const noInsulinActionTime = $derived(serverChartData?.noInsulinActionTime === true);
+  const iobMissingSettings = $derived(serverChartData?.iobMissingSettings ?? []);
   const cobMissingSettings = $derived(serverChartData?.cobMissingSettings ?? []);
 
   // The last point of the series holds to here.
@@ -897,8 +903,8 @@ export function createChartDataView(
     get maxBasalRate() {
       return maxBasalRate;
     },
-    get noInsulinActionTime() {
-      return noInsulinActionTime;
+    get iobMissingSettings() {
+      return iobMissingSettings;
     },
     get cobMissingSettings() {
       return cobMissingSettings;

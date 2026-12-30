@@ -76,6 +76,12 @@ public class V4WriteScopeGatingTests
         public const string IdentityAndDelegation = "identity/delegation state, governed by RBAC atoms";
 
         /// <summary>
+        /// The push tokens a connected app keeps for itself, held to its person and its grant in every query. They are no
+        /// record, and an app that only reads glucose needs them, so <c>glucose.read</c> and [RequireConnectedApp] admit it.
+        /// </summary>
+        public const string OwnPushToken = "the app's own push token, held to its person and grant";
+
+        /// <summary>
         /// A team: no tenant's data, and no data-category scope names it. Refused to every credential
         /// but the person's own sign-in by [RequireInteractiveSession], and each write finds the team
         /// only through the caller's own membership of it.
@@ -92,13 +98,13 @@ public class V4WriteScopeGatingTests
         public const string TenantSettingsScope = "tenant administration, gated on tenant.settings";
 
         /// <summary>
-        /// The same tenant-administration gate as <see cref="TenantSettingsScope"/>, enforced in the
-        /// handler because the action also admits the CareLink desktop link token, whose scope is
-        /// outside the OAuth vocabulary and resolves to an empty set — no attribute can express it.
+        /// Who may sign in to CareLink, decided in the handler because no attribute can express it: a
+        /// session needs only connectors.readwrite, another credential tenant.settings, and the desktop
+        /// link token holds a scope outside the OAuth vocabulary that resolves to an empty set.
         /// Every controller filed under this must have a test that drives the real handler, which
         /// <see cref="HandlerGuardedControllers_HaveABehaviouralTest"/> asserts.
         /// </summary>
-        public const string ConnectorHandlerGuard = "tenant.settings enforced in the handler";
+        public const string ConnectorHandlerGuard = "connectors.readwrite of a session, or tenant.settings, enforced in the handler";
 
         /// <summary>
         /// POST whose handler computes and returns: a statistic over the values in the request
@@ -183,6 +189,7 @@ public class V4WriteScopeGatingTests
             ["PlatformPolicyController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["PeerAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["RelayAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
+            ["UsageReportAdminController"] = V4ScopeGuardExemptions.PlatformAdminRole,
             ["TenantNotificationsController"] = V4ScopeGuardExemptions.PlatformAdminRole,
 
             ["DeduplicationController"] = NotDataCategory.SuperuserAttribute,
@@ -240,7 +247,6 @@ public class V4WriteScopeGatingTests
             ["CoachMarkController"] = NotDataCategory.PresentationState,
             ["UserPreferencesController"] = NotDataCategory.PresentationState,
 
-            ["AnalyticsController"] = NotDataCategory.TenantOperationalConfig,
             ["AuditController"] = NotDataCategory.TenantOperationalConfig,
             ["TenantSettingsController"] = NotDataCategory.TenantOperationalConfig,
 
@@ -300,6 +306,10 @@ public class V4WriteScopeGatingTests
             // .svx file as an upstream pull request and stores nothing locally.
             ["ContentContributionsController.SubmitContribution"] = NotDataCategory.OutboundOnly,
             ["ContentContributionsController.AcceptRelayedContribution"] = NotDataCategory.AnonymousByDeclaration,
+
+            ["AppPushTokensController.RegisterAppPushToken"] = NotDataCategory.OwnPushToken,
+            ["AppPushTokensController.UpdateAppPushToken"] = NotDataCategory.OwnPushToken,
+            ["AppPushTokensController.RemoveAppPushToken"] = NotDataCategory.OwnPushToken,
 
             ["AlertsController.MarkSeen"] = NotDataCategory.AlertReceipt,
 
@@ -446,6 +456,9 @@ public class V4WriteScopeGatingTests
             // controllers (ApsSnapshotController's bulk write requires devices.readwrite).
             ["DeviceEventController"] = Scope.DevicesReadWrite,
 
+            // devices: a site placement says where the hardware of a device event went.
+            ["SitePlacementController"] = Scope.DevicesReadWrite,
+
             // devices: system_events are the alarms, warnings and notices a pump or sensor raised,
             // read under devices.read like the device events beside them.
             ["SystemEventsController"] = Scope.DevicesReadWrite,
@@ -489,7 +502,9 @@ public class V4WriteScopeGatingTests
             // connectors: a connector's configuration and secrets. ConnectorConfigurationScopeTests
             // pins who keeps it.
             ["ConfigurationController"] = Scope.ConnectorsReadWrite,
+            ["ConnectorStatusController"] = Scope.ConnectorsReadWrite,
             ["OuraController"] = Scope.TenantSettings,
+            ["GlookoModeController"] = Scope.TenantSettings,
 
             // treatments: state_spans is the decomposed form of the legacy treatment events
             // (temporary target, profile switch, exercise, illness, travel) and of the temp-basal
@@ -584,6 +599,9 @@ public class V4WriteScopeGatingTests
             ["PatientRecordController.ReorderDevices"] = Scope.DevicesReadWrite,
             ["PatientRecordController.SetPrimaryCgm"] = Scope.DevicesReadWrite,
             ["PatientRecordController.ClearPrimaryCgm"] = Scope.DevicesReadWrite,
+
+            // One choice for the whole tenant.
+            ["SiteRotationController.SaveSiteRotationSettings"] = Scope.TenantSettings,
 
             // Accepting a match writes a treatment_foods row keyed by the carb intake — a COB input,
             // the same table NutritionController gates on treatments.readwrite. Dismissing writes
@@ -974,7 +992,7 @@ public class V4WriteScopeGatingTests
     [Fact]
     public void HandlerGuardedControllers_HaveABehaviouralTest()
     {
-        // ConnectorConfigurationScopeTests drives Start and Complete through the real handler.
+        // ConnectorConfigurationScopeTests drives every action through the real handler.
         var covered = new[] { "CareLinkConnectController" };
 
         GateExemptControllers
@@ -1103,7 +1121,7 @@ public class V4WriteScopeGatingTests
             controller,
             actionName,
             new HashSet<string>(grantedScopes),
-            authenticated ? new AuthContext { IsAuthenticated = true } : null);
+            authenticated ? new AuthContext { IsAuthenticated = true, AuthType = AuthType.SessionCookie } : null);
 
     private static DefaultHttpContext NewHttpContext(bool authenticated, string[] grantedScopes)
     {

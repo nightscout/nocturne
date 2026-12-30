@@ -95,6 +95,16 @@ public interface IShareLinkService : ITenantAppearanceReader
     Task<ShareLinkDto?> SetScopesAsync(
         Guid tenantId, IReadOnlyList<string> scopes, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Share <paramref name="scope"/>, or stop sharing it, and leave every other category as the link is read under the
+    /// locks (<see cref="ShareLinkService.Switched"/>). <paramref name="scope"/> is one of
+    /// <see cref="Scope.PublicShareScopes"/>.
+    /// </summary>
+    /// <inheritdoc cref="SetScopesAsync"/>
+    Task<ShareLinkDto?> SwitchScopeAsync(
+        Guid tenantId, string scope, bool shared, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default);
 }
 
 /// <inheritdoc />
@@ -210,19 +220,42 @@ public sealed class ShareLinkService : IShareLinkService
         }, ct);
 
     /// <inheritdoc />
-    public async Task<ShareLinkDto?> SetScopesAsync(
+    public Task<ShareLinkDto?> SetScopesAsync(
         Guid tenantId, IReadOnlyList<string> scopes, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        ReplaceScopesAsync(tenantId, scopes, _ => scopes, allows, caller, ct);
+
+    /// <inheritdoc />
+    public Task<ShareLinkDto?> SwitchScopeAsync(
+        Guid tenantId, string scope, bool shared, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default) =>
+        ReplaceScopesAsync(tenantId, [scope], stored => Switched(stored, scope, shared), allows, caller, ct);
+
+    /// <summary>What a link that shares <paramref name="scopes"/> shares once <paramref name="scope"/> is switched.</summary>
+    internal static IReadOnlyList<string> Switched(IEnumerable<string> scopes, string scope, bool shared) =>
+        shared ? [.. scopes.Union([scope])] : [.. scopes.Except([scope])];
+
+    /// <summary>
+    /// Stores what <paramref name="chosen"/> makes of the categories the link shares under the locks. The caller asked
+    /// for <paramref name="named"/>.
+    /// </summary>
+    private async Task<ShareLinkDto?> ReplaceScopesAsync(
+        Guid tenantId,
+        IReadOnlyList<string> named,
+        Func<IReadOnlyList<string>, IReadOnlyList<string>> chosen,
+        Func<ShareLinkDto, bool>? allows,
+        CallerStanding? caller,
+        CancellationToken ct)
     {
-        var invalid = scopes.Where(s => !Scope.PublicShareScopes.Contains(s)).ToList();
+        var invalid = named.Where(s => !Scope.PublicShareScopes.Contains(s)).ToList();
         if (invalid.Count > 0)
-            throw new ArgumentException($"Invalid public share scopes: {LogText.QuoteList(invalid)}", nameof(scopes));
+            throw new ArgumentException($"Invalid public share scopes: {LogText.QuoteList(invalid)}", nameof(named));
 
         return await ChangeAsync(tenantId, allows, caller, async (share, token) =>
         {
             // Drop any role grant so the chosen scopes are authoritative. This also migrates legacy
             // links (which carried the Viewer role) onto the direct-permission model on first edit.
-            await ReplaceAccessAsync(share, scopes.Distinct().ToList(), token);
+            await ReplaceAccessAsync(share, chosen(ComputeScopes(share.Member)).Distinct().ToList(), token);
             return null;
         }, ct);
     }
@@ -244,9 +277,8 @@ public sealed class ShareLinkService : IShareLinkService
     /// <summary>
     /// Runs <paramref name="change"/> on the share as read under its locks, in the order <c>MembershipLock</c>
     /// states, once <paramref name="caller"/> still holds what the change was judged on and
-    /// <paramref name="allows"/> accepts the link. Commits it, evicts what it replaced from the caches, and answers
-    /// with the link as written; null, with nothing written, when <paramref name="allows"/> refuses. The caches are
-    /// cleared however the commit ends, since one that landed can still be refused on its second run, or be cancelled.
+    /// <paramref name="allows"/> accepts the link. Commits it, and answers with the link as written; null, with nothing
+    /// written, when <paramref name="allows"/> refuses.
     /// </summary>
     /// <remarks>
     /// <paramref name="change"/> stages the change and returns the token it minted, or null when it minted none. It runs
@@ -260,23 +292,13 @@ public sealed class ShareLinkService : IShareLinkService
         CancellationToken ct)
     {
         // Kept across attempts: a commit that landed but reported failure is run again, and the second attempt
-        // reads the hash the first one stored, not the one it replaced.
-        var replacedHashes = new HashSet<string>();
+        // reads the hash the first one stored.
         var mintedByHash = new Dictionary<string, string>();
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(_contexts, tenantId, ct);
         var tenants = new TenantRepository(unit);
         var members = new TenantMembershipRepository(unit, _linkRoute);
 
-        try
-        {
-            return await unit.CommitAsync<ShareLinkDto?>(AttemptAsync, ct: ct);
-        }
-        finally
-        {
-            foreach (var hash in replacedHashes)
-                _shareTokenCache.EvictByHash(hash);
-            _publicAccessCache.Evict(tenantId);
-        }
+        return await unit.CommitAsync<ShareLinkDto?>(AttemptAsync, ct: ct);
 
         async Task<ShareLinkDto?> AttemptAsync(CancellationToken token)
         {
@@ -286,6 +308,9 @@ public sealed class ShareLinkService : IShareLinkService
             await TenantMembershipRepository.RequireCallerAsync(unit, tenantId, caller, token);
 
             var (tenant, member) = await ReadAsync(tenants, members, tenantId, token);
+            unit.EvictAtEnd(() => _publicAccessCache.Evict(tenantId));
+            if (tenant.ShareTokenHash is { } read)
+                unit.EvictAtEnd(() => _shareTokenCache.EvictByHash(read));
             var mintedBefore = tenant.ShareTokenHash is { } found ? mintedByHash.GetValueOrDefault(found) : null;
             if (allows?.Invoke(ToDto(tenant, member, mintedBefore)) == false)
                 return null;
@@ -296,8 +321,6 @@ public sealed class ShareLinkService : IShareLinkService
             await unit.Context.SaveChangesAsync(token);
 
             var (writtenTenant, writtenMember) = await ReadAsync(tenants, members, tenantId, token);
-            if (tenant.ShareTokenHash is { } hash && hash != writtenTenant.ShareTokenHash)
-                replacedHashes.Add(hash);
             return ToDto(writtenTenant, writtenMember, minted);
         }
     }

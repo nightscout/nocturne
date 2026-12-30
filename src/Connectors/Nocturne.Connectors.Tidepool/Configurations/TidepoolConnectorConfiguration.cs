@@ -22,6 +22,7 @@ namespace Nocturne.Connectors.Tidepool.Configurations;
     DefaultStaleThresholdMinutes = 360,
     SupportedDataTypes = [
         SyncDataType.Glucose,
+        SyncDataType.ManualBG,
         SyncDataType.Boluses,
         SyncDataType.CarbIntake
     ],

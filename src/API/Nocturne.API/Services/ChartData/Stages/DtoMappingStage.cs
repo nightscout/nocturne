@@ -46,7 +46,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
         var glucoseData = ChartDataService.BuildGlucoseData(context.SensorGlucoseList.ToList(), runs);
         var invalidGlucoseData = ChartDataService.BuildGlucoseData(context.InvalidSensorGlucoseList.ToList());
 
-        var bolusMarkers = ChartDataService.BuildBolusMarkers(context.DisplayBoluses.ToList());
+        var bolusMarkers = ChartDataService.BuildBolusMarkers(context.DisplayBoluses.ToList(), context.DisplayTempBasals);
         var carbMarkers = ChartDataService.BuildCarbMarkers(context.DisplayCarbIntakes.ToList(), context.Zone);
         var bgCheckMarkers = ChartDataService.BuildBgCheckMarkers(context.BgCheckList.ToList());
         var deviceEventMarkers = ChartDataService.BuildDeviceEventMarkers(context.DeviceEventList.ToList());
@@ -342,7 +342,6 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                 continue;
 
             var baseMills = baseCarbIntake.Mills;
-            var baseId = baseCarbIntake.LegacyId ?? baseCarbIntake.Id.ToString();
             var offsetGroups = offsetFoods
                 .GroupBy(f => f.TimeOffsetMinutes)
                 .Where(g => g.Any(f => !f.CarbsUnknown))
@@ -362,7 +361,8 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                         Time = offsetTime,
                         Carbs = totalCarbs,
                         Label = label,
-                        TreatmentId = baseId,
+                        TreatmentId = baseCarbIntake.LegacyId ?? baseCarbIntake.Id.ToString(),
+                        RecordId = baseCarbIntake.Id,
                         IsOffset = true,
                     }
                 );
@@ -379,7 +379,7 @@ internal sealed class DtoMappingStage(ITreatmentFoodService treatmentFoodService
                 if (baseLabels.Count > 0)
                 {
                     var baseMarker = carbMarkers.FirstOrDefault(m =>
-                        m.TreatmentId == baseId && !m.IsOffset
+                        m.RecordId == baseCarbIntake.Id && !m.IsOffset
                     );
                     if (baseMarker != null)
                     {

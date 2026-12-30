@@ -57,7 +57,7 @@ public class MealEvent
 
     /// <summary>
     /// Whether <see cref="TotalCarbs"/> can be too low, because a food of the meal has
-    /// <see cref="TreatmentFood.CarbsUnknown"/>.
+    /// <see cref="TreatmentFood.CarbsUnknown"/> or a carb intake holds no amount that can be one.
     /// </summary>
     [JsonPropertyName("totalCarbsIsMinimum")]
     public bool TotalCarbsIsMinimum { get; set; }
@@ -76,6 +76,10 @@ public class MealEvent
     /// </remarks>
     [JsonPropertyName("unspecifiedCarbs")]
     public double UnspecifiedCarbs { get; set; }
+
+    /// <inheritdoc cref="TreatmentFoodBreakdown.ExcessCarbs" path="/summary"/>
+    [JsonPropertyName("excessCarbs")]
+    public double ExcessCarbs { get; set; }
 
     /// <summary>
     /// Insulin in units that the boluses of this meal event have given by now.

@@ -45,7 +45,7 @@ public class MigrationSourceAddressTests
                 "/api/v1/devicestatus.json" => """[{"_id":"d1","device":"synthetic","created_at":"2026-02-02T02:40:00Z"}]""",
                 "/api/v1/profile.json" => """[{"_id":"p1","defaultProfile":"Default","store":{}}]""",
                 "/api/v1/food.json" => "[]",
-                "/api/v2/authorization/subjects" => "[]",
+                "/api/v2/authorization/subjects" => """[{"_id":"s1","name":"Synthetic","roles":[]}]""",
                 "/api/v2/authorization/roles" => "[]",
                 var p when p.StartsWith("/api/v1/count/", StringComparison.Ordinal) => """[{"count":1}]""",
                 _ => null,
@@ -127,8 +127,8 @@ public class MigrationSourceAddressTests
             $"{Prefix}/api/v1/devicestatus.json",
             $"{Prefix}/api/v1/food.json",
         ]);
-        MigrationJob.ApiSourceIdentifier("https://example-nightscout.invalid/nightscout/?token=synthetic-token&key=proxy")
-            .Should().Be(HashUtils.Sha256Hex("https://example-nightscout.invalid/nightscout"),
+        MigrationJob.ApiSourceIdentifier("https://example-nightscout.invalid/nightscout/?token=synthetic-token&key=proxy", "test-instance-key")
+            .Should().Be(MigrationJob.ApiSourceIdentifier("https://example-nightscout.invalid/nightscout", "test-instance-key"),
                 "the source is a digest of the site, whatever query reached it");
     }
 

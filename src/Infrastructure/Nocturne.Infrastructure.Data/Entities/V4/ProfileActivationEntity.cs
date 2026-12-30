@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
 
@@ -10,8 +11,14 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// </summary>
 [Table("profile_activations")]
 public class ProfileActivationEntity
-    : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IDeviceAttributedEntity, IUpstreamFingerprinted, IWriteBackSent
+    : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceLinkedEntity, IDeviceAttributedEntity, IUpstreamFingerprinted, IWriteBackSent, IWireHashedKey
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("legacy_id_hash")]
+    [MaxLength(MongoObjectId.Length)]
+    public string? LegacyIdHash { get; set; }
+
     /// <inheritdoc />
     [AuditIgnored]
     [Column("written_live")]
@@ -24,6 +31,14 @@ public class ProfileActivationEntity
 
     [Column("end_timestamp")]
     public DateTime? EndTimestamp { get; set; }
+
+    /// <summary>
+    /// Whether the 24 hour history clamp shows the activation only because a history-limited writer moved or removed the
+    /// one that had ended it before the window (<see cref="Extensions.WithheldSpanSources"/>).
+    /// </summary>
+    [AuditIgnored]
+    [Column("reopened_into_window")]
+    public bool ReopenedIntoWindow { get; set; }
 
     [Column("phase")]
     [MaxLength(16)]

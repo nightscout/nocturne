@@ -46,7 +46,7 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Auth/OidcProviderService.cs: OidcProviderService.SyncConfigProvidersAsync",
         "src/API/Nocturne.API/Services/BackgroundServices/DemoServiceHealthMonitor.cs: DemoServiceHealthMonitor.CleanupDemoDataAsync",
         "src/API/Nocturne.API/Services/BackgroundServices/NightscoutConnectorBackgroundService.cs: NightscoutConnectorBackgroundService.StartListenerCoreAsync",
-        "src/API/Nocturne.API/Services/BackgroundServices/NocturneRemoteConnectorBackgroundService.cs: NocturneRemoteConnectorBackgroundService.StartRealtimeListenersAsync",
+        "src/API/Nocturne.API/Services/BackgroundServices/NocturneRemoteConnectorBackgroundService.cs: NocturneRemoteConnectorBackgroundService.StartListenerForTenantAsync",
         "src/API/Nocturne.API/Services/Chat/ChatIdentityPendingLinkCleanupService.cs: ChatIdentityPendingLinkCleanupService.SweepAsync",
         "src/API/Nocturne.API/Services/Connectors/Tandem/TandemDedupeSnapshotsCommand.cs: TandemDedupeSnapshotsCommand.RunAsync",
         "src/API/Nocturne.API/Services/Connectors/Tandem/TandemRedateCommand.cs: TandemRedateCommand.RunAsync",
@@ -59,8 +59,9 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Notifications/OwnerNotices.cs: OwnerNotices.ReconcilePlatformAdminsAsync",
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.ReconcilePlatformAsync",
         "src/API/Nocturne.API/Services/Platform/InstanceKey/InstanceKeyChangeService.cs: InstanceKeyChangeService.ReconcileTenantAsync",
-        "src/API/Nocturne.API/Services/Connectors/MyLifeEndingNoticeJob.cs: MyLifeEndingNoticeJob.NotifyOwnersAsync",
+        "src/API/Nocturne.API/Services/Connectors/ConnectorOwnerNoticeJob.cs: ConnectorOwnerNoticeJob.NotifyOwnersAsync",
         "src/API/Nocturne.API/Services/Platform/Releases/ReleaseNoticeJob.cs: ReleaseNoticeJob.NotifyOwnersAsync",
+        "src/API/Nocturne.API/Services/Telemetry/UsageReportComposer.cs: UsageReportComposer.UploadersOfAsync",
         "src/API/Nocturne.API/Services/Alerts/RelayDeliveryWatch.cs: RelayDeliveryWatch.CheckAsync",
         "src/API/Nocturne.API/Services/Notifications/HeldAlarms.cs: HeldAlarms.SendAtEndAsync",
         "src/API/Nocturne.API/Services/Relay/RelayDiscordNoticeSweep.cs: RelayDiscordNoticeSweep.ClearLinkedAsync",
@@ -82,6 +83,9 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Middleware/Handlers/PlatformAccessCookieHandler.cs: PlatformAccessCookieHandler.AuthenticateAsync",
         "src/API/Nocturne.API/Middleware/Handlers/SessionCookieHandler.cs: SessionCookieHandler.AuthenticateAsync",
 
+        // A count of the sites of the server, which returns nothing of any of them.
+        "src/API/Nocturne.API/Multitenancy/PrivateAddressRule.cs: PrivateAddressRule.HasOneSiteAsync",
+
         // Job and connector bookkeeping: job runs, migration sources, sync cursors and locks, none of
         // them time-series.
         "src/API/Nocturne.API/Services/Connectors/ConnectorCursorResetJobService.cs: ConnectorCursorResetJobService.StartResetAsync",
@@ -100,6 +104,10 @@ public class ChildScopeGuardTests
         // sees too. Neither returns a record.
         "src/API/Nocturne.API/Services/Health/HealthSourceRule.cs: HealthSourceRule.HiddenAsync",
         "src/API/Nocturne.API/Services/Health/HealthSourceRule.cs: HealthSourceRule.ListAsync",
+
+        // What a live event or a write-back says of a document two writes overlapped on. It goes to clients and upstream,
+        // as the events of both writes do, and the caller is answered nothing of it.
+        "src/API/Nocturne.API/Services/Realtime/ServedDocuments.cs: ServedDocuments.ReadAsync",
 
         // Which CGM is the primary, so a share is shown the current glucose the members are. It returns only the
         // device's id, which the readings a share sees already carry.
@@ -128,22 +136,34 @@ public class ChildScopeGuardTests
         "src/API/Nocturne.API/Services/Migration/MigrationJobService.cs: MigrationJob.TransformProfileAsync",
         "src/API/Nocturne.API/Services/Profiles/ProfileMoveStamper.cs: ProfileMoveStamper.RunAsync",
         "src/API/Nocturne.API/Services/Seeding/SampleDataSeeder.cs: SampleDataSeeder.SeedInTenantScopeAsync",
-        "src/API/Nocturne.API/Services/Treatments/V4TreatmentChanges.cs: V4TreatmentChanges.SendAsync",
         "src/API/Nocturne.API/Services/V4/LoopClosedLoopStamper.cs: LoopClosedLoopStamper.RunAsync",
         "src/API/Nocturne.API/Services/V4/TempBasalRateReresolver.cs: TempBasalRateReresolver.RunAsync",
+        "src/API/Nocturne.API/Services/WriteBack/DetachedUpstreamSend.cs: DetachedUpstreamSend.RunAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.ReportInTenantAsync",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/DemoDataPurgeRepository.cs: DemoDataPurgeRepository.KeepHeldInTenantAsync",
 
         // A history-clamped writer's re-send replaces the stored record as an unclamped one's does. The scope
         // reads the rows the clamp hides only to decide what to drop, settle or match; it answers nothing
-        // but the writer's own legacy ids and the tables that lost rows, and the meal match is written under
-        // the matched meal's id (TreatmentService.HiddenMatchEcho).
+        // but the writer's own legacy ids and the tables that lost rows, and the match of a re-send without an
+        // id is written under the matched treatment's id (TreatmentService.HiddenMatchEcho).
         "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.DropAbsentAsync",
-        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.FindHiddenAsync",
+        // The settle of the pump suspensions after a delete, a move or a new type of a pump record, in the same way.
+        "src/API/Nocturne.API/Services/V4/TreatmentDecomposer.cs: TreatmentDecomposer.SettleAsNoOneAsync",
+        // The settle of the profile activations another had ended, after it was removed, ended or moved.
+        "src/API/Nocturne.API/Services/ProfileActivations/ProfileActivationWriter.cs: ProfileActivationWriter.SettleAsNoOneAsync",
+
+        // What the clamp hides of a treatment another write overlapped goes into the document upstream holds, and never into
+        // the answer.
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReadingForUpstreamAsync",
 
         // Reads what every client of the tenant holds around rows a history-clamped caller deletes or restores, to
         // send them the difference; the caller is answered nothing of it.
         "src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs: ServedRowChanges.ReadAsync",
+
+        // Whether a write reaches a stored profile switch the clamp hides, which decides the scope it needs.
+        // Only that yes or no leaves the scope.
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReachesAProfileSwitchAsync",
 
         // Notices a sender outside the tenant puts in members' trays. The operator's request has no
         // tenant of its own to read as; each returns only the ids of the notices the sender wrote.

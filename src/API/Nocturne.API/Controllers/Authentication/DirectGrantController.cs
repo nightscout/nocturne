@@ -104,13 +104,12 @@ public class DirectGrantController : ControllerBase
     }
 
     /// <summary>
-    /// The scopes the caller may put in a token, and the scopes each requestable scope already
-    /// grants, so a picker can show both before <see cref="Create"/> is called.
+    /// The scopes the caller may put in a token, so a picker can show them before <see cref="Create"/>
+    /// is called.
     /// </summary>
     /// <remarks>
-    /// Both lists come from <see cref="Scope.DelegableWithin"/>, which applies
-    /// <see cref="Scope.ValidateDelegation"/>, the check <see cref="Create"/> refuses by: the first
-    /// list against the caller's scopes, the second against what each scope expands to.
+    /// The list comes from <see cref="Scope.DelegableWithin"/>, which applies
+    /// <see cref="Scope.ValidateDelegation"/>, the check <see cref="Create"/> refuses by.
     /// </remarks>
     [HttpGet("scope-options")]
     [RemoteQuery]
@@ -129,19 +128,9 @@ public class DirectGrantController : ControllerBase
             return Challenge();
         }
 
-        var coverage = Scope.ValidRequestScopes
-            .Select(scope => new ScopeCoverage
-            {
-                Scope = scope,
-                Covers = Scope.DelegableWithin(Scope.Normalize([scope])).Where(s => s != scope).ToList(),
-            })
-            .Where(c => c.Covers.Count > 0)
-            .ToList();
-
         return Ok(new DirectGrantScopeOptions
         {
             DelegableScopes = Scope.DelegableWithin(HttpContext.GetGrantedScopes()),
-            Coverage = coverage,
         });
     }
 
@@ -282,18 +271,12 @@ public class DirectGrantController : ControllerBase
     }
 
     /// <summary>
-    /// The tenant's device-token holder, when the caller may manage it, and nothing otherwise.
+    /// The tenant's device-token holder, when the caller manages its tokens
+    /// (<see cref="HttpContextExtensions.ManagesSiteTokens"/>), and nothing otherwise.
     /// </summary>
-    /// <remarks>
-    /// A site's uploader tokens belong to nobody (see <see cref="ISubjectRepository.FindDeviceSubjectAsync"/>), so no
-    /// person's own list would ever contain them. Revoking a device is the operation someone
-    /// reaches for when a phone is lost, so it cannot be the one thing this screen cannot do.
-    /// Gated on <see cref="Scope.MembersManage"/> rather than shown to every member, because a
-    /// site's tokens are not the business of everyone who can read its data.
-    /// </remarks>
     private async Task<IEnumerable<Guid>> SiteTokenHolderAsync()
     {
-        if (!HttpContext.HasScope(Scope.MembersManage))
+        if (!HttpContext.ManagesSiteTokens())
         {
             return [];
         }
@@ -328,18 +311,6 @@ public class DirectGrantScopeOptions
 {
     /// <summary>The requestable scopes the caller may put in a token.</summary>
     public List<string> DelegableScopes { get; set; } = [];
-
-    /// <summary>Each requestable scope that grants other requestable scopes, with those scopes.</summary>
-    public List<ScopeCoverage> Coverage { get; set; } = [];
-}
-
-/// <summary>
-/// The requestable scopes, other than <see cref="Scope"/> itself, that holding <see cref="Scope"/> grants.
-/// </summary>
-public class ScopeCoverage
-{
-    public string Scope { get; set; } = string.Empty;
-    public List<string> Covers { get; set; } = [];
 }
 
 #endregion

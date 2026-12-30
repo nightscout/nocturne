@@ -51,7 +51,7 @@ export default {
     // it forwards, and `parseCode` the problem code every forwarded 4xx
     // carries. See `#lib/api/error-body`.
     imports: [
-      `import { parseCode, parseErrorBody, parseFieldErrors, parseIssues } from '#lib/api/error-body.js';`,
+      `import { parseCode, parseErrorBody, parseFieldErrors, parseIssues, parseOrigins, parseScopes } from '#lib/api/error-body.js';`,
     ],
 
     // See `answerUnauthorizedQuery` and `answerUnauthorizedCommand` in
@@ -69,7 +69,8 @@ export default {
     // a bare "Forbidden".
     //
     // The refusal's `code` is forwarded beside the reason, so a page words a
-    // `missing_scope` refusal itself instead of showing the server's English.
+    // `missing_scope` refusal itself instead of showing the server's English,
+    // and its `scopes`, so the page can name them by their labels.
     // A `sign_in_required` code opens nothing here: a refused write opens the
     // sign-in prompt from its call site (`confirmIdentity.askAfterRefusal`).
     //
@@ -79,7 +80,8 @@ export default {
       `const e403 = err as any;\n` +
       `      const b403 = parseErrorBody(e403);\n` +
       `      const c403 = parseCode(e403?.code) ?? b403?.code;\n` +
-      `      throw error(403, ${reason('e403', 'b403')} ?? 'Forbidden', c403 ? { code: c403 } : {})`,
+      `      const s403 = parseScopes(e403?.scopes) ?? b403?.scopes;\n` +
+      `      throw error(403, ${reason('e403', 'b403')} ?? 'Forbidden', { ...(c403 ? { code: c403 } : {}), ...(s403 ? { scopes: s403 } : {}) })`,
 
     // Every 4xx is forwarded with its own status; only a 5xx or a failure with
     // no status becomes a 500, with the extracted message so the real error is
@@ -104,6 +106,9 @@ export default {
     // `describeSubmitError` and `remoteErrorMessage` resolve the wording from
     // the status.
     //
+    // A 400 or 409 also forwards the `origins` a request has to approve, so the
+    // page can name them when it asks.
+    //
     // Every forwarded status also forwards a well-formed `code`, the stable
     // machine code a ProblemDetails carries as an extension, as `body.code`, so
     // the page can pick its own translated sentence for a status that has
@@ -113,6 +118,9 @@ export default {
     // A 400 or 409 whose body holds ASP.NET's per-field `errors` map forwards it
     // as `body.fields` beside the flattened message, so a form can put each
     // message at its own field.
+    //
+    // A 409 that counts the people a change leaves without a sign-in forwards
+    // the number as `body.affectedUserCount`, for the question the page asks.
     //
     // A forwarded 404 reaches a query and a command differently, and both are
     // wanted: a query awaited by a page load renders the not-found page, while a
@@ -133,9 +141,11 @@ export default {
       `    const code = parseCode(e?.code) ?? b?.code;\n` +
       `    const coded = code ? { code } : {};\n` +
       `    const fields = parseFieldErrors(errors);\n` +
+      `    const affected = Number.isInteger(e?.affectedUserCount) ? e.affectedUserCount : b?.affectedUserCount;\n` +
+      `    const origins = parseOrigins(e?.origins) ?? b?.origins;\n` +
       `    if (status === 429) throw error(429, 'Too many requests', coded);\n` +
       `    if (status === 404) throw error(404, 'Not found', coded);\n` +
-      `    if (status === 400 || status === 409) throw error(status, message ?? 'Request rejected', { ...(issues ? { issues } : {}), ...(fields ? { fields } : {}), ...coded });\n` +
+      `    if (status === 400 || status === 409) throw error(status, message ?? 'Request rejected', { ...(issues ? { issues } : {}), ...(fields ? { fields } : {}), ...(origins ? { origins } : {}), ...(affected !== undefined ? { affectedUserCount: affected } : {}), ...coded });\n` +
       `    if (status >= 400 && status < 500) throw error(status, message ?? \`Request failed (\${status})\`, coded);\n` +
       `    ${logError};\n` +
       `    throw error(500, message ?? 'Failed to ${functionName}')`,

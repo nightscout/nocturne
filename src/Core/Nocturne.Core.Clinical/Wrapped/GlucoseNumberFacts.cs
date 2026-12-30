@@ -29,9 +29,14 @@ internal static class GlucoseNumberFacts
         return counts;
     }
 
-    /// <summary>The keys the repeated-digits histogram spans, both inclusive: 3.0 to 11.0 mmol/L or 54 to 200 mg/dL.</summary>
-    internal static (int Low, int High) RepeatedDigitsKeys(GlucoseUnit unit) =>
-        unit == GlucoseUnit.Mmol ? (30, 110) : (54, 200);
+    /// <summary>
+    /// The keys the repeated-digits histogram spans, both inclusive: 3.0 to 11.0 mmol/L or 54 to 200 mg/dL. In mmol/L the
+    /// slide names every repeated value that was shown, so it starts at the lowest of them when that is below 3.0.
+    /// </summary>
+    internal static (int Low, int High) RepeatedDigitsKeys(int[] counts, GlucoseUnit unit) =>
+        unit == GlucoseUnit.Mmol
+            ? (RepeatedDigitKeys(unit).Where(key => counts[key] > 0).Append(30).Min(), 110)
+            : (54, 200);
 
     /// <summary>
     /// The keys the favourite histogram spans, both inclusive: 2.2 to 16.6 mmol/L or 40 to 300 mg/dL, the range the
@@ -134,7 +139,7 @@ internal static class GlucoseNumberFacts
             if (grid.Count < nth)
                 continue;
             var reading = nth - 1;
-            return new MilestoneFact(nth, grid.LocalTimeOfReading(reading), ScaledRounding.Round(grid.Mgdl[reading], 1));
+            return new MilestoneFact(nth, grid.LocalTimeOfReading(reading), ScaledRounding.Round(grid.Mgdl[reading], 1), grid.Side[reading]);
         }
         return null;
     }

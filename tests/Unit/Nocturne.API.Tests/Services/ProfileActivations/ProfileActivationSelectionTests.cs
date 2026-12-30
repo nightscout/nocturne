@@ -52,6 +52,16 @@ public sealed class ProfileActivationSelectionTests
     }
 
     [Fact]
+    public void ASwitchWithALengthBelowZeroStoredWithNoEnd_NeverApplies()
+    {
+        var never = Uploaded(0, ProfileActivationPhase.Requested, durationMs: -1);
+
+        ProfileActivationSelection.At([never], 0).Should().BeNull();
+        ProfileActivationSelection.At([never], 60_000).Should().BeNull();
+        ProfileActivationSelection.Segments([never], 0, 60_000).Should().BeEmpty();
+    }
+
+    [Fact]
     public void ATemporarySwitchStoredWithNoEnd_StopsAfterTheLengthItAskedFor()
     {
         var permanent = Uploaded(Hour, ProfileActivationPhase.Effective);
@@ -62,5 +72,32 @@ public sealed class ProfileActivationSelectionTests
         ProfileActivationSelection.Segments([permanent, temporary], 0, 4 * Hour).Should().Equal(
             (Hour, 2 * Hour, permanent), (2 * Hour, 3 * Hour, temporary), (3 * Hour, 4 * Hour, permanent));
         ProfileActivationSelection.Segments([permanent, temporary], 0, 2 * Hour - 1).Should().Equal((Hour, 2 * Hour - 1, permanent));
+    }
+
+    /// <summary>The segments say of every moment what a look at that moment says.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void SegmentsAgreeWithEachMoment(int seed)
+    {
+        var random = new Random(seed);
+        var activations = Enumerable.Range(0, 60).Select(_ =>
+        {
+            var activation = Uploaded(
+                random.Next(0, 100), random.Next(3) == 0 ? ProfileActivationPhase.Effective : ProfileActivationPhase.Requested,
+                random.Next(4) switch { 0 => null, 1 => -1, _ => random.Next(1, 20) });
+            if (random.Next(3) == 0)
+                (activation.Origin, activation.App, activation.DataSource) = (ProfileActivationOrigin.User, null, DataSources.ManualEntry);
+            if (random.Next(3) == 0)
+                activation.EndTimestamp = activation.StartTimestamp.AddMilliseconds(random.Next(0, 30));
+            return activation;
+        }).ToList();
+
+        var segments = ProfileActivationSelection.Segments(activations, 10, 90);
+
+        for (var at = 10; at < 90; at++)
+            segments.Where(s => s.Start <= at && at < s.End).Select(s => s.Active).SingleOrDefault()
+                .Should().BeSameAs(ProfileActivationSelection.At(activations, at));
     }
 }

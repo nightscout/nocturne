@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Core.Contracts.Auth;
@@ -126,7 +127,7 @@ public static class AuthTestHelpers
     }
 
     /// <summary>
-    /// Seeds the full-access direct grant that the <c>api-secret</c> header used across these tests
+    /// Seeds the direct grant that the <c>api-secret</c> header used across these tests
     /// authenticates against, and returns its id.
     /// </summary>
     /// <remarks>
@@ -140,11 +141,13 @@ public static class AuthTestHelpers
     /// <param name="tenantId">The tenant the grant belongs to.</param>
     /// <param name="subjectId">An existing subject to own the grant.</param>
     /// <param name="apiSecret">The value sent in the <c>api-secret</c> header.</param>
+    /// <param name="scopes">Scopes for the direct grant, defaulting to full access.</param>
     public static async Task<Guid> SeedApiSecretGrantAsync(
         NpgsqlConnection conn,
         Guid tenantId,
         Guid subjectId,
-        string apiSecret = "test-secret-for-integration-tests")
+        string apiSecret = "test-secret-for-integration-tests",
+        string[]? scopes = null)
     {
         var grantId = Guid.CreateVersion7();
 
@@ -156,7 +159,7 @@ public static class AuthTestHelpers
             VALUES (@id, @tenantId, @subjectId, @grantType, @scopes, @legacySecretHash, now());
             """,
             ("id", grantId), ("tenantId", tenantId), ("subjectId", subjectId), ("grantType", OAuthGrantTypes.Direct),
-            ("scopes", new[] { Scope.FullAccess }), ("legacySecretHash", apiSecret.ToLowerInvariant()));
+            ("scopes", scopes ?? new[] { Scope.FullAccess }), ("legacySecretHash", apiSecret.ToLowerInvariant()));
 
         return grantId;
     }
@@ -484,6 +487,18 @@ public static class AuthTestHelpers
         var client = fixture.CreateHttpClient("nocturne-api", "http");
         client.DefaultRequestHeaders.Add("Authorization", $"Bearer {accessToken}");
         return client;
+    }
+
+    /// <summary>A client with a token of a new member of the main tenant that holds <paramref name="scopes"/> alone.</summary>
+    public static async Task<HttpClient> CreateTokenClientAsync(
+        ApiIntegrationTestFixture fixture, NpgsqlConnection conn, string label, params string[] scopes)
+    {
+        var (subjectId, _) = await SeedAuthenticatedSubjectAsync(conn, await GetTenantIdAsync(conn), label);
+        using var member = CreateAuthenticatedSubjectClient(fixture, await IssueSessionTokenAsync(fixture, subjectId));
+        var response = await member.PostAsJsonAsync("/api/auth/direct-grants", new { label, scopes });
+        var body = await response.Content.ReadAsStringAsync();
+        response.IsSuccessStatusCode.Should().BeTrue(body);
+        return CreateBearerClient(fixture, JsonSerializer.Deserialize<JsonElement>(body).GetProperty("token").GetString()!);
     }
 
     /// <summary>

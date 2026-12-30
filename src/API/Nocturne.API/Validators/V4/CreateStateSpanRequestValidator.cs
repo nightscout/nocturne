@@ -14,6 +14,7 @@ public class CreateStateSpanRequestValidator : AbstractValidator<CreateStateSpan
     public CreateStateSpanRequestValidator()
     {
         RuleFor(x => x.StartMills).TimestampRequired();
+        RuleFor(x => x.EndMills).WithinCalendar();
         RuleFor(x => x.State).MaximumLength(ColumnLengths.StateSpan.State);
         RuleFor(x => x.Source).MaximumLength(ColumnLengths.StateSpan.Source);
         RuleFor(x => x.OriginalId).MaximumLength(ColumnLengths.StateSpan.LegacyId);

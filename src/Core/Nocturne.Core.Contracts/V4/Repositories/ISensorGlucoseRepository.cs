@@ -83,6 +83,10 @@ public interface ISensorGlucoseRepository
     Task<SensorGlucose?> GetLatestUsableOfDeviceAsync(
         Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default);
 
+    /// <summary>Every reading <see cref="GetLatestUsableOfDeviceAsync"/> chooses among, newest first.</summary>
+    Task<IReadOnlyList<SensorGlucose>> GetUsableOfDeviceAsync(
+        Guid patientDeviceId, DateTime from, DateTime to, string? source, CancellationToken ct = default);
+
     /// <summary>
     /// Counts the readings <see cref="GetTrustedAsync"/> pages through with its default source and
     /// streams: every source, the canonical stream.
@@ -290,6 +294,8 @@ public interface ISensorGlucoseRepository
     /// </summary>
     /// <returns>Number of records deleted.</returns>
     Task<int> DeleteByTimeRangeAsync(DateTime? from, DateTime? to, WriteOrigin origin, CancellationToken ct = default);
+
+    Task<int> DeleteByClientIdOrTimestampAsync(string clientId, DateTime timestamp, Guid? onlyId, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>Soft-deletes every <see cref="SensorGlucose"/> record whose time is one of <paramref name="instants"/>, at least one.</summary>
     /// <returns>Number of records deleted.</returns>

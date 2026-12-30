@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Models.V4;
@@ -6,7 +5,6 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
-using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Services.Treatments;
 
@@ -19,7 +17,7 @@ namespace Nocturne.API.Tests.Services.Treatments;
 /// table it is read from has been analysed.
 /// </summary>
 [Trait("Category", "Integration")]
-public sealed class ShownOncePlanTests(ShownOncePlanFixture fixture, ITestOutputHelper output)
+public sealed class ShownOncePlanTests(ShownOncePlanFixture fixture)
     : IClassFixture<ShownOncePlanFixture>
 {
     private const int Limit = 100;
@@ -178,21 +176,16 @@ public sealed class ShownOncePlanTests(ShownOncePlanFixture fixture, ITestOutput
         await using var ctx = TestContexts.ContextOver(conn, fixture.Tenant, capture);
 
         await read(ctx);
-        capture.Commands.Clear();
-        var clock = Stopwatch.StartNew();
-        await read(ctx);
-        clock.Stop();
-        output.WriteLine($"{name}: {clock.Elapsed.TotalMilliseconds:F1} ms");
 
         capture.Commands.Should().NotBeEmpty();
         foreach (var command in capture.Commands)
         {
-            var plan = await QueryPlans.ExplainAsync(conn, command);
+            var plan = await QueryPlans.ExplainAnalyzeAsync(conn, command);
             plan.Descendants("Relation Name").Count(r => r == "linked_records")
-                .Should().BeLessThanOrEqualTo(1, $"{command.CommandText}; plan: {plan}");
+                .Should().BeLessThanOrEqualTo(1, $"{name}: {command.CommandText}; plan: {plan}");
+            plan.RowsHandled().Should().BeLessThan(
+                20 * ShownOncePlanFixture.Groups, $"{name} makes no pass for each override: {command.CommandText}; plan: {plan}");
         }
-
-        clock.Elapsed.Should().BeLessThan(TimeSpan.FromSeconds(10), "the statement timeout is 30 s");
     }
 }
 

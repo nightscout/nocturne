@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Uploads;
@@ -11,16 +12,19 @@ namespace Nocturne.API.Services.Uploads;
 /// The texts of an uploaded record that are longer than their column and must not be cut: an identity, which cut
 /// could make two records one, and a text that something looks up or reads whole, such as a profile name or a unit.
 /// A record that holds one is refused alone, before the write, since PostgreSQL would refuse every record beside it.
+/// So is one whose time no date can hold (<see cref="RepresentableInstant"/>), unless it is a treatment, a status or
+/// a profile that deletes the record its id names, which needs no time.
 /// </summary>
 /// <remarks>
-/// A treatment is not here: its write tells which record of a batch the store refused
+/// The texts of a treatment are not here: its write tells which record of a batch the store refused
 /// (<see cref="Treatments.TreatmentRefusal"/>).
 /// </remarks>
 internal static class UnstorableText
 {
     /// <returns>Why <paramref name="entry"/> cannot be stored, fit to show the client, or null.</returns>
     public static string? ReasonFor(Entry entry) =>
-        TooLong("_id", entry.Id, RecordColumnLengths.LegacyId)
+        RepresentableInstant.RefusalOf(entry.Mills)
+        ?? TooLong("_id", entry.Id, RecordColumnLengths.LegacyId)
         ?? TooLong("data_source", entry.DataSource, RecordColumnLengths.Provenance);
 
     /// <inheritdoc cref="ReasonFor(Entry)"/>
@@ -28,12 +32,34 @@ internal static class UnstorableText
     public static string? ReasonFor(DeviceStatus status) =>
         TooLong("_id", status.Id, RecordColumnLengths.LegacyId);
 
+    /// <summary>Why the time <paramref name="status"/> is dated by refuses it, or null.</summary>
+    public static string? TimeReasonFor(DeviceStatus status) =>
+        status.IsValid == false ? null : RepresentableInstant.RefusalOf(status.Mills != 0 ? status.Mills : status.Date ?? 0);
+
+    /// <inheritdoc cref="TimeReasonFor(DeviceStatus)"/>
+    public static string? TimeReasonFor(Treatment treatment) =>
+        treatment.IsValid == false ? null : RepresentableInstant.RefusalOf(treatment.Mills);
+
+    /// <summary>
+    /// Why the time <paramref name="profile"/> starts at (<see cref="ProfileDecomposer.VersionStart"/>), or without one
+    /// its v3 <c>date</c>, refuses it, or null.
+    /// </summary>
+    private static string? TimeReasonFor(Profile profile) =>
+        profile.IsValid == false || UploaderTimestamp.TryParse(profile.StartDate, out _) ? null
+        : profile.Mills != 0 ? RepresentableInstant.RefusalOf(profile.Mills)
+        : UploaderTimestamp.TryParse(profile.CreatedAt, out _) ? null
+        : RepresentableInstant.RefusalOf(profile.Date ?? 0);
+
     /// <inheritdoc cref="ReasonFor(Entry)"/>
     /// <remarks>
     /// A heart rate or step count keeps no id but an ObjectId, and a state span cuts its source, so each is asked
     /// only for what its table holds.
     /// </remarks>
-    public static string? ReasonFor(Activity activity) => ActivityRouting.Classify(activity) switch
+    public static string? ReasonFor(Activity activity) =>
+        RepresentableInstant.RefusalOf(activity.Mills != 0 ? activity.Mills : ActivityTime.MillsOf(activity))
+        ?? TextReasonFor(activity);
+
+    private static string? TextReasonFor(Activity activity) => ActivityRouting.Classify(activity) switch
     {
         ActivityDestination.HeartRate or ActivityDestination.StepCount =>
             TooLong("data_source", activity.DataSource, RecordColumnLengths.Provenance),
@@ -46,7 +72,8 @@ internal static class UnstorableText
     /// <inheritdoc cref="ReasonFor(Entry)"/>
     public static string? ReasonFor(Profile profile) => !ProfileDecomposer.CarriesWritableStore(profile)
         ? null
-        : TooLong("startDate", RecordTime.FitUploaded(profile.StartDate, ColumnLengths.TherapySettings.StartDate), ColumnLengths.TherapySettings.StartDate)
+        : TimeReasonFor(profile)
+        ?? TooLong("startDate", RecordTime.FitUploaded(profile.StartDate, ColumnLengths.TherapySettings.StartDate), ColumnLengths.TherapySettings.StartDate)
         ?? profile.Store
             .Where(store => !ProfileDecomposer.IsProfileSwitchStoreName(store.Key))
             .Select(store =>
@@ -74,6 +101,24 @@ internal static class UnstorableText
     /// <inheritdoc cref="ReasonFor(Entry)"/>
     public static string? ReasonFor(SystemEvent systemEvent) =>
         TooLong("id", systemEvent.OriginalId, ColumnLengths.SystemEvent.OriginalId);
+
+    /// <inheritdoc cref="ReasonFor(Entry)"/>
+    /// <remarks>For a record a connector builds itself, which passes no validator.</remarks>
+    public static string? ReasonFor(IV4Record record) =>
+        TooLong("id", record.LegacyId, RecordColumnLengths.LegacyId)
+        ?? ReasonForKey(record.DataSource, (record as ISyncIdentified)?.SyncIdentifier)
+        ?? TooLong("pump_record_id", record switch
+        {
+            Bolus bolus => bolus.PumpRecordId,
+            TempBasal tempBasal => tempBasal.PumpRecordId,
+            _ => null,
+        }, RecordColumnLengths.PumpRecordId);
+
+    /// <inheritdoc cref="ReasonFor(Entry)"/>
+    /// <remarks>For the sync key of a health sample, which is all of it that is not cut.</remarks>
+    public static string? ReasonForKey(string? dataSource, string? syncIdentifier) =>
+        TooLong("data_source", dataSource, RecordColumnLengths.Provenance)
+        ?? TooLong("sync_identifier", syncIdentifier, RecordColumnLengths.SyncIdentifier);
 
     /// <summary>The records of an upload that can be written, and the refused ones by their position in it.</summary>
     public static (List<T> Storable, IReadOnlyList<BulkWriteRejection<T>> Refused) Split<T>(
@@ -128,8 +173,17 @@ internal static class UnstorableText
     public static RefusedUpload Of(BulkWriteRejection<Entry> refused) =>
         new("entry", refused.Reason, refused.Record.DataSource, refused.Record.App, refused.Record.Device);
 
-    public static RefusedUpload Of(BulkWriteRejection<SensorGlucose> refused, string source) =>
-        new("entry", refused.Reason, source, refused.Record.App, refused.Record.Device);
+    /// <summary>The cause of a refused record that a connector built itself.</summary>
+    public static RefusedUpload Of<TRecord>(BulkWriteRejection<TRecord> refused, string source)
+    {
+        var record = refused.Record as IV4Record;
+        return new(NameOf(typeof(TRecord)), refused.Reason, source, record?.App, record?.Device);
+    }
+
+    /// <summary>The type as the owner reads it: a sensor reading is the entry an uploader sends, any other its own words.</summary>
+    private static string NameOf(Type record) => record == typeof(SensorGlucose)
+        ? "entry"
+        : JsonNamingPolicy.KebabCaseLower.ConvertName(record.Name).Replace('-', ' ');
 
     public static RefusedUpload Of(BulkWriteRejection<DeviceStatus> refused, string? source) =>
         new("device status", refused.Reason, source, null, refused.Record.Device);
@@ -145,9 +199,6 @@ internal static class UnstorableText
 
     public static RefusedUpload Of(BulkWriteRejection<ConnectorFoodEntryImport> refused) =>
         new("food entry", refused.Reason, refused.Record.ConnectorSource, null, null);
-
-    public static RefusedUpload Of(BulkWriteRejection<SystemEvent> refused, string source) =>
-        new("system event", refused.Reason, source, null, null);
 
     private static string? TooLong(string field, string? text, int length) =>
         text?.Length > length ? $"The {field} is longer than Nocturne can store ({length} characters)" : null;

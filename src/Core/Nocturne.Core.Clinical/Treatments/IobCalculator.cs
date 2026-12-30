@@ -145,12 +145,16 @@ public class IobCalculator(
     /// <summary>
     /// The DIA the curve of insulin carrying <paramref name="context"/> runs for: the record's own
     /// when it sets one above zero, raised to <see cref="MIN_EXPONENTIAL_DIA_HOURS"/> on the exponential curve, else the profile's,
-    /// which is null when none is set.
+    /// which is null when none is set. One past <see cref="ValueLimits.InsulinActionHours"/> counts as not set.
     /// </summary>
     internal static double? CurveDia(TreatmentInsulinContext? context, double? profileDia) =>
-        context is { Peak: > 0 } ? Math.Max(context.Dia, MIN_EXPONENTIAL_DIA_HOURS)
-        : context is { Dia: > 0 } ? context.Dia
-        : profileDia;
+        OwnDia(context) ?? profileDia.OrUnknown(ValueLimits.InsulinActionHours);
+
+    private static double? OwnDia(TreatmentInsulinContext? context) =>
+        context is null || !ValueLimits.IsWithin(context.Dia, ValueLimits.InsulinActionHours) ? null
+        : context.Peak > 0 ? Math.Max(context.Dia, MIN_EXPONENTIAL_DIA_HOURS)
+        : context.Dia > 0 ? context.Dia
+        : null;
 
     /// <summary>
     /// The start of the time in which insulin with no curve leaves a reading unknown. It is counted from
@@ -159,7 +163,7 @@ public class IobCalculator(
     private static long NoCurveReadStart(long deliveredUntil) => deliveredUntil - DailyProfileCalculator.ActingMs;
 
     /// <summary>Whether insulin carrying <paramref name="context"/> runs on a curve of its own, so <see cref="CurveDia"/> never reads the profile's.</summary>
-    private static bool HasOwnCurve(TreatmentInsulinContext? context) => context is { Peak: > 0 } or { Dia: > 0 };
+    private static bool HasOwnCurve(TreatmentInsulinContext? context) => OwnDia(context) is not null;
 
     /// <summary>
     /// What remains of <paramref name="units"/> delivered at <paramref name="deliveredMills"/>, and
@@ -292,10 +296,16 @@ public class IobCalculator(
         {
             var delivery = BolusDelivery.Of(bolus);
             var dia = profileDia(bolus.InsulinContext);
-            var contribution = CalcDelivery(delivery, bolus.InsulinContext, dia, sens(), currentTime, deliveredUntil);
+            var actsUntil = BolusDelivery.LatestEnd(bolus) + CurveDia(bolus.InsulinContext, dia) * 3_600_000.0;
+            var doseKnown = ValueLimits.IsWithin(bolus.Insulin, ValueLimits.InsulinUnits);
+            if (!doseKnown && currentTime >= actsUntil)
+                continue;
+
+            var contribution = doseKnown
+                ? CalcDelivery(delivery, bolus.InsulinContext, dia, sens(), currentTime, deliveredUntil)
+                : null;
             // Said for as long as it can act, which is past the point where the sum has none of it left.
-            shapeUnknown |= delivery.ShapeUnknown
-                && currentTime < BolusDelivery.LatestEnd(bolus) + CurveDia(bolus.InsulinContext, dia) * 3_600_000.0;
+            shapeUnknown |= delivery.ShapeUnknown && currentTime < actsUntil;
 
             totalIob += contribution?.IobContrib;
             totalActivity += contribution?.ActivityContrib;
@@ -388,6 +398,9 @@ public class IobCalculator(
             if (piece.StartMills >= cutoff)
                 break;
 
+            if (HasUnknownRate(piece) && !(time >= piece.EndMills!.Value + CurveDia(piece.InsulinContext, profileDia) * 3_600_000.0))
+                return new IobResult { Source = "Care Portal" };
+
             var contribution = CalcNetBasal(
                 piece,
                 Math.Min(piece.EndMills!.Value, cutoff),
@@ -413,6 +426,9 @@ public class IobCalculator(
             Source = "Care Portal",
         };
     }
+
+    /// <summary>Whether <paramref name="piece"/> holds a rate that no pump gives.</summary>
+    private static bool HasUnknownRate(TempBasal piece) => piece.Rate is not null && piece.DeliveredRate() is null;
 
     /// <summary>
     /// Net basal insulin on board from one delivered temp basal piece, on the model oref0, Loop,
@@ -470,6 +486,67 @@ public class IobCalculator(
         piece.DeliveredRate() is { } rate && scheduledUnder(piece, start) is { } scheduled
             ? new NetBasalStep(start, Math.Min(start + DELIVERY_CHUNK_MS, deliveryEnd), rate - scheduled)
             : null;
+
+    /// <summary>
+    /// The insulin <see cref="FromBoluses(List{Bolus}, TherapySnapshot, long, long)"/> and
+    /// <see cref="FromTempBasals"/> read up to <paramref name="deliveredUntil"/>, as single doses: each step of a
+    /// bolus and each chunk of net basal, with the length and peak of its curve. The length is null when none is set.
+    /// Net basal that has stopped acting by <paramref name="actingAfter"/> is left out, and so is insulin with no
+    /// curve from before <see cref="NoCurveReadStart"/>.
+    /// </summary>
+    internal static IEnumerable<ActingDose> Doses(
+        IEnumerable<Bolus> boluses,
+        IEnumerable<TempBasal> pieces,
+        double? profileDia,
+        Func<TempBasal, long, double?> scheduledUnder,
+        long actingAfter,
+        long deliveredUntil)
+    {
+        foreach (var bolus in boluses)
+        {
+            if (!(bolus.Insulin > 0) || bolus.Mills > deliveredUntil)
+                continue;
+            var dia = CurveDia(bolus.InsulinContext, profileDia);
+            if (!ValueLimits.IsWithin(bolus.Insulin, ValueLimits.InsulinUnits))
+            {
+                yield return ActingDose.OfUnknownUnits(bolus.Mills, BolusDelivery.LatestEnd(bolus) + dia * 3_600_000.0);
+                continue;
+            }
+
+            foreach (var (mills, units) in BolusDelivery.Of(bolus).Steps(deliveredUntil))
+            {
+                if (dia is not null || mills >= NoCurveReadStart(deliveredUntil))
+                    yield return new ActingDose(mills, units, dia, bolus.InsulinContext?.Peak ?? 0);
+            }
+        }
+
+        foreach (var piece in pieces)
+        {
+            var dia = CurveDia(piece.InsulinContext, profileDia);
+            var end = Math.Min(piece.EndMills!.Value, deliveredUntil);
+            if (HasUnknownRate(piece))
+            {
+                if (piece.StartMills < deliveredUntil)
+                    yield return ActingDose.OfUnknownUnits(piece.StartMills, piece.EndMills.Value + dia * 3_600_000.0);
+                continue;
+            }
+
+            var first = FirstChunkAfter(
+                piece.StartMills, actingAfter - dia * 3_600_000.0 ?? NoCurveReadStart(deliveredUntil));
+            for (var start = first; start < end; start += DELIVERY_CHUNK_MS)
+            {
+                if (NetBasalChunk(piece, start, end, scheduledUnder) is { Units: not 0 and var units })
+                    yield return new ActingDose(start, units, dia, piece.InsulinContext?.Peak ?? 0);
+            }
+        }
+    }
+
+    /// <summary>How fast <paramref name="dose"/> acts at <paramref name="time"/>, in units per minute.</summary>
+    internal static double UnitActivity(ActingDose dose, long time) =>
+        CalcInsulin(
+            dose.Units, dose.Mills,
+            dose.Peak > 0 ? new TreatmentInsulinContext { Dia = dose.Dia!.Value, Peak = dose.Peak } : null,
+            dose.Dia, 1, time)!.ActivityContrib!.Value;
 
     /// <summary>The start of the first chunk of a piece that starts later than <paramref name="after"/>.</summary>
     private static long FirstChunkAfter(long pieceStart, double after)

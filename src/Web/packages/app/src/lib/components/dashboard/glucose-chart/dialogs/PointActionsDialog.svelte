@@ -1,12 +1,20 @@
+<script lang="ts" module>
+  /** How the read of the entries that the store does not hold stands. */
+  export type EntriesRead = "loaded" | "pending" | "failed";
+</script>
+
 <script lang="ts">
   import * as Dialog from "#lib/components/ui/dialog/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
+  import { ReadFailed, ReadPending } from "#lib/components/shared/index.js";
   import { Item } from "#lib/components/ui/item/index.js";
   import type { EntryRecord } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
   import { ENTRY_CATEGORIES } from "#lib/constants/entry-categories.js";
   import { entrySummary } from "#lib/utils/entry-summary.svelte.js";
   import { formatDateTimeCompact, time } from "#lib/utils/formatting.js";
+  import { isToday } from "#lib/utils/timezone.js";
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import type { InspectionPickerOption } from "../engine/point-inspection.svelte";
   import Activity from "@lucide/svelte/icons/activity";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
@@ -25,14 +33,15 @@
     timestamp: Date | null;
     /** The data at this time that has its own inspection view. */
     inspectOptions: InspectionPickerOption[];
-    /** The fingerstick reading near this time, written in the person's unit. */
-    bgCheck: string | null;
     /** The entries recorded near this time. */
     entries: EntryRecord[];
+    entriesRead?: EntriesRead;
+    /** The person may change every listed entry. */
+    editable: boolean;
     /** Offers a new entry at this time. */
     canLog: boolean;
     onInspect: (type: InspectionType) => void;
-    onEdit: (entry: EntryRecord) => void;
+    onPick: (entry: EntryRecord) => void;
     onLog: () => void;
     onClose: () => void;
   }
@@ -41,14 +50,17 @@
     open = $bindable(),
     timestamp,
     inspectOptions,
-    bgCheck,
     entries,
+    entriesRead = "loaded",
+    editable,
     canLog,
     onInspect,
-    onEdit,
+    onPick,
     onLog,
     onClose,
   }: Props = $props();
+
+  const zone = getRecordZone();
 
   const inspectIcons = {
     glucose: Activity,
@@ -67,15 +79,22 @@
 
   const title = $derived.by(() => {
     if (!timestamp) return "";
-    const sameDay = timestamp.toDateString() === new Date().toDateString();
-    return sameDay ? time(timestamp) : formatDateTimeCompact(timestamp);
+    const timeZone = zone.current;
+    return isToday(timestamp, timeZone)
+      ? time(timestamp, { timeZone })
+      : formatDateTimeCompact(timestamp, timeZone);
   });
 
   const description = $derived.by(() => {
-    const inspectable = inspectOptions.length > 0 || bgCheck != null;
-    if (inspectable && entries.length > 0) return "Select data to inspect or an entry to edit.";
+    const inspectable = inspectOptions.length > 0;
+    if (inspectable && entries.length > 0) {
+      return editable
+        ? "Select data to inspect or an entry to edit."
+        : "Select data to inspect or an entry.";
+    }
     if (inspectable) return "Select data to inspect.";
-    if (entries.length > 0) return "Select an entry to edit.";
+    if (entries.length > 0) return editable ? "Select an entry to edit." : "Select an entry.";
+    if (entriesRead !== "loaded") return "";
     return "No data to inspect or entries to edit at this time.";
   });
 </script>
@@ -85,31 +104,21 @@
   iconClass: string,
   label: string,
   detail: string,
-  onclick?: () => void,
-  testId?: string
+  onclick: () => void
 )}
-  {#snippet content()}
-    <Icon class="size-4 shrink-0 {iconClass}" aria-hidden="true" />
-    <span class="min-w-0 flex-1">
-      <span class="block text-sm font-medium">{label}</span>
-      {#if detail}
-        <span class="block truncate text-xs text-muted-foreground tabular-nums">
-          {detail}
-        </span>
-      {/if}
-    </span>
-  {/snippet}
-  <li data-testid={testId}>
-    {#if onclick}
-      <Item variant="row" {onclick}>
-        {@render content()}
-        <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-      </Item>
-    {:else}
-      <div class="flex items-center gap-3 px-4 py-3">
-        {@render content()}
-      </div>
-    {/if}
+  <li>
+    <Item variant="row" {onclick}>
+      <Icon class="size-4 shrink-0 {iconClass}" aria-hidden="true" />
+      <span class="min-w-0 flex-1">
+        <span class="block text-sm font-medium">{label}</span>
+        {#if detail}
+          <span class="block truncate text-xs text-muted-foreground tabular-nums">
+            {detail}
+          </span>
+        {/if}
+      </span>
+      <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+    </Item>
   </li>
 {/snippet}
 
@@ -120,7 +129,7 @@
       <Dialog.Description>{description}</Dialog.Description>
     </Dialog.Header>
 
-    {#if inspectOptions.length > 0 || bgCheck}
+    {#if inspectOptions.length > 0}
       <section class="space-y-1.5" aria-labelledby="point-actions-inspect">
         <h3 id="point-actions-inspect" class="text-xs font-medium text-muted-foreground">
           Inspect
@@ -135,16 +144,6 @@
               () => onInspect(option.type)
             )}
           {/each}
-          {#if bgCheck}
-            {@render row(
-              Droplet,
-              "text-muted-foreground",
-              "Fingerstick BG",
-              bgCheck,
-              undefined,
-              "point-bg-check"
-            )}
-          {/if}
         </ul>
       </section>
     {/if}
@@ -152,7 +151,7 @@
     {#if entries.length > 0}
       <section class="space-y-1.5" aria-labelledby="point-actions-entries">
         <h3 id="point-actions-entries" class="text-xs font-medium text-muted-foreground">
-          Edit an entry
+          {#if editable}Edit an entry{:else}Entries{/if}
         </h3>
         <ul class="divide-y overflow-hidden rounded-lg border">
           {#each entries as entry, i (entry.data.id ?? `${entry.data.mills}-${i}`)}
@@ -161,14 +160,23 @@
               entryIcons[entry.kind],
               category.colorClass,
               entrySummary(entry) || entryCategoryName(entry.kind),
-              [entryCategoryName(entry.kind), entry.data.mills ? time(entry.data.mills) : ""]
+              [
+                entryCategoryName(entry.kind),
+                entry.data.mills ? time(entry.data.mills, { timeZone: zone.current }) : "",
+              ]
                 .filter(Boolean)
                 .join(" · "),
-              () => onEdit(entry)
+              () => onPick(entry)
             )}
           {/each}
         </ul>
       </section>
+    {/if}
+
+    {#if entriesRead === "pending"}
+      <ReadPending />
+    {:else if entriesRead === "failed"}
+      <ReadFailed compact message="Could not load all the entries near this time. Try again." />
     {/if}
 
     <Dialog.Footer>

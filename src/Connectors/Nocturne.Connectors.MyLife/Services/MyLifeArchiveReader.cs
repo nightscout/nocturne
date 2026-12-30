@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using Nocturne.Connectors.Core.Services;
 
 namespace Nocturne.Connectors.MyLife.Services;
 
@@ -14,7 +15,10 @@ public static class MyLifeArchiveReader
     };
 
     /// <exception cref="InvalidDataException">The data cannot be decrypted, unpacked or parsed.</exception>
-    public static IReadOnlyList<T> Read<T>(string encrypted)
+    public static IReadOnlyList<T> Read<T>(string encrypted) => Read<T>(encrypted, new AnswerLimit());
+
+    /// <summary>As <see cref="Read{T}(string)"/>, with the files read within one <paramref name="limit"/>.</summary>
+    internal static IReadOnlyList<T> Read<T>(string encrypted, AnswerLimit limit)
     {
         try
         {
@@ -24,7 +28,7 @@ public static class MyLifeArchiveReader
 
             foreach (var entry in archive.Entries)
             {
-                using var reader = new StreamReader(entry.Open(), Encoding.UTF8);
+                using var reader = new StreamReader(new BoundedStream(entry.Open(), limit), Encoding.UTF8);
                 results.AddRange(JsonSerializer.Deserialize<List<T>>(reader.ReadToEnd(), JsonOptions) ?? []);
             }
 

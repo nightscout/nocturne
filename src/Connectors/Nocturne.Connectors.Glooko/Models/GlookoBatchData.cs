@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Utilities;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Nocturne.Connectors.Glooko.Mappers;
@@ -27,7 +28,7 @@ public class GlookoBatchData
     [JsonIgnore] public GlookoFoodNumbers? FoodNumbers { get; set; }
 }
 
-public class GlookoFood : GlookoStampedRecord
+public class GlookoFood : GlookoStampedRecord, IGlookoDeletable
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
@@ -72,22 +73,42 @@ public class GlookoFood : GlookoStampedRecord
 
     [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 
+    [JsonIgnore] public bool IsDeleted => SoftDeleted == true;
+
     [JsonPropertyName("favoriteGuid")] public string? FavoriteGuid { get; set; }
 
     [JsonPropertyName("manuallyEnteredText")]
     public JsonElement? ManuallyEnteredText { get; set; }
 }
 
-/// <summary>What the three V2 basal feeds share.</summary>
-public interface IGlookoV2Span
+/// <summary>What the feeds share whose deleted records Nocturne follows. SSV2 is asked to send those of these feeds alone.</summary>
+/// <remarks>A deleted record can come without its values, so no value of one may be required: one that is would lose its page.</remarks>
+public interface IGlookoDeletable
 {
+    string? Guid { get; }
+
+    /// <summary>Whether Glooko deleted the record, so it does not count.</summary>
+    bool IsDeleted { get; }
+
+    /// <summary>
+    /// Whether the ids of its stored rows hold the guid. Otherwise they are made of its time and values, and a live
+    /// record with the same ones has the same rows, so a deletion read alone does not say that they can go.
+    /// </summary>
+    bool IsNamedByGuid => !string.IsNullOrEmpty(Guid);
+}
+
+/// <summary>What the three V2 basal feeds share.</summary>
+public interface IGlookoV2Span : IGlookoDeletable
+{
+    bool IGlookoDeletable.IsDeleted => SoftDeleted == true;
+
+    bool IGlookoDeletable.IsNamedByGuid => false;
+
     /// <summary>The general time of the start, a wall clock stamped as UTC (<see cref="Mappers.GlookoTimeMapper.BasalTimes"/>).</summary>
     string Timestamp { get; }
 
     /// <summary>The start on the clock of the pump, where the record has one.</summary>
     string? PumpTimestamp { get; }
-
-    string? Guid { get; }
 
     /// <summary>In seconds; 0 or null when the end is not known.</summary>
     int? Duration { get; }
@@ -108,9 +129,14 @@ public class GlookoBasal : IGlookoV2Span
     [JsonPropertyName("pumpTimestamp"), JsonConverter(typeof(StringOrMissingConverter))]
     public string? PumpTimestamp { get; set; }
 
+    /// <summary>The rate in U/h, null when it is absent or cannot be read.</summary>
     [JsonPropertyName("rate")]
-    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
-    public double? Rate { get; set; }
+    [JsonConverter(typeof(UnreadableAsNaNConverter))]
+    public double? Rate { get; set => (field, RateIsUnread) = (ReportedBasalRate.Known(value), value is not null && ReportedBasalRate.Known(value) is null); }
+
+    /// <summary>Whether Glooko sent a rate that cannot be read, and not none.</summary>
+    [JsonIgnore]
+    public bool RateIsUnread { get; private set; }
 
     [JsonPropertyName("duration")] public int? Duration { get; set; }
 
@@ -122,27 +148,39 @@ public class GlookoBasal : IGlookoV2Span
     [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 }
 
-public class GlookoBolus
+public class GlookoBolus : IGlookoDeletable
 {
+    [JsonPropertyName("guid")] public string? Guid { get; set; }
+
     [JsonPropertyName("pumpTimestamp")] public string PumpTimestamp { get; set; } = string.Empty;
 
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
     [JsonPropertyName("insulinDelivered")] public double? InsulinDelivered { get; set; }
 
-    [JsonPropertyName("carbsInput")] public double CarbsInput { get; set; }
+    [JsonPropertyName("carbsInput")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double CarbsInput { get; set; }
 
-    [JsonPropertyName("deliveredUnits")] public double DeliveredUnits { get; set; }
+    [JsonPropertyName("deliveredUnits")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double DeliveredUnits { get; set; }
 
-    [JsonPropertyName("programmedUnits")] public double ProgrammedUnits { get; set; }
+    [JsonPropertyName("programmedUnits")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double ProgrammedUnits { get; set; }
 
     /// <summary>Real-UTC upload time, present on SSV2 pages.</summary>
     [JsonPropertyName("syncTimestamp")] public string? SyncTimestamp { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted;
+
+    [JsonIgnore] public bool IsNamedByGuid => false;
 }
 
-public class GlookoCgmReading
+public class GlookoCgmReading : IGlookoDeletable
 {
     [JsonPropertyName("display_time")] public string Timestamp { get; set; } = string.Empty;
 
@@ -150,13 +188,23 @@ public class GlookoCgmReading
     /// Glucose value in mg/dL × 100 (integer encoding for 2-decimal precision).
     /// Must be divided by 100 to get actual mg/dL.
     /// </summary>
-    [JsonPropertyName("bg_value")] public double Value { get; set; }
+    [JsonPropertyName("bg_value")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double Value { get; set; }
 
     [JsonPropertyName("trend")] public string? Trend { get; set; }
+
+    /// <summary>
+    /// When the reading was uploaded, by the name this feed would give it. No captured answer shows whether it is sent.
+    /// </summary>
+    [JsonPropertyName("sync_timestamp"), JsonConverter(typeof(StringOrMissingConverter))]
+    public string? SyncTimestamp { get; set; }
 
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("soft_deleted")] public bool? SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted == true;
 }
 
 public class GlookoSuspendBasal : IGlookoV2Span
@@ -184,9 +232,14 @@ public class GlookoTempBasal : IGlookoV2Span
     [JsonPropertyName("pumpTimestamp"), JsonConverter(typeof(StringOrMissingConverter))]
     public string? PumpTimestamp { get; set; }
 
+    /// <summary>The rate in U/h, null when it is absent or cannot be read.</summary>
     [JsonPropertyName("rate")]
-    [JsonConverter(typeof(FlexibleNullableDoubleConverter))]
-    public double? Rate { get; set; }
+    [JsonConverter(typeof(UnreadableAsNaNConverter))]
+    public double? Rate { get; set => (field, RateIsUnread) = (ReportedBasalRate.Known(value), value is not null && ReportedBasalRate.Known(value) is null); }
+
+    /// <summary>Whether Glooko sent a rate that cannot be read, and not none.</summary>
+    [JsonIgnore]
+    public bool RateIsUnread { get; private set; }
 
     [JsonPropertyName("duration")] public int? Duration { get; set; }
 
@@ -197,7 +250,7 @@ public class GlookoTempBasal : IGlookoV2Span
     [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
 }
 
-public class GlookoMeterReading
+public class GlookoMeterReading : IGlookoDeletable
 {
     [JsonPropertyName("timestamp")] public string Timestamp { get; set; } = string.Empty;
 
@@ -205,7 +258,9 @@ public class GlookoMeterReading
     /// Glucose value in mg/dL × 100 (integer encoding for 2-decimal precision).
     /// Must be divided by 100 to get actual mg/dL.
     /// </summary>
-    [JsonPropertyName("value")] public double Value { get; set; }
+    [JsonPropertyName("value")]
+    [JsonConverter(typeof(FlexibleDoubleConverter))]
+    public double Value { get; set; }
 
     [JsonPropertyName("meterUnits")] public string? MeterUnits { get; set; }
 
@@ -214,6 +269,8 @@ public class GlookoMeterReading
     [JsonPropertyName("guid")] public string? Guid { get; set; }
 
     [JsonPropertyName("softDeleted")] public bool? SoftDeleted { get; set; }
+
+    [JsonIgnore] public bool IsDeleted => SoftDeleted == true;
 
     [JsonPropertyName("meterGuid")] public string? MeterGuid { get; set; }
 }

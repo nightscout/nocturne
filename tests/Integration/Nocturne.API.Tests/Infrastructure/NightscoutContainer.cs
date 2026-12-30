@@ -18,9 +18,8 @@ namespace Nocturne.API.Tests.Integration.Infrastructure;
 /// </summary>
 /// <param name="image">The Nightscout image to run, the pinned release unless a test names another.</param>
 /// <param name="units">Its <c>DISPLAY_UNITS</c>.</param>
-public class NightscoutContainer(string image = NightscoutContainer.PinnedImage, string units = "mg/dl") : IAsyncDisposable
+public class NightscoutContainer(string image = TestImages.Nightscout, string units = "mg/dl") : IAsyncDisposable
 {
-    public const string PinnedImage = "nightscout/cgm-remote-monitor:15.0.9";
     public const string ApiSecret = "test-api-secret-12chars";
     private const int NightscoutPort = 1337;
     private const string MongoNetworkAlias = "mongodb";
@@ -41,6 +40,9 @@ public class NightscoutContainer(string image = NightscoutContainer.PinnedImage,
     /// JWT token for V3 API authentication
     /// </summary>
     public string? JwtToken { get; private set; }
+
+    /// <summary>The access token <see cref="JwtToken"/> was made from.</summary>
+    public string? AccessToken { get; private set; }
 
     /// <summary>
     /// Pre-computed SHA1 hash of the API secret for authenticated requests
@@ -81,7 +83,7 @@ public class NightscoutContainer(string image = NightscoutContainer.PinnedImage,
 
         // Start MongoDB first (Nightscout's backend)
         // Use plain mongo container without authentication (MongoDbBuilder adds auth which breaks Nightscout)
-        _mongoContainer = new ContainerBuilder("mongo:7")
+        _mongoContainer = new ContainerBuilder(TestImages.Mongo)
             .WithNetwork(_network)
             .WithNetworkAliases(MongoNetworkAlias)
             .WithPortBinding(27017, true)
@@ -216,6 +218,7 @@ public class NightscoutContainer(string image = NightscoutContainer.PinnedImage,
 
             if (string.IsNullOrEmpty(accessToken))
                 return;
+            AccessToken = accessToken;
 
             // Step 3: Request a JWT using the access token
             var jwtResponse = await _httpClient.GetAsync(

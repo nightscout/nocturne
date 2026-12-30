@@ -51,6 +51,8 @@ public partial class DuplicateFlagWriterGuardTests
             "deletes the links of records its caller links again and whose flags it then derives, in the same transaction",
         [$"{Data}/Services/Deduplication/DuplicateLinker.cs: DuplicateLinker.LinkChunkAsync ({Add})"] =
             "inserts links, then flags the new non-primary ones in the same transaction",
+        [$"{Data}/Services/Deduplication/DuplicateLinker.cs: DuplicateLinker.NoLongerRepeatedAsync ({Primary})"] =
+            "writes the event time and the stamp of links, never which one is primary",
         [$"{Data}/Services/Deduplication/DuplicateLinker.cs: DuplicateLinker.PlanLinksAsync ({Add})"] =
             "builds the links LinkChunkAsync inserts and stores none",
         [$"{Data}/Services/Deduplication/LinkedRecordTypes.cs: LinkedRecordTypes.Phase ({Add})"] =
@@ -69,8 +71,6 @@ public partial class DuplicateFlagWriterGuardTests
             "deletes an erased tombstone's own link in the row's statement",
         [$"{Data}/Repositories/StateSpanRepository.cs: StateSpanRepository.Readable ({Flag})"] =
             "copies the stored flag into an untracked projection of the spans a share may read, which is never saved",
-        [$"{Data}/Extensions/WithheldSpanSources.cs: WithheldSpanSources.WithSourceWithheld ({Flag})"] =
-            "copies the stored flag into an untracked projection of the spans a history-clamped member may read, which is never saved",
     };
 
     /// <summary>The deduplication module, whose members may query the links freely.</summary>

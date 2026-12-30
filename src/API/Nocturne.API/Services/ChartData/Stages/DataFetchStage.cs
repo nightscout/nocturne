@@ -209,10 +209,11 @@ internal sealed class DataFetchStage(
                 stateSpanRepository, window.TherapyStart, window.OverrideEnd, cancellationToken);
 
             var suspensions = await StatisticsService.ReadPumpSuspensionsAsync(
-                stateSpanRepository, tempBasalRepository, bolusRepository,
+                stateSpanRepository, tempBasalRepository, bolusRepository, pumpSnapshotRepository,
                 window.InsulinReadStart.ToUtcDateTime(), window.ReadEnd.ToUtcDateTime(), cancellationToken);
 
-            var profileSegments = await profileActivationResolver.GetRangeAsync(startTime, endTime, cancellationToken);
+            var profileSegments = await profileActivationResolver.GetRangeAsync(startTime, endTime, cancellationToken)
+                .ToListAsync(cancellationToken);
 
             var systemEventsResult = await systemEventRepository.GetSystemEventsAsync(
                 eventType: null,

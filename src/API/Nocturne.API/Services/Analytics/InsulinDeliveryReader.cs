@@ -108,13 +108,17 @@ public sealed class InsulinDeliveryReader(
         var suspensions = ReadBasalSuspensionsAsync(from, to, ct);
         var injections = ReadBasalInjectionsAsync(from, to, ct);
         await Task.WhenAll(temps, algorithmBoluses, suspensions, injections);
+        var (copies, scheduleRead) = await ReadExtendedBolusCopiesAsync(await temps, dataSources, to, ct);
         return new BasalRecords(
             from,
             to,
-            (await ReadExtendedBolusCopiesAsync(await temps, dataSources, to, ct)).TempBasals,
+            copies.TempBasals,
             await algorithmBoluses,
             await suspensions,
-            (await injections).Where(i => dataSources is null || (i.DataSource is { } source && dataSources.Contains(source))));
+            (await injections).Where(i => dataSources is null || (i.DataSource is { } source && dataSources.Contains(source))))
+        {
+            ScheduleRead = scheduleRead,
+        };
     }
 
     /// <summary>
@@ -148,7 +152,7 @@ public sealed class InsulinDeliveryReader(
     {
         var readStart = StatisticsService.TempBasalReadStart(from);
         var stored = (await tempBasalRepository.GetAsync(readStart, to, null, null, tempBasalLimit, 0, false, ct)).ToList();
-        var copies = await ReadExtendedBolusCopiesAsync(stored, null, to, ct, givenAfter: from);
+        var (copies, _) = await ReadExtendedBolusCopiesAsync(stored, null, to, ct, givenAfter: from);
         var records = new BasalRecords(
             from,
             to,
@@ -186,16 +190,54 @@ public sealed class InsulinDeliveryReader(
     public async Task<List<TempBasal>> ReadStoredTempBasalsAsync(DateTime from, DateTime to, CancellationToken ct) =>
         [.. await StoredTempBasalsAsync(tempBasalRepository, from, to, ct)];
 
-    private Task<ExtendedBolusCopies> ReadExtendedBolusCopiesAsync(
+    private async Task<(ExtendedBolusCopies Copies, bool ScheduleRead)> ReadExtendedBolusCopiesAsync(
         IEnumerable<TempBasal> temps, IReadOnlyCollection<string>? dataSources, DateTime to, CancellationToken ct,
-        DateTime? givenAfter = null) =>
-        ExtendedBolusCopies.ReadAsync(
-            temps, bolusRepository, basalSegments, stateSpanRepository, dataSources, to, ct, givenAfter);
+        DateTime? givenAfter = null)
+    {
+        List<TempBasal> read = [.. temps];
+        var scheduleRead = await FillExtendedBolusRatesAsync(read, ct);
+        return (await ExtendedBolusCopies.ReadAsync(
+            read, bolusRepository, basalSegments, stateSpanRepository, dataSources, to, ct, givenAfter), scheduleRead);
+    }
 
-    /// <summary>The temp basal that started last at or before <paramref name="to"/>, however long ago; null when there is none.</summary>
-    public async Task<TempBasal?> ReadNewestTempBasalAsync(DateTime to, CancellationToken ct) =>
-        (await tempBasalRepository.GetAsync(null, to, null, null, limit: 1, offset: 0, descending: true, ct: ct))
-        .FirstOrDefault();
+    /// <summary>
+    /// Fills the scheduled rate of each extended bolus delivered as a temp basal that reports none, so every figure of
+    /// these records divides it into the same basal and bolus (<see cref="DeliveredPieceSplit"/>).
+    /// </summary>
+    /// <remarks>
+    /// Done whether or not the caller may read therapy settings, since no reader of these records serves the rate. The
+    /// time a pump reported nothing still goes by the caller's <see cref="BasalScheduleAccess"/>. A schedule that cannot
+    /// be read fails the report: figures divided without it would look right.
+    /// </remarks>
+    /// <returns>Whether the schedule was read.</returns>
+    private async Task<bool> FillExtendedBolusRatesAsync(List<TempBasal> temps, CancellationToken ct)
+    {
+        var unfilled = temps.Where(t => t.Origin == TempBasalOrigin.ExtendedBolus && MissesScheduledRate(t)).ToList();
+        if (unfilled.Count == 0 || categoryReadContext.IsShare)
+            return false;
+
+        var (first, last) = (unfilled.Min(t => t.StartTimestamp), unfilled.Max(t => t.StartTimestamp));
+        await FillMissingScheduledRatesAsync(
+            unfilled, BasalScheduleAccess.From(async token => await ReadBasalScheduleAsync(first, last.AddMilliseconds(1), token)), ct);
+        return true;
+    }
+
+    /// <summary>
+    /// The temp basal that started last at or before <paramref name="to"/>, however long ago; null when there is none. An
+    /// extended bolus given beside the basal (<see cref="TempBasal.ExtendedBolusRate"/>) sets no basal rate, so it is none.
+    /// </summary>
+    public async Task<TempBasal?> ReadNewestTempBasalAsync(DateTime to, CancellationToken ct)
+    {
+        const int page = 20;
+        for (var offset = 0; ; offset += page)
+        {
+            var read = (await tempBasalRepository.GetAsync(null, to, null, null, limit: page, offset: offset, descending: true, ct: ct)).ToList();
+            if (read.Find(t => t.ExtendedBolusRate is null) is { } newest)
+                return newest;
+            if (read.Count < page)
+                return null;
+        }
+    }
 
     /// <inheritdoc cref="IStateSpanRepository.GetNewestPumpSuspensionAsync"/>
     public Task<StateSpan?> ReadNewestPumpSuspensionAsync(DateTime to, CancellationToken ct) =>
@@ -204,7 +246,7 @@ public sealed class InsulinDeliveryReader(
     /// <inheritdoc cref="StatisticsService.ReadPumpSuspensionsAsync"/>
     public Task<PumpSuspensions> ReadPumpSuspensionsAsync(DateTime windowStart, DateTime to, CancellationToken ct) =>
         StatisticsService.ReadPumpSuspensionsAsync(
-            stateSpanRepository, tempBasalRepository, bolusRepository, windowStart, to, ct);
+            stateSpanRepository, tempBasalRepository, bolusRepository, pumpSnapshotRepository, windowStart, to, ct);
 
     /// <summary>
     /// The <paramref name="spans"/> that are not ended by <paramref name="now"/> (<see cref="PumpSuspensions.EndOf"/>):
@@ -296,7 +338,11 @@ public sealed class InsulinDeliveryReader(
 
         var scheduled = new ScheduledBasal(profile.Segments, profile.Overrides);
         foreach (var tb in unfilled)
+        {
             tb.ScheduledRate = scheduled.At(tb.StartMills);
+            if (tb.ExtendedBolusRate is { } extended)
+                tb.Rate = (tb.ScheduledRate ?? 0) + extended;
+        }
     }
 
     private static bool MissesScheduledRate(TempBasal tempBasal) =>
@@ -409,9 +455,12 @@ public sealed class InsulinDeliveryReader(
         await Task.WhenAll(algorithmTask, tempBasalTask, suspensionTask, injectionTask);
 
         var algorithmBoluses = (await algorithmTask).ToList();
-        var copies = await ReadExtendedBolusCopiesAsync(await tempBasalTask, null, to, ct);
+        var (copies, scheduleRead) = await ReadExtendedBolusCopiesAsync(await tempBasalTask, null, to, ct);
         var basal = new BasalRecords(
-            from, to, copies.TempBasals, algorithmBoluses.Select(b => b.Timestamp), await suspensionTask, await injectionTask);
+            from, to, copies.TempBasals, algorithmBoluses.Select(b => b.Timestamp), await suspensionTask, await injectionTask)
+        {
+            ScheduleRead = scheduleRead,
+        };
         return (basal, algorithmBoluses, copies);
     }
 

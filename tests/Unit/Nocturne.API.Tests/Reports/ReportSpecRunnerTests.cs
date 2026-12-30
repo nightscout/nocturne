@@ -89,6 +89,28 @@ public class ReportSpecRunnerTests
         return (new ReportSpecRunner(registry, new FixedTime(Now)), context, readLog, chartData);
     }
 
+    [Fact]
+    public async Task A_layer_of_the_basal_rate_beside_glucose_gives_the_highest_rate_its_axis_reaches_to()
+    {
+        var (runner, context, _, chart) = Arrange(Registry, Scope.GlucoseRead, Scope.TreatmentsRead);
+        chart.Setup(c => c.GetDashboardChartDataAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((long from, long to, int _, bool _, CancellationToken _) =>
+            {
+                var data = ChartData(from, to);
+                data.BasalSeries[3].Rate = 1080;
+                data.BasalSeries[3].IsMomentary = true;
+                return data;
+            });
+
+        var layer = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 6 }, "panels": [ { "kind": "chart", "tracks": [ { "layers": [
+              { "dataset": { "name": "glucose_series" }, "mark": "line", "bindings": { "x": "time", "y": ["basalRate"] } } ] } ] } ] }
+            """), context, CancellationToken.None)).Panels.Single().Tracks[0].Layers[0];
+
+        layer.Rows.Select(r => r["basalRate"]).Should().Contain(1080d);
+        layer.Fields.Single(f => f.Name == "basalRate").AxisMax.Should().Be(0.8);
+    }
+
     [Theory]
     [InlineData(false, "%", 7.0)]
     [InlineData(true, "mmol/mol", 53.0)]

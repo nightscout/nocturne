@@ -43,8 +43,17 @@ public class MemberInviteService : IMemberInviteService
     private static readonly AcceptMemberInviteResult AccessEnded =
         new(false, "access_ended", "The access this invite gives has already ended.");
 
+    private static readonly AcceptMemberInviteResult MakerMayNotGive =
+        new(false, IMemberInviteService.MakerMayNotGiveCode, IMemberInviteService.MakerMayNotGiveDetail);
+
+    private static readonly AcceptMemberInviteResult RemovedSince =
+        new(false, IMemberInviteService.RemovedSinceCode, IMemberInviteService.RemovedSinceDetail);
+
     private static readonly AcceptMemberInviteResult AccepterGone =
         new(false, "not_found", "Your account no longer exists.");
+
+    private static readonly AcceptMemberInviteResult AccepterPaused =
+        new(false, PausedOwnerException.Code, "Your access to this site is paused.");
 
     private readonly ITenantMembershipRepository _members;
     private readonly IMemberInviteRepository _invites;
@@ -170,8 +179,13 @@ public class MemberInviteService : IMemberInviteService
             invite,
             now,
             await LoadRolesAsync(tenantId, invite.RoleIds),
-            await _members.IsMemberAsync(tenantId, invite.CreatedBySubjectId, now, CancellationToken.None));
+            await _members.IsMemberAsync(tenantId, invite.CreatedBySubjectId, now, CancellationToken.None),
+            await ReadMakerAsync(tenantId, invite.CreatedBySubjectId, now));
     }
+
+    /// <inheritdoc />
+    public Task<bool> WasRemovedSinceAsync(MemberInviteInfo invite, Guid subjectId) =>
+        _invites.WasRemovedSinceAsync(invite.TenantId, subjectId, invite.CreatedAt, CancellationToken.None);
 
     /// <inheritdoc />
     public Task<AcceptMemberInviteResult> AcceptInviteAsync(string token, Guid acceptingSubjectId, Guid tenantId) =>
@@ -219,15 +233,16 @@ public class MemberInviteService : IMemberInviteService
             return UsernameTaken;
 
         // Filter out deleted roles from the invite
-        var validRoleIds = invite.RoleIds.Count > 0
-            ? (await _members.ListRolesAsync(invite.TenantId, CancellationToken.None))
-                .Where(r => invite.RoleIds.Contains(r.Id))
-                .Select(r => r.Id)
-                .ToList()
-            : [];
+        var validRoles = (await LoadRolesAsync(invite.TenantId, invite.RoleIds)).Values;
+        var validRoleIds = validRoles.Select(r => r.Id).ToList();
 
         if (validRoleIds.Count == 0 && (invite.DirectPermissions == null || invite.DirectPermissions.Count == 0))
             return new AcceptMemberInviteResult(false, "no_permissions", "All roles from this invite have been deleted and no direct permissions are assigned.");
+
+        var given = PermissionsGiven(validRoles, invite);
+        var maker = await ReadMakerAsync(invite.TenantId, invite.CreatedBySubjectId, now);
+        if (!maker.MayGive(given))
+            return MakerRefusal(maker.IsMember);
 
         // The checks above read earlier in the request; the claim decides, see
         // IMemberInviteRepository.TryClaimUseAsync. It shares the membership's transaction, so a
@@ -237,17 +252,24 @@ public class MemberInviteService : IMemberInviteService
         {
             join = await _directMembership.JoinAsync(
                 invite.TenantId, acceptingSubjectId,
-                (_, _, _) => Task.FromResult(new NewTenantMember(
-                    invite.TenantId,
-                    acceptingSubjectId,
-                    validRoleIds,
-                    invite.DirectPermissions?.ToList(),
-                    invite.Label,
-                    username,
-                    LimitTo24Hours: invite.LimitTo24Hours,
-                    CreatedFromInviteId: invite.Id,
-                    MadeBy: MembershipMadeBy.Member,
-                    AccessEndsAt: invite.AccessEndsAt) { How = MembershipJoinHow.Invite, By = invite.CreatedBySubjectId }),
+                async (writers, _, token) =>
+                {
+                    if (await new MemberInviteRepository(writers.Unit).WasRemovedSinceAsync(
+                            invite.TenantId, acceptingSubjectId, invite.CreatedAt, token))
+                        throw new RefusedCommitException<AcceptMemberInviteResult>(RemovedSince);
+
+                    return new NewTenantMember(
+                        invite.TenantId,
+                        acceptingSubjectId,
+                        validRoleIds,
+                        invite.DirectPermissions?.ToList(),
+                        invite.Label,
+                        username,
+                        LimitTo24Hours: maker.Limits(invite),
+                        CreatedFromInviteId: invite.Id,
+                        MadeBy: MembershipMadeBy.Member,
+                        AccessEndsAt: maker.EndOf(invite)) { How = MembershipJoinHow.Invite, By = invite.CreatedBySubjectId };
+                },
                 async (writers, token) =>
                 {
                     var claim = await new MemberInviteRepository(writers.Unit).TryClaimUseAsync(invite.Id, now, token);
@@ -255,8 +277,12 @@ public class MemberInviteService : IMemberInviteService
                         throw new RefusedCommitException<AcceptMemberInviteResult>(
                             claim == MemberInviteClaim.Exhausted ? Exhausted : Revoked);
                 },
-                caller: null,
+                caller: maker.Standing(invite, given, _time),
                 CancellationToken.None);
+        }
+        catch (CallerAccessLoweredException lowered)
+        {
+            return MakerRefusal(lowered.StillMember);
         }
         catch (RefusedCommitException<AcceptMemberInviteResult> refused)
         {
@@ -265,6 +291,10 @@ public class MemberInviteService : IMemberInviteService
         catch (DbUpdateException ex) when (ex.IsMemberUsernameViolation())
         {
             return UsernameTaken;
+        }
+        catch (PausedOwnerException)
+        {
+            return AccepterPaused;
         }
 
         switch (join)
@@ -285,6 +315,11 @@ public class MemberInviteService : IMemberInviteService
             ?? throw new InvalidOperationException($"Subject {acceptingSubjectId} did not become a member of tenant {invite.TenantId}.");
 
         return new AcceptMemberInviteResult(true, MembershipId: member.Id);
+
+        AcceptMemberInviteResult MakerRefusal(bool isMember) =>
+            !isMember ? Revoked
+            : invite.CreatedBySubjectId == acceptingSubjectId ? OwnInvite
+            : MakerMayNotGive;
     }
 
     /// <inheritdoc />
@@ -296,13 +331,26 @@ public class MemberInviteService : IMemberInviteService
         var now = _time.GetUtcNow().UtcDateTime;
         var makersInForce = await _invites.GetMakersInForceAsync(tenantId, now, CancellationToken.None);
 
-        return invites.Select(i => MapToInfo(i, now, roles, makersInForce.Contains(i.CreatedBySubjectId))).ToList();
+        var makers = new Dictionary<Guid, InviteMaker>();
+        foreach (var maker in invites.Select(i => i.CreatedBySubjectId).Distinct())
+            makers[maker] = await ReadMakerAsync(tenantId, maker, now);
+
+        return invites
+            .Select(i => MapToInfo(
+                i, now, roles, makersInForce.Contains(i.CreatedBySubjectId), makers[i.CreatedBySubjectId]))
+            .ToList();
     }
 
     /// <inheritdoc />
     public async Task<bool> RevokeInviteAsync(Guid inviteId, Guid tenantId) =>
         await _invites.RevokeAsync(inviteId, tenantId, _time.GetUtcNow().UtcDateTime, CancellationToken.None)
             != MemberInviteRevocation.NotFound;
+
+    private async Task<InviteMaker> ReadMakerAsync(Guid tenantId, Guid makerSubjectId, DateTime now) =>
+        InviteMaker.Of(await _members.ReadSubjectMembershipAsync(makerSubjectId, tenantId, now, CancellationToken.None));
+
+    private static List<string> PermissionsGiven(IEnumerable<TenantRoleRecord> roles, MemberInviteRecord invite) =>
+        roles.SelectMany(r => r.Permissions).Union(invite.DirectPermissions ?? []).ToList();
 
     private async Task<Dictionary<Guid, TenantRoleRecord>> LoadRolesAsync(Guid tenantId, IReadOnlyList<Guid> roleIds)
     {
@@ -315,7 +363,8 @@ public class MemberInviteService : IMemberInviteService
     }
 
     private static MemberInviteInfo MapToInfo(
-        MemberInviteRecord invite, DateTime now, IReadOnlyDictionary<Guid, TenantRoleRecord> roles, bool makerInForce)
+        MemberInviteRecord invite, DateTime now, IReadOnlyDictionary<Guid, TenantRoleRecord> roles, bool makerInForce,
+        InviteMaker maker)
     {
         // A deleted role grants nothing on acceptance, so it is not described either.
         var grantedRoles = invite.RoleIds
@@ -323,10 +372,8 @@ public class MemberInviteService : IMemberInviteService
             .Select(id => roles[id])
             .ToList();
 
-        var permissions = grantedRoles
-            .SelectMany(r => r.Permissions)
-            .Union(invite.DirectPermissions ?? [])
-            .ToList();
+        var permissions = PermissionsGiven(grantedRoles, invite);
+        var makerMayNotGive = invite.IsValidAt(now) && makerInForce && !maker.MayGive(permissions);
 
         return new MemberInviteInfo(
             invite.Id,
@@ -336,11 +383,11 @@ public class MemberInviteService : IMemberInviteService
             [.. invite.RoleIds],
             invite.DirectPermissions?.ToList(),
             invite.Label,
-            invite.LimitTo24Hours,
+            maker.Limits(invite),
             invite.ExpiresAt,
             invite.MaxUses,
             invite.UseCount,
-            invite.IsValidAt(now) && makerInForce,
+            invite.IsValidAt(now) && makerInForce && !makerMayNotGive,
             invite.IsExpiredAt(now),
             invite.IsRevoked || !makerInForce,
             invite.CreatedAt,
@@ -349,6 +396,9 @@ public class MemberInviteService : IMemberInviteService
                 .ToList(),
             grantedRoles.Select(r => r.Name).ToList(),
             permissions,
-            invite.AccessEndsAt);
+            maker.EndOf(invite))
+        {
+            MakerMayNotGive = makerMayNotGive,
+        };
     }
 }

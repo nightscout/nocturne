@@ -75,7 +75,7 @@ public static class AapsScheduledRates
 
     /// <summary>
     /// Every temp basal of the page, with whether it takes a rate, for the reason
-    /// <see cref="Repositories.V4.PumpSnapshotRepository.GetFirstAapsModeAsync"/> gives.
+    /// <see cref="RowsReadPaging"/> gives.
     /// </summary>
     private static readonly string TempPageSql = LiveRows.Expand($"""
         SELECT b.id, b.start_timestamp, b.device, b.sys_updated_at,

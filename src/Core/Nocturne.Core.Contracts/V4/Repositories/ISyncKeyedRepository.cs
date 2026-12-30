@@ -29,7 +29,8 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
 
     /// <summary>
     /// <see cref="IV4Repository{T}.CreateAsync"/>, also reporting whether the write inserted a row or
-    /// updated in place the live row holding the same (DataSource, SyncIdentifier).
+    /// updated in place the live row holding the same (DataSource, SyncIdentifier), or left it as stored
+    /// (<see cref="SyncUpsert{TRecord}.LeftAsStored"/>).
     /// </summary>
     /// <exception cref="RecreationBlockedException">The key is held by a row the user deleted.</exception>
     Task<SyncUpsert<T>> UpsertAsync(T model, WriteOrigin origin, CancellationToken ct = default);
@@ -51,6 +52,19 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
     /// <param name="records">The records about to be created.</param>
     /// <param name="ct">Cancellation token.</param>
     Task<IEnumerable<(T Sent, T Stored)>> FindUpsertTargetsAsync(
+        IReadOnlyCollection<T> records, CancellationToken ct = default);
+
+    /// <summary>
+    /// Each of <paramref name="records"/> that a create would write onto a live row the history clamp hides from the
+    /// reader, with the insulin of that row.
+    /// </summary>
+    /// <remarks>
+    /// The reader may not see any value of such a row. The insulin only decides whether the write keeps the settings of
+    /// the row (<see cref="Bolus.KeepsStoredInsulin"/>): neither the answer nor a refusal may depend on it.
+    /// </remarks>
+    /// <param name="records">The records about to be created.</param>
+    /// <param name="ct">Cancellation token.</param>
+    Task<IEnumerable<HiddenInsulin<T>>> FindHiddenInsulinsAsync(
         IReadOnlyCollection<T> records, CancellationToken ct = default);
 
     /// <summary>
@@ -86,7 +100,32 @@ public interface ISyncKeyedRepository<T> where T : class, IV4Record
     /// <returns>The changed rows.</returns>
     Task<IReadOnlyList<T>> ReplaceChangedAsync(
         string dataSource, IReadOnlyList<ChangedRecord<T>> changes, WriteOrigin origin, CancellationToken ct = default);
+
+    /// <summary>
+    /// Soft-deletes the live rows of <paramref name="dataSource"/> stored under one of <paramref name="keys"/>, for
+    /// records their source deleted. A row that a person changed stays, as do carbs with food of another source or a person,
+    /// and a copy another source reported becomes its
+    /// group's primary.
+    /// </summary>
+    /// <param name="dataSource">The connector whose rows go.</param>
+    /// <param name="keys">
+    /// Their sync identifiers. A row with none is matched by its legacy id. One with a sync identifier is not: after
+    /// <see cref="ReplaceChangedAsync"/> its legacy id is that of another record.
+    /// </param>
+    /// <param name="auditedSince">As for <see cref="ILegacyKeyedRepository{TRecord}.GetNewestCopiedAsync"/>.</param>
+    /// <param name="origin">How the delete is announced.</param>
+    /// <param name="ct">Stops the write.</param>
+    /// <returns>The deleted rows.</returns>
+    Task<IReadOnlyList<T>> WithdrawUneditedAsync(
+        string dataSource, IReadOnlyCollection<string> keys, DateTime? auditedSince, WriteOrigin origin,
+        CancellationToken ct = default);
 }
+
+/// <summary>A row the reader may not see that <paramref name="Sent"/> would be written onto.</summary>
+/// <param name="Sent">The record about to be created.</param>
+/// <param name="PatientInsulinId">The insulin the row was stored with, or null when it holds the settings of none.</param>
+/// <typeparam name="TRecord">The V4 record type.</typeparam>
+public sealed record HiddenInsulin<TRecord>(TRecord Sent, Guid? PatientInsulinId);
 
 /// <summary>
 /// A record its source now reports with other values, under a sync key those values are part of.
@@ -103,5 +142,8 @@ public sealed record ChangedRecord<TRecord>(IReadOnlyList<string> StoredKeys, do
 /// The outcome of <see cref="ISyncKeyedRepository{T}.UpsertAsync"/>: the persisted record and whether
 /// it was inserted rather than updated in place.
 /// </summary>
+/// <param name="Record">The persisted record, or the one sent where <paramref name="LeftAsStored"/>.</param>
+/// <param name="Created">Whether the record was inserted.</param>
+/// <param name="LeftAsStored">Whether nothing was written, since the writer's history clamp hides the stored record.</param>
 /// <typeparam name="TRecord">The V4 record type.</typeparam>
-public sealed record SyncUpsert<TRecord>(TRecord Record, bool Created);
+public sealed record SyncUpsert<TRecord>(TRecord Record, bool Created, bool LeftAsStored = false);

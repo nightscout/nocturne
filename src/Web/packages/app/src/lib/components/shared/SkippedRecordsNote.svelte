@@ -33,6 +33,8 @@
      * Nocturne does not read.
      */
     dosesUnreadable?: number;
+    /** Carb entries left out because only the graph of the source has them. */
+    carbsLeftOut?: number;
     /** Foods with no ID that a sync could not tell apart from a stored food. */
     foodsNotToldApart?: number;
     /** Carbs a sync did not add because the source holds them in exchanges. */
@@ -57,6 +59,7 @@
     refused = 0,
     unreadable = 0,
     dosesUnreadable = 0,
+    carbsLeftOut = 0,
     foodsNotToldApart = 0,
     carbsInExchanges = 0,
     unreadableBasalPrograms = [],
@@ -140,6 +143,14 @@
     ])}
   </p>
 {/if}
+{#if carbsLeftOut > 0}
+  <p class={className}>
+    {plural(carbsLeftOut, [
+      "# carb entry was not added because only the graph of the source shows it. It can be the same carbs as a meal or a bolus.",
+      "# carb entries were not added because only the graph of the source shows them. They can be the same carbs as a meal or a bolus.",
+    ])}
+  </p>
+{/if}
 {#if foodsNotToldApart > 0}
   <p class={className}>
     {plural(foodsNotToldApart, [
@@ -167,7 +178,14 @@
 {/if}
 {#each unreadableBasalPrograms as program, i (i)}
   <p class={className}>
-    {#if program.keepsEarlierVersion}
+    {#if program.isActive && program.keepsEarlierVersion}
+      Nocturne could not read a rate in the active basal program "{program.name}" and did not update
+      it. The last version that Nocturne could read stays in use, and the pump possibly runs other
+      rates.
+    {:else if program.isActive}
+      Nocturne could not read a rate in the active basal program "{program.name}" and has no earlier
+      version of it. There is no basal rate for this program.
+    {:else if program.keepsEarlierVersion}
       Nocturne could not read a rate in the basal program "{program.name}" and did not update it.
       The last version that Nocturne could read stays in use.
     {:else}

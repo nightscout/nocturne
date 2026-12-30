@@ -22,6 +22,7 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   "installation/oracle-cloud": { artwork: "chat-bubble", palette: "water" },
   "installation/proxmox": { artwork: "overlapping-shapes", palette: "slate" },
   "installation/home-assistant": { artwork: "apartment", palette: "moss" },
+  "installation/kubernetes": { artwork: "world-globe", palette: "slate" },
   "installation/byo-postgres": { artwork: "key", palette: "ember" },
   "installation/reverse-proxy": { artwork: "shield", palette: "water" },
   "installation/lost-env-file": { artwork: "key", palette: "moonlight" },
@@ -66,6 +67,7 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   "alerts/email": { artwork: "alarm-bell", palette: "moonlight" },
   configuration: { artwork: "spanner", palette: "slate" },
   observability: { artwork: "distant-mountains", palette: "slate" },
+  "usage-report": { artwork: "shield", palette: "slate" },
   "page-counts": { artwork: "shield", palette: "slate" },
   sdks: { artwork: "magnifying-glass", palette: "water" },
   "ai-skills": { artwork: "linked-rings", palette: "moonlight" },
@@ -73,4 +75,6 @@ export const DOCS_HERO: Record<string, DocsHero> = {
   "windows-widget-privacy": { artwork: "shield", palette: "water" },
   "browser-extension": { artwork: "alarm-bell", palette: "dusk" },
   "browser-extension-privacy": { artwork: "shield", palette: "water" },
+  pebble: { artwork: "clock", palette: "moss" },
+  "pebble-privacy": { artwork: "shield", palette: "water" },
 };

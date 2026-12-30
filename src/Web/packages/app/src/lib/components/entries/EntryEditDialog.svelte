@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
+  import { clockInputMills, clockInputValue } from "#lib/utils/clock-input.js";
   import { tick } from "svelte";
   import { isRecord, nonEmptyString } from "#lib/utils/type-guards.js";
   import { FormError, useSubmission, type Submission } from "#lib/forms/index.js";
@@ -10,7 +13,17 @@
     DeviceEvent,
     BasalInjection,
   } from "#lib/api/index.js";
-  import { BolusType, GlucoseType, GlucoseUnit, DeviceEventType } from "#lib/api/index.js";
+  import {
+    BolusType,
+    GlucoseType,
+    GlucoseUnit,
+    DeviceEventType,
+    SitePlacementKind,
+    type SiteRequest,
+  } from "#lib/api/index.js";
+  import { getSitePlacements } from "#lib/api/generated/sitePlacements.generated.remote.js";
+  import SitePicker from "#lib/components/sites/SitePicker.svelte";
+  import { EnabledSiteKinds } from "#lib/components/sites/enabled-kinds.svelte.js";
   import type { EntryRecord, EntryCategoryId } from "#lib/constants/entry-categories.js";
   import { entryCategoryName } from "#lib/constants/entry-category-labels.svelte.js";
   import { ENTRY_CATEGORIES } from "#lib/constants/entry-categories.js";
@@ -45,6 +58,7 @@
   import { tryGetRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { untrack } from "svelte";
   import { randomUUID } from "#lib/utils/index.js";
+  import { utcOffsetAt } from "#lib/utils/timezone.js";
   import { canWriteEntryKind } from "./can-log-events";
   import { keepsInsulin, toUpdateRequest } from "./entry-update-request";
   import { missingBolusParts } from "./extended-bolus-parts.svelte";
@@ -133,6 +147,8 @@
     onClose,
   }: Props = $props();
 
+  const zone = getRecordZone();
+
   // On mobile, present the editor as a bottom sheet instead of a centered dialog.
   const isMobile = new IsMobile();
 
@@ -194,6 +210,11 @@
     return stored === undefined ? mills : stored + moved;
   }
   const timestampOf = (kind: EntryCategoryId) => new Date(millsOf(kind)).toISOString();
+  /** A record the dialog opened on keeps its offset, also when it has none. */
+  function utcOffsetOf(kind: EntryCategoryId): number | undefined {
+    const opened = openedRecord(kind);
+    return opened ? opened.data.utcOffset : utcOffsetAt(millsOf(kind), zone.current);
+  }
 
   let carbsPendingFoods = $state<PendingFood[]>([]);
 
@@ -340,6 +361,33 @@
     existingBasalInjection?.id ? updateBasalInjectionForm : createBasalInjectionForm
   );
 
+  const siteKinds = new EnabledSiteKinds();
+  /** The place chosen in each section since the dialog opened. */
+  let sites = $state<Partial<Record<EntryCategoryId, SiteRequest | null>>>({});
+  // A stored injection has its site on the page of body sites, since its update takes none.
+  const asksInjectionSite = $derived(
+    canWriteEntryKind("deviceEvent") && siteKinds.has(SitePlacementKind.Injection)
+  );
+  const deviceEventSiteKind = $derived(
+    canWriteEntryKind("deviceEvent")
+      ? siteKinds.ofDeviceEvent(sections.deviceEvent?.eventType ?? DeviceEventType.SiteChange)
+      : undefined
+  );
+  const storedSite = $derived(
+    open && deviceEventSiteKind && existingDeviceEvent?.id
+      ? getSitePlacements({ deviceEventId: existingDeviceEvent.id }).current?.data?.[0]
+      : undefined
+  );
+  const deviceEventSite = $derived<SiteRequest | null>(
+    sites.deviceEvent ??
+      (storedSite ? { zone: storedSite.bodySite, arrow: storedSite.arrow } : null)
+  );
+  /** The place to send with a section: only one chosen here, so that no save rewrites a stored one. */
+  function siteOf(key: EntryCategoryId): SiteRequest | null {
+    if (key === "deviceEvent" && !deviceEventSiteKind) return null;
+    return sites[key]?.zone ? sites[key] : null;
+  }
+
   // A new bolus or carbs section with no amount is not saved: a blank stored as 0 would record a
   // dose or carbs nobody entered. One that holds something else needs an amount first.
   const bolusBlank = $derived(
@@ -456,6 +504,7 @@
     savedRecords = {};
     possibleRecords = {};
     savedAs = {};
+    sites = {};
     deletedIds = [];
     removals = [];
     taken = [];
@@ -571,20 +620,6 @@
     if (openedRecord(key)?.data.id || possibleRecords[key]) removals = [...removals, key];
   }
 
-  function millsToInputValue(ms: number): string {
-    const date = new Date(ms);
-    const year = date.getFullYear();
-    const month = (date.getMonth() + 1).toString().padStart(2, "0");
-    const day = date.getDate().toString().padStart(2, "0");
-    const hours = date.getHours().toString().padStart(2, "0");
-    const minutes = date.getMinutes().toString().padStart(2, "0");
-    return `${year}-${month}-${day}T${hours}:${minutes}`;
-  }
-
-  function inputValueToMills(value: string): number {
-    return new Date(value).getTime();
-  }
-
   /** The kinds whose requests take a correlation id. */
   const GROUPED_KINDS = ["bolus", "carbs", "basalInjection", "note"] as const;
 
@@ -631,7 +666,8 @@
   /** What each section held when all of it was saved, so that a second save skips it. */
   let savedAs: Partial<Record<EntryCategoryId, string>> = {};
 
-  const contentOf = (key: EntryCategoryId) => JSON.stringify([timestampOf(key), sections[key]]);
+  const contentOf = (key: EntryCategoryId) =>
+    JSON.stringify([timestampOf(key), sections[key], siteOf(key)]);
 
   /** Whether a section is stored as it is shown, in the group of the other sections. */
   function isStored(key: EntryCategoryId): boolean {
@@ -860,6 +896,7 @@
           ...toUpdateRequest.bolus({
             ...sections.bolus,
             mills: millsOf("bolus"),
+            utcOffset: utcOffsetOf("bolus"),
             duration: bolusDuration,
             insulinContext: bolusInsulinContext,
           }),
@@ -868,6 +905,12 @@
       />
     {:else}
       <input {...createBolusForm.fields.timestamp.as("hidden", timestampOf("bolus"))} />
+      <input
+        {...createBolusForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("bolus"), zone.current)
+        )}
+      />
       {#if correlationId}
         <input {...createBolusForm.fields.correlationId.as("hidden", correlationId)} />
       {/if}
@@ -895,6 +938,10 @@
       {/if}
       {#if sections.bolus?.unabsorbed != null}
         <input {...createBolusForm.fields.unabsorbed.as("hidden", sections.bolus.unabsorbed)} />
+      {/if}
+      {@const site = siteOf("bolus")}
+      {#if site?.zone}
+        <input {...createBolusForm.fields.site.zone.as("hidden", site.zone)} />
       {/if}
       <input {...createBolusForm.fields.recordId.as("hidden", newRecordIds.bolus)} />
       <input {...createBolusForm.fields.isRepeat.as("hidden", attempted.includes("bolus"))} />
@@ -928,12 +975,22 @@
       <RequestFields
         fields={updateCarbIntakeForm.fields.request}
         request={{
-          ...toUpdateRequest.carbs({ ...sections.carbs, mills: millsOf("carbs") }),
+          ...toUpdateRequest.carbs({
+            ...sections.carbs,
+            mills: millsOf("carbs"),
+            utcOffset: utcOffsetOf("carbs"),
+          }),
           correlationId,
         }}
       />
     {:else}
       <input {...createCarbIntakeForm.fields.timestamp.as("hidden", timestampOf("carbs"))} />
+      <input
+        {...createCarbIntakeForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("carbs"), zone.current)
+        )}
+      />
       {#if correlationId}
         <input {...createCarbIntakeForm.fields.correlationId.as("hidden", correlationId)} />
       {/if}
@@ -973,10 +1030,20 @@
       <input {...updateBGCheckForm.fields.id.as("hidden", existingBGCheck.id)} />
       <RequestFields
         fields={updateBGCheckForm.fields.request}
-        request={toUpdateRequest.bgCheck({ ...sections.bgCheck, mills: millsOf("bgCheck") })}
+        request={toUpdateRequest.bgCheck({
+          ...sections.bgCheck,
+          mills: millsOf("bgCheck"),
+          utcOffset: utcOffsetOf("bgCheck"),
+        })}
       />
     {:else}
       <input {...createBGCheckForm.fields.timestamp.as("hidden", timestampOf("bgCheck"))} />
+      <input
+        {...createBGCheckForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("bgCheck"), zone.current)
+        )}
+      />
       <input {...createBGCheckForm.fields.glucose.as("hidden", sections.bgCheck?.glucose ?? 0)} />
       <input
         {...createBGCheckForm.fields.glucoseType.as(
@@ -1011,7 +1078,11 @@
       <RequestFields
         fields={updateNoteForm.fields.request}
         request={{
-          ...toUpdateRequest.note({ ...sections.note, mills: millsOf("note") }),
+          ...toUpdateRequest.note({
+            ...sections.note,
+            mills: millsOf("note"),
+            utcOffset: utcOffsetOf("note"),
+          }),
           correlationId,
         }}
       />
@@ -1020,6 +1091,12 @@
         <input {...createNoteForm.fields.correlationId.as("hidden", correlationId)} />
       {/if}
       <input {...createNoteForm.fields.timestamp.as("hidden", timestampOf("note"))} />
+      <input
+        {...createNoteForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("note"), zone.current)
+        )}
+      />
       <input {...createNoteForm.fields.text.as("hidden", sections.note?.text ?? "")} />
       <input
         {...createNoteForm.fields.isAnnouncement.as(
@@ -1054,10 +1131,24 @@
         request={toUpdateRequest.deviceEvent({
           ...sections.deviceEvent,
           mills: millsOf("deviceEvent"),
+          utcOffset: utcOffsetOf("deviceEvent"),
         })}
       />
+      {@const site = siteOf("deviceEvent")}
+      {#if site?.zone}
+        <input {...updateDeviceEventForm.fields.request.site.zone.as("hidden", site.zone)} />
+        {#if site.arrow}
+          <input {...updateDeviceEventForm.fields.request.site.arrow.as("hidden", site.arrow)} />
+        {/if}
+      {/if}
     {:else}
       <input {...createDeviceEventForm.fields.timestamp.as("hidden", timestampOf("deviceEvent"))} />
+      <input
+        {...createDeviceEventForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("deviceEvent"), zone.current)
+        )}
+      />
       <input
         {...createDeviceEventForm.fields.eventType.as(
           "hidden",
@@ -1066,6 +1157,13 @@
       />
       {#if sections.deviceEvent?.notes}
         <input {...createDeviceEventForm.fields.notes.as("hidden", sections.deviceEvent.notes)} />
+      {/if}
+      {@const site = siteOf("deviceEvent")}
+      {#if site?.zone}
+        <input {...createDeviceEventForm.fields.site.zone.as("hidden", site.zone)} />
+        {#if site.arrow}
+          <input {...createDeviceEventForm.fields.site.arrow.as("hidden", site.arrow)} />
+        {/if}
       {/if}
       <input {...createDeviceEventForm.fields.recordId.as("hidden", newRecordIds.deviceEvent)} />
       <input
@@ -1098,6 +1196,7 @@
           ...toUpdateRequest.basalInjection({
             ...sections.basalInjection,
             mills: millsOf("basalInjection"),
+            utcOffset: utcOffsetOf("basalInjection"),
             units: sections.basalInjection?.units ?? 0,
           }),
           correlationId,
@@ -1106,6 +1205,12 @@
     {:else}
       <input
         {...createBasalInjectionForm.fields.timestamp.as("hidden", timestampOf("basalInjection"))}
+      />
+      <input
+        {...createBasalInjectionForm.fields.utcOffset.as(
+          "hidden",
+          utcOffsetAt(millsOf("basalInjection"), zone.current)
+        )}
       />
       {#if correlationId}
         <input {...createBasalInjectionForm.fields.correlationId.as("hidden", correlationId)} />
@@ -1125,6 +1230,10 @@
         <input
           {...createBasalInjectionForm.fields.notes.as("hidden", sections.basalInjection.notes)}
         />
+      {/if}
+      {@const site = siteOf("basalInjection")}
+      {#if site?.zone}
+        <input {...createBasalInjectionForm.fields.site.zone.as("hidden", site.zone)} />
       {/if}
       <input
         {...createBasalInjectionForm.fields.recordId.as("hidden", newRecordIds.basalInjection)}
@@ -1174,12 +1283,15 @@
         <Input
           id="entry-timestamp"
           type="datetime-local"
-          value={millsToInputValue(mills)}
+          value={clockInputValue(mills, zone.current)}
           onchange={(e: Event & { currentTarget: HTMLInputElement }) => {
-            const val = e.currentTarget.value;
-            if (val) mills = inputValueToMills(val);
+            const at = clockInputMills(e.currentTarget.value, zone.current);
+            if (!Number.isNaN(at)) mills = at;
           }}
         />
+        {#if zone.current}
+          <TimeZoneLine />
+        {/if}
       </div>
 
       {#if isEditing && sourceDisplayName}
@@ -1218,6 +1330,12 @@
                 losesActionTime={bolusLosesActionTime}
                 onRemove={canRemoveSection("bolus") ? () => removeSection("bolus") : undefined}
               />
+              {#if asksInjectionSite && !existingBolus?.id}
+                <SitePicker
+                  kind={SitePlacementKind.Injection}
+                  bind:value={() => sites.bolus ?? null, (site) => (sites.bolus = site)}
+                />
+              {/if}
             {:else if key === "carbs" && sections.carbs != null}
               <CarbIntakeSection
                 bind:carbIntake={sections.carbs}
@@ -1238,6 +1356,9 @@
             {:else if key === "deviceEvent" && sections.deviceEvent != null}
               <DeviceEventSection
                 bind:deviceEvent={sections.deviceEvent}
+                siteKind={deviceEventSiteKind}
+                bind:site={() => deviceEventSite, (site) => (sites.deviceEvent = site)}
+                {storedSite}
                 onRemove={
                   canRemoveSection("deviceEvent") ? () => removeSection("deviceEvent") : undefined
                 }
@@ -1246,12 +1367,21 @@
               <BasalInjectionSection
                 bind:injection={sections.basalInjection}
                 mills={millsOf("basalInjection")}
+                utcOffset={utcOffsetOf("basalInjection")}
                 onRemove={
                   canRemoveSection("basalInjection")
                     ? () => removeSection("basalInjection")
                     : undefined
                 }
               />
+              {#if asksInjectionSite && !existingBasalInjection?.id}
+                <SitePicker
+                  kind={SitePlacementKind.Injection}
+                  bind:value={
+                    () => sites.basalInjection ?? null, (site) => (sites.basalInjection = site)
+                  }
+                />
+              {/if}
             {/if}
             <!-- An alert is announced each time it appears, so it waits until the field is left. -->
             <FormError issues={numberFields[key]?.typing ? undefined : heldReason(key)} />

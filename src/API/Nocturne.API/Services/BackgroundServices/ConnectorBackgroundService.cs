@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Outbound;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Nocturne.API.Services.Connectors;
@@ -45,6 +46,10 @@ namespace Nocturne.API.Services.BackgroundServices;
 /// but does not sync, so the end of the hold needs no request.
 /// </para>
 /// <para>
+/// A connector whose source other tenants of this process ask too comes due at its turn in the
+/// <see cref="SourcePace"/>, at or after the time worked out above.
+/// </para>
+/// <para>
 /// A tenant's row is first due at its <see cref="JobPhase"/> within <see cref="Spread"/>, and every
 /// interval due time after that falls on a point of that phase (<see cref="OnPhase"/>), so the tenants
 /// of one connector and the connectors of one tenant do not come due together, and a restart (which
@@ -58,6 +63,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
 
     private static readonly ConnectorRegistrationAttribute Registration =
         ConnectorRegistrationAttribute.DeclaredOn(typeof(TConfig));
+
+    private static readonly ConnectorNoticeName NoticeName = new(Registration.ConnectorName, Registration.DisplayName);
 
     /// <summary>
     /// The sensor cadence the connector declares (see
@@ -335,6 +342,47 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         }
     }
 
+    /// <summary>
+    /// Whether the sync failed on a limit of the source that is short so far, which is not shown as a failed
+    /// connection: the glucose is current, and the last sync that brought everything is no older than
+    /// <see cref="ConnectorMaxBackoff"/> either, so data other than glucose cannot stay away unnoticed.
+    /// </summary>
+    /// <param name="scopeProvider">The tenant-scoped provider the sync ran in.</param>
+    /// <param name="tenantSlug">Names the tenant in the log.</param>
+    /// <param name="reason">What the sync says ended it.</param>
+    /// <param name="wasLimited">Whether the pace saw it limited, which some connectors name otherwise.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<bool> IsShortLimitAsync(
+        IServiceProvider scopeProvider, string tenantSlug, ConnectorSyncReason reason, bool wasLimited, CancellationToken ct)
+    {
+        if (reason != ConnectorSyncReason.RateLimited && !(wasLimited && CanHideLimit(reason)))
+            return false;
+
+        try
+        {
+            var health = await scopeProvider.GetRequiredService<IConnectorConfigurationService>()
+                .GetHealthStateAsync(ConnectorName, ct);
+            return health?.LastSuccessfulSync is { } worked
+                   && UtcNow - worked.AsUtc() <= ConnectorMaxBackoff
+                   && await GlucoseIsCurrentAsync(scopeProvider, tenantSlug, ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            Logger.LogWarning(
+                ex,
+                "Could not read the last {ConnectorName} sync of tenant {TenantSlug} that worked; showing the limit",
+                ConnectorName, tenantSlug);
+            return false;
+        }
+    }
+
+    /// <summary>The reasons under which a connector reports a request that got no usable answer.</summary>
+    private static bool CanHideLimit(ConnectorSyncReason reason) => reason
+        is ConnectorSyncReason.SignInUnavailable
+        or ConnectorSyncReason.SourceUnavailable
+        or ConnectorSyncReason.SourceUnreachable
+        or ConnectorSyncReason.FetchFailed;
+
     private static Task<DateTime?> NewestReadingAsync(
         IGlucosePublisher publisher, DateTime now, CancellationToken cancellationToken) =>
         publisher.GetLatestSensorGlucoseTimestampAsync(
@@ -379,6 +427,46 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return null;
         }
     }
+
+    /// <summary>
+    /// How long a source has to connect one tenant's real-time listener, and to answer when one is
+    /// stopped. A tenant whose source takes longer relies on polling.
+    /// </summary>
+    internal TimeSpan ConnectTimeout { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>How many tenants' listeners connect at once.</summary>
+    private const int ConcurrentConnects = 8;
+
+    /// <summary>
+    /// Runs <paramref name="start"/> for each tenant, several at once: in sequence, a pass would take the
+    /// sum of the <see cref="ConnectTimeout"/> of every source that does not answer. A failure of one
+    /// tenant is logged and does not reach the others.
+    /// </summary>
+    protected Task StartListenersAsync(
+        IReadOnlyList<ActiveTenant> tenants,
+        Func<ActiveTenant, CancellationToken, Task> start,
+        CancellationToken cancellationToken) =>
+        Parallel.ForEachAsync(
+            tenants,
+            new ParallelOptions
+            {
+                MaxDegreeOfParallelism = ConcurrentConnects,
+                CancellationToken = cancellationToken
+            },
+            async (tenant, ct) =>
+            {
+                try
+                {
+                    await start(tenant, ct);
+                }
+                catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
+                {
+                    Logger.LogWarning(
+                        ex,
+                        "Unexpected error starting real-time listener for tenant {TenantSlug}",
+                        tenant.Slug);
+                }
+            });
 
     /// <summary>
     /// Reports whether a real-time listener must be started for a tenant, evicting and disposing a
@@ -642,6 +730,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         {
             var stored = await run.Services.GetRequiredService<IConnectorConfigurationService>()
                 .GetConfigurationAsync(ConnectorName, stoppingToken);
+            await UpdateNoticeOfStoppedAsync(run, config.NotSyncingReason, stored is not null, stoppingToken);
             return stored is null
                 ? JobOutcome.Done
                 : JobOutcome.Resume(null, run.StartedAt + UnconfiguredRecheckInterval);
@@ -660,6 +749,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return JobOutcome.Resume(null, intervalDue);
         }
 
+        var signInNotices = run.Services.GetRequiredService<IConnectorSignInNotices>();
         var holds = run.Services.GetRequiredService<ConnectorSignInHold>();
         var hold = await holds.FindAsync(config, stoppingToken);
         if (hold is { InForce: true })
@@ -667,8 +757,20 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             Logger.LogDebug(
                 "{ConnectorName} sync for tenant {TenantSlug} skipped: the source refused the sign-in ({Reason})",
                 ConnectorName, tenantSlug, hold.Reason);
-            await ShowHoldAsync(run.Services, hold.Reason, stoppingToken);
+            await ShowWaitAsync(run.Services, hold.Reason, stoppingToken);
+            if (hold.AwaitsPerson)
+                await signInNotices.SendAsync(run.Services, NoticeName, run.StartedAt, stoppingToken);
             return JobOutcome.Resume(null, intervalDue);
+        }
+
+        var pace = run.Services.GetRequiredService<SourcePace>();
+        var connection = new SourceConnection(tenantId, Registration.ConnectorId);
+        if (pace.NotBefore(connection) is { } turn)
+        {
+            Logger.LogDebug(
+                "{ConnectorName} sync for tenant {TenantSlug} waits for its turn at {Turn:HH:mm:ss} UTC",
+                ConnectorName, tenantSlug, turn);
+            return JobOutcome.Resume(null, turn);
         }
 
         Logger.LogDebug("Syncing {ConnectorName} for tenant {TenantSlug}", ConnectorName, tenantSlug);
@@ -687,7 +789,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         SyncResult result;
         try
         {
-            using var call = ConnectorCall.Enter(tenantId, config);
+            using var call = ConnectorCall.Enter(tenantId, config, scheduled: true);
+            using var reach = PrivateAddressPermit.Enter(config.ApprovedOrigins);
             result = await PerformSyncAsync(run.Services, config, stoppingToken, progressReporter);
         }
         catch (Exception ex)
@@ -706,17 +809,28 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             if (!await holds.StartIfRefusedAsync(config, refusal, hold))
                 refusal = null;
 
-            if (!shuttingDown)
+            var retryAt = pace.RetryAt(connection);
+            var reason = refusal ?? (timedOut
+                ? ConnectorSyncReason.TimedOut
+                : ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.Failed);
+            if (!shuttingDown && !await IsShortLimitAsync(run.Services, tenantSlug, reason, retryAt is not null, shutdownToken))
             {
                 await UpdateHealthStateAsync(
                     run.Services,
                     isHealthy: false,
                     lastErrorMessage: timedOut ? TimeoutMessage : $"{ex.GetType().Name}: {ex.Message}",
-                    lastErrorReason: refusal ?? (timedOut
-                        ? ConnectorSyncReason.TimedOut
-                        : ConnectorFaults.ReasonOf(ex) ?? ConnectorSyncReason.Failed),
+                    lastErrorReason: reason,
                     lastErrorAt: UtcNow,
                     cancellationToken: shutdownToken);
+            }
+
+            if (!shuttingDown && retryAt is { } thrownTurn)
+            {
+                Logger.LogWarning(
+                    ex,
+                    "{ConnectorName} sync for tenant {TenantSlug} failed after a limit of its source; it syncs at its next turn",
+                    ConnectorName, tenantSlug);
+                return JobOutcome.Resume(null, thrownTurn);
             }
 
             throw;
@@ -770,9 +884,11 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     cancellationToken: stoppingToken);
             }
 
+            await signInNotices.EndAsync(run.Services, NoticeName, stoppingToken);
+
             _failedResultsByTenant.TryRemove(tenantId, out _);
             var aligned = await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken);
-            return JobOutcome.Resume(null, TimeBounds.Earlier(intervalDue, aligned));
+            return JobOutcome.Resume(null, pace.NextTurn(connection, TimeBounds.Earlier(intervalDue, aligned)));
         }
 
         // Distinct because the same message repeats per chunk; see
@@ -790,14 +906,20 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             "{ConnectorName} sync failed for tenant {TenantSlug}: {ErrorMessage}",
             ConnectorName, tenantSlug, errorMessage);
 
-        await UpdateHealthStateAsync(
-            run.Services,
-            isHealthy: false,
-            lastErrorMessage: errorMessage,
-            lastErrorReason: signInFailure ?? result.Reason ?? ConnectorSyncReason.Failed,
-            lastErrorRead: signInFailure is null ? result.FailedRead : null,
-            lastErrorAt: UtcNow,
-            cancellationToken: stoppingToken);
+        var failureReason = signInFailure ?? result.Reason ?? ConnectorSyncReason.Failed;
+        var nextTurn = pace.RetryAt(connection);
+        if (!await IsShortLimitAsync(run.Services, tenantSlug, failureReason, nextTurn is not null, stoppingToken))
+            await UpdateHealthStateAsync(
+                run.Services,
+                isHealthy: false,
+                lastErrorMessage: errorMessage,
+                lastErrorReason: failureReason,
+                lastErrorRead: signInFailure is null ? result.FailedRead : null,
+                lastErrorAt: UtcNow,
+                cancellationToken: stoppingToken);
+
+        if (ConnectorSignInNotices.NeedsPerson(signInFailure ?? result.Reason))
+            await signInNotices.SendAsync(run.Services, NoticeName, run.StartedAt, stoppingToken);
 
         // A longer wait would only delay the readings and the alerts on them. A source that limits the
         // rate asked for the wait.
@@ -809,8 +931,13 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             _failedResultsByTenant.TryRemove(tenantId, out _);
             return JobOutcome.Resume(
                 null,
-                TimeBounds.Earlier(intervalDue, await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken)));
+                pace.NextTurn(
+                    connection,
+                    TimeBounds.Earlier(intervalDue, await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken))));
         }
+
+        if (nextTurn is { } at)
+            return JobOutcome.Resume(null, at);
 
         var failedInARow = _failedResultsByTenant.AddOrUpdate(tenantId, 1, (_, n) => n + 1);
         return JobOutcome.Resume(
@@ -819,10 +946,45 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     }
 
     /// <summary>
-    /// Records the hold as the connector's error when its health does not name it yet: a manual sync that
+    /// Keeps the sign-in notice right for a connector that does not sync. Only a person's own choice ends it:
+    /// settings that cannot be read for a time say nothing about the sign-in.
+    /// </summary>
+    private async Task UpdateNoticeOfStoppedAsync(
+        JobRun run, ConnectorSyncReason? reason, bool isStored, CancellationToken ct)
+    {
+        var notices = run.Services.GetRequiredService<IConnectorSignInNotices>();
+        if (!isStored || reason is null or ConnectorSyncReason.TurnedOff)
+        {
+            await notices.EndAsync(run.Services, NoticeName, ct);
+            return;
+        }
+
+        // Google Health drops a grant that Google refused, or that another client was issued, so a lost grant reads
+        // as not connected. Its health still names the loss, or what became of an attempt to connect again, and a
+        // person who disconnects leaves it empty or with a revocation to do by hand.
+        if (reason == ConnectorSyncReason.GoogleHealthNotConnected)
+        {
+            reason = (await run.Services.GetRequiredService<IConnectorConfigurationService>()
+                .GetHealthStateAsync(ConnectorName, ct))?.LastErrorReason;
+            if (reason is null or ConnectorSyncReason.GoogleHealthRevokeInGoogle)
+            {
+                await notices.EndAsync(run.Services, NoticeName, ct);
+                return;
+            }
+        }
+
+        if (!ConnectorSignInNotices.NeedsPerson(reason))
+            return;
+
+        await ShowWaitAsync(run.Services, reason.Value, ct);
+        await notices.SendAsync(run.Services, NoticeName, run.StartedAt, ct);
+    }
+
+    /// <summary>
+    /// Records why the connector waits as its error when its health does not name it yet: a manual sync that
     /// was refused starts a hold and records no health.
     /// </summary>
-    private async Task ShowHoldAsync(IServiceProvider scopeProvider, ConnectorSyncReason reason, CancellationToken ct)
+    private async Task ShowWaitAsync(IServiceProvider scopeProvider, ConnectorSyncReason reason, CancellationToken ct)
     {
         var health = await scopeProvider.GetRequiredService<IConnectorConfigurationService>()
             .GetHealthStateAsync(ConnectorName, ct);

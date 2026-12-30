@@ -1,11 +1,13 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -89,6 +91,46 @@ public class ProfileActivationIntegrationTests : ApiIntegrationTestBase
         return await action(scope.ServiceProvider);
     }
 
+    /// <summary>One read of the resolver holds 5,000 activations, and the client asks for the whole history.</summary>
+    [Fact]
+    public async Task A_history_of_more_switches_than_one_read_holds_is_served_whole()
+    {
+        const int Switches = 12_000;
+        var first = RecordTime.AtMillisecond(DateTime.UtcNow.AddMinutes(-10 * (Switches + 1)));
+        var permanent = new ProfileActivation
+        {
+            Id = Guid.CreateVersion7(),
+            StartTimestamp = first.AddHours(-1),
+            BaseProfileName = "Rhys",
+            DataSource = "long-history",
+            Phase = ProfileActivationPhase.Requested,
+            Origin = ProfileActivationOrigin.Uploader,
+        };
+        var temporary = Enumerable.Range(0, Switches).Select(i => new ProfileActivation
+        {
+            Id = Guid.CreateVersion7(),
+            StartTimestamp = first.AddMinutes(10 * i),
+            EndTimestamp = first.AddMinutes((10 * i) + 5),
+            RequestedDurationMs = 300_000,
+            BaseProfileName = "Rhys",
+            Percentage = 110,
+            DataSource = "long-history",
+            Phase = ProfileActivationPhase.Requested,
+            Origin = ProfileActivationOrigin.Uploader,
+        }).ToList();
+        await WithScopeAsync(async services =>
+        {
+            await services.GetRequiredService<IProfileActivationRepository>().ReplaceByDataSourceAsync("long-history", [permanent, .. temporary]);
+            return true;
+        });
+
+        var took = System.Diagnostics.Stopwatch.StartNew();
+        var served = (await GetAsync(CreateAuthenticatedClient(), "/api/v4/profile/activations?applied=true&from=1970-01-01T00:00:00Z")).AsArray();
+        Output.WriteLine($"{served.Count} switches in {took.Elapsed}");
+
+        served.Select(a => a!["id"]!.GetValue<Guid>()).Should().Equal([permanent.Id, .. temporary.Select(a => a.Id)]);
+    }
+
     [Fact]
     public async Task A_switch_and_its_confirmation_round_trip_under_the_activations_own_ids()
     {
@@ -119,6 +161,32 @@ public class ProfileActivationIntegrationTests : ApiIntegrationTestBase
         var v3 = (await GetAsync(client, "/api/v3/treatments"))["result"]!.AsArray();
         v3.Select(t => t!["identifier"]!.GetValue<string>()).Should().BeEquivalentTo(
             servedIds.Select(MongoObjectId.FromGuid), "v3 serves the same identifier v1 does");
+    }
+
+    [Theory]
+    [InlineData("duration", -5)]
+    [InlineData("durationInMilliseconds", -300_000)]
+    public async Task A_switch_with_a_length_below_zero_leaves_the_profile_before_it_in_force(string field, int length)
+    {
+        var client = CreateAuthenticatedClient();
+        var mills = MinutesAgo(60);
+        object Switch(string id, long at, string profile) =>
+            new { _id = id, eventType = "Profile Switch", created_at = Iso(at), enteredBy = "careportal", profile };
+        var never = JsonSerializer.SerializeToNode(Switch("6500000000000000000000d2", mills + 60_000, "Sick"))!;
+        never[field] = length;
+
+        await PostV1Async(client, Switch("6500000000000000000000d1", mills, "Weekday"));
+        await PostV1Async(client, never);
+
+        foreach (var at in new[] { mills + 60_000, mills + 1_800_000 })
+        {
+            var active = await GetAsync(client, $"/api/v4/profile/activations/active?at={Uri.EscapeDataString(Iso(at))}");
+            active["activation"]!["baseProfileName"]!.GetValue<string>().Should().Be("Weekday");
+        }
+
+        var served = (await GetAsync(client, "/api/v1/treatments")).AsArray()
+            .Single(t => t!["profile"]!.GetValue<string>() == "Sick")!;
+        served[field]!.GetValue<int>().Should().Be(length, "it is served with the length it was sent with");
     }
 
     [Fact]

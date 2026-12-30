@@ -1,8 +1,7 @@
 <script lang="ts">
   import { page } from "$app/state";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
-  import { findNearbyEntries } from "./engine/nearby-entries";
-  import type { EntryRecord } from "#lib/constants/entry-categories.js";
+  import { findNearbyEntries, type EntryRef } from "./engine/nearby-entries";
   import { Card, CardContent, CardHeader, CardTitle } from "#lib/components/ui/card/index.js";
   import { Badge } from "#lib/components/ui/badge/index.js";
   import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
@@ -30,6 +29,7 @@
     createLegendState,
     forecastFor,
     plotPadding,
+    type MarkerClick,
   } from "@nocturne/charts";
   import PredictionSettings from "../PredictionSettings.svelte";
   import MiniOverviewChart from "../MiniOverviewChart.svelte";
@@ -43,11 +43,12 @@
   import { activeProfileManager } from "#lib/utils/profile-manager.svelte.js";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
   import { chartTimeHref } from "./day-in-review";
-  import { glucoseChartLabels } from "./chart-labels.svelte";
+  import { basalMayBeHidden, glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
-  import { canLogEvents } from "#lib/components/entries/can-log-events.js";
+  import { canLogEvents, canWriteEntryKind } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { chartFormat } from "#lib/utils/formatting.js";
+  import { getRecordZone } from "#lib/hooks/record-zone.svelte.js";
   import { writePlotSize } from "./plot-size";
 
   interface Props {
@@ -105,6 +106,7 @@
   }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
+  const zone = getRecordZone();
 
   // svelte-ignore state_referenced_locally
   let plotDrawn = $state(!deferDrawing);
@@ -199,14 +201,16 @@
     engine.finders,
     {
       iobData: () => engine.iobData,
-      noInsulinActionTime: () => engine.noInsulinActionTime,
+      iobMissingSettings: () => engine.iobMissingSettings,
       cobMissingSettings: () => engine.cobMissingSettings,
       cobData: () => engine.cobData,
       basalData: () => engine.basalData,
+      bolusMarkers: () => engine.bolusMarkers,
+      carbMarkers: () => engine.carbMarkers,
     },
     () => glucoseUnits,
-    canLogEvents,
-    () => !!page.data.isShareHost
+    (time) => canLogEvents() || findAllNearbyEntries(time).length > 0,
+    () => basalMayBeHidden(page.data)
   );
 
   // ===== BRUSH / ZOOM =====
@@ -271,24 +275,48 @@
   // ===== ENTRY EDIT / MARKER CLICK =====
   let entryActions = $state<ReturnType<typeof ChartEntryActions>>();
 
-  function findAllNearbyEntries(time: Date): EntryRecord[] {
+  function findAllNearbyEntries(time: Date): EntryRef[] {
     return findNearbyEntries(
       [
-        ...engine.bolusMarkers,
-        ...engine.carbMarkers,
-        ...engine.deviceEventMarkers,
-        ...engine.notes
-          .filter((note) => note.standsAlone)
-          .map(({ id, time: at }) => ({ treatmentId: id, time: at })),
+        ["bolus", engine.bolusMarkers],
+        ["carbs", engine.carbMarkers],
+        ["bgCheck", engine.bgCheckMarkers],
+        ["deviceEvent", engine.deviceEventMarkers],
+        [
+          "basalInjection",
+          engine.basalInjectionMarkers.map(({ id, time: at }) => ({ recordId: id, time: at })),
+        ],
+        [
+          "note",
+          engine.notes
+            .filter((note) => note.standsAlone)
+            .map(({ id, time: at }) => ({ recordId: id, time: at })),
+        ],
       ],
-      time,
-      (id) => realtimeStore.findEntryByTreatmentId(id)
+      time
     );
   }
 
-  function handleMarkerClick(treatmentId: string) {
-    void entryActions?.editTreatment(treatmentId);
-  }
+  const handleMarkerClick: MarkerClick = (recordId, time) => {
+    void entryActions?.openRecord(recordId, time);
+  };
+
+  const hasTreatmentContext = $derived(
+    inspection.entry != null ||
+      inspection.context?.nearbyBolus != null ||
+      inspection.context?.nearbyCarbs != null
+  );
+
+  /** The marker whose record Edit in the treatment details opens, when the person may change it. */
+  const editableMarker = $derived.by(() => {
+    const { nearbyBolus, nearbyCarbs } = inspection.context ?? {};
+    const [kind, marker] = nearbyBolus?.recordId
+      ? (["bolus", nearbyBolus] as const)
+      : (["carbs", nearbyCarbs] as const);
+    return marker?.recordId && canWriteEntryKind(kind)
+      ? { recordId: marker.recordId, time: marker.time }
+      : undefined;
+  });
 
   function closeAllInspections() {
     inspection.close();
@@ -384,8 +412,8 @@
       {legend}
       glucoseUnits={glucoseUnits ?? glucoseUnitsPreference.current}
       rangePalette={glucoseRangePalette.current}
-      labels={glucoseChartLabels(!!page.data.isShareHost)}
-      format={chartFormat()}
+      labels={glucoseChartLabels(basalMayBeHidden(page.data))}
+      format={{ ...chartFormat(), timeZone: zone.current }}
       printing={print.active}
       padding={chartPadding}
       {brushDomain}
@@ -478,20 +506,19 @@
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       iob={inspection.context.iob}
-      noInsulinActionTime={inspection.context.noInsulinActionTime}
+      iobMissingSettings={inspection.context.iobMissingSettings}
       cobMissingSettings={inspection.context.cobMissingSettings}
       cob={inspection.context.cob}
       basalRate={inspection.context.basalRate}
       scheduledBasalRate={inspection.context.scheduledBasalRate}
       basalOrigin={inspection.context.basalOrigin}
+      basalCountedByBolus={inspection.context.basalCountedByBolus}
       pumpMode={inspection.context.pumpMode}
       overrideState={inspection.context.overrideState}
       profileName={inspection.context.profileName}
       activityStates={inspection.context.activityStates}
       hasDeliveryContext={inspection.context.basalOrigin != null}
-      hasTreatmentContext={
-        inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
-      }
+      {hasTreatmentContext}
       onClose={closeAllInspections}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
       onNavigateTreatment={() => inspection.navigateTo("treatment")}
@@ -506,21 +533,20 @@
       basalRate={inspection.context.basalRate}
       scheduledBasalRate={inspection.context.scheduledBasalRate}
       basalOrigin={inspection.context.basalOrigin}
+      basalCountedByBolus={inspection.context.basalCountedByBolus}
       pumpMode={inspection.context.pumpMode}
       overrideState={inspection.context.overrideState}
       profileName={inspection.context.profileName}
       activityStates={inspection.context.activityStates}
       iob={inspection.context.iob}
-      noInsulinActionTime={inspection.context.noInsulinActionTime}
+      iobMissingSettings={inspection.context.iobMissingSettings}
       cobMissingSettings={inspection.context.cobMissingSettings}
       isStaleBasal={inspection.context.isStaleBasal}
       dataSource={inspection.context.dataSource}
       glucoseData={engine.glucoseData}
       thresholds={engine.thresholds}
       hasGlucoseContext={true}
-      hasTreatmentContext={
-        inspection.context.nearbyBolus != null || inspection.context.nearbyCarbs != null
-      }
+      {hasTreatmentContext}
       onClose={closeAllInspections}
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateTreatment={() => inspection.navigateTo("treatment")}
@@ -532,15 +558,18 @@
       {glucoseUnits}
       bind:open={treatmentInspectionDialog.open}
       timestamp={inspection.timestamp}
+      entry={inspection.entry?.entry}
+      correlatedRecords={inspection.entry?.correlated}
       bolusInsulin={inspection.context.nearbyBolus?.insulin}
       bolusType={inspection.context.nearbyBolus?.bolusType}
       bolusDataSource={inspection.context.nearbyBolus?.dataSource}
+      extendedPartInBasal={legend.basal && inspection.context.nearbyBolus?.extendedPartInBasal}
       carbGrams={inspection.context.nearbyCarbs?.carbs}
       carbLabel={inspection.context.nearbyCarbs?.label}
       carbMealPeriod={inspection.context.nearbyCarbs?.mealPeriod}
       carbDataSource={inspection.context.nearbyCarbs?.dataSource}
       iob={inspection.context.iob}
-      noInsulinActionTime={inspection.context.noInsulinActionTime}
+      iobMissingSettings={inspection.context.iobMissingSettings}
       cobMissingSettings={inspection.context.cobMissingSettings}
       cob={inspection.context.cob}
       glucoseValue={inspection.glucosePoint?.invalid ? undefined : inspection.glucosePoint?.sgv}
@@ -552,13 +581,15 @@
       onClose={closeAllInspections}
       onNavigateGlucose={() => inspection.navigateTo("glucose")}
       onNavigateDelivery={() => inspection.navigateTo("delivery")}
-      onEditEntry={() => {
-        const treatmentId =
-          inspection.context?.nearbyBolus?.treatmentId ??
-          inspection.context?.nearbyCarbs?.treatmentId;
-        closeAllInspections();
-        if (treatmentId) handleMarkerClick(treatmentId);
-      }}
+      onEditEntry={
+        editableMarker
+          ? () => {
+              const { recordId, time } = editableMarker;
+              closeAllInspections();
+              handleMarkerClick(recordId, time);
+            }
+          : undefined
+      }
     />
   {/if}
 {/if}

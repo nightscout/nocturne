@@ -192,7 +192,11 @@ public partial class DeviceStatusBatchEquivalenceTests : ApiIntegrationTestBase
         foreach (var row in rows["patient_devices"])
             Name(row, $"patient-device:{Rename((string?)row["device_id"])}|{row["start_date"]}");
         foreach (var row in rows["state_spans"])
+        {
             Name(row, $"span:{row["category"]}|{row["state"]}|{Rename((string?)row["original_id"])}|{row["start_timestamp"]}");
+            if ((string?)row["legacy_id_hash"] is { } hash)
+                names[hash] = $"hash:{Rename((string?)row["original_id"])}";
+        }
 
         return rows.ToDictionary(
             t => t.Key,
@@ -200,7 +204,7 @@ public partial class DeviceStatusBatchEquivalenceTests : ApiIntegrationTestBase
                 .Select(row => new JsonObject(row
                     .Where(p => !Unnormalised.Contains(p.Key) && !p.Key.StartsWith("sys_", StringComparison.Ordinal))
                     .OrderBy(p => p.Key, StringComparer.Ordinal)
-                    .Select(p => KeyValuePair.Create(p.Key, Renamed(p.Value)))).ToJsonString())
+                    .Select(p => KeyValuePair.Create(p.Key, DecomposedRows.Compared(p.Key, p.Value, Renamed)))).ToJsonString())
                 .Order(StringComparer.Ordinal)
                 .ToList());
 

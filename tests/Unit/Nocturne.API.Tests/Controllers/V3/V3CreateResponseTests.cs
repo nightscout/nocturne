@@ -137,6 +137,20 @@ public class V3CreateResponseTests
     }
 
     [Fact]
+    public async Task An_entry_whose_match_is_gone_before_the_replace_is_created()
+    {
+        var stored = new Entry { Id = StoredId, Type = "sgv", Sgv = 120, Mills = SrvModified, SrvModified = SrvModified };
+        var (controller, service) = EntriesController(stored);
+        service.Setup(s => s.ReplaceEntryAsync(StoredId, It.IsAny<Entry>(), It.IsAny<CancellationToken>())).ReturnsAsync((Entry?)null);
+
+        var result = await controller.CreateEntry(new Entry { Id = SubmittedId, Type = "sgv", Sgv = 120, Mills = SrvModified });
+
+        result.Should().BeOfType<CreatedAtActionResult>();
+        service.Verify(
+            s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task A_treatment_create_answers_the_identifier_and_last_modified()
     {
         var (controller, _) = TreatmentsController(existing: null);
@@ -238,6 +252,9 @@ public class V3CreateResponseTests
             .Setup(s => s.CheckForDuplicateEntryAsync(It.IsAny<string?>(), It.IsAny<string>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
         service
+            .Setup(s => s.ReplaceEntryAsync(StoredId, It.IsAny<Entry>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string _, Entry entry, CancellationToken _) => entry);
+        service
             .Setup(s => s.CreateEntriesAsync(It.IsAny<IEnumerable<Entry>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Entry> e, WriteOrigin _, CancellationToken _) => new BulkWrite<Entry>(e.ToList(), 0));
         var controller = WithContext(new EntriesController(
@@ -255,9 +272,6 @@ public class V3CreateResponseTests
         service
             .Setup(s => s.GetUploadedTreatmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(existing);
-        service
-            .Setup(s => s.GetUploadsAtAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
         service
             .Setup(s => s.ReplaceTreatmentAsync(SubmittedId, It.IsAny<Treatment>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((string _, Treatment _, CancellationToken _) => new Treatment { Id = StoredId, SrvModified = SrvModified });

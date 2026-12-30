@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Foods;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
@@ -16,18 +17,21 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
     private readonly IMealMatchingService _mealMatchingService;
     private readonly TimeProvider _time;
     private readonly ILogger<ConnectorFoodEntryService> _logger;
+    private readonly ServedFoodNames? _foodNames;
 
     public ConnectorFoodEntryService(
         IConnectorFoodEntryRepository entries,
         IMealMatchingService mealMatchingService,
         TimeProvider timeProvider,
-        ILogger<ConnectorFoodEntryService> logger
+        ILogger<ConnectorFoodEntryService> logger,
+        ServedFoodNames? foodNames = null
     )
     {
         _entries = entries ?? throw new ArgumentNullException(nameof(entries));
         _mealMatchingService = mealMatchingService ?? throw new ArgumentNullException(nameof(mealMatchingService));
         _time = timeProvider ?? throw new ArgumentNullException(nameof(timeProvider));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _foodNames = foodNames;
     }
 
     public async Task<IReadOnlyList<ConnectorFoodEntry>> ImportAsync(
@@ -42,7 +46,8 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
             return Array.Empty<ConnectorFoodEntry>();
         }
 
-        var upsert = await _entries.UpsertAsync(importList, cancellationToken);
+        Task<ConnectorFoodEntryUpsert> StoreAsync() => _entries.UpsertAsync(importList, cancellationToken);
+        var upsert = await (_foodNames?.AnnouncingFoodsAsync(StoreAsync, cancellationToken) ?? StoreAsync());
         if (upsert.Entries.Count == 0)
         {
             return Array.Empty<ConnectorFoodEntry>();
@@ -64,8 +69,32 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
         }
 
         await WithdrawSuggestionsAsync(userId, upsert.Recorrected, cancellationToken);
+        await WithdrawSettledSuggestionsAsync(userId, upsert.Entries, cancellationToken);
 
         return upsert.Entries;
+    }
+
+    /// <summary>
+    /// Withdraws the suggestions of the entries that no longer wait for a match. A connector that links its own entries
+    /// (<see cref="IMealMatchLinker"/>) leaves them standing, and to accept one does nothing.
+    /// </summary>
+    private async Task WithdrawSettledSuggestionsAsync(
+        string? userId, IReadOnlyList<ConnectorFoodEntry> entries, CancellationToken cancellationToken)
+    {
+        var settled = entries.Where(e => e.Status != ConnectorFoodEntryStatus.Pending).Select(e => e.Id).ToList();
+        if (settled.Count == 0 || string.IsNullOrEmpty(userId))
+        {
+            return;
+        }
+
+        try
+        {
+            await _mealMatchingService.WithdrawSuggestionsAsync(userId, settled, cancellationToken);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            _logger.LogWarning(ex, "Failed to archive the match notifications of food entries that are matched");
+        }
     }
 
     /// <summary>
@@ -170,10 +199,21 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
     }
 
     /// <inheritdoc />
-    public async Task<int> PurgeSourceAsync(
-        string? userId, string connectorSource, bool keepOut, CancellationToken cancellationToken = default)
+    public async Task<int> MarkDeletedAsync(
+        string? userId, string connectorSource, IReadOnlyCollection<string> externalEntryIds,
+        CancellationToken cancellationToken = default)
     {
-        var purge = await _entries.PurgeSourceAsync(connectorSource, keepOut, cancellationToken);
+        var removed = await _entries.MarkDeletedAsync(
+            connectorSource, externalEntryIds, _time.GetUtcNow(), cancellationToken);
+        await WithdrawSuggestionsAsync(userId, removed, cancellationToken);
+        return removed.Count;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> PurgeSourceAsync(
+        string? userId, string connectorSource, bool keepOut, DateTime? since = null, CancellationToken cancellationToken = default)
+    {
+        var purge = await _entries.PurgeSourceAsync(connectorSource, keepOut, since, cancellationToken);
         if (purge.Pending.Count > 0 && !string.IsNullOrEmpty(userId))
         {
             try

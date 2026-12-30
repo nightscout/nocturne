@@ -95,6 +95,9 @@ public class GlucoseNumberFactsTests
         var milestone = Compute(readings, Window(Date(1, 1), Date(3, 31))).Milestone;
 
         milestone.Should().Be(new MilestoneFact(25_000, new DateTime(2026, 3, 28, 19, 15, 0), 150));
+
+        readings.ForEach(r => r.OutsideSensorRange = SensorRangeSide.Above);
+        Compute(readings, Window(Date(1, 1), Date(3, 31))).Milestone!.OutsideSensorRange.Should().Be(SensorRangeSide.Above);
     }
 
     [Fact]
@@ -132,6 +135,19 @@ public class GlucoseNumberFactsTests
         facts.FavouriteHistogram.Counts.Should().HaveCount(261);
         facts.FavouriteHistogram.Counts[250 - 40].Should().Be(2);
         facts.FavouriteHistogram.Counts.Sum().Should().Be(12, "40 to 300 mg/dL holds every reading here");
+    }
+
+    [Theory]
+    [InlineData(2.2, 2.2, 89)]
+    [InlineData(2.9, 3.0, 81)]
+    public void RepeatedDigitsHistogram_InMmol_StartsAtTheLowestRepeatedValueShown(double lowest, double from, int columns)
+    {
+        var histogram = Compute(Values(Times(Mmol(lowest), 2), Times(Mmol(5.5), 4)), January, GlucoseUnit.Mmol)
+            .RepeatedDigitsHistogram;
+
+        histogram.From.Should().Be(from);
+        histogram.Counts.Should().HaveCount(columns);
+        histogram.Counts[0].Should().Be(from == lowest ? 2 : 0);
     }
 
     [Fact]

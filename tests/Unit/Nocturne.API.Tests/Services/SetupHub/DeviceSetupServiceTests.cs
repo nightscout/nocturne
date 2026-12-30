@@ -15,6 +15,7 @@ using Nocturne.Core.Contracts.SetupHub;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.SetupHub;
+using Nocturne.Core.Models.Timezones;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -36,7 +37,7 @@ public class DeviceSetupServiceTests : IDisposable
     private readonly SqliteTestDatabase _sqlite = TestDbContextFactory.CreateSqlite();
     private readonly NocturneDbContext _db;
     private readonly DeviceSetupService _service;
-    private readonly Mock<IDeviceReattributionService> _reattribution = new();
+    private readonly Mock<IPatientDeviceHistory> _deviceHistory = new();
     private readonly Mock<ITrackerAlertRuleSyncService> _ruleSync = new();
     private readonly Mock<ITherapySettingsResolver> _therapySettings = new();
     private readonly Mock<IDeviceEventRepository> _deviceEvents = new();
@@ -56,7 +57,9 @@ public class DeviceSetupServiceTests : IDisposable
             new PatientDeviceRepository(factory, NullLogger<PatientDeviceRepository>.Instance, time: TimeProvider.System),
             new PatientInsulinRepository(factory, NullLogger<PatientInsulinRepository>.Instance, time: TimeProvider.System),
             new PatientRecordRepository(factory, NullLogger<PatientRecordRepository>.Instance),
-            _reattribution.Object,
+            _deviceHistory.Object,
+            DeviceDateClockDoubles.Resolver(profileZone: "America/Los_Angeles", timeline:
+                [new TimezoneTimelineEntry { Id = Guid.NewGuid(), EffectiveFrom = DateTime.MinValue, Timezone = "Pacific/Auckland" }]),
             new TrackerRepository(factory, timeProvider: TimeProvider.System),
             new TrackerRepository(factory, timeProvider: TimeProvider.System),
             _ruleSync.Object,
@@ -86,33 +89,47 @@ public class DeviceSetupServiceTests : IDisposable
     private void Connector(string name, string configuration = "{}") =>
         _db.ConnectorConfigurations.Add(new ConnectorConfigurationEntity
         {
-            Id = Guid.CreateVersion7(), ConnectorName = name, ConfigurationJson = configuration,
+            Id = Guid.CreateVersion7(),
+            ConnectorName = name,
+            ConfigurationJson = configuration,
         });
 
     private void Reading(string device, DateTime? at = null) =>
         _db.SensorGlucose.Add(new SensorGlucoseEntity
         {
-            Id = Guid.CreateVersion7(), Timestamp = at ?? _clock.GetUtcNow().UtcDateTime, Mgdl = 110, Device = device,
+            Id = Guid.CreateVersion7(),
+            Timestamp = at ?? _clock.GetUtcNow().UtcDateTime,
+            Mgdl = 110,
+            Device = device,
         });
 
     private void PumpStatus(string manufacturer, string model) =>
         _db.PumpSnapshots.Add(new PumpSnapshotEntity
         {
-            Id = Guid.CreateVersion7(), Timestamp = _clock.GetUtcNow().UtcDateTime, Manufacturer = manufacturer, Model = model,
+            Id = Guid.CreateVersion7(),
+            Timestamp = _clock.GetUtcNow().UtcDateTime,
+            Manufacturer = manufacturer,
+            Model = model,
         });
 
     private void LoopStatus(AidAlgorithm algorithm) =>
         _db.ApsSnapshots.Add(new ApsSnapshotEntity
         {
-            Id = Guid.CreateVersion7(), Timestamp = _clock.GetUtcNow().UtcDateTime, AidAlgorithm = algorithm.ToString(),
+            Id = Guid.CreateVersion7(),
+            Timestamp = _clock.GetUtcNow().UtcDateTime,
+            AidAlgorithm = algorithm.ToString(),
         });
 
     private TrackerDefinitionEntity ExistingTracker(TrackerCategory category, params string[] triggers)
     {
         var definition = new TrackerDefinitionEntity
         {
-            Id = Guid.CreateVersion7(), CreatedBy = Owner, Name = "Mine", Category = category,
-            TriggerEventTypes = JsonSerializer.Serialize(triggers), LifespanHours = 72,
+            Id = Guid.CreateVersion7(),
+            CreatedBy = Owner,
+            Name = "Mine",
+            Category = category,
+            TriggerEventTypes = JsonSerializer.Serialize(triggers),
+            LifespanHours = 72,
         };
         _db.TrackerDefinitions.Add(definition);
         _db.SaveChanges();
@@ -314,11 +331,31 @@ public class DeviceSetupServiceTests : IDisposable
         pump.Guess.Should().BeNull();
         pump.Recorded.Should().BeEquivalentTo(new
         {
-            DeviceCategory = DeviceCategory.InsulinPump, Manufacturer = "Insulet", Model = "Omnipod DASH",
-            CatalogId = "omnipod-dash", AidAlgorithm = (AidAlgorithm?)AidAlgorithm.Loop, IsCurrent = true,
+            DeviceCategory = DeviceCategory.InsulinPump,
+            Manufacturer = "Insulet",
+            Model = "Omnipod DASH",
+            CatalogId = "omnipod-dash",
+            AidAlgorithm = (AidAlgorithm?)AidAlgorithm.Loop,
+            IsCurrent = true,
         });
-        _reattribution.Verify(r => r.ReattributeForDeviceAsync(
-            It.Is<PatientDevice>(d => d.CatalogId == "omnipod-dash"), It.IsAny<CancellationToken>()), Times.Once);
+        _deviceHistory.Verify(h => h.ExplainWrittenAsync(It.Is<IReadOnlyCollection<Guid>>(ids => ids.Count == 1), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ConfirmingAnotherCgm_ExplainsTheRecordsOfBoth_OnceBothAreStored()
+    {
+        await _service.ConfirmDeviceAsync("dexcom-g6", null, CancellationToken.None);
+        List<(string? CatalogId, DateOnly? End)> explained = [];
+        _deviceHistory
+            .Setup(h => h.ExplainWrittenAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .Returns(async (IReadOnlyCollection<Guid> written, CancellationToken _) => explained.AddRange(
+                (await _db.PatientDevices.AsNoTracking().Where(d => d.UnexplainedSince != null && written.Contains(d.Id)).ToListAsync()).Select(d => (d.CatalogId, d.EndDate))));
+
+        await _service.ConfirmDeviceAsync("dexcom-g7", null, CancellationToken.None);
+
+        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(
+            _clock.GetUtcNow(), TimeZoneInfo.FindSystemTimeZoneById("Pacific/Auckland")).DateTime);
+        explained.Should().BeEquivalentTo([((string?)"dexcom-g6", (DateOnly?)today), ("dexcom-g7", null)]);
     }
 
     [Fact]
@@ -429,11 +466,18 @@ public class DeviceSetupServiceTests : IDisposable
         setup.Insulins.Should().HaveCount(2, "picking the same insulin twice records it once");
         setup.Insulins.Single(i => i.FormulationId == "fiasp").Should().BeEquivalentTo(new
         {
-            Role = InsulinRole.Both, IsPrimary = true, Dia = 3.5, Peak = 55, Curve = "ultra-rapid", IsCurrent = true,
+            Role = InsulinRole.Both,
+            IsPrimary = true,
+            Dia = 3.5,
+            Peak = 55,
+            Curve = "ultra-rapid",
+            IsCurrent = true,
         });
         setup.Insulins.Single(i => i.FormulationId == "tresiba").Should().BeEquivalentTo(new
         {
-            Role = InsulinRole.Basal, IsPrimary = false, InsulinCategory = InsulinCategory.UltraLongActing,
+            Role = InsulinRole.Basal,
+            IsPrimary = false,
+            InsulinCategory = InsulinCategory.UltraLongActing,
         }, "the pump insulin already covers basal");
     }
 
@@ -465,13 +509,21 @@ public class DeviceSetupServiceTests : IDisposable
     {
         _db.PatientInsulins.Add(new PatientInsulinEntity
         {
-            Id = Guid.CreateVersion7(), InsulinCategory = "RapidActing", Name = "NovoRapid",
-            FormulationId = "novorapid", IsCurrent = true, Role = "Bolus",
+            Id = Guid.CreateVersion7(),
+            InsulinCategory = "RapidActing",
+            Name = "NovoRapid",
+            FormulationId = "novorapid",
+            IsCurrent = true,
+            Role = "Bolus",
         });
         _db.PatientInsulins.Add(new PatientInsulinEntity
         {
-            Id = Guid.CreateVersion7(), InsulinCategory = "RapidActing", Name = "Humalog U10",
-            FormulationId = "humalog-u10", IsCurrent = true, Role = "Bolus",
+            Id = Guid.CreateVersion7(),
+            InsulinCategory = "RapidActing",
+            Name = "Humalog U10",
+            FormulationId = "humalog-u10",
+            IsCurrent = true,
+            Role = "Bolus",
         });
         await _db.SaveChangesAsync();
 
@@ -551,7 +603,8 @@ public class DeviceSetupServiceTests : IDisposable
 
         (await Setup()).Trackers.Single(t => t.Kind == TrackerOfferKind.Base).Should().BeEquivalentTo(new
         {
-            State = TrackerOfferState.AlreadyTracked, DefinitionId = (Guid?)mine.Id,
+            State = TrackerOfferState.AlreadyTracked,
+            DefinitionId = (Guid?)mine.Id,
         });
     }
 
@@ -566,7 +619,9 @@ public class DeviceSetupServiceTests : IDisposable
         var definition = _db.TrackerDefinitions.Should().ContainSingle().Subject;
         definition.Should().BeEquivalentTo(new
         {
-            Name = "Mint pod", Category = TrackerCategory.Pod, LifespanHours = (int?)72,
+            Name = "Mint pod",
+            Category = TrackerCategory.Pod,
+            LifespanHours = (int?)72,
             DeviceComponent = "beta-bionics-mint/pod",
         });
         JsonSerializer.Deserialize<string[]>(definition.Covers).Should().Equal("Site", "Reservoir", "Power");
@@ -584,14 +639,18 @@ public class DeviceSetupServiceTests : IDisposable
         var definition = _db.TrackerDefinitions.Should().ContainSingle().Subject;
         definition.Should().BeEquivalentTo(new
         {
-            CreatedBy = Owner, Name = "Libre 3 sensor", Category = TrackerCategory.Sensor,
-            LifespanHours = (int?)336, Mode = TrackerMode.Duration,
+            CreatedBy = Owner,
+            Name = "Libre 3 sensor",
+            Category = TrackerCategory.Sensor,
+            LifespanHours = (int?)336,
+            Mode = TrackerMode.Duration,
         });
         JsonSerializer.Deserialize<string[]>(definition.TriggerEventTypes).Should().Equal("Sensor Start", "Sensor Change");
         _db.TrackerNotificationThresholds.Should().BeEmpty();
         (await Setup()).Trackers.Single().Should().BeEquivalentTo(new
         {
-            State = TrackerOfferState.AddedHere, DefinitionId = (Guid?)definition.Id,
+            State = TrackerOfferState.AddedHere,
+            DefinitionId = (Guid?)definition.Id,
         });
         _ruleSync.Verify(r => r.CreateRulesAsync(It.IsAny<DbUnitOfWork>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()), Times.Never);
 
@@ -599,7 +658,7 @@ public class DeviceSetupServiceTests : IDisposable
 
         _db.TrackerDefinitions.Should().BeEmpty();
         (await Setup()).Trackers.Single().State.Should().Be(TrackerOfferState.Off);
-        _ruleSync.Verify(r => r.DeleteRulesForDefinitionAsync(definition.Id, It.IsAny<CancellationToken>()), Times.Once);
+        _ruleSync.Verify(r => r.DeleteRulesAsync(It.IsAny<DbUnitOfWork>(), definition.Id, It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -610,7 +669,8 @@ public class DeviceSetupServiceTests : IDisposable
 
         (await Setup()).Trackers.Single().Should().BeEquivalentTo(new
         {
-            State = TrackerOfferState.AlreadyTracked, DefinitionId = (Guid?)mine.Id,
+            State = TrackerOfferState.AlreadyTracked,
+            DefinitionId = (Guid?)mine.Id,
         });
 
         await _service.Invoking(s => s.RemoveTrackerAsync(TrackerOfferKind.Sensor, CancellationToken.None))
@@ -655,7 +715,8 @@ public class DeviceSetupServiceTests : IDisposable
 
         (await Setup()).Trackers.Single().Should().BeEquivalentTo(new
         {
-            State = TrackerOfferState.AlreadyTracked, DefinitionId = (Guid?)mine.Id,
+            State = TrackerOfferState.AlreadyTracked,
+            DefinitionId = (Guid?)mine.Id,
         });
     }
 
@@ -665,7 +726,9 @@ public class DeviceSetupServiceTests : IDisposable
         await _service.ConfirmDeviceAsync("libre-3", null, CancellationToken.None);
         var latest = new DeviceEvent
         {
-            Id = Guid.NewGuid(), EventType = DeviceEventType.SensorStart, Timestamp = _clock.GetUtcNow().UtcDateTime.AddDays(-2),
+            Id = Guid.NewGuid(),
+            EventType = DeviceEventType.SensorStart,
+            Timestamp = _clock.GetUtcNow().UtcDateTime.AddDays(-2),
         };
         _deviceEvents.Setup(r => r.GetLatestByEventTypesAsync(
                 It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
@@ -686,7 +749,9 @@ public class DeviceSetupServiceTests : IDisposable
                 It.IsAny<DeviceEventType[]>(), It.IsAny<Guid?>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new DeviceEvent
             {
-                Id = Guid.NewGuid(), EventType = DeviceEventType.SensorStart, Timestamp = _clock.GetUtcNow().UtcDateTime.AddDays(-60),
+                Id = Guid.NewGuid(),
+                EventType = DeviceEventType.SensorStart,
+                Timestamp = _clock.GetUtcNow().UtcDateTime.AddDays(-60),
             });
 
         await _service.AddTrackerAsync(TrackerOfferKind.Sensor, "Libre 3 sensor", Owner, CancellationToken.None);
@@ -697,8 +762,11 @@ public class DeviceSetupServiceTests : IDisposable
     private void DeviceWithoutCatalogEntry(DeviceCategory category, string model) =>
         _db.PatientDevices.Add(new PatientDeviceEntity
         {
-            Id = Guid.CreateVersion7(), DeviceCategory = category.ToString(), Manufacturer = "Acme",
-            Model = model, IsCurrent = true,
+            Id = Guid.CreateVersion7(),
+            DeviceCategory = category.ToString(),
+            Manufacturer = "Acme",
+            Model = model,
+            IsCurrent = true,
         });
 
     [Fact]
@@ -742,7 +810,8 @@ public class DeviceSetupServiceTests : IDisposable
         var definition = _db.TrackerDefinitions.Should().ContainSingle().Subject;
         (await Setup()).Trackers.Single().Should().BeEquivalentTo(new
         {
-            State = TrackerOfferState.AddedHere, DefinitionId = (Guid?)definition.Id,
+            State = TrackerOfferState.AddedHere,
+            DefinitionId = (Guid?)definition.Id,
         });
     }
 
@@ -753,14 +822,17 @@ public class DeviceSetupServiceTests : IDisposable
         var earlier = ExistingTracker(TrackerCategory.Sensor, "Sensor Start", "Sensor Change");
         _db.SetupHubAdditions.Add(new SetupHubAdditionEntity
         {
-            Id = Guid.CreateVersion7(), ItemKey = SetupHubItemKey.Devices, RecordKind = SetupHubRecordKind.Tracker,
+            Id = Guid.CreateVersion7(),
+            ItemKey = SetupHubItemKey.Devices,
+            RecordKind = SetupHubRecordKind.Tracker,
             RecordId = earlier.Id,
         });
         await _db.SaveChangesAsync();
 
         (await Setup()).Trackers.Single().Should().BeEquivalentTo(new
         {
-            State = TrackerOfferState.AddedHere, DefinitionId = (Guid?)earlier.Id,
+            State = TrackerOfferState.AddedHere,
+            DefinitionId = (Guid?)earlier.Id,
         });
 
         await _service.RemoveTrackerAsync(TrackerOfferKind.Sensor, CancellationToken.None);
@@ -799,11 +871,18 @@ public class DeviceSetupServiceTests : IDisposable
     {
         _db.PatientDevices.Add(new PatientDeviceEntity
         {
-            Id = Guid.CreateVersion7(), DeviceCategory = "cgm", Manufacturer = "Dexcom", Model = "G7", IsCurrent = true,
+            Id = Guid.CreateVersion7(),
+            DeviceCategory = "cgm",
+            Manufacturer = "Dexcom",
+            Model = "G7",
+            IsCurrent = true,
         });
         _db.PatientInsulins.Add(new PatientInsulinEntity
         {
-            Id = Guid.CreateVersion7(), InsulinCategory = "RapidActing", Name = "Humalog", IsCurrent = true,
+            Id = Guid.CreateVersion7(),
+            InsulinCategory = "RapidActing",
+            Name = "Humalog",
+            IsCurrent = true,
         });
         await _db.SaveChangesAsync();
 
@@ -815,11 +894,18 @@ public class DeviceSetupServiceTests : IDisposable
     {
         _db.PatientDevices.Add(new PatientDeviceEntity
         {
-            Id = Guid.CreateVersion7(), DeviceCategory = "CGM", Manufacturer = "Dexcom", Model = "G6", IsCurrent = false,
+            Id = Guid.CreateVersion7(),
+            DeviceCategory = "CGM",
+            Manufacturer = "Dexcom",
+            Model = "G6",
+            IsCurrent = false,
         });
         _db.PatientInsulins.Add(new PatientInsulinEntity
         {
-            Id = Guid.CreateVersion7(), InsulinCategory = "RapidActing", Name = "Humalog", IsCurrent = true,
+            Id = Guid.CreateVersion7(),
+            InsulinCategory = "RapidActing",
+            Name = "Humalog",
+            IsCurrent = true,
         });
         await _db.SaveChangesAsync();
         (await DevicesItemWorks()).Should().BeFalse("the only CGM is no longer in use");

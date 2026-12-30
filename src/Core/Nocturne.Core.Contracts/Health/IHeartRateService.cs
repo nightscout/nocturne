@@ -31,6 +31,21 @@ public interface IHeartRateService
         CancellationToken cancellationToken = default
     );
 
+    /// <summary>
+    /// The number of records in <c>[from, to]</c>, a <see langword="null"/> bound being none: of every source when
+    /// <paramref name="everySource"/> is set, else those <see cref="GetHeartRatesAsync"/> reads.
+    /// </summary>
+    Task<int> CountHeartRatesAsync(DateTime? from, DateTime? to, bool everySource, CancellationToken cancellationToken = default);
+
+    /// <summary><see cref="GetHeartRatesByDateRangeAsync"/> with the records of every source, as <see cref="GetStoredHeartRatesAsync"/>.</summary>
+    Task<IEnumerable<HeartRate>> GetStoredHeartRatesByDateRangeAsync(
+        DateTime from,
+        DateTime to,
+        int count,
+        int skip,
+        CancellationToken cancellationToken = default
+    );
+
     /// <returns>
     /// The heart rate records from <paramref name="from"/> (inclusive) to <paramref name="to"/>
     /// (exclusive), ordered by timestamp ascending; every one of them when <paramref name="count"/> is
@@ -100,4 +115,11 @@ public interface IHeartRateService
     /// </summary>
     /// <returns>True if deleted successfully, false otherwise</returns>
     Task<bool> DeleteHeartRateAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Soft-deletes the live heart rates of <paramref name="source"/> under <paramref name="ids"/>, which it deleted, as a
+    /// system delete, so a later sync may store them again.
+    /// </summary>
+    /// <returns>How many were deleted.</returns>
+    Task<int> WithdrawAsync(string source, IReadOnlyCollection<string> ids, CancellationToken cancellationToken = default);
 }

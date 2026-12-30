@@ -223,7 +223,7 @@ public class PropertiesServiceTests
     private PropertiesService ServiceWithBudget(int maxMiB) =>
         ServiceWithBudget(new DbSizeOptions { MaxMiB = maxMiB });
 
-    private PropertiesService ServiceWithBudget(DbSizeOptions budget) =>
+    private PropertiesService ServiceWithBudget(DbSizeOptions budget, TimeProvider? time = null) =>
         new(
             _mockDDataService.Object,
             _mockLogger.Object,
@@ -239,9 +239,37 @@ public class PropertiesServiceTests
             new OpenApsService(),
             _statusExtras.Object,
             _glucoseUnits.Object,
-            TimeProvider.System,
+            time ?? TimeProvider.System,
             Options.Create(budget)
         );
+
+    [Theory]
+    [InlineData(15 * 60_000, true)]
+    [InlineData(15 * 60_000 + 1, false)]
+    [InlineData(16 * 60_000, false)]
+    public async Task Direction_IsLeftOutOnceTheNewestReadingIsMoreThan15MinutesOld(long ageMills, bool served)
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2026, 6, 11, 12, 0, 0, TimeSpan.Zero));
+        var newest = time.GetUtcNow().ToUnixTimeMilliseconds() - ageMills;
+        _mockDDataService
+            .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new DData
+            {
+                Sgvs =
+                [
+                    new Entry { Type = "sgv", Mills = newest, Mgdl = 120, Direction = "SingleUp" },
+                    new Entry { Type = "sgv", Mills = newest + ageMills + DeviceClockSkew.ToleranceMs + 60_000, Mgdl = 130, Direction = "Flat" },
+                ],
+            });
+
+        var result = await ServiceWithBudget(new DbSizeOptions(), time)
+            .GetPropertiesAsync(["bgnow", "direction"], CancellationToken.None);
+
+        result.ContainsKey("direction").Should().Be(served, "a reading dated further ahead than a clock may run is not the one now");
+        if (served)
+            ((Dictionary<string, object?>)result["direction"])["value"].Should().Be("SingleUp");
+        result.Should().ContainKey("bgnow", "the reading itself is served whatever its age");
+    }
 
     [Fact]
     public async Task GetPropertiesAsync_WithSpecificNames_ReturnsOnlyRequestedProperties()
@@ -857,6 +885,30 @@ public class PropertiesServiceTests
         cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task GetAllPropertiesAsync_DeviceIob_LeavesOutATreatmentIobThatHiddenInsulinCouldRaise(bool lacksHiddenInsulin)
+    {
+        var iob = SerializeProperty(await PropertiesReadingAsync(
+            "iob", new IobResult { Iob = 2, ReportedByDevice = true }, new CobResult(), WithATreatment(), lacksHiddenInsulin: lacksHiddenInsulin), "iob");
+
+        iob.GetProperty("iob").GetDouble().Should().Be(2);
+        iob.TryGetProperty("treatmentIob", out _).Should().Be(!lacksHiddenInsulin);
+    }
+
+    [Fact]
+    public async Task GetAllPropertiesAsync_DeviceCob_LeavesOutATreatmentCobThatHiddenCarbsCouldRaise()
+    {
+        SetTreatmentCob(12.5);
+
+        var cob = SerializeProperty(await PropertiesReadingAsync(
+            "cob", new IobResult { Iob = 0 }, new CobResult { Cob = 5, ReportedByDevice = true }, WithATreatment(), lacksHiddenCarbs: true), "cob");
+
+        cob.GetProperty("cob").GetDouble().Should().Be(5);
+        cob.TryGetProperty("treatmentCOB", out _).Should().BeFalse();
+    }
+
     [Fact]
     public async Task GetAllPropertiesAsync_DeviceCobWithNoTreatments_LeavesOutTheTreatmentCob()
     {
@@ -1002,12 +1054,17 @@ public class PropertiesServiceTests
     private async Task<JsonElement> PropertyReadingAsync(string name, IobResult iob, CobResult cob, DData ddata) =>
         SerializeProperty(await PropertiesReadingAsync(name, iob, cob, ddata), name);
 
-    private async Task<Dictionary<string, object>> PropertiesReadingAsync(string name, IobResult iob, CobResult? cob, DData ddata)
+    private async Task<Dictionary<string, object>> PropertiesReadingAsync(
+        string name, IobResult iob, CobResult? cob, DData ddata, bool lacksHiddenCarbs = false, bool lacksHiddenInsulin = false)
     {
         var reader = new Mock<IIobCobReader>();
         reader
             .Setup(r => r.ReadFreshTotalAsync(It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [], PumpSuspensions.None)));
+            .ReturnsAsync(new IobCobReading(iob, cob, new IobCobInputs([], [], [], PumpSuspensions.None)
+            {
+                LacksHiddenCarbs = lacksHiddenCarbs,
+                LacksHiddenInsulin = lacksHiddenInsulin,
+            }));
         _mockDDataService
             .Setup(x => x.GetDDataAsync(It.IsAny<long>(), It.IsAny<DDataCollections>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(ddata);

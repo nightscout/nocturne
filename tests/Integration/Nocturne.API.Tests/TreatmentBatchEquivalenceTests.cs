@@ -23,7 +23,7 @@ namespace Nocturne.API.Tests.Integration;
 /// Random treatment sequences decomposed two ways leave the same rows in every table a treatment
 /// writes, once the columns that name a row rather than describe it are normalised.
 /// </summary>
-[Collection(ApiIntegrationShards.Three)]
+[Collection(ApiIntegrationShards.Four)]
 [Trait("Category", "Integration")]
 public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
 {
@@ -110,6 +110,56 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
             });
     }
 
+    /// <summary>
+    /// The versions of one upload that carries a dose, short for: an event with its dose, with its insulin or its carbs
+    /// alone, by itself or invalid, and a bolus under its id, which a temp basal refuses.
+    /// </summary>
+    [Theory]
+    [InlineData("Temp Basal", "dose insulin")]
+    [InlineData("Temp Basal", "dose bolus insulin")]
+    [InlineData("Temp Basal", "insulin bolus insulin")]
+    [InlineData("Temp Basal", "dose alone insulin")]
+    [InlineData("Temp Basal", "dose carbs insulin")]
+    [InlineData("Temp Basal", "invalid insulin")]
+    [InlineData("Temp Basal", "dose invalid insulin")]
+    [InlineData("Temp Basal", "bolus insulin")]
+    [InlineData("BG Check", "dose insulin carbs")]
+    [InlineData("BG Check", "dose bolus insulin")]
+    [InlineData("Exercise", "dose insulin carbs")]
+    [InlineData("Exercise", "dose alone insulin")]
+    [InlineData("Site Change", "dose bolus dose insulin")]
+    public async Task VersionsOfADose_OneAtATime_EqualOneBatch(string eventType, string versions)
+    {
+        var sequence = versions.Split(' ').Select(version => new JsonObject
+        {
+            ["_id"] = "6a1f0000000000000000e001",
+            ["eventType"] = version == "bolus" ? "Correction Bolus" : eventType,
+            ["created_at"] = "2026-10-02T08:00:00.000Z",
+            ["duration"] = version == "bolus" ? null : 30,
+            ["insulin"] = version is "carbs" or "alone" ? null : 2,
+            ["carbs"] = version is "dose" or "carbs" or "invalid" ? 24 : null,
+            ["glucose"] = eventType == "BG Check" ? 120 : null,
+            ["isValid"] = version == "invalid" ? false : null,
+        }.ToJsonString()).ToList();
+
+        for (var stored = 0; stored < sequence.Count - 1; stored++)
+        {
+            await AssertEquivalentAsync(
+                stored + 1, sequence,
+                async (service, treatments) =>
+                {
+                    foreach (var treatment in treatments)
+                        await service.CreateTreatmentsAsync([treatment]);
+                },
+                async (service, treatments) =>
+                {
+                    foreach (var treatment in treatments.Take(stored))
+                        await service.CreateTreatmentsAsync([treatment]);
+                    await service.CreateTreatmentsAsync([.. treatments.Skip(stored)]);
+                });
+        }
+    }
+
     private async Task AssertEquivalentAsync(
         int seed, IReadOnlyList<string> sequence,
         Func<ITreatmentService, IReadOnlyList<Treatment>, Task> expected,
@@ -189,7 +239,7 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
     /// Replaces every id with a name built from what the row describes, so two runs that wrote the same
     /// rows read the same: a record by its table, legacy id and time, a group by its first record's
     /// name, a device by its identity, a span by what it covers. <see cref="Unnormalised"/> and
-    /// <c>sys_</c> columns are dropped, a deletion stamp reads only as deleted, and a deleted row only by
+    /// <c>sys_</c> columns are dropped, <see cref="DecomposedRows.Compared"/> says how a time is compared, and a deleted row reads only by
     /// <see cref="DeletedRowKeys"/>. A row the system
     /// removed is left out before this: no read serves it and it holds no id, and one at a time leaves
     /// one for each superseded version of a reclassified treatment that a batch never writes.
@@ -237,9 +287,7 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
                     .Where(p => !Unnormalised.Contains(p.Key) && !p.Key.StartsWith("sys_", StringComparison.Ordinal)
                         && (row["deleted_at"] is null || DeletedRowKeys.Contains(p.Key)))
                     .OrderBy(p => p.Key, StringComparer.Ordinal)
-                    .Select(p => KeyValuePair.Create(p.Key, p.Key == "deleted_at"
-                        ? (p.Value is null ? null : JsonValue.Create("deleted"))
-                        : Renamed(p.Value)))).ToJsonString())
+                    .Select(p => KeyValuePair.Create(p.Key, DecomposedRows.Compared(p.Key, p.Value, Renamed)))).ToJsonString())
                 .Order(StringComparer.Ordinal)
                 .ToList());
 
@@ -348,10 +396,14 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
                 1 => new() { ["eventType"] = "SMB", ["insulin"] = Math.Round(random.NextDouble() + 0.05, 2), ["automatic"] = true },
                 2 => new()
                 {
-                    ["eventType"] = "Bolus Wizard", ["insulin"] = Math.Round(random.NextDouble() * 5 + 0.5, 2),
-                    ["carbs"] = random.Next(10, 80), ["bloodGlucoseInput"] = random.Next(80, 250), ["CR"] = 10,
+                    ["eventType"] = "Bolus Wizard",
+                    ["insulin"] = Math.Round(random.NextDouble() * 5 + 0.5, 2),
+                    ["carbs"] = random.Next(10, 80),
+                    ["bloodGlucoseInput"] = random.Next(80, 250),
+                    ["CR"] = 10,
                     ["insulinOnBoard"] = Math.Round(random.NextDouble(), 2),
-                    ["notes"] = random.NextDouble() < 0.5 ? "lunch" : null, ["foodType"] = random.NextDouble() < 0.5 ? "pasta" : null,
+                    ["notes"] = random.NextDouble() < 0.5 ? "lunch" : null,
+                    ["foodType"] = random.NextDouble() < 0.5 ? "pasta" : null,
                 },
                 3 => new() { ["eventType"] = "Bolus Wizard", ["carbs"] = random.Next(10, 40), ["bloodGlucoseInput"] = random.Next(80, 250) },
                 4 => new() { ["eventType"] = "Meal Bolus", ["insulin"] = Math.Round(random.NextDouble() * 4 + 0.5, 2), ["carbs"] = random.Next(10, 60), ["foodType"] = random.NextDouble() < 0.5 ? "rice" : null },
@@ -367,8 +419,10 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
                 },
                 9 => new()
                 {
-                    ["eventType"] = "Profile Switch", ["profile"] = random.NextDouble() < 0.5 ? "Default" : "Sport",
-                    ["duration"] = random.NextDouble() < 0.5 ? 0 : 60, ["percentage"] = new[] { 80, 100, 110 }[random.Next(0, 3)],
+                    ["eventType"] = "Profile Switch",
+                    ["profile"] = random.NextDouble() < 0.5 ? "Default" : "Sport",
+                    ["duration"] = random.NextDouble() < 0.5 ? 0 : 60,
+                    ["percentage"] = new[] { 80, 100, 110 }[random.Next(0, 3)],
                 },
                 10 => new() { ["eventType"] = "Temporary Override", ["duration"] = random.Next(20, 90), ["reason"] = "Workout", ["insulinNeedsScaleFactor"] = 0.6 },
                 11 => random.NextDouble() < 0.8
@@ -397,9 +451,12 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
                 var effectiveAt = at.AddSeconds(30);
                 items.Add((effectiveAt, Document($"{id[..20]}eff0", effectiveAt, new()
                 {
-                    ["eventType"] = "Note", ["notes"] = $"{profile} ({percentage}%)",
-                    ["originalProfileName"] = profile, ["originalPercentage"] = percentage,
-                    ["originalDuration"] = (int)body["duration"]! * 60_000, ["originalTimeshift"] = 0,
+                    ["eventType"] = "Note",
+                    ["notes"] = $"{profile} ({percentage}%)",
+                    ["originalProfileName"] = profile,
+                    ["originalPercentage"] = percentage,
+                    ["originalDuration"] = (int)body["duration"]! * 60_000,
+                    ["originalTimeshift"] = 0,
                 }).ToJsonString()));
             }
             else if (roll == 8 && oldBatchCases && random.NextDouble() < 0.3)

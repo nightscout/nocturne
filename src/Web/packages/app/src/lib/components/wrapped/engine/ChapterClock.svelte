@@ -36,9 +36,10 @@
   }
   .digit {
     display: inline-block;
-    width: 0.58em;
     height: 1em;
-    overflow: hidden;
+    /* As wide as the reel's widest digit, and open at the sides, where a round digit can lean out. */
+    overflow-x: visible;
+    overflow-y: clip;
     text-align: center;
   }
   .reel {

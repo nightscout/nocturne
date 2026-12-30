@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
@@ -70,8 +71,9 @@ public class TreatmentBatchPublishTests
             TestLegacyRepositories.Of(),
             Mock.Of<IBasalInjectionRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
-            Mock.Of<IBasalRateResolver>(),
+            Mock.Of<IBasalRateResolver>(), new ScheduleConvention(),
             Mock.Of<IPatientDeviceStamper>(),
+            TestAuditHorizon.NeverPurged(),
             new AuditContext(),
             new PublishSkipTally(),
             new SettableTenantAccessor(),

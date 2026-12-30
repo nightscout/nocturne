@@ -4,13 +4,15 @@ using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.Tandem.Configurations;
 using Nocturne.Connectors.Tandem.EventParser;
 using Nocturne.Connectors.Tandem.Models;
+using Nocturne.Core.Models;
 
 namespace Nocturne.Connectors.Tandem.Services;
 
 /// <remarks>
-/// A range that starts above the resume point leaves out what lies between (<see cref="TandemOwedHistory"/>).
-/// It is recorded before the range publishes anything, and a store that does not take the record fails the run
-/// there, since what the range stores moves the resume point past the stretch.
+/// A range that starts above the resume point leaves out what lies between, and one with a window that was not
+/// answered leaves out that window (<see cref="TandemOwedHistory"/>). Both are recorded before the range publishes
+/// anything, and a store that does not take the record fails the run there, since what the range stores moves the
+/// resume point past the stretch.
 /// </remarks>
 public partial class TandemConnectorService
 {
@@ -21,6 +23,24 @@ public partial class TandemConnectorService
             .Hull(await VendorStateAsync<TandemOwedHistory>(key, cancellationToken));
         await SetVendorStateAsync(key, owed, cancellationToken);
         ReportHistoryToCome(skipped);
+    }
+
+    /// <summary>
+    /// The stretch covering the windows of <paramref name="gaps"/>, or <c>null</c> when there is none. The read reaches a day
+    /// past the days asked for, <paramref name="first"/> to <paramref name="last"/>: a window beyond them leaves the
+    /// records of the day at that edge incomplete, so it stands for that day.
+    /// </summary>
+    private static HistoryStretch? UnansweredOf(
+        IReadOnlyList<TandemUnansweredWindow> gaps, DateTime first, DateTime last)
+    {
+        if (gaps.Count == 0)
+            return null;
+
+        var from = gaps.Min(gap => gap.From);
+        var through = gaps.Max(gap => gap.Through);
+        return new HistoryStretch(
+            TimeBounds.Earlier(TimeBounds.Later(from, first), last),
+            TimeBounds.Later(TimeBounds.Earlier(through, last), first).AddDays(1).AddTicks(-1));
     }
 
     /// <summary>
@@ -51,7 +71,7 @@ public partial class TandemConnectorService
 
         string? unclosed = null;
 
-        var owed = main.CompleteFrom is { } from && (request.To is null || request.To >= stored.To) ? stored.Below(from) : stored;
+        var owed = main.CompleteFrom is { } from && (request.To is null || request.To.Value.Date >= stored.To.Date) ? stored.Below(from) : stored;
         if (owed is not null && request.Resume.Scheduled && main.CompleteFrom is not null && BackfillBudgetLeft >= BackfillBudget / 2)
             owed = await ReadPieceAsync(owed);
 

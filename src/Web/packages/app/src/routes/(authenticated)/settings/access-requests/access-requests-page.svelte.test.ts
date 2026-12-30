@@ -1,11 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { error } from "@sveltejs/kit";
-import type { TenantRoleDto } from "@nocturne/api-client";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import type { AccessRequestDto, TenantRoleDto } from "@nocturne/api-client";
+import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const mocks = vi.hoisted(() => ({ approve: vi.fn() }));
+let unread: unknown;
 
 const viewer: TenantRoleDto = {
   id: "22222222-2222-2222-2222-222222222222",
@@ -24,13 +25,23 @@ const owner: TenantRoleDto = {
   canGrant: false,
 };
 
-const requests = [
-  { subjectId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa", name: "Sam" },
-  { subjectId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb", name: "Jo" },
+const requests: AccessRequestDto[] = [
+  {
+    subjectId: "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+    name: "Sam",
+    siteName: "Home",
+    canApproveHere: true,
+  },
+  {
+    subjectId: "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb",
+    name: "Jo",
+    siteName: "Home",
+    canApproveHere: true,
+  },
 ];
 
 vi.mock("#lib/api/generated/accessRequests.generated.remote.js", () => ({
-  getPendingRequests: () => remoteQuery(() => requests),
+  getPendingRequests: () => unread ?? remoteQuery(() => requests),
   approve: mocks.approve,
   deny: () => Promise.resolve(),
 }));
@@ -49,6 +60,7 @@ async function approveSamAsViewer() {
 describe("access requests approval", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    requests[1] = { ...requests[1], siteName: "Home", canApproveHere: true };
     mocks.approve.mockResolvedValue(undefined);
   });
 
@@ -57,6 +69,24 @@ describe("access requests approval", () => {
 
     await expect.element(page.getByRole("checkbox", { name: "Viewer" }).first()).toBeVisible();
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
+  });
+
+  it("shows the site of a request, and only denies one of a different site", async () => {
+    requests[1].canApproveHere = false;
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByText("Site: Home").first()).toBeVisible();
+    await expect.element(page.getByText(/made on a different site/)).toBeVisible();
+    expect(page.getByRole("button", { name: "Approve" }).elements()).toHaveLength(1);
+    expect(page.getByRole("button", { name: "Deny" }).elements()).toHaveLength(2);
+  });
+
+  it("says that the person must request access again when the site of a request is not known", async () => {
+    requests[1] = { ...requests[1], siteName: undefined, canApproveHere: false };
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByText(/does not know the site of this request/)).toBeVisible();
+    expect(page.getByText(/made on a different site/).elements()).toHaveLength(0);
   });
 
   it("approves with the chosen role and reports success", async () => {
@@ -86,5 +116,29 @@ describe("access requests approval", () => {
     expect(follows(page.getByText("Sam", { exact: true }).element(), alert)).toBe(true);
     expect(follows(alert, page.getByText("Jo", { exact: true }).element())).toBe(true);
     expect(page.getByText("Access request approved.").elements()).toHaveLength(0);
+  });
+});
+
+describe("a list that is not read", () => {
+  afterEach(() => {
+    unread = undefined;
+  });
+
+  it("does not say that it is empty while it loads", async () => {
+    unread = pendingQuery();
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByRole("status", { name: "Loading" }).first()).toBeVisible();
+    expect(page.getByText("No pending access requests").elements()).toHaveLength(0);
+  });
+
+  it("says that it could not be read after a failure", async () => {
+    unread = remoteQueryError(new Error("no answer"));
+    await render(AccessRequestsPage);
+
+    await expect
+      .element(page.getByText("Could not load the access requests. Reload the page to try again."))
+      .toBeVisible();
+    expect(page.getByText("No pending access requests").elements()).toHaveLength(0);
   });
 });

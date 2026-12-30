@@ -25,8 +25,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="ApsSnapshot"/>
 /// <seealso cref="BasalSchedule"/>
 /// <seealso cref="Device"/>
-public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, ISyncIdentified
+public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, ISyncIdentified, IPersonEditable, IPartlyMarkedEdits
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public string[]? EditedFields { get; set; }
+
     /// <summary>
     /// Attribution timestamp for device matching — the span start.
     /// </summary>
@@ -138,6 +142,31 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     public bool RateFromSchedule { get; set; }
 
     /// <summary>
+    /// For an extended bolus the pump gives beside its basal, the rate of the bolus alone in U/h; null for any other
+    /// record, one a pump delivers as a temp basal among them. <see cref="Rate"/> is the scheduled rate at the start
+    /// plus this, or this alone where no schedule is in force, and follows the schedule
+    /// (<see cref="RateFromSchedule"/>). Such a record sets no basal rate, so it neither ends the temp basal it runs
+    /// beside nor is ended by one: in a delivered piece over another temp basal, <see cref="Rate"/> is the rate of
+    /// that one plus this.
+    /// </summary>
+    public double? ExtendedBolusRate { get; set; }
+
+    /// <summary>
+    /// For a delivered piece of an extended bolus that ran over another temp basal, that one, which set the basal part
+    /// of <see cref="Rate"/>; null for a stored record and for every other piece.
+    /// </summary>
+    [JsonIgnore]
+    public TempBasalBeside? Beside { get; set; }
+
+    /// <summary>
+    /// <see cref="ExtendedBolusRate"/> where a schedule was in force, known without the rate of it; null where none
+    /// was, since the bolus is then not told from the basal.
+    /// </summary>
+    [JsonIgnore]
+    public double? KnownBolusRate =>
+        ScheduledRate is not null || Beside is { ScheduleKnown: true } ? ExtendedBolusRate : null;
+
+    /// <summary>
     /// The rate <paramref name="percent"/> sets over <paramref name="scheduledRate"/>, as Nightscout's
     /// <c>getTempBasal</c> computes it: <c>basal * (100 + percent) / 100</c>.
     /// </summary>
@@ -186,12 +215,22 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     public bool ContinuesABolus { get; set; }
 
     /// <summary>
-    /// A shallow copy that ran at the schedule's <paramref name="rate"/>, for a record whose insulin above the schedule
-    /// is counted elsewhere.
+    /// The bolus that counts what this record gave above its schedule, and that rate in U/h; null when this record counts
+    /// all it gave. For a reader that shows the two as one delivery: no total reads it.
     /// </summary>
-    public TempBasal AtSchedule(double rate)
+    [JsonIgnore]
+    public (Bolus Bolus, double Rate)? CountedByBolus { get; private set; }
+
+    /// <summary>
+    /// A shallow copy that ran at the schedule's <paramref name="rate"/>, for a record whose insulin above the schedule
+    /// <paramref name="bolus"/> counts. One given beside the basal keeps an <see cref="ExtendedBolusRate"/> of 0, so it
+    /// still sets no basal rate where another record does.
+    /// </summary>
+    public TempBasal AtSchedule(double rate, Bolus bolus)
     {
         var copy = (TempBasal)MemberwiseClone();
+        copy.CountedByBolus = (bolus, ExtendedBolusRate ?? Rate!.Value - rate);
+        copy.ExtendedBolusRate = ExtendedBolusRate is null ? null : 0;
         (copy.Rate, copy.ScheduledRate, copy.Origin) = (rate, rate, TempBasalOrigin.Scheduled);
         return copy;
     }
@@ -245,3 +284,7 @@ public class TempBasal : IV4Record, IDeviceAttributed, IInsulinContextHolder, IS
     /// </summary>
     public Dictionary<string, object?>? AdditionalProperties { get; set; }
 }
+
+/// <param name="Temp">The temp basal an extended bolus ran over.</param>
+/// <param name="ScheduleKnown">Whether that temp basal or the bolus reports a scheduled rate.</param>
+public sealed record TempBasalBeside(TempBasal Temp, bool ScheduleKnown);

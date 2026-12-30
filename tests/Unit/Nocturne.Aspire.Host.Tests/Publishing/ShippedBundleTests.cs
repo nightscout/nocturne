@@ -43,7 +43,7 @@ public class ShippedBundleTests
         Text(environment["DOTNET_GCConserveMemory"]).Should().Be("5");
     }
 
-    private static readonly string[] PostgresSettings = ["max_connections=130", "random_page_cost=1.1"];
+    private static readonly string[] PostgresSettings = ["max_connections=130", $"random_page_cost={SharedPostgres.RandomPageCost}"];
 
     [Theory]
     [MemberData(nameof(Bundles))]
@@ -136,6 +136,38 @@ public class ShippedBundleTests
                     "{0} must not make the gateway export spans", file);
             }
         }
+    }
+
+    public static TheoryData<string> EdgeConfigurations => new(
+        Path.Combine("deploy", "docker-compose", "docker-compose.yaml"),
+        Path.Combine("deploy", "portainer", "docker-compose.yaml"),
+        Path.Combine("deploy", "home-assistant", "nocturne", "rootfs", "usr", "share", "nocturne", "routes.caddy"));
+
+    /// <summary>Caddy sends a placeholder it does not know as it is written.</summary>
+    [Theory]
+    [MemberData(nameof(EdgeConfigurations))]
+    public void TheEdgeNamesTheClientWithAPlaceholderCaddyKnows(string configuration)
+    {
+        var names = File.ReadLines(Path.Combine(RepoTree.Root, configuration))
+            .Select(line => line.Trim())
+            .Where(line => line.StartsWith("header_up X-Forwarded-For", StringComparison.Ordinal))
+            .ToList();
+
+        names.Should().NotBeEmpty().And.OnlyContain(line => line == "header_up X-Forwarded-For {client_ip}");
+    }
+
+    /// <summary>A header a proxy passes on as it came says what its sender wrote.</summary>
+    [Theory]
+    [InlineData("deploy", "docker-compose", "docker-compose.yaml")]
+    [InlineData("deploy", "portainer", "docker-compose.yaml")]
+    [InlineData("deploy", "home-assistant", "nocturne", "rootfs", "etc", "nocturne", "Caddyfile")]
+    public void TheEdgeReadsTheClientOnlyFromTheHeaderEveryProxyAppendsTo(params string[] configuration)
+    {
+        var lines = File.ReadLines(Path.Combine([RepoTree.Root, .. configuration])).Select(line => line.Trim()).ToList();
+
+        lines.Where(line => line.StartsWith("client_ip_headers", StringComparison.Ordinal))
+            .Should().ContainSingle().Which.Should().Be("client_ip_headers X-Forwarded-For");
+        lines.Should().Contain("trusted_proxies_strict");
     }
 
     public static TheoryData<string, string> BundlesWithTheirEnvExample => new()

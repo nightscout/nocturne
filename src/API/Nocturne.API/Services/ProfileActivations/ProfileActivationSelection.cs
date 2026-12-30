@@ -68,11 +68,17 @@ internal static class ProfileActivationSelection
                 boundaries.Add(end);
         }
 
+        // Only what runs at a point is looked through there: a part of a long history holds thousands of each.
+        var waiting = new Queue<ProfileActivation>(eligible.OrderBy(a => a.Mills));
+        var running = new List<ProfileActivation>();
         var segments = new List<(long Start, long End, ProfileActivation Active)>();
         var points = boundaries.ToList();
         for (var i = 0; i < points.Count - 1; i++)
         {
-            if (At(eligible, points[i]) is not { } active)
+            running.RemoveAll(a => !Covers(a, points[i]));
+            while (waiting.TryPeek(out var next) && next.Mills <= points[i])
+                running.Add(waiting.Dequeue());
+            if (At(running, points[i]) is not { } active)
                 continue;
 
             if (segments.Count > 0 && segments[^1].End == points[i] && segments[^1].Active.Id == active.Id)
@@ -86,11 +92,12 @@ internal static class ProfileActivationSelection
 
     /// <summary>
     /// Where an activation stops applying: its end, or for a temporary one written without an end, the
-    /// length it asked for.
+    /// length it asked for. One never in force ends where it starts.
     /// </summary>
     public static long? EndOf(ProfileActivation activation) =>
-        activation.EndMills
-        ?? (activation.RequestedDurationMs is > 0 and var duration ? activation.Mills + duration : null);
+        activation.IsNeverInForce ? activation.Mills
+        : activation.EndMills
+            ?? (activation.RequestedDurationMs is > 0 and var duration ? activation.Mills + duration : null);
 
     private static bool Covers(ProfileActivation activation, long timeMills) =>
         activation.Mills <= timeMills && (EndOf(activation) is not { } end || end > timeMills);

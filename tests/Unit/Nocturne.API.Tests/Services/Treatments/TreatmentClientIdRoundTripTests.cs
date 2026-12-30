@@ -23,6 +23,7 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -173,6 +174,36 @@ public class TreatmentClientIdRoundTripTests : IDisposable
     private static string? ClientIdOf(Treatment t) =>
         JsonSerializer.SerializeToElement(t).TryGetProperty("id", out var id) ? id.GetString() : null;
 
+    /// <summary>
+    /// A treatment sent with an id of its own is served under another one, and a search finds it by either, under
+    /// either name.
+    /// </summary>
+    [Theory]
+    [InlineData("_id")]
+    [InlineData("identifier")]
+    public async Task Search_ByTheIdATreatmentWasSentWith_FindsItUnderBothFieldNames(string field)
+    {
+        const string sent = "aaps-4f1c2d3e-0001";
+        const string other = "aaps-4f1c2d3e-0002";
+        static string Note(string id, string at) =>
+            $$"""{"_id":"{{id}}","eventType":"Note","notes":"{{id}}","created_at":"{{at}}"}""";
+        await UploadAsync(
+            Note(sent, "2026-01-01T12:00:00.000Z"), Note(other, "2026-01-01T13:00:00.000Z"),
+            Note("aaps-4f1c2d3e-0003", "2026-01-01T14:00:00.000Z"));
+
+        async Task<List<string?>> Notes(string find) =>
+            (await _service.QueryTreatmentsAsync(new TreatmentQuery { Find = find, Count = 10, IncludesDeletedWhenNamed = false }))
+                .Select(t => t.Notes).ToList();
+
+        var served = (await _service.GetTreatmentByIdAsync(sent))!;
+        JsonSerializer.SerializeToElement(served).GetProperty("identifier").GetString().Should().NotBe(sent);
+
+        (await Notes($$"""{"{{field}}":"{{sent}}"}""")).Should().Equal(sent);
+        (await Notes($$"""{"{{field}}":{"$in":["{{sent}}","{{other}}"]} }""")).Should().Equal(other, sent);
+        (await Notes($$"""{"{{field}}":"{{sent}}","eventType":"Site Change"}""")).Should().BeEmpty();
+        (await _service.CountTreatmentsAsync($$"""{"{{field}}":"{{sent}}"}""")).Should().Be(1);
+    }
+
     [Fact]
     public async Task Edit_ChangedCarbs_LeavesOnlyTheReplacement()
     {
@@ -194,6 +225,7 @@ public class TreatmentClientIdRoundTripTests : IDisposable
         await UploadAsync(TrioCarb(CarbId, 30));
 
         var httpContext = new DefaultHttpContext();
+        httpContext.Items["GrantedScopes"] = Scope.Normalize([Scope.FullAccess]);
         httpContext.Request.QueryString = new QueryString($"?find%5Bid%5D%5B$eq%5D={CarbId}");
         var controller = new TreatmentsController(
             _service, Mock.Of<IDocumentProcessingService>(),

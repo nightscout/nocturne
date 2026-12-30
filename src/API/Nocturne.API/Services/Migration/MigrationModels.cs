@@ -150,6 +150,12 @@ public record MigrationJobInfo
     /// </summary>
     public bool HasUnimportedCollections { get; init; }
 
+    /// <summary>
+    /// Why a failed run ended, or <see langword="null"/> when it stored no cause. A run can fail before it reaches
+    /// any collection, so no <see cref="Migration.CollectionProgress.FailureCause"/> need say it.
+    /// </summary>
+    public MigrationFailureCause? FailureCause { get; init; }
+
     /// <summary>How many documents the run could not import, over all its collections.</summary>
     public long DocumentsFailed { get; init; }
 }
@@ -185,6 +191,9 @@ public record MigrationJobStatus
 
     /// <inheritdoc cref="MigrationJobInfo.HasUnimportedCollections"/>
     public bool HasUnimportedCollections { get; init; }
+
+    /// <inheritdoc cref="MigrationJobInfo.FailureCause"/>
+    public MigrationFailureCause? FailureCause { get; init; }
 
     /// <summary>
     /// Whether the newest part of the range has been read from every collection, so the app has
@@ -345,6 +354,12 @@ public enum MigrationFailureCause
     /// </summary>
     NotSent,
 
+    /// <summary>
+    /// The source is on the server's own network, the server has several sites, and no platform administrator
+    /// started the import or saved the address.
+    /// </summary>
+    PrivateAddressNotAllowed,
+
     /// <summary>The source answered, with a status that is not success.</summary>
     Status,
 
@@ -391,6 +406,21 @@ public record TestMigrationConnectionRequest
     public string? MongoDatabaseName { get; init; }
 }
 
+/// <summary>A start request as the job keeps it, with what only the server may add to it.</summary>
+internal sealed record StoredMigrationRequest : StartMigrationRequest
+{
+    public StoredMigrationRequest()
+    {
+    }
+
+    public StoredMigrationRequest(StartMigrationRequest request) : base(request)
+    {
+    }
+
+    /// <summary>The origins the start held the <see cref="Nocturne.Infrastructure.Outbound.PrivateAddressPermit"/> for.</summary>
+    public IReadOnlyCollection<string> PermittedOrigins { get; init; } = [];
+}
+
 /// <summary>Why a migration connection test failed.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<MigrationConnectionFailure>))]
 public enum MigrationConnectionFailure
@@ -410,6 +440,15 @@ public enum MigrationConnectionFailure
     /// <summary>The request has no MongoDB database name.</summary>
     MongoDatabaseNameMissing,
 
+    /// <summary>MongoDB allows no database of that name.</summary>
+    MongoDatabaseNameInvalid,
+
+    /// <summary>The MongoDB connection string cannot be read.</summary>
+    MongoConnectionStringInvalid,
+
+    /// <summary>The MongoDB connection string asks to sign in as the machine the import runs on.</summary>
+    MongoSignInUnsupported,
+
     /// <summary>Nightscout refused the API secret.</summary>
     ApiSecretRejected,
 
@@ -424,6 +463,12 @@ public enum MigrationConnectionFailure
 
     /// <summary>Nocturne stopped the request before it was sent.</summary>
     NotSent,
+
+    /// <summary>
+    /// The address is on the server's own network, the server has several sites, and the caller is no
+    /// platform administrator.
+    /// </summary>
+    PrivateAddressNotAllowed,
 
     /// <summary>Nightscout answered with an error status.</summary>
     SourceError,

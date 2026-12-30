@@ -70,6 +70,13 @@ public enum InAppNotificationType
     SystemRelayOutage,
 
     /// <summary>
+    /// The notice that a fallback channel did not take a message of a relay outage, so an alert would not
+    /// arrive there either. Sent to the owners; its metadata names the channel.
+    /// </summary>
+    [EnumMember(Value = "system.fallback_failed"), JsonStringEnumMemberName("system.fallback_failed")]
+    SystemFallbackFailed,
+
+    /// <summary>
     /// The notice that Nocturne Relay holds no link for a member's Discord account, so their Discord
     /// alerts fall back. Sent to that member; its metadata holds the code to type after <c>/connect</c>.
     /// </summary>
@@ -123,9 +130,24 @@ public enum InAppNotificationType
     [EnumMember(Value = "connector.declaredZoneChanged"), JsonStringEnumMemberName("connector.declaredZoneChanged")]
     ConnectorDeclaredZoneChanged,
 
+    /// <summary>Tells an owner that a connector gets no data until a person acts on its sign-in.</summary>
+    [EnumMember(Value = "connector.sign_in_needed"), JsonStringEnumMemberName("connector.sign_in_needed")]
+    ConnectorSignInNeeded,
+
     /// <summary>The notice that the source of a connector the site uses shuts down. Sent to owners.</summary>
     [EnumMember(Value = "connector.sourceEnding"), JsonStringEnumMemberName("connector.sourceEnding")]
     ConnectorSourceEnding,
+
+    /// <summary>
+    /// Tells an owner that a connector could not read a dose or the active basal program, so insulin on board or the
+    /// basal rate is wrong.
+    /// </summary>
+    [EnumMember(Value = "connector.insulin_unread"), JsonStringEnumMemberName("connector.insulin_unread")]
+    ConnectorInsulinUnread,
+
+    /// <summary>The notice that a site gets finger sticks and no sensor readings, so glucose alerts do not work. Sent to owners.</summary>
+    [EnumMember(Value = "connector.fingerSticksOnly"), JsonStringEnumMemberName("connector.fingerSticksOnly")]
+    ConnectorFingerSticksOnly,
 }
 
 public static class InAppNotificationTypeExtensions

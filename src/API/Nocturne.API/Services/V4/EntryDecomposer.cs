@@ -334,6 +334,16 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         return pointed;
     }
 
+    /// <inheritdoc />
+    public Task SettleServedIdsAsync(IEnumerable<Entry> entries, CancellationToken ct = default) =>
+        SettleServedIdsAsync(
+            entries, e => RepresentableInstant.Clamp(e.Mills).ToUtcDateTime(),
+            [
+                _sensorGlucoseRepository.ResolveHashedLegacyIdsAsync, _meterGlucoseRepository.ResolveHashedLegacyIdsAsync,
+                _calibrationRepository.ResolveHashedLegacyIdsAsync,
+            ],
+            ct);
+
     private IEnumerable<(List<Entry> Entries, KeyedTable Table)> ByTable(IEnumerable<Entry> entries)
     {
         foreach (var byType in entries.GroupBy(e => e.Type.ToLowerInvariant()))
@@ -675,6 +685,25 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
     }
 
     /// <inheritdoc />
+    public async Task<long?> DeleteSingleAsync(string clientId, DateTime timestamp, WriteOrigin origin, CancellationToken ct = default)
+    {
+        // Pin the delete to a single match across all three tables, even if another row arrives.
+        var matches = await _keys.GetDeleteMatchesAsync(clientId, timestamp, ct);
+        if (matches.Count == 0)
+            return 0;
+        if (matches is not [var match])
+            return null;
+
+        return match.Type switch
+        {
+            "sgv" => await _sensorGlucoseRepository.DeleteByClientIdOrTimestampAsync(clientId, timestamp, match.Id, origin, ct),
+            "mbg" => await _meterGlucoseRepository.DeleteByClientIdOrTimestampAsync(clientId, timestamp, match.Id, origin, ct),
+            "cal" => await _calibrationRepository.DeleteByClientIdOrTimestampAsync(clientId, timestamp, match.Id, origin, ct),
+            _ => throw new System.Diagnostics.UnreachableException(),
+        };
+    }
+
+    /// <inheritdoc />
     public async Task<long> BulkDeleteAsync(string? find, WriteOrigin origin, CancellationToken ct = default)
     {
         var findQuery = Core.Models.Queries.FindQuery.Parse(find);
@@ -683,6 +712,14 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         {
             Logger.LogWarning("BulkDelete refused: the find has no conditions");
             return 0;
+        }
+
+        if (findQuery.EntryIdOrDate() is { } match)
+        {
+            var sensor = await _sensorGlucoseRepository.DeleteByClientIdOrTimestampAsync(match.ClientId, match.Timestamp, onlyId: null, origin, ct);
+            var meter = await _meterGlucoseRepository.DeleteByClientIdOrTimestampAsync(match.ClientId, match.Timestamp, onlyId: null, origin, ct);
+            var calibration = await _calibrationRepository.DeleteByClientIdOrTimestampAsync(match.ClientId, match.Timestamp, onlyId: null, origin, ct);
+            return (long)sensor + meter + calibration;
         }
 
         // A find[type]=x equality narrows the sweep to that record type.
@@ -696,8 +733,7 @@ internal class EntryDecomposer : DecomposerBase, IEntryDecomposer
         // xDrip4iOS names the readings it thins out by their exact dates.
         if (findQuery.GetListedDates("type") is { } dates)
         {
-            var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-            DateTime[] instants = [.. dates.Where(mills => mills <= latest).Select(mills => mills.ToUtcDateTime())];
+            DateTime[] instants = [.. dates.Where(RepresentableInstant.Holds).Select(mills => mills.ToUtcDateTime())];
             if (instants.Length == 0)
                 return 0;
 

@@ -1,3 +1,5 @@
+using Nocturne.API.Services;
+using Nocturne.Core.Contracts.Treatments;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -96,6 +98,7 @@ public class SyncProgressConnectorIdTests
             Mock.Of<ISourceOwnedDataReader>(),
             Mock.Of<ISourceOwnedDataPurge>(),
             Mock.Of<IDemoDataPurge>(),
+            Mock.Of<ITreatmentService>(),
             configurations.Object,
             Mock.Of<ISensorGlucoseRepository>(),
             Mock.Of<IMeterGlucoseRepository>(),
@@ -107,6 +110,8 @@ public class SyncProgressConnectorIdTests
             null!,
             [],
             [],
+            new TenantRunGuard(),
+            SettableTenantAccessor.Resolved(),
             TimeProvider.System,
             Mock.Of<ILogger<DataSourceService>>());
 

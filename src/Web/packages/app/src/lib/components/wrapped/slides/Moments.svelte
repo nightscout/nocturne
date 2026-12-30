@@ -26,6 +26,7 @@
     numberText,
     parseIsoDate,
     parseLocalDateTime,
+    readingText,
     shortDayText,
     storyView,
     weekdayDateText,
@@ -75,7 +76,7 @@
         style:--top="{top(best.high?.mgdl ?? 0)}%"
       >
         <span class="call above">
-          Highest {glucoseText(best.high?.mgdl ?? 0, view.unit)} {view.unitLabel},
+          Highest {readingText(best.high, view.unit)},
           {clockText(best.high?.minute ?? 0, view.hour12)}
         </span>
       </div>
@@ -86,7 +87,7 @@
         style:--top="{top(best.low?.mgdl ?? 0)}%"
       >
         <span class="call below">
-          Lowest {glucoseText(best.low?.mgdl ?? 0, view.unit)} {view.unitLabel},
+          Lowest {readingText(best.low, view.unit)},
           {clockText(best.low?.minute ?? 0, view.hour12)}
         </span>
       </div>
@@ -189,11 +190,8 @@
     >
       <IsoCalendar days={view.days} onphase={(phase) => (skyline = phase >= 2)} />
     </div>
-    <p
-      data-card-note
-      class="max-w-[24em] text-wrapped-body text-pretty text-(--story-ink)/82 wrapped-rise"
-      style:--d="3600ms"
-    >
+    <!-- What the drawing shows, for a screen reader, which the chart itself is hidden from. -->
+    <p class="sr-only">
       Each column is one day of your year, a week to a row, as tall as its time in range. The bright
       ones never left
       {glucoseText(view.range.low, view.unit)} to {glucoseText(view.range.high, view.unit)}
@@ -274,7 +272,8 @@
     white-space: nowrap;
     font-size: 12px;
     font-weight: 600;
-    transform: translateX(-50%);
+    /* As far to the left as its mark is across the chart, so it ends inside the chart at both ends. */
+    transform: translateX(calc(-1 * var(--left)));
   }
   .call.above {
     bottom: 12px;

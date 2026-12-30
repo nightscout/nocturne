@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
@@ -22,8 +21,8 @@ using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
-using Xunit.Abstractions;
 using V1 = Nocturne.API.Controllers.V1;
 using V3 = Nocturne.API.Controllers.V3;
 
@@ -34,7 +33,7 @@ namespace Nocturne.API.Tests.Services.Legacy;
 /// purified as Nightscout 15.0.9's <c>purifyObject</c> purifies it.
 /// </summary>
 [Trait("Category", "Unit")]
-public class StoredStringPurificationTests(ITestOutputHelper output)
+public class StoredStringPurificationTests
 {
     private const string Script = "<script>alert(1)</script>x";
 
@@ -153,25 +152,18 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
     }
 
     [Fact]
-    public void A_walk_of_ten_thousand_entries_costs_little_more_than_their_timestamps()
+    public async Task A_walk_of_ten_thousand_entries_costs_no_more_than_a_few_times_their_timestamps()
     {
         var entries = Enumerable.Range(0, 10_000)
             .Select(i => new Entry { Type = "sgv", Device = "xDrip-DexcomG6", Sgv = 100 + i % 50, Mills = 1_700_000_000_000 + i * 300_000L, Notes = "BG < 70 & falling", Direction = "Flat" })
             .ToList();
         Processing.ProcessEntry(new Entry { Type = "sgv", Mills = 1_700_000_000_000 });
 
-        var timestamps = Stopwatch.StartNew();
-        foreach (var entry in entries)
-            Processing.ProcessTimestamp(entry);
-        timestamps.Stop();
+        await RelativeCost.WithinAsync(
+            times: 25,
+            work: () => entries.ForEach(entry => Processing.ProcessEntry(entry)),
+            other: () => entries.ForEach(entry => Processing.ProcessTimestamp(entry)));
 
-        var walk = Stopwatch.StartNew();
-        foreach (var entry in entries)
-            Processing.ProcessEntry(entry);
-        walk.Stop();
-
-        output.WriteLine($"10,000 entries: timestamps only {timestamps.ElapsedMilliseconds} ms, ProcessEntry {walk.ElapsedMilliseconds} ms");
-        walk.ElapsedMilliseconds.Should().BeLessThan(2_000);
         entries.Should().OnlyContain(entry => entry.Notes == "BG < 70 & falling");
     }
 
@@ -384,7 +376,7 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
         var statuses = new List<DeviceStatus>();
         var statusCollection = new DeviceStatusSocketCollection(DeviceStatuses(statuses), Processing);
         var profiles = new List<Profile>();
-        var profileCollection = new ProfileSocketCollection(Mock.Of<IProfileProjectionService>(), ProfileWriter(profiles), Processing);
+        var profileCollection = new ProfileSocketCollection(Mock.Of<IProfileProjectionService>(), ProfileWriter(profiles), Processing, TimeProvider.System);
 
         await statusCollection.AddAsync(JsonNode.Parse("""{"device":"loop://x","pump":{"model":"@S@"}}""".Replace("@S@", Script))!.AsObject(), CancellationToken.None);
         await profileCollection.AddAsync(JsonNode.Parse("""{"defaultProfile":"Default","store":{"Default":{"timezone":"@S@"}}}""".Replace("@S@", Script))!.AsObject(), CancellationToken.None);
@@ -425,7 +417,8 @@ public class StoredStringPurificationTests(ITestOutputHelper output)
             ProfileProjectionDoubles.Empty(), writer.Object, Processing,
             NullLogger<V3.ProfileController>.Instance, Mock.Of<ICollectionLastModifiedReader>());
 
-        await WithContext(controller).UpdateProfile("p1", new Profile { Id = "p1", EnteredBy = Script, Store = new() { ["Default"] = new ProfileData { Timezone = Script } } });
+        WithContext(controller).Request.Body = new MemoryStream("""{"date":1700000000000}"""u8.ToArray());
+        await controller.UpdateProfile("p1", new Profile { Id = "p1", EnteredBy = Script, Store = new() { ["Default"] = new ProfileData { Timezone = Script } } });
 
         saved.Should().ContainSingle().Which.Store["Default"].Timezone.Should().Be("x");
         saved[0].EnteredBy.Should().Be("x");

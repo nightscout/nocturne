@@ -1,5 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Bolus, CarbIntake, SensorGlucose, TrackerInstanceDto } from "#lib/api/index.js";
+import type {
+  BasalInjection,
+  Bolus,
+  CarbIntake,
+  SensorGlucose,
+  TrackerInstanceDto,
+} from "#lib/api/index.js";
 
 type Listener = (...args: unknown[]) => void;
 
@@ -41,8 +47,10 @@ class FakeSocket {
 }
 
 let socket: FakeSocket;
+const opened = vi.hoisted(() => vi.fn());
 vi.mock("socket.io-client", () => ({
   io: (_url: string, options: ConstructorParameters<typeof FakeSocket>[0]) => {
+    opened();
     socket = new FakeSocket(options);
     return socket.connect();
   },
@@ -80,6 +88,7 @@ vi.mock("#lib/api/browser-clients.js", () => {
     bgCheckClient: () => none,
     noteClient: () => none,
     deviceEventClient: () => none,
+    basalInjectionClient: () => none,
     trackersClient: () => ({
       getDefinitions: async () => served.definitions,
       getActiveInstances: async () => served.instances,
@@ -107,6 +116,7 @@ vi.mock("#lib/stores/alarm-state.svelte.js", async (importOriginal) => ({
 
 import { toast } from "svelte-sonner";
 import { RealtimeStore } from "./realtime-store.svelte";
+import { setListRead } from "#lib/test-stubs/test-realtime-store.js";
 
 const NOW = Date.parse("2026-10-20T12:00:00Z");
 const MINUTE = 60_000;
@@ -126,9 +136,10 @@ const fire = (target: typeof win, event: string) => {
   }
 };
 
-async function openPage(): Promise<RealtimeStore> {
+async function openPage({ shareHost = false } = {}): Promise<RealtimeStore> {
   const store = new RealtimeStore({
     url: "http://localhost",
+    shareHost,
     reconnectAttempts: Infinity,
     reconnectDelay: 1_000,
     maxReconnectDelay: 30_000,
@@ -140,7 +151,7 @@ async function openPage(): Promise<RealtimeStore> {
   await vi.advanceTimersByTimeAsync(1_000);
   await opening;
   await vi.advanceTimersByTimeAsync(0);
-  expect(store.isConnected).toBe(true);
+  expect(store.isConnected).toBe(!shareHost);
   return store;
 }
 
@@ -442,6 +453,7 @@ describe("a page whose socket went silent", () => {
     await vi.advanceTimersByTimeAsync(3 * MINUTE);
 
     expect(values(store)).toEqual([["a", 90]]);
+    expect(toast.success).toHaveBeenCalledExactlyOnceWith("Synced 1 missed data points");
   });
 
   it.each([
@@ -512,23 +524,127 @@ describe("a page whose socket went silent", () => {
   });
 });
 
+describe("a page on a share host", () => {
+  const upload = (id: string) =>
+    served.readings.push({ id, legacyApiId: id, mgdl: 90, mills: Date.now() });
+  const ids = (page: RealtimeStore) => page.entries.map(({ _id }) => _id);
+
+  it("reads its lists each minute from when it opened, with no notice, socket or ticket", async () => {
+    const shared = await openPage({ shareHost: true });
+    const held: string[] = [];
+
+    for (let minute = 1; minute <= 7; minute++) {
+      const id = `r${minute}`;
+      upload(id);
+      const before = served.reads;
+      await vi.advanceTimersByTimeAsync(MINUTE);
+      held.unshift(id);
+      expect(ids(shared)).toEqual(held);
+      // The glucose and the boluses, once each.
+      expect(served.reads - before).toBe(2);
+    }
+
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(opened).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["comes back into view", () => fire(page, "visibilitychange"), 1],
+    ["comes back into view after a long time", () => fire(page, "visibilitychange"), 6],
+    ["gets the focus after more than five minutes", () => fire(win, "focus"), 6],
+  ])("reads at once and shows no notice when it %s", async (_case, back, minutes) => {
+    const shared = await openPage({ shareHost: true });
+    page.visibilityState = "hidden";
+    vi.setSystemTime(Date.now() + minutes * MINUTE);
+    upload("a");
+    page.visibilityState = "visible";
+
+    back();
+    await vi.advanceTimersByTimeAsync(100);
+
+    expect(ids(shared)).toEqual(["a"]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("reads in the background while hidden, with no notice", async () => {
+    const shared = await openPage({ shareHost: true });
+    page.visibilityState = "hidden";
+    fire(page, "visibilitychange");
+    upload("a");
+
+    await vi.advanceTimersByTimeAsync(MINUTE);
+
+    expect(ids(shared)).toEqual(["a"]);
+    expect(toast.success).not.toHaveBeenCalled();
+  });
+});
+
 describe("the treatments behind a marker of the chart", () => {
   const at = { mills: NOW - 10 * MINUTE };
 
-  it("are the one the marker names, by either id, and those of the same meal", async () => {
+  it("are the one the marker names and those of the same meal", async () => {
     const store = await openPage();
-    const meal = { id: "b1", legacyId: "m1", correlationId: "meal", ...at } as Bolus;
+    const meal = { id: "b1", correlationId: "meal", ...at } as Bolus;
     const carbs = { id: "c1", correlationId: "meal", ...at } as CarbIntake;
-    store.boluses = [{ id: "b0", legacyId: "m0", correlationId: "other", ...at } as Bolus, meal];
+    store.boluses = [{ id: "b0", correlationId: "other", ...at } as Bolus, meal];
     store.carbIntakes = [{ id: "c0", ...at } as CarbIntake, carbs];
 
-    expect(store.findEntryByTreatmentId("m1")).toEqual({ kind: "bolus", data: meal });
-    expect(store.findEntryByTreatmentId("c1")).toEqual({ kind: "carbs", data: carbs });
-    expect(store.findEntryByTreatmentId("none")).toBeUndefined();
+    expect(store.findEntryById("b1")).toEqual({ kind: "bolus", data: meal });
+    expect(store.findEntryById("c1")).toEqual({ kind: "carbs", data: carbs });
+    expect(store.findEntryById("none")).toBeUndefined();
     expect(store.findCorrelatedEntries({ kind: "bolus", data: meal })).toEqual([
       { kind: "carbs", data: carbs },
     ]);
     expect(store.findCorrelatedEntries({ kind: "carbs", data: store.carbIntakes[0] })).toEqual([]);
+  });
+
+  it("are the whole meal by whichever part is opened, its long-acting injection too", async () => {
+    const store = await openPage();
+    store.boluses = [{ id: "b1", correlationId: "meal", ...at } as Bolus];
+    store.carbIntakes = [{ id: "c1", correlationId: "meal", ...at } as CarbIntake];
+    store.basalInjections = [
+      { id: "i0", correlationId: "other", ...at } as BasalInjection,
+      { id: "i1", correlationId: "meal", ...at } as BasalInjection,
+    ];
+    const partsWith = (id: string) => {
+      const entry = store.findEntryById(id)!;
+      return [entry, ...store.findCorrelatedEntries(entry)].map(({ kind, data }) => [
+        kind,
+        data.id,
+      ]);
+    };
+    const [bolus, carbs, injection] = [
+      ["bolus", "b1"],
+      ["carbs", "c1"],
+      ["basalInjection", "i1"],
+    ];
+
+    expect(partsWith("b1")).toEqual([bolus, carbs, injection]);
+    expect(partsWith("c1")).toEqual([carbs, bolus, injection]);
+    expect(partsWith("i1")).toEqual([injection, bolus, carbs]);
+  });
+
+  it("are held as a whole only for a day, and only while every list is read", async () => {
+    const store = await openPage();
+    const bolus = (minutesAgo: number, correlationId?: string) =>
+      ({
+        kind: "bolus",
+        data: { id: "b1", correlationId, mills: NOW - minutesAgo * MINUTE },
+      }) as const;
+
+    expect(store.holdsGroupOf(bolus(10, "meal"))).toBe(true);
+    expect(store.holdsGroupOf(bolus(25 * 60, "meal"))).toBe(false);
+    expect(store.holdsGroupOf(bolus(25 * 60))).toBe(true);
+
+    setListRead(store, "basalInjections", "failed", { fromMs: 0, toMs: NOW - 10 * MINUTE });
+    expect(store.holdsGroupOf(bolus(10, "meal"))).toBe(false);
+    expect(store.holdsGroupOf(bolus(9, "meal"))).toBe(true);
+
+    setListRead(store, "basalInjections", "loaded");
+    store.readsLiveData = () => true;
+    store.isReady = false;
+    expect(store.holdsGroupOf(bolus(10, "meal"))).toBe(false);
   });
 
   it("are listed as recent for a day", async () => {
@@ -537,8 +653,12 @@ describe("the treatments behind a marker of the chart", () => {
       { id: "b1", mills: NOW - 23 * 60 * MINUTE } as Bolus,
       { id: "b2", mills: NOW - 25 * 60 * MINUTE } as Bolus,
     ];
+    store.basalInjections = [
+      { id: "i1", mills: NOW - 22 * 60 * MINUTE } as BasalInjection,
+      { id: "i2", mills: NOW - 26 * 60 * MINUTE } as BasalInjection,
+    ];
 
-    expect(store.recentEntries.map(({ data }) => data.id)).toEqual(["b1"]);
+    expect(store.recentEntries.map(({ data }) => data.id)).toEqual(["i1", "b1"]);
   });
 });
 

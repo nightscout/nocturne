@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Authorization;
 using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Notifications.External;
@@ -79,7 +80,8 @@ public class ExternalNotificationsController(
     }
 
     /// <summary>
-    /// Withdraws the app's notice of <paramref name="key"/>: archives it for every member it reached.
+    /// Withdraws the app's notice of <paramref name="key"/>: archives it for every member it reached, or, for
+    /// an app a member who is no owner or administrator granted, for that member.
     /// The key stays used, so sending it again sends nothing.
     /// </summary>
     [HttpDelete("{key}")]
@@ -95,7 +97,8 @@ public class ExternalNotificationsController(
         if (resolved.Refusal is { } refusal)
             return this.ExternalNotificationProblem(refusal);
 
-        var outcome = await notifications.WithdrawAsync(resolved.Sender!, HttpContext.GetTenantContext()!, key, ct);
+        var outcome = await notifications.WithdrawAsync(
+            resolved.Sender!, HttpContext.GetTenantContext()!, key, HttpContext.GetAuthContext()!.SubjectId, ct);
         return outcome.Refusal is { } refused ? this.ExternalNotificationProblem(refused) : Ok(outcome.Result);
     }
 
@@ -103,11 +106,11 @@ public class ExternalNotificationsController(
         CancellationToken ct)
     {
         var auth = HttpContext.GetAuthContext();
-        if (auth is not { AuthType: AuthType.OAuthAccessToken, SubjectId: not null, ClientId: { Length: > 0 } clientId })
+        if (!ConnectedApp.Is(auth, out _, out var clientId))
         {
             return (null, new ExternalNotificationRefusal(
                 StatusCodes.Status403Forbidden,
-                "oauth_app_required",
+                ConnectedApp.RequiredCode,
                 "Only a connected app may send notices here, with an OAuth access token."));
         }
 
@@ -121,7 +124,7 @@ public class ExternalNotificationsController(
         {
             return (null, new ExternalNotificationRefusal(
                 StatusCodes.Status403Forbidden,
-                "oauth_app_required",
+                ConnectedApp.RequiredCode,
                 "The app this token was issued to is not registered on this site."));
         }
 

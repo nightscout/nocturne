@@ -12,6 +12,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -54,16 +55,16 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
 
     /// <inheritdoc />
     protected override async Task<int> SaveWriteAsync(
-        NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, List<Guid> promoted, CancellationToken ct)
+        NocturneDbContext ctx, BolusEntity written, DateTime? vacatedAt, StreamFlips flips, CancellationToken ct)
     {
         await JoinCalculationsAsync(ctx, [written], ct);
-        return await base.SaveWriteAsync(ctx, written, vacatedAt, promoted, ct);
+        return await base.SaveWriteAsync(ctx, written, vacatedAt, flips, ct);
     }
 
     /// <inheritdoc />
     protected override async Task OnBulkSavedAsync(
         NocturneDbContext ctx, IReadOnlyList<BolusEntity> written, IReadOnlyList<DateTime> vacatedAt,
-        List<Guid> promoted, CancellationToken ct)
+        StreamFlips flips, CancellationToken ct)
     {
         if (await JoinCalculationsAsync(ctx, written, ct))
             await ctx.SaveChangesAsync(ct);
@@ -95,9 +96,9 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
         string dataSource, Bolus row, WriteOrigin origin, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var (id, insulin) = (row.Id, row.Insulin);
+        var (id, insulin, wasEdited) = (row.Id, row.Insulin, row.EditedFields is { Length: > 0 });
         return await AuditedSoftDeleteAndBroadcastAsync(
-            ctx, ctx.Boluses.Where(e => e.Id == id && e.DataSource == dataSource && e.Insulin == insulin),
+            ctx, ctx.Boluses.Where(e => e.Id == id && e.DataSource == dataSource && e.Insulin == insulin && (wasEdited || e.EditedFields == null)),
             $"data_source={dataSource};id={id}", DuplicateDelete.PromoteSurvivor, origin, ct) > 0;
     }
 
@@ -215,6 +216,20 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
             return null;
 
         return new SyncKeyCorrelation(correlationId, (await HiddenAsync(ctx, [stored], ct)).Count > 0);
+    }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<Bolus>> GetMealDosesAsync(IEnumerable<Guid> correlationIds, CancellationToken ct = default)
+    {
+        var ids = correlationIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var doses = await ctx.Boluses.AsNoTracking()
+            .Where(e => e.CorrelationId != null && ids.Contains(e.CorrelationId.Value))
+            .ToListAsync(ct);
+        return (await OncePerMealAsync(ctx, doses, ct)).Select(ToDomain);
     }
 
     /// <inheritdoc />

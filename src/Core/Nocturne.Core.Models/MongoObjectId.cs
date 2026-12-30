@@ -16,6 +16,9 @@ namespace Nocturne.Core.Models;
 /// </summary>
 public static class MongoObjectId
 {
+    /// <summary>The characters of an ObjectId.</summary>
+    public const int Length = 24;
+
     /// <summary>
     /// The 24-character lowercase-hex shape AAPS's <c>isObjectId()</c> accepts. For an id Nocturne
     /// puts on the wire or sends upstream; an upstream id of another case is matched with
@@ -76,6 +79,18 @@ public static class MongoObjectId
     public static string FromGuid(Guid id) => id.ToString("N").Substring(0, 24);
 
     /// <summary>
+    /// A fresh uuid whose <see cref="FromGuid"/> is what <paramref name="id"/> is served as (<see cref="Coerce"/>), for
+    /// a row that keeps no legacy id: it is found by the id it was uploaded with as by its own
+    /// (<see cref="TryGetUploadedIdRange"/>).
+    /// </summary>
+    public static Guid NewRowId(string id) =>
+        Guid.ParseExact(Coerce(id) + RandomNumberGenerator.GetHexString(8, lowercase: true), "N");
+
+    /// <summary>The uuid range that holds each <see cref="NewRowId"/> of <paramref name="id"/>. False for an empty id.</summary>
+    public static bool TryGetUploadedIdRange(string? id, out Guid low, out Guid high) =>
+        TryGetGuidPrefixRange(Coerce(id), out low, out high);
+
+    /// <summary>
     /// A fresh ObjectId for a record uploaded without an id. Stored as its legacy id, it is the id
     /// every surface puts on the wire verbatim, so later lookups and write-back resolve it directly.
     /// </summary>
@@ -123,11 +138,23 @@ public static class MongoObjectId
         if (Guid.TryParse(id, out var guid))
             return FromGuid(guid);
 
-        // Any other id hashes to a stable 24-hex value so the wire is always AAPS-safe. The hash
-        // does not reverse; a stored record is found by it only by hashing candidate legacy ids, see
-        // ILegacyKeyedRepository.GetByLegacyIdHashAsync and ResolveHashedLegacyIdsAsync.
+        // Any other id hashes to a stable 24-hex value so the wire is always AAPS-safe.
         var hash = SHA256.HashData(Encoding.UTF8.GetBytes(id));
-        return Convert.ToHexStringLower(hash.AsSpan(0, 12));
+        return Convert.ToHexStringLower(hash.AsSpan(0, Length / 2));
+    }
+
+    /// <summary>
+    /// <see cref="Coerce"/> of <paramref name="id"/> where that does not turn back into the id, so a record is found by
+    /// it only where it is stored beside the key; otherwise null. A hash never turns back, nor does the prefix of a
+    /// uuid that is not <see cref="IsGuidPrefixShaped"/> or that is written another way than a legacy id is stored.
+    /// </summary>
+    public static string? HashOf(string? id)
+    {
+        if (string.IsNullOrEmpty(id) || IsObjectId(id))
+            return null;
+
+        var wireId = Coerce(id);
+        return LegacyIdCase.IsUuidShaped(id) && IsGuidPrefixShaped(wireId) ? null : wireId;
     }
 
     /// <summary>

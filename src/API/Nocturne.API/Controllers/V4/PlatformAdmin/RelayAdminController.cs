@@ -42,8 +42,12 @@ public class RelayAdminController(
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status429TooManyRequests)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status502BadGateway)]
-    public async Task<IActionResult> ConnectRelay(CancellationToken ct) =>
-        await connector.StartAsync(ct) switch
+    public async Task<IActionResult> ConnectRelay(CancellationToken ct)
+    {
+        if (await HttpContext.IsSessionCallerInactiveAsync(ct))
+            return Challenge();
+
+        return await connector.StartAsync(ct) switch
         {
             RelayStartRefusal.None => Ok(await status.GetAsync(ct)),
             RelayStartRefusal.RateLimited => this.ProblemWithCode(
@@ -55,6 +59,7 @@ public class RelayAdminController(
             _ => this.ProblemWithCode(
                 RelayProblemCodes.Refused, "The relay refused to start a connect.", StatusCodes.Status502BadGateway),
         };
+    }
 
     /// <summary>
     /// Fetches the entitlement token now rather than on the server's schedule, for a plan that was
@@ -90,6 +95,9 @@ public class RelayAdminController(
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<IActionResult> SetRelaySignIn([FromBody] RelaySignInSwitchRequest request, CancellationToken ct)
     {
+        if (await HttpContext.IsSessionCallerInactiveAsync(ct))
+            return Challenge();
+
         await signInSwitch.SetAsync(request.On, ct);
         await signIn.ReconcileProviderAsync(await store.ReadAsync(ct), ct, refreshDiscovery: false);
         return NoContent();

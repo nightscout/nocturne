@@ -99,6 +99,21 @@ internal interface IPumpTransitionRecords
     /// <summary>When the stored suspends already read, the batch's among them, are dated.</summary>
     IReadOnlyCollection<DateTime> Suspends { get; }
 
+    /// <summary>The runs of suspended statuses around the transitions that a resume event is dated inside.</summary>
+    IReadOnlyCollection<ResumedRun> ResumedRuns { get; }
+
+    /// <summary>
+    /// The suspensions a status ended that a resume event of the batch is dated inside, and no person set the end of. The
+    /// resume cuts them; nothing else reads their end as a record's.
+    /// </summary>
+    IReadOnlySet<StateSpan> EndedByAStatus { get; }
+
+    /// <summary>
+    /// The spans ended at their own start because their status repeated a suspension
+    /// (<see cref="PumpSuspensionFold.EndRepeated"/>), of the suspends of the batch, which repeat none now. They open again.
+    /// </summary>
+    IReadOnlySet<StateSpan> Repeated { get; }
+
     /// <summary>
     /// The first stored resume after each of <paramref name="inside"/>, transitions dated inside an ended suspension:
     /// the one that ended that suspension when a resume did, or the resume of a suspend dated inside it. Also the
@@ -131,7 +146,7 @@ internal interface IPumpTransitionRecords
     /// <summary>
     /// The stored resume that ends the suspension <paramref name="suspend"/> opens when no other record would: the
     /// first after it, when the stored record next after it is a suspend with no span to end it, or, of a status, when a
-    /// person deleted its span.
+    /// person deleted its span, it is dated past the end of a suspension the fold cuts, or a resume event ended its run.
     /// </summary>
     PumpModeSpanClock.Transition? StoredResumeOf(PumpTransition.Suspend suspend);
 

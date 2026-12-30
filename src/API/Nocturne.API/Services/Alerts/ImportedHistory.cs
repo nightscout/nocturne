@@ -96,7 +96,7 @@ public sealed class ImportedHistory(
         var ids = writers.OfType<Guid>().ToHashSet();
         if (ids.Count == 0)
             return new Dictionary<Guid, OAuthGrantRecord>();
-        return (await grants.ListForConnectionsAsync(null, ids, ct))
+        return (await grants.ListForConnectionsAsync([], ids, ct))
             .Where(ConnectionKeys.NamesConnection)
             .ToDictionary(g => g.Id);
     }

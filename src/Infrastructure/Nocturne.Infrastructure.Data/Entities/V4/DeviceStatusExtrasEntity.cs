@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 
+using Nocturne.Core.Constants;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.Infrastructure.Data.Entities.V4;
@@ -10,8 +11,13 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.DeviceStatusExtras
 /// </summary>
 [Table("device_status_extras")]
-public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified
+public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletable, ISystemTimestamped, IIdentified, ISourcedEntity, IObservationTimestamped, IWriteBackSentId, IWriterStamped
 {
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("write_back_sent_id")]
+    public string? WriteBackSentId { get; set; }
+
     /// <summary>
     /// The unique identifier of the tenant this record belongs to.
     /// </summary>
@@ -19,7 +25,8 @@ public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletabl
     public Guid TenantId { get; set; }
 
     /// <summary>
-    /// Primary key - UUID Version 7 for time-ordered, globally unique identification
+    /// Primary key: a UUID Version 7, or, for a status with no snapshot, one that begins with the id it was
+    /// uploaded with (<see cref="Nocturne.Core.Models.MongoObjectId.NewRowId"/>).
     /// </summary>
     [Key]
     public Guid Id { get; set; }
@@ -29,7 +36,7 @@ public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletabl
     /// <see cref="IV4Entity.CorrelationId"/> this is non-nullable and is the row's only identity
     /// besides <see cref="Id"/>: an extras row is pure decomposition leftover with no legacy id,
     /// and the decomposer skips it when the batch has no correlation, so every row has one. Reads,
-    /// deletes and both dedup passes key on it, which the nullable interface member cannot express
+    /// deletes and the dedup passes but the one by the uploaded id (<c>FindUploadedAsync</c>) key on it, which the nullable interface member cannot express
     /// — hence this entity stays outside <see cref="IV4Entity"/>.
     /// </summary>
     [AuditIgnored]
@@ -43,8 +50,20 @@ public class DeviceStatusExtrasEntity : ITenantScoped, IAuditable, ISoftDeletabl
     public DateTime Timestamp { get; set; }
 
     /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceStatusExtras.Device"/>
-    [Column("device")]
+    [Column("device", TypeName = "text")]
+    [MaxLength(RecordColumnLengths.Provenance)]
+    [FitToColumn]
     public string? Device { get; set; }
+
+    /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceStatusExtras.DataSource"/>
+    [Column("data_source")]
+    [MaxLength(RecordColumnLengths.Provenance)]
+    public string? DataSource { get; set; }
+
+    /// <inheritdoc />
+    [AuditIgnored]
+    [Column("writer_grant_id")]
+    public Guid? WriterGrantId { get; set; }
 
     /// <inheritdoc cref="Nocturne.Core.Models.V4.DeviceStatusExtras.UtcOffset"/>
     [Column("utc_offset")]

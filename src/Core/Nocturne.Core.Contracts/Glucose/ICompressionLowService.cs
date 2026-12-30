@@ -19,10 +19,12 @@ public interface ICompressionLowService
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Get a single suggestion with glucose entries for charting
+    /// Get a single suggestion with glucose entries for charting. The list of treatments is empty unless
+    /// <paramref name="withTreatments"/> says that the reader may see them.
     /// </summary>
     Task<CompressionLowSuggestionWithEntries?> GetSuggestionWithEntriesAsync(
         Guid id,
+        bool withTreatments,
         CancellationToken cancellationToken = default);
 
     /// <summary>

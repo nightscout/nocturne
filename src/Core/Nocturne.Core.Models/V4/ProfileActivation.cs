@@ -77,7 +77,7 @@ public class ProfileActivation : V4RecordBase, IDeviceAttributed, ISyncIdentifie
     /// <summary>The shift in milliseconds, as uploaded once converted from its unit; not reduced to a day.</summary>
     public long TimeshiftMs { get; set; }
 
-    /// <summary>The length asked for; null or zero for a permanent activation.</summary>
+    /// <summary>The length asked for; null or zero for a permanent activation, below zero for one never in force (<see cref="IsNeverInForce"/>).</summary>
     public long? RequestedDurationMs { get; set; }
 
     /// <summary>The requested activation an effective one confirms; several may confirm the same one.</summary>
@@ -102,6 +102,16 @@ public class ProfileActivation : V4RecordBase, IDeviceAttributed, ISyncIdentifie
     /// <summary>A connector's upstream key; see the remarks.</summary>
     public string? SyncIdentifier { get; set; }
 
+    /// <summary>
+    /// Whether the reader may not know <see cref="V4RecordBase.DataSource"/>. It is held all the same, since the source
+    /// decides which activation applies, and is served as <see cref="ServedDataSource"/>.
+    /// </summary>
+    public bool SourceWithheld { get; set; }
+
+    /// <summary>The source as the reader is told it.</summary>
+    [JsonIgnore]
+    public string? ServedDataSource => SourceWithheld ? null : DataSource;
+
     public Guid? DeviceId { get; set; }
 
     public Guid? PatientDeviceId { get; set; }
@@ -109,9 +119,17 @@ public class ProfileActivation : V4RecordBase, IDeviceAttributed, ISyncIdentifie
     [JsonIgnore]
     public bool IsTemporary => RequestedDurationMs is > 0;
 
-    /// <summary>Whether it ends on its own: temporary, or ended by a person.</summary>
+    /// <summary>
+    /// Whether it was sent with a length below zero, so it applies at no moment and ends no other. Nightscout 15.0.9
+    /// (<c>lib/profilefunctions.js</c>) does so for minutes below zero. It does not read milliseconds below zero sent
+    /// alone, and the switch is then permanent there; here they are a length like any other.
+    /// </summary>
     [JsonIgnore]
-    public bool IsBounded => IsTemporary || EndedAt is not null;
+    public bool IsNeverInForce => RequestedDurationMs is < 0;
+
+    /// <summary>Whether it ends on its own: temporary, never in force, or ended by a person.</summary>
+    [JsonIgnore]
+    public bool IsBounded => IsTemporary || IsNeverInForce || EndedAt is not null;
 }
 
 /// <summary>

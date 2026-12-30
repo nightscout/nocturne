@@ -387,9 +387,10 @@ public class RecentActivityPublishTests : IDisposable
         new SettableTenantAccessor(),
         keys ?? new DecomposedActivityKeys(_context.AsFactory(), TimeProvider.System),
         Mock.Of<IProfileActivationRepository>(),
-        new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
+        ProfileActivationTestDeps.Writer(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution()),
         Mock.Of<IBasalScheduleRepository>(),
         Mock.Of<ITherapySettingsRepository>(),
+        TestAuditHorizon.NeverPurged(),
         new AuditContext(),
         new PublishSkipTally(),
         Mock.Of<IDocumentProcessingService>(), NullLogger<MetadataPublisher>.Instance);

@@ -211,6 +211,25 @@ public class DeviceEventController(
         => ApplyAttributionAsync(model, request, existing.PatientDeviceId, ct);
 
     /// <inheritdoc/>
+    protected override Task<DeviceEvent> UpdateRecordAsync(DeviceEvent existing, DeviceEvent model, CancellationToken ct) =>
+        treatments.EditPumpEventsAsync([(existing, model)], () => base.UpdateRecordAsync(existing, model, ct));
+
+    /// <inheritdoc/>
+    protected override async Task<DeviceEvent> CreateRecordAsync(DeviceEvent model, CancellationToken ct) =>
+        await treatments.EditPumpEventsAsync(await StoredAsync([model], ct), () => base.CreateRecordAsync(model, ct));
+
+    /// <inheritdoc/>
+    protected override async Task<DeviceEvent[]> WriteBulkAsync(
+        IReadOnlyList<UpsertDeviceEventRequest> requests, IReadOnlyList<DeviceEvent> models, CancellationToken ct) =>
+        await treatments.EditPumpEventsAsync(await StoredAsync(models, ct), () => base.WriteBulkAsync(requests, models, ct));
+
+    /// <summary>The stored events that a create of <paramref name="models"/> updates, each with the last one sent for it.</summary>
+    private async Task<IReadOnlyCollection<(DeviceEvent Stored, DeviceEvent Sent)>> StoredAsync(
+        IReadOnlyCollection<DeviceEvent> models, CancellationToken ct) =>
+        [.. (await ((IDeviceEventRepository)Repository).FindUpsertTargetsAsync(models, ct)).Select(e => (e.Stored, e.Sent))
+            .GroupBy(e => e.Stored.Id).Select(g => g.Last())];
+
+    /// <inheritdoc/>
     protected override async Task DeleteRecordAsync(Guid id, CancellationToken ct)
     {
         await base.DeleteRecordAsync(id, ct);
@@ -226,6 +245,7 @@ public class DeviceEventController(
         EventType = request.EventType,
         Notes = request.Notes,
         SyncIdentifier = request.SyncIdentifier,
+        InlineSite = request.Site?.ForCreate(),
     }.WithHeaderFrom(request);
 
     protected override DeviceEvent MapUpdateToModel(Guid id, UpsertDeviceEventRequest request, DeviceEvent existing) => new DeviceEvent
@@ -240,6 +260,7 @@ public class DeviceEventController(
         LegacyId = existing.LegacyId,
         CreatedAt = existing.CreatedAt,
         AdditionalProperties = existing.AdditionalProperties,
+        InlineSite = request.Site?.ForUpdate(),
     }.WithHeaderFrom(request);
 
     /// <inheritdoc/>
@@ -302,10 +323,12 @@ public class DeviceEventController(
             return refusal;
 
         var repository = (IDeviceEventRepository)Repository;
+        Guid[] ids = await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [];
         var deleted = await this.AnnouncingRowsAsync(
-            typeof(DeviceEvent),
-            async () => await repository.FindBySyncIdentifierAsync(dataSource, syncIdentifier, ct) is { } stored ? [stored.Id] : [],
+            typeof(DeviceEvent), ids,
             () => repository.DeleteBySyncIdentifierAsync(dataSource, syncIdentifier, WriteOrigin.Live, ct), ct);
+        if (deleted > 0)
+            await treatments.SettleDeletedPumpEventsAsync(ids);
         return deleted > 0 ? NoContent() : NotFound();
     }
 }

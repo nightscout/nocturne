@@ -228,6 +228,24 @@ describe("createStaticChartView", () => {
     expect(engine.hasScheduledBasal).toBe(true);
   });
 
+  it("draws the scheduled basal line across a gap in what is known of the delivery", () => {
+    const engine = engineFor({
+      basalSeries: [
+        { timestamp: at(0), scheduledRate: 0.8, origin: BasalDeliveryOrigin.Unknown },
+        { timestamp: at(30), scheduledRate: 1.2, origin: BasalDeliveryOrigin.Unknown },
+        { timestamp: at(60), rate: 1.2, scheduledRate: 1.2, origin: BasalDeliveryOrigin.Inferred },
+      ],
+    });
+
+    expect(engine.scheduledBasalData).toEqual([
+      { timestamp: at(0), rate: 0.8 },
+      { timestamp: at(30), rate: 1.2 },
+      { timestamp: at(60), rate: 1.2 },
+      { timestamp: TO, rate: 1.2 },
+    ]);
+    expect(engine.basalGaps).toHaveLength(2);
+  });
+
   // curveStepAfter draws a step only towards a following point in the same run, so
   // a run of one scheduled point needs the closing point to draw at all.
   it("closes a one-point scheduled run where the schedule ends", () => {
@@ -351,6 +369,14 @@ describe("createStaticChartView", () => {
     });
 
     expect(engine.staleBasalData).toBeNull();
+  });
+
+  it("judges the basal of a past window at that window's end, not at now", () => {
+    const dayLater = TO + 24 * 60 * MINUTE;
+    const engine = engineFor({ lastPumpSyncMills: TO - 2 * MINUTE }, undefined, dayLater);
+
+    expect(engine.staleBasalData).toBeNull();
+    expect(engine.finders.isStaleBasalTime(new Date(TO))).toBe(false);
   });
 
   it("reads the pump mode of the latest span when none is active now", () => {

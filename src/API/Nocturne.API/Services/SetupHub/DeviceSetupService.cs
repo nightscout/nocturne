@@ -1,4 +1,3 @@
-using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Monitoring;
@@ -25,13 +24,14 @@ namespace Nocturne.API.Services.SetupHub;
 /// <see cref="DeviceCatalog"/> entries; the trackers it offers carry the catalogue's wear times.
 /// It takes back only the insulins and trackers it added itself (<see cref="SetupHubAdditionEntity"/>).
 /// </summary>
-public partial class DeviceSetupService(
+public class DeviceSetupService(
     INocturneDbContextFactory contexts,
     IConnectorConfigurationRepository connectorConfigurations,
     IPatientDeviceRepository devices,
     IPatientInsulinRepository insulins,
     IPatientRecordRepository patientRecords,
-    IDeviceReattributionService reattribution,
+    IPatientDeviceHistory deviceHistory,
+    DeviceDateClockResolver deviceDates,
     ITrackerRepository trackers,
     ITrackerConsumableLock consumableLock,
     ITrackerAlertRuleSyncService trackerRuleSync,
@@ -45,7 +45,7 @@ public partial class DeviceSetupService(
 
     /// <summary>
     /// Model names as they appear in connector names, pump status and reading labels, after
-    /// <see cref="Normalise"/>. More specific tokens come first: "tslimmobi" is a Mobi, not an X2.
+    /// <see cref="DeviceCatalog.NormaliseName"/>. More specific tokens come first: "tslimmobi" is a Mobi, not an X2.
     /// </summary>
     private static readonly (string Token, string CatalogId)[] ModelTokens =
     [
@@ -138,12 +138,14 @@ public partial class DeviceSetupService(
             throw new InputRefusedException($"'{catalogId}' is not a CGM or pump in the device catalogue.");
 
         var replaced = (await devices.GetCurrentAsync(ct)).Where(d => d.DeviceCategory == entry.Category).ToList();
-        DateOnly? today = replaced.Count > 0 ? await PatientTodayAsync(ct) : null;
-        foreach (var previous in replaced)
+        DateOnly? today = replaced.Count > 0
+            ? (await deviceDates.ResolveAsync(ct)).LocalDate(time.GetUtcNow().UtcDateTime)
+            : null;
+        foreach (var device in replaced)
         {
-            previous.IsCurrent = false;
-            previous.EndDate = TimeBounds.Later(today, previous.StartDate);
-            await devices.UpdateAsync(previous.Id, previous, WriteOrigin.Live, ct);
+            device.IsCurrent = false;
+            device.EndDate = TimeBounds.Later(today, device.StartDate);
+            await devices.UpdateAsync(device.Id, device, WriteOrigin.Live, ct);
         }
 
         var created = await devices.CreateAsync(new PatientDevice
@@ -159,16 +161,8 @@ public partial class DeviceSetupService(
             StartDate = today,
             IsCurrent = true,
         }, WriteOrigin.Live, ct);
-        await reattribution.ReattributeForDeviceAsync(created, ct);
-    }
 
-    /// <summary>Today on the patient's clock; device usage windows are the patient's local dates.</summary>
-    private async Task<DateOnly> PatientTodayAsync(CancellationToken ct)
-    {
-        var zone = TimeZoneInfo.TryFindSystemTimeZoneById(await therapySettings.GetTimezoneAsync(ct: ct) ?? "", out var found)
-            ? found
-            : TimeZoneInfo.Utc;
-        return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(time.GetUtcNow().UtcDateTime, zone));
+        await deviceHistory.ExplainWrittenAsync([.. replaced.Select(d => d.Id), created.Id], ct);
     }
 
     /// <summary>
@@ -289,8 +283,8 @@ public partial class DeviceSetupService(
     }
 
     /// <summary>
-    /// Deletes a tracker this item created, with its record, in one transaction under the consumable
-    /// lock. A tracker the owner had before is never touched.
+    /// Deletes a tracker this item created, with its managed rules and its record, in one transaction under the
+    /// consumable lock. A tracker the owner had before is never touched.
     /// </summary>
     /// <exception cref="InputRefusedException">No tracker of that kind is offered for the recorded devices.</exception>
     /// <exception cref="ConflictRefusedException">The tracker was not created here.</exception>
@@ -301,24 +295,24 @@ public partial class DeviceSetupService(
             {
                 var (offer, _) = await OfferAsync(kind, token, tx, unit.Context);
                 if (offer.State == TrackerOfferState.Off)
-                    return (Guid?)null;
+                    return null;
                 if (offer.State != TrackerOfferState.AddedHere)
                     throw new ConflictRefusedException("This tracker was there before; change it in tracker settings.");
 
                 var id = offer.DefinitionId!.Value;
+                var rules = await trackerRuleSync.DeleteRulesAsync(unit, id, token);
                 await tx.DeleteDefinitionAsync(id, token);
                 unit.Context.SetupHubAdditions.RemoveRange(await unit.Context.SetupHubAdditions
                     .Where(a => a.ItemKey == SetupHubItemKey.Devices && a.RecordId == id)
                     .ToListAsync(token));
                 await unit.Context.SaveChangesAsync(token);
-                return id;
+                return rules;
             },
             standsWithoutCheck: attempt => attempt is null,
             ct);
 
-        // TrackersController.DeleteDefinition gives the order: the definition, then its rules.
-        if (removed is { } definitionId)
-            await trackerRuleSync.DeleteRulesForDefinitionAsync(definitionId, CancellationToken.None);
+        if (removed is not null)
+            await trackerRuleSync.FinishAsync(removed, CancellationToken.None);
     }
 
     /// <summary>The offer of <paramref name="kind"/> and the tracker it stands for.</summary>
@@ -359,7 +353,10 @@ public partial class DeviceSetupService(
         await using var db = await contexts.CreateAsync(ct);
         db.SetupHubAdditions.Add(new SetupHubAdditionEntity
         {
-            Id = Guid.CreateVersion7(), ItemKey = SetupHubItemKey.Devices, RecordKind = kind, RecordId = recordId,
+            Id = Guid.CreateVersion7(),
+            ItemKey = SetupHubItemKey.Devices,
+            RecordKind = kind,
+            RecordId = recordId,
         });
         await db.SaveChangesAsync(ct);
     }
@@ -419,7 +416,8 @@ public partial class DeviceSetupService(
             else
             {
                 offers.Add((TrackerOfferKind.InfusionSet, name, true, ConsumableTrackerSpecs.Generic(LegacyConsumableKind.Site)
-                    with { Triggers = [TreatmentTypes.SiteChange, TreatmentTypes.CannulaChange], Ends = null }));
+                    with
+                { Triggers = [TreatmentTypes.SiteChange, TreatmentTypes.CannulaChange], Ends = null }));
                 offers.Add((TrackerOfferKind.Reservoir, name, true, ConsumableTrackerSpecs.Generic(LegacyConsumableKind.Reservoir)));
             }
         }
@@ -531,7 +529,7 @@ public partial class DeviceSetupService(
 
     private static DeviceCatalogEntry? ModelIn(string text, DeviceCategory category)
     {
-        var normalised = Normalise(text);
+        var normalised = DeviceCatalog.NormaliseName(text);
         return ModelTokens
             .Where(t => normalised.Contains(t.Token))
             .Select(t => DeviceCatalog.GetById(t.CatalogId))
@@ -540,16 +538,10 @@ public partial class DeviceSetupService(
 
     private static string? ManufacturerIn(string text, DeviceCategory category)
     {
-        var normalised = Normalise(text);
+        var normalised = DeviceCatalog.NormaliseName(text);
         return ManufacturerTokens
             .Where(t => normalised.Contains(t.Token))
             .Select(t => t.Manufacturer)
             .FirstOrDefault(m => DeviceCatalog.GetByCategory(category).Any(e => e.Manufacturer == m));
     }
-
-    private static string Normalise(string text) =>
-        NonAlphanumeric().Replace(text.ToLowerInvariant().Replace("+", "plus"), "");
-
-    [GeneratedRegex("[^a-z0-9]")]
-    private static partial Regex NonAlphanumeric();
 }

@@ -21,6 +21,7 @@
   import SystemEventMarkers from "./markers/SystemEventMarkers.svelte";
   import TrackerMarkers from "./markers/TrackerMarkers.svelte";
   import BasalInjectionMarkers from "./markers/BasalInjectionMarkers.svelte";
+  import type { MarkerClick } from "./marker-click.js";
   import BgCheckMarkers from "./markers/BgCheckMarkers.svelte";
   import NoteMarkers from "./markers/NoteMarkers.svelte";
   import FluidMarkers from "./markers/FluidMarkers.svelte";
@@ -69,7 +70,7 @@
     plotWidth?: number;
     plotHeight?: number;
     inspection?: ChartInspector;
-    onMarkerClick?: (treatmentId: string) => void;
+    onMarkerClick?: MarkerClick;
     timeHref?: (time: Date | undefined) => string;
     /** Shown in the plot's box until it is drawn. */
     placeholder?: Snippet;
@@ -208,7 +209,7 @@
             <PredictionTrack markStyle="dots" dotRadius={forecastDotRadius(plotWidth, focusMs)} />
             <IobCobTrack variant="nightscout" {onMarkerClick} />
             <DeviceEventMarkers {onMarkerClick} />
-            <BgCheckMarkers />
+            <BgCheckMarkers {onMarkerClick} />
             <NoteMarkers {onMarkerClick} />
             <ChartHighlight />
           {:else}
@@ -235,8 +236,8 @@
               <DeviceEventMarkers {onMarkerClick} />
               <SystemEventMarkers />
               <TrackerMarkers />
-              <BasalInjectionMarkers />
-              <BgCheckMarkers />
+              <BasalInjectionMarkers {onMarkerClick} />
+              <BgCheckMarkers {onMarkerClick} />
               <FluidMarkers />
               <NoteMarkers {onMarkerClick} />
               <ChartHighlight />

@@ -35,6 +35,7 @@ internal sealed class GlookoSyncContext
         HeartRateMapper = new GlookoHeartRateMapper(connectorSource, TimeMapper, logger);
         SettingsProfileMapper = new GlookoSettingsProfileMapper(connectorSource, logger, clock);
         ClockCheck = new GlookoClockCheck(TimeMapper);
+        RepeatedHourCheck = new GlookoRepeatedHourCheck(TimeMapper);
     }
 
     internal GlookoConnectorConfiguration Config { get; }
@@ -64,6 +65,8 @@ internal sealed class GlookoSyncContext
     /// <summary>Which clock the fields fit that this run read.</summary>
     internal GlookoClockCheck ClockCheck { get; }
 
+    internal GlookoRepeatedHourCheck RepeatedHourCheck { get; }
+
     /// <summary>Glooko's session cookie, which doubles as this run's auth token. Null until authenticated.</summary>
     internal string? SessionCookie { get; set; }
 
@@ -83,9 +86,10 @@ internal sealed class GlookoSyncContext
 
     /// <summary>
     ///     The SSV2 resume cursors this run's scans reached, by resource, awaiting the publish of the
-    ///     records fetched under them.
+    ///     records fetched under them, each with the keys it is stored under.
     /// </summary>
-    internal Dictionary<string, GlookoSsv2Cursor> PendingSsv2Cursors { get; } = new(StringComparer.Ordinal);
+    internal Dictionary<string, (GlookoSsv2Cursor Cursor, IReadOnlyList<string> Keys)> PendingSsv2Cursors { get; } =
+        new(StringComparer.Ordinal);
 
     /// <summary>Whether this SSV2 pass reads on from the stored cursors, rather than a range.</summary>
     internal bool ReadsFromCursors { get; set; }
@@ -122,6 +126,11 @@ internal sealed class GlookoSyncContext
     ///     record, such a feed gives only what changed.
     /// </summary>
     internal HashSet<string> FeedsReadFromCursor { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The SSV2 feeds the current pass reads for a type that is behind: records of a long time ago, which are no news.
+    /// </summary>
+    internal HashSet<string> FeedsCatchingUp { get; } = new(StringComparer.Ordinal);
 
     /// <summary>The foods and meals this run read, but for those of a pass that starts again.</summary>
     internal GlookoFoodCounts FoodCounts { get; set; } = new();

@@ -57,6 +57,8 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
         ApproveRequest,
         Invite,
         StepDown,
+        Pause,
+        Resume,
     }
 
     private sealed record Site(
@@ -170,12 +172,21 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
 
     private async Task<IActionResult> SetPermissionsAsync(Site s, ControllerContext request, params string[] permissions) =>
         await MemberActions(s, request).UpdateMember(
-            await MemberIdAsync(s, s.Target), new UpdateMemberRequest { DirectPermissions = [.. permissions] },
-            TestPublicAccessCache.Create(), _clock, Ct);
+            await MemberIdAsync(s, s.Target), new UpdateMemberRequest { DirectPermissions = [.. permissions] }, _clock, Ct);
 
     private Task<IActionResult> EditNightAsync(Site s, ControllerContext request, params string[] permissions) =>
         RoleActions(s, request).UpdateRole(
-            s.Night, new UpdateRoleRequest("Night", null, [.. permissions]), TestPublicAccessCache.Create(), Ct);
+            s.Night, new UpdateRoleRequest("Night", null, [.. permissions]), Ct);
+
+    private async Task<IActionResult> PauseAsync(Site s, ControllerContext request) =>
+        await MemberActions(s, request).PauseMember(await MemberIdAsync(s, s.Target), Ct);
+
+    private async Task<IActionResult> ResumeAsync(Site s, ControllerContext request) =>
+        await MemberActions(s, request).ResumeMember(await MemberIdAsync(s, s.Target), Ct);
+
+    private Func<Task> PauseCaller(Site s) => async () =>
+        (await Tenants(s).SetMemberPausedAsync(s.Tenant, await MemberIdAsync(s, s.Caller), paused: true, allows: null, caller: null, Ct))
+            .Should().Be(MemberPauseOutcome.Done);
 
     /// <summary>Runs <paramref name="act"/>, which a site administrator may do; what it gives, a caretaker holds too.</summary>
     private Task<IActionResult> RunAsync(Act act, Site s, ControllerContext request) => act switch
@@ -183,11 +194,13 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
         Act.ChangePermissions => SetPermissionsAsync(s, request, Scope.GlucoseRead, Scope.TreatmentsRead),
         Act.Remove => MemberActions(s, request).RemoveMember(s.Target, Ct),
         Act.EditRole => EditNightAsync(s, request, Scope.GlucoseRead, Scope.TreatmentsRead),
-        Act.DeleteRole => RoleActions(s, request).DeleteRole(s.Night, TestPublicAccessCache.Create(), Ct),
+        Act.DeleteRole => RoleActions(s, request).DeleteRole(s.Night, Ct),
         Act.ApproveRequest => RequestActions(s, request).ApproveRequest(
             s.Request, new ApproveMembershipRequestRequest([s.Viewer]), _clock, Ct),
         Act.Invite => MemberActions(s, request).CreateInvite(new CreateMemberInviteRequest { RoleIds = [s.Viewer] }, _clock),
         Act.StepDown => MemberActions(s, request).StepDown(Ct),
+        Act.Pause => PauseAsync(s, request),
+        Act.Resume => ResumeAsync(s, request),
         _ => throw new ArgumentOutOfRangeException(nameof(act), act, null),
     };
 
@@ -201,7 +214,7 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
         var invites = await new MemberInviteRepository(Contexts(s.Tenant)).GetForTenantAsync(s.Tenant, Ct);
         return string.Join(
             " | ",
-            target is null ? "removed" : string.Join(',', target.EffectivePermissions().Order()),
+            target is null ? "removed" : $"{string.Join(',', target.EffectivePermissions().Order())} paused {target.Pause?.At}",
             night is null ? "deleted" : string.Join(',', night.Permissions.Order()),
             request!.Status,
             $"{invites.Count} invites");
@@ -259,6 +272,8 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
     [InlineData(Act.ApproveRequest, StatusCodes.Status200OK)]
     [InlineData(Act.Invite, StatusCodes.Status201Created)]
     [InlineData(Act.StepDown, StatusCodes.Status204NoContent)]
+    [InlineData(Act.Pause, StatusCodes.Status204NoContent)]
+    [InlineData(Act.Resume, StatusCodes.Status204NoContent)]
     public async Task A_caller_who_keeps_their_access_makes_the_change(Act act, int status)
     {
         var s = await SeedAsync("kept");
@@ -273,6 +288,8 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
     [InlineData(Act.DeleteRole)]
     [InlineData(Act.ApproveRequest)]
     [InlineData(Act.Invite)]
+    [InlineData(Act.Pause)]
+    [InlineData(Act.Resume)]
     public async Task A_caller_who_was_lowered_while_the_change_waited_gets_the_refusal_for_missing_access(Act act)
     {
         var s = await SeedAsync("lowered");
@@ -282,6 +299,37 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
         var result = await AfterCallerChangesAsync(s, LowerCaller(s, s.Admin), () => RunAsync(act, s, request));
 
         result.Should().BeOfType<ScopeForbiddenResult>();
+        (await StateAsync(s)).Should().Be(before);
+    }
+
+    [Theory]
+    [InlineData(Act.ChangePermissions)]
+    [InlineData(Act.Remove)]
+    [InlineData(Act.EditRole)]
+    [InlineData(Act.Pause)]
+    [InlineData(Act.Resume)]
+    public async Task A_caller_who_was_paused_while_the_change_waited_is_challenged(Act act)
+    {
+        var s = await SeedAsync("paused");
+        var before = await StateAsync(s);
+        var request = await StartAsync(s, s.Caller);
+
+        var result = await AfterCallerChangesAsync(s, PauseCaller(s), () => RunAsync(act, s, request));
+
+        result.Should().BeOfType<ChallengeResult>();
+        (await StateAsync(s)).Should().Be(before);
+    }
+
+    [Fact]
+    public async Task A_caller_who_was_paused_while_their_invite_waited_makes_none()
+    {
+        var s = await SeedAsync("paused-invite");
+        var before = await StateAsync(s);
+        var request = await StartAsync(s, s.Caller);
+
+        var result = await AfterCallerChangesAsync(s, PauseCaller(s), () => RunAsync(Act.Invite, s, request));
+
+        StatusOf(result).Should().Be(StatusCodes.Status403Forbidden);
         (await StateAsync(s)).Should().Be(before);
     }
 
@@ -408,12 +456,39 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
             s,
             holder => holder.LockTenantOwnersAsync(s.Tenant, Ct),
             async () => (await Roles(s).UpdateRoleAsync(
-                s.Tenant, helpers, "Helpers", null, [Scope.GlucoseRead], KeptByManager, [Scope.FullAccess], editor: null, Ct))!
+                s.Tenant, helpers, "Helpers", null, [Scope.GlucoseRead], new TenantRoleRead("Helpers", null, KeptByManager), [Scope.FullAccess], editor: null, allows: null, Ct))!
                 .Role.Should().NotBeNull(),
             () => RunAsync(Act.Remove, s, request));
 
         result.Should().BeOfType<ScopeForbiddenResult>();
         (await StateAsync(s)).Should().Be(before);
+    }
+
+    /// <summary>The edit changes nothing the caller could not give when it is read, and does once it runs.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_role_edit_is_judged_on_what_the_role_holds_once_it_runs(bool adds)
+    {
+        var s = await SeedAsync("role-now");
+        TenantRoleRead narrow = new("Night", null, [Scope.GlucoseRead]), wide = new("Night", null, [Scope.GlucoseRead, Scope.AuditManage]);
+        var (from, to) = adds ? (wide, narrow) : (narrow, wide);
+        async Task StoreAsync(TenantRoleRead role, TenantRoleRead read) =>
+            (await Roles(s).UpdateRoleAsync(
+                s.Tenant, s.Night, role.Name, null, [.. role.Permissions], read, [Scope.FullAccess], editor: null, allows: null, Ct))!
+                .Ok.Should().BeTrue();
+        await StoreAsync(from, narrow);
+        var request = await StartAsync(s, s.Caller);
+
+        var result = await QueueAsync(
+            s,
+            holder => holder.LockTenantOwnersAsync(s.Tenant, Ct),
+            () => StoreAsync(to, from),
+            () => RoleActions(s, request).UpdateRole(
+                s.Night, new UpdateRoleRequest("Night", null, [.. from.Permissions], new SeenRole("Night", null, [.. to.Permissions])), Ct));
+
+        ShouldRefuse(result, adds ? DoesNotHold(Scope.AuditManage) : HttpContextExtensions.UngrantablePermissionRemovalDetail);
+        (await Members(s.Tenant).GetRoleAsync(s.Tenant, s.Night, Ct))!.Permissions.Should().BeEquivalentTo(to.Permissions);
     }
 
     [Theory]
@@ -441,14 +516,16 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
     {
         var s = await SeedAsync("access-request");
         var person = await Subjects(s.Tenant).CreateAsync(
-            new NewSubject("access-request-person", IsActive: false, ApprovalStatus: nameof(ApprovalStatus.Pending)), Ct);
+            new NewSubject(
+                "access-request-person", IsActive: false, ApprovalStatus: nameof(ApprovalStatus.Pending),
+                AccessRequestTenantId: s.Tenant), Ct);
         var request = await StartAsync(s, s.Caller);
         var controller = new AccessRequestController(
             Subjects(s.Tenant), Mock.Of<ISubjectDeletion>(),
             new AccessRequestService(
-                Subjects(s.Tenant), Members(s.Tenant), Roles(s), _clock, NullLogger<AccessRequestService>.Instance,
+                Subjects(s.Tenant), Members(s.Tenant), Mock.Of<ITenantRepository>(), Roles(s), _clock, NullLogger<AccessRequestService>.Instance,
                 TestDirectMembership.Build(Contexts(s.Tenant), _clock)),
-            SettableTenantAccessor.Resolved(s.Tenant), NullLogger<AccessRequestController>.Instance)
+            SettableTenantAccessor.Resolved(s.Tenant), Mock.Of<ITenantRepository>(), NullLogger<AccessRequestController>.Instance)
         {
             ControllerContext = request,
         };
@@ -536,7 +613,7 @@ public class CallerAccessUnderLocksPostgresTests(CallerAccessUnderLocksPostgresT
     private async Task<IActionResult> ChangeOtherAsync(Site s, ControllerContext request, Guid other, bool removes) => removes
         ? await MemberActions(s, request).RemoveMember(other, Ct)
         : await MemberActions(s, request).SetMemberRoles(
-            await MemberIdAsync(s, other), new SetMemberRolesRequest([s.Viewer]), TestPublicAccessCache.Create(), Ct);
+            await MemberIdAsync(s, other), new SetMemberRolesRequest([s.Viewer]), Ct);
 
     /// <summary>A lapse holds a member's own lock and no other, so a change the member makes must not wait for it.</summary>
     [Fact]

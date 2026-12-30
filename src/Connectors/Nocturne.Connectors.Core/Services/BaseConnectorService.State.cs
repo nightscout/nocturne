@@ -161,6 +161,27 @@ public abstract partial class BaseConnectorService<TConfig>
         return owner;
     }
 
+    /// <summary>
+    ///     Since when every record is stored from <paramref name="account"/> (<see cref="AccountRead"/>), or null when the
+    ///     state cannot tell. Call it before the records of a run are published.
+    /// </summary>
+    protected Task<DateTime?> AccountSinceAsync(string? account, CancellationToken cancellationToken) =>
+        string.IsNullOrEmpty(account)
+            ? Task.FromResult<DateTime?>(null)
+            : ReadStateBestEffortAsync<DateTime?>(
+                "tell which account the stored records are from; deleting none", null,
+                async () =>
+                {
+                    var hash = HashUtils.Sha256Hex(account);
+                    if (await VendorStateAsync<AccountRead>(AccountRead.VendorStateKey, cancellationToken) is { } known
+                        && known.Account == hash)
+                        return known.Since;
+
+                    var now = Clock.GetUtcNow().UtcDateTime;
+                    await SetVendorStateAsync(AccountRead.VendorStateKey, new AccountRead(hash, now), cancellationToken);
+                    return now;
+                }, cancellationToken);
+
     /// <summary>Stores <paramref name="value"/> under <paramref name="key"/> in the vendor state, or removes the key when it is the default.</summary>
     protected Task SetVendorStateAsync<T>(string key, T? value, CancellationToken cancellationToken) =>
         State is { } state
@@ -228,6 +249,41 @@ public abstract partial class BaseConnectorService<TConfig>
                 await SetVendorStateAsync(ConnectorTimeZone.VendorStateKey, zone, cancellationToken);
             },
             cancellationToken);
+
+    /// <summary>
+    ///     Keeps <paramref name="person"/> as the one whose data the site holds, or answers why the run must store
+    ///     nothing: the settings name nobody, and the account lists another person than the one kept
+    ///     (<see cref="FollowedPerson"/>). Called before anything is published.
+    /// </summary>
+    /// <remarks>Not best effort: without the store nothing tells whether the person is the same.</remarks>
+    protected async Task<ConnectorSyncReason?> KeepPersonAsync(
+        ListedPerson person, bool named, CancellationToken cancellationToken)
+    {
+        if (State is not { } state)
+            return null;
+
+        var kept = FollowedPerson.FromStored(
+            await state.VendorAsync(ConnectorSource, FollowedPerson.VendorStateKey, cancellationToken));
+        var isOther = !named && kept is not null && !IsSamePerson(kept.Person, person);
+        if (isOther)
+            _logger.LogWarning(
+                "[{ConnectorSource}] The account lists another person than the one whose data is stored; storing nothing",
+                ConnectorSource);
+
+        var next = isOther ? kept! with { Other = person } : new FollowedPerson(person, null);
+        if (next != kept)
+            await SetVendorStateAsync(FollowedPerson.VendorStateKey, next, cancellationToken);
+
+        return isOther ? ConnectorSyncReason.OtherPersonListed : null;
+    }
+
+    /// <summary>
+    ///     Whether the two are one person: by their ids, or by their names when one of them has no id and goes by the
+    ///     name instead.
+    /// </summary>
+    private static bool IsSamePerson(ListedPerson one, ListedPerson other) =>
+        LinkedPerson.IsSame(one.Id, other.Id)
+        || ((one.Id == one.Name || other.Id == other.Name) && LinkedPerson.IsSame(one.Name, other.Name));
 
     /// <summary>
     ///     Whether a cursor reset that re-pulls every data type the connector fetches also clears its

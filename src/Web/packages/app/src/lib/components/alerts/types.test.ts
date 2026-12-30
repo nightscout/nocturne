@@ -10,6 +10,8 @@ import {
   defaultPayload,
   nodeFromApi,
   nodeToApi,
+  keepsStoredSecret,
+  markChannelsSaved,
   markSaved,
   parseRule,
   applyChannelDestination,
@@ -48,7 +50,7 @@ import {
   AlertRuleSeverity,
   ChannelType,
 } from "@nocturne/api-client";
-import type { AlertRuleResponse } from "@nocturne/api-client";
+import type { AlertRuleChannelResponse, AlertRuleResponse } from "@nocturne/api-client";
 
 describe("defaultClientConfig", () => {
   it("returns valid snooze defaults", () => {
@@ -78,6 +80,11 @@ describe("defaultPayload", () => {
       operator: ">=",
       minutes: 10 * 24 * 60,
     });
+  });
+
+  it("starts the levels that run out as at most their limit", () => {
+    expect(defaultPayload("reservoir").reservoir).toEqual({ operator: "<=", value: 10 });
+    expect(defaultPayload("pump_battery").pump_battery).toEqual({ operator: "<=", value: 20 });
   });
 
   it("composite default has a single threshold child", () => {
@@ -178,6 +185,19 @@ describe("a limit from a fact", () => {
     expect(p.value_from).toBeUndefined();
     expect(p.value).toBe(70);
     expect(limitSource(p)).toBe("value");
+  });
+});
+
+describe("a changed limit", () => {
+  it("keeps the offset entered when another fact takes the place of the first", () => {
+    const p: ThresholdCondition = {
+      operator: "<",
+      value_from: { fact: AlertLimitFact.TargetLow, offset: 10 },
+    };
+
+    setLimitSource(p, AlertLimitFact.TargetHigh, 70);
+
+    expect(p.value_from).toEqual({ fact: "target_high", offset: 10 });
   });
 });
 
@@ -632,6 +652,23 @@ describe("parseRule", () => {
     expect(state.channels[1].destinationLabel).toBe("Family channel");
   });
 
+  it("opens a rule as it is stored: off, its closing conditions switched off, and no smart snooze", () => {
+    const state = parseRule({
+      name: "Test",
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      isEnabled: false,
+      autoResolveEnabled: false,
+      autoResolveParams: { type: "threshold", threshold: { operator: ">", value: 80 } },
+      clientConfiguration: {},
+    });
+
+    expect(state.isEnabled).toBe(false);
+    expect(state.autoResolveEnabled).toBe(false);
+    expect(state.autoResolveCondition).not.toBeNull();
+    expect(state.clientConfig.snooze.smartSnooze).toBe(false);
+  });
+
   it("shows and saves no channel for a stored rule that has none", () => {
     const state = parseRule({
       name: "Test",
@@ -670,31 +707,52 @@ describe("applyChannelDestination", () => {
     };
   }
 
-  it("stops reporting a saved secret once the destination is edited", () => {
-    const channel = webhookChannel({ hasSecret: true });
-    applyChannelDestination(channel, "https://elsewhere.example.com/hook");
-    expect(channel.hasSecret).toBe(false);
-    expect(channel.destination).toBe("https://elsewhere.example.com/hook");
+  const STORED = "https://receiver.example.com/hook";
+  const ELSEWHERE = "https://elsewhere.example.com/hook";
+  const storedWebhook = (over: AlertRuleChannelResponse = {}) =>
+    toChannelDef({ channelType: ChannelType.Webhook, destination: STORED, ...over });
+
+  it("keeps the saved secret for the stored address only, also when it is typed back", () => {
+    const channel = storedWebhook({ hasSecret: true });
+    applyChannelDestination(channel, STORED);
+    expect(keepsStoredSecret(channel)).toBe(true);
+    expect(toChannelRequest(channel).secret).toBeUndefined();
+
+    applyChannelDestination(channel, ELSEWHERE);
+    expect(keepsStoredSecret(channel)).toBe(false);
+    expect(toChannelRequest(channel).secret).toBe("");
+
+    applyChannelDestination(channel, STORED);
+    expect(keepsStoredSecret(channel)).toBe(true);
+    expect(toChannelRequest(channel).secret).toBeUndefined();
   });
 
-  it("keeps reporting a saved secret while the destination is unchanged", () => {
-    const channel = webhookChannel({ hasSecret: true });
-    applyChannelDestination(channel, channel.destination ?? "");
-    expect(channel.hasSecret).toBe(true);
+  it("does not bring back a secret that was removed", () => {
+    const channel = storedWebhook({ hasSecret: true });
+    channel.hasSecret = false;
+    applyChannelDestination(channel, ELSEWHERE);
+    applyChannelDestination(channel, STORED);
+    expect(toChannelRequest(channel).secret).toBe("");
   });
 
-  it("leaves the indicator alone when a replacement secret has been typed", () => {
-    const channel = webhookChannel({ hasSecret: true, secret: "typed" });
-    applyChannelDestination(channel, "https://elsewhere.example.com/hook");
-    expect(channel.hasSecret).toBe(true);
+  it("sends a secret typed for the new address", () => {
+    const channel = storedWebhook({ hasSecret: true });
+    applyChannelDestination(channel, ELSEWHERE);
+    channel.secret = "typed";
+    expect(toChannelRequest(channel).secret).toBe("typed");
   });
 
-  it("sends no secret for the new destination after the URL is edited", () => {
-    const state = parseRule(null);
-    state.channels = [webhookChannel({ hasSecret: true })];
-    applyChannelDestination(state.channels[0], "https://elsewhere.example.com/hook");
-    expect(buildBody(state).channels[0].secret).toBe("");
-  });
+  it.each([true, false])(
+    "has end and acknowledge messages as they were once the stored address is back: %s",
+    (sendsFollowUps) => {
+      const channel = storedWebhook({ sendsFollowUps });
+      applyChannelDestination(channel, "https://elsewhere.example.com/hoo");
+      applyChannelDestination(channel, ELSEWHERE);
+      channel.sendsFollowUps = !sendsFollowUps;
+      applyChannelDestination(channel, STORED);
+      expect(channel.sendsFollowUps).toBe(sendsFollowUps);
+    }
+  );
 
   it("turns end and acknowledge messages off once a stored address is edited", () => {
     const channel = toChannelDef({
@@ -786,6 +844,7 @@ describe("buildBody webhook secret", () => {
       {
         channelType: ChannelType.Webhook,
         destination: "https://receiver.example.com/hook",
+        storedDestination: "https://receiver.example.com/hook",
         destinationLabel: "",
         ...over,
       },
@@ -1342,6 +1401,12 @@ describe("the missing-data settings in a save", () => {
     expect(toReplayRule(state, "id", 11).glucoseFreshnessMinutes).toBe(11);
   });
 
+  it.each([true, false])("tells a replay whether the rule passes Do Not Disturb: %s", (passes) => {
+    const state = parseRule({ name: "Low", allowThroughDnd: passes });
+
+    expect(toReplayRule(state, "id", undefined).allowThroughDnd).toBe(passes);
+  });
+
   it("knows whether the rule loaded with a bound of its own", () => {
     expect(parseRule({ name: "Low", glucoseFreshnessMinutes: 20 }).hasStoredFreshnessBound).toBe(
       true
@@ -1359,6 +1424,8 @@ describe("the missing-data settings in a save", () => {
     expect(freshnessIssue(state, options)).toBeNull();
     state.glucoseFreshnessMinutes = max + 1;
     expect(freshnessIssue(state, options)).toBe(`Enter a whole number from ${min} to ${max}.`);
+    state.glucoseFreshnessMinutes = min;
+    expect(freshnessIssue(state, options)).toBeNull();
     state.glucoseFreshnessMinutes = min - 1;
     expect(freshnessIssue(state, options)).not.toBeNull();
     state.glucoseFreshnessMinutes = 2.5;
@@ -1514,6 +1581,138 @@ describe("conditions on a time window", () => {
     };
     setWindowTally(p, "count");
     expect(p.count).toEqual({ operator: ">=", value: 13 });
+  });
+});
+
+describe("markChannelsSaved", () => {
+  const SITE = "https://receiver.example.com/hook";
+  const stopped: AlertRuleChannelResponse = {
+    id: "stored-1",
+    channelType: ChannelType.Webhook,
+    destination: SITE,
+    state: AlertChannelState.Stopped,
+    typedIn: true,
+    hasSecret: true,
+    sendsFollowUps: true,
+    fromLevel: 1,
+    destinationLabel: "Trimmed",
+  };
+  const withChannels = (...channels: ChannelDef[]) => ({ ...parseRule(null), channels });
+  const added = (over: Partial<ChannelDef> = {}): ChannelDef => ({
+    _uid: "row-1",
+    channelType: ChannelType.Webhook,
+    destination: SITE,
+    destinationLabel: "Typed",
+    secret: "typed",
+    ...over,
+  });
+
+  it("gives an unedited row all that the server stored, and keeps its place on the page", () => {
+    const state = withChannels(added());
+    markChannelsSaved(state, structuredClone(state), [stopped]);
+    expect(state.channels[0]).toEqual({
+      ...toChannelDef(stopped),
+      _uid: "row-1",
+      secret: undefined,
+    });
+    expect(toChannelRequest(state.channels[0]).secret).toBeUndefined();
+  });
+
+  it("matches the rows by their order in the save, whatever was removed or added since", () => {
+    const sent = withChannels(added(), added({ _uid: "row-2", destination: "https://b.example" }));
+    const state = withChannels(added({ _uid: "row-3" }), structuredClone(sent.channels[1]));
+    markChannelsSaved(state, sent, [
+      stopped,
+      { ...stopped, id: "stored-2", destination: "https://b.example" },
+    ]);
+    expect(state.channels.map((c) => c.id)).toEqual([undefined, "stored-2"]);
+  });
+
+  it("moves the state with the address when two rows swapped theirs", () => {
+    const active = {
+      ...stopped,
+      id: "stored-2",
+      destination: "https://b.example",
+      state: AlertChannelState.Active,
+    };
+    const state = withChannels(toChannelDef(stopped), toChannelDef(active));
+    applyChannelDestination(state.channels[0], active.destination);
+    applyChannelDestination(state.channels[1], SITE);
+    markChannelsSaved(state, structuredClone(state), [active, stopped]);
+    expect(state.channels.map((c) => [c.id, currentChannelState(c).state])).toEqual([
+      ["stored-2", AlertChannelState.Active],
+      ["stored-1", AlertChannelState.Stopped],
+    ]);
+  });
+
+  it("keeps what was edited while the save ran", () => {
+    const sent = withChannels(added());
+    const edits: Partial<ChannelDef> = {
+      destinationLabel: "Later",
+      secret: "later",
+      sendsFollowUps: false,
+      fromLevel: 2,
+      metadata: { capabilities: ["notify"] },
+    };
+    const state = withChannels(added(edits));
+    sent.channels[0].sendsFollowUps = true;
+    markChannelsSaved(state, sent, [stopped]);
+    expect(state.channels[0]).toMatchObject({ ...edits, id: "stored-1" });
+  });
+
+  it.each<[string, Partial<ChannelDef>]>([
+    ["a new one", {}],
+    ["one for a new address", { hasSecret: true, storedDestination: "https://a.example" }],
+  ])("removes the stored secret when %s is cleared while the save ran", (_, was) => {
+    const sent = withChannels(added(was));
+    const state = withChannels(added({ ...was, secret: "" }));
+    markChannelsSaved(state, sent, [stopped]);
+    expect(toChannelRequest(state.channels[0]).secret).toBe("");
+  });
+
+  it("keeps the replacement of a stored secret, which can no longer be brought back", () => {
+    const was = { hasSecret: true, storedDestination: SITE };
+    const state = withChannels(added({ ...was, secret: "" }));
+    markChannelsSaved(state, withChannels(added(was)), [stopped]);
+    expect(keepsStoredSecret(state.channels[0])).toBe(true);
+  });
+
+  it("keeps a secret that another save stored in between", () => {
+    const state = withChannels(added({ secret: undefined }));
+    markChannelsSaved(state, structuredClone(state), [stopped]);
+    expect(toChannelRequest(state.channels[0]).secret).toBeUndefined();
+  });
+
+  it("does not bring back a secret that was removed while the save ran", () => {
+    const sent = withChannels(added({ secret: undefined, hasSecret: true }));
+    const state = withChannels(added({ secret: "", hasSecret: false }));
+    markChannelsSaved(state, sent, [stopped]);
+    expect(toChannelRequest(state.channels[0]).secret).toBe("");
+  });
+
+  it("keeps an address typed while the save ran, with its secret and without the stored state", () => {
+    const sent = withChannels(added());
+    const state = structuredClone(sent);
+    applyChannelDestination(state.channels[0], "https://later.example");
+    markChannelsSaved(state, sent, [stopped]);
+    const [row] = state.channels;
+    expect(row.destination).toBe("https://later.example");
+    expect(currentChannelState(row).state).toBeUndefined();
+    expect(toChannelRequest(row)).toMatchObject({ secret: "typed", sendsFollowUps: false });
+
+    applyChannelDestination(row, SITE);
+    expect(currentChannelState(row).state).toBe(AlertChannelState.Stopped);
+    expect(row.sendsFollowUps).toBe(true);
+  });
+
+  it.each([
+    ["no channels", undefined],
+    ["another number of channels", []],
+    ["another type of channel", [{ ...stopped, channelType: ChannelType.ResendEmail }]],
+  ])("changes nothing when the answer has %s", (_, answer) => {
+    const state = withChannels(added());
+    markChannelsSaved(state, structuredClone(state), answer);
+    expect(state.channels[0]).toEqual(added());
   });
 });
 

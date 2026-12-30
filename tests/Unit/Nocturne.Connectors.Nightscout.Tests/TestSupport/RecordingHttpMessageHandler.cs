@@ -19,6 +19,8 @@ internal sealed class RecordingHttpMessageHandler(HttpStatusCode statusCode = Ht
     /// <summary>Whether each request carried an <c>api-secret</c> header at all, empty or not.</summary>
     public List<bool> CarriedApiSecret { get; } = [];
 
+    public List<string?> AuthorizationHeaders { get; } = [];
+
     public List<string> Bodies { get; } = [];
 
     public int RequestCount => Uris.Count;
@@ -30,6 +32,9 @@ internal sealed class RecordingHttpMessageHandler(HttpStatusCode statusCode = Ht
     /// the wire.
     /// </summary>
     public Func<int, Exception?>? ThrowFor { get; set; }
+
+    /// <summary>Which requests are recorded and never answered.</summary>
+    public Func<Uri, bool>? Hangs { get; set; }
 
     /// <summary>
     /// Builds the reply from the request's URI, in place of an empty one with the handler's status.
@@ -54,10 +59,14 @@ internal sealed class RecordingHttpMessageHandler(HttpStatusCode statusCode = Ht
         var carried = request.Headers.TryGetValues("api-secret", out var values);
         CarriedApiSecret.Add(carried);
         ApiSecretHeaders.Add(carried ? string.Join(",", values!) : string.Empty);
+        AuthorizationHeaders.Add(request.Headers.Authorization?.ToString());
         Bodies.Add(
             request.Content is null
                 ? string.Empty
                 : await request.Content.ReadAsStringAsync(cancellationToken));
+
+        if (Hangs?.Invoke(request.RequestUri!) == true)
+            await Task.Delay(Timeout.Infinite, cancellationToken);
 
         var toThrow = ThrowFor?.Invoke(Uris.Count);
         if (toThrow is not null)

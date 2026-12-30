@@ -55,7 +55,7 @@ public class AlertRulesControllerConditionValidationTests
             Mock.Of<ISecretEncryptionService>(),
             Rearms.Unannounced(),
             new AlertRuleRetirement(Mock.Of<IExcursionTracker>(), Mock.Of<IExcursionResolutionHandler>(), Mock.Of<IUnevaluableRuleNotice>(), Mock.Of<IAlertSupersessionCheck>()),
-            logger ?? Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System);
+            logger ?? Mock.Of<ILogger<AlertRulesController>>(), TimeProvider.System).AsOwner();
         return (controller, ctx);
     }
 
@@ -493,6 +493,34 @@ public class AlertRulesControllerConditionValidationTests
             null);
 
         issues.Should().BeEmpty();
+    }
+
+    [NativeTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CreateRule_rejects_conditions_past_the_limits_of_a_rule(bool inSnooze)
+    {
+        var (controller, db) = CreateController(new AlertRuleConditionValidator());
+        var conditions = string.Join(',', Enumerable.Repeat(
+            inSnooze
+                ? """{"schema_version":2,"type":"threshold","threshold":{"operator":"<","value":70}}"""
+                : """{"type":"threshold","threshold":{"operator":"<","value":70}}""",
+            AlertRuleLimits.MaxConditions + 1));
+
+        var result = await controller.CreateRule(new CreateAlertRuleRequest
+        {
+            Name = "Low",
+            ConditionType = inSnooze ? AlertConditionType.Threshold : AlertConditionType.Composite,
+            ConditionParams = Json(inSnooze
+                ? """{"schema_version":2,"operator":"<","value":70}"""
+                : $$"""{"schema_version":2,"operator":"or","conditions":[{{conditions}}]}"""),
+            ClientConfiguration = inSnooze
+                ? Json($$$"""{"snooze":{"smartSnooze":true,"conditions":[{{{conditions}}}]}}""")
+                : null,
+        }, CancellationToken.None);
+
+        result.Result.Should().BeOfType<ObjectResult>().Which.StatusCode.Should().Be(400);
+        (await db.AlertRules.CountAsync()).Should().Be(0);
     }
 
     [NativeTheory]

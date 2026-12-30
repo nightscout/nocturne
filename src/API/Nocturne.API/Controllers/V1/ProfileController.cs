@@ -2,12 +2,14 @@ using System.Text.Json;
 using System.Globalization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Services.V4;
 using Nocturne.API.Attributes;
 using Nocturne.API.Configuration;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Platform;
@@ -116,7 +118,7 @@ public class ProfileController : ControllerBase
                 skip: 0,
                 ct: cancellationToken
             );
-            var profilesArray = profiles.ToArray();
+            var profilesArray = PushTargetReadGuard.Redact(profiles, HttpContext!).ToArray();
             if (profilesArray.Length == 0 && await _projectionService.GetProjectedProfileAsync(cancellationToken) is { } projected)
                 profilesArray = [projected];
 
@@ -126,6 +128,7 @@ public class ProfileController : ControllerBase
                 return notModified;
             }
 
+            ProfileStoreLimits.CheckRepeated(profilesArray);
             _logger.LogDebug("Returning {Count} profiles", profilesArray.Length);
             return Ok(profilesArray);
         }
@@ -165,15 +168,18 @@ public class ProfileController : ControllerBase
 
             // Filter before limiting: a find that excludes the newest documents must still
             // surface older matches. Profile history is small, so fetch the route's maximum.
-            var profiles = await _projectionService.GetProfilesAsync(
-                count: 1000,
+            var newestFirst = LegacyReadSort.Of(HttpContext?.Request, "profile").Descending;
+            var pageIsNewest = newestFirst && find.IsEmpty && !find.HasInexactCondition;
+            var profiles = (await _projectionService.GetProfilesAsync(
+                count: pageIsNewest && pageSize > 0 ? pageSize : 1000,
                 skip: 0,
                 ct: cancellationToken
-            );
+            )).ToList();
+            ProfileStoreLimits.CheckRepeated(profiles);
 
-            var ordered = LegacyReadSort.Of(HttpContext?.Request, "profile").Descending ? profiles : profiles.Reverse();
+            var ordered = newestFirst ? profiles : profiles.AsEnumerable().Reverse();
 
-            return Ok(ordered.Where(find.Matches).Take(pageSize).ToArray());
+            return Ok(PushTargetReadGuard.Redact(ordered, HttpContext!).Until(cancellationToken).Where(find.Matches).Take(pageSize).ToArray());
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -187,6 +193,11 @@ public class ProfileController : ControllerBase
     /// <c>_id</c> names a stored profile, or the one it was served under, replaces that profile: the stores
     /// it no longer carries are deleted.
     /// </summary>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout stores each document. Here one sent alone with no id that states what the newest
+    /// stored one holds, but for its dates, stores nothing and is answered with that one. oref0 uploads its profile each
+    /// night unless the one it reads has its numbers as the text it sent, which are served as numbers here for LoopFollow.
+    /// </remarks>
     /// <param name="body">Profile(s) to create or update (single object or array)</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns>Created profiles with assigned IDs as an array</returns>
@@ -228,6 +239,11 @@ public class ProfileController : ControllerBase
                 _documentProcessingService.SanitizeNamed(created, ["created_at"]);
                 StampCreatedAt(created);
             }
+
+            if (profiles is [{ IsValid: not false } only] && string.IsNullOrEmpty(only.Id)
+                && (await _projectionService.GetStoredProfilesAsync(count: 1, ct: cancellationToken)).FirstOrDefault() is { Id: { } newestId } newest
+                && ProfileDecomposer.Restates(only, newest))
+                return Ok(new[] { await _projectionService.GetProfileByIdAsync(newestId, cancellationToken) ?? newest });
 
             var createdProfiles = await _writeService.CreateProfilesAsync(
                 profiles,
@@ -299,7 +315,7 @@ public class ProfileController : ControllerBase
     private static void StampCreatedAt(Profile profile)
     {
         if (string.IsNullOrEmpty(profile.CreatedAt))
-            profile.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
+            profile.FillCreatedAt(DateTime.UtcNow);
     }
 
     /// <summary>
@@ -398,7 +414,7 @@ public class ProfileController : ControllerBase
 
         _logger.LogDebug("Returning current profile with ID: {ProfileId}", profile.Id);
         // Nightscout returns a single object, not an array
-        return Ok(profile);
+        return Ok(PushTargetReadGuard.Redact(profile, HttpContext));
     }
 
     /// <summary>
@@ -451,7 +467,7 @@ public class ProfileController : ControllerBase
             }
 
             _logger.LogDebug("Returning profile with ID: {ProfileId}", spec);
-            return Ok(new[] { profile });
+            return Ok(new[] { PushTargetReadGuard.Redact(profile, HttpContext!) });
         }
         else
         {

@@ -93,6 +93,17 @@ newer version made. If you went back to the older version on purpose, this is
 expected. If not, start the newer version. The `migrate` step of an older
 version does not run on such a database.
 
+<Callout type="warning" title="Version 0.4.1 and older versions erase the health records that Nocturne keeps">
+
+  Newer versions keep a health record that a sync, a connector or a job
+  deleted. Examples are heart rate, steps, sleep and body weight. Version 0.4.1
+  and older versions do not. If you go back to one of them, its first nightly
+  clean-up permanently erases each of these records that was deleted longer ago
+  than the retention time. The default retention time is 30 days. Make a backup
+  of the database before you go back.
+
+</Callout>
+
 A migration can also be in the database but not in the code, and be older than
 the newest migration of the code. This occurs when a migration ran and was then
 removed from the code, for example when developers join it to another migration.

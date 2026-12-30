@@ -748,6 +748,25 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
     }
 
     [Fact]
+    public async Task SetupGate_AnOwnerWhoSignedInAndHoldsNoCredentialAnyMorePutsTheSiteInRecoveryNotBackInSetup()
+    {
+        var seeded = await SeedTenantAsync("signed-in-before");
+        var readingAsNoOne = new Factory(Context, Guid.Empty);
+        await using (var db = await readingAsNoOne.CreateForTenantAsync(seeded.Tenant))
+        {
+            await db.PasskeyCredentials.Where(c => c.SubjectId == seeded.Owner).ExecuteDeleteAsync();
+            await db.Subjects.Where(s => s.Id == seeded.Owner)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastLoginAt, EndNow.AddDays(-1)));
+        }
+
+        (await new TenantMembershipRepository(readingAsNoOne, AccountLinkRoutes.Off)
+                .ReadSetupGateAsync(seeded.Tenant, EndNow, CancellationToken.None))
+            .Should().Be(new SetupGate(HasCredentials: true, RecoveryMode: true));
+        (await new SubjectRepository(readingAsNoOne, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .TenantHasCredentialedMemberAsync(seeded.Tenant, CancellationToken.None)).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task SetupGate_ATenantWhoseMembersHoldNoCredentialStillNeedsSetup()
     {
         var (claimed, provider) = await SeedOwnerWhoSignsInThroughAProviderAsync("claimed");

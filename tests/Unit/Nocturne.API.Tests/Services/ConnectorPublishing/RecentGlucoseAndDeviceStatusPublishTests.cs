@@ -6,6 +6,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
 using Nocturne.API.Tests.Services.DeviceStatuses;
 using Nocturne.API.Tests.Services.Entries;
 using Nocturne.Connectors.Core.Models;
@@ -107,7 +109,13 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
     {
         static Entry Calibration() => new()
         {
-            Id = "cal-edited", Type = "cal", Mills = 1700000000000, Slope = 850, Intercept = 32000, Scale = 1, DataSource = Source,
+            Id = "cal-edited",
+            Type = "cal",
+            Mills = 1700000000000,
+            Slope = 850,
+            Intercept = 32000,
+            Scale = 1,
+            DataSource = Source,
         };
         var publisher = RealGlucosePublisher();
         await publisher.PublishEntriesAsync([Calibration()], Source, WriteOrigin.Live);
@@ -360,7 +368,7 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         It.IsAny<string>(), It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<CancellationToken>()), Times.Never);
 
     private void VerifyFinishedOnce(string id) => _statusKeys.Verify(k => k.FinishWriteAsync(
-        Source, It.Is<IReadOnlyDictionary<string, string>>(f => f.Count == 1 && f[id] == FingerprintOf(Status(id))),
+        Source, It.Is<IReadOnlyDictionary<string, string>>(f => f.Count == 1 && f.ContainsKey(id) && f[id] == FingerprintOf(Status(id))),
         It.IsAny<CancellationToken>()), Times.Once);
 
     [Fact]
@@ -405,12 +413,12 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
     public async Task A_delete_takes_only_the_device_statuses_this_source_stored()
     {
         var publisher = StatusPublisher([], ("mine", null), ("mine", "f"));
-        _deviceStatuses.Setup(d => d.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
+        _deviceStatuses.Setup(d => d.DeleteDeviceStatusHereAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync(true);
 
         (await publisher.DeleteDeviceStatusesAsync(Source, new HashSet<string> { "mine", "theirs" })).Should().Be(1);
 
-        _deviceStatuses.Verify(d => d.DeleteDeviceStatusAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
-        _deviceStatuses.Verify(d => d.DeleteDeviceStatusAsync("mine", It.IsAny<CancellationToken>()), Times.Once);
+        _deviceStatuses.Verify(d => d.DeleteDeviceStatusHereAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        _deviceStatuses.Verify(d => d.DeleteDeviceStatusHereAsync("mine", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     /// <summary>
@@ -478,6 +486,21 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         _createdStatuses.Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task A_status_whose_rewrite_is_refused_does_not_hold_back_the_next_one()
+    {
+        var publisher = StatusPublisher(["ds-refused", "ds"], ("ds-refused", "old"), ("ds", "old"));
+        _deviceStatuses
+            .Setup(d => d.RewriteFromUpstreamAsync(
+                It.Is<IReadOnlyList<DeviceStatus>>(s => s[0].Id == "ds-refused"), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new InputRefusedException(RepresentableInstant.Message));
+
+        (await publisher.PublishRecentDeviceStatusAsync([Status("ds-refused"), Status("ds")], Source, WriteOrigin.Live)).Should().Be(2);
+
+        _rewrittenStatuses.Should().Equal("ds");
+        VerifyFinishedOnce("ds");
+    }
+
     [Theory]
     [MemberData(nameof(StoreFailureTests.StoreFailures), MemberType = typeof(StoreFailureTests))]
     public async Task A_rewrite_that_hits_a_store_failure_reports_the_failure(Exception failure)
@@ -525,9 +548,9 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         new() { Id = id, Type = "sgv", Mills = mills, Sgv = sgv, DataSource = Source };
 
     private static DevicePublisher DevicePublisher(IDeviceStatusService deviceStatuses, IDecomposedDeviceStatusKeys keys) =>
-        new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), new AuditContext(),
+        new(deviceStatuses, Mock.Of<IDeviceEventRepository>(), Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(), new AuditContext(),
             Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPatientDeviceRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-            Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), keys, new PublishSkipTally(),
+            Mock.Of<IUploaderSnapshotRepository>(), Mock.Of<ITreatmentService>(), keys, AidConfigurationDoubles.Recorder(), TimeProvider.System, new PublishSkipTally(),
             new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), NullLogger<DevicePublisher>.Instance);
 
     private GlucosePublisher RealGlucosePublisher()
@@ -542,7 +565,9 @@ public class RecentGlucoseAndDeviceStatusPublishTests : IDisposable
         var entryService = WritingEntryService.Over(sensorGlucose, meterGlucose, calibration, audit);
 
         return new GlucosePublisher(
-            entryService, new DecomposedEntryKeys(ctxFactory, TimeProvider.System), sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
+            entryService, new DecomposedEntryKeys(ctxFactory, TimeProvider.System),
+            new WithdrawnReadings(Mock.Of<IDecomposedEntryKeys>(), NullLogger<WithdrawnReadings>.Instance),
+            sensorGlucose, meterGlucose, calibration, Mock.Of<IPatientDeviceStamper>(),
             audit, new PublishSkipTally(), new SettableTenantAccessor(), Mock.Of<IDocumentProcessingService>(), TimeProvider.System, Mock.Of<IRejectedUploadRecorder>(), NullLogger<GlucosePublisher>.Instance);
     }
 }

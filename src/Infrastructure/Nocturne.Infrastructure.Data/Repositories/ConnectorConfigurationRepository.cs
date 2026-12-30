@@ -6,6 +6,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.Infrastructure.Data.Repositories;
@@ -69,20 +70,63 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
     }
 
     /// <inheritdoc/>
-    public virtual async Task<ConnectorConfigurationRecord> SaveConfigurationAsync(
-        string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy, CancellationToken ct)
+    public virtual Task<ConnectorConfigurationRecord> SaveConfigurationAsync(
+        string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy, CancellationToken ct) =>
+        StoreConfigurationAsync(connectorName, configurationJson, encryptedAddressesJson, secretsJson: null, modifiedBy, ct);
+
+    /// <inheritdoc/>
+    public virtual Task<ConnectorConfigurationRecord> SaveConfigurationWithSecretsAsync(
+        string connectorName, string configurationJson, string? encryptedAddressesJson, string secretsJson, string? modifiedBy,
+        CancellationToken ct) =>
+        StoreConfigurationAsync(connectorName, configurationJson, encryptedAddressesJson, secretsJson, modifiedBy, ct);
+
+    /// <summary>Stores the configuration, and the secrets unless <paramref name="secretsJson"/> is null, which keeps them.</summary>
+    private async Task<ConnectorConfigurationRecord> StoreConfigurationAsync(
+        string connectorName, string configurationJson, string? encryptedAddressesJson, string? secretsJson, string? modifiedBy,
+        CancellationToken ct)
     {
         modifiedBy = Fit(modifiedBy);
         await using var db = await _contexts.CreateAsync(ct);
         if (db.Database.IsNpgsql()
-            && await SaveConfigurationInPlaceAsync(db, connectorName, configurationJson, encryptedAddressesJson, modifiedBy, ct) is { } record)
+            && await SaveConfigurationInPlaceAsync(db, connectorName, configurationJson, encryptedAddressesJson, secretsJson, modifiedBy, readLastModified: null, ct) is { } record)
             return record;
 
-        return await UpsertAsync(db, connectorName, modifiedBy, entity =>
+        return await UpsertAsync(db, connectorName, modifiedBy,
+            entity => SetConfiguration(entity, configurationJson, encryptedAddressesJson, secretsJson), ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task<ConnectorConfigurationRecord?> SaveConfigurationUnchangedAsync(
+        string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy,
+        DateTimeOffset? readLastModified, CancellationToken ct)
+    {
+        modifiedBy = Fit(modifiedBy);
+        await using var db = await _contexts.CreateAsync(ct);
+        if (readLastModified is not null && db.Database.IsNpgsql())
+            return await SaveConfigurationInPlaceAsync(
+                db, connectorName, configurationJson, encryptedAddressesJson, secretsJson: null, modifiedBy, readLastModified, ct);
+
+        var entity = await FindTrackedAsync(db, connectorName, ct);
+        if (entity?.LastModified != readLastModified)
+            return null;
+
+        try
         {
-            entity.ConfigurationJson = ConnectorEnabledKey.CarryOver(configurationJson, entity.ConfigurationJson);
-            entity.EncryptedAddressesJson = encryptedAddressesJson;
-        }, ct);
+            return await WriteAsync(db, entity, connectorName, modifiedBy,
+                row => SetConfiguration(row, configurationJson, encryptedAddressesJson, secretsJson: null), ct);
+        }
+        catch (DbUpdateException ex) when (ex is DbUpdateConcurrencyException || ex.IsUniqueViolation())
+        {
+            return null;
+        }
+    }
+
+    private static void SetConfiguration(
+        ConnectorConfigurationEntity entity, string configurationJson, string? encryptedAddressesJson, string? secretsJson)
+    {
+        entity.ConfigurationJson = ConnectorEnabledKey.CarryOver(configurationJson, entity.ConfigurationJson);
+        entity.EncryptedAddressesJson = encryptedAddressesJson;
+        entity.SecretsJson = secretsJson ?? entity.SecretsJson;
     }
 
     /// <inheritdoc/>
@@ -117,6 +161,38 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
     public virtual Task<ConnectorConfigurationRecord> SaveSecretsAsync(
         string connectorName, string secretsJson, string? modifiedBy, CancellationToken ct) =>
         UpsertAsync(connectorName, Fit(modifiedBy), entity => entity.SecretsJson = secretsJson, ct);
+
+    /// <inheritdoc/>
+    public virtual async Task<bool> ReplaceSecretsAsync(
+        string connectorName, string readSecretsJson, string secretsJson, string? modifiedBy, CancellationToken ct)
+    {
+        modifiedBy = Fit(modifiedBy);
+        await using var db = await _contexts.CreateAsync(ct);
+        var name = ConnectorNames.Canonical(connectorName);
+        var now = _time.GetUtcNow();
+        if (db.Database.IsNpgsql())
+        {
+            return await db.Database.ExecuteSqlInterpolatedAsync($"""
+                UPDATE connector_configurations
+                SET secrets = {secretsJson}::jsonb,
+                    last_modified = {now},
+                    modified_by = {modifiedBy},
+                    sys_updated_at = {now.UtcDateTime}
+                WHERE tenant_id = {db.TenantId} AND connector_name = {name}
+                    AND secrets = {readSecretsJson}::jsonb
+                """, ct) > 0;
+        }
+
+        var entity = await FindTrackedAsync(db, name, ct);
+        if (entity is null || entity.SecretsJson != readSecretsJson)
+            return false;
+
+        entity.SecretsJson = secretsJson;
+        entity.LastModified = now;
+        entity.ModifiedBy = modifiedBy;
+        await db.SaveChangesAsync(ct);
+        return true;
+    }
 
     /// <inheritdoc/>
     public virtual async Task<ConnectorConfigurationRecord> SetActiveAsync(
@@ -301,12 +377,22 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
         if (slots.HasFlag(ConnectorStateSlots.Resume))
             config.ResumeStateJson = null;
         if (slots.HasFlag(ConnectorStateSlots.Vendor))
-            config.VendorStateJson = ReadObject(config.VendorStateJson)[ConnectorVendorStateKeys.ProfileZones] is { } zones
-                && ConnectorProfileZone.TryReadList(zones, out _)
-                ? new JsonObject { [ConnectorVendorStateKeys.ProfileZones] = zones.DeepClone() }.ToJsonString()
-                : null;
+            config.VendorStateJson = KeptOf(ReadObject(config.VendorStateJson)) is { Count: > 0 } kept ? kept.ToJsonString() : null;
         await db.SaveChangesAsync(ct);
         return true;
+    }
+
+    /// <summary>What clearing the vendor state keeps (<see cref="ConnectorVendorStateKeys"/>).</summary>
+    private static JsonObject KeptOf(JsonObject state)
+    {
+        var kept = new JsonObject();
+        if (state[ConnectorVendorStateKeys.ProfileZones] is { } zones && ConnectorProfileZone.TryReadList(zones, out _))
+            kept[ConnectorVendorStateKeys.ProfileZones] = zones.DeepClone();
+        if (state[ConnectorVendorStateKeys.ApprovedAddresses] is { } approved)
+            kept[ConnectorVendorStateKeys.ApprovedAddresses] = approved.DeepClone();
+        if (state[ConnectorVendorStateKeys.ReadMode] is { } readMode)
+            kept[ConnectorVendorStateKeys.ReadMode] = readMode.DeepClone();
+        return kept;
     }
 
     private static IReadOnlyDictionary<string, DateTime> ReadMarks(string? json) =>
@@ -346,12 +432,13 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
     /// Stores the configuration on PostgreSQL in one statement that keeps the stored <c>enabled</c>
     /// key, whatever the document carries, so a toggle committed first is never undone by a save
     /// that read the configuration before it. A stored row with no key takes the document's, as
-    /// <see cref="ConnectorEnabledKey.CarryOver"/> does. Null when the connector has no row. A row deleted
+    /// <see cref="ConnectorEnabledKey.CarryOver"/> does. Null when the connector has no row, or
+    /// <paramref name="readLastModified"/> is given and is not when it was last modified. A row deleted
     /// after the update matched it throws, as in <see cref="SetEnabledInPlaceAsync"/>.
     /// </summary>
     private async Task<ConnectorConfigurationRecord?> SaveConfigurationInPlaceAsync(
-        NocturneDbContext db, string connectorName, string configurationJson, string? encryptedAddressesJson, string? modifiedBy,
-        CancellationToken ct)
+        NocturneDbContext db, string connectorName, string configurationJson, string? encryptedAddressesJson, string? secretsJson,
+        string? modifiedBy, DateTimeOffset? readLastModified, CancellationToken ct)
     {
         var name = ConnectorNames.Canonical(connectorName);
         var now = _time.GetUtcNow();
@@ -371,10 +458,12 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
                               LIMIT 1),
                              jsonb_build_object()),
                 encrypted_addresses = {encryptedAddressesJson}::jsonb,
+                secrets = coalesce({secretsJson}::jsonb, secrets),
                 last_modified = {now},
                 modified_by = {modifiedBy},
                 sys_updated_at = {now.UtcDateTime}
             WHERE tenant_id = {db.TenantId} AND connector_name = {name}
+                AND last_modified = coalesce({readLastModified}::timestamptz, last_modified)
             """, ct);
         return updated == 0 ? null : await ReadWrittenAsync(db, name, ct);
     }
@@ -411,6 +500,17 @@ public class ConnectorConfigurationRepository : IConnectorConfigurationRepositor
         CancellationToken ct)
     {
         var entity = await FindTrackedAsync(db, connectorName, ct);
+        return await WriteAsync(db, entity, connectorName, modifiedBy, change, ct);
+    }
+
+    private async Task<ConnectorConfigurationRecord> WriteAsync(
+        NocturneDbContext db,
+        ConnectorConfigurationEntity? entity,
+        string connectorName,
+        string? modifiedBy,
+        Action<ConnectorConfigurationEntity> change,
+        CancellationToken ct)
+    {
         if (entity is null)
         {
             entity = new ConnectorConfigurationEntity
