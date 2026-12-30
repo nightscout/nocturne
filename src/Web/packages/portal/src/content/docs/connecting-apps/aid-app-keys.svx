@@ -102,14 +102,26 @@ When you end an override early in Trio, Trio asks Nocturne to delete the old rec
 This key does not allow that request, so the old override can stay active until its planned end.
 To remove it, open the [Treatment log](/docs/reports/treatments), select **Overrides**, and delete it.
 
+## LoopFollow
+
+LoopFollow only reads. Set **All health data** to **No access** first, and then set these four to **Read**:
+
+- **Blood glucose**
+- **Treatments**
+- **Device status**
+- **Therapy settings**
+
+The first setup of LoopFollow asks only for the address of your site.
+After it, open **Menu**, then **Settings**, and select **Nightscout**. Enter the token as **Access Token**.
+LoopFollow says "OK" or "Connected" also when the token is wrong or missing. Make sure that it shows a glucose number.
+
 ## Apps that make their own token
 
-LoopFollow uses your key one time, to make a token of its own. Then it reads with that token.
-This needs a key with **All permissions**.
+An app can use a key with **All permissions** one time, to make a token of its own. Then it reads with that token.
 
 The token is separate from the key:
 
-- **The token continues to work after you revoke the key.** LoopFollow does not stop when you replace the key.
+- **The token continues to work after you revoke the key.** The app does not stop when you replace the key.
 - **To stop the token, revoke it.** See [Revoke a key or a token](#revoke-a-key-or-a-token).
 - **If somebody else got the key, revoke the key first. Then revoke the tokens of all apps.** A key with **All permissions** can read the token of each app, also of an app that used another key. Then do the setup of each app again with a new key.
 
@@ -118,8 +130,6 @@ The token is separate from the key:
   Any key with **All permissions** can read the token of each app again. Keep such a key secret.
 
 </Callout>
-
-If LoopFollow cannot read your data after its setup, revoke its old token and do the setup again.
 
 ## All permissions
 

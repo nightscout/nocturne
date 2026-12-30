@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { TOKEN_APPS, type TokenApp, type TokenAppId } from "@nocturne/app/constants/token-apps";
 import manifest from "@nocturne/screenshots/manifest.json";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -34,7 +36,7 @@ const pairs = (text: string, pattern: RegExp) =>
 const states = (text: string) => pairs(text, new RegExp(`([A-Z][\\w &]*) is set to ${LEVEL}`, "g"));
 /** The rows that a text tells the person to set. */
 const changes = (text: string) =>
-  pairs(text, new RegExp(`(?:[Ss]et|, |and) ([A-Z][\\w &]*) to ${LEVEL}`, "g"));
+  pairs(text, new RegExp(`(?:[Ss]et |, and |, | and )([A-Z][\\w &]*) to ${LEVEL}`, "g"));
 const said = ({ body }: StepText) => body.join(" ");
 
 it("is a step for each app of the list, and each read step is for an app of the list", () => {
@@ -67,10 +69,8 @@ describe.each([true, false])("when it is %s that the newest release knows the li
       } else {
         expect(said(text), id).toContain(`Enter ${label} as the label`);
         // The box starts with write access to all health data when the person opens it by hand.
-        const first = rows.some(({ permission }) => permission === "All permissions")
-          ? []
-          : [{ permission: "All health data", level: "No access" }];
-        expect(changes(said(text)), id).toEqual([...first, ...rows]);
+        const first = { permission: "All health data", level: "No access" };
+        expect(changes(said(text)), id).toEqual([first, ...rows]);
       }
     }
   });
@@ -99,31 +99,30 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     }
   });
 
-  it("says where All permissions is only when the person must set it by hand", () => {
-    for (const { id, text } of steps()) {
-      expect(said(text).includes("at the end of the list"), id).toBe(!knows && id === "loopfollow");
-    }
-  });
-
-  it("says of LoopFollow only what is true on a Nocturne site", () => {
-    const token = said(steps().find(({ id }) => id === "loopfollow")!.text);
-    expect(token).toContain("LoopFollow reads the data with this token.");
-    expect(token).not.toMatch(/one time, to make|token of its own/);
-
+  it("says of LoopFollow where the token goes, and to look at the glucose", () => {
     const enter = (id: TokenAppId) =>
-      said(stepText({ id: "x", kind: "enter-site-in-app", product: id }, "followers", SELF));
-    expect(enter("loopfollow")).toContain("Do not revoke this token while you use LoopFollow.");
-    expect(enter("loopfollow")).not.toMatch(/can be revoked|you can revoke|Create one for me/);
-    expect(enter("sugarmate")).not.toContain("revoke");
+      stepText({ id: "x", kind: "enter-site-in-app", product: id }, "followers", SELF);
+    const text = enter("loopfollow");
+    expect(said(text)).toContain("open Menu, then Settings, and select Nightscout");
+    expect(said(text)).toContain("the token as Access Token");
+    expect(said(text)).toContain("asks only for the address, and not for the token");
+    expect(text.fixes[0]).toMatchObject({ problem: "LoopFollow shows no glucose" });
+    expect(text.fixes[0].fix).toContain("Copy the token to Access Token again");
+    expect(said(text)).toContain("also when the token is wrong or missing");
+    expect(said(text)).toContain("open Home, and make sure that it shows a glucose number");
+    expect(JSON.stringify(text)).not.toMatch(/revoke|one time|Create one for me|token is wrong"/);
+    expect(said(enter("sugarmate"))).not.toContain("wrong or missing");
   });
 
-  it("says that it only reads where it does, and what nobody could confirm", () => {
+  it("gives read access only", () => {
     for (const { id, kind, text } of steps()) {
-      const { scopes, confirmed }: TokenApp = TOKEN_APPS[id];
-      const readsOnly = scopes.every((scope) => scope.endsWith(".read"));
-      expect(kind === "create-read-token", id).toBe(readsOnly);
-      expect(text.title.includes("only read"), id).toBe(readsOnly);
-      expect(said(text).includes("could not confirm"), id).toBe(!confirmed);
+      const { scopes }: TokenApp = TOKEN_APPS[id];
+      expect(
+        scopes.every((scope) => scope.endsWith(".read")),
+        id
+      ).toBe(true);
+      expect(kind, id).toBe("create-read-token");
+      expect(text.title, id).toContain("only read");
     }
   });
 
@@ -133,4 +132,16 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     expect(changes(said(text)).at(-1)).toEqual({ permission: "Blood glucose", level: "Read" });
     expect(said(text)).toContain("could not confirm");
   });
+});
+
+it("gives LoopFollow the same access as the page about app keys", () => {
+  const page = readFileSync(
+    resolve(import.meta.dirname, "../../../../content/docs/connecting-apps/aid-app-keys.svx"),
+    "utf8"
+  );
+  const part = page.split("\n## ").find((text) => text.startsWith("LoopFollow\n"))!;
+  const listed = [...part.matchAll(/^- \*\*(.+)\*\*$/gm)].map(([, row]) => row);
+  expect(part).toContain("set these four to **Read**");
+  expect(listed).toEqual(rowsOf("loopfollow").map(({ permission }) => permission));
+  expect(rowsOf("loopfollow").every(({ level }) => level === "Read")).toBe(true);
 });

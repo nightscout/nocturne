@@ -191,8 +191,6 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
   const access = permissionRows(app?.scopes ?? VIEWER_SCOPES);
   const states = formatList(access.map((row) => `${row.permission} is set to ${row.level}`));
   const changes = formatList(access.map((row) => `${row.permission} to ${row.level}`));
-  const full = access.some((row) => row.id === "*");
-  const rest = full ? "That covers all other permissions." : "No other permission is set.";
   // A release that does not know the parameter opens the page without the box. A site can also be
   // newer than the release, so the words for that case fit both.
   const action = {
@@ -205,16 +203,14 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
       ...(RELEASE_KNOWS_GUIDE
         ? [
             app
-              ? `The button opens “Create API token”. The label is ${label}, and ${states}. ${rest} Make sure that this is correct, and then select “Create token”.`
+              ? `The button opens “Create API token”. The label is ${label}, and ${states}. No other permission is set. Make sure that this is correct, and then select “Create token”.`
               : `The button opens “Create API token”. Enter ${label} as the label, and set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
           ]
         : [
             "Open Connectors & apps. If “Create API token” does not open there, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
-            full
-              ? `Enter ${label} as the label, and set ${changes}. It is at the end of the list, and it covers all other permissions. Then select “Create token”.`
-              : `Enter ${label} as the label. Set All health data to No access, and then set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
+            `Enter ${label} as the label. Set All health data to No access, and then set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
           ]),
-      ...(app?.confirmed
+      ...(app
         ? []
         : [
             `We could not confirm all that ${name} reads, so this token gives only a small access. If data is missing in ${name}, create a new token and set only that data to Read.`,
@@ -226,6 +222,14 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
     sees: "A token with a button to copy it.",
     fixes: [
       LOST_TOKEN(action),
+      ...(app && access.length === 1
+        ? [
+            {
+              problem: `Data is missing in ${name}`,
+              fix: "Create a new token and set that data to Read too. Enter the new token in the app, and revoke the old one.",
+            },
+          ]
+        : []),
       ...(RELEASE_KNOWS_GUIDE
         ? [
             {
@@ -1131,31 +1135,17 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
   }),
 
-  "create-app-token": ({ product: known }) => {
-    if (known.id === "loopfollow") {
-      const { body, ...step } = tokenStep(known.id, known.name);
-      return {
-        ...step,
-        title: "Create a token for LoopFollow",
-        body: [
-          ...body,
-          "LoopFollow reads the data with this token. The token can do everything, so use it only for LoopFollow and keep it secret.",
-          KEEP_OPEN(),
-        ],
-      };
-    }
-    return {
-      title: `Create a token for ${known.name}`,
-      body: [
-        "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
-        "Use one token for each app and phone. Then you can stop one and keep the others.",
-      ],
-      device: "here",
-      action: setupAction(known),
-      sees: "“Nocturne URL” and the token, each with a button to copy it.",
-      fixes: [LOST_TOKEN()],
-    };
-  },
+  "create-app-token": ({ product: known }) => ({
+    title: `Create a token for ${known.name}`,
+    body: [
+      "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
+      "Use one token for each app and phone. Then you can stop one and keep the others.",
+    ],
+    device: "here",
+    action: setupAction(known),
+    sees: "“Nocturne URL” and the token, each with a button to copy it.",
+    fixes: [LOST_TOKEN()],
+  }),
   "create-read-token": ({ product: { id, name } }) => {
     const { body, ...step } = tokenStep(isTokenAppId(id) ? id : undefined, name);
     return {
@@ -1167,21 +1157,25 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   "enter-site-in-app": ({ step, product: { id, name }, inSetup, reader }) => {
     const sends = step.product !== undefined && productOf(step.product).role === "app";
     const key = inSetup ? "the API key" : "the token";
+    // LoopFollow tests a token with /api/v1/status.json, which answers 200 whatever the token is.
+    const untested = id === "loopfollow";
     return {
       title: `Enter your Nocturne site in ${name}`,
       body: [
         id === "aaps"
           ? `Enter ${siteWords(reader)} and the key in NSClient V3 of AAPS. Open Config Builder, then Synchronization, and select NSClient V3. In its settings, the address is the Nightscout URL, and the key is the NS access token.`
-          : `Enter ${siteWords(reader)} and ${key} in the Nightscout settings of ${name}. Use ${key} as the API secret or the token.`,
+          : untested
+            ? `After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter ${siteWords(reader)} as URL, and the token as Access Token.`
+            : `Enter ${siteWords(reader)} and ${key} in the Nightscout settings of ${name}. Use ${key} as the API secret or the token.`,
         ...(sends
           ? [
               `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,
             ]
           : []),
-        // Its first setup makes a token of its own only on a site whose /api/v1/status.json answers 401.
-        ...(id === "loopfollow"
+        ...(untested
           ? [
-              "Do not revoke this token while you use LoopFollow. LoopFollow continues to read the data with it.",
+              "The first setup asks only for the address, and not for the token.",
+              "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows a glucose number.",
             ]
           : []),
       ],
@@ -1193,10 +1187,15 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           ? "The therapy settings did not change. You can enter the old address and secret again at any time."
           : undefined,
       fixes: [
-        {
-          problem: `${name} says that the secret or the token is wrong`,
-          fix: "Copy it again. Make sure that there is no space before or after it.",
-        },
+        untested
+          ? {
+              problem: "LoopFollow shows no glucose",
+              fix: "Open Menu, then Settings, and select Nightscout. Copy the token to Access Token again. Make sure that there is no space before or after it.",
+            }
+          : {
+              problem: `${name} says that the secret or the token is wrong`,
+              fix: "Copy it again. Make sure that there is no space before or after it.",
+            },
         {
           problem: "I cannot find the Nightscout settings",
           fix: `They can have a different place in some versions. The documentation of ${name} shows it.`,

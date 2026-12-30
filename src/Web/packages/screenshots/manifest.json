@@ -280,18 +280,18 @@
 		}
 	},
 	"api-token-loopfollow": {
-		"alt": "The Create API token box. The label is LoopFollow. All permissions is set to Full access, which covers all other permissions.",
+		"alt": "The Create API token box. The label is LoopFollow. Blood glucose is set to Read, Treatments is set to Read, Device status is set to Read, Therapy settings is set to Read, and no other permission is set.",
 		"scale": 2,
 		"variants": {
 			"light": {
 				"file": "images/api-token-loopfollow.light.webp",
 				"width": 1024,
-				"height": 2792
+				"height": 2984
 			},
 			"dark": {
 				"file": "images/api-token-loopfollow.dark.webp",
 				"width": 1024,
-				"height": 2792
+				"height": 2984
 			}
 		}
 	},

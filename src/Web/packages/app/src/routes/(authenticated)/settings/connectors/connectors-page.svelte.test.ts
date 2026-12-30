@@ -1425,14 +1425,17 @@ describe("a link that names an app for a token", () => {
   it("creates nothing until the person selects Create, and then only what the box shows", async () => {
     await follow("create-token=loopfollow");
 
-    await expect.element(level("All permissions")).toHaveTextContent("Full access");
+    for (const row of ["Blood glucose", "Treatments", "Device status", "Therapy settings"])
+      await expect.element(level(row)).toHaveTextContent(/^Read$/);
+    for (const row of ["All health data", "All permissions"])
+      await expect.element(level(row)).toHaveTextContent("No access");
     await expect.element(create()).toBeEnabled();
     expect(mocks.createToken).not.toHaveBeenCalled();
 
     await create().click();
     expect(mocks.createToken).toHaveBeenCalledExactlyOnceWith({
       label: "LoopFollow",
-      scopes: ["*"],
+      scopes: ["glucose.read", "treatments.read", "devices.read", "therapy.read"],
       limitTo24Hours: false,
     });
   });

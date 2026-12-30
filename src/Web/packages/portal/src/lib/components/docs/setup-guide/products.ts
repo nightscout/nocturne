@@ -59,8 +59,7 @@ export type LimitId =
   | "store-listing-pending"
   | "service-ends"
   | "no-glucose-alerts"
-  | "message-window"
-  | "not-checked";
+  | "message-window";
 
 export type { StepKind };
 
@@ -472,10 +471,8 @@ const VIEWS = [
     platforms: [],
     role: "view",
     steps: READ,
-    // The docs say what a display of its kind needs. The device itself was not tried.
-    limits: ["not-checked"],
     links: ["/docs/migrating-from-nightscout"],
-    support: "limited",
+    support: "supported",
     lastChecked: CHECKED,
   },
   {
@@ -495,7 +492,7 @@ const VIEWS = [
     searchTerms: ["Loop Follow"],
     platforms: [],
     role: "view",
-    steps: ["create-app-token", "enter-site-in-app"],
+    steps: READ,
     links: [KEYS],
     support: "supported",
     lastChecked: CHECKED,

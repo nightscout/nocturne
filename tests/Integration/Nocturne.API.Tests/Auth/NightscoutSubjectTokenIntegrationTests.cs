@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Connectors.Core.Utilities;
@@ -263,46 +265,9 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
         (await ListAsync(owner)).Should().BeEmpty();
     }
 
-    /// <summary>A key with full access, made as the box "Create API token" makes it.</summary>
-    private async Task<(HttpClient Session, Guid Id, string Key)> FullAccessKeyAsync()
-    {
-        var session = AuthTestHelpers.CreateBearerClient(
-            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
-        var made = await session.PostAsJsonAsync(
-            "/api/auth/direct-grants", new { label = "LoopFollow", scopes = new[] { Scope.FullAccess } });
-        var body = await made.Content.ReadAsStringAsync();
-        made.StatusCode.Should().Be(HttpStatusCode.OK, body);
-        var grant = JsonNode.Parse(body)!;
-        return (session, grant["id"]!.GetValue<Guid>(), grant["token"]!.GetValue<string>());
-    }
-
-    [Fact]
-    public async Task TheTokenLoopFollowMakesOnlyReadsAndWorksAfterTheFullAccessKeyIsRevoked()
-    {
-        var (session, keyId, key) = await FullAccessKeyAsync();
-        using var _session = session;
-        using var asKey = WithSecret(HashUtils.Sha1Hex(key));
-        var created = await PostAsync(asKey);
-        var own = Token(created);
-
-        var scopes = await ScalarAsync<string[]>("SELECT scopes FROM oauth_grants WHERE id = @id", Guid.Parse(Id(created)));
-        scopes.Should().Contain(Scope.GlucoseRead).And.OnlyContain(scope => scope.EndsWith(".read"));
-        using var asOwn = AuthTestHelpers.CreateBearerClient(Fixture, own);
-        foreach (var path in new[] { "/api/v1/entries", "/api/v1/treatments", "/api/v1/devicestatus", "/api/v1/profile", Subjects })
-            (await asOwn.PostAsJsonAsync(path, new { })).StatusCode.Should().Be(HttpStatusCode.Forbidden, path);
-
-        (await session.DeleteAsync($"/api/auth/direct-grants/{keyId}")).IsSuccessStatusCode.Should().BeTrue();
-
-        await IsRefusedEverywhereAsync(key);
-        (await asKey.GetAsync(Subjects)).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        await SignsInEverywhereAsync(own);
-        foreach (var path in new[] { "treatments", "devicestatus", "profiles" })
-            (await ApiClient.GetAsync($"/api/v1/{path}.json?token={own}")).StatusCode.Should().Be(HttpStatusCode.OK, path);
-    }
-
     /// <summary>
-    /// LoopFollow 9.1.0 asks this before it shows its page with "Create one for me", and shows that page only on a
-    /// 401. The answer is 200 on a site that refuses its data, so there LoopFollow makes no token of its own.
+    /// LoopFollow 9.1.0 tests an address and a token with this request, and shows its page for a token only on a 401.
+    /// The answer is 200 on a site that refuses its data, so there it says that it is connected without a token.
     /// </summary>
     [Theory]
     [InlineData("?token=")]
@@ -315,24 +280,126 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
         (await anonymous.GetAsync($"/api/v1/status.json{query}")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
-    /// <summary>
-    /// The same request tests a value that is entered as a token, and LoopFollow keeps a value that it accepts.
-    /// </summary>
-    [Fact]
-    public async Task AFullAccessKeyEnteredAsATokenIsAcceptedSoLoopFollowKeepsUsingIt()
+    /// <summary>What the box "Create API token" and the setup guide preselect for LoopFollow.</summary>
+    private static string[] LoopFollowScopes()
     {
-        var (session, keyId, key) = await FullAccessKeyAsync();
-        using var _session = session;
+        var apps = File.ReadAllText(Path.Combine(
+            RepoTree.Root, "src", "Web", "packages", "app", "src", "lib", "constants", "token-apps.ts"));
+        var scopes = Regex.Match(apps, @"\bloopfollow: \{[^}]*?scopes: \[([^\]]*)\]").Groups[1].Value;
+        return [.. Regex.Matches(scopes, "\"([^\"]+)\"").Select(scope => scope.Groups[1].Value)];
+    }
 
-        var answer = await ApiClient.GetAsync($"/api/v1/status.json?token={key}");
+    /// <summary>The requests of LoopFollow 9.1.0 and its watch app for data, with what each answer must hold.</summary>
+    private static (string Path, string Holds)[] LoopFollowReads()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var (since, until) = (now.AddDays(-1), now.AddMinutes(1));
+        static string Iso(DateTimeOffset at) => at.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", CultureInfo.InvariantCulture);
+        string Newest(string eventType) =>
+            $"treatments.json?find[eventType]={eventType}&find[created_at][$gte]={Iso(since)}&find[created_at][$lte]={Iso(until)}&count=1";
+        return
+        [
+            ($"v1/entries.json?count=576&find[date][$gte]={since.ToUnixTimeMilliseconds()}&find[type][$ne]=cal", "\"sgv\":123"),
+            ($"v1/treatments.json?find[created_at][$gte]={Iso(since)}&find[created_at][$lte]={Iso(until)}&count=5000", "\"insulin\":1.5"),
+            ($"v1/{Newest("Site%20Change")}", "Site Change"),
+            ($"v1/{Newest("Sensor%20Start")}", "Sensor Start"),
+            ($"v1/{Newest("Insulin%20Change")}", "Insulin Change"),
+            ("v1/devicestatus.json?count=1", "\"iob\":2.5"),
+            ($"v1/devicestatus.json?count=30&find[created_at][$gte]={Iso(since)}&find[created_at][$lt]={Iso(until)}", "\"iob\":2.5"),
+            ($"v1/devicestatus.json?count=1&find[created_at][$gte]={Iso(since)}&find[created_at][$lte]={Iso(until)}&find[$or][0][loop][$exists]=true&find[$or][1][openaps][$exists]=true", "\"iob\":2.5"),
+            ($"v1/profiles.json?count=1&find[startDate][$lte]={Iso(until)}", "\"basal\""),
+            ("v2/properties/dbsize", "dbsize"),
+        ];
+    }
 
-        answer.StatusCode.Should().Be(HttpStatusCode.OK);
-        var status = (await answer.Content.ReadFromJsonAsync<JsonNode>())!;
-        status["authorized"]!["permissionGroups"]!.ToJsonString().Should().Contain("\"*\"");
-        (await QueryAsync(key)).Should().Be(HttpStatusCode.OK);
+    private async Task SeedForLoopFollowAsync()
+    {
+        using var uploader = CreateAuthenticatedClient();
+        var at = DateTimeOffset.UtcNow.AddMinutes(-5);
+        async Task Upload(string collection, object records)
+        {
+            var answer = await uploader.PostAsJsonAsync($"/api/v1/{collection}", records);
+            answer.IsSuccessStatusCode.Should().BeTrue(await answer.Content.ReadAsStringAsync());
+        }
 
-        (await session.DeleteAsync($"/api/auth/direct-grants/{keyId}")).IsSuccessStatusCode.Should().BeTrue();
-        await IsRefusedEverywhereAsync(key);
+        await Upload("entries", new[] { new { type = "sgv", sgv = 123, date = at.ToUnixTimeMilliseconds(), dateString = at.ToString("O"), device = "test" } });
+        await Upload("treatments", new object[]
+        {
+            new { eventType = "Correction Bolus", insulin = 1.5, created_at = at.ToString("O"), enteredBy = "test" },
+            new { eventType = "Site Change", created_at = at.ToString("O"), enteredBy = "test" },
+            new { eventType = "Sensor Start", created_at = at.ToString("O"), enteredBy = "test" },
+            new { eventType = "Insulin Change", created_at = at.ToString("O"), enteredBy = "test" },
+        });
+        await Upload("devicestatus", new
+        {
+            device = "loop://test", created_at = at.ToString("O"),
+            loop = new { timestamp = at.ToString("O"), version = "3", iob = new { iob = 2.5, timestamp = at.ToString("O") } },
+        });
+        await Upload("profile", new
+        {
+            defaultProfile = "Default", startDate = at.AddHours(-1).ToString("O"), units = "mg/dl", enteredBy = "Loop",
+            store = new
+            {
+                Default = new
+                {
+                    dia = 6, units = "mg/dl", timezone = "UTC",
+                    basal = new[] { new { time = "00:00", value = 1.0 } },
+                    carbratio = new[] { new { time = "00:00", value = 10.0 } },
+                    sens = new[] { new { time = "00:00", value = 50.0 } },
+                    target_low = new[] { new { time = "00:00", value = 100.0 } },
+                    target_high = new[] { new { time = "00:00", value = 110.0 } },
+                },
+            },
+        });
+    }
+
+    /// <summary>A token made as the box "Create API token" makes it.</summary>
+    private async Task<string> TokenAsync(string[] scopes)
+    {
+        using var session = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
+        var made = await session.PostAsJsonAsync("/api/auth/direct-grants", new { label = "LoopFollow", scopes });
+        var body = await made.Content.ReadAsStringAsync();
+        made.StatusCode.Should().Be(HttpStatusCode.OK, body);
+        return JsonNode.Parse(body)!["token"]!.GetValue<string>();
+    }
+
+    [Fact]
+    public async Task TheTokenOfTheGuideAnswersEachReadOfLoopFollowAndNoWrite()
+    {
+        await SeedForLoopFollowAsync();
+        var token = await TokenAsync(LoopFollowScopes());
+
+        (await ApiClient.GetAsync($"/api/v1/status.json?token={token}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        foreach (var (path, holds) in LoopFollowReads())
+        {
+            var answer = await ApiClient.GetAsync($"/api/{path}{(path.Contains('?') ? '&' : '?')}token={token}");
+            var body = await answer.Content.ReadAsStringAsync();
+            answer.StatusCode.Should().Be(HttpStatusCode.OK, $"{path}: {body}");
+            body.Should().Contain(holds, path);
+        }
+
+        using var app = AuthTestHelpers.CreateBearerClient(Fixture, token);
+        foreach (var path in new[]
+                 {
+                     "/api/v1/entries", "/api/v1/treatments", "/api/v1/devicestatus", "/api/v1/profile", "/api/v2/notifications/loop", Subjects,
+                 })
+            (await app.PostAsJsonAsync(path, new { })).StatusCode.Should().Be(HttpStatusCode.Forbidden, path);
+        (await app.GetAsync(Subjects)).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task LoopFollowNeedsEachPermissionOfTheTokenOfTheGuide()
+    {
+        var scopes = LoopFollowScopes();
+        scopes.Should().HaveCountGreaterThan(1).And.OnlyContain(scope => scope.EndsWith(".read"));
+        foreach (var left in scopes)
+        {
+            var token = await TokenAsync([.. scopes.Where(scope => scope != left)]);
+            var answers = await Task.WhenAll(LoopFollowReads().Select(read =>
+                ApiClient.GetAsync($"/api/{read.Path}{(read.Path.Contains('?') ? '&' : '?')}token={token}")));
+            answers.Should().Contain(answer => answer.StatusCode == HttpStatusCode.Forbidden, $"nothing needs {left}");
+        }
     }
 
     [Theory]
