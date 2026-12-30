@@ -40,6 +40,9 @@ public sealed class AppPushTarget
     /// <summary>The time of the newest reading a push was sent for, or null when none was.</summary>
     public required DateTime? LastPushedReadingAt { get; init; }
 
+    /// <summary>When the last push was claimed, or null when none was.</summary>
+    public required DateTime? LastPushAt { get; init; }
+
     /// <summary>What the person let the app do, which their membership can bound further.</summary>
     public required IReadOnlyList<string> GrantScopes { get; init; }
 }
@@ -97,6 +100,14 @@ public interface IAppPushTokenRepository
     /// </summary>
     Task<IReadOnlyList<AppPushTarget>> GetOfSignedInAppsAsync(
         string kind, DateTime registeredAfter, DateTime now, CancellationToken ct = default);
+
+    /// <summary>
+    /// Claims a push to <paramref name="target"/> for the reading of <paramref name="readingAt"/>, in one statement, so that
+    /// of any number of callers at once one gets it. False when the last push was less than <paramref name="minimumGap"/>
+    /// before <paramref name="now"/>, or was for this reading or a later one, or the row now holds another token or is gone.
+    /// </summary>
+    Task<bool> ClaimPushAsync(
+        AppPushTarget target, DateTime readingAt, DateTime now, TimeSpan minimumGap, CancellationToken ct = default);
 
     /// <summary>Deletes the tokens that were last registered at or before <paramref name="cutoff"/>, and returns how many.</summary>
     Task<int> RemoveUnusedAsync(DateTime cutoff, CancellationToken ct = default);

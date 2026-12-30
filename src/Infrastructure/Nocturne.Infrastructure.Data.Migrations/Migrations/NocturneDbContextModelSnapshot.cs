@@ -1094,6 +1094,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("kind");
 
+                    b.Property<DateTime?>("LastPushAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_push_at");
+
                     b.Property<DateTime?>("LastPushedReadingAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_pushed_reading_at");

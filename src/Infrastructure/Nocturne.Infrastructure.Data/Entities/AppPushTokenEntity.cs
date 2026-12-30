@@ -84,4 +84,9 @@ public class AppPushTokenEntity : ITenantScoped, IAuditable
     [AuditIgnored]
     [Column("last_pushed_reading_at")]
     public DateTime? LastPushedReadingAt { get; set; }
+
+    /// <summary>When the last push was claimed, or null when none was. The gap between pushes counts from here.</summary>
+    [AuditIgnored]
+    [Column("last_push_at")]
+    public DateTime? LastPushAt { get; set; }
 }

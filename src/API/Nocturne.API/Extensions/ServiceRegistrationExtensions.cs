@@ -1320,6 +1320,12 @@ public static class ServiceRegistrationExtensions
 
         services.Configure<AppPushOptions>(configuration.GetSection(AppPushOptions.SectionName));
         services.AddScoped<Nocturne.API.Services.AppPush.AppPushTokens>();
+        services.AddScoped<GrantAccess>();
+        services.AddSingleton<Nocturne.API.Services.AppPush.IAppPushSender, Nocturne.API.Services.AppPush.NoAppPushSender>();
+        services.AddSingleton<Nocturne.API.Services.AppPush.WidgetPushRequests>();
+        services.AddHostedService(sp => sp.GetRequiredService<Nocturne.API.Services.AppPush.WidgetPushRequests>());
+        services.AddScoped<IRecordChangeSubscriber, Nocturne.API.Services.AppPush.WidgetPushSubscriber>();
+        services.AddScheduledJob<Nocturne.API.Services.AppPush.WidgetPushJob>();
 
         // Notification action handlers (scoped -- they may depend on scoped services)
         services.AddScoped<INotificationActionHandler, MealMatchActionHandler>();
