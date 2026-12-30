@@ -11,6 +11,7 @@ import {
 } from "@nocturne/app/constants/token-apps";
 import { formatList } from "@nocturne/app/utils/formatting";
 import { LINKS } from "#lib/data/links.js";
+import { RELEASE_KNOWS_GUIDE } from "#lib/data/nocturne-release.js";
 import {
   isInstallStep,
   suggestedGuide,
@@ -161,15 +162,29 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
   const access = permissionRows(app?.scopes ?? VIEWER_SCOPES);
   const states = formatList(access.map((row) => `${row.permission} is set to ${row.level}`));
   const changes = formatList(access.map((row) => `${row.permission} to ${row.level}`));
-  const rest = access.some((row) => row.id === "*")
-    ? "That covers all other permissions."
-    : "No other permission is set.";
-  const action = { label: "Create the token in Nocturne", path: tokenPath(id) };
+  const full = access.some((row) => row.id === "*");
+  const rest = full ? "That covers all other permissions." : "No other permission is set.";
+  // A release that does not know the parameter opens the page without the box. A site can also be
+  // newer than the release, so the words for that case fit both.
+  const action = {
+    label: RELEASE_KNOWS_GUIDE ? "Create the token in Nocturne" : "Open Connectors & apps",
+    path: tokenPath(id),
+  };
+  const label = app?.label ?? name;
   return {
     body: [
-      app
-        ? `The button opens “Create API token”. The label is ${app.label}, and ${states}. ${rest} Make sure that this is correct, and then select “Create token”.`
-        : `The button opens “Create API token”. Enter ${name} as the label, and set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
+      ...(RELEASE_KNOWS_GUIDE
+        ? [
+            app
+              ? `The button opens “Create API token”. The label is ${label}, and ${states}. ${rest} Make sure that this is correct, and then select “Create token”.`
+              : `The button opens “Create API token”. Enter ${label} as the label, and set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
+          ]
+        : [
+            "Open Connectors & apps. If “Create API token” does not open there, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
+            full
+              ? `Enter ${label} as the label, and set ${changes}. That covers all other permissions. Then select “Create token”.`
+              : `Enter ${label} as the label. Set All health data to No access, and then set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
+          ]),
       ...(app?.confirmed
         ? []
         : [
@@ -182,10 +197,14 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
     sees: "A token with a button to copy it.",
     fixes: [
       LOST_TOKEN(action),
-      {
-        problem: "The box “Create API token” does not open",
-        fix: "Your Nocturne can be older than this guide. Update it, and then open the page again.",
-      },
+      ...(RELEASE_KNOWS_GUIDE
+        ? [
+            {
+              problem: "The box “Create API token” does not open",
+              fix: "Your Nocturne can be older than this guide. Update it, and then open the page again.",
+            },
+          ]
+        : []),
       {
         problem: "Nocturne says that a permission is above my own access",
         fix: "Ask the owner of the site to create this token.",

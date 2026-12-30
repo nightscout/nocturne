@@ -116,7 +116,7 @@ export type Picture =
   | {
       readonly kind: "screenshot";
       readonly id: StepScreenshot;
-      /** It shows what the button of the step opens, so it stands below that button. */
+      /** It shows what comes after the button of the step, so it stands below that button. */
       readonly opened?: boolean;
     }
   | { readonly kind: "reading" };

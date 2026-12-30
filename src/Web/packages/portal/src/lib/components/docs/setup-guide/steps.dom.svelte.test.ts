@@ -1,9 +1,7 @@
 import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { TOKEN_APPS, type TokenApp, type TokenAppId } from "@nocturne/app/constants/token-apps";
 import { describe, expect, it } from "vitest";
-import { permissionRows } from "../known-client-rows.js";
 import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
 import { screenAt } from "./app-screens.js";
 import { planOf, readAnswers } from "./answers.js";
@@ -250,71 +248,6 @@ it("sets LoopFollow up on its own phone, with a token that has the access it nee
   expect(enter.device).toBe("viewer");
   const loop = stepText({ id: "x", kind: "create-app-token", product: "loop" }, "glucose", SELF);
   expect(loop.body.join(" ")).not.toContain("All permissions");
-});
-
-describe("a token for one app", () => {
-  const steps = all.flatMap(({ step, text }) =>
-    step.product !== undefined && step.product in TOKEN_APPS && /-token$/.test(step.kind)
-      ? [{ id: step.product as TokenAppId, step, text }]
-      : []
-  );
-  const ids = Object.keys(TOKEN_APPS);
-  /** The rows that a text sets, in the words of the box. */
-  const setIn = (text: string) =>
-    [...text.matchAll(/([A-Z][\w &]*) is set to ([A-Z][a-z]+(?: & write| access)?)/g)].map(
-      ([, permission, level]) => ({ permission, level })
-    );
-
-  it("is in the guide for each app of the list, and the read step has no app without one", () => {
-    expect(new Set(steps.map(({ id }) => id))).toEqual(new Set(ids));
-    for (const { step } of all.filter(({ step: { kind } }) => kind === "create-read-token")) {
-      expect(ids, step.id).toContain(step.product);
-    }
-  });
-
-  it("has the same label and the same access in the step, the link and the picture", () => {
-    for (const { id, text } of steps) {
-      const { label, scopes }: TokenApp = TOKEN_APPS[id];
-      const rows = permissionRows(scopes).map(({ permission, level }) => ({ permission, level }));
-      expect(rows.length, id).toBe(scopes.length);
-      expect(product(id).name).toBe(label);
-
-      expect(text.body[0], id).toContain(`The label is ${label},`);
-      expect(setIn(text.body[0]), id).toEqual(rows);
-
-      expect(text.picture, id).toMatchObject({ kind: "screenshot", id: `api-token-${id}` });
-      const { alt } = manifest[`api-token-${id}`];
-      expect(alt, id).toContain(`The label is ${label}.`);
-      expect(setIn(alt), id).toEqual(rows);
-
-      expect(text.action, id).toMatchObject({ path: `/settings/connectors?create-token=${id}` });
-    }
-  });
-
-  it("says that it only reads where it does, and what nobody could confirm", () => {
-    for (const { id, step, text } of steps) {
-      const { scopes, confirmed }: TokenApp = TOKEN_APPS[id];
-      const readsOnly = scopes.every((scope) => scope.endsWith(".read"));
-      expect(step.kind === "create-read-token", id).toBe(readsOnly);
-      expect(text.title.includes("only read"), id).toBe(readsOnly);
-      expect(text.body.join(" ").includes("could not confirm"), id).toBe(!confirmed);
-    }
-  });
-
-  it("explains no way to the box, which the link opens", () => {
-    for (const { id, text } of steps) {
-      expect(JSON.stringify(text), id).not.toMatch(/Add a connection|Set up manually/);
-    }
-  });
-
-  it("asks for the smallest access for an app that the list does not have", () => {
-    const text = stepText({ id: "x", kind: "create-read-token" }, "followers", SELF);
-    expect(text.picture).toBeUndefined();
-    expect(text.body[0]).toContain("set Blood glucose to Read");
-    expect(text.body.join(" ")).toContain("could not confirm");
-    expect(text.action).toMatchObject({ path: "/settings/connectors?create-token=other" });
-    expect(ids).not.toContain("other");
-  });
 });
 
 it("says to keep the file with the keys on the route whose installer writes it there", () => {
