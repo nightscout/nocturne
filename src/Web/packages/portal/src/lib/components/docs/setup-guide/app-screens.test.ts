@@ -2,7 +2,7 @@ import { readdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { APP_SCREENS, missingScreens, screenAt } from "./app-screens.js";
+import { APP_SCREENS, missingScreens, screenAt, tokenPath } from "./app-screens.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const routes = resolve(here, "../../../../../../app/src/routes");
@@ -30,6 +30,7 @@ describe("the screens of Nocturne that the guide opens", () => {
       "/settings/connectors/google-health"
     );
     expect(screenAt("/settings/connectors?connect=loop")).toBe("/settings/connectors");
+    expect(screenAt(tokenPath("sugarmate"))).toBe("/settings/connectors");
     expect(screenAt("/settings/connectors/dexcom/more")).toBeUndefined();
     expect(screenAt("/setupXalerts")).toBeUndefined();
   });

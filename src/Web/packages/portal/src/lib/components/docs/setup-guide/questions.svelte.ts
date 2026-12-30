@@ -500,7 +500,10 @@ export function question(id: QuestionId, asker: Asker): Question {
     case "chat":
       return {
         id,
-        title: "Do you also want alerts in a chat app?",
+        title:
+          asker.chats.length > 0
+            ? "Which chat apps do you want for alerts?"
+            : "Do you also want alerts in a chat app?",
         lead:
           asker.chats.length > 0
             ? "You can add another app, or clear one that you do not want."

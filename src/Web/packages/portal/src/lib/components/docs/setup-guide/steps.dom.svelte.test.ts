@@ -159,6 +159,17 @@ describe("a picture on a step", () => {
     expect(new Set(shown)).toEqual(new Set(STEP_SCREENSHOTS));
   });
 
+  it("shows what its step asks for, where a different state looks almost the same", () => {
+    const altOf = (kind: PlanStep["kind"], id?: PlanStep["product"]) => {
+      const { picture } = stepText({ id: "x", kind, product: id }, "site", SELF);
+      return picture?.kind === "screenshot" ? manifest[picture.id].alt : undefined;
+    };
+    expect(altOf("turn-on-connector", "dexcom")).toContain("with its switch on");
+    expect(altOf("turn-on-public-link")).toMatch(/Blood glucose is the only.*last 24 hours/);
+    expect(altOf("add-channel", "webhook")).toContain("a Webhook entry");
+    expect(altOf("add-channel", "discord")).toBeUndefined();
+  });
+
   it("is never a page of the app, whose sidebar has the number of a reading", () => {
     const { width, height } = manifest["connections-list"].variants.dark;
     for (const id of STEP_SCREENSHOTS) {
@@ -223,19 +234,33 @@ describe("the alarms of the devices", () => {
   });
 });
 
-it("sets LoopFollow up on its own phone, with a token that has the access it needs", () => {
+it("sets LoopFollow up on its own phone, with a token that can only read", () => {
   const { steps } = planFor({
     start: "nightscout",
     hosting: "hosted",
     products: ["loopfollow"],
   }).chapters.find(({ id }) => id === "followers")!;
-  expect(steps.map(({ kind }) => kind)).toEqual(["create-app-token", "enter-site-in-app"]);
+  expect(steps.map(({ kind }) => kind)).toEqual(["create-read-token", "enter-site-in-app"]);
   const [token, enter] = steps.map((step) => stepText(step, "followers", SELF));
-  expect(token.body.join(" ")).toContain("All permissions");
-  expect(token.body.join(" ")).not.toContain("only read");
+  for (const row of ["Blood glucose", "Treatments", "Device status", "Therapy settings"])
+    expect(token.body.join(" ")).toContain(`${row} to Read`);
+  expect(token.body.join(" ")).not.toMatch(/All permissions|Full access|write/);
   expect(enter.device).toBe("viewer");
-  const loop = stepText({ id: "x", kind: "create-app-token", product: "loop" }, "glucose", SELF);
-  expect(loop.body.join(" ")).not.toContain("All permissions");
+});
+
+it("says to keep the file with the keys on the route whose installer writes it there", () => {
+  const installer = readFileSync(resolve(src, "../../../../../deploy/install/install.sh"), "utf8");
+  expect(installer).toContain("INSTALL_DIR=/opt/nocturne\n");
+  expect(installer).toMatch(/GENERATED_SECRETS=\(.*DATA_PROTECTION_KEY/);
+  const { steps } = planFor({
+    start: "new",
+    hosting: "self-hosted",
+    server: "linux",
+  }).chapters.find(({ id }) => id === "get-ready")!;
+  const { body } = stepText(steps.at(-1)!, "get-ready", SELF);
+  const key = body.findIndex((line) => line.includes("instance key"));
+  expect(body[key + 1]).toContain("keep a copy of /opt/nocturne/.env");
+  expect(body[key + 1]).toContain("not with the database backups");
 });
 
 describe("a part of the plan", () => {
@@ -252,7 +277,9 @@ describe("a part of the plan", () => {
     expect(chapterReason(part, reader)).toBe(
       "The data of the Omnipod 5 goes to Glooko. Nocturne reads it there."
     );
-    expect(chapterNeeds(part)).toEqual([needText("glooko-account", "Glooko")]);
+    expect(chapterNeeds(part)).toEqual([
+      { of: undefined, needs: [needText("glooko-account", "Glooko")] },
+    ]);
     expect(chapterReason(insulin("tslim-x2", "Control-IQ"), reader)).toContain("Tandem");
     expect(chapterReason(insulin("omnipod-5", "loop"), reader)).toBeUndefined();
   });
@@ -354,6 +381,22 @@ describe("Nocturne's own setup", () => {
   });
 
   it("answers the question about the plan of the link only when the button brings one", () => {
+    const source = (carries: boolean) =>
+      setup({ glucose: ["dexcom-g7"] }, { ...SELF, carries }).text.asked!.find(
+        ({ asks }) => asks === "Connect a data source"
+      )!.answer;
+    const app = resolve(import.meta.dirname, "../../../../../../app/src/lib");
+    const badge = readFileSync(resolve(app, "setup-plan/PlanBadge.svelte"), "utf8");
+    expect(badge).toContain("From your plan");
+    expect(source(true)).toContain("below “From your plan”");
+    expect(source(false)).toContain("below “Cloud services”");
+    // A release that does not know the plan has only the two other lists.
+    for (const answers of [{ glucose: ["dexcom-g7"] }, { glucose: ["libre2"] }]) {
+      const said = (carries: boolean) => JSON.stringify(setup(answers, { ...SELF, carries }).text);
+      expect(said(true).split("“From your plan”")).toHaveLength(3);
+      expect(said(false)).not.toMatch(/from your (?:plan|link)/i);
+      expect(said(false)).toContain("two lists: “Cloud services” and “Phone apps”");
+    }
     const first = (reader: StepReader) => setup({ glucose: ["dexcom-g7"] }, reader).text.asked![0];
     expect(first({ ...SELF, carries: true }).asks).toBe("Use the plan from your link?");
     expect(first(SELF).asks).toBe("Who is Nocturne for?");
@@ -482,7 +525,14 @@ describe("a person who sets it up for somebody else", () => {
           expect(wrong(chapterResult({ id, steps: some, optional }, PARENT)), id).toEqual([]);
         }
       }
-      expect(wrong(chapterNeeds(part).join(". ")), id).toEqual([]);
+      expect(
+        wrong(
+          chapterNeeds(part)
+            .flatMap(({ needs }) => needs)
+            .join(". ")
+        ),
+        id
+      ).toEqual([]);
       for (const moves of [true, false]) expect(wrong(chapterTitle(id, moves))).toEqual([]);
     }
     for (const limit of PRODUCTS.flatMap(({ limits }) => limits)) {
@@ -518,8 +568,8 @@ it("says where xDrip4iOS and Zukka have the settings, in their own words", () =>
     expect(zukka).toContain(words);
     expect(xdrip4ios).toContain(words);
     expect(loop).not.toContain(words);
-    // A follower does not send.
-    const follows = { id: "", kind: "enter-site-in-app", followerApp: "xdrip4ios" } as const;
-    expect(body(follows)).not.toContain(words);
   }
+  // An app that only follows must not send the readings back.
+  const follows = { id: "", kind: "enter-site-in-app", followerApp: "xdrip4ios" } as const;
+  expect(body(follows)).not.toContain("Upload to Nightscout");
 });

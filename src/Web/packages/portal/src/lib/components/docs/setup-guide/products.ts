@@ -48,9 +48,6 @@ export type NeedId =
   | "webhook-receiver"
   | "chat-account"
   | "server-turned-on"
-  | "own-server"
-  | "new-server"
-  | "domain-name"
   | "provider-account"
   | "own-device";
 
@@ -500,7 +497,7 @@ const VIEWS = [
     searchTerms: ["Loop Follow"],
     platforms: [],
     role: "view",
-    steps: ["create-app-token", "enter-site-in-app"],
+    steps: READ,
     links: [KEYS],
     support: "supported",
     lastChecked: CHECKED,

@@ -8,6 +8,7 @@ import {
 import { isDuckDns } from "../install/guide.svelte.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
+import { RELEASE_KNOWS_GUIDE } from "#lib/data/nocturne-release.js";
 import { planOf, readAnswers, selectedOptions, type Reading } from "./answers.js";
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
@@ -150,6 +151,10 @@ export class SetupGuide {
   );
   /** "Set up alerts" asks this one time. */
   readonly asksChat = $derived(this.questions.includes("chat") && !this.answered("chat"));
+  /** The person selected a chat app a moment ago, and the guide does not know yet who runs the site. */
+  readonly asksHosting = $derived(
+    this.reading.asker.hasSite && this.reading.asker.chats.length > 0 && this.waits("hosting")
+  );
   /** The site is there, and the person went through its first-run setup. */
   readonly siteReady = $derived(
     this.plan.chapters.every((chapter) => chapter.id !== "site" || this.finished(chapter))
@@ -199,7 +204,8 @@ export class SetupGuide {
     pump: this.selected("pump")[0]?.title,
     alarms: this.alarms,
     moves: this.moves,
-    carries: this.products.length > 0,
+    forSetup: this.products.length > 0,
+    carries: this.products.length > 0 && RELEASE_KNOWS_GUIDE,
   });
   readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);
 
@@ -285,13 +291,19 @@ export class SetupGuide {
     return isFinished(chapter, this.done);
   }
 
-  /** The finished parts that a new answer takes out of the plan or opens again. */
+  /** The finished parts that a new answer takes out of the plan, or opens again and changes. */
   undoneBy(id: QuestionId, options: string[]): Chapter[] {
     const next = planOf(this.read({ ...this.answers, [id]: options }), this.done);
-    const kept = next.chapters.filter((chapter) => this.finished(chapter)).map((c) => c.id);
-    return this.plan.chapters.filter(
-      (chapter) => this.finished(chapter) && !kept.includes(chapter.id)
-    );
+    // A part that only gets more steps keeps what the person did in it.
+    const kept = (chapter: Chapter) =>
+      next.chapters.some(
+        (after) =>
+          after.id === chapter.id &&
+          (this.finished(after) ||
+            (after.status === "to-do" &&
+              chapter.steps.every(({ id }) => after.steps.some((step) => step.id === id))))
+      );
+    return this.plan.chapters.filter((chapter) => this.finished(chapter) && !kept(chapter));
   }
 
   /** The first part with something left in it, or the first one after `chapter`. */

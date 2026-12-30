@@ -20,7 +20,7 @@ const NEW: Selections = { start: "new", hosting: "hosted" };
 const SITE: Selections = { ...NEW, hasSite: true };
 const NIGHTSCOUT: Selections = { start: "nightscout", hosting: "hosted" };
 
-const LINUX = ["get-domain", "check-server", "connect-to-server", "install-server"];
+const LINUX = ["check-server", "get-domain", "connect-to-server", "install-server"];
 
 describe("a person who sets it up for someone else", () => {
   const plan = planFor({ ...NEW, sensor: "dexcom-g7", handOver: true });
@@ -139,19 +139,12 @@ describe("a person without a site", () => {
     expect(own.steps.map(({ kind }) => kind)).toEqual(LINUX);
   });
 
-  it("names the server and the domain in what an own site needs, whatever the first source is", () => {
-    const needs = (more: Partial<Selections>) =>
-      chapter(planFor({ ...NEW, hosting: "self-hosted", server: "linux", ...more }), "get-ready")
-        .needs;
-    const server = ["own-server", "domain-name"];
-    expect(needs({ sensor: "libre2" })).toEqual(["librelinkup-follower", ...server]);
-    expect(needs({ start: "nightscout" })).toEqual(["nightscout-secret", ...server]);
-    for (const sensor of [undefined, "none", "dexcom-one-plus"] as const) {
-      expect(needs({ sensor }), sensor).toEqual(server);
+  it("leaves the list of what a server needs to the first step of its installation", () => {
+    for (const server of ["linux", "oracle-cloud"] as const) {
+      const own = { ...NEW, hosting: "self-hosted", server, sensor: "libre2" } as const;
+      expect(chapter(planFor(own), "get-ready").needs).toEqual(["librelinkup-follower"]);
     }
-    expect(needs({ server: "oracle-cloud" })).toEqual(["new-server", "domain-name"]);
     const hosted = planFor({ ...NEW, hosting: "hosted", sensor: "libre2" });
-    expect(chapter(hosted, "get-ready").needs).toEqual(["librelinkup-follower"]);
     expect(chapter(hosted, "site").needs).toContain("provider-account");
   });
 
@@ -174,34 +167,34 @@ describe("a person without a site", () => {
       chapter(planFor({ ...NEW, hosting: "self-hosted", server, ownDomain }), "get-ready").steps;
     const kinds = (...about: Parameters<typeof of>) => of(...about).map(({ kind }) => kind);
     expect(kinds("linux", true)).toEqual([
-      "get-domain",
       "check-server",
+      "get-domain",
       "point-domain",
       "connect-to-server",
       "install-server",
     ]);
-    const account = ["get-domain", "create-oracle-account", "keep-free", "open-cloud-shell"];
+    const account = ["create-oracle-account", "get-domain", "keep-free", "open-cloud-shell"];
     expect(kinds("oracle-cloud")).toEqual([...account, "install-server"]);
     expect(kinds("oracle-cloud", true)).toEqual([...account, "run-installer", "install-server"]);
     // Without an answer, there is probably no server.
     expect(kinds(undefined)).toEqual(kinds("oracle-cloud"));
     expect(kinds("proxmox")).toEqual([
-      "get-domain",
       "check-server",
+      "get-domain",
       "run-installer",
       "open-ports",
       "install-server",
     ]);
     expect(kinds("portainer")).toEqual([
-      "get-domain",
       "check-server",
+      "get-domain",
       "make-keys",
       "add-template",
       "install-server",
     ]);
     expect(kinds("home-assistant")).toEqual([
-      "get-domain",
       "check-server",
+      "get-domain",
       "add-repository",
       "set-options",
       "open-ports",
@@ -210,9 +203,9 @@ describe("a person without a site", () => {
     for (const server of ["linux", "oracle-cloud", "proxmox", "portainer"] as const) {
       const guide = server === "linux" ? "install-script" : server;
       const ids = of(server, true).map(({ id }) => id);
-      expect(ids[0]).toBe("self-hosted/get-domain");
+      expect(ids[1]).toBe("self-hosted/get-domain");
       expect(ids.at(-1)).toBe(`${guide}/install-server`);
-      expect(ids.slice(1).every((id) => id.startsWith(`${guide}/`))).toBe(true);
+      expect(ids.filter((id) => !id.startsWith(`${guide}/`))).toEqual([ids[1]]);
     }
   });
 

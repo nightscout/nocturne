@@ -46,6 +46,7 @@
 
   import StepSidebar from "./StepSidebar.svelte";
   import SetupChrome from "./SetupChrome.svelte";
+  import PlanBadge from "#lib/setup-plan/PlanBadge.svelte";
   import PlanInSteps from "#lib/setup-plan/PlanInSteps.svelte";
   import { connectedSources, planParts, type PlanSteps } from "#lib/setup-plan/plan-marks.js";
   import PlanQuestion from "#lib/setup-plan/PlanQuestion.svelte";
@@ -315,6 +316,13 @@
       connected: connectedNow,
       nightscout: path === "migration",
     })
+  );
+
+  /** The step on the screen signs in to a service of the plan. */
+  const planHere = $derived.by(() =>
+    currentStep?.id === "connect"
+      ? planNow.marked.includes(MIGRATION_CONNECTOR)
+      : planNow.marked.some((id) => id === planSteps.configuring)
   );
 
   const planSteps = $derived.by<PlanSteps>(() => {
@@ -674,6 +682,9 @@
                   progress={artProgress}
                   class="mx-auto mt-4 size-28 @xl/card:size-40 @4xl/wizard:size-48"
                 />
+                {#if planHere}
+                  <div class="flex justify-center px-4 pt-4"><PlanBadge /></div>
+                {/if}
                 {#if setupRequired}
                   <FormError issues={refusal} focusOnShow class="mx-4 mt-4" />
                 {/if}

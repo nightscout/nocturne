@@ -18,11 +18,11 @@ import { guide } from "./guide.svelte.js";
 import OnePage from "./OnePage.svelte";
 import type { ChapterId, PlanStep } from "./plan.js";
 import PlanMap from "./PlanMap.svelte";
-import type { StepKind } from "./products.js";
+import { product, type StepKind } from "./products.js";
 import { questionText } from "./question-text.svelte.js";
 import StepScreen from "./StepScreen.svelte";
 import { chapterLimits, chapterNeeds, chapterResult, stepText } from "./steps.svelte.js";
-import { chapterTitle, noWayText } from "./text.svelte.js";
+import { chapterTitle, limitText, noWayText } from "./text.svelte.js";
 import type { Answers, QuestionId } from "./types.js";
 import WelcomeBack from "./WelcomeBack.svelte";
 
@@ -161,12 +161,11 @@ describe("the map", () => {
     expect(opened()).toEqual([`step/${chapter("alerts").steps[0].id}`]);
   });
 
-  it("names the server and the domain before an own installation starts", () => {
+  it("says that Oracle wants a payment card before the installation starts", () => {
     plan({ ...NEW, hosting: ["self-hosted"], server: ["oracle-cloud"] });
     show(PlanMap, {});
-    const needs = document.querySelector("[aria-labelledby=map-next]")!.textContent;
-    expect(needs).toContain("Oracle Cloud");
-    expect(needs).toContain("domain");
+    const next = document.querySelector("[aria-labelledby=map-next]")!.textContent;
+    expect(next).toContain("Oracle verifies a payment card");
   });
 });
 
@@ -204,6 +203,42 @@ describe("a step", () => {
     await type("#docs-site", "other.example.com");
     await vi.waitFor(() => expect(code()).toBeTruthy());
     await vi.waitFor(() => expect(code()).not.toBe(before));
+  });
+
+  it("opens the token box with only the id of the app, and has its picture below the button", async () => {
+    plan({ ...MOVING, places: ["phone", "home"], displays: ["sugarmate"] });
+    const step = stepOf("create-read-token");
+    showStep(step);
+    await type("#docs-site", "sam.example.com");
+    const link = control(says(step).action!.label)!;
+    expect(link.getAttribute("href")).toBe(
+      "https://sam.example.com/settings/connectors?create-token=sugarmate"
+    );
+    const picture = document.querySelector("img[src*='api-token-sugarmate']")!;
+    expect(link.compareDocumentPosition(picture)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("opens the code below the whole row, and keeps room for both labels of its button", async () => {
+    plan(MOVING);
+    showStep(stepOf("create-app-token"));
+    await type("#docs-site", "sam.example.com");
+    const button = control("Open it on another device")!;
+    const row = button.parentElement!;
+    const before = [...row.children];
+    const labels = button.textContent!.replace(/\s+/g, " ").trim();
+    await press("Open it on another device");
+    const code = await vi.waitFor(() => {
+      const image = document.querySelector("img[src^=data]");
+      expect(image).not.toBeNull();
+      return image!;
+    });
+    expect(row.contains(code)).toBe(false);
+    expect([...row.children]).toEqual(before);
+    expect(button.textContent!.replace(/\s+/g, " ").trim()).toBe(labels);
+    const read = [...button.querySelectorAll("span span")].filter(
+      (label) => !label.classList.contains("invisible")
+    );
+    expect(read.map((label) => label.textContent)).toEqual(["Hide the code"]);
   });
 
   it("has a way back to the setup only when the address is known, always in the same tab", async () => {
@@ -256,7 +291,7 @@ describe("a step", () => {
   it("says at the start of a part what it needs and what its limits are", () => {
     plan({ ...NEW, insulin: ["pump"], pump: ["omnipod-5"], runner: ["SmartAdjust"] });
     const part = chapter("insulin");
-    const said = [...chapterLimits(part), ...chapterNeeds(part)];
+    const said = [...chapterLimits(part), ...chapterNeeds(part).flatMap(({ needs }) => needs)];
     expect(said.length).toBeGreaterThan(2);
     showStep(part.steps[0]);
     for (const line of said) expect(text()).toContain(line);
@@ -265,7 +300,7 @@ describe("a step", () => {
     for (const line of said) expect(text()).not.toContain(line);
   });
 
-  it("has the limits of every part on its first step", () => {
+  it("has each limit of a part on one step: the first one of its product, or of the part", () => {
     let parts = 0;
     for (const answers of [
       { ...MOVING, runner: ["trio"], displays: ["sugarpixel"] },
@@ -275,8 +310,17 @@ describe("a step", () => {
       guide.clear();
       plan(answers);
       for (const part of guide.plan.chapters.filter(({ limits }) => limits.length > 0)) {
-        showStep(part.steps[0]);
-        for (const limit of chapterLimits(part)) expect(text(), part.id).toContain(limit);
+        const shown = part.steps.map((step) => {
+          showStep(step);
+          return text();
+        });
+        for (const limit of part.limits) {
+          const at = shown.flatMap((said, i) => (said.includes(limitText(limit)) ? [i] : []));
+          const about = part.steps.findIndex(
+            ({ product: id }) => id && product(id).limits.includes(limit)
+          );
+          expect(at, `${part.id} ${limit}`).toEqual([Math.max(about, 0)]);
+        }
         parts++;
       }
     }

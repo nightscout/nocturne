@@ -57,6 +57,7 @@
   import { fresh } from "#lib/api/fresh-query.js";
   import { formatList } from "#lib/utils/formatting.js";
   import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+  import PlanBadge from "#lib/setup-plan/PlanBadge.svelte";
   import { plannedProducts, planProductName } from "#lib/setup-plan/plan-meaning.svelte.js";
 
   let { status: initial, voice }: { status: AlertSetupStatus; voice: PatientVoice } = $props();
@@ -422,7 +423,7 @@
       {#if plannedPlaces.length > 0}
         <!-- Said, not selected: a selected channel changes where alerts go when the form is saved. -->
         <p class="text-sm" data-testid="alerts-planned">
-          In your plan: {formatList(plannedPlaces)}. The plan adds no place.
+          <PlanBadge /> {formatList(plannedPlaces)}. The plan adds no place.
           {#if !elsewhere}
             Select "Send somewhere else" to see where this server can send alerts.
           {/if}

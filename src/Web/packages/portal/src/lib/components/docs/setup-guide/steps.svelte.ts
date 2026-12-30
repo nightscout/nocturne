@@ -3,8 +3,15 @@ import {
   type ConnectorId,
   type UploaderId,
 } from "@nocturne/api-client/data-sources";
+import {
+  isTokenAppId,
+  TOKEN_APPS,
+  VIEWER_SCOPES,
+  type TokenAppId,
+} from "@nocturne/app/constants/token-apps";
 import { formatList } from "@nocturne/app/utils/formatting";
 import { LINKS } from "#lib/data/links.js";
+import { RELEASE_KNOWS_GUIDE } from "#lib/data/nocturne-release.js";
 import {
   isInstallStep,
   suggestedGuide,
@@ -12,6 +19,8 @@ import {
   type InstallStepKind,
 } from "../install/guide-ids.js";
 import { installPlaces } from "../install/install-places.svelte.js";
+import { permissionRows } from "../known-client-rows.js";
+import { tokenPath } from "./app-screens.js";
 import { installStepText } from "./install-steps.svelte.js";
 import { matrix } from "./matrix.js";
 import type { Chapter, ChapterId, PlanStep } from "./plan.js";
@@ -22,12 +31,11 @@ import {
   product as productOf,
   type NeedId,
   type Product,
-  type ProductId,
   type StepKind,
 } from "./products.js";
 import { voice, type Asker } from "./questions.svelte.js";
 import { limitText, needText } from "./text.svelte.js";
-import type { Device, DocsPath, Fix, StepText } from "./types.js";
+import type { Device, DocsPath, Fix, QuestionAction, StepText } from "./types.js";
 
 /*
  * What each step says, for every product. A menu path, a time or a price stands here only when a
@@ -45,11 +53,14 @@ export interface StepReader {
   readonly alarms?: readonly ("sensor" | "pump" | { readonly app: string })[];
   /** The data goes to Nightscout now. */
   readonly moves?: boolean;
-  /** The button to the setup of Nocturne brings products of the plan with it. */
+  /** The setup of Nocturne has a step for something in the plan. */
+  readonly forSetup?: boolean;
+  /** The plan goes to that setup with the button, and the setup knows it. */
   readonly carries?: boolean;
 }
 
 const CONNECTORS = { path: "/settings/connectors" } as const;
+const OPEN_CONNECTORS = () => ({ label: "Open Connectors & apps", ...CONNECTORS });
 
 const isUploader = (id: string): id is UploaderId =>
   PRODUCTS.some((known) => known.id === id && known.platforms.length > 0 && known.role === "app") ||
@@ -137,11 +148,73 @@ const NO_CONNECTION = (): Fix => ({
   problem: "The page does not open",
   fix: "Make sure that this device is online. Then open the page again.",
 });
-const LOST_TOKEN = (): Fix => ({
+const KEEP_OPEN = () => "Nocturne shows a token one time, so keep the page open.";
+const LOST_TOKEN = (action: Fix["action"] = OPEN_CONNECTORS()): Fix => ({
   problem: "I closed the page before I copied the token",
   fix: "Nocturne shows a token one time. Create a new one, and revoke the old one.",
-  action: { label: "Open Connectors & apps", ...CONNECTORS },
+  action,
 });
+
+/**
+ * The step that makes a token in the box that the link opens. TOKEN_APPS gives the label and the
+ * access to the box, to these words and to the picture.
+ */
+function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "title"> {
+  const app = id && TOKEN_APPS[id];
+  const access = permissionRows(app?.scopes ?? VIEWER_SCOPES);
+  const states = formatList(access.map((row) => `${row.permission} is set to ${row.level}`));
+  const changes = formatList(access.map((row) => `${row.permission} to ${row.level}`));
+  // A release that does not know the parameter opens the page without the box. A site can also be
+  // newer than the release, so the words for that case fit both.
+  const action = {
+    label: RELEASE_KNOWS_GUIDE ? "Create the token in Nocturne" : "Open Connectors & apps",
+    path: tokenPath(id),
+  };
+  const label = app?.label ?? name;
+  return {
+    body: [
+      ...(RELEASE_KNOWS_GUIDE
+        ? [
+            app
+              ? `The button opens “Create API token”. The label is ${label}, and ${states}. No other permission is set. Make sure that this is correct, and then select “Create token”.`
+              : `The button opens “Create API token”. Enter ${label} as the label, and set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
+          ]
+        : [
+            "Open Connectors & apps. If “Create API token” does not open there, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
+            `Enter ${label} as the label. Set All health data to No access, and then set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
+          ]),
+      ...(app?.confirmed
+        ? []
+        : [
+            `We could not confirm all that ${name} reads, so this token gives only a small access. If data is missing in ${name}, create a new token and set only that data to Read.`,
+          ]),
+    ],
+    device: "here",
+    picture: id && { kind: "screenshot", id: `api-token-${id}`, opened: true },
+    action,
+    sees: "A token with a button to copy it.",
+    fixes: [
+      LOST_TOKEN(action),
+      ...(RELEASE_KNOWS_GUIDE
+        ? [
+            {
+              problem: "The box “Create API token” does not open",
+              fix: "Your Nocturne can be older than this guide. Update it, and then open the page again.",
+            },
+          ]
+        : [
+            {
+              problem: "“Create API token” is not in the list",
+              fix: "Nocturne can ask you to sign in again first. Select “Sign in”, and then do this step again.",
+            },
+          ]),
+      {
+        problem: "Nocturne says that a permission is above my own access",
+        fix: "Ask the owner of the site to create this token.",
+      },
+    ],
+  };
+}
 
 /** The device in words, for the line above the title. `app` is what a viewer uses. */
 export function deviceText(device: Device, { asker, phone }: StepReader, app?: string): string {
@@ -378,17 +451,19 @@ const ONLY_NIGHTSCOUT = () =>
 /** Back to the setup, which the person has open. */
 const OPEN_SETUP = () => ({ label: "Open my site", path: "/setup", setup: "go-on" }) as const;
 
-const setupBody = ({ carries }: StepReader) => [
+const setupBody = ({ carries, forSetup }: StepReader) => [
   carries
     ? "Your new site asks some questions. It asks some of this again, because the button brings only the names of products."
-    : "Your new site asks some questions. It asks some of this again, because the guide does not send your answers.",
+    : forSetup
+      ? "Your new site asks some questions. It asks some of this again, because Nocturne does not know your answers from this guide."
+      : "Your new site asks some questions. It asks some of this again, because the guide does not send your answers.",
   "Keep this page open, and come back to it for each answer.",
 ];
 
 /** The help for the long step in Nocturne: it asks first where the person stopped. */
 function setupStops(
   product: Pick<Product, "id" | "name"> | undefined,
-  moves: boolean
+  { moves, carries }: { readonly moves: boolean; readonly carries?: boolean }
 ): StepText["stops"] {
   return [
     {
@@ -415,7 +490,9 @@ function setupStops(
               : [
                   {
                     problem: `I cannot find ${product.name}`,
-                    fix: "Nocturne has two lists: “Cloud services” and “Phone apps”. Look in both.",
+                    fix: carries
+                      ? "Nocturne has the lists “From your plan”, “Cloud services” and “Phone apps”. Look in each of them."
+                      : "Nocturne has two lists: “Cloud services” and “Phone apps”. Look in both.",
                   },
                   {
                     problem: "Nocturne does not accept the sign-in",
@@ -472,21 +549,24 @@ const testFixes = (): Fix[] => [
   },
 ];
 
-/**
- * Where an app has the address and the key of a site, in the words of the app. `sender` is the app
- * when it sends its data there, because an app that only follows has other settings.
- */
-function whereInApp(sender: ProductId | undefined, name: string, key: string): string[] {
-  switch (sender) {
+/** Where an app has the address and the key of a site, in the words of the app. */
+function whereInApp(id: string, sends: boolean, name: string, key: string): string[] {
+  switch (id) {
     case "aaps":
       return [
         "In AAPS, open Config Builder, then Synchronization, and select NSClient V3. In its settings, enter the address as Nightscout URL and the key as NS access token.",
+      ];
+    case "loopfollow":
+      return [
+        "In LoopFollow, open Menu, then Settings, and select Nightscout. Enter the address of your Nocturne site as URL, and the token as Access Token.",
       ];
     case "xdrip4ios":
     case "zukka":
       return [
         `In ${name}, open Settings, then Sharing and Services, and then Nightscout. Turn on Enable. Enter the address of your Nocturne site as the URL, and ${key} as the Token.`,
-        "Then open Data Source in the settings, and turn on Upload to Nightscout.",
+        ...(sends
+          ? ["Then open Data Source in the settings, and turn on Upload to Nightscout."]
+          : []),
       ];
     default:
       return [
@@ -500,6 +580,7 @@ const isChat = (id: string) => CHAT_APPS.some((app) => app === id);
 
 const OPEN_INTEGRATIONS = () =>
   ({ label: "Open the integrations", path: "/settings/admin?tab=integrations" }) as const;
+const SELECT_CHAT = (): QuestionAction => ({ label: "Select a chat app", question: "chat" });
 const OPEN_CHAT_ACCOUNTS = () =>
   ({ label: "Open the chat accounts", path: "/settings/integrations/chat" }) as const;
 
@@ -550,7 +631,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             "The button also brings your plan to the site. Nocturne asks you before it uses the plan.",
           ]
         : []),
-      ...(reader.carries && reader.moves ? [ONLY_NIGHTSCOUT()] : []),
+      ...(reader.forSetup && reader.moves ? [ONLY_NIGHTSCOUT()] : []),
     ],
     device: "here",
     // The first screens of a new server, before the setup of the site.
@@ -613,7 +694,11 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         units(reader),
         {
           asks: "Connect a data source",
-          answer: isApp ? `${name}, below “Phone apps”` : `${name}, below “Cloud services”`,
+          answer: reader.carries
+            ? `${name}, below “From your plan”`
+            : isApp
+              ? `${name}, below “Phone apps”`
+              : `${name}, below “Cloud services”`,
         },
         ...(isApp
           ? []
@@ -638,14 +723,14 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         : "The words “You are in.” Select “Continue setting up”, and then come back here.",
       calm: calmSetup(),
       fixes: [],
-      stops: setupStops(product, false),
+      stops: setupStops(product, { moves: false, carries: reader.carries }),
     };
   },
   "connect-nightscout-in-setup": ({ product, reader }) => ({
     title: "Go through the setup in Nocturne",
     body: [
       ...setupBody(reader),
-      ...(reader.carries ? [ONLY_NIGHTSCOUT()] : []),
+      ...(reader.forSetup ? [ONLY_NIGHTSCOUT()] : []),
       "Nocturne only reads from Nightscout. It does not change the data there.",
     ],
     device: "here",
@@ -671,7 +756,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "The dashboard of Nocturne, or a last screen with “Continue setting up”. Then come back here.",
     calm: "Nightscout works as before.",
     fixes: [],
-    stops: setupStops(product, true),
+    stops: setupStops(product, { moves: true }),
   }),
   "skip-source-in-setup": ({ reader }) => ({
     title: "Go through the setup in Nocturne",
@@ -687,7 +772,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "The words “You are in.” Select “Continue setting up”, and then come back here.",
     calm: calmSetup(),
     fixes: [],
-    stops: setupStops(undefined, false),
+    stops: setupStops(undefined, { moves: false }),
   }),
   "finish-first-run": ({ product: { name } }) => ({
     title: "Finish the setup in Nocturne",
@@ -820,7 +905,9 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         }
       : {
           title: `Find ${known.name} in Nocturne`,
-          body: ["The page lists what Nocturne can connect. Select Add a connection."],
+          body: [
+            "The page lists what Nocturne can connect. Select Add a connection, and then “A cloud account”.",
+          ],
           device: "here",
           picture: { kind: "screenshot", id: "connections-add-cloud" },
           action: { label: "Open Connectors & apps", ...CONNECTORS },
@@ -860,7 +947,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     body: ["The switch is on the same page."],
     device: "here",
     picture:
-      product.id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-enable" } : undefined,
+      product.id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-enabled" } : undefined,
     action: connectorAction(product),
     sees: "The switch is on.",
     fixes: [
@@ -918,54 +1005,45 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
   }),
 
-  "create-app-token": ({ product: known }) =>
-    known.id === "loopfollow"
-      ? {
-          title: "Create a token for LoopFollow",
-          body: [
-            "Select Add a connection, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
-            "Enter LoopFollow as the label, and set All permissions to Full access.",
-            "LoopFollow uses this token one time, to make a token of its own. A token with All permissions can do everything, so use it only for LoopFollow and keep it secret.",
-            "Nocturne shows a token one time, so keep the page open.",
-          ],
-          device: "here",
-          action: { label: "Open Connectors & apps", ...CONNECTORS },
-          sees: "A token with a button to copy it.",
-          fixes: [LOST_TOKEN()],
-        }
-      : {
-          title: `Create a token for ${known.name}`,
-          body: [
-            "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
-            "Use one token for each app and phone. Then you can stop one and keep the others.",
-          ],
-          device: "here",
-          action: setupAction(known),
-          sees: "The address of your site and the token, each with a button to copy it.",
-          fixes: [LOST_TOKEN()],
-        },
-  "create-read-token": ({ product: { name } }) => ({
-    title: `Create a token for ${name} that can only read`,
-    body: [
-      `Enter ${name} as the label. Set All health data to No access, and then set only what ${name} needs to Read.`,
-      "Nocturne shows a token one time, so keep the page open.",
-    ],
-    device: "here",
-    picture: { kind: "screenshot", id: "api-token-create" },
-    action: { label: "Open Connectors & apps", ...CONNECTORS },
-    sees: "A token with a button to copy it.",
-    fixes: [LOST_TOKEN()],
-  }),
-  "enter-site-in-app": ({ step, product: { name }, inSetup, reader }) => {
+  "create-app-token": ({ product: known }) => {
+    return {
+      title: `Create a token for ${known.name}`,
+      body: [
+        "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
+        "Use one token for each app and phone. Then you can stop one and keep the others.",
+      ],
+      device: "here",
+      action: setupAction(known),
+      sees: "The address of your site and the token, each with a button to copy it.",
+      fixes: [LOST_TOKEN()],
+    };
+  },
+  "create-read-token": ({ product: { id, name } }) => {
+    const { body, ...step } = tokenStep(isTokenAppId(id) ? id : undefined, name);
+    return {
+      ...step,
+      title: `Create a token for ${name} that can only read`,
+      body: [...body, KEEP_OPEN()],
+    };
+  },
+  "enter-site-in-app": ({ step, product: { id, name }, inSetup, reader }) => {
     const sends = step.product !== undefined && productOf(step.product).role === "app";
     const key = inSetup ? "the API key" : "the token";
+    // LoopFollow tests a token with /api/v1/status.json, which answers 200 whatever the token is.
+    const untested = id === "loopfollow";
     return {
       title: `Enter your Nocturne site in ${name}`,
       body: [
-        ...whereInApp(sends ? step.product : undefined, name, key),
+        ...whereInApp(id, sends, name, key),
         ...(sends
           ? [
               `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,
+            ]
+          : []),
+        ...(untested
+          ? [
+              "The first setup of LoopFollow asks only for the address of the site. Finish it, and then enter the token in these settings.",
+              "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows your glucose.",
             ]
           : []),
       ],
@@ -977,7 +1055,9 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           : undefined,
       fixes: [
         {
-          problem: `${name} says that the secret or the token is wrong`,
+          problem: untested
+            ? "LoopFollow shows no glucose"
+            : `${name} says that the secret or the token is wrong`,
           fix: "Copy it again. Make sure that there is no space before or after it.",
         },
         {
@@ -1048,6 +1128,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
     device: "here",
     action: { label: "Open the alert setup", path: "/setup/alerts" },
+    ...(who === "caregiver" ? { needs: SELECT_CHAT() } : {}),
     sees: TESTED(),
     fixes: [
       ...testFixes(),
@@ -1056,8 +1137,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             {
               problem: "I have no channel that works while Nocturne is closed",
               fix: "Email is one, and the page “Email alerts” of the docs says how to set it up. A chat app is one too. Select an app, and the plan shows how to set it up before this step.",
-              action: { label: "Select a chat app", question: "chat" },
-            } as const,
+              action: SELECT_CHAT(),
+            },
           ]
         : []),
       {
@@ -1126,7 +1207,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       ...limits.map(limitText),
     ],
     device: "here",
-    picture: { kind: "screenshot", id: "alert-rule-channels" },
+    picture: id === "webhook" ? { kind: "screenshot", id: "alert-rule-channels" } : undefined,
     action: { label: "Open Alerts", path: "/alerts" },
     sees: `The test alert in ${name}.`,
     fixes: [
@@ -1298,9 +1379,10 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     title: "Turn on the public link",
     body: [
       "Anyone who has the link can open it without an account. Send it only to people that you trust.",
+      "A new link shows only the blood glucose of the last 24 hours. You can change that on the same page.",
     ],
     device: "here",
-    picture: { kind: "screenshot", id: "sharing-public-link" },
+    picture: { kind: "screenshot", id: "sharing-public-link-new" },
     action: { label: "Open Sharing & privacy", path: "/settings/members" },
     sees: "The link, with the list of what it shows.",
     fixes: [NO_CONNECTION()],
@@ -1476,29 +1558,79 @@ export function stepText(step: PlanStep, chapter: ChapterId, reader: StepReader)
 }
 
 /**
- * The limits of a chapter, each with the product that has it when the chapter is about more than
- * one. A limit of the plan has none.
+ * The first step that sets up a product in its part. Nightscout is only looked at in the parts that
+ * move an app away from it, and the channel without the relay is not about the chat app.
  */
-export function chapterLimits({ limits, steps }: Pick<Chapter, "limits" | "steps">): string[] {
+export const startsProduct = (step: PlanStep, steps: readonly PlanStep[]) =>
+  step.product !== undefined &&
+  step.product !== "nightscout" &&
+  steps.find(
+    ({ kind, product }) => product === step.product && kind !== "add-channel-without-relay"
+  )?.id === step.id;
+
+type Has = Pick<Chapter, "needs" | "limits" | "steps">;
+
+const productsOf = (steps: readonly PlanStep[]) =>
+  steps
+    .flatMap(({ product }) => product ?? [])
+    .filter((id, index, all) => all.indexOf(id) === index)
+    .map((id) => productOf(id));
+
+/** The limits of a chapter, each with the products that have it. A limit of the plan has none. */
+export function chapterLimits({ limits, steps }: Omit<Has, "needs">): string[] {
   // A move from Nightscout has steps about Nightscout too.
   const about = steps.map((step) => stepProduct(step).id).filter((id) => id !== "nightscout");
   if (about.length > 0 && about.every((id) => id === about[0])) return limits.map(limitText);
   return limits.map((limit) => {
-    const by = steps.find((step) => step.product && productOf(step.product).limits.includes(limit));
-    return by ? `${stepProduct(by).name}: ${limitText(limit)}` : limitText(limit);
+    const by = productsOf(steps).filter((known) => known.limits.includes(limit));
+    const names = formatList(by.map(({ name }) => name));
+    return names ? `${names}: ${limitText(limit)}` : limitText(limit);
   });
 }
 
-/** What a person needs for a chapter. */
-export function chapterNeeds({ needs, steps }: Pick<Chapter, "needs" | "steps">): string[] {
-  return needs.flatMap((need) => {
-    const by = steps.filter((step) => step.product && productOf(step.product).needs.includes(need));
-    const names = by.length > 0 ? by.map((step) => stepProduct(step).name) : ["Nocturne"];
-    return names
-      .map((name) => needText(need, name))
-      .filter((text, index, all) => all.indexOf(text) === index);
-  });
+/** The limits to say on a step: those of the product that it starts, and first those of the plan. */
+export function stepLimits(step: PlanStep, { limits, steps }: Omit<Has, "needs">): string[] {
+  const ofProducts = productsOf(steps).flatMap((known) => known.limits);
+  const own =
+    step.product && startsProduct(step, steps) ? productOf(step.product).limits : undefined;
+  const isFirst = steps[0]?.id === step.id;
+  return limits
+    .filter((limit) => (ofProducts.includes(limit) ? own?.includes(limit) : isFirst))
+    .map(limitText);
 }
+
+export interface Needs {
+  /** Missing for what the part needs itself, and when the part is about one product only. */
+  readonly of?: string;
+  readonly needs: readonly string[];
+}
+
+/** What a person needs for a chapter, by the product that needs it. */
+export function chapterNeeds(
+  { needs, steps }: Omit<Has, "limits">,
+  hosting?: StepReader["hosting"]
+): Needs[] {
+  const products = productsOf(steps);
+  const ofPart = needs.filter((need) => !products.some((known) => known.needs.includes(need)));
+  return [
+    { needs: ofPart.map((need) => needText(need, "Nocturne", hosting)) },
+    ...products.map(({ name, needs: own }) => ({
+      of: products.length > 1 ? name : undefined,
+      needs: own.filter((n) => needs.includes(n)).map((need) => needText(need, name, hosting)),
+    })),
+  ].filter((group) => group.needs.length > 0);
+}
+
+/** What a person needs for the product that this step starts, and nothing of another one. */
+export const stepNeeds = (
+  step: PlanStep,
+  { needs, steps }: Omit<Has, "limits">,
+  hosting?: StepReader["hosting"]
+): Needs[] => {
+  if (!step.product || !startsProduct(step, steps)) return [];
+  const own = productOf(step.product).needs.filter((need) => needs.includes(need));
+  return chapterNeeds({ needs: own, steps: [step] }, hosting);
+};
 
 /** The cost, the time and the delays of an own server, on the part that installs it. */
 export function chapterFacts({ steps }: Pick<Chapter, "steps">): readonly string[] | undefined {
@@ -1506,15 +1638,25 @@ export function chapterFacts({ steps }: Pick<Chapter, "steps">): readonly string
   return guide && installPlaces().find(({ id }) => suggestedGuide(id) === guide)?.facts;
 }
 
+/** Whether a part installs a server that does not have its domain name yet. */
+export const needsDomain = (
+  { steps }: Pick<Chapter, "steps">,
+  isDone: (step: PlanStep) => boolean
+): boolean => steps.some((step) => step.kind === "get-domain" && !isDone(step));
+
 /** Why the insulin comes from an account that the person did not select. */
 export function chapterReason(
   { id, steps }: Pick<Chapter, "id" | "steps">,
   { pump }: StepReader
 ): string | undefined {
-  const from = steps.find((step) => step.product && step.product !== "nightscout")?.product;
+  const from = reasonStep({ steps })?.product;
   if (id !== "insulin" || !pump || !from || productOf(from).role !== "account") return undefined;
   return `The data of the ${pump} goes to ${productOf(from).name}. Nocturne reads it there.`;
 }
+
+/** The step that the reason is about. */
+export const reasonStep = ({ steps }: Pick<Chapter, "steps">): PlanStep | undefined =>
+  steps.find((step) => startsProduct(step, steps));
 
 /** What is true after the preparation of one need. */
 function preparedText({ need, product }: PlanStep): string {

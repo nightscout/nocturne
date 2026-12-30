@@ -39,12 +39,13 @@
   const asks = untrack(() => field && docsSite.host === null);
   // @wc-ignore
   const url = $derived(docsSite.host ? `https://${docsSite.host}${path}` : undefined);
-  // Only the setup knows the plan, and a code can end on the device of another person.
+  // Only the setup knows the plan, and a code can end on the device of another person. A release that
+  // does not read the plan ignores it, and a newer one asks about it by itself.
   const href = $derived(url && setup ? `${url}${linkedPlan(guide.products)}` : url);
 </script>
 
 {#if asks}<DocsSiteField class="mb-4 max-w-sm" />{/if}
-<div class="flex flex-wrap items-start gap-2">
+{#snippet button()}
   <Button
     size="cta"
     {variant}
@@ -62,8 +63,13 @@
     {label}
     <ExternalLink aria-hidden="true" />
   </Button>
-  {#if url && code}<QrCode {url} />{/if}
-</div>
+{/snippet}
+
+{#if url && code}
+  <QrCode {url}>{@render button()}</QrCode>
+{:else}
+  {@render button()}
+{/if}
 {#if !url}
   <p id="{uid}-why" class="mt-2 text-sm text-muted-foreground">
     Enter the address of your site first. The button then opens the correct page.

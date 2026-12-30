@@ -22,6 +22,7 @@
   import UploaderSetupView from "#lib/components/connectors/UploaderSetupView.svelte";
   import { fresh } from "#lib/api/fresh-query.js";
   import { connectedSources, planParts } from "#lib/setup-plan/plan-marks.js";
+  import PlanBadge from "#lib/setup-plan/PlanBadge.svelte";
   import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
 
   const handedOff = $derived(isHandedOffSession());
@@ -36,6 +37,18 @@
   const uploaderAppsQuery = getUploaderApps();
   const dataSourcesQuery = getActiveDataSources();
   const overviewQuery = getServicesOverview();
+
+  const planned = $derived<ReadonlySet<string>>(
+    new Set(
+      planParts(guidePlan.accepted, {
+        stage: "hub",
+        connected: connectedSources(
+          overviewQuery.current?.availableConnectors ?? [],
+          dataSourcesQuery.current ?? []
+        ),
+      }).marked
+    )
+  );
 
   function selectConnector(connector: AvailableConnector) {
     selectedConnectorId = connector.id ?? null;
@@ -82,6 +95,9 @@
   const backToHub = () => goto(resolve("setup"));
 </script>
 
+{#if viewState !== "selection" && planned.has(selectedConnectorId ?? selectedApp?.id ?? "")}
+  <div class="mb-4"><PlanBadge /></div>
+{/if}
 {#if viewState === "selection"}
   <svelte:boundary>
     {#snippet pending()}
@@ -120,14 +136,7 @@
       {connectors}
       {uploaderApps}
       {dataSources}
-      planned={
-        new Set(
-          planParts(guidePlan.accepted, {
-            stage: "hub",
-            connected: connectedSources(overview?.availableConnectors ?? [], dataSources),
-          }).marked
-        )
-      }
+      {planned}
       isLoading={false}
       loadError={null}
       onSelectConnector={(id) => {

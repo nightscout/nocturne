@@ -113,36 +113,8 @@ export function installSections(id: SharedGuideId, reader: Reader = UNKNOWN): In
   }
 }
 
-/** The text of a step that a page has inside a longer section, or not at all. */
-const GUIDE_ONLY: Partial<Record<SharedGuideId, Readonly<Record<string, string | null>>>> = {
-  "install-script": { connect: null },
-  "oracle-cloud": { account: "before-you-start" },
-  proxmox: {
-    ports: "step-2-connect-nocturne-to-the-internet",
-    "run-again": "step-1-run-the-installer",
-  },
-  portainer: { "template-url": "deploy", form: "deploy" },
-  "home-assistant": { ports: "step-2-set-the-options" },
-};
-
 export function sectionHeading({ step, title }: InstallSection): string {
   return step ? `Step ${step}: ${title}` : title;
-}
-
-/** Where a section of the setup guide is on the page of the guide, and where to stop reading. */
-export function readingRange(id: SharedGuideId, section: string) {
-  const only = GUIDE_ONLY[id];
-  if (only?.[section] === null) return undefined;
-  // The help for DuckDNS is not always on the page, and is part of what comes before the steps.
-  const sections = installSections(id).filter((other) => other.id !== "duckdns");
-  const from =
-    section === "duckdns" ? 0 : sections.findIndex((s) => s.id === (only?.[section] ?? section));
-  return {
-    // @wc-ignore
-    href: `/docs/installation/${id}#${sections[from].id}` as const,
-    from: sectionHeading(sections[from]),
-    until: sectionHeading(sections[from + 1]),
-  };
 }
 
 /** The numbered steps, for the bar of the page. */

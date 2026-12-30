@@ -1,8 +1,9 @@
 <script>
   import StepRef from '../StepRef.svelte';
+  import YouNeed from '../YouNeed.svelte';
 </script>
 
-You need:
+<YouNeed />
 
 - **A domain name.** Nocturne gives each site its own subdomain, so the DNS provider
   must support wildcard records. If you do not have a domain, a free one from

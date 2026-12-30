@@ -11,6 +11,7 @@
   import { formatList } from "@nocturne/app/utils/formatting";
   import { Button } from "@nocturne/ui/ui/button";
   import { Item } from "@nocturne/ui/ui/item";
+  import { RELEASE_KNOWS_GUIDE } from "#lib/data/nocturne-release.js";
   import { endingOf } from "./ending.svelte.js";
   import { guide } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
@@ -22,7 +23,14 @@
   import { QUESTION_OF, voice } from "./questions.svelte.js";
   import SiteButton from "./SiteButton.svelte";
   import SetupPicture from "./SetupPicture.svelte";
-  import { chapterFacts, chapterLimits, chapterResult, placeText } from "./steps.svelte.js";
+  import {
+    chapterFacts,
+    chapterLimits,
+    chapterNeeds,
+    chapterResult,
+    needsDomain,
+    placeText,
+  } from "./steps.svelte.js";
   import { chapterTitle, coveredText, waitText } from "./text.svelte.js";
 
   const asker = $derived(guide.reading.asker);
@@ -70,8 +78,8 @@
     delay: assembling ? order * 50 : 0,
     duration: assembling ? 300 : 0,
   });
-  /** Before the site is there, the step that opens it brings the plan. */
-  const carries = $derived(guide.products.length > 0 && guide.siteReady);
+  /** Before the site is there, its own step opens it. */
+  const opensSetup = $derived(guide.products.length > 0 && guide.siteReady);
   /** Why an app that sends to Nightscout must stay there for now. */
   const senderWait = $derived.by(() => {
     const waitsFor = plan.chapters.flatMap((chapter) => chapter.waitsFor);
@@ -238,7 +246,13 @@
           <p class="mt-1 text-muted-foreground">
             At the end: {chapterResult(next, guide.stepReader)}
           </p>
-          <PartNeeds chapter={next} />
+          <PartNeeds groups={chapterNeeds(next, guide.reading.selections.hosting)} />
+          {#if needsDomain(next, (step) => guide.isDone(step))}
+            <p class="mt-3 text-sm text-muted-foreground" data-domain>
+              Your server also needs a domain name. A free one is sufficient. The first server step
+              has the full list.
+            </p>
+          {/if}
           {#if chapterFacts(next)}
             <div class="mt-4 space-y-1 text-sm" data-facts>
               {#each chapterFacts(next) as fact (fact)}<p>{fact}</p>{/each}
@@ -405,18 +419,20 @@
           One page to print
         </Button>
       </div>
-      {#if carries}
+      {#if opensSetup}
         <div class="mt-6 max-w-prose">
-          <p class="mb-3 text-sm text-muted-foreground">
-            Your Nocturne can show what is left of the plan. It asks you before it uses the plan.
-          </p>
+          {#if RELEASE_KNOWS_GUIDE}
+            <p class="mb-3 text-sm text-muted-foreground">
+              Your Nocturne can show what is left of the plan. It asks you before it uses the plan.
+            </p>
+          {/if}
           {#if senderWait}
             <p class="mb-3 text-sm">
               Do not connect an app that sends to Nightscout yet. {senderWait}
             </p>
           {/if}
           <SiteButton
-            label="Open my site with this plan"
+            label={RELEASE_KNOWS_GUIDE ? "Open my site with this plan" : "Open my site"}
             path="/setup"
             setup="start"
             variant="outline"

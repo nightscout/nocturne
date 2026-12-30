@@ -15,6 +15,7 @@
   import { EmptyState } from "#lib/components/shared/index.js";
   import AppLogo from "#lib/components/ui/AppLogo.svelte";
   import { SET_UP_ELSEWHERE } from "./set-up-elsewhere.js";
+  import PlanBadge from "#lib/setup-plan/PlanBadge.svelte";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
 
   interface Props {
@@ -31,7 +32,10 @@
      * refuses it.
      */
     signInRequiredForApps?: boolean;
-    /** The connectors and apps that the person's plan still needs. They come first and have a mark. */
+    /**
+     * The connectors and apps that the person's plan still needs. They come first, under a heading
+     * of their own.
+     */
     planned?: ReadonlySet<string>;
   }
 
@@ -48,18 +52,19 @@
     planned = new Set(),
   }: Props = $props();
 
+  const uid = $props.id();
   const isPlanned = (id: string | undefined) => planned.has(id ?? "");
 
-  function plannedFirst<T extends { id?: string }>(items: T[]): T[] {
-    return [
-      ...items.filter((item) => isPlanned(item.id)),
-      ...items.filter((item) => !isPlanned(item.id)),
-    ];
-  }
-
   const offeredConnectors = $derived(
-    plannedFirst(connectors.filter((connector) => !SET_UP_ELSEWHERE.has(connector.id ?? "")))
+    connectors.filter((connector) => !SET_UP_ELSEWHERE.has(connector.id ?? ""))
   );
+  const plannedConnectors = $derived(offeredConnectors.filter(({ id }) => isPlanned(id)));
+  const otherConnectors = $derived(offeredConnectors.filter(({ id }) => !isPlanned(id)));
+  /** Without a new sign-in, no app can be selected, so the gate below has their place. */
+  const plannedApps = $derived(
+    signInRequiredForApps ? [] : uploaderApps.filter(({ id }) => isPlanned(id))
+  );
+  const otherApps = $derived(uploaderApps.filter((app) => !plannedApps.includes(app)));
 
   type PlatformFilter = "all" | UploaderPlatform;
   let platformFilter = $state<PlatformFilter>("all");
@@ -78,8 +83,8 @@
 
   const filteredApps = $derived(
     platformFilter === "all"
-      ? uploaderApps
-      : uploaderApps.filter(
+      ? otherApps
+      : otherApps.filter(
           (app) => app.platform === platformFilter || app.platform === UploaderPlatform.Mobile
         )
   );
@@ -96,7 +101,7 @@
       .map((cat) => ({
         category: cat,
         label: categoryLabels[cat] ?? cat,
-        apps: plannedFirst(groups[cat]!),
+        apps: groups[cat]!,
       }));
   });
 
@@ -125,6 +130,71 @@
   }
 </script>
 
+{#snippet connectorChoice(connector: AvailableConnector)}
+  {@const configured = connector.isConfigured ?? false}
+  <Item
+    variant={configured ? "success" : "outline"}
+    size="lg"
+    onclick={() => onSelectConnector(connector.id ?? "")}
+  >
+    <div
+      class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg {configured
+        ? 'bg-success/10 text-success'
+        : 'bg-primary/10 text-primary'}"
+    >
+      <AppLogo icon={connector.icon} invertMode />
+    </div>
+    <div class="flex-1 min-w-0">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="font-medium">{connector.name}</span>
+        {#if configured}
+          <Badge variant="success">Connected</Badge>
+        {/if}
+      </div>
+      {#if connector.description}
+        <p class="text-sm text-muted-foreground line-clamp-1">
+          {connector.description}
+        </p>
+      {/if}
+    </div>
+    <ChevronRight
+      class="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors shrink-0"
+    />
+  </Item>
+{/snippet}
+
+{#snippet appChoice(app: UploaderApp)}
+  {@const detected = isDetected(app.id)}
+  <Item variant={detected ? "success" : "outline"} size="lg" onclick={() => onSelectUploader(app)}>
+    <div
+      class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg {detected
+        ? 'bg-success/10 text-success'
+        : 'bg-primary/10 text-primary'}"
+    >
+      <AppLogo icon={app.icon} invertMode />
+    </div>
+    <div class="flex-1 min-w-0">
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="font-medium">{app.name}</span>
+        <Badge variant="outline">
+          {getPlatformLabel(app.platform)}
+        </Badge>
+        {#if detected}
+          <Badge variant="success">Connected</Badge>
+        {/if}
+      </div>
+      {#if getUploaderDescription(app)}
+        <p class="text-sm text-muted-foreground line-clamp-1">
+          {getUploaderDescription(app)}
+        </p>
+      {/if}
+    </div>
+    <ChevronRight
+      class="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors shrink-0"
+    />
+  </Item>
+{/snippet}
+
 {#if isLoading}
   <div class="flex items-center justify-center py-12">
     <Loader2 class="h-6 w-6 animate-spin text-muted-foreground" />
@@ -141,55 +211,37 @@
   </Card.Root>
 {:else}
   <div class="@container space-y-8">
+    {#if plannedConnectors.length + plannedApps.length > 0}
+      <section class="space-y-3" aria-labelledby="{uid}-planned">
+        <h2 id="{uid}-planned"><PlanBadge /></h2>
+        <div class="grid gap-3 @xl:grid-cols-2">
+          {#each plannedConnectors as connector (connector.id)}
+            {@render connectorChoice(connector)}
+          {/each}
+          {#each plannedApps as app (app.id)}
+            {@render appChoice(app)}
+          {/each}
+        </div>
+      </section>
+    {/if}
+
     <!-- Cloud Services (Connectors) -->
-    {#if offeredConnectors.length > 0}
+    {#if otherConnectors.length > 0}
       <div class="space-y-3">
         <h2 class="text-sm font-medium text-muted-foreground flex items-center gap-2">
           <Cloud class="h-4 w-4" />
           Cloud services
         </h2>
         <div class="grid gap-3 @xl:grid-cols-2">
-          {#each offeredConnectors as connector (connector.id)}
-            {@const configured = connector.isConfigured ?? false}
-            <Item
-              variant={configured ? "success" : "outline"}
-              size="lg"
-              onclick={() => onSelectConnector(connector.id ?? "")}
-            >
-              <div
-                class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg {configured
-                  ? 'bg-success/10 text-success'
-                  : 'bg-primary/10 text-primary'}"
-              >
-                <AppLogo icon={connector.icon} invertMode />
-              </div>
-              <div class="flex-1 min-w-0">
-                <div class="flex items-center gap-2 flex-wrap">
-                  <span class="font-medium">{connector.name}</span>
-                  {#if isPlanned(connector.id)}
-                    <Badge>In your plan</Badge>
-                  {/if}
-                  {#if configured}
-                    <Badge variant="success">Connected</Badge>
-                  {/if}
-                </div>
-                {#if connector.description}
-                  <p class="text-sm text-muted-foreground line-clamp-1">
-                    {connector.description}
-                  </p>
-                {/if}
-              </div>
-              <ChevronRight
-                class="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors shrink-0"
-              />
-            </Item>
+          {#each otherConnectors as connector (connector.id)}
+            {@render connectorChoice(connector)}
           {/each}
         </div>
       </div>
     {/if}
 
     <!-- Phone Apps (Uploaders) -->
-    {#if uploaderApps.length > 0}
+    {#if otherApps.length > 0}
       <div class="space-y-3">
         <div class="flex flex-col gap-3 @lg:flex-row @lg:items-center @lg:justify-between">
           <h2 class="text-sm font-medium text-muted-foreground flex items-center gap-2">
@@ -234,42 +286,7 @@
                 <h3 class="text-sm font-medium text-muted-foreground">{group.label}</h3>
                 <div class="grid gap-3 @xl:grid-cols-2">
                   {#each group.apps as app (app.id)}
-                    {@const detected = isDetected(app.id)}
-                    <Item
-                      variant={detected ? "success" : "outline"}
-                      size="lg"
-                      onclick={() => onSelectUploader(app)}
-                    >
-                      <div
-                        class="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg {detected
-                          ? 'bg-success/10 text-success'
-                          : 'bg-primary/10 text-primary'}"
-                      >
-                        <AppLogo icon={app.icon} invertMode />
-                      </div>
-                      <div class="flex-1 min-w-0">
-                        <div class="flex items-center gap-2 flex-wrap">
-                          <span class="font-medium">{app.name}</span>
-                          {#if isPlanned(app.id)}
-                            <Badge>In your plan</Badge>
-                          {/if}
-                          <Badge variant="outline">
-                            {getPlatformLabel(app.platform)}
-                          </Badge>
-                          {#if detected}
-                            <Badge variant="success">Connected</Badge>
-                          {/if}
-                        </div>
-                        {#if getUploaderDescription(app)}
-                          <p class="text-sm text-muted-foreground line-clamp-1">
-                            {getUploaderDescription(app)}
-                          </p>
-                        {/if}
-                      </div>
-                      <ChevronRight
-                        class="h-4 w-4 text-muted-foreground group-hover:text-foreground transition-colors shrink-0"
-                      />
-                    </Item>
+                    {@render appChoice(app)}
                   {/each}
                 </div>
               </div>
