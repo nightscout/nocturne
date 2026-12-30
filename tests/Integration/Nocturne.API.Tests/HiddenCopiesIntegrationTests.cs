@@ -197,6 +197,24 @@ public class HiddenCopiesIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         await WithdrawAsync(route, "app", HttpStatusCode.NotFound);
     }
 
+    [Theory]
+    [InlineData(Boluses)]
+    [InlineData(Carbs)]
+    public async Task A_credential_limited_to_24_hours_that_withdraws_its_record_leaves_the_older_one_listed_to_others(string route)
+    {
+        var edge = DateTimeOffset.UtcNow.AddHours(-24);
+        var older = await ReportAsync(route, "pump", -2, from: edge);
+        var own = await ReportAsync(route, "app", 2, from: edge);
+        await ShowInsteadAsync(route, shown: own, hidden: older);
+        using var clamped = await CreateHistoryClampedClientAsync();
+
+        (await clamped.DeleteAsync($"{route}/by-sync-id/own?dataSource=pump&syncIdentifier=key-pump")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        (await clamped.DeleteAsync($"{route}/by-sync-id/own?dataSource=app&syncIdentifier=key-app")).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        (await ListAsync(route, client: clamped)).Should().BeEmpty();
+        Id((await ListAsync(route)).Should().ContainSingle().Subject).Should().Be(older);
+    }
+
     /// <summary>v1 and v3 serve one treatment of 2, and the statistics count it once.</summary>
     private async Task CountsOnceAsync(string route)
     {
