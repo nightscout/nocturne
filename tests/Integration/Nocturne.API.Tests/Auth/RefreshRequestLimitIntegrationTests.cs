@@ -1,6 +1,9 @@
+using System.IO.Compression;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.RateLimiting;
@@ -63,6 +66,26 @@ public class RefreshRequestLimitIntegrationTests(ApiIntegrationTestFixture fixtu
                 ["redirect_uri"] = "http://localhost:9999/callback",
                 ["client_id"] = "none",
             }));
+            response.StatusCode.Should().Be(i < CodePermitLimit ? HttpStatusCode.BadRequest : HttpStatusCode.TooManyRequests);
+        }
+    }
+
+    /// <summary>Request decompression takes the header away, so the refresh limit must look at the request before it.</summary>
+    [Fact]
+    public async Task A_compressed_refresh_falls_under_the_limit_of_code_exchange()
+    {
+        using var phones = ClientAt(FreshAddress());
+        for (var i = 0; i <= CodePermitLimit; i++)
+        {
+            using var packed = new MemoryStream();
+            await using (var gzip = new GZipStream(packed, CompressionLevel.Fastest, leaveOpen: true))
+                await gzip.WriteAsync(Encoding.ASCII.GetBytes($"grant_type=refresh_token&refresh_token=unknown-{i}"));
+            using var content = new ByteArrayContent(packed.ToArray());
+            content.Headers.ContentType = new MediaTypeHeaderValue("application/x-www-form-urlencoded");
+            content.Headers.ContentEncoding.Add("gzip");
+
+            using var response = await phones.PostAsync("/api/oauth/token", content);
+
             response.StatusCode.Should().Be(i < CodePermitLimit ? HttpStatusCode.BadRequest : HttpStatusCode.TooManyRequests);
         }
     }

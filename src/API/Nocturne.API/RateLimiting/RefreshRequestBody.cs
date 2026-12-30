@@ -27,11 +27,12 @@ internal static class RefreshRequestBody
 
     /// <summary>
     /// The refresh token of <paramref name="request"/>, or null for a request that is no refresh or not plainly one:
-    /// a large, slow, malformed or oddly encoded body, or a field that is missing, empty or sent twice.
+    /// a large, slow, compressed, malformed or oddly encoded body, or a field that is missing, empty or sent twice.
     /// </summary>
     public static async Task<string?> PeekTokenAsync(HttpRequest request, CancellationToken ct)
     {
-        if (request.ContentLength > MaxBytes || !IsPlainForm(request.ContentType))
+        // The endpoint cannot read on from a decompressing reader whose wait was stopped, so a compressed body is not read.
+        if (request.ContentLength > MaxBytes || request.Headers.ContentEncoding.Count > 0 || !IsPlainForm(request.ContentType))
             return null;
 
         try
@@ -51,14 +52,14 @@ internal static class RefreshRequestBody
         && (!type.Charset.HasValue || HeaderUtilities.RemoveQuotes(type.Charset).Equals("utf-8", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// The whole body, or null when it is over <see cref="MaxBytes"/> or takes over <see cref="Patience"/>. Nothing is consumed, so the next reader of the
-    /// pipe gets every byte.
+    /// The whole body, or null when it is over <see cref="MaxBytes"/> or takes over <see cref="Patience"/>. Nothing is
+    /// consumed, so the next reader of the pipe gets every byte.
     /// </summary>
     private static async Task<byte[]?> PeekAsync(PipeReader reader, CancellationToken ct)
     {
         // Not a cancelled token, which would end the pipe for the endpoint as well.
         using var patience = new CancellationTokenSource(Patience);
-        await using var stop = patience.Token.Register(reader.CancelPendingRead);
+        await using var stop = patience.Token.Register(() => StopWaiting(reader));
         while (true)
         {
             var read = await reader.ReadAsync(ct);
@@ -67,6 +68,19 @@ internal static class RefreshRequestBody
             reader.AdvanceTo(read.Buffer.Start, read.Buffer.End);
             if (body is not null || isLarge || read.IsCanceled)
                 return body;
+        }
+    }
+
+    private static void StopWaiting(PipeReader reader)
+    {
+        try
+        {
+            reader.CancelPendingRead();
+        }
+        catch (Exception)
+        {
+            // It throws for a request that was aborted, and an exception on the thread of the timer ends the process.
+            // The read that is waiting reports the abort.
         }
     }
 

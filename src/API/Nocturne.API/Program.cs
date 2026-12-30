@@ -474,6 +474,7 @@ app.UseMiddleware<HeadRequestMiddleware>();
 // Here rather than where minimal hosting would insert it, so the middleware below see the
 // matched endpoint.
 app.UseRouting();
+app.UseMiddleware<RefreshRequestLimitMiddleware>();
 app.UseRequestDecompression();
 
 // The policies are attached to endpoints, so this needs UseRouting to have run. Everything
@@ -481,7 +482,6 @@ app.UseRequestDecompression();
 // withholds: all but one partition on pre-auth request data (the remote address or the Host),
 // and translation-drafts partitions on the raw credential because HttpContext.Items["AuthContext"]
 // is not populated until AuthenticationMiddleware, further down.
-app.UseMiddleware<RefreshRequestLimitMiddleware>();
 app.UseRateLimiter();
 
 app.UseMiddleware<PublicDocsMiddleware>();

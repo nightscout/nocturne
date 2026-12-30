@@ -17,10 +17,10 @@ namespace Nocturne.API.RateLimiting;
 /// for a retry on a bad connection.
 /// </para>
 /// <para>
-/// A request refused for its token costs the address nothing, or one phone in a loop would stop the refreshes of its neighbors until the window ends. A
-/// request refused for its address is not looked up by its token, so invented tokens leave at most
-/// <see cref="AddressPermitLimit"/> entries for each address and window. Requests in flight at the same moment can
-/// add a few. The limiter drops an entry some seconds after its window ends.
+/// A request refused for its token costs the address nothing, or one phone in a loop would stop the refreshes of its
+/// neighbors until the window ends. A request refused for its address is not looked up by its token, so invented
+/// tokens leave at most <see cref="AddressPermitLimit"/> entries for each address and window. Requests in flight at
+/// the same moment can add a few. The limiter drops an entry some seconds after its window ends.
 /// </para>
 /// <para>Held in process, as <see cref="GuestActivationLimiter"/> is.</para>
 /// </remarks>
@@ -72,14 +72,18 @@ public sealed class RefreshRequestLimiter : IDisposable
 public sealed class LimitRefreshesByTokenAttribute : Attribute;
 
 /// <summary>
-/// Applies <see cref="RefreshRequestLimiter"/> to a refresh request, before the rate-limiting middleware, whose
-/// policies cannot wait for the body that says what a token request is.
+/// Applies <see cref="RefreshRequestLimiter"/> to a refresh request. It runs before the rate-limiting middleware, whose
+/// policies cannot wait for the body that says what a token request is, and before request decompression, which takes
+/// away the header that says a body is compressed.
 /// </summary>
 public sealed class RefreshRequestLimitMiddleware(RequestDelegate next, RefreshRequestLimiter limiter)
 {
     private static readonly object Counted = new();
 
-    /// <summary>Whether <see cref="RefreshRequestLimiter"/> admitted the request, so that the policy of the endpoint does not count it again.</summary>
+    /// <summary>
+    /// Whether <see cref="RefreshRequestLimiter"/> admitted the request, so that the policy of the endpoint does not
+    /// count it again.
+    /// </summary>
     public static bool HasCounted(HttpContext context) => context.Items.ContainsKey(Counted);
 
     public async Task InvokeAsync(HttpContext context)

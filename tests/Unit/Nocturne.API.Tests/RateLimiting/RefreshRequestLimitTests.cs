@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Globalization;
 using System.IO.Compression;
+using System.IO.Pipelines;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Sockets;
@@ -12,6 +13,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
@@ -81,8 +83,8 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
                         }
                     });
                     app.UseRouting();
-                    app.UseRequestDecompression();
                     app.UseMiddleware<RefreshRequestLimitMiddleware>();
+                    app.UseRequestDecompression();
                     app.UseRateLimiter();
                     app.UseEndpoints(endpoints => endpoints.MapControllers());
                 }))
@@ -299,34 +301,49 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
         }
     }
 
-    /// <summary>A small compressed body can hold a very large one, and says its compressed length.</summary>
     [Fact]
-    public async Task A_compressed_refresh_is_counted_by_its_token_and_a_large_one_is_not_read_to_its_end()
+    public async Task A_compressed_refresh_is_answered_and_falls_under_the_limit_of_the_other_requests()
     {
-        using (var small = await SendAsync(Gzip(Refresh("packed"))))
-            (await small.Content.ReadAsStringAsync()).Should().Be("refresh_token|packed|widget");
-        TrackedTokens().Should().Equal(HashUtils.Sha256Hex("packed"));
+        for (var i = 0; i < CodePermitLimit; i++)
+        {
+            using var response = await SendAsync(Gzip(Refresh($"packed-{i}")));
+            (await response.Content.ReadAsStringAsync()).Should().Be($"refresh_token|packed-{i}|widget");
+        }
 
-        var bomb = new DefaultHttpContext();
-        var endless = new CountingZeros();
-        bomb.Request.ContentType = "application/x-www-form-urlencoded";
-        bomb.Request.Body = endless;
-        (await RefreshRequestBody.PeekTokenAsync(bomb.Request, CancellationToken.None)).Should().BeNull();
-        endless.Read.Should().BeLessThan(4 * RefreshRequestBody.MaxBytes);
+        using var refused = await SendAsync(Gzip(Refresh("packed")));
+        refused.StatusCode.Should().Be(HttpStatusCode.TooManyRequests);
+        TrackedTokens().Should().BeEmpty();
     }
 
-    [Fact]
-    public async Task A_body_that_says_it_is_too_large_is_not_read()
+    [Theory]
+    [InlineData(null, null, 4 * RefreshRequestBody.MaxBytes)]
+    [InlineData(RefreshRequestBody.MaxBytes + 1, null, 0)]
+    [InlineData(100, "gzip", 0)]
+    public async Task A_body_that_is_large_or_compressed_is_not_read_to_find_a_token(int? length, string? encoding, int read)
     {
         var context = new DefaultHttpContext();
-        var body = new CountingZeros();
+        var body = new EndlessZeros();
         context.Request.ContentType = "application/x-www-form-urlencoded";
-        context.Request.ContentLength = RefreshRequestBody.MaxBytes + 1;
+        context.Request.ContentLength = length;
+        context.Request.Headers.ContentEncoding = encoding;
         context.Request.Body = body;
 
         (await RefreshRequestBody.PeekTokenAsync(context.Request, CancellationToken.None)).Should().BeNull();
 
-        body.Read.Should().Be(0);
+        body.Read.Should().BeLessThanOrEqualTo(read);
+    }
+
+    [Fact]
+    public async Task A_request_that_is_aborted_as_the_patience_ends_does_not_throw_on_the_timer()
+    {
+        var context = new DefaultHttpContext();
+        var reader = new AbortedReader();
+        context.Request.ContentType = "application/x-www-form-urlencoded";
+        context.Features.Set<IRequestBodyPipeFeature>(reader);
+
+        (await RefreshRequestBody.PeekTokenAsync(context.Request, CancellationToken.None)).Should().BeNull();
+
+        reader.Cancelled.Should().BeTrue();
     }
 
     /// <summary>A client that hangs up in the middle of its body leaves the server and the limits as they were.</summary>
@@ -434,7 +451,7 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
         }
     }
 
-    private sealed class CountingZeros : MemoryStream
+    private sealed class EndlessZeros : MemoryStream
     {
         public long Read { get; private set; }
 
@@ -443,6 +460,35 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
             Read += buffer.Length;
             buffer.Span.Clear();
             return ValueTask.FromResult(buffer.Length);
+        }
+    }
+
+    /// <summary>The reader of an aborted request: a cancel throws the abort, and so does the read a moment later.</summary>
+    private sealed class AbortedReader : PipeReader, IRequestBodyPipeFeature
+    {
+        private readonly TaskCompletionSource<ReadResult> _read = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Cancelled { get; private set; }
+
+        public PipeReader Reader => this;
+
+        public override ValueTask<ReadResult> ReadAsync(CancellationToken cancellationToken = default) => new(_read.Task);
+
+        public override void CancelPendingRead()
+        {
+            Cancelled = true;
+            _read.SetException(new IOException("aborted"));
+            throw new IOException("aborted");
+        }
+
+        public override bool TryRead(out ReadResult result) => throw new NotSupportedException();
+
+        public override void AdvanceTo(SequencePosition consumed) => throw new NotSupportedException();
+
+        public override void AdvanceTo(SequencePosition consumed, SequencePosition examined) => throw new NotSupportedException();
+
+        public override void Complete(Exception? exception = null)
+        {
         }
     }
 
