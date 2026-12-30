@@ -24,8 +24,7 @@
 
   let warning: Props = $props();
 
-  // Held while this is shown: when every object of a query is garbage collected, Kit drops the query,
-  // and an answer that comes later reaches nobody.
+  // Kept outside the derived for the reason `heldQuery` in current-glucose-status gives.
   const status = getPredictionStatus({});
   // The server says which setting the forecast lacks; null while it runs or is not set up.
   const missing = $derived(status.current?.missingSetting ?? null);
