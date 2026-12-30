@@ -10,6 +10,11 @@ export interface ModeInputs {
   capReached: boolean;
   hasBaked: boolean;
   hasStatic: boolean;
+  /**
+   * The static asset is the default palette's, standing in for the palette
+   * asked for. `auto` then draws it only where live is unavailable.
+   */
+  stillOfOtherPalette?: boolean;
   /** The live backend renders one frame and releases. */
   releaseAfterFinish?: boolean;
   /**
@@ -39,6 +44,8 @@ export function resolveMotion(motion: ArtworkMotion, systemReducedMotion: boolea
 /**
  * Under reduced motion the static asset outranks a live engine. The engine
  * would only ever be asked for its last frame, at the cost of a GPU device.
+ * A still of another palette than the one asked for is not that frame, so
+ * live outranks it.
  *
  * Under the `still` presentation that holds whatever was requested and
  * whatever the seed: the still asset, else the strip's last frame, and only
@@ -54,6 +61,7 @@ export function resolveMode(inputs: ModeInputs): ResolvedMode {
     if (inputs.hasBaked) return 'baked';
     return liveAvailable && inputs.liveStill !== false ? 'live' : 'none';
   }
+  const stillServes = inputs.hasStatic && !(inputs.stillOfOtherPalette && liveAvailable);
   const reduced = resolveMotion(inputs.motion, inputs.capabilities.reducedMotion) === 'reduced';
   switch (inputs.requested) {
     case 'live':
@@ -64,14 +72,14 @@ export function resolveMode(inputs: ModeInputs): ResolvedMode {
     case 'static':
       return inputs.hasStatic ? 'static' : inputs.hasBaked ? 'baked' : 'none';
     case 'auto':
-      if (inputs.engineReady === false && inputs.hasStatic) return 'static';
+      if (inputs.engineReady === false && stillServes) return 'static';
       if (reduced) {
         if (inputs.releaseAfterFinish && inputs.customised) {
           if (liveAvailable) return 'live';
           if (inputs.hasStatic) return 'static';
           return inputs.hasBaked ? 'baked' : 'none';
         }
-        if (inputs.hasStatic) return 'static';
+        if (stillServes) return 'static';
         if (liveAvailable) return 'live';
         return inputs.hasBaked ? 'baked' : 'none';
       }
