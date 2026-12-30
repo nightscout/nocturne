@@ -1,5 +1,6 @@
 <script lang="ts">
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import { untrack } from "svelte";
   import { Debounced } from "runed";
   import { AlertForecastUse } from "@nocturne/api-client";
   import * as Alert from "#lib/components/ui/alert/index.js";
@@ -41,7 +42,8 @@
       return;
     }
     const ask = ++asked;
-    void classifyForecastUse({ condition: JSON.parse(condition) }).then(
+    // Untracked for the reason CustomReportQuery gives.
+    void untrack(() => classifyForecastUse({ condition: JSON.parse(condition) })).then(
       (answer) => {
         if (ask === asked) use = answer.forecastUse ?? AlertForecastUse.None;
       },

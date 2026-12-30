@@ -1307,6 +1307,24 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         (await ColumnAsync<Guid>(LiveCarbs, retyped)).Should().BeEmpty();
     }
 
+    /// <summary>The window hides the span, and its dose is still one sent with it.</summary>
+    [Fact]
+    public async Task A_dose_sent_with_an_exercise_before_the_window_keeps_the_half_that_is_sent_again()
+    {
+        var at = ThreeDaysAgo();
+        var id = NewLegacyId();
+        object Upload(double? carbs) =>
+            Sourced(new { _id = id, eventType = "Exercise", duration = 30, insulin = 2.0, carbs, created_at = Iso(at) }, "loop");
+        await PostAsync(AuthenticatedClient, "/api/v1/treatments", new[] { Upload(24) });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        await PostAsync(clamped, "/api/v1/treatments", new[] { Upload(null) });
+
+        (await ColumnAsync<double>("SELECT insulin FROM boluses WHERE legacy_id = @key AND deleted_at IS NULL", id)).Should().Equal([2.0]);
+        (await ColumnAsync<Guid>(LiveCarbs, id)).Should().BeEmpty();
+        (await ColumnAsync<Guid>("SELECT id FROM state_spans WHERE original_id = @key AND deleted_at IS NULL", id)).Should().ContainSingle();
+    }
+
     /// <param name="uploaded">Whether the calculation is an uploaded wizard's, and not a pump connector's.</param>
     /// <param name="typed">Whether the wizard was stored with its type, as those before it was kept are not.</param>
     [Theory]
@@ -1687,6 +1705,26 @@ public class HistoryClampedResendIntegrationTests : ApiIntegrationTestBase
         alone.StatusCode.Should().Be(HttpStatusCode.Conflict, await alone.Content.ReadAsStringAsync());
         (await ColumnAsync<DateTime>(starts, hiddenId)).Should().Equal(stored);
         (await ColumnAsync<DateTime>(starts, newId)).Should().ContainSingle();
+    }
+
+    /// <summary>The refused activity makes the store write each of the others again alone, from what was sent.</summary>
+    [Fact]
+    public async Task A_hidden_activity_sent_without_a_duration_beside_a_refused_one_keeps_its_length_and_does_not_answer_it()
+    {
+        var (hiddenId, movedId) = (NewLegacyId(), NewLegacyId());
+        var at = ThreeDaysAgo();
+        object Exercise(string id, DateTime when, int? duration) => new { _id = id, type = "Exercise", duration, created_at = Iso(when) };
+        await PostAsync(AuthenticatedClient, "/api/v1/activity", new[] { Exercise(hiddenId, at, 45), Exercise(movedId, at, 30) });
+        using var clamped = await CreateHistoryClampedClientAsync("Clamped Uploader");
+
+        var answer = JsonNode.Parse(await PostAsync(
+            clamped, "/api/v1/activity", new[] { Exercise(hiddenId, at, null), Exercise(movedId, DateTime.UtcNow.AddHours(-2), 30) }))!.AsArray();
+
+        var answered = answer.Should().ContainSingle(activity => activity!["_id"]!.GetValue<string>() == hiddenId).Subject!;
+        answered["duration"].Should().BeNull();
+        (await ColumnAsync<double>(
+            "SELECT extract(epoch FROM end_timestamp - start_timestamp)::float8 / 60 FROM state_spans WHERE original_id = @key AND deleted_at IS NULL", hiddenId))
+            .Should().Equal(45);
     }
 
     /// <summary>

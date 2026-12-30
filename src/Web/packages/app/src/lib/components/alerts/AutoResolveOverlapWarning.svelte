@@ -1,5 +1,6 @@
 <script lang="ts">
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import { untrack } from "svelte";
   import { Debounced } from "runed";
   import * as Alert from "#lib/components/ui/alert/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -31,7 +32,8 @@
   $effect(() => {
     const question = settled.current;
     const ask = ++asked;
-    void checkAutoResolveOverlap(JSON.parse(question)).then(
+    // Untracked for the reason CustomReportQuery gives.
+    void untrack(() => checkAutoResolveOverlap(JSON.parse(question))).then(
       (answer) => {
         if (ask === asked) overlapping = answer.overlaps ? question : null;
       },

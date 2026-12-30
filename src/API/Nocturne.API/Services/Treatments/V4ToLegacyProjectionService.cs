@@ -354,11 +354,15 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default)
+    public async Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(IReadOnlyCollection<long> instants, CancellationToken ct = default)
     {
+        var at = instants.Distinct().Select(mills => mills.ToUtcDateTime()).ToList();
+        if (at.Count == 0)
+            return [];
+
         await using var db = await _contexts.CreateAsync(ct);
-        var rows = await FetchAsync(table => table.UploadsAtAsync(db, mills.ToUtcDateTime(), ct));
-        return await AssembleAsync(db, rows, ct, asStored: true);
+        var rows = await FetchAsync(table => table.UploadsAtAsync(db, at, ct));
+        return await AssembleAsync(db, rows, ct, pairedWithin: StartOf, asStored: true);
     }
 
     private static DateTime StartOf(FetchedRecord row) => row.Record switch

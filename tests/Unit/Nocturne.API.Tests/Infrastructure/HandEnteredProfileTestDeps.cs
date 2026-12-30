@@ -9,6 +9,7 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Infrastructure;
 
@@ -46,7 +47,7 @@ public static class HandEnteredProfileTestDeps
             new ProfileOrigins(contexts, time),
             rawMmol,
             new ActiveProfileResolver(
-                Mock.Of<IProfileActivationResolver>(), Mock.Of<IProfileActivationRepository>(),
+                MockProfileActivations.None().Object, Mock.Of<IProfileActivationRepository>(),
                 new ProfileStoreTimelineSource(settings)),
             TempBasalTestDeps.NoReresolution(),
             time);
