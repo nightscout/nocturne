@@ -211,9 +211,9 @@ public class ConnectorFoodEntryService : IConnectorFoodEntryService
 
     /// <inheritdoc />
     public async Task<int> PurgeSourceAsync(
-        string? userId, string connectorSource, bool keepOut, CancellationToken cancellationToken = default)
+        string? userId, string connectorSource, bool keepOut, DateTime? since = null, CancellationToken cancellationToken = default)
     {
-        var purge = await _entries.PurgeSourceAsync(connectorSource, keepOut, cancellationToken);
+        var purge = await _entries.PurgeSourceAsync(connectorSource, keepOut, since, cancellationToken);
         if (purge.Pending.Count > 0 && !string.IsNullOrEmpty(userId))
         {
             try
