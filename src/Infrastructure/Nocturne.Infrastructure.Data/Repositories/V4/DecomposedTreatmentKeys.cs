@@ -918,15 +918,15 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
         var held = await HeldLiveAsync(db, [.. documents.Select(d => d.Document.Id).Distinct()], ct);
         var ofOneHalf = byPerson.Concat(bySystem).Where(send => send.IsOfThisHalfAlone && held.Contains(send.Key)).Select(send => send.Key).ToHashSet();
-        var sentLive = new HashSet<string>();
+        var withNoOther = new HashSet<string>();
         if (ofOneHalf.Count > 0)
         {
             var forms = LegacyIdCase.LookupForms(ofOneHalf);
+            var beside = new List<KeptSend>();
             foreach (var table in DecomposedTreatmentTables.All)
-            {
-                sentLive.UnionWith((await table.KeptSendsUnderAsync(db, forms, ct))
-                    .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => LegacyIdCase.Stored(send.Key)!));
-            }
+                beside.AddRange(await table.KeptSendsUnderAsync(db, forms, ct));
+            var alone = await OnlyTheirDocumentHoldsAsync(db, [.. beside.Select(send => send.Id)], ct);
+            withNoOther.UnionWith(beside.Where(send => alone.Contains(send.Id)).Select(send => LegacyIdCase.Stored(send.Key)!));
         }
 
         return
@@ -936,7 +936,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 var isOfOneHalf = ofOneHalf.Contains(d.Document.Id);
                 return new DeletedDocument(
                     d.Row, d.Document, held.Contains(d.Document.Id) && !isOfOneHalf, isOfOneHalf,
-                    isOfOneHalf && sentLive.Contains(LegacyIdCase.Stored(d.Document.Id)!));
+                    isOfOneHalf && withNoOther.Contains(LegacyIdCase.Stored(d.Document.Id)!));
             }),
         ];
 
@@ -970,6 +970,32 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
     }
 
     /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who is told nothing of the copies.</remarks>
+    public async Task<IReadOnlySet<Guid>> GetRowsOnlyTheirDocumentHoldsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        if (rowIds.Count == 0)
+            return new HashSet<Guid>();
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync(token => OnlyTheirDocumentHoldsAsync(db, [.. rowIds], token), ct);
+    }
+
+    private static async Task<HashSet<Guid>> OnlyTheirDocumentHoldsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
+    {
+        var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);
+        var live = await LiveAmongAsync(db, links, ct);
+        var sent = (await KeptSendsAsync(db, [.. live.Union(ids)], deleted: false, byPerson: null, ct))
+            .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
+        var groups = links.Where(l => sent.Contains(l.RecordId) || (live.Contains(l.RecordId) && IsPulled(l)))
+            .ToLookup(l => l.CanonicalId, l => l.RecordId);
+        return [.. ids.Where(id => sent.Contains(id) && links.Where(l => l.RecordId == id).All(l => groups[l.CanonicalId].All(other => other == id)))];
+    }
+
+    /// <summary>Whether the Nightscout connector pulled the linked record. A link can hold its source in lower case.</summary>
+    private static bool IsPulled(GroupLink link) =>
+        string.Equals(link.DataSource, DataSources.NightscoutConnector, StringComparison.OrdinalIgnoreCase);
+
+    /// <inheritdoc />
     /// <remarks>One query of each table when nothing was taken back, as for nearly every upload.</remarks>
     public async Task<IReadOnlyList<TakenBackCopy>> GetCopiesOfTakenBackAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default)
     {
@@ -999,8 +1025,7 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
                 .. left,
             ];
             var live = await LiveAmongAsync(db, links, token);
-            // A link can hold its source in lower case, as DuplicateGroupServing.CopyLegacyIdAsync reads it.
-            var pulled = RowsBeside(l => string.Equals(l.DataSource, DataSources.NightscoutConnector, StringComparison.OrdinalIgnoreCase));
+            var pulled = RowsBeside(IsPulled);
             var ofTheirOwn = (await KeptSendsAsync(db, [.. live], deleted: false, byPerson: null, token))
                 .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => send.Id).ToHashSet();
             var heldBeside = RowsBeside(l => ofTheirOwn.Contains(l.RecordId) && !sentAgain.ContainsKey(l.RecordId));

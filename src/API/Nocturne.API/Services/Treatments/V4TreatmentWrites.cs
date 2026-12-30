@@ -960,19 +960,22 @@ internal sealed class V4TreatmentWrites(
                 if (meal.Count < 2 && !hasLostAHalf)
                     continue;
 
-                // A copy the Nightscout connector pulled holds the dose too, but nothing of the meal: that is in a document
-                // of its own, if it was sent.
-                var isHeldInAnother = await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is not null;
-                if (await sentRecords.IsWrittenOntoAsync(bolus.Key, ct))
+                if (hasLostAHalf && (await sentRecords.GetRowsOnlyTheirDocumentHoldsAsync([bolus.Id], ct)).Count > 0)
                 {
                     // Its own document has what the delete took out until the dose is written there.
-                    if (!hasLostAHalf || isHeldInAnother)
-                        continue;
                 }
-                else if (isHeldInAnother && (await sentRecords.GetSentRowsAsync([bolus.Id], ct)).Contains(bolus.Id))
+                else if (!await sentRecords.IsWrittenOntoAsync(bolus.Key, ct)
+                    && (await sentRecords.GetSentRowsAsync([bolus.Id], ct)).Contains(bolus.Id)
+                    && await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is not null)
+                {
                     changes.OnStayedDocument[bolus.Id] = 0;
+                }
                 else
+                {
+                    // A copy the Nightscout connector pulled, or another app's document, holds the dose, but nothing of the
+                    // meal: that is in a document of its own, if it was sent.
                     continue;
+                }
             }
 
             if (beside.Where(at => rows[at].Id == document.CarbsRecordId).Select(at => whole[at]).FirstOrDefault() is { } carbs)

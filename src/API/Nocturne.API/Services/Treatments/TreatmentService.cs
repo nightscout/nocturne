@@ -1546,8 +1546,8 @@ internal class TreatmentService : ITreatmentService
     /// </param>
     /// <returns>
     /// The treatment, when it was stored again under one of the keys meanwhile: the removal may have taken the new document.
-    /// And whether a document held the deleted half alone, beside a live one that never had one
-    /// (<see cref="DeletedDocument.IsBesideALiveHalf"/>).
+    /// And whether a document held the deleted half alone, beside a live one whose dose it need not hold
+    /// (<see cref="DeletedDocument.LiveHalfHasNoOther"/>).
     /// </returns>
     /// <remarks>The delete has committed, so a failed read leaves the documents.</remarks>
     private async Task<(Treatment? StoredAgain, bool WentAlone)> RemoveUpstreamAsync(Treatment deleted, IReadOnlyCollection<Guid> rows, long? overtakenSince = null)
@@ -1564,7 +1564,7 @@ internal class TreatmentService : ITreatmentService
             if (documents.Count == 0)
                 return (null, false);
 
-            wentAlone = gone.Any(d => d is { IsBesideALiveHalf: true, LiveHalfWasSent: false });
+            wentAlone = gone.Any(d => d is { IsBesideALiveHalf: true, LiveHalfHasNoOther: false });
             await _upstreamDeletion.DeleteUpstreamAsync(deleted, documents, CancellationToken.None);
             // A live half beside the document was not stored again: it was never sent, or is held in another document.
             foreach (var document in documents.Except(gone.Where(d => d.IsBesideALiveHalf).Select(d => d.Document)))
@@ -1744,8 +1744,8 @@ internal class TreatmentService : ITreatmentService
         if (back is not null)
             await SendUpdatedUpstreamAsync(back, null, [], NoGroups, began);
 
-        // Upstream holds a meal as one document, which has the deleted carbs until it is sent again. Carbs that went alone
-        // were in none of the hidden bolus: it had been left out since another document holds its dose.
+        // Upstream holds a meal as one document, which has the deleted carbs until it is sent again. Beside carbs that went
+        // alone, a hidden bolus is sent only when no other document holds its dose.
         if (deletion.LeftId is { } leftId && !(wentAlone && deletion.LeftHidden is not null)
             && (deletion.LeftHidden
                 ?? await ReadingForUpstreamAsync(store => store.GetByIdAsync(leftId, CancellationToken.None))) is { } left)

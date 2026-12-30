@@ -936,6 +936,27 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         (await keys.GetDeletedRowsWithADocumentAsync([own.Id, carried.Id])).Should().Equal(own.Id);
     }
 
+    [Theory]
+    [InlineData("nothing", true)]
+    [InlineData("a pump's own dose", true)]
+    [InlineData("the dose of an app that was sent", false)]
+    [InlineData("a pulled dose", false)]
+    public async Task Only_its_document_holds_a_dose_beside(string beside, bool alone)
+    {
+        var row = BolusFrom("app", "app-1");
+        var other = BolusFrom("other", "other-1", kept: beside == "the dose of an app that was sent" ? Sent : null);
+        await StoreAsync(row, other);
+        if (beside != "nothing")
+            await LinkAsync("bolus", row, other);
+        if (beside == "a pulled dose")
+        {
+            await using var db = Context();
+            await db.LinkedRecords.Where(l => l.RecordId == other.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.DataSource, DataSources.NightscoutConnector));
+        }
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsOnlyTheirDocumentHoldsAsync([row.Id])).Contains(row.Id).Should().Be(alone);
+    }
+
     [Fact]
     public async Task What_was_taken_back_unsent_had_no_document()
     {

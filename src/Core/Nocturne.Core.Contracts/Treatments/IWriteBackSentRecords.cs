@@ -150,6 +150,12 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
+    /// The live rows among <paramref name="rowIds"/> that upstream accepted a document of, and whose dose no other live copy
+    /// has a document of.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetRowsOnlyTheirDocumentHoldsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
     /// The live copies of each record under <paramref name="keys"/> that was taken back, but for those under a key
     /// themselves and those beside a copy that the Nightscout connector pulled. The document of the key, if it had one, had
     /// stayed for them, also for one that left the duplicate group since. It answers for copies a caller's history clamp
@@ -181,11 +187,12 @@ public interface IWriteBackSentRecords : IWriteBackSends
 /// <param name="IsBesideALiveHalf">
 /// Whether a live row holds that key but was never in the document, which went with the deleted half alone.
 /// </param>
-/// <param name="LiveHalfWasSent">
-/// Whether upstream accepted a document of that live row under the key before, so no other document need hold it now.
+/// <param name="LiveHalfHasNoOther">
+/// Whether that live row had been in the document before, and no other holds its dose
+/// (<see cref="IWriteBackSentRecords.GetRowsOnlyTheirDocumentHoldsAsync"/>).
 /// </param>
 public sealed record DeletedDocument(
-    Guid Row, SentDocument Document, bool HeldLive, bool IsBesideALiveHalf = false, bool LiveHalfWasSent = false);
+    Guid Row, SentDocument Document, bool HeldLive, bool IsBesideALiveHalf = false, bool LiveHalfHasNoOther = false);
 
 /// <param name="Of">The row under the key.</param>
 /// <param name="Key">The key.</param>

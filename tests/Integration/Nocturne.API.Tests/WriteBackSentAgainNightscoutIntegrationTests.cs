@@ -141,10 +141,11 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
 
     /// <summary>Nightscout holds more carbs of a meal in a document of their own.</summary>
     [Theory]
-    [InlineData(5, false)]
-    [InlineData(50, false)]
-    [InlineData(5, true)]
-    public async Task CarbsAddedToAMealWrittenOntoADocumentThatStayed_AreHeldBesideIt(double grams, bool edited)
+    [InlineData(5, false, false)]
+    [InlineData(50, false, false)]
+    [InlineData(5, true, false)]
+    [InlineData(5, false, true)]
+    public async Task CarbsAddedToAMealWrittenOntoADocumentThatStayed_AreHeldBesideIt(double grams, bool edited, bool sentAgain)
     {
         await LeaveADocumentForThePumpAsync();
         await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
@@ -152,6 +153,8 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         var group = Guid.Parse((string)meal["correlationId"]!);
         if (edited)
             await EditCarbsAsync(meal, 40);
+        if (sentAgain)
+            await UploadAsync("v1 POST", Uploaded(2));
 
         var added = await CreateV4Async(Carbs, And(CarbsOf(grams, group), d => d["timestamp"] = Iso(_at.AddSeconds(20))));
         await AssertTotalAsync(2, (edited ? 40 : 30) + grams);
@@ -254,15 +257,24 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertTotalAsync(2, 0);
     }
 
-    /// <summary>Reads show the pump's dose, which is not sent, so Nightscout has it from the app's meal alone.</summary>
+    /// <summary>
+    /// Reads show the dose of a pump, which is not sent, so that Nightscout has it from the app's meal alone, or that of
+    /// another app, which has a document of its own.
+    /// </summary>
     [Theory]
-    [InlineData("v1")]
-    [InlineData("v4")]
-    public async Task ADeleteOfTheCarbsOfAMealHiddenBehindAPumpsDose_LeavesItsInsulin(string over)
+    [InlineData("v1", true)]
+    [InlineData("v4", true)]
+    [InlineData("v1", false)]
+    [InlineData("v4", false)]
+    public async Task ADeleteOfTheCarbsOfAHiddenMeal_LeavesItsInsulinOnce(string over, bool behindAPump)
     {
-        await ReportFromPumpAsync(2);
+        if (behindAPump)
+            await ReportFromPumpAsync(2);
+        else
+            await UploadAsync("v1 POST", Uploaded(2));
         await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
-        await AssertTotalAsync(2, 30);
+        // Nightscout holds what each of two apps sent it.
+        (await HeldAsync()).Sum(d => d.Insulin).Should().Be(behindAPump ? 2 : 4);
         await EditCarbsAsync(await OneV4Async(Carbs), 40);
 
         await DeleteAsync(over == "v4"
