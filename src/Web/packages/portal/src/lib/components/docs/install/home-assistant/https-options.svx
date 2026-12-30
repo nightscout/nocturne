@@ -1,0 +1,10 @@
+On the **Configuration** tab of the app, set **Domain** to your domain, such as
+`nocturne.example.com`. Then select one of the three ways to serve HTTPS:
+
+| HTTPS option | Use it when | What to do |
+| --- | --- | --- |
+| `lets_encrypt` | Nocturne is reachable from the internet. | On your router, forward ports 80 and 443 to Home Assistant. Create the two DNS records below. |
+| `certificate_files` | You have a certificate for the domain in `/ssl`, for example from the Let's Encrypt app. | Set **Certificate file** and **Private key file**. |
+| `reverse_proxy` | You already use a reverse proxy, such as the NGINX Proxy Manager app or the Cloudflared app. | In the **Network** section, clear ports 80 and 443. Then configure your proxy as described below. |
+
+Select **Save**.

@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Caching;
@@ -54,6 +55,7 @@ namespace Nocturne.API.Controllers.V4.Treatments;
 public class BasalInjectionController(
     IBasalInjectionRepository repo,
     IPatientInsulinRepository insulinRepo,
+    ISitePlacementRepository sites,
     DeviceDateClockResolver deviceDates)
     : V4CrudControllerBase<BasalInjection, CreateBasalInjectionRequest, UpdateBasalInjectionRequest, IBasalInjectionRepository>(repo)
 {
@@ -73,9 +75,22 @@ public class BasalInjectionController(
     protected override bool MintsGroup => true;
 
     /// <inheritdoc/>
+    [ScopeDecidedBy(typeof(SiteWriteScope))]
+    public override Task<ActionResult<BasalInjection>> Create([FromBody] CreateBasalInjectionRequest request, CancellationToken ct = default)
+        => base.Create(request, ct);
+
+    /// <inheritdoc/>
+    [ScopeDecidedBy(typeof(SiteWriteScope))]
+    public override Task<ActionResult<BasalInjection[]>> CreateBulk(
+        [FromBody] IReadOnlyList<CreateBasalInjectionRequest> requests, CancellationToken ct = default)
+        => base.CreateBulk(requests, ct);
+
+    /// <inheritdoc/>
     protected override async Task<ObjectResult?> OnBeforeCreateAsync(
         BasalInjection model, CreateBasalInjectionRequest request, CancellationToken ct)
     {
+        if (this.RefuseSite(request.Site) is { } refused)
+            return refused;
         if (ValidateUnitsAndFutureTolerance(request.Units, request.Timestamp) is { } unitsOrTsProblem)
             return unitsOrTsProblem;
 
@@ -84,6 +99,8 @@ public class BasalInjectionController(
         if (!string.IsNullOrEmpty(request.DataSource) && !string.IsNullOrEmpty(request.SyncIdentifier)
             && await Repository.FindBySyncIdentifierAsync(request.DataSource, request.SyncIdentifier, ct) is { } existingBySync)
         {
+            if (model.InlineSite is { } site)
+                await sites.CreateAsync(SitePlacement.OfInjection(existingBySync, site), ct);
             return Ok(existingBySync);
         }
 
@@ -108,6 +125,7 @@ public class BasalInjectionController(
         Units = request.Units,
         Notes = request.Notes,
         CorrelationId = request.CorrelationId,
+        InlineSite = request.Site?.ForCreate(),
     }.WithHeaderFrom(request);
 
     /// <summary>Maps an <see cref="UpdateBasalInjectionRequest"/> onto a <see cref="BasalInjection"/>, preserving immutable fields from the existing record.</summary>
@@ -132,6 +150,9 @@ public class BasalInjectionController(
     protected override async Task<ObjectResult?> OnBeforeBulkCreateAsync(
         IReadOnlyList<BasalInjection> models, IReadOnlyList<CreateBasalInjectionRequest> requests, CancellationToken ct)
     {
+        if (this.RefuseSite(requests.Select(r => r.Site)) is { } refused)
+            return refused;
+
         var stored = (await Repository.FindUpsertTargetsAsync(
             [.. models.Where((_, i) => requests[i].PatientInsulinId is not null)], ct))
             .ToDictionary(t => t.Sent, t => t.Stored, ReferenceEqualityComparer.Instance);

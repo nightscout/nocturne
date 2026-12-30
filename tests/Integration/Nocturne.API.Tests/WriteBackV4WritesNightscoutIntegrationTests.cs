@@ -758,6 +758,29 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
     }
 
     [Fact]
+    public async Task TheSiteOfADeviceEvent_IsSentWithIt()
+    {
+        var change = await CreateV4Async(DeviceEvents, V4(d => d["eventType"] = "SiteChange"));
+        ((await TreatmentUpstreamAsync())["location"]).Should().BeNull();
+
+        const string sites = "observations/site-placements";
+        var site = await CreateV4Async(sites, new JsonObject { ["kind"] = "InfusionSite", ["zone"] = "Back Left Buttock", ["deviceEventId"] = change });
+        await AssertSentAsServedAsync("Back Left Buttock");
+
+        await V4Async(HttpMethod.Put, $"{sites}/{site}", new JsonObject { ["zone"] = "Back Right Buttock" });
+        await AssertSentAsServedAsync("Back Right Buttock");
+
+        await DeleteAsync($"/api/v4/{sites}/{site}");
+        await AssertSentAsServedAsync(null);
+
+        async Task AssertSentAsServedAsync(string? location)
+        {
+            ((string?)(await StoredAsync(Treatments)).Single()["location"]).Should().Be(location);
+            ((string?)(await TreatmentUpstreamAsync())["location"]).Should().Be(location);
+        }
+    }
+
+    [Fact]
     public async Task AReservoirFill_IsSent_AndASpotReadingIsNot()
     {
         JsonObject Report(string kind, int minutes) => V4(d =>

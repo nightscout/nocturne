@@ -75,6 +75,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("retire-invalid-treatments", JobEnrolment.OnRequest),
         ("sensor-session-inference", JobEnrolment.PerTenant),
         ("sensor-session-inference-cleanup", JobEnrolment.PerTenant),
+        ("settle-site-placements", JobEnrolment.PerTenant),
         ("soft-delete-cleanup", JobEnrolment.PerTenant),
         ("spent-passkey-challenge-cleanup", JobEnrolment.Platform),
         ("temp-basal-origin-corroboration", JobEnrolment.PerTenant),

@@ -29,6 +29,8 @@ function hex(bytes: number): string {
   return Array.from(buffer, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+export const isDuckDns = (host: string) => host.toLowerCase().endsWith(".duckdns.org");
+
 /** A variable is filled in place, also where the template comments it out as optional. */
 export function fillEnvTemplate(template: string, values: Record<string, string>): string {
   return template
@@ -64,6 +66,8 @@ export interface InstallGuideOptions {
   envTemplate?: string;
   /** The reader's site. Every docs page shares one. */
   site?: ReaderSite;
+  /** The steps are on a screen of the setup guide, and not on the page of the guide. */
+  inSetupGuide?: boolean;
 }
 
 /**
@@ -74,6 +78,7 @@ export interface InstallGuideOptions {
 export class InstallGuide {
   readonly id: string;
   readonly site: ReaderSite;
+  readonly inSetupGuide: boolean;
   readonly #envTemplate: string | undefined;
 
   // The portal is prerendered, so values made during the build would be the same for every
@@ -98,6 +103,17 @@ export class InstallGuide {
     return this.site.host;
   }
 
+  /** The domain in a command, which has an example until the reader enters one. */
+  get commandHost(): string {
+    // @wc-ignore
+    return this.host ?? "nocturne.example.com";
+  }
+
+  /** An installer sets the DNS records of a name under duckdns.org itself. */
+  get duckDns(): boolean {
+    return this.host !== null && isDuckDns(this.host);
+  }
+
   readonly values: Record<string, string> | null = $derived(
     this.secrets ? { ...this.secrets, BASE_DOMAIN: this.domain } : null
   );
@@ -112,6 +128,7 @@ export class InstallGuide {
   constructor(options: InstallGuideOptions) {
     this.id = options.id;
     this.site = options.site ?? docsSite;
+    this.inSetupGuide = options.inSetupGuide ?? false;
     this.#envTemplate = options.envTemplate;
   }
 
@@ -152,7 +169,8 @@ export class InstallGuide {
 
   /** Browser only. */
   start(): void {
-    this.site.start();
+    // The field on a screen of the setup guide has started it, and the reader can be typing there.
+    if (!this.inSetupGuide) this.site.start();
     const stored = readStorage(CHOICES_KEY + this.id);
     if (stored) {
       try {
@@ -168,7 +186,8 @@ export class InstallGuide {
         if (!(error instanceof SyntaxError)) throw error;
       }
     }
-    if (this.#envTemplate === undefined) return;
+    // A screen of the setup guide can open again, with the keys that the reader has saved.
+    if (this.#envTemplate === undefined || this.secrets) return;
     this.secrets = Object.fromEntries(
       Object.entries(SECRETS).map(([name, bytes]) => [name, hex(bytes)])
     );
@@ -180,7 +199,11 @@ export class InstallGuide {
 
 /** Call once, from the guide's page component. */
 export function createInstallGuide(options: InstallGuideOptions): InstallGuide {
-  const guide = new InstallGuide(options);
+  return useInstallGuide(new InstallGuide(options));
+}
+
+/** The guide of the page or the screen of this component. */
+export function useInstallGuide(guide: InstallGuide): InstallGuide {
   setContext(CONTEXT, guide);
   onMount(() => guide.start());
   return guide;
@@ -189,4 +212,11 @@ export function createInstallGuide(options: InstallGuideOptions): InstallGuide {
 /** The guide of the page this component is on, if that page is an installation guide. */
 export function getInstallGuide(): InstallGuide | undefined {
   return getContext<InstallGuide | undefined>(CONTEXT);
+}
+
+/** For a step, which has no meaning outside a guide. */
+export function requireInstallGuide(): InstallGuide {
+  const guide = getInstallGuide();
+  if (!guide) throw new Error("This component needs a page that calls createInstallGuide.");
+  return guide;
 }

@@ -446,6 +446,9 @@ public class V4WriteScopeGatingTests
             // controllers (ApsSnapshotController's bulk write requires devices.readwrite).
             ["DeviceEventController"] = Scope.DevicesReadWrite,
 
+            // devices: a site placement says where the hardware of a device event went.
+            ["SitePlacementController"] = Scope.DevicesReadWrite,
+
             // devices: system_events are the alarms, warnings and notices a pump or sensor raised,
             // read under devices.read like the device events beside them.
             ["SystemEventsController"] = Scope.DevicesReadWrite,
@@ -585,6 +588,9 @@ public class V4WriteScopeGatingTests
             ["PatientRecordController.ReorderDevices"] = Scope.DevicesReadWrite,
             ["PatientRecordController.SetPrimaryCgm"] = Scope.DevicesReadWrite,
             ["PatientRecordController.ClearPrimaryCgm"] = Scope.DevicesReadWrite,
+
+            // One choice for the whole tenant.
+            ["SiteRotationController.SaveSiteRotationSettings"] = Scope.TenantSettings,
 
             // Accepting a match writes a treatment_foods row keyed by the carb intake — a COB input,
             // the same table NutritionController gates on treatments.readwrite. Dismissing writes

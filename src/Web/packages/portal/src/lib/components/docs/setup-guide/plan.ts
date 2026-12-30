@@ -1,4 +1,10 @@
 import {
+  installSteps,
+  suggestedGuide,
+  type SharedGuideId,
+  type InstallPlaceId,
+} from "../install/guide-ids.js";
+import {
   matrix as pinnedMatrix,
   type Matrix,
   type AlgorithmId,
@@ -32,7 +38,14 @@ export interface Selections {
   /** The person has a Nocturne site, so its first-run setup is behind them. */
   hasSite?: boolean;
   hosting?: "hosted" | "self-hosted";
-  sensor?: SensorId;
+  /** Where a self-hosted site will run. */
+  server?: InstallPlaceId;
+  /** The domain of the site is not from DuckDNS. Missing while the person has none. */
+  ownDomain?: boolean;
+  /** The person sets it up for someone else, who then owns the site and chooses its alerts. */
+  handOver?: boolean;
+  /** Missing means not answered, and "none" that only a meter measures glucose. */
+  sensor?: SensorId | "none";
   /** Missing means not answered, and "none" that there is no pump. */
   pump?: PumpId | "none";
   /** Ignored when the pump does not offer it, so that a changed pump asks again. */
@@ -79,6 +92,13 @@ export interface PlanStep {
   readonly followerApp?: string;
   /** What to prepare, for a `prepare` step. */
   readonly need?: NeedId;
+  /** The section of an installation guide that has the text of the step. */
+  readonly install?: {
+    readonly guide: SharedGuideId;
+    readonly section: string;
+    /** The domain is not from DuckDNS, so the person makes its records. */
+    readonly ownDomain: boolean;
+  };
 }
 
 export interface Chapter {
@@ -95,7 +115,14 @@ export interface Chapter {
   readonly alternatives: readonly ProductId[];
   /** The accounts that the maker's app of the pump sends to, when the matrix has them. */
   readonly pumpAccounts: readonly PumpAccount[];
-  readonly waitsFor: readonly ("glucose" | "late-glucose" | "insulin" | "followers" | "alerts")[];
+  readonly waitsFor: readonly (
+    | "glucose"
+    | "late-glucose"
+    | "insulin"
+    | "followers"
+    | "alerts"
+    | "new-owner"
+  )[];
   /** The person can stop before it, because glucose shows in Nocturne. */
   readonly optional: boolean;
 }
@@ -161,7 +188,7 @@ function isUnlisted(system: SystemId): system is UnlistedSystem {
 }
 
 /** What brings the data of a pump to Nocturne. It follows from the system, and not from the pump. */
-function productOfSystem(pump: PumpId, system: SystemId): ProductId | null {
+export function productOfSystem(pump: PumpId, system: SystemId): ProductId | null {
   if (system === "by-hand") return PUMP_ACCOUNT[pump];
   if (isOpenSource(system)) return SYSTEM_PRODUCTS[system];
   if (isUnlisted(system)) return system;
@@ -212,7 +239,9 @@ function chapterOf(
 }
 
 export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): Plan {
-  const { start, hosting, hasSite = false, sensor } = selections;
+  const { start, hosting, hasSite = false, handOver = false } = selections;
+  const onlyMeter = selections.sensor === "none";
+  const sensor = selections.sensor === "none" ? undefined : selections.sensor;
   const pumpIsOpen = selections.pump === undefined;
   const pump = selections.pump === "none" ? undefined : selections.pump;
   const fromNightscout = start === "nightscout";
@@ -244,10 +273,13 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     product(ofSystem).role !== "account" ||
     ofSystem === ofSensor ||
     matrix.pumpReads(pump, sensor);
+  // Without a sensor, no account and no app has glucose, whatever it can carry.
   const glucose = onePath(
     "glucose",
     candidates.filter(
-      (id) => pumpHasGlucose || id !== ofSystem || (selected.includes(id) && product(id).late)
+      (id) =>
+        !onlyMeter &&
+        (pumpHasGlucose || id !== ofSystem || (selected.includes(id) && product(id).late))
     )
   );
   const insulin = onePath("insulin", candidates);
@@ -266,9 +298,13 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     ...(pump ? [ofDevice("pump", pump)] : []),
   ];
 
-  /** The way that glucose takes, with the steps for a person who has a site. */
-  function glucoseChapter(): Draft {
+  /**
+   * The way that glucose takes, with the steps for a person who has a site. A meter has none: a
+   * person enters its values.
+   */
+  function glucoseChapter(): Draft | null {
     const id = "glucose";
+    if (onlyMeter) return null;
     const noLivePath = glucose.by === null || lateGlucose;
     const late = glucose.by === null ? [] : [glucose.by, ...glucose.alternatives];
     if (noLivePath && !sensor) {
@@ -284,7 +320,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
 
   const glucoseDraft = glucoseChapter();
   // A chapter that still asks sets up nothing, so it covers nothing either.
-  const glucoseBy = glucoseDraft.status === "to-do" ? glucose.by : null;
+  const glucoseBy = glucoseDraft?.status === "to-do" ? glucose.by : null;
   const backfill =
     glucoseBy === "glooko"
       ? [step("turn-on-cgm-backfill", [glucoseBy], { product: glucoseBy })]
@@ -328,7 +364,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
         step(kind, [ofApp(followerApp)], { followerApp })
       )
     );
-    if (views.length + followerApps.length > 0) return chapterOf("followers", views, { steps });
+    if (handOver) steps.push(step("hand-over"));
+    if (views.length + steps.length > 0) return chapterOf("followers", views, { steps });
     // Nobody named a follower, and a Nightscout site can still have some.
     return fromNightscout ? chapterOf("followers", ["member-account"]) : null;
   }
@@ -340,14 +377,33 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const insulinDraft = insulinChapter();
   const followersDraft = followersChapter();
   const moreData = extras.length > 0 ? chapterOf("more-data", extras) : null;
+  // A glucose rule reads the sensor only, so there is none to make for a meter, or for a sensor that
+  // Nocturne cannot read.
+  const noGlucoseAlerts: LimitId[] =
+    onlyMeter || (!fromNightscout && glucoseDraft?.status === "not-yet")
+      ? ["no-glucose-alerts"]
+      : [];
+  const liveAlerts = alerts.filter((id) => product(id).support !== "not-yet");
+  // A provider decides itself how its bot sends.
+  const onRelay = liveAlerts.filter((id) => product(id).relay && hosting !== "hosted");
   const alertsChapter: Draft = {
     ...chapterOf("alerts", alerts),
     status: "to-do",
+    limits: noGlucoseAlerts,
     steps: [
       step("keep-device-alarms"),
-      step("make-alert-rule"),
-      ...alerts.filter((id) => product(id).support !== "not-yet").flatMap(stepsOf),
-      step("test-rule", alerts),
+      ...(handOver || noGlucoseAlerts.length > 0
+        ? []
+        : [
+            step("make-alert-rule"),
+            // Nocturne wants this channel in the rule before it takes one on the relay.
+            ...onRelay
+              .slice(0, 1)
+              .map((id) => step("add-channel-without-relay", [id], { product: id })),
+            ...liveAlerts.flatMap(stepsOf),
+            // The page that makes the rules also tests them.
+            ...(alerts.length > 0 ? [step("test-rule", alerts)] : []),
+          ]),
     ],
   };
 
@@ -365,19 +421,37 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   // The first-run setup connects one source, and that is the first one to show glucose.
   const firstSource = fromNightscout ? "nightscout" : glucoseBy;
 
-  function getReadyChapter(): Draft {
+  function getReadyChapter(): Draft | null {
     const id = "get-ready";
+    const server = suggestedGuide(selections.server);
     const ownServer =
       hosting === "self-hosted"
-        ? [step("get-domain", [hosting]), step("install-server", [hosting])]
+        ? installSteps(server, selections.ownDomain).map(({ kind, section }) =>
+            // The domain stays when the person selects another server.
+            step(kind, [kind === "get-domain" ? hosting : server], {
+              install: { guide: server, section, ownDomain: selections.ownDomain === true },
+            })
+          )
         : [];
-    if (firstSource === null) return { ...glucoseDraft, id, steps: ownServer };
+    const serverNeeds: readonly NeedId[] =
+      ownServer.length > 0
+        ? [
+            suggestedGuide(selections.server) === "oracle-cloud" ? "new-server" : "own-server",
+            "domain-name",
+          ]
+        : [];
+    if (firstSource === null) {
+      const rest: Draft = { id, needs: serverNeeds, steps: ownServer };
+      if (glucoseDraft?.status === "needs-answer") return { ...glucoseDraft, ...rest };
+      // A sensor without a way has nothing to prepare. The first reading says that it waits.
+      return ownServer.length > 0 ? rest : null;
+    }
     const { needs, limits } = product(firstSource);
     const about = [firstSource, ...(fromNightscout ? [] : devices)];
     return {
       id,
-      alternatives: fromNightscout ? [] : glucoseDraft.alternatives,
-      needs,
+      alternatives: fromNightscout ? [] : glucoseDraft?.alternatives,
+      needs: [...needs, ...serverNeeds],
       limits,
       steps: [
         ...needs.map((need) => step("prepare", about, { product: firstSource, need })),
@@ -386,42 +460,63 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     };
   }
 
+  /** Nocturne's own first-run setup is one step, with its answers in the guide. */
   function siteChapter(): Draft {
-    const connect = fromNightscout ? "connect-nightscout-in-setup" : "connect-in-setup";
-    const firstRun = firstSource ? [step(connect, [firstSource], { product: firstSource })] : [];
-    if (!hosting) {
-      return {
-        id: "site",
-        status: "needs-answer",
-        asks: ["hosting"],
-        steps: [step("choose-hosting"), ...firstRun],
-      };
-    }
+    if (!hosting) return { id: "site", status: "needs-answer", asks: ["hosting"] };
     const create =
       hosting === "hosted"
-        ? (["sign-up-provider", "open-site", "start-first-run"] as const)
-        : (["open-site", "start-first-run"] as const);
-    return { id: "site", steps: [...create.map((kind) => step(kind, [hosting])), ...firstRun] };
+        ? (["sign-up-provider", "open-site"] as const)
+        : (["open-site"] as const);
+    // Each site has its own first-run setup.
+    const about = [firstSource ?? (onlyMeter ? "meter" : "nocturne"), hosting];
+    const ofSource = firstSource ? { product: firstSource } : {};
+    const setup = fromNightscout ? "connect-nightscout-in-setup" : "connect-in-setup";
+    // The setup waits for the first data of an app, which the person connects on its phone.
+    const onPhone =
+      firstSource && product(firstSource).role === "app"
+        ? [
+            ...stepsOf(firstSource).filter(
+              ({ kind }) => kind === "enter-site-in-app" || kind === "scan-code"
+            ),
+            step("finish-first-run", about, ofSource),
+          ]
+        : [];
+    return {
+      id: "site",
+      needs: hosting === "hosted" ? ["own-device", "provider-account"] : ["own-device"],
+      steps: [
+        ...create.map((kind) => step(kind, [hosting])),
+        step(firstSource ? setup : "skip-source-in-setup", about, ofSource),
+        ...onPhone,
+      ],
+    };
   }
 
-  const firstReading: Draft =
-    firstSource === null
-      ? { id: "first-reading", status: "not-yet", waitsFor: ["glucose"] }
-      : {
-          id: "first-reading",
-          limits: product(firstSource).limits,
-          steps: [
-            ...(fromNightscout ? [] : backfill),
-            step("check-glucose", [firstSource, ...(fromNightscout ? [] : devices)], {
-              product: firstSource,
-            }),
-          ],
-        };
+  function firstReadingChapter(): Draft {
+    if (firstSource === null) {
+      if (onlyMeter) {
+        return { id: "first-reading", steps: [step("enter-meter-value", ["meter"])] };
+      }
+      return glucoseDraft?.status === "needs-answer"
+        ? { id: "first-reading", status: "needs-answer", asks: glucoseDraft.asks }
+        : { id: "first-reading", status: "not-yet", waitsFor: ["glucose"] };
+    }
+    return {
+      id: "first-reading",
+      limits: product(firstSource).limits,
+      steps: [
+        ...(fromNightscout ? [] : backfill),
+        step("check-glucose", [firstSource, ...(fromNightscout ? [] : devices)], {
+          product: firstSource,
+        }),
+      ],
+    };
+  }
 
   const nightscoutStep = (kind: StepKind, ...about: string[]) =>
     step(kind, ["nightscout", ...about], { product: "nightscout" });
 
-  function beforeFirstReading(): Draft[] {
+  function beforeFirstReading(): (Draft | null)[] {
     if (!hasSite) return [getReadyChapter(), siteChapter()];
     if (!fromNightscout) return [glucoseDraft];
     const steps = [nightscoutStep("connect-nightscout"), nightscoutStep("import-history")];
@@ -433,18 +528,23 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const stillOnNightscout = [
     ...(alertsChapter.notYet?.length ? (["alerts"] as const) : []),
     ...(followersDraft?.notYet?.length ? (["followers"] as const) : []),
+    // Only the new owner can set up the alerts that replace the ones of Nightscout.
+    ...(handOver ? (["new-owner"] as const) : []),
   ];
 
   function senderChapters(): Draft[] {
     const nobodyLeft = nightscoutStep("check-nobody-uses-nightscout", ...followers, ...alerts);
     const drafts = [
-      {
-        ...glucoseDraft,
-        steps: [...(glucoseDraft.steps ?? []), ...backfill],
-      },
+      ...(glucoseDraft
+        ? [{ ...glucoseDraft, steps: [...(glucoseDraft.steps ?? []), ...backfill] }]
+        : []),
       ...(insulinDraft ? [insulinDraft] : []),
     ];
     const first = drafts.find(({ status }) => status === "to-do");
+    // The last chapter checks the alerts again, so this check is about the first app that moves.
+    const moving = first?.steps?.flatMap((s) => s.product ?? []).slice(0, 1) ?? [];
+    const alertsFirst =
+      noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts", ...alerts, ...moving)];
     return drafts.map((draft) => {
       if (draft.status !== "to-do") return draft;
       if (stillOnNightscout.length > 0) {
@@ -456,8 +556,9 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       );
       return {
         ...draft,
+        limits: unique([...(draft.limits ?? []), ...(draft === first ? noGlucoseAlerts : [])]),
         steps: [
-          ...(draft === first ? [nobodyLeft] : []),
+          ...(draft === first ? [nobodyLeft, ...alertsFirst] : []),
           ...steps,
           ...unchecked.map((id) => step("check-active", [id], { product: id })),
         ],
@@ -468,12 +569,12 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   function turnOffChapter(): Draft {
     const id = "turn-off-nightscout";
     const asks = unique([
-      ...(glucoseDraft.asks ?? []),
+      ...(glucoseDraft?.asks ?? []),
       ...(pumpIsOpen ? (["pump"] as const) : []),
       ...(insulinDraft?.asks ?? []),
     ]);
     const waitsFor = [
-      ...(glucoseDraft.status === "not-yet" ? (["glucose"] as const) : []),
+      ...(glucoseDraft?.status === "not-yet" ? (["glucose"] as const) : []),
       ...(glucoseBy !== null && lateGlucose ? (["late-glucose"] as const) : []),
       ...(insulinDraft?.status === "not-yet" ? (["insulin"] as const) : []),
       ...stillOnNightscout,
@@ -483,9 +584,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     const senders = [glucoseBy, insulin.by, carbs.by].filter((p) => p !== null);
     return {
       id,
+      limits: noGlucoseAlerts,
       steps: [
         nightscoutStep("check-every-app", ...senders, ...devices, ...followers),
-        nightscoutStep("check-alerts", ...alerts),
+        ...(noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts", ...alerts)]),
         nightscoutStep("compare-days"),
         nightscoutStep("turn-off-nightscout-connector"),
         nightscoutStep("export-nightscout"),
@@ -499,7 +601,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
 
   const drafts = [
     ...beforeFirstReading(),
-    firstReading,
+    firstReadingChapter(),
     ...(alertsNeedServer ? [server] : []),
     alertsChapter,
     // An ending service is worth its history only, and that cannot wait for the rest of the plan.
@@ -510,7 +612,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     fromNightscout ? turnOffChapter() : followersDraft,
   ].filter((draft): draft is Draft => draft !== null);
 
-  const safeToStopAfter = firstSource === null ? null : "first-reading";
+  const safeToStopAfter = firstSource === null && !onlyMeter ? null : "first-reading";
   const stopIndex = drafts.findIndex(({ id }) => id === safeToStopAfter);
 
   const covered: Plan["covered"][number][] = [];

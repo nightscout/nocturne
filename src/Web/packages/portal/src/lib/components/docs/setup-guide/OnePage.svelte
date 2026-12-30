@@ -1,0 +1,117 @@
+<script lang="ts">
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Printer from "@lucide/svelte/icons/printer";
+  import { Button } from "@nocturne/ui/ui/button";
+  import { Label } from "@nocturne/ui/ui/label";
+  import { Switch } from "@nocturne/ui/ui/switch";
+  import { guide } from "./guide.svelte.js";
+  import GuideHeading from "./GuideHeading.svelte";
+  import { open } from "./open.js";
+  import { isExtra } from "./progress.js";
+  import {
+    alarmSources,
+    chapterLimits,
+    chapterReason,
+    chapterResult,
+    placeText,
+    stepText,
+    type StepReader,
+  } from "./steps.svelte.js";
+  import { chapterTitle } from "./text.svelte.js";
+
+  let named = $state(true);
+  const asker = $derived(guide.reading.asker);
+  const reader = $derived<StepReader>({
+    ...guide.stepReader,
+    asker: { self: asker.self, name: named ? asker.name : "" },
+  });
+  const chapters = $derived(guide.plan.chapters.filter(({ steps }) => steps.length > 0));
+</script>
+
+<div class="mx-auto max-w-2xl py-4 lg:py-10 print:max-w-none print:py-0">
+  <div class="mb-8 flex flex-wrap items-center gap-x-6 gap-y-3 print:hidden">
+    <Button variant="ghost-muted" onclick={() => open({ kind: "map" })}>
+      <ArrowLeft aria-hidden="true" />
+      My plan
+    </Button>
+    <Button onclick={() => window.print()}>
+      <Printer aria-hidden="true" />
+      Print
+    </Button>
+    {#if !asker.self && asker.name}
+      <span class="flex items-center gap-2">
+        <Switch id="print-name" bind:checked={named} />
+        <Label for="print-name">Show the name</Label>
+      </span>
+    {/if}
+  </div>
+
+  <GuideHeading>
+    {#if !asker.self && reader.asker.name}
+      Nocturne setup for {reader.asker.name}
+    {:else}
+      Nocturne setup
+    {/if}
+  </GuideHeading>
+  <p class="mt-2 text-sm text-muted-foreground">
+    Keep the alarms of {alarmSources(reader)} on. Do not write passwords on this page.
+  </p>
+
+  <ol class="mt-6 list-none space-y-6 p-0 print:mt-4 print:space-y-4">
+    {#each chapters as chapter (chapter.id)}
+      {@const reason = chapterReason(chapter, reader)}
+      <li>
+        <h2 class="break-after-avoid text-lg font-semibold print:text-base">
+          {chapterTitle(chapter.id, guide.moves)}
+          {#if isExtra(chapter)}
+            <span class="font-normal text-muted-foreground">(optional)</span>
+          {/if}
+        </h2>
+        {#if reason}<p class="mt-1 text-sm">{reason}</p>{/if}
+        {#each chapterLimits(chapter) as limit (limit)}
+          <p class="mt-1 text-sm font-medium">{limit}</p>
+        {/each}
+        <ol class="mt-2 list-none space-y-2 p-0 print:space-y-1">
+          {#each chapter.steps as step (step.id)}
+            {@const done = guide.isDone(step)}
+            {@const text = stepText(step, chapter.id, reader)}
+            <li class="flex break-inside-avoid gap-3">
+              <span
+                class="mt-1 flex size-4 shrink-0 items-center justify-center rounded-sm border border-foreground/60 text-xs"
+                role="img"
+                aria-label={done ? "Done" : "Not done"}
+              >
+                {#if done}<span class="size-2 rounded-xs bg-foreground"></span>{/if}
+              </span>
+              <span class="min-w-0">
+                <span class="block">{text.title}</span>
+                <span class="block text-sm text-muted-foreground">
+                  {placeText(step, chapter.id, reader)}. You see: {text.sees}
+                </span>
+                {#if step.kind === "check-nobody-uses-nightscout"}
+                  <span class="block text-sm font-medium">{text.body[0]}</span>
+                {/if}
+                {#if text.asked}
+                  <span class="mt-1 block text-sm">
+                    {#each text.asked as { asks, answer, permanent } (asks)}
+                      <span class="block">
+                        <span class="text-muted-foreground">{asks}</span>
+                        {answer}
+                        {#if permanent}<strong>{permanent}</strong>{/if}
+                      </span>
+                    {/each}
+                  </span>
+                {/if}
+              </span>
+            </li>
+          {/each}
+        </ol>
+        {#if chapter.id === "first-reading"}
+          <p class="mt-2 text-sm font-medium">
+            {chapterResult(chapter, reader)} You can stop here, or do the rest on another day.
+          </p>
+        {/if}
+      </li>
+    {/each}
+  </ol>
+</div>

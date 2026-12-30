@@ -887,6 +887,9 @@ importers:
       osaid-compatibility-matrix:
         specifier: github:nightscout/osaid-compatibility-matrix#3d771c1e079f4ef9952c4745df5b506d004de682
         version: https://codeload.github.com/nightscout/osaid-compatibility-matrix/tar.gz/3d771c1e079f4ef9952c4745df5b506d004de682
+      qrcode:
+        specifier: ^1.5.4
+        version: 1.5.4
       water-ui:
         specifier: workspace:*
         version: link:../../vendor/water-ui/packages/water-ui
@@ -924,6 +927,9 @@ importers:
       '@types/eslint':
         specifier: ^9.6.1
         version: 9.6.1
+      '@types/qrcode':
+        specifier: ^1.5.6
+        version: 1.5.6
       '@typescript/native-preview':
         specifier: 7.0.0-dev.20260504.1
         version: 7.0.0-dev.20260504.1
