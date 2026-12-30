@@ -12,7 +12,7 @@
     stoppedAtSource,
     stoppedImportText,
   } from "#lib/migration/migration-failure-copy.svelte.js";
-  import { resumeMigration } from "../migration-session";
+  import { lastMigration } from "../migration-session";
   import CollectionLanes from "#lib/components/migration/CollectionLanes.svelte";
   import TimeRemaining from "#lib/components/migration/TimeRemaining.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -65,6 +65,7 @@
   let error = $state<string | null>(null);
   let startReason = $state<string | null>(null);
   let failed = $state(false);
+  let foundStopped = $state(false);
   let atSource = $state(false);
   // A run can complete having imported only part of what was asked for; the server says which
   // collections did not arrive. Without this the wizard shows that run as an unqualified success.
@@ -90,7 +91,8 @@
   const nothingToShow = $derived(
     error !== null && (!hasCollections || (failed && totalMigrated === 0))
   );
-  const copying = $derived(!failed && !done && found !== "stopped");
+  const knownStopped = $derived(found === "stopped" || foundStopped);
+  const copying = $derived(!failed && !done && !knownStopped);
   const faulted = $derived(failed || (done && caveatIsFault));
 
   $effect(() => {
@@ -101,7 +103,12 @@
 
       if (!resolvedJobId) {
         try {
-          resolvedJobId = await resumeMigration();
+          const last = await lastMigration();
+          // After a refused start, the refusal is the news and not an import that stopped before it.
+          if (last && !(last.stopped && startError)) {
+            resolvedJobId = last.id;
+            foundStopped = last.stopped;
+          }
         } catch (err) {
           error = describeRemoteError(err, "Could not look for the import.", CODED_READ_SURFACE);
           loading = false;
@@ -199,9 +206,15 @@
           // Only give up — and tell the user — once polling has failed repeatedly. The import
           // itself keeps running on the server regardless of what we show here.
           if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-            error =
-              "We lost track of the import's progress. It may still be running. Check Settings to see how it ended.";
-            onResult?.("running");
+            if (knownStopped) {
+              failed = true;
+              error = stoppedImportText({ state: MigrationJobState.Failed }, { retryHere });
+              onResult?.("failed");
+            } else {
+              error =
+                "We lost track of the import's progress. It may still be running. Check Settings to see how it ended.";
+              onResult?.("running");
+            }
             onSettled?.();
             break;
           }

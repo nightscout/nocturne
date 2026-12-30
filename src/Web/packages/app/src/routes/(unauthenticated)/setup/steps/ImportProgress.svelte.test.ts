@@ -144,12 +144,24 @@ describe("ImportProgress", () => {
     expect(statusSpy).toHaveBeenCalledWith("other-browser");
   });
 
-  it("says that there is no import when the last one failed", async () => {
+  it("gives the reason of the last import when that one stopped", async () => {
+    history = [{ id: "failed-job", state: MigrationJobState.Failed }];
+    status = { state: MigrationJobState.Failed, collectionProgress: {} };
+
+    await render(ImportProgress, { voice, retryHere: true, onComplete: () => {} });
+
+    await expect
+      .element(page.getByText("The import stopped before it finished. Select Try again."))
+      .toBeVisible();
+    expect(statusSpy).toHaveBeenCalledWith("failed-job");
+  });
+
+  it("gives the refusal of a new start, not the import that stopped before it", async () => {
     history = [{ id: "failed-job", state: MigrationJobState.Failed }];
 
-    await render(ImportProgress, { voice, onComplete: () => {} });
+    await render(ImportProgress, { voice, startError: "Refused.", onComplete: () => {} });
 
-    await expect.element(page.getByText(/No import from Nightscout is running/)).toBeVisible();
+    await expect.element(page.getByText("Refused.", { exact: true })).toBeVisible();
     expect(statusSpy).not.toHaveBeenCalled();
   });
 
@@ -378,7 +390,20 @@ describe("ImportProgress", () => {
 
     // In setup, "Try again" is a button of the wizard. Elsewhere there is none to name.
     it.each([
-      ["a reason", MigrationFailureCause.Internal, /could not save this data/, null, false],
+      [
+        "a reason",
+        MigrationFailureCause.PartialAccess,
+        /did not allow this API secret/,
+        null,
+        false,
+      ],
+      [
+        "an address of a site that is not Nightscout",
+        MigrationFailureCause.Internal,
+        /^Nocturne could not use the answer from Nightscout. Check the address/,
+        null,
+        true,
+      ],
       ["a refused secret", MigrationFailureCause.ApiSecretRejected, SECRET, null, true],
       ["an address with no answer", MigrationFailureCause.Unreachable, UNREACHABLE, null, true],
       [
@@ -444,6 +469,20 @@ describe("ImportProgress", () => {
       await expect.element(page.getByText(expected)).toBeVisible();
       await expect.element(page.getByTestId("copying")).not.toBeInTheDocument();
       await expect.element(page.getByTestId("import-progress")).toHaveClass("bg-warning/20");
+      expect(connect().elements()).toHaveLength(0);
+    });
+
+    it("does not ask for the address when Nightscout sent some of the data", async () => {
+      status = stopped(MigrationJobState.Failed, MigrationFailureCause.Internal, 5);
+
+      await render(ImportProgress, {
+        voice,
+        jobId: "job-part",
+        onChangeSource: () => {},
+        onComplete: () => {},
+      });
+
+      await expect.element(page.getByText(/could not save this data/).first()).toBeVisible();
       expect(connect().elements()).toHaveLength(0);
     });
 
@@ -681,5 +720,26 @@ describe("ImportProgress", () => {
     await expect.poll(() => onSettled.mock.calls.length, { timeout: 15000 }).toBe(1);
     expect(onResult.mock.calls).toEqual([["running"]]);
     await expect.element(page.getByText(/It may still be running. Check Settings/)).toBeVisible();
+  }, 20000);
+
+  it("says that a stopped import stopped, also when its status cannot be read", async () => {
+    statusUnreachable = true;
+    const onResult = vi.fn();
+
+    await render(ImportProgress, {
+      voice,
+      jobId: "job-stopped",
+      found: "stopped",
+      retryHere: true,
+      onResult,
+      onComplete: () => {},
+    });
+
+    await expect
+      .element(page.getByText("The import stopped before it finished. Select Try again."), {
+        timeout: 15000,
+      })
+      .toBeVisible();
+    expect(onResult.mock.calls).toEqual([["failed"]]);
   }, 20000);
 });

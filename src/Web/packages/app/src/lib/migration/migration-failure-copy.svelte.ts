@@ -110,7 +110,10 @@ type RunOutcome = {
   state?: MigrationJobState;
   hasFailures?: boolean;
   hasUnimportedCollections?: boolean;
-  collectionProgress?: Record<string, { failureCause?: MigrationFailureCause | undefined }>;
+  collectionProgress?: Record<
+    string,
+    { failureCause?: MigrationFailureCause | undefined; documentsMigrated?: number }
+  >;
 };
 
 /**
@@ -170,6 +173,14 @@ function stoppedImportCause(run: RunOutcome): MigrationFailureCause | undefined 
   return CAUSES_BY_WEIGHT.find((cause) => stored.includes(cause));
 }
 
+/** The address can be of a site that is not Nightscout: it answers, and nothing in it can be used. */
+function noUsableAnswer(run: RunOutcome): boolean {
+  return (
+    stoppedImportCause(run) === MigrationFailureCause.Internal &&
+    Object.values(run.collectionProgress ?? {}).every((c) => !c.documentsMigrated)
+  );
+}
+
 /**
  * Why an import stopped, for the page that shows only that import. `retryHere` says that the page
  * has a "Try again" button.
@@ -180,6 +191,8 @@ export function stoppedImportText(run: RunOutcome, { retryHere }: { retryHere: b
     return retryHere
       ? "The import stopped because the server restarted. Select Try again."
       : "The import stopped because the server restarted. Start it again.";
+  if (noUsableAnswer(run))
+    return "Nocturne could not use the answer from Nightscout. Check the address and start the import again.";
   return (
     ownMessage(failureMessages, stoppedImportCause(run)) ??
     (retryHere
@@ -190,6 +203,7 @@ export function stoppedImportText(run: RunOutcome, { retryHere }: { retryHere: b
 
 /** Whether another address or API secret can end what stopped the import. */
 export function stoppedAtSource(run: RunOutcome): boolean {
-  const cause = run.state === MigrationJobState.Failed ? stoppedImportCause(run) : undefined;
-  return cause !== undefined && SOURCE_CAUSES.includes(cause);
+  if (run.state !== MigrationJobState.Failed) return false;
+  const cause = stoppedImportCause(run);
+  return noUsableAnswer(run) || (cause !== undefined && SOURCE_CAUSES.includes(cause));
 }
