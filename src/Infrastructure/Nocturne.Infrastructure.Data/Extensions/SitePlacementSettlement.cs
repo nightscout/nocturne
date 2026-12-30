@@ -279,6 +279,8 @@ internal static class SitePlacementSettlement
             if (placement is not null && site.OnlyIfNone)
                 continue;
 
+            var chosen = (placement is null ? default : SiteState.Of(SitePlacementMapper.ToDomainModel(placement)))
+                .Chosen(site.Zone, site.Arrow);
             if (placement is null)
             {
                 placement = new SitePlacementEntity
@@ -299,10 +301,10 @@ internal static class SitePlacementSettlement
 
             var entry = db.Entry(placement);
             Set(entry, nameof(SitePlacementEntity.Kind), kind.Value.ToString());
-            Set(entry, nameof(SitePlacementEntity.BodySite), site.Zone.ToString());
-            Set(entry, nameof(SitePlacementEntity.RawBodySite), null);
-            Set(entry, nameof(SitePlacementEntity.Arrow), site.Arrow?.ToString());
-            Set(entry, nameof(SitePlacementEntity.RawArrow), null);
+            Set(entry, nameof(SitePlacementEntity.BodySite), chosen.BodySite.ToString());
+            Set(entry, nameof(SitePlacementEntity.RawBodySite), chosen.RawBodySite);
+            Set(entry, nameof(SitePlacementEntity.Arrow), chosen.Arrow?.ToString());
+            Set(entry, nameof(SitePlacementEntity.RawArrow), chosen.RawArrow);
             Set(entry, nameof(SitePlacementEntity.EditedByUser), placement.EditedByUser || db.AuditContext.IsPerson());
             if (entry.State is EntityState.Unchanged)
                 continue;

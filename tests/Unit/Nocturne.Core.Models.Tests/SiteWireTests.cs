@@ -132,6 +132,17 @@ public class SiteWireTests
     private static readonly SiteState Abdomen = new(BodySite.FrontLeftLowerAbdomen, null, SiteArrow.UpLeft, null);
 
     [Fact]
+    public void AChoiceKeepsATextNoFormCanShowUntilAnotherIsChosen()
+    {
+        var stored = new SiteState(BodySite.Other, "Front Right Forearm", null, "Sideways");
+
+        stored.Chosen(BodySite.Other, null).Should().Be(stored);
+        stored.Chosen(BodySite.Other, SiteArrow.Up).Should().Be(stored with { Arrow = SiteArrow.Up, RawArrow = null });
+        stored.Chosen(BodySite.BackLeftButtock, null).Should().Be(stored with { BodySite = BodySite.BackLeftButtock, RawBodySite = null });
+        Abdomen.Chosen(Abdomen.BodySite, null).Arrow.Should().BeNull();
+    }
+
+    [Fact]
     public void NeitherFieldLeavesThePlacementAlone() =>
         SiteWire.Edit(Abdomen, null, null).Should().Be(SiteEdit.Kept);
 

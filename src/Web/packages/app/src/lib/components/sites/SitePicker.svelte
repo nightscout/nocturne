@@ -4,7 +4,13 @@
   never stored for them.
 -->
 <script lang="ts">
-  import { SiteArrow, SitePlacementKind, type BodySite, type SiteRequest } from "#lib/api/index.js";
+  import {
+    SiteArrow,
+    SitePlacementKind,
+    type BodySite,
+    type SitePlacement,
+    type SiteRequest,
+  } from "#lib/api/index.js";
   import { getSiteZones } from "#lib/api/generated/siteRotations.generated.remote.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { enumValue } from "#lib/components/ui/enum-value.js";
@@ -13,16 +19,18 @@
   import BodyMap from "./BodyMap.svelte";
   import ZoneSelect from "./ZoneSelect.svelte";
   import SiteArrowIcon from "./SiteArrowIcon.svelte";
-  import { arrowLabel, arrowMeaning, zoneLabel } from "./site-labels.svelte";
+  import { arrowLabel, arrowMeaning, placementZoneLabel, zoneLabel } from "./site-labels.svelte";
 
   interface Props {
     kind: SitePlacementKind;
     value: SiteRequest | null;
     /** Set when the person must select a place, so that there is nothing to clear. */
     required?: boolean;
+    /** The stored site that the form changes, which can have a name that no zone has. */
+    stored?: SitePlacement;
   }
 
-  let { kind, value = $bindable(), required = false }: Props = $props();
+  let { kind, value = $bindable(), required = false, stored }: Props = $props();
 
   const id = $props.id();
   const NO_ARROW = "none";
@@ -70,7 +78,15 @@
     {/if}
 
     <BodyMap zones={shown} {selected} {suggested} onSelect={select} />
-    <ZoneSelect id="{id}-zone" zones={shown} value={selected} onSelect={select} />
+    <ZoneSelect
+      id="{id}-zone"
+      zones={shown}
+      value={selected}
+      onSelect={select}
+      selectedLabel={
+        stored && selected === stored.bodySite ? placementZoneLabel(stored) : undefined
+      }
+    />
 
     <div class="flex flex-wrap gap-2">
       {#if hasUnusual}

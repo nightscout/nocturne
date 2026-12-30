@@ -124,6 +124,22 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
         ((DateTimeOffset)placement["timestamp"]!).Should().Be(Now.AddHours(-1), "the site moves in time with its event");
     }
 
+    [Theory]
+    [InlineData("Other", "Left Earlobe", "Left Earlobe")]
+    [InlineData("BackLeftCalf", null, "Back Left Calf")]
+    public async Task An_edit_of_an_event_keeps_the_text_of_a_place_the_map_does_not_have(string stored, string? raw, string served)
+    {
+        var id = await EventAsync(Now.AddHours(-2), site: new { zone = "Back Left Buttock" });
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await db.SitePlacements.ExecuteUpdateAsync(s => s.SetProperty(p => p.BodySite, stored).SetProperty(p => p.RawBodySite, raw));
+
+        await ReadAsync(await AuthenticatedClient.PutAsJsonAsync($"{Events}/{id}",
+            new { timestamp = Now.AddHours(-2), eventType = "SiteChange", site = new { zone = "Other", arrow = "Up" } }));
+
+        var treatment = (await ReadAsync(await AuthenticatedClient.GetAsync("/api/v1/treatments"))).AsArray().Should().ContainSingle().Subject!;
+        ((string?)treatment["location"], (string?)treatment["arrow"]).Should().Be((served, "Up"));
+    }
+
     [Fact]
     public async Task A_site_is_created_changed_and_deleted_and_v1_serves_it()
     {
@@ -408,7 +424,9 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
     public async Task The_site_of_an_injection_is_told_only_to_a_reader_of_treatments(bool isMember, bool readsTreatments)
     {
         await EventAsync(Now.AddHours(-1), site: new { zone = "Back Left Buttock" });
-        await ReadAsync(await PostAsync(new { kind = "Injection", zone = "Side Left Upper Thigh", placedAt = Now.AddHours(-2) }), HttpStatusCode.Created);
+        var dose = (string)(await ReadAsync(
+            await AuthenticatedClient.PostAsJsonAsync("/api/v4/insulin/boluses", new { timestamp = Now.AddHours(-2), insulin = 4 }), HttpStatusCode.Created))["id"]!;
+        await ReadAsync(await PostAsync(new { kind = "Injection", zone = "Side Left Upper Thigh", bolusId = dose }), HttpStatusCode.Created);
         var id = (string)(await ListAsync("?kind=Injection")).Single()!["id"]!;
         string[] scopes = readsTreatments ? [Scope.DevicesReadWrite, Scope.TreatmentsRead] : [Scope.DevicesReadWrite];
         using var reader = isMember ? await MemberAsync(scopes) : await ScopedAsync(scopes);
@@ -422,7 +440,27 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
         ((int)inZone["pagination"]!["total"]!).Should().Be(readsTreatments ? 1 : 0);
 
         (await reader.GetAsync($"{Placements}/{id}")).StatusCode.Should().Be(found);
-        foreach (var query in new[] { "?kind=Injection", $"?bolusId={Guid.NewGuid()}", $"?basalInjectionId={Guid.NewGuid()}" })
+        if (!readsTreatments)
+        {
+            async Task<string> AnswerAsync(HttpMethod method, string path, string value)
+            {
+                using var request = new HttpRequestMessage(method, path + value);
+                if (method == HttpMethod.Put)
+                    request.Content = JsonContent.Create(new { zone = "Back Left Buttock" });
+                using var response = await reader.SendAsync(request);
+                var body = (await response.Content.ReadAsStringAsync()).Replace(value, "the id", StringComparison.Ordinal);
+                var told = body.Length == 0 ? new JsonObject() : JsonNode.Parse(body)!.AsObject();
+                told.Remove("traceId");
+                return $"{response.StatusCode} {told.ToJsonString()}";
+            }
+
+            foreach (var method in new[] { HttpMethod.Get, HttpMethod.Put, HttpMethod.Delete })
+                (await AnswerAsync(method, $"{Placements}/", id)).Should().Be(await AnswerAsync(method, $"{Placements}/", $"{Guid.NewGuid()}"));
+            (await AnswerAsync(HttpMethod.Get, $"{Placements}?bolusId=", dose))
+                .Should().Be(await AnswerAsync(HttpMethod.Get, $"{Placements}?bolusId=", $"{Guid.NewGuid()}"));
+        }
+
+        foreach (var query in new[] { "?kind=Injection", $"?bolusId={dose}", $"?basalInjectionId={Guid.NewGuid()}" })
             (await reader.GetAsync(Placements + query)).StatusCode.Should().Be(about, query);
         (await reader.GetAsync($"{Rotation}/zones?kind=Injection")).StatusCode.Should().Be(about);
         var map = await ReadAsync(await reader.GetAsync($"{Rotation}/zones?kind=InfusionSite"));

@@ -17,8 +17,10 @@
     NAVEL,
     ZONE_SHAPES,
     centerOf,
+    viewOf,
     type BodyView,
   } from "./body-map";
+  import { Button } from "#lib/components/ui/button/index.js";
   import { zoneLabel, zoneStateLabel } from "./site-labels.svelte";
   import { ZONE_STATE_FILL, ZONE_STATES } from "./zone-state-style";
 
@@ -39,6 +41,15 @@
     ZONE_STATES.filter((state) => zones.some((zone) => zone.state === state))
   );
 
+  /** The view a person turned to, until another zone is selected. */
+  let turned = $state.raw<{ to: BodyView; at: BodySite | null }>();
+  /** The one view that a narrow map has room for, which shows what is selected or suggested. */
+  const facing = $derived(
+    turned && turned.at === selected
+      ? turned.to
+      : (viewOf(selected) ?? viewOf(suggested) ?? BODY_VIEWS[0])
+  );
+
   const viewLabel = (view: BodyView) => (view === "front" ? "Front" : "Back");
 
   function describe(zone: SiteZone): string {
@@ -51,10 +62,23 @@
   }
 </script>
 
-<div class={cn("space-y-3", className)} data-testid="body-map">
-  <div class="mx-auto grid max-w-md grid-cols-2 gap-2">
+<div class={cn("@container space-y-3", className)} data-testid="body-map">
+  <div class="flex justify-center gap-2 @md:hidden">
     {#each BODY_VIEWS as view (view)}
-      <figure class="space-y-1">
+      <Button
+        type="button"
+        size="sm"
+        variant={facing === view ? "default" : "outline"}
+        aria-pressed={facing === view}
+        onclick={() => (turned = { to: view, at: selected })}
+      >
+        {viewLabel(view)}
+      </Button>
+    {/each}
+  </div>
+  <div class="mx-auto max-w-60 gap-2 @md:grid @md:max-w-md @md:grid-cols-2">
+    {#each BODY_VIEWS as view (view)}
+      <figure class={cn("space-y-1", facing !== view && "hidden @md:block")}>
         <svg
           viewBox="0 0 {FIGURE.width} {FIGURE.height}"
           class="h-auto w-full touch-manipulation"
@@ -168,7 +192,7 @@
               stroke-dasharray={state === SiteZoneState.NotUsed ? "3 2" : undefined}
             />
             {#if state === SiteZoneState.Resting}
-              <rect x="1" y="1" width="14" height="14" rx="3" fill="url(#{id}-front-stripes)" />
+              <rect x="1" y="1" width="14" height="14" rx="3" fill="url(#{id}-{facing}-stripes)" />
             {/if}
           </svg>
           {zoneStateLabel(state)}

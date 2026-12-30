@@ -39,6 +39,9 @@ const AAPS_ZONES: Record<Exclude<BodySite, BodySite.Other>, [view: BodyView, hei
 const CROWN = 8;
 const SOLES = 472;
 
+/** Pixels for each unit of the figure where it is smallest: two views and a gap of 8 in 448 pixels. */
+const SMALLEST_SCALE = (448 - 8) / 2 / FIGURE.width;
+
 const shapeOf = (zone: BodySite) => ZONE_SHAPES.find((shape) => shape.zone === zone)!;
 const right = ({ x, width }: TouchArea) => x + width;
 const bottom = ({ y, height }: TouchArea) => y + height;
@@ -87,7 +90,7 @@ describe("the shapes of the body map", () => {
       const drawn = boundsOf(shape);
       expect(touch.x <= drawn.x && right(touch) >= right(drawn), shape.zone).toBe(true);
       expect(touch.y <= drawn.y && bottom(touch) >= bottom(drawn), shape.zone).toBe(true);
-      expect(Math.min(touch.width, touch.height), shape.zone).toBeGreaterThanOrEqual(29);
+      expect(Math.min(touch.width, touch.height) * SMALLEST_SCALE, shape.zone).toBeGreaterThan(24);
       expect(touch.x >= 0 && right(touch) <= FIGURE.width, shape.zone).toBe(true);
       const met = ZONE_SHAPES.filter(
         (other) => other !== shape && other.view === shape.view && overlap(touch, other.touch)

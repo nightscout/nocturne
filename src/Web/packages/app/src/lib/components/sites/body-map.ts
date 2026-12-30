@@ -26,7 +26,10 @@ export const HEAD = { cx: 80, cy: 32, rx: 18, ry: 24 } as const;
 /** The mark of the navel, in the middle of a circle that belongs to no zone. */
 export const NAVEL = { cx: 80, cy: 208.5, mark: 1.75, free: 9 } as const;
 
-/** Where a tap selects a zone, a box around its shape: many shapes are too small for a finger. */
+/**
+ * Where a tap selects a zone, a box around its shape: many shapes are too small for a finger. No
+ * box reaches over the forearm or the hand, which are in no zone.
+ */
 export interface TouchArea {
   x: number;
   y: number;
@@ -77,7 +80,7 @@ const SHAPES: readonly [
     BodySite.SideRightUpperAbdomen,
     BodySite.SideLeftUpperAbdomen,
     "M41 181 L51 181 L51 208 L37.5 208 Q40.5 194 41 181 Z",
-    box(14, 168, 51, 208.5),
+    box(33, 168, 51, 208.5),
   ],
   [
     "front",
@@ -91,7 +94,7 @@ const SHAPES: readonly [
     BodySite.SideRightLowerAbdomen,
     BodySite.SideLeftLowerAbdomen,
     "M37.5 209 L51 209 L51 233 L34 231 Q35 220 37.5 209 Z",
-    box(14, 208.5, 51, 250),
+    box(29, 208.5, 51, 250),
   ],
   [
     "front",
@@ -105,14 +108,14 @@ const SHAPES: readonly [
     BodySite.FrontRightUpperThigh,
     BodySite.FrontLeftUpperThigh,
     "M38 264 Q50 261 65 267 L63 290 L35 290 Q34 272 38 264 Z",
-    box(20, 254, 72, 290.5),
+    box(26, 254, 72, 290.5),
   ],
   [
     "front",
     BodySite.FrontRightLowerThigh,
     BodySite.FrontLeftLowerThigh,
     "M35 291 L63 291 Q62 306 59 317 Q50 321 40 318 Q36 306 35 291 Z",
-    box(20, 290.5, 72, 332),
+    box(26, 290.5, 72, 332),
   ],
   [
     "back",
@@ -177,4 +180,8 @@ export function boundsOf({ d, mirrored }: Pick<ZoneShape, "d" | "mirrored">): To
 export function centerOf(shape: Pick<ZoneShape, "d" | "mirrored">): [number, number] {
   const { x, y, width, height } = boundsOf(shape);
   return [x + width / 2, y + height / 2];
+}
+
+export function viewOf(zone: BodySite | null | undefined): BodyView | undefined {
+  return ZONE_SHAPES.find((shape) => shape.zone === zone)?.view;
 }

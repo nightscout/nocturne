@@ -249,11 +249,8 @@ public class SitePlacementController(
         if (placement.RemovedAt < placement.Timestamp)
             return this.BadRequestProblem("removedAt cannot be before placedAt.");
 
-        // A zone the map does not have keeps the name the app gave it until a person picks another zone.
-        if (zone != placement.BodySite)
-            (placement.BodySite, placement.RawBodySite) = (zone, null);
-        if (request.Arrow is not null || placement.RawArrow is null)
-            (placement.Arrow, placement.RawArrow) = (request.Arrow, null);
+        (placement.BodySite, placement.RawBodySite, placement.Arrow, placement.RawArrow) =
+            SiteState.Of(placement).Chosen(zone, request.Arrow);
         placement.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
         placement.EditedByUser = true;
         return null;

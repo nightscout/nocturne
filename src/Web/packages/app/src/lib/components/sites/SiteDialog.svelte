@@ -113,7 +113,7 @@
     </Dialog.Header>
 
     <div class="space-y-4">
-      <SitePicker {kind} bind:value={site} required />
+      <SitePicker {kind} bind:value={site} required stored={placement} />
 
       {#if asksTime}
         <div class="space-y-1.5">

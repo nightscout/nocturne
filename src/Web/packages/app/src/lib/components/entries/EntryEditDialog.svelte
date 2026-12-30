@@ -1358,7 +1358,7 @@
                 bind:deviceEvent={sections.deviceEvent}
                 siteKind={deviceEventSiteKind}
                 bind:site={() => deviceEventSite, (site) => (sites.deviceEvent = site)}
-                hasStoredSite={!!storedSite}
+                {storedSite}
                 onRemove={
                   canRemoveSection("deviceEvent") ? () => removeSection("deviceEvent") : undefined
                 }

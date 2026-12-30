@@ -9,9 +9,18 @@
     value: BodySite | null;
     onSelect: (zone: BodySite) => void;
     placeholder?: string;
+    /** What to call the selected zone, when its own name says less. */
+    selectedLabel?: string;
   }
 
-  let { id, zones, value, onSelect, placeholder = "Select a place" }: Props = $props();
+  let {
+    id,
+    zones,
+    value,
+    onSelect,
+    placeholder = "Select a place",
+    selectedLabel,
+  }: Props = $props();
 </script>
 
 <Select.Root
@@ -22,7 +31,9 @@
     if (zone) onSelect(zone);
   }}
 >
-  <Select.Trigger {id} class="w-full">{value ? zoneLabel(value) : placeholder}</Select.Trigger>
+  <Select.Trigger {id} class="w-full">
+    {value ? (selectedLabel ?? zoneLabel(value)) : placeholder}
+  </Select.Trigger>
   <Select.Content>
     {#each zones as zone (zone.zone)}
       <Select.Item value={zone.zone!} label={zoneLabel(zone.zone!)}>

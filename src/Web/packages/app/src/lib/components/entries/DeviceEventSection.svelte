@@ -1,7 +1,12 @@
 <script lang="ts">
   import { enumValue } from "#lib/components/ui/enum-value.js";
   import type { DeviceEvent } from "#lib/api/index.js";
-  import { DeviceEventType, type SitePlacementKind, type SiteRequest } from "#lib/api/index.js";
+  import {
+    DeviceEventType,
+    type SitePlacement,
+    type SitePlacementKind,
+    type SiteRequest,
+  } from "#lib/api/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { Textarea } from "#lib/components/ui/textarea/index.js";
@@ -20,7 +25,7 @@
     siteKind?: SitePlacementKind;
     site?: SiteRequest | null;
     /** Set when a site is stored for the event, which this form changes and does not clear. */
-    hasStoredSite?: boolean;
+    storedSite?: SitePlacement;
     onRemove?: () => void;
   }
 
@@ -28,7 +33,7 @@
     deviceEvent = $bindable(),
     siteKind,
     site = $bindable(null),
-    hasStoredSite = false,
+    storedSite,
     onRemove,
   }: Props = $props();
 
@@ -83,7 +88,7 @@
   {/if}
 
   {#if siteKind}
-    <SitePicker kind={siteKind} bind:value={site} required={hasStoredSite} />
+    <SitePicker kind={siteKind} bind:value={site} required={!!storedSite} stored={storedSite} />
   {/if}
 
   <div class="space-y-1.5">

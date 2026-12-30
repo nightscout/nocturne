@@ -40,6 +40,7 @@ describe("SitePicker", () => {
   beforeEach(() => {
     show(SITE_MAP);
     map.failure = undefined;
+    return page.viewport(1024, 800);
   });
 
   it("selects nothing at the start, and marks the suggested place", async () => {
@@ -83,6 +84,29 @@ describe("SitePicker", () => {
     const picked = await open();
     await zone(/^Right lower abdomen, front/).click();
     expect(picked.value).toEqual({ zone: BodySite.FrontRightLowerAbdomen });
+  });
+
+  it("turns to the view of what is suggested, and to the other one with a button", async () => {
+    await page.viewport(390, 800);
+    await open();
+    const back = page.getByRole("button", { name: "Back", exact: true });
+    await expect.element(back).toHaveAttribute("aria-pressed", "true");
+    await expect.element(zone(/^Left buttock/).first()).toBeVisible();
+    await page.getByRole("button", { name: "Front", exact: true }).click();
+    await expect.element(back).toHaveAttribute("aria-pressed", "false");
+    await zone(/^Right lower abdomen, front/).click();
+    await expect
+      .element(page.getByRole("button", { name: "Front", exact: true }))
+      .toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("calls a stored place that the map does not have by the name an app gave it", async () => {
+    await render(SitePicker, {
+      kind: SitePlacementKind.InfusionSite,
+      value: { zone: BodySite.Other },
+      stored: { bodySite: BodySite.Other, rawBodySite: "Left Earlobe" },
+    });
+    await expect.element(page.getByText("Left Earlobe")).toBeVisible();
   });
 
   it("selects a small place by a tap beside its shape, and none by a tap on the navel", async () => {

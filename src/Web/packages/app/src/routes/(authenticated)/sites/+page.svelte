@@ -126,7 +126,7 @@
     </Tabs.List>
   </Tabs.Root>
 
-  <div class="grid gap-6 lg:grid-cols-2">
+  <div class="grid gap-6 lg:grid-cols-[3fr_2fr]">
     <Card.Root>
       <Card.Header>
         <Card.Title>Body map</Card.Title>

@@ -71,6 +71,13 @@ public readonly record struct SiteState(BodySite BodySite, string? RawBodySite, 
 {
     public static SiteState Of(SitePlacement placement) =>
         new(placement.BodySite, placement.RawBodySite, placement.Arrow, placement.RawArrow);
+
+    /// <summary>
+    /// The site after a person chose <paramref name="zone"/> and <paramref name="arrow"/>. A text an app sent that
+    /// Nocturne has no member for stays until they choose another: no form can offer it to them or send it.
+    /// </summary>
+    public SiteState Chosen(BodySite zone, SiteArrow? arrow) =>
+        new(zone, zone == BodySite ? RawBodySite : null, arrow, arrow is null ? RawArrow : null);
 }
 
 /// <summary>What an upload does to its event's placement (<see cref="SiteWire.Edit"/>).</summary>
