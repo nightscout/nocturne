@@ -1,4 +1,4 @@
-import type { ChapterId, Question } from "./plan.js";
+import type { ChapterId } from "./plan.js";
 import type { LimitId, NeedId, OwnProductId, StepKind, Support } from "./products.js";
 
 /*
@@ -38,6 +38,8 @@ export function stepText(kind: StepKind, product = "Nocturne"): string {
     "enter-site-in-app": `In ${product}, open the Nightscout settings. Enter the address of your Nocturne site and the token.`,
     "scan-code": `In Site settings > Connectors & apps, add ${product} and scan the QR code with the app.`,
     "check-active": `Make sure that ${product} shows Active in Site settings > Connectors & apps.`,
+    "skip-source-in-setup": "Continue the first-run setup without a data source.",
+    "enter-meter-value": "In the Treatment log, add a BG check with the last value of your meter.",
     "check-glucose": "Make sure that your glucose shows in Nocturne.",
     "set-up-on-server": `Set up ${product} on your server. You do this one time for all the people on the server.`,
     "create-read-token": `Create an API token that can only read, for ${product}.`,
@@ -46,6 +48,7 @@ export function stepText(kind: StepKind, product = "Nocturne"): string {
     "create-guest-link": "In Site settings > Sharing & privacy, create a guest link.",
     "turn-on-public-link": "In Site settings > Sharing & privacy, turn on the public link.",
     "make-clock": "In the Clock section, make a clock and open its link on the screen.",
+    "open-on-phone": "Open the address of your site on the phone, and sign in.",
     "open-guide": `Follow the guide for ${product}.`,
     "link-chat-account": `Link your ${product} account to your Nocturne account.`,
     "make-alert-rule": "In Alerts, make an alert rule for each alarm that you want from Nocturne.",
@@ -54,7 +57,7 @@ export function stepText(kind: StepKind, product = "Nocturne"): string {
     "keep-device-alarms":
       "Keep the alarms of your CGM app, pump and loop app on. Nocturne does not replace them.",
     "check-nobody-uses-nightscout":
-      "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne, and that your alert rules in Nocturne reach you.",
+      "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne.",
     "check-every-app":
       "Make sure that each app that sent data to Nightscout shows Active in Nocturne, and that each person who follows you can open Nocturne.",
     "check-alerts": "Make sure that your alert rules in Nocturne reach you.",
@@ -104,6 +107,9 @@ export function limitText(limit: LimitId): string {
       "When you delete or change a record in Trio, the old record stays in Nocturne and still counts in the totals.",
     "store-listing-pending":
       "Until the widget is in the Microsoft Store, you must build it yourself.",
+    "no-glucose-alerts":
+      "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor.",
+    "not-checked": "Nobody checked yet that this works with Nocturne.",
     "service-ends": "This service ends, and you cannot get its history after the end.",
   };
   return texts[limit];
@@ -137,17 +143,6 @@ export function chapterTitle(chapter: ChapterId): string {
   return texts[chapter];
 }
 
-export function questionText(question: Question): string {
-  const texts: Record<Question, string> = {
-    hosting: "Where will your Nocturne site run?",
-    sensor: "Which glucose sensor do you use?",
-    pump: "Which pump do you use?",
-    system: "What runs your pump?",
-    "sensor-app": "Which phone app shows your glucose?",
-  };
-  return texts[question];
-}
-
 /** The names of the products that have no brand. */
 export function ownName(id: OwnProductId): string {
   const texts: Record<OwnProductId, string> = {
@@ -155,6 +150,7 @@ export function ownName(id: OwnProductId): string {
     "guest-link": "Guest link",
     "public-link": "Public link",
     clock: "Clock",
+    "phone-browser": "Nocturne in the browser",
     "browser-extension": "Browser extension",
     "windows-widget": "Windows 11 widget",
     "windows-tray": "Windows tray app",

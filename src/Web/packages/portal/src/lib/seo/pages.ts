@@ -84,6 +84,13 @@ const TOP_LEVEL: Pick<SitePage, "path" | "heading" | "description" | "kind">[] =
     kind: "page",
   },
   {
+    path: "/docs/setup-guide",
+    heading: "Your setup guide",
+    description:
+      "Tell the guide which sensor, pump and apps you use. It makes a plan to set up Nocturne and shows one step at a time, for new people and for Nightscout users.",
+    kind: "unlisted",
+  },
+  {
     path: "/studio",
     heading: "Studio",
     description:
