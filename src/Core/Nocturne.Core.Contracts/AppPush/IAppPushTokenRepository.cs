@@ -104,7 +104,7 @@ public interface IAppPushTokenRepository
     /// <summary>
     /// Claims a push to <paramref name="target"/> for the reading of <paramref name="readingAt"/>, in one statement, so that
     /// of any number of callers at once one gets it. False when the last push was less than <paramref name="minimumGap"/>
-    /// before <paramref name="now"/>, or was for this reading or a later one, or the row now holds another token or is gone.
+    /// before <paramref name="now"/>, or was for this reading or a later one, or the row now holds another token, environment or app, or is gone.
     /// </summary>
     Task<bool> ClaimPushAsync(
         AppPushTarget target, DateTime readingAt, DateTime now, TimeSpan minimumGap, CancellationToken ct = default);
