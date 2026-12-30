@@ -200,7 +200,7 @@ public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISy
     public Guid? ApsSnapshotId { get; set; }
 
     /// <inheritdoc />
-    [Description("The records of other sources hidden behind this one, oldest first. Nocturne took these for the same dose. "
+    [Description("The records hidden behind this one, oldest first. Nocturne took these for the same dose. "
         + "That is a guess from the time and the amount. Present only when asked for with includeCopies.")]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public IReadOnlyList<HiddenCopy>? HiddenCopies { get; set; }

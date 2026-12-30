@@ -150,6 +150,20 @@ public class HiddenCopiesIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     }
 
     [Theory]
+    [InlineData(Boluses, 2.05)]
+    [InlineData(Carbs, 2.8)]
+    public async Task A_copy_with_another_amount_is_named_with_its_own(string route, double amount)
+    {
+        var shown = await ReportAsync(route, "a", 0);
+        await ReportAsync(route, "b", 10d / 60, amount);
+
+        var listed = (await ListAsync(route)).Should().ContainSingle(r => Id(r) == shown).Subject;
+
+        listed[AmountOf(route)]!.GetValue<double>().Should().Be(2);
+        listed["hiddenCopies"]!.AsArray().Should().ContainSingle().Which!["amount"]!.GetValue<double>().Should().Be(amount);
+    }
+
+    [Theory]
     [InlineData(Boluses)]
     [InlineData(Carbs)]
     public async Task A_copy_outside_the_time_window_of_the_page_is_named(string route)

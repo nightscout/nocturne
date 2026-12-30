@@ -57,8 +57,12 @@ public class CarbIntakeController(
     protected override bool MintsGroup => true;
 
     /// <summary>
-    /// Lists carb intakes, newest first unless `sort` is `timestamp_asc`. `pagination.total` is returned only when `includeTotal`
-    /// is `true`, or when a first page shorter than `limit` carries its own length.
+    /// Lists carb intakes with pagination, optional date range, device, and source filtering. `sort`
+    /// is `timestamp_asc` (oldest first) or `timestamp_desc` (newest first, the default). `limit` is
+    /// capped at a maximum page size, and a `from`/`to` range wider than the maximum span is rejected
+    /// with `400 Bad Request`. `pagination.total` is returned only when `includeTotal` is `true`, or
+    /// when a first page shorter than `limit` carries its own length; `includeTotal` counts the records
+    /// the same filters match.
     ///
     /// Two sources can report one carb intake, for example an app and a pump. Nocturne lists one of the records and hides the
     /// others, which count nowhere. With `includeCopies`, each carb intake names the records hidden behind it in `hiddenCopies`,

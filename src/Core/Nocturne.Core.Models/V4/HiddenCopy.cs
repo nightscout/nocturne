@@ -3,8 +3,9 @@ using System.ComponentModel;
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
-/// A stored record of another source that no list shows and no total counts, because Nocturne took it and the record
-/// that is shown for the same dose or the same carbs. That is a guess from the time and the amount.
+/// A stored record that no list shows and no total counts, because Nocturne took it and the record that is shown for the
+/// same dose or the same carbs. That is a guess from the time and the amount: a copy can differ a little in both
+/// (<see cref="DuplicateMatchingWindow"/>), and can be of the same source when that source holds an entry twice.
 /// </summary>
 public class HiddenCopy
 {
@@ -30,7 +31,7 @@ public class HiddenCopy
 }
 
 /// <summary>
-/// A record that can stand for the records of other sources, or be hidden behind one. Both members are derived and never
+/// A record that can stand for others, or be hidden behind one. Both members are derived and never
 /// stored. They are absent from an answer unless the request asks for them with <c>includeCopies</c>: a client built on
 /// an older generated Java SDK throws on a field it does not know.
 /// </summary>
