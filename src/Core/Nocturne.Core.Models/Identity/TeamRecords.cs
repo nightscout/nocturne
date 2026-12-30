@@ -71,7 +71,17 @@ public sealed record TeamManager(Guid SubjectId, string DisplayName);
 /// is a <see cref="TeamSuggestableRoles"/> slug, null for everything the team holds at a site;
 /// <paramref name="EndsAt"/> is in UTC, null for no end.
 /// </summary>
-public sealed record TeamStaffNarrowing(string? RoleCeilingSlug, bool LimitTo24Hours, DateTime? EndsAt);
+public sealed record TeamStaffNarrowing(string? RoleCeilingSlug, bool LimitTo24Hours, DateTime? EndsAt)
+{
+    /// <summary>
+    /// What a change from <paramref name="read"/>, which the manager saw, to this leaves when <paramref name="current"/>
+    /// is stored: each value they did not change stays as it is stored.
+    /// </summary>
+    public TeamStaffNarrowing Onto(TeamStaffNarrowing current, TeamStaffNarrowing read) => new(
+        RoleCeilingSlug == read.RoleCeilingSlug ? current.RoleCeilingSlug : RoleCeilingSlug,
+        LimitTo24Hours == read.LimitTo24Hours ? current.LimitTo24Hours : LimitTo24Hours,
+        EndsAt == read.EndsAt ? current.EndsAt : EndsAt);
+}
 
 /// <summary>
 /// A staff member of a team, as a manager of the team reads them.

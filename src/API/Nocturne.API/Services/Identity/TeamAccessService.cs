@@ -135,8 +135,10 @@ public sealed class TeamAccessService(
 
     /// <inheritdoc cref="TeamRepository.LockStaffUpdateAsync"/>
     public Task<TeamStaffChange> UpdateStaffAsync(
-        Guid teamId, Guid callerSubjectId, Guid staffSubjectId, TeamStaffNarrowing narrowing, CancellationToken ct) =>
-        AnnouncedAsync(TeamReasonWrites.UpdateStaffAsync(contexts, grantRevocation, teamId, callerSubjectId, staffSubjectId, narrowing, Now, ct));
+        Guid teamId, Guid callerSubjectId, Guid staffSubjectId, TeamStaffNarrowing narrowing, CancellationToken ct,
+        TeamStaffNarrowing? read = null) =>
+        AnnouncedAsync(TeamReasonWrites.UpdateStaffAsync(
+            contexts, grantRevocation, teamId, callerSubjectId, staffSubjectId, narrowing, read, Now, ct));
 
     /// <summary>
     /// An owner of <paramref name="tenantId"/> approves a staff member of the team there
