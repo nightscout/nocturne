@@ -16,7 +16,7 @@ import { chapterTitle } from "./text.svelte.js";
 import type { Answers, QuestionId } from "./types.js";
 
 // nocturne-release.dom.svelte.test.ts has the texts for a release that does not read the plan.
-vi.mock("#lib/data/nocturne-release.js", () => ({ RELEASE_READS_PLAN: true }));
+vi.mock("#lib/data/nocturne-release.js", () => ({ RELEASE_KNOWS_GUIDE: true }));
 
 const NAME = "Zebedee";
 const SITE = "zebedee.example.com";

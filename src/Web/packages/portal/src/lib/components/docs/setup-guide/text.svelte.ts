@@ -59,7 +59,6 @@ export function limitText(limit: LimitId): string {
       "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor.",
     "message-window":
       "An alert can fail when you sent the bot no message in the last 24 hours. The server can prevent this with an alert template.",
-    "not-checked": "Nobody checked yet that this works with Nocturne.",
     "service-ends": "This service ends, and you cannot get its history after the end.",
   };
   return texts[limit];

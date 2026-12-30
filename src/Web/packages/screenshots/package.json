@@ -22,6 +22,7 @@
     "format": "oxfmt ."
   },
   "devDependencies": {
+    "@nocturne/app": "workspace:*",
     "@nocturne/eslint-config": "workspace:*",
     "@playwright/test": "^1.60.0",
     "eslint": "^10.3.0",

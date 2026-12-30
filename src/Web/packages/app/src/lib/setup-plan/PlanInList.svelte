@@ -59,6 +59,9 @@
     ];
   });
 
+  const listsSources = $derived(overview !== undefined && sources.length > 0);
+  const listsRows = $derived(closed !== undefined && rows.length > 0);
+
   /** The product goes with the navigation and not in the address, which a server log would keep. */
   function connect(event: MouseEvent, source: PlanProductId) {
     if (event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -68,10 +71,13 @@
 </script>
 
 <div class="flex flex-col gap-2">
+  {#if listsSources || listsRows}
+    <div><PlanBadge /></div>
+  {/if}
   {#if overview}
-    {#if sources.length > 0}
+    {#if listsSources}
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <PlanBadge /> Still to do:
+        Still to do:
         {#each sources as source (source)}
           <Button
             variant="link-underlined"
@@ -92,9 +98,9 @@
   {:else}
     <Skeleton class="h-4 w-56 max-w-full" />
   {/if}
-  {#if closed && rows.length > 0}
+  {#if listsRows}
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-      <PlanBadge /> Also in:
+      Also in:
       {#each rows as row (row.slug)}
         <Button
           variant="link-underlined"

@@ -159,6 +159,17 @@ describe("a picture on a step", () => {
     expect(new Set(shown)).toEqual(new Set(STEP_SCREENSHOTS));
   });
 
+  it("shows what its step asks for, where a different state looks almost the same", () => {
+    const altOf = (kind: PlanStep["kind"], id?: PlanStep["product"]) => {
+      const { picture } = stepText({ id: "x", kind, product: id }, "site", SELF);
+      return picture?.kind === "screenshot" ? manifest[picture.id].alt : undefined;
+    };
+    expect(altOf("turn-on-connector", "dexcom")).toContain("with its switch on");
+    expect(altOf("turn-on-public-link")).toMatch(/Blood glucose is the only.*last 24 hours/);
+    expect(altOf("add-channel", "webhook")).toContain("a Webhook entry");
+    expect(altOf("add-channel", "discord")).toBeUndefined();
+  });
+
   it("is never a page of the app, whose sidebar has the number of a reading", () => {
     const { width, height } = manifest["connections-list"].variants.dark;
     for (const id of STEP_SCREENSHOTS) {
@@ -223,19 +234,33 @@ describe("the alarms of the devices", () => {
   });
 });
 
-it("sets LoopFollow up on its own phone, with a token that has the access it needs", () => {
+it("sets LoopFollow up on its own phone, with a token that can only read", () => {
   const { steps } = planFor({
     start: "nightscout",
     hosting: "hosted",
     products: ["loopfollow"],
   }).chapters.find(({ id }) => id === "followers")!;
-  expect(steps.map(({ kind }) => kind)).toEqual(["create-app-token", "enter-site-in-app"]);
+  expect(steps.map(({ kind }) => kind)).toEqual(["create-read-token", "enter-site-in-app"]);
   const [token, enter] = steps.map((step) => stepText(step, "followers", SELF));
-  expect(token.body.join(" ")).toContain("All permissions");
-  expect(token.body.join(" ")).not.toContain("only read");
+  for (const row of ["Blood glucose", "Treatments", "Device status", "Therapy settings"])
+    expect(token.body.join(" ")).toContain(`${row} to Read`);
+  expect(token.body.join(" ")).not.toMatch(/All permissions|Full access|write/);
   expect(enter.device).toBe("viewer");
-  const loop = stepText({ id: "x", kind: "create-app-token", product: "loop" }, "glucose", SELF);
-  expect(loop.body.join(" ")).not.toContain("All permissions");
+});
+
+it("says to keep the file with the keys on the route whose installer writes it there", () => {
+  const installer = readFileSync(resolve(src, "../../../../../deploy/install/install.sh"), "utf8");
+  expect(installer).toContain("INSTALL_DIR=/opt/nocturne\n");
+  expect(installer).toMatch(/GENERATED_SECRETS=\(.*DATA_PROTECTION_KEY/);
+  const { steps } = planFor({
+    start: "new",
+    hosting: "self-hosted",
+    server: "linux",
+  }).chapters.find(({ id }) => id === "get-ready")!;
+  const { body } = stepText(steps.at(-1)!, "get-ready", SELF);
+  const key = body.findIndex((line) => line.includes("instance key"));
+  expect(body[key + 1]).toContain("keep a copy of /opt/nocturne/.env");
+  expect(body[key + 1]).toContain("not with the database backups");
 });
 
 describe("a part of the plan", () => {
@@ -443,8 +468,8 @@ it("says which product has a limit, and gives no product to a limit of the plan"
     planFor({ start: "new", hosting: "hosted", sensor: "dexcom-g7", ...more }).chapters.find(
       (other) => other.id === id
     )!;
-  const [ofScreen] = chapterLimits(chapter("followers", { products: ["clock", "sugarpixel"] }));
-  expect(ofScreen).toMatch(/^SugarPixel: /);
+  const [ofScreen] = chapterLimits(chapter("followers", { products: ["clock", "windows-widget"] }));
+  expect(ofScreen).toMatch(/^Windows 11 widget: /);
   const [ofPlan] = chapterLimits(chapter("alerts", { sensor: "none" }));
   expect(ofPlan).toBe(limitText("no-glucose-alerts"));
 });

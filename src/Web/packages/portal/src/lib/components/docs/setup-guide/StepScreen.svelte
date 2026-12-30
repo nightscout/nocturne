@@ -246,7 +246,7 @@
         </Button>
       {/if}
 
-      {#if text.picture?.kind === "screenshot"}
+      {#if text.picture?.kind === "screenshot" && !text.picture.opened}
         <Screenshot id={text.picture.id} class="my-6" />
       {/if}
 
@@ -272,6 +272,9 @@
       {/if}
       {#if action}
         <div class="mt-6">{@render opener(action, !text.ways)}</div>
+      {/if}
+      {#if text.picture?.kind === "screenshot" && text.picture.opened}
+        <Screenshot id={text.picture.id} class="my-6" />
       {/if}
       {#if instead}
         <Button
