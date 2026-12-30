@@ -12,11 +12,16 @@ describe("Home Assistant", () => {
       .find((line) => line.startsWith("| Home Assistant |"))!;
 
     expect(row).toContain(`\`${HOME_ASSISTANT.repository}\``);
-    expect(row).toContain(
-      `From version ${HOME_ASSISTANT.marketplaceFrom}, add the repository in the Marketplace`
-    );
-    expect(row).toContain(`Up to version ${HOME_ASSISTANT.hacsUntil}, add it in HACS`);
-    expect(row).toContain("The way through the Marketplace is not confirmed");
+    const [marketplace, hacs] = row
+      .split(`From version ${HOME_ASSISTANT.marketplaceFrom}: `)[1]
+      .split(`Up to version ${HOME_ASSISTANT.hacsUntil}: in HACS, `);
+    for (const name of Object.values(HOME_ASSISTANT.marketplace)) {
+      expect(marketplace).toContain(`"${name}"`);
+    }
+    expect(marketplace).toContain("needs a connected GitHub account");
+    expect(marketplace).not.toContain("restart");
+    expect(hacs).toContain(`"${HOME_ASSISTANT.hacs.add}"`);
+    expect(hacs).toContain("restart Home Assistant");
     expect(row.match(/\d{4}\.\d+/g)).toEqual([
       HOME_ASSISTANT.marketplaceFrom,
       HOME_ASSISTANT.hacsUntil,
