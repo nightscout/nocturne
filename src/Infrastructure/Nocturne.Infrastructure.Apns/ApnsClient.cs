@@ -76,15 +76,16 @@ public sealed class ApnsClient : IApnsClient, IDisposable
 
     /// <summary>The settings of a connection to Apple.</summary>
     /// <remarks>
-    /// While a push waits for its answer, a connection that is silent for three seconds gets a ping, and closes when
+    /// While a push waits for its answer, a connection that is silent for one second gets a ping, and closes when
     /// that has no answer in three more. A network can drop an idle connection without a word. The first try then ends
-    /// before <see cref="AttemptTimeout"/>, and the second one has a new connection.
+    /// before <see cref="AttemptTimeout"/>, and the second one has a new connection. The runtime looks at both times
+    /// once a second, so each can take a second longer.
     /// </remarks>
     public static SocketsHttpHandler CreateHandler() => new()
     {
         ConnectTimeout = TimeSpan.FromSeconds(6),
         KeepAlivePingPolicy = HttpKeepAlivePingPolicy.WithActiveRequests,
-        KeepAlivePingDelay = TimeSpan.FromSeconds(3),
+        KeepAlivePingDelay = TimeSpan.FromSeconds(1),
         KeepAlivePingTimeout = TimeSpan.FromSeconds(3),
         PooledConnectionIdleTimeout = TimeSpan.FromHours(12),
         // Apple takes a topic that is new in a team only on a connection that is newer.
@@ -133,7 +134,7 @@ public sealed class ApnsClient : IApnsClient, IDisposable
             }
             catch (OperationCanceledException) when (!ct.IsCancellationRequested)
             {
-                met.Add(string.Create(CultureInfo.InvariantCulture, $"no answer in {AttemptTimeout.TotalSeconds:0} s"));
+                met.Add("no answer in time");
             }
         }
 
