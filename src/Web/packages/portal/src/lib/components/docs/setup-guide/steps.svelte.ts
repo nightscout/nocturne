@@ -9,6 +9,7 @@ import {
   VIEWER_SCOPES,
   type TokenAppId,
 } from "@nocturne/app/constants/token-apps";
+import { HOME_ASSISTANT } from "@nocturne/app/constants/home-assistant";
 import { formatList } from "@nocturne/app/utils/formatting";
 import { LINKS } from "#lib/data/links.js";
 import { RELEASE_KNOWS_GUIDE } from "#lib/data/nocturne-release.js";
@@ -57,6 +58,32 @@ export interface StepReader {
   readonly forSetup?: boolean;
   /** The plan goes to that setup with the button, and the setup knows it. */
   readonly carries?: boolean;
+  /**
+   * The address of the person's site, when the guide knows it. It is only for what the screen
+   * shows: a title goes to the history of the browser, and a title and `sees` go into a question
+   * for other people, so neither has it.
+   */
+  readonly site?: string;
+}
+
+const siteWords = ({ site }: StepReader) => site ?? "the address of your Nocturne site";
+
+/**
+ * What a bot calls the site. A provider puts it at the start of the address. On an own server the
+ * address has only the domain, and the owner selected the name in the setup.
+ */
+function botName({ site, hosting }: StepReader): {
+  readonly name?: string;
+  readonly words: string;
+} {
+  if (hosting === "self-hosted") {
+    return { words: "the slug that you selected in the setup of your site" };
+  }
+  const name = hosting === "hosted" && site ? new URL(site).hostname.split(".")[0] : undefined;
+  return {
+    name,
+    words: name ?? "the name of your site. For myfamily.example.com, that is myfamily",
+  };
 }
 
 const CONNECTORS = { path: "/settings/connectors" } as const;
@@ -493,7 +520,8 @@ const setupBody = ({ carries, forSetup }: StepReader) => [
 /** The help for the long step in Nocturne: it asks first where the person stopped. */
 function setupStops(
   product: Pick<Product, "id" | "name"> | undefined,
-  { moves, carries }: { readonly moves: boolean; readonly carries?: boolean }
+  { carries, site }: StepReader,
+  moves: boolean
 ): StepText["stops"] {
   return [
     {
@@ -502,7 +530,7 @@ function setupStops(
         SIGN_IN_AGAIN(),
         {
           problem: "I closed the page before the questions",
-          fix: "Open the address of your site again.",
+          fix: site ? `Open ${site} again.` : "Open the address of your site again.",
         },
       ],
     },
@@ -580,27 +608,32 @@ const testFixes = (): Fix[] => [
 ];
 
 /** Where an app has the address and the key of a site, in the words of the app. */
-function whereInApp(id: string, sends: boolean, name: string, key: string): string[] {
+function whereInApp(
+  { id, name }: Pick<Product, "id" | "name">,
+  sends: boolean,
+  site: string,
+  key: string
+): string[] {
   switch (id) {
     case "aaps":
       return [
-        "In AAPS, open Config Builder, then Synchronization, and select NSClient V3. In its settings, enter the address as Nightscout URL and the key as NS access token.",
+        `Enter ${site} and the key in NSClient V3 of AAPS. Open Config Builder, then Synchronization, and select NSClient V3. In its settings, the address is the Nightscout URL, and the key is the NS access token.`,
       ];
     case "loopfollow":
       return [
-        "After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter the address of your Nocturne site as URL, and the token as Access Token.",
+        `After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter ${site} as URL, and the token as Access Token.`,
       ];
     case "xdrip4ios":
     case "zukka":
       return [
-        `In ${name}, open Settings, then Sharing and Services, and then Nightscout. Turn on Enable. Enter the address of your Nocturne site as the URL, and ${key} as the Token.`,
+        `Enter ${site} and ${key} in ${name}. Open Settings, then Sharing and Services, and then Nightscout, and turn on Enable. The address is the URL, and ${key} is the Token.`,
         ...(sends
           ? ["Then open Data Source in the settings, and turn on Upload to Nightscout."]
           : []),
       ];
     default:
       return [
-        `In ${name}, open the Nightscout settings. Enter the address of your Nocturne site, and ${key} as the API secret or the token.`,
+        `Enter ${site} and ${key} in the Nightscout settings of ${name}. Use ${key} as the API secret or the token.`,
       ];
   }
 }
@@ -633,7 +666,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
     device: "here",
     action: { label: "See the providers", href: "/docs/managed-service" },
-    sees: "The address of your own Nocturne site.",
+    sees: "Your own Nocturne site, with an address that you can open.",
     fixes: [
       {
         problem: "I do not want to use a provider",
@@ -647,10 +680,14 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       ...(reader.hosting === "self-hosted"
         ? [
             "Do this now. The first person who opens a new site can create the owner account.",
-            "The address is the domain that you selected for your server.",
+            reader.site
+              ? `Your site is at ${reader.site}, the domain that you selected for your server.`
+              : "The address is the domain that you selected for your server.",
           ]
         : [
-            "The provider gives you the address of your site when you sign up.",
+            reader.site
+              ? `Your site is at ${reader.site}.`
+              : "The provider gives you the address of your site when you sign up.",
             "The first account is the owner of the site.",
           ]),
       ...(reader.asker.self
@@ -685,6 +722,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             },
           ]
         : undefined,
+    site: true,
     action: { label: "Open my site", path: "/setup", setup: "start" },
     sees: reader.carries
       ? "Your new site, with the question “Use the plan from your link?” or “Who is Nocturne for?”"
@@ -698,8 +736,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         problem: "The site does not open",
         fix:
           reader.hosting === "self-hosted"
-            ? "Make sure that the address is correct, that the domain points to your server, and that ports 80 and 443 are open. A new site can need some minutes."
-            : "Make sure that the address is correct. A new site can need some minutes.",
+            ? `Make sure that ${reader.site ?? "the address"} is correct, that the domain points to your server, and that ports 80 and 443 are open. A new site can need some minutes.`
+            : `Make sure that ${reader.site ?? "the address"} is correct. A new site can need some minutes.`,
       },
       ...(reader.hosting === "self-hosted"
         ? [
@@ -753,7 +791,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         : "The words “You are in.” Select “Continue setting up”, and then come back here.",
       calm: calmSetup(),
       fixes: [],
-      stops: setupStops(inNocturne(product), { moves: false, carries: reader.carries }),
+      stops: setupStops(inNocturne(product), reader, false),
     };
   },
   "connect-nightscout-in-setup": ({ product, reader }) => ({
@@ -786,7 +824,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "The dashboard of Nocturne, or a last screen with “Continue setting up”. Then come back here.",
     calm: "Nightscout works as before.",
     fixes: [],
-    stops: setupStops(product, { moves: true }),
+    stops: setupStops(product, { ...reader, carries: false }, true),
   }),
   "skip-source-in-setup": ({ reader }) => ({
     title: "Go through the setup in Nocturne",
@@ -802,7 +840,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "The words “You are in.” Select “Continue setting up”, and then come back here.",
     calm: calmSetup(),
     fixes: [],
-    stops: setupStops(undefined, { moves: false }),
+    stops: setupStops(undefined, reader, false),
   }),
   "finish-first-run": ({ product: { id, name } }) => ({
     title: "Finish the setup in Nocturne",
@@ -929,31 +967,17 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
   }),
 
-  "add-connector": ({ product: known }) =>
-    // Home Assistant shows the glucose, so the end of its step is there and not in Nocturne.
-    known.id === "homeassistant"
-      ? {
-          title: "Connect Home Assistant",
-          body: ["The page of Home Assistant in Nocturne has the steps."],
-          device: "here",
-          action: {
-            label: "Open Home Assistant in Nocturne",
-            path: "/settings/connectors/homeassistant",
-          },
-          sees: "The glucose in Home Assistant.",
-          fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
-        }
-      : {
-          title: `Find ${known.name} in Nocturne`,
-          body: [
-            "The page lists what Nocturne can connect. Select Add a connection, and then “A cloud account”.",
-          ],
-          device: "here",
-          picture: { kind: "screenshot", id: "connections-add-cloud" },
-          action: { label: "Open Connectors & apps", ...CONNECTORS },
-          sees: `The page of ${known.name}.`,
-          fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
-        },
+  "add-connector": ({ product: known }) => ({
+    title: `Find ${known.name} in Nocturne`,
+    body: [
+      "The page lists what Nocturne can connect. Select Add a connection, and then “A cloud account”.",
+    ],
+    device: "here",
+    picture: { kind: "screenshot", id: "connections-add-cloud" },
+    action: { label: "Open Connectors & apps", ...CONNECTORS },
+    sees: `The page of ${known.name}.`,
+    fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
+  }),
   "enter-account": ({ product }) => {
     const { id, name } = product;
     const signsInThere = id === "carelink";
@@ -1045,6 +1069,135 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
   }),
 
+  "add-home-assistant-repository": () => ({
+    title: "Add the Nocturne repository to Home Assistant",
+    body: [
+      "Home Assistant gets Nocturne from this address on GitHub. The version of Home Assistant decides where you add it.",
+      "People installed Nocturne through HACS. We could not confirm that the Marketplace accepts it, so that way possibly does not work yet.",
+    ],
+    device: "here",
+    copies: { label: "The Nocturne repository", text: HOME_ASSISTANT.repository },
+    ways: [
+      {
+        title: `Version ${HOME_ASSISTANT.marketplaceFrom} or later`,
+        body: [
+          "In Home Assistant, open Settings, and then the Marketplace. Add the address there as a custom repository. It is an integration.",
+          "Do not install HACS on this version. The Marketplace takes its place.",
+        ],
+      },
+      {
+        title: `Version ${HOME_ASSISTANT.hacsUntil} or older`,
+        body: [
+          "In HACS, open the menu and select “Custom repositories”. Paste the address, and select “Integration”.",
+          "If you do not have HACS, install it first.",
+        ],
+        action: { label: "Open hacs.xyz", href: "https://hacs.xyz" },
+      },
+    ],
+    sees: "Nocturne in the Marketplace or in HACS.",
+    fixes: [
+      {
+        problem: "I do not know my version",
+        fix: "Look for the Marketplace in the Settings of Home Assistant. If it is there, use it. If not, use HACS.",
+      },
+      {
+        problem: "Home Assistant does not accept the address",
+        fix: "Copy the full address again, and make sure that you selected an integration. If it still does not work, get help from a person below.",
+      },
+    ],
+  }),
+  "install-in-home-assistant": () => ({
+    title: "Install Nocturne in Home Assistant",
+    body: [
+      "In the Marketplace or in HACS, search for Nocturne and install it.",
+      "Then restart Home Assistant. It finds Nocturne only after a restart. Automations do not run until it is on again.",
+    ],
+    device: "here",
+    sees: "Home Assistant works again after the restart, and Nocturne is installed.",
+    fixes: [
+      {
+        problem: "I cannot find Nocturne",
+        fix: "Go back one step, and add the repository again.",
+      },
+      {
+        problem: "Home Assistant does not come back",
+        fix: "A restart can need some minutes. Then load the page again.",
+      },
+    ],
+  }),
+  "connect-home-assistant": ({ reader }) => ({
+    title: "Connect Home Assistant to Nocturne",
+    body: [
+      reader.site
+        ? `Home Assistant needs ${reader.site} as its “Instance URL”.`
+        : "Home Assistant needs the address of your Nocturne site as its “Instance URL”.",
+      "In Home Assistant, go to Settings, then Devices & Services, then Add Integration. Search for Nocturne and select it.",
+    ],
+    device: "here",
+    site: true,
+    askedBy: "Home Assistant",
+    asked: [
+      { asks: "Instance URL", answer: reader.site ?? "The address of your Nocturne site." },
+      {
+        asks: "Glucose units",
+        answer: "“Same as Nocturne”. You can also select “mg/dL” or “mmol/L”.",
+      },
+      { asks: "The page of Nocturne that opens", answer: "Sign in, and select “Approve”." },
+    ],
+    sees: "Nocturne in the list of integrations in Home Assistant.",
+    fixes: [
+      {
+        problem: "Nocturne is not in the search",
+        fix: "Restart Home Assistant one more time. Then search again.",
+      },
+      {
+        problem: "Home Assistant cannot connect to Nocturne",
+        fix: `Open ${reader.site ?? "your Nocturne site"} in the browser. If it opens, copy the address again.`,
+      },
+      {
+        problem: "A message is about an external URL",
+        fix: "Nocturne must know the way back to Home Assistant. Set an external URL in Home Assistant, or turn on My Home Assistant. Then try again.",
+      },
+      {
+        problem: "The unit of Nocturne could not be read",
+        fix: "Continue with the setup. When Home Assistant can read the unit and it is different, a message appears in its repairs, and you decide.",
+      },
+    ],
+  }),
+  "check-home-assistant": () => ({
+    title: "Look at the glucose in Home Assistant",
+    body: [
+      "Open Nocturne in the list of integrations. “Current Glucose” has the number and its unit.",
+      "“Active Basal Rate” and “Pump Reservoir” can be unavailable, also when the other values work. Look at the pump or its app for them.",
+      "Home Assistant does not replace the alarms of the devices.",
+    ],
+    device: "here",
+    sees: "The same glucose number and unit as in Nocturne, or a number that is a few minutes apart.",
+    fixes: [
+      {
+        problem: "All values are unavailable",
+        fix: "Make sure that Nocturne shows a glucose number now. Then look at Nocturne in Home Assistant. It can ask you to sign in again.",
+        action: { label: "Open my Nocturne", path: "/" },
+      },
+      {
+        problem: "I want a different unit, or the unit is not the one of my site",
+        fix: "An older Nocturne can report the wrong unit. Go to Settings, then Devices & Services, then Nocturne, then Configure. Set “Glucose units” to “mg/dL” or “mmol/L”. Check the automations first. A limit such as 70 means something else in mmol/L.",
+      },
+      {
+        problem: "Home Assistant says that Nocturne shows a different unit",
+        fix: "Nocturne and Home Assistant use different units. Home Assistant keeps its unit until you decide, so that the automations keep working. In Configure, select “Same as Nocturne” to change it, or select the unit that you have now to keep it. Check the automations first.",
+      },
+      {
+        problem: "The graph has wrong numbers after a change of the unit",
+        fix: "The history graph shows older points with their old numbers for up to 10 days, or longer if Home Assistant keeps more history. Do not use those points.",
+      },
+      {
+        problem: "Home Assistant refuses a glucose value that I log",
+        fix: "The action nocturne.log_glucose takes 20 to 600 mg/dL, or 1.1 to 33.3 mmol/L. Without a unit, it reads the value as mg/dL.",
+      },
+    ],
+  }),
+
   "create-app-token": ({ product: known }) => ({
     title: `Create a token for ${known.name}`,
     body: [
@@ -1054,7 +1207,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
     device: "here",
     action: setupAction(known),
-    sees: "The address of your site and the token, each with a button to copy it.",
+    sees: "“Nocturne URL” and the token, each with a button to copy it.",
     fixes: [LOST_TOKEN()],
   }),
   "create-read-token": ({ product: { id, name } }) => {
@@ -1073,7 +1226,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     return {
       title: `Enter your Nocturne site in ${name}`,
       body: [
-        ...whereInApp(id, sends, name, key),
+        ...whereInApp({ id, name }, sends, siteWords(reader), key),
         ...(sends
           ? [
               `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,
@@ -1087,6 +1240,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           : []),
       ],
       device: sends ? "wearer" : "viewer",
+      site: true,
       sees: sends ? `${name} accepts both, and shows no error.` : `A glucose number in ${name}.`,
       calm:
         sends && reader.moves
@@ -1284,19 +1438,20 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "link-chat-account": ({ product: { id, name }, reader: { hosting } }) => ({
+  "link-chat-account": ({ product: { id, name }, reader }) => ({
     title: `Link your ${name} account`,
     body: [
       id === "discord"
         ? "On the page, select “Link my Discord account”. If that button is not there, send /connect to the bot in Discord, and open the link that it sends."
         : `In ${name}, send /connect to the Nocturne bot. Open the link that it sends.`,
-      "If the page shows “Which Nocturne instance?”, enter the first part of the address of your site. For myfamily.example.com, that is myfamily. Then select “Connect”.",
-      hosting === undefined
+      `If the page shows “Which Nocturne instance?”, enter ${botName(reader).words}. Then select “Connect”.`,
+      reader.hosting === undefined
         ? "The person or the provider that runs the server can tell you the name of the bot."
-        : hosting === "hosted"
+        : reader.hosting === "hosted"
           ? "Your provider can tell you the name of the bot."
           : "The bot is the one that is set up on your server.",
     ],
+    site: reader.hosting === "hosted" ? true : undefined,
     device: "here",
     action: OPEN_CHAT_ACCOUNTS(),
     sees: `Your ${name} account in the list “Linked accounts”.`,
@@ -1307,7 +1462,9 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
       {
         problem: "The link does not work, or it opens another site",
-        fix: "The link works for 10 minutes. Send the command again, with the first part of the address of your site after it, for example /connect myfamily.",
+        fix: botName(reader).name
+          ? `The link works for 10 minutes. Send this command: /connect ${botName(reader).name}`
+          : `The link works for 10 minutes. Send the command again with a name after it, for example /connect myfamily. Use ${botName(reader).words}.`,
       },
     ],
   }),
@@ -1468,12 +1625,14 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "open-on-phone": () => ({
+  "open-on-phone": ({ reader }) => ({
     title: "Open your site on the phone and sign in",
     body: [
+      ...(reader.site ? [`Open ${reader.site} in the browser of the phone.`] : []),
       "If you read this on a computer, show the code and scan it with the camera of the phone.",
     ],
     device: "viewer",
+    site: true,
     action: { label: "Open my Nocturne", path: "/" },
     sees: "Your Nocturne site on the phone, after you sign in.",
     fixes: [

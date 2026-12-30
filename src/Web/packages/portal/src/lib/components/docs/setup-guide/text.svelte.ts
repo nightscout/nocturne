@@ -1,3 +1,4 @@
+import { HOME_ASSISTANT } from "@nocturne/app/constants/home-assistant";
 import type { Chapter, ChapterId } from "./plan.js";
 import type { LimitId, NeedId, OwnProductId, Support } from "./products.js";
 
@@ -29,7 +30,7 @@ export function needText(
     "myfitnesspal-account": "The MyFitnessPal account",
     "google-account": "The Google account that has the Google Health data",
     "oura-export": "A data export from Oura",
-    "home-assistant-hacs": "Home Assistant with HACS",
+    "home-assistant": `Home Assistant ${HOME_ASSISTANT.marketplaceFrom} or later, or an older version with HACS`,
     "amazon-developer": "An Amazon developer account, which is free",
     "webhook-receiver": "A tool with a public address that accepts webhooks",
     "chat-account": `A ${product} account`,
