@@ -43,6 +43,13 @@ public class ProfileActivationRepository
     /// <remarks>A changed activation is settled among its neighbours, and the writer cannot see which ones the stored one ended.</remarks>
     protected override bool LeavesHiddenAsStored => true;
 
+    protected override IReadOnlyList<string> SettledProperties { get; } =
+    [
+        nameof(ProfileActivationEntity.EndTimestamp),
+        nameof(ProfileActivationEntity.RequestedActivationId),
+        nameof(ProfileActivationEntity.PatientDeviceId),
+    ];
+
     protected override void ApplyUpdate(ProfileActivationEntity target, ProfileActivation source) =>
         ProfileActivationMapper.UpdateEntity(target, source);
 
