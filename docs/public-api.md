@@ -262,7 +262,7 @@ getScheduler().stats(); // { frames, averageMs, p95Ms, lastMs } frame-time histo
 `src/api/assets.ts`. Bundled assets live under `assets/<artwork>/<paletteKey>/<file>`
 and are resolved by Vite at build time; `assetBaseUrl` serves them from a
 different origin; explicit `assets` URLs override both. Only the default palette
-per artwork is bundled; a missing palette falls back to it (see
+per artwork is bundled, and for `tab-underline` and `wash` also water; a missing palette falls back to it (see
 [scene-format.md](scene-format.md)).
 
 ```ts

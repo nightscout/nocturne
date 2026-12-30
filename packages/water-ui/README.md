@@ -266,7 +266,7 @@ and `large` detail by
 | `magnifying-glass`, `connected-shores`, `avatar-wash`, `selection-edge` | `water` |
 | `overlapping-shapes`, `linked-rings` | `dusk` |
 | `confirmation-mark`, `confirmation-background` | `moss` |
-| `report-pages`, `distant-mountains` | `slate` |
+| `report-pages`, `distant-mountains`, `wash` | `slate` |
 | `tab-underline` | `ember` |
 
 Strips are 10 frames at the artwork's natural aspect (icons and accents up to
@@ -279,7 +279,8 @@ artwork instead, run the example directly with `bake_catalogue <out_dir>` or
 `bake_catalogue <out_dir> <id>`. Serve a different bake via `assetBaseUrl` or
 explicit URLs through `assets`.
 
-**Palette fallback.** Only the default palette per artwork is baked, so a
+**Palette fallback.** Only the default palette per artwork is baked (and for
+`tab-underline` and `wash` also water), so a
 request for a palette that is not bundled falls back to the default palette's
 assets for that artwork (same surface): `assets.ts` resolves a missing
 `<palette>[_dark]` directory to `DEFAULT_PALETTE[artwork][_dark]`. The table
