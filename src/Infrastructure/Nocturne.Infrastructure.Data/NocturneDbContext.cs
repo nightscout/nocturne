@@ -593,7 +593,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     public DbSet<ClientDeviceEntity> ClientDevices { get; set; }
 
-    public DbSet<WidgetPushTokenEntity> WidgetPushTokens { get; set; }
+    public DbSet<AppPushTokenEntity> AppPushTokens { get; set; }
 
     public DbSet<ChatIdentityDirectoryEntry> ChatIdentityDirectory { get; set; }
 

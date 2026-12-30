@@ -63,9 +63,10 @@ public static class ColumnLengths
         public const int ScheduledSwitchesFingerprint = 256;
     }
 
-    /// <summary>The string columns of a widget push token.</summary>
-    public static class WidgetPushToken
+    /// <summary>The string columns of an app push token.</summary>
+    public static class AppPushToken
     {
+        public const int Kind = 32;
         public const int InstallId = 64;
 
         /// <summary>In hex, two characters a byte. Apple gives no length for a token, so this leaves room.</summary>

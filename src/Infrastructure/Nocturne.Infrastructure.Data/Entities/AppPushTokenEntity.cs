@@ -5,16 +5,22 @@ using Nocturne.Infrastructure.Data.Security;
 
 namespace Nocturne.Infrastructure.Data.Entities;
 
+/// <summary>The kinds of <see cref="AppPushTokenEntity.Kind"/>, as stored.</summary>
+public static class AppPushTokenKinds
+{
+    public const string Widget = "widget";
+}
+
 /// <summary>
-/// An Apple push token that refreshes the widgets of a phone app, registered by the app under its own grant.
+/// An Apple push token that a phone app registered under its own grant, to refresh a part of the app such as its widgets.
 /// </summary>
 /// <remarks>
 /// Row-level security holds a row to its tenant alone, so every query names the person and the grant too.
-/// The key is the token within the tenant: one install can hold several tokens, and a phone that follows two sites
-/// registers the same token on both. Apart from <see cref="ClientDeviceEntity"/>, whose rows are targets of the alert rules.
+/// The key is the token of its kind within the tenant: one install can hold several tokens of one kind, and a phone that
+/// follows two sites registers the same token on both. Apart from <see cref="ClientDeviceEntity"/>, whose rows are targets of the alert rules.
 /// </remarks>
-[Table("widget_push_tokens")]
-public class WidgetPushTokenEntity : ITenantScoped, IAuditable
+[Table("app_push_tokens")]
+public class AppPushTokenEntity : ITenantScoped, IAuditable
 {
     [Key]
     [Column("id")]
@@ -29,17 +35,23 @@ public class WidgetPushTokenEntity : ITenantScoped, IAuditable
     [Column("grant_id")]
     public Guid GrantId { get; set; }
 
+    /// <summary>What the token refreshes: one of <see cref="AppPushTokenKinds"/>. Plain text, so another kind needs no migration.</summary>
+    [Required]
+    [Column("kind")]
+    [MaxLength(ColumnLengths.AppPushToken.Kind)]
+    public string Kind { get; set; } = string.Empty;
+
     /// <summary>The app's own id of its install. Several rows can share it.</summary>
     [Required]
     [Column("install_id")]
-    [MaxLength(ColumnLengths.WidgetPushToken.InstallId)]
+    [MaxLength(ColumnLengths.AppPushToken.InstallId)]
     public string InstallId { get; set; } = string.Empty;
 
     /// <summary>The token in lowercase hex. It addresses the person's phone.</summary>
     [AuditRedacted]
     [Required]
     [Column("token")]
-    [MaxLength(ColumnLengths.WidgetPushToken.Token)]
+    [MaxLength(ColumnLengths.AppPushToken.Token)]
     public string Token { get; set; } = string.Empty;
 
     /// <summary>
@@ -55,13 +67,13 @@ public class WidgetPushTokenEntity : ITenantScoped, IAuditable
     /// <summary>Which of Apple's two push services the token is for: <c>sandbox</c> or <c>production</c>.</summary>
     [Required]
     [Column("environment")]
-    [MaxLength(ColumnLengths.WidgetPushToken.Environment)]
+    [MaxLength(ColumnLengths.AppPushToken.Environment)]
     public string Environment { get; set; } = string.Empty;
 
     /// <summary>The bundle id of the app, which names the push topic.</summary>
     [Required]
     [Column("app_id")]
-    [MaxLength(ColumnLengths.WidgetPushToken.AppId)]
+    [MaxLength(ColumnLengths.AppPushToken.AppId)]
     public string AppId { get; set; } = string.Empty;
 
     [AuditIgnored]
