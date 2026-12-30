@@ -1651,7 +1651,7 @@ internal class MigrationJob
                         return;
 
                     UpdateOverallProgress();
-                    if (Progress(name) is { SkipCause: null, FailureCause: null })
+                    if (Progress(name).SkipCause is null)
                         _answered.Add(name);
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
@@ -1726,13 +1726,14 @@ internal class MigrationJob
         if (_collectionProgress.Values.Any(c => c.DocumentsMigrated > 0))
             return false;
 
-        return IsConnectionLevel(cause) || !(_answered.Count > 0 || _collectionProgress.Values.Any(IsCleanCompletion));
+        return IsConnectionLevel(cause)
+            || !(_answered.Any(name => Progress(name).FailureCause is null) || _collectionProgress.Values.Any(IsCleanCompletion));
     }
 
     /// <summary>
-    /// The collections the source has served a pass of without a fault. A dated collection is not
-    /// complete until its last pass, and a source with nothing recent imports nothing in the first,
-    /// so this is what says the source was answering when a later collection fails.
+    /// The collections that had a pass read. A dated collection is not complete until its last pass, and a
+    /// source with nothing recent imports nothing in the first, so this is what says the source was answering when a
+    /// later collection fails. One that recorded a fault of its own, as the subjects step does, says no such thing.
     /// </summary>
     private readonly HashSet<string> _answered = [];
 
