@@ -1020,6 +1020,9 @@ importers:
 
   packages/screenshots:
     devDependencies:
+      '@nocturne/app':
+        specifier: workspace:*
+        version: link:../app
       '@nocturne/eslint-config':
         specifier: workspace:*
         version: link:../eslint-config

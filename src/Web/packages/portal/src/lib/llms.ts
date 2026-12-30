@@ -3,6 +3,7 @@
  * built from the sidebar so that a new page is listed without a second edit.
  */
 import { DOCS_NAV_SECTIONS } from "#lib/data/docs-nav.js";
+import { SETUP_GUIDE_LISTED } from "#lib/data/setup-guide-launch.js";
 import { skillPath, type AgentSkill } from "#lib/skills/catalogue.js";
 
 /** The hosted OpenAPI documents, which the interactive reference also loads. */
@@ -47,6 +48,9 @@ export function llmsTxt(site: string, skills: AgentSkill[]): string {
 
   for (const section of DOCS_NAV_SECTIONS) {
     lines.push("", `## ${section.title}`, "");
+    if (SETUP_GUIDE_LISTED && section.id === "getting-started") {
+      lines.push(`- [Your setup guide](${site}/docs/setup-guide)`);
+    }
     for (const item of section.items) {
       lines.push(`- [${linkText(item.label)}](${site}${item.href})`);
     }

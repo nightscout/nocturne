@@ -1001,7 +1001,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     internal static async Task<(int Count, IReadOnlyList<Guid> Kept)> DeleteMarkingAsync(
         NocturneDbContext db, IQueryable<T> rows, IAuditContext? audit, string scope, ISet<Guid> reopened, CancellationToken ct)
     {
-        var deleted = await db.SoftDeleteWithSummaryAsync(rows, audit, scope, DuplicateDelete.PromoteSurvivor, reopened, ct);
+        var deleted = await db.SoftDeleteWithSummaryAsync(rows, audit, scope, DuplicateDelete.PromoteSurvivor, reopened, holds: false, ct);
         return (deleted.Count, await LoopRecords.WithholdAsync<T>(db, deleted.Entities, ct));
     }
 

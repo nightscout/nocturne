@@ -2,8 +2,9 @@
   import { resolve } from "$app/paths";
   import { ConfirmationBackground } from "water-ui";
   import Content from "../../content/docs/index.svx";
+  import GuideRow from "#lib/components/docs/GuideRow.svelte";
+  import SetupGuideRow from "#lib/components/docs/SetupGuideRow.svelte";
   import SupportNocturne from "#lib/components/docs/SupportNocturne.svelte";
-  import ArrowRight from "@lucide/svelte/icons/arrow-right";
   import HostingPicker from "#lib/components/docs/hosting/HostingPicker.svelte";
   import { hosting, type Hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 
@@ -45,24 +46,11 @@
 
   <HostingPicker />
 
+  <SetupGuideRow />
   <ul class="not-prose m-0 p-0 list-none border-t border-border">
     {#each GUIDES.filter((guide) => hosting.shows(guide.hosting)) as guide (guide.href)}
       <li class="border-b border-border">
-        <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- guide.href is resolve()d in GUIDES -->
-        <a href={guide.href} class="group flex items-start gap-4 py-5 no-underline text-inherit">
-          <div class="flex-1">
-            <h2
-              class="text-lg font-semibold text-foreground m-0 mb-1 group-hover:underline underline-offset-4"
-            >
-              {guide.title}
-            </h2>
-            <p class="text-sm text-muted-foreground m-0">{guide.desc}</p>
-          </div>
-          <ArrowRight
-            class="size-5 mt-1 text-muted-foreground group-hover:text-foreground transition-colors"
-            aria-hidden="true"
-          />
-        </a>
+        <GuideRow href={guide.href} title={guide.title} desc={guide.desc} />
       </li>
     {/each}
   </ul>

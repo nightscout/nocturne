@@ -1,7 +1,9 @@
 <script lang="ts">
   import Account from "./Account.svelte";
+  import YouNeed from "../YouNeed.svelte";
 </script>
 
+<YouNeed onPage={false} />
 <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-8">
   <li>
     <Account />

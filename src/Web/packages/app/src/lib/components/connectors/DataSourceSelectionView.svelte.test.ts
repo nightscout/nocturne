@@ -105,7 +105,7 @@ describe("DataSourceSelectionView", () => {
     expect(props.onSelectUploader).not.toHaveBeenCalled();
   });
 
-  it("puts what the person planned first, with a mark, and selects none of it", async () => {
+  it("puts what the person planned first, below its own heading, and selects none of it", async () => {
     const loop: UploaderApp = { ...xdrip, id: "loop", name: "Loop" };
     await render(DataSourceSelectionView, {
       ...props,
@@ -123,13 +123,28 @@ describe("DataSourceSelectionView", () => {
       .map((button) => button.textContent ?? "");
     expect(names.map((name) => name.match(/Dexcom|Glooko|xDrip|Loop/)?.[0])).toEqual([
       "Glooko",
-      "Dexcom",
       "Loop",
+      "Dexcom",
       "xDrip",
     ]);
-    expect(names.map((name) => name.includes("In your plan"))).toEqual([true, false, true, false]);
+    const planned = page.getByRole("region", { name: "From your plan" });
+    expect(planned.getByRole("button").elements()).toHaveLength(2);
+    // An app of the plan does not go away with a filter for another phone.
+    await page.getByRole("button", { name: "Android", exact: true }).click();
+    await expect.element(planned.getByRole("button", { name: /Loop/ })).toBeVisible();
     expect(props.onSelectConnector).not.toHaveBeenCalled();
     expect(props.onSelectUploader).not.toHaveBeenCalled();
+  });
+
+  it("says nothing of a plan to a person who has none", async () => {
+    await render(DataSourceSelectionView, {
+      ...props,
+      connectors: [{ id: "dexcom", name: "Dexcom", available: true }],
+      uploaderApps: [xdrip],
+    });
+    await expect.element(page.getByRole("button", { name: /Dexcom/ })).toBeVisible();
+    expect(page.getByText("From your plan").elements()).toHaveLength(0);
+    expect(page.getByRole("region").elements()).toHaveLength(0);
   });
 
   it("does not call a planned app connected when a connector copied its readings", async () => {

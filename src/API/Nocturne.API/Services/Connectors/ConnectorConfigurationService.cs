@@ -801,7 +801,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
     /// <summary>
     /// A new <paramref name="configType"/> bound over the instance's own settings
-    /// (<c>CONNECT_{NAME}_*</c>), which the connector of the server's only site starts from. With
+    /// (<c>CONNECT_{PREFIX}_*</c>), which the connector of the server's only site starts from. With
     /// <see cref="LeavesOutInstanceSettingsAsync"/> only their on/off switch counts. Null when the type cannot be created.
     /// </summary>
     private async Task<BaseConnectorConfiguration?> InstanceBaselineAsync(Type configType, string connectorName, CancellationToken ct)

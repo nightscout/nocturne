@@ -72,11 +72,6 @@ public class OidcProvider
     public List<string> Scopes { get; set; } = new() { "openid", "profile", "email" };
 
     /// <summary>
-    /// Claim mappings (OIDC claim name -> Nocturne claim name)
-    /// </summary>
-    public Dictionary<string, string> ClaimMappings { get; set; } = new();
-
-    /// <summary>
     /// Default roles to assign to new users from this provider
     /// </summary>
     public List<string> DefaultRoles { get; set; } = new() { "readable" };

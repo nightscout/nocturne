@@ -10,6 +10,7 @@
   import { untrack } from "svelte";
   import { guide } from "./guide.svelte.js";
   import type { Chapter, PlanStep } from "./plan.js";
+  import { open } from "./open.js";
   import { questionText } from "./question-text.svelte.js";
   import SiteButton from "./SiteButton.svelte";
   import { communityOf, stepText } from "./steps.svelte.js";
@@ -31,7 +32,9 @@
   const asksAddress = untrack(
     () =>
       docsSite.host === null &&
-      [...text.fixes, ...stops.flatMap((stop) => stop.fixes)].some((fix) => fix.action)
+      [...text.fixes, ...stops.flatMap((stop) => stop.fixes)].some(
+        (fix) => fix.action && "path" in fix.action
+      )
   );
 
   /** The help that the person opened, so that the text does not claim more than they did. */
@@ -51,7 +54,15 @@
 
 {#snippet remedy({ fix, action }: Fix)}
   <p class="text-sm text-muted-foreground">{fix}</p>
-  {#if action}
+  {#if action && "question" in action}
+    <Button
+      class="mt-3"
+      variant="outline"
+      onclick={() => open({ kind: "question", id: action.question })}
+    >
+      {action.label}
+    </Button>
+  {:else if action}
     <div class="mt-3">
       <SiteButton label={action.label} path={action.path} variant="outline" field={false} />
     </div>

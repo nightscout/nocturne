@@ -2,8 +2,10 @@
   import { afterNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { onMount } from "svelte";
+  import { SETUP_GUIDE_LISTED } from "#lib/data/setup-guide-launch.js";
   import ChapterDone from "./ChapterDone.svelte";
   import ClearPlan from "./ClearPlan.svelte";
+  import CountNote from "./CountNote.svelte";
   import CompleteScreen from "./CompleteScreen.svelte";
   import CopyScreen from "./CopyScreen.svelte";
   import CutLinkScreen from "./CutLinkScreen.svelte";
@@ -20,7 +22,10 @@
   import { titleOf } from "./titles.svelte.js";
   import WelcomeBack from "./WelcomeBack.svelte";
 
-  onMount(() => guide.start());
+  // A step counts when it shows, and that is before this mounts. A guide that a person opened before
+  // is still in memory, so it can start at once.
+  if (guide.started) guide.start();
+  else onMount(() => guide.start());
 
   // `hash` is empty for a link that ends with its "#".
   const hash = $derived(page.url.hash || (page.url.href.endsWith("#") ? "#" : ""));
@@ -61,6 +66,13 @@
   });
 </script>
 
+<!-- While the guide is not listed, Seo.svelte says this for each screen. -->
+<svelte:head>
+  {#if SETUP_GUIDE_LISTED && (screen.kind !== "front" || started)}
+    <meta name="robots" content="noindex" />
+  {/if}
+</svelte:head>
+
 <svelte:window onstorage={(event) => guide.sync(event)} />
 
 <!-- As tall as the window, so the site's footer does not compete with a short question. -->
@@ -100,6 +112,7 @@
         : ''}"
     >
       <ClearPlan />
+      <CountNote />
     </div>
   {/if}
 </div>

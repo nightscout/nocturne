@@ -393,6 +393,9 @@ describe("the plan of a setup guide link", () => {
     ])
       expect(send).not.toHaveBeenCalled();
 
+    await expect.element(card("family")).toMatchTextContent(/From your plan/);
+    await expect.element(card("temporary")).not.toMatchTextContent(/From your plan/);
+
     await card("family").click();
     await card("public").click();
     await expect.element(card("family")).toHaveAttribute("aria-pressed", "false");
@@ -405,5 +408,6 @@ describe("the plan of a setup guide link", () => {
 
     await expect.element(card("family")).toHaveAttribute("aria-pressed", "false");
     await expect.element(card("public")).toHaveAttribute("aria-pressed", "false");
+    expect(page.getByText("From your plan").elements()).toHaveLength(0);
   });
 });

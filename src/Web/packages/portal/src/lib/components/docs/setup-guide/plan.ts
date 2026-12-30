@@ -4,6 +4,7 @@ import {
   type SharedGuideId,
   type InstallPlaceId,
 } from "../install/guide-ids.js";
+import type { ChapterId } from "./ids.js";
 import {
   matrix as pinnedMatrix,
   type Matrix,
@@ -44,6 +45,8 @@ export interface Selections {
   ownDomain?: boolean;
   /** The person sets it up for someone else, who then owns the site and chooses its alerts. */
   handOver?: boolean;
+  /** The alerts are about someone else, so Nocturne wants a channel that works while it is closed. */
+  caregiver?: boolean;
   /** Missing means not answered, and "none" that only a meter measures glucose. */
   sensor?: SensorId | "none";
   /** Missing means not answered, and "none" that there is no pump. */
@@ -57,19 +60,7 @@ export interface Selections {
 
 export type Question = "hosting" | "sensor" | "sensor-app" | "pump" | "system";
 
-export type ChapterId =
-  | "get-ready"
-  | "site"
-  | "side-by-side"
-  | "first-reading"
-  | "import"
-  | "glucose"
-  | "insulin"
-  | "server"
-  | "more-data"
-  | "followers"
-  | "alerts"
-  | "turn-off-nightscout";
+export type { ChapterId };
 
 /**
  * - `covered`: another chapter already brings this data.
@@ -239,7 +230,7 @@ function chapterOf(
 }
 
 export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): Plan {
-  const { start, hosting, hasSite = false, handOver = false } = selections;
+  const { start, hosting, hasSite = false, handOver = false, caregiver = false } = selections;
   const onlyMeter = selections.sensor === "none";
   const sensor = selections.sensor === "none" ? undefined : selections.sensor;
   const pumpIsOpen = selections.pump === undefined;
@@ -384,28 +375,37 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       ? ["no-glucose-alerts"]
       : [];
   const liveAlerts = alerts.filter((id) => product(id).support !== "not-yet");
+  const makesRules = !handOver && noGlucoseAlerts.length === 0;
+  const [firstAlert, ...moreAlerts] = makesRules ? liveAlerts : [];
   // A provider decides itself how its bot sends.
-  const onRelay = liveAlerts.filter((id) => product(id).relay && hosting !== "hosted");
+  const onRelay = liveAlerts.find((id) => product(id).relay && hosting !== "hosted");
+  /** Each place has its own test, so that one more place keeps the tests of the others. */
+  const stepsOfAlert = (id: ProductId) => [
+    // Nocturne wants this channel in the rule before it takes one on the relay.
+    ...(id === onRelay ? [step("add-channel-without-relay", [id], { product: id })] : []),
+    ...stepsOf(id),
+  ];
+  const ofFirstAlert = firstAlert ? stepsOfAlert(firstAlert) : [];
+  // The test alert of a caregiver goes to the chat app, so all that the app needs comes first.
+  const beforeRule = (kind: StepKind) => caregiver && kind !== "add-channel";
+  const mainAlerts = alerts.filter((id) => !moreAlerts.includes(id));
+  const ofMainAlerts = chapterOf("alerts", mainAlerts);
   const alertsChapter: Draft = {
-    ...chapterOf("alerts", alerts),
+    ...ofMainAlerts,
     status: "to-do",
-    limits: noGlucoseAlerts,
+    limits: [...noGlucoseAlerts, ...(firstAlert ? (ofMainAlerts.limits ?? []) : [])],
     steps: [
       step("keep-device-alarms"),
-      ...(handOver || noGlucoseAlerts.length > 0
-        ? []
-        : [
-            step("make-alert-rule"),
-            // Nocturne wants this channel in the rule before it takes one on the relay.
-            ...onRelay
-              .slice(0, 1)
-              .map((id) => step("add-channel-without-relay", [id], { product: id })),
-            ...liveAlerts.flatMap(stepsOf),
-            // The page that makes the rules also tests them.
-            ...(alerts.length > 0 ? [step("test-rule", alerts)] : []),
-          ]),
+      ...ofFirstAlert.filter(({ kind }) => beforeRule(kind)),
+      ...(makesRules ? [step("make-alert-rule")] : []),
+      ...ofFirstAlert.filter(({ kind }) => !beforeRule(kind)),
     ],
   };
+  /** A part with the steps of every place is too long, and one more place would open it again. */
+  const moreAlertsChapter: Draft | null =
+    moreAlerts.length > 0
+      ? { ...chapterOf("more-alerts", moreAlerts), steps: moreAlerts.flatMap(stepsOfAlert) }
+      : null;
 
   function serverChapter(): Draft | null {
     if (ownerFirst.length === 0 || hosting === "hosted") return null;
@@ -433,15 +433,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
             })
           )
         : [];
-    const serverNeeds: readonly NeedId[] =
-      ownServer.length > 0
-        ? [
-            suggestedGuide(selections.server) === "oracle-cloud" ? "new-server" : "own-server",
-            "domain-name",
-          ]
-        : [];
     if (firstSource === null) {
-      const rest: Draft = { id, needs: serverNeeds, steps: ownServer };
+      const rest: Draft = { id, steps: ownServer };
       if (glucoseDraft?.status === "needs-answer") return { ...glucoseDraft, ...rest };
       // A sensor without a way has nothing to prepare. The first reading says that it waits.
       return ownServer.length > 0 ? rest : null;
@@ -451,7 +444,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     return {
       id,
       alternatives: fromNightscout ? [] : glucoseDraft?.alternatives,
-      needs: [...needs, ...serverNeeds],
+      needs,
       limits,
       steps: [
         ...needs.map((need) => step("prepare", about, { product: firstSource, need })),
@@ -533,7 +526,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   ];
 
   function senderChapters(): Draft[] {
-    const nobodyLeft = nightscoutStep("check-nobody-uses-nightscout", ...followers, ...alerts);
+    const nobodyLeft = nightscoutStep("check-nobody-uses-nightscout", ...followers);
     const drafts = [
       ...(glucoseDraft
         ? [{ ...glucoseDraft, steps: [...(glucoseDraft.steps ?? []), ...backfill] }]
@@ -544,7 +537,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     // The last chapter checks the alerts again, so this check is about the first app that moves.
     const moving = first?.steps?.flatMap((s) => s.product ?? []).slice(0, 1) ?? [];
     const alertsFirst =
-      noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts", ...alerts, ...moving)];
+      noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts", ...moving)];
     return drafts.map((draft) => {
       if (draft.status !== "to-do") return draft;
       if (stillOnNightscout.length > 0) {
@@ -587,7 +580,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       limits: noGlucoseAlerts,
       steps: [
         nightscoutStep("check-every-app", ...senders, ...devices, ...followers),
-        ...(noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts", ...alerts)]),
+        ...(noGlucoseAlerts.length > 0 ? [] : [nightscoutStep("check-alerts")]),
         nightscoutStep("compare-days"),
         nightscoutStep("turn-off-nightscout-connector"),
         nightscoutStep("export-nightscout"),
@@ -604,6 +597,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     firstReadingChapter(),
     ...(alertsNeedServer ? [server] : []),
     alertsChapter,
+    moreAlertsChapter,
     // An ending service is worth its history only, and that cannot wait for the rest of the plan.
     retired.length > 0 ? chapterOf("import", retired) : null,
     ...(fromNightscout ? [followersDraft, ...senderChapters()] : [insulinDraft]),
