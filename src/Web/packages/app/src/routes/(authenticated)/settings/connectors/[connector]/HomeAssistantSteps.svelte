@@ -25,7 +25,12 @@
 {#snippet address(text: string, name: string)}
   <div class="mt-2 flex flex-wrap items-center gap-2">
     <code class="min-w-0 rounded-md bg-muted px-3 py-2 text-sm wrap-anywhere">{text}</code>
-    <Button variant="outline" size="sm" aria-label={name} onclick={() => copy(text)}>
+    <Button
+      variant="outline"
+      size="sm"
+      aria-label={copied === text ? "Copied" : name}
+      onclick={() => copy(text)}
+    >
       {#if copied === text}
         <Check aria-hidden="true" />
         Copied
@@ -52,7 +57,7 @@
           <p>
             Home Assistant {HOME_ASSISTANT.marketplaceFrom} or later: open Settings, and then the
             Marketplace. Add this address as a custom repository. It is an integration. Do not
-            install HACS, because the Marketplace takes its place.
+            install HACS on this version. The Marketplace takes its place.
           </p>
           <p>
             Home Assistant {HOME_ASSISTANT.hacsUntil} or older: in HACS, open the menu and select
@@ -60,8 +65,8 @@
             HACS, install it first with the instructions at hacs.xyz.
           </p>
           <p>
-            People installed Nocturne through HACS. We could not confirm the way through the
-            Marketplace yet, so a word there can be different.
+            People installed Nocturne through HACS. We could not confirm that the Marketplace
+            accepts it, so that way possibly does not work yet.
           </p>
         </div>
         {@render address(HOME_ASSISTANT.repository, "Copy the address of the repository")}
@@ -91,7 +96,11 @@
       </li>
     </ol>
     <p class="mt-4 text-sm text-destructive" role="status">
-      {#if failed}The browser did not copy it. Select the address and copy it yourself.{/if}
+      {#if failed}
+        The browser did not copy it. Select the address and copy it yourself.
+      {:else if copied}
+        <span class="sr-only">The address is copied.</span>
+      {/if}
     </p>
   </CardContent>
 </Card>

@@ -4,6 +4,7 @@
   import type { Chapter } from "./plan.js";
   import { guide } from "./guide.svelte.js";
   import { product } from "./products.js";
+  import SiteAddress from "./SiteAddress.svelte";
   import SiteButton from "./SiteButton.svelte";
 
   interface Props {
@@ -30,8 +31,9 @@
     enter {guide.stepReader.site ?? "the address of your Nocturne site"}.
   </p>
 </div>
+<SiteAddress />
 <div class="mt-6">
-  <SiteButton label="Invite them to Nocturne" path="/settings/members" />
+  <SiteButton label="Invite them to Nocturne" path="/settings/members" field={false} />
 </div>
 <div class="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2">
   <Button size="cta" variant="outline" onclick={onleave}>Leave {name} as it is for now</Button>

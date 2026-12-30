@@ -180,6 +180,14 @@ export class SetupGuide {
     if (!waits || !sensor) return undefined;
     return noWayText(sensor.title, !chapters.some((c) => c.id === "site" && !this.finished(c)));
   });
+  /**
+   * The browser prints the screen now. A page of paper can get to other people, so a step then has
+   * no address in it.
+   */
+  printing = $state(false);
+  /** The store lets only a domain through, so this has no path and no end of its own. */
+  // @wc-ignore
+  readonly site = $derived(docsSite.host === null ? undefined : `https://${docsSite.host}`);
   readonly stepReader = $derived<StepReader>({
     asker: this.reading.asker,
     who: this.pick("who", ["self", "caregiver", "helper"]),
@@ -191,9 +199,7 @@ export class SetupGuide {
     moves: this.moves,
     forSetup: this.products.length > 0,
     carries: this.products.length > 0 && RELEASE_KNOWS_GUIDE,
-    // The store lets only a domain through, so this has no path and no end of its own.
-    // @wc-ignore
-    site: docsSite.host === null ? undefined : `https://${docsSite.host}`,
+    site: this.printing ? undefined : this.site,
   });
   readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);
 

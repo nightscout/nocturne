@@ -11,6 +11,7 @@ import OnePage from "./OnePage.svelte";
 import { copyFragment } from "./plan-copy.js";
 import { linkedPlan } from "./plan-link.js";
 import { questionText } from "./question-text.svelte.js";
+import SetupGuide from "./SetupGuide.svelte";
 import { stepText, type StepReader } from "./steps.svelte.js";
 import StepScreen from "./StepScreen.svelte";
 import { titleOf } from "./titles.svelte.js";
@@ -51,6 +52,7 @@ const said = (reader: StepReader) =>
 beforeEach(() => {
   window.scrollTo = () => {};
   guide.clear();
+  guide.printing = false;
   Object.assign(page, { url: new URL("https://docs.example.com/docs/setup-guide") });
   vi.mocked(goto).mockClear();
   for (const [id, options] of Object.entries(PLAN)) guide.answer(id as QuestionId, options);
@@ -141,13 +143,38 @@ describe("the address of the site", () => {
     expect(text()).toContain("Enter the address of your Nocturne site and the token");
   });
 
-  it("gives the name of the site to the bot of a chat app", () => {
+  it("can be corrected on each screen that shows it, also when it was half typed", async () => {
+    const help = placeOf("connect-home-assistant");
+    const { chapter } = placeOf("enter-site-in-app", "loop");
+    const screens = [
+      () => show(StepScreen, { place: help, stuck: false }),
+      () => show(StepScreen, { place: help, stuck: true }),
+      () => show(ViewersScreen, { chapter, onmoved: () => {}, onleave: () => {} }),
+    ];
+    for (const screen of screens) {
+      docsSite.set("zebedee.no");
+      screen();
+      expect(copyLine()).toContain("https://zebedee.no");
+      expect(document.querySelector("#docs-site")).toBeNull();
+      await press("Change the address");
+      expect(document.activeElement?.id).toBe("docs-site");
+      await type("#docs-site", HOST);
+      expect(copyLine()).toContain(SITE);
+      expect(document.querySelectorAll("#docs-site")).toHaveLength(1);
+    }
+  });
+
+  it("gives the bot the name that a provider put into it, and not the domain of an own server", () => {
     docsSite.set(HOST);
-    const { body, fixes } = said(guide.stepReader).find(({ id }) =>
-      id.endsWith("/link-chat-account")
-    )!;
-    expect(body.join(" ")).toContain(`enter zebedee. It is the first part of ${SITE}.`);
-    expect(JSON.stringify(fixes)).toContain("/connect zebedee");
+    const link = () =>
+      JSON.stringify(said(guide.stepReader).find(({ id }) => id.endsWith("/link-chat-account")));
+
+    expect(link()).toContain("enter the slug that you selected in the setup of your site.");
+    expect(link()).not.toContain("zebedee");
+
+    guide.answer("hosting", ["hosted"]);
+    expect(link()).toContain("enter zebedee.");
+    expect(link()).toContain("/connect zebedee");
   });
 });
 
@@ -195,6 +222,31 @@ describe("the address stays in this browser", () => {
       ];
       expect(seen.join(" "), step.id).not.toMatch(/zebedee|nocturne\.run/i);
     }
+  });
+
+  it("and is not on a step that the browser prints", async () => {
+    // What stays on paper: the classes of Tailwind have no effect here.
+    const paper = () => {
+      const copy = document.body.cloneNode(true) as HTMLElement;
+      for (const hidden of copy.querySelectorAll('[class*="print:hidden"]')) hidden.remove();
+      return copy.textContent;
+    };
+    const { chapter } = placeOf("enter-site-in-app", "loop");
+    show(SetupGuide, {});
+    window.dispatchEvent(new Event("beforeprint"));
+    expect(guide.printing).toBe(true);
+    for (const place of places()) {
+      for (const stuck of [false, true]) {
+        show(StepScreen, { place, stuck });
+        expect(paper(), place.step.id).not.toContain(HOST);
+      }
+    }
+    show(ViewersScreen, { chapter, onmoved: () => {}, onleave: () => {} });
+    expect(paper()).not.toContain(HOST);
+
+    show(SetupGuide, {});
+    window.dispatchEvent(new Event("afterprint"));
+    expect(guide.stepReader.site).toBe(SITE);
   });
 
   it("and is on paper only when the person selects that", async () => {

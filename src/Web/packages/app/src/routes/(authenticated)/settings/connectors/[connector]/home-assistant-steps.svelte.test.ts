@@ -33,6 +33,16 @@ it("has the Marketplace before HACS, each with its versions", async () => {
   );
 });
 
+it.each([
+  "We could not confirm that the Marketplace accepts it",
+  'Enter this address as "Instance URL". For "Glucose units", select "Same as Nocturne"',
+  '"Active Basal Rate" and "Pump Reservoir" can be unavailable',
+])("says %s", async (words) => {
+  const { container } = await render(HomeAssistantSteps);
+
+  expect(container.textContent!.replace(/\s+/g, " ")).toContain(words);
+});
+
 it("says it when the browser does not copy", async () => {
   writeText.mockRejectedValue(new Error("blocked"));
   await render(HomeAssistantSteps);

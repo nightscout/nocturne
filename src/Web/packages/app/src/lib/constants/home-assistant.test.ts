@@ -16,6 +16,7 @@ describe("Home Assistant", () => {
       `From version ${HOME_ASSISTANT.marketplaceFrom}, add the repository in the Marketplace`
     );
     expect(row).toContain(`Up to version ${HOME_ASSISTANT.hacsUntil}, add it in HACS`);
+    expect(row).toContain("The way through the Marketplace is not confirmed");
     expect(row.match(/\d{4}\.\d+/g)).toEqual([
       HOME_ASSISTANT.marketplaceFrom,
       HOME_ASSISTANT.hacsUntil,

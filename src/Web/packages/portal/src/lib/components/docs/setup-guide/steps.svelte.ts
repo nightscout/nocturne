@@ -68,8 +68,23 @@ export interface StepReader {
 
 const siteWords = ({ site }: StepReader) => site ?? "the address of your Nocturne site";
 
-/** The name of the site inside its server, which is the first part of the address. */
-const firstPart = ({ site }: StepReader) => site && new URL(site).hostname.split(".")[0];
+/**
+ * What a bot calls the site. A provider puts it at the start of the address. On an own server the
+ * address has only the domain, and the owner selected the name in the setup.
+ */
+function botName({ site, hosting }: StepReader): {
+  readonly name?: string;
+  readonly words: string;
+} {
+  if (hosting === "self-hosted") {
+    return { words: "the slug that you selected in the setup of your site" };
+  }
+  const name = hosting === "hosted" && site ? new URL(site).hostname.split(".")[0] : undefined;
+  return {
+    name,
+    words: name ?? "the name of your site. For myfamily.example.com, that is myfamily",
+  };
+}
 
 const CONNECTORS = { path: "/settings/connectors" } as const;
 const OPEN_CONNECTORS = () => ({ label: "Open Connectors & apps", ...CONNECTORS });
@@ -991,7 +1006,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     title: "Add the Nocturne repository to Home Assistant",
     body: [
       "Home Assistant gets Nocturne from this address on GitHub. The version of Home Assistant decides where you add it.",
-      "People installed Nocturne through HACS. We could not confirm the way through the Marketplace yet, so a word there can be different.",
+      "People installed Nocturne through HACS. We could not confirm that the Marketplace accepts it, so that way possibly does not work yet.",
     ],
     device: "here",
     copies: { label: "The Nocturne repository", text: HOME_ASSISTANT.repository },
@@ -1000,7 +1015,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         title: `Version ${HOME_ASSISTANT.marketplaceFrom} or later`,
         body: [
           "In Home Assistant, open Settings, and then the Marketplace. Add the address there as a custom repository. It is an integration.",
-          "HACS is now the Marketplace, so do not install HACS.",
+          "Do not install HACS on this version. The Marketplace takes its place.",
         ],
       },
       {
@@ -1098,16 +1113,16 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         action: { label: "Open my Nocturne", path: "/" },
       },
       {
-        problem: "I want a different unit",
-        fix: "Go to Settings, then Devices & Services, then Nocturne, then Configure, and change “Glucose units”. Check the automations first. A limit such as 70 means something else in mmol/L.",
+        problem: "I want a different unit, or the unit is not the one of my site",
+        fix: "An older Nocturne can report the wrong unit. Go to Settings, then Devices & Services, then Nocturne, then Configure. Set “Glucose units” to “mg/dL” or “mmol/L”. Check the automations first. A limit such as 70 means something else in mmol/L.",
       },
       {
         problem: "Home Assistant says that Nocturne shows a different unit",
-        fix: "The unit changed in Nocturne. Home Assistant keeps the old one until you decide, so that the automations keep working. In Configure, select “Same as Nocturne” to change it, or the old unit to keep it. Check the automations first.",
+        fix: "Nocturne and Home Assistant use different units. Home Assistant keeps its unit until you decide, so that the automations keep working. In Configure, select “Same as Nocturne” to change it, or select the unit that you have now to keep it. Check the automations first.",
       },
       {
         problem: "The graph has wrong numbers after a change of the unit",
-        fix: "The history graph shows older points with their old numbers for up to 10 days. Do not use those points.",
+        fix: "The history graph shows older points with their old numbers for up to 10 days, or longer if Home Assistant keeps more history. Do not use those points.",
       },
       {
         problem: "Home Assistant refuses a glucose value that I log",
@@ -1366,9 +1381,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       id === "discord"
         ? "On the page, select “Link my Discord account”. If that button is not there, send /connect to the bot in Discord, and open the link that it sends."
         : `In ${name}, send /connect to the Nocturne bot. Open the link that it sends.`,
-      reader.site
-        ? `If the page shows “Which Nocturne instance?”, enter ${firstPart(reader)}. It is the first part of ${reader.site}. Then select “Connect”.`
-        : "If the page shows “Which Nocturne instance?”, enter the first part of the address of your site. For myfamily.example.com, that is myfamily. Then select “Connect”.",
+      `If the page shows “Which Nocturne instance?”, enter ${botName(reader).words}. Then select “Connect”.`,
       reader.hosting === undefined
         ? "The person or the provider that runs the server can tell you the name of the bot."
         : reader.hosting === "hosted"
@@ -1385,13 +1398,13 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
       {
         problem: "The link does not work, or it opens another site",
-        fix: reader.site
-          ? `The link works for 10 minutes. Send this command: /connect ${firstPart(reader)}`
-          : "The link works for 10 minutes. Send the command again, with the first part of the address of your site after it, for example /connect myfamily.",
+        fix: botName(reader).name
+          ? `The link works for 10 minutes. Send this command: /connect ${botName(reader).name}`
+          : `The link works for 10 minutes. Send the command again with a name after it, for example /connect myfamily. Use ${botName(reader).words}.`,
       },
     ],
   }),
-  "set-up-on-server": ({ product: { id, name, role, links, relay }, reader: { site } }) => {
+  "set-up-on-server": ({ product: { id, name, role, links, relay } }) => {
     const isAlert = role === "alert";
     const own = {
       label: `Open the ${name} guide`,
@@ -1456,7 +1469,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           ? [
               {
                 problem: "The bot does not answer",
-                fix: `Telegram must know ${site ?? "the address of your server"}. The last part of the guide registers it. Use the same secret token there and in Nocturne.`,
+                fix: "Telegram must know the address of your server. The last part of the guide registers it. Use the same secret token there and in Nocturne.",
               },
             ]
           : isChat(id)

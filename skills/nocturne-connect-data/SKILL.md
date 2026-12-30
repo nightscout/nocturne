@@ -51,7 +51,7 @@ iAPS) already uploads to Nightscout. Then choose from the table.
 | MyFitnessPal (food) | Connector **MyFitnessPal** | The MyFitnessPal account |
 | Google Health (steps, heart rate, weight, sleep) | Connector **Google Health** | Sign in with Google. See `/docs/data-sources/google-health` |
 | Oura (sleep, heart rate, steps) | File import | An Oura data export. See `/docs/data-sources/oura` |
-| Home Assistant | The Nocturne integration, `https://github.com/ryceg/nocturne-homeassistant` | Set up in Home Assistant. From version 2026.11, add the repository in the Marketplace (in Settings); HACS cannot be installed there. Up to version 2026.10, add it in HACS |
+| Home Assistant | The Nocturne integration, `https://github.com/ryceg/nocturne-homeassistant` | Set up in Home Assistant. From version 2026.11, add the repository in the Marketplace (in Settings); HACS cannot be installed there. Up to version 2026.10, add it in HACS. People used HACS for it. The way through the Marketplace is not confirmed, so say that to the person |
 | Loop, AAPS, Trio, iAPS, xDrip+, Spike, Juggluco, Sugarmate, GlucoTracker | Uploader | The site address and an API token, or OAuth sign-in |
 
 Paths are under `https://getnocturne.dev`. Omnipod has no account to sign in to; its data comes

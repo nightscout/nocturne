@@ -1,7 +1,7 @@
 <script lang="ts">
   import { afterNavigate } from "$app/navigation";
   import { page } from "$app/state";
-  import { onMount } from "svelte";
+  import { flushSync, onMount } from "svelte";
   import { SETUP_GUIDE_LISTED } from "#lib/data/setup-guide-launch.js";
   import ChapterDone from "./ChapterDone.svelte";
   import ClearPlan from "./ClearPlan.svelte";
@@ -73,7 +73,12 @@
   {/if}
 </svelte:head>
 
-<svelte:window onstorage={(event) => guide.sync(event)} />
+<!-- The browser takes the page right after this event, so the change cannot wait. -->
+<svelte:window
+  onstorage={(event) => guide.sync(event)}
+  onbeforeprint={() => flushSync(() => (guide.printing = true))}
+  onafterprint={() => (guide.printing = false)}
+/>
 
 <!-- As tall as the window, so the site's footer does not compete with a short question. -->
 <!-- With very large text, a button is wider than a phone unless its words wrap. In a container query,

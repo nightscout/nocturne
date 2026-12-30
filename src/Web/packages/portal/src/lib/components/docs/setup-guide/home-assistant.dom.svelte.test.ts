@@ -52,7 +52,7 @@ describe("Home Assistant in the guide", () => {
     expect(control("Copy")).toBeDefined();
     const [marketplace, hacs] = add.ways!;
     expect(marketplace.title).toBe(`Version ${HOME_ASSISTANT.marketplaceFrom} or later`);
-    expect(marketplace.body.join(" ")).toMatch(/Marketplace.*do not install HACS/);
+    expect(marketplace.body.join(" ")).toMatch(/Marketplace.*Do not install HACS/);
     expect(marketplace.action).toBeUndefined();
     expect(hacs.title).toBe(`Version ${HOME_ASSISTANT.hacsUntil} or older`);
     expect(hacs.body.join(" ")).toContain("“Custom repositories”");
@@ -64,9 +64,9 @@ describe("Home Assistant in the guide", () => {
     expect(document.querySelector("#docs-site")).toBeNull();
   });
 
-  it("says that nobody confirmed the way through the Marketplace", () => {
+  it("says that nobody confirmed the Marketplace", () => {
     expect(texts()[0].body.join(" ")).toContain(
-      "We could not confirm the way through the Marketplace yet"
+      "We could not confirm that the Marketplace accepts it"
     );
   });
 

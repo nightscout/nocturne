@@ -1,6 +1,7 @@
 /**
  * The Nocturne integration for Home Assistant. The setup guide of the docs and the page of the
- * connector read this. A test compares the skill for agents with it, which cannot import it.
+ * connector read this. A test compares the skill for agents with it, which cannot import it. Nobody
+ * confirmed the Marketplace with this repository yet, and each of the three places says so.
  */
 // @wc-ignore
 export const HOME_ASSISTANT = {
