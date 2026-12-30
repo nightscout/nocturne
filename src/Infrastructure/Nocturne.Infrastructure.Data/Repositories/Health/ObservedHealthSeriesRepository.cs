@@ -30,6 +30,8 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     {
     }
 
+    protected sealed override long RecencyMillsOf(TEntity entity) => entity.Timestamp.ToMills();
+
     protected sealed override IOrderedQueryable<TEntity> NewestFirst(IQueryable<TEntity> query) =>
         query.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id);
 

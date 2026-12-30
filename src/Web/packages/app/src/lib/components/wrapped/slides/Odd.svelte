@@ -321,7 +321,7 @@
     <div class="plot tower" use:plot={{ slide: entry, build: tower(metres, top) }}>
       {#if landmark}
         <div
-          class="landmark wrapped-rise bottom-(--bottom)"
+          class={["landmark wrapped-rise bottom-(--bottom)", { under: metres > landmarkMetres }]}
           style:--d="1600ms"
           style:--bottom="{(landmarkMetres / top) * 100}%"
         >
@@ -557,6 +557,10 @@
     top: -17px;
     font-size: 12px;
     font-weight: 600;
+  }
+  /* The line of a taller tower would run through the name. */
+  .landmark.under span {
+    top: 3px;
   }
   .top span {
     left: 0;

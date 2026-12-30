@@ -191,7 +191,7 @@
 <div
   id={`team-${teamId}`}
   tabindex="-1"
-  class="scroll-mt-6 rounded-xl outline-none focus:ring-3 focus:ring-ring/50"
+  class="scroll-mt-6 rounded-xl outline-none focus:ring-3 focus:ring-ring"
   role="group"
   aria-label={team.teamName}
 >
