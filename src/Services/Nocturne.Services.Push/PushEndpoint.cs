@@ -74,6 +74,10 @@ internal sealed class PushEndpoint(
         {
             return (null, Refuse(StatusCodes.Status413PayloadTooLarge, PushRefusals.TooLarge, "the body is too large"));
         }
+        catch (BadHttpRequestException e) when (e.StatusCode == StatusCodes.Status408RequestTimeout)
+        {
+            return (null, Refuse(StatusCodes.Status408RequestTimeout, PushRefusals.TooSlow, "the body came too slowly, send again"));
+        }
         catch (BadHttpRequestException)
         {
         }

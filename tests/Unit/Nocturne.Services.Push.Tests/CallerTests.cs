@@ -156,6 +156,28 @@ public class CallerTests : PushServiceTest
         (await AnswerAsync(service)).Outcome.Should().Be(PushOutcomes.Accepted, "the room is free again");
     }
 
+    [Theory]
+    [InlineData("Push:Limits:AtOncePerCaller")]
+    [InlineData("Push:Limits:AtOnce")]
+    public async Task A_request_that_found_no_room_does_not_count_for_the_minute(string limit)
+    {
+        var service = await StartAsync(Settings((limit, "1"), ("Push:Limits:PerMinutePerCaller", "2")));
+        var held = new TaskCompletionSource<AppleAnswer?>();
+        Apple.Answer = _ => held.Task;
+        var first = AnswerAsync(service);
+        await Eventually.UntilAsync("the first push", () => Apple.Received.Count == 1);
+        for (var i = 0; i < 3; i++)
+        {
+            using var refused = await service.PostAsJsonAsync(PushRoutes.Push, Widget());
+            await RefusalAsync(refused, HttpStatusCode.TooManyRequests);
+        }
+
+        held.SetResult(null);
+        await first;
+
+        (await AnswerAsync(service)).Outcome.Should().Be(PushOutcomes.Accepted);
+    }
+
     [Fact]
     public async Task A_limit_that_is_not_above_zero_is_an_error_at_the_start_that_names_it()
     {

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Diagnostics.Metrics;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -28,6 +29,7 @@ namespace Nocturne.Services.Push.Tests;
 public class PushTelemetryTests : PushServiceTest
 {
     private readonly SpanText _spans = new();
+    private readonly ConsoleLines _console = new();
     private readonly ConcurrentQueue<string> _measurements = new();
 
     [Fact]
@@ -76,7 +78,7 @@ public class PushTelemetryTests : PushServiceTest
         Logs.Logger.Text.Should().Contain(line => line.Contains("Request starting"), "every level is watched");
         var key = ApplePem.Split('\n')[1];
         string[] secrets = [token, CallerKey, wrongKey, shortKey, key, .. new[] { CallerKey, wrongKey }.Select(Digest), "content-changed"];
-        foreach (var text in answers.Concat(_spans.Seen).Concat(_measurements).Concat(Logs.Logger.Text))
+        foreach (var text in answers.Concat(_spans.Seen).Concat(_measurements).Concat(_console.Seen).Concat(Logs.Logger.Text))
             secrets.Where(secret => text.Contains(secret, StringComparison.OrdinalIgnoreCase)).Should().BeEmpty("of {0}", text);
 
         async Task SendAsync(HttpContent content)
@@ -87,26 +89,48 @@ public class PushTelemetryTests : PushServiceTest
     }
 
     [Fact]
-    public async Task A_push_token_in_a_wrong_address_is_in_no_span_and_no_line_of_the_log()
+    public async Task A_push_token_or_a_key_in_a_wrong_address_is_in_no_span_and_no_line_of_the_log()
     {
-        var console = new ConsoleLines();
-        var service = await StartAsync(replace: services =>
-        {
-            Watch(services);
-            services.AddSingleton<ConsoleFormatter>(console);
-            services.Configure<ConsoleLoggerOptions>(options => options.FormatterName = console.Name);
-        });
+        const string Base64Key = "q83vEjRWeJCrze8/NFZ4kKvN7xI0VniQ/83vEjRWeJA=";
+        var service = await StartAsync(replace: Watch);
         var token = Widget().Token;
 
         await service.PostAsJsonAsync($"/push/{token}", Widget());
         await service.PostAsJsonAsync($"/push?token={token}", Widget());
+        await service.PostAsJsonAsync($"/push/{Base64Key}", Widget());
 
-        await Eventually.UntilAsync("both spans", () => _spans.Seen.Count(span => span.Contains("url.path=")) >= 2);
-        _spans.Seen.Should().Contain(span => span.Contains("url.path=/push/{hidden}"));
-        console.Seen.Should().Contain(line => line.Contains("/push/{hidden}"), "every level is written");
-        console.Seen.Should().Contain(
+        await Eventually.UntilAsync("the three spans", () => _spans.Seen.Count(span => span.Contains("url.path=")) >= 3);
+        _spans.Seen.Should().Contain(span => span.Contains("url.path=/{hidden}"));
+        _console.Seen.Should().Contain(line => line.Contains("/{hidden}"), "every level is written");
+        _console.Seen.Should().Contain(
             line => line.Contains($"//{service.BaseAddress!.Authority}"), "the log says where the service listens");
-        _spans.Seen.Concat(console.Seen).Should().NotContain(text => text.Contains(token));
+        string[] parts = [token, .. Base64Key.Split('/')];
+        foreach (var text in _spans.Seen.Concat(_console.Seen))
+            parts.Where(part => text.Contains(part)).Should().BeEmpty("of {0}", text);
+    }
+
+    [Fact]
+    public async Task A_key_in_a_header_that_cannot_be_read_is_in_no_line_of_the_log_whatever_the_settings()
+    {
+        const string BadRequests = "Microsoft.AspNetCore.Server.Kestrel.BadRequests";
+        var service = await StartAsync(
+            Settings(($"Logging:LogLevel:{BadRequests}", "Trace"), ($"Logging:Console:LogLevel:{BadRequests}", "Trace")),
+            services =>
+            {
+                Watch(services);
+                services.Configure<LoggerFilterOptions>(options =>
+                    options.Rules.Add(new LoggerFilterRule("Console", BadRequests, LogLevel.Trace, null)));
+            });
+
+        using var socket = new TcpClient();
+        await socket.ConnectAsync(service.BaseAddress!.Host, service.BaseAddress.Port);
+        await using var stream = socket.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes($"POST /push HTTP/1.1\r\nHost: push\r\nAuthorization : Bearer {CallerKey}\r\n\r\n"));
+        var answer = await new StreamReader(stream).ReadToEndAsync().WaitAsync(Eventually.DefaultPatience);
+
+        answer.Should().StartWith("HTTP/1.1 400").And.NotContain(CallerKey);
+        _console.Seen.Should().NotBeEmpty();
+        _console.Seen.Concat(_spans.Seen).Concat(Logs.Logger.Text).Should().NotContain(text => text.Contains(CallerKey));
     }
 
     private void Watch(IServiceCollection services)
@@ -117,6 +141,8 @@ public class PushTelemetryTests : PushServiceTest
             options.Rules.Clear();
             options.MinLevel = LogLevel.Trace;
         });
+        services.AddSingleton<ConsoleFormatter>(_console);
+        services.Configure<ConsoleLoggerOptions>(options => options.FormatterName = _console.Name);
     }
 
     private MeterListener Measure()

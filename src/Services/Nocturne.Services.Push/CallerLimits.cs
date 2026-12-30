@@ -15,14 +15,15 @@ internal sealed class CallerLimits : IDisposable
         var limits = options.Limits;
         _all = Made(new ConcurrencyLimiter(new() { PermitLimit = limits.AtOnce, QueueLimit = 0 }));
         _callers = callers.Names.ToFrozenDictionary(caller => caller, _ => RateLimiter.CreateChained(
+            Made(new ConcurrencyLimiter(new() { PermitLimit = limits.AtOncePerCaller, QueueLimit = 0 })),
+            _all,
+            // Last, since it does not take back a permit when a limiter after it refuses.
             Made(new FixedWindowRateLimiter(new()
             {
                 PermitLimit = limits.PerMinutePerCaller,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0,
-            })),
-            Made(new ConcurrencyLimiter(new() { PermitLimit = limits.AtOncePerCaller, QueueLimit = 0 })),
-            _all));
+            }))));
     }
 
     /// <summary>The room for one request of a caller, held until the lease is disposed.</summary>

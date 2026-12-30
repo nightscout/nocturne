@@ -1,5 +1,4 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using Nocturne.Infrastructure.Apns;
 using Nocturne.Services.Push.Contracts;
@@ -11,7 +10,7 @@ namespace Nocturne.Services.Push;
 /// never be on a self-hosted server, so this runs only at the publisher, and no self-hosted bundle has it.
 /// </summary>
 /// <remarks>It stores nothing: what it knows is in its settings and in the request that it answers.</remarks>
-internal static partial class PushHost
+internal static class PushHost
 {
     /// <summary>Room for the largest body that Apple takes, and the fields around it.</summary>
     internal const int MaxRequestBodySize = 8 * 1024;
@@ -23,7 +22,8 @@ internal static partial class PushHost
         // Ahead of the configuration rules, so that a Logging:LogLevel setting still raises it.
         builder.Services.Configure<LoggerFilterOptions>(options =>
             options.Rules.Insert(0, new LoggerFilterRule(null, "Microsoft.AspNetCore", LogLevel.Warning, null)));
-        builder.Services.AddRequestPathRedactor<LongPartsHidden>();
+        builder.Services.PostConfigure<LoggerFilterOptions>(SilenceBadRequests);
+        builder.Services.AddRequestPathRedactor<LongAddressesHidden>();
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.AddServerHeader = false;
@@ -52,14 +52,15 @@ internal static partial class PushHost
     }
 
     /// <summary>
-    /// Hides each part of an address that is long enough for a push token or a caller key: a caller with a wrong
-    /// address can put one there. The redactor sees every text of the log, so what is short stays readable.
+    /// Hides an address that is long enough to hold a push token or a caller key: a caller can put one in a wrong
+    /// address. The whole address goes, since a key can have a slash in it. The redactor sees every text of the log,
+    /// so what is short stays readable.
     /// </summary>
-    private sealed partial class LongPartsHidden : IRequestPathRedactor
+    private sealed class LongAddressesHidden : IRequestPathRedactor
     {
         public bool TryRedact(string path, [NotNullWhen(true)] out string? redacted)
         {
-            redacted = LongPart().IsMatch(path) ? LongPart().Replace(path, "{hidden}") : null;
+            redacted = path.Length > Callers.ShortestKey ? "/{hidden}" : null;
             return redacted is not null;
         }
 
@@ -68,8 +69,15 @@ internal static partial class PushHost
             redacted = null;
             return false;
         }
+    }
 
-        [GeneratedRegex("[^/?&=]{32,}")]
-        private static partial Regex LongPart();
+    /// <summary>
+    /// Kestrel quotes a header that it cannot read, which can be the one with the caller key. These rules are the last
+    /// ones, for each provider that has a rule, so that no setting turns the category on again.
+    /// </summary>
+    private static void SilenceBadRequests(LoggerFilterOptions options)
+    {
+        foreach (var provider in options.Rules.Select(rule => rule.ProviderName).Append(null).Distinct().ToList())
+            options.Rules.Add(new LoggerFilterRule(provider, "Microsoft.AspNetCore.Server.Kestrel.BadRequests", LogLevel.None, null));
     }
 }

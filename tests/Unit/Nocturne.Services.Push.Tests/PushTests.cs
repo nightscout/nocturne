@@ -1,8 +1,11 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Infrastructure.Apns;
 using Nocturne.Services.Push.Contracts;
 using Nocturne.Tests.Shared.Apns;
@@ -191,6 +194,23 @@ public class PushTests : PushServiceTest
         using var response = await service.SendAsync(request);
 
         (await RefusalAsync(response, HttpStatusCode.RequestEntityTooLarge)).Should().Be(PushRefusals.TooLarge);
+        Apple.Connections.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task A_body_that_comes_too_slowly_is_a_request_to_send_again()
+    {
+        var service = await StartAsync(replace: services => services.Configure<KestrelServerOptions>(
+            kestrel => kestrel.Limits.MinRequestBodyDataRate = new MinDataRate(1000, TimeSpan.FromSeconds(1.5))));
+        using var socket = new TcpClient();
+        await socket.ConnectAsync(service.BaseAddress!.Host, service.BaseAddress.Port);
+        await using var stream = socket.GetStream();
+        await stream.WriteAsync(Encoding.ASCII.GetBytes(
+            $"POST /push HTTP/1.1\r\nHost: push\r\nAuthorization: Bearer {CallerKey}\r\nContent-Length: 200\r\n\r\n{{"));
+
+        var answer = await new StreamReader(stream).ReadToEndAsync().WaitAsync(Eventually.DefaultPatience);
+
+        answer.Should().StartWith("HTTP/1.1 408").And.Contain($"\"{PushRefusals.TooSlow}\"");
         Apple.Connections.Should().Be(0);
     }
 

@@ -3,8 +3,9 @@ using System.Text.Json.Serialization;
 namespace Nocturne.Services.Push.Contracts;
 
 /// <summary>
-/// What became of a push that the service tried to send, always with HTTP status 200. Every other status comes with a
-/// <see cref="PushRefusal"/>, and then nothing went to Apple.
+/// What became of a push that the service tried to send, always with HTTP status 200. With a
+/// <see cref="PushRefusal"/> nothing went to Apple. Any other answer, such as a 502 of a proxy or a 500, can have
+/// another body or none, and does not say what became of the push.
 /// </summary>
 /// <param name="Outcome">One of <see cref="PushOutcomes"/>.</param>
 /// <param name="Status">Apple's HTTP status, when it answered.</param>
@@ -55,6 +56,9 @@ public static class PushRefusals
 
     /// <summary>403: the service does not send for this app.</summary>
     public const string UnknownApp = "unknownApp";
+
+    /// <summary>408: the body came too slowly. The same request can be sent again.</summary>
+    public const string TooSlow = "tooSlow";
 
     /// <summary>413: the body is larger than any request.</summary>
     public const string TooLarge = "tooLarge";
