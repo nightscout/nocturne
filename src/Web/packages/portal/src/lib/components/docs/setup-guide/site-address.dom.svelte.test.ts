@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import QRCode from "qrcode";
+import { flushSync } from "svelte";
 import { goto } from "$app/navigation";
 import { page } from "$app/state";
 import { trackPageview } from "#lib/analytics.js";
@@ -238,6 +239,11 @@ describe("the address stays in this browser", () => {
     for (const place of places()) {
       for (const stuck of [false, true]) {
         show(StepScreen, { place, stuck });
+        for (const button of document.querySelectorAll<HTMLElement>("[aria-controls$='-code']")) {
+          button.click();
+          flushSync();
+          expect(document.body.textContent).toContain(`${SITE}/`);
+        }
         expect(paper(), place.step.id).not.toContain(HOST);
       }
     }

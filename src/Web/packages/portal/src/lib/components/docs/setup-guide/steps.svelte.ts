@@ -1388,6 +1388,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           ? "Your provider can tell you the name of the bot."
           : "The bot is the one that is set up on your server.",
     ],
+    site: reader.hosting === "hosted" ? true : undefined,
     device: "here",
     action: OPEN_CHAT_ACCOUNTS(),
     sees: `Your ${name} account in the list “Linked accounts”.`,
