@@ -640,7 +640,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         server.Sender.Answer = new(AppPushOutcome.TooMany);
         server.Sender.OnSend = (_, _) =>
         {
-            server.Sender.HeldUntil = _clock.GetUtcNow().AddSeconds(40);
+            server.Sender.Held = _clock.GetUtcNow().AddSeconds(40);
             return Task.CompletedTask;
         };
 
@@ -668,7 +668,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         var site = await SeedSiteAsync();
         var token = await SeedTokenAsync(site);
         var server = NewServer();
-        server.Sender.HeldUntil = _clock.GetUtcNow().AddMinutes(1);
+        server.Sender.Held = _clock.GetUtcNow().AddMinutes(1);
 
         await UploadAsync(server, site, Now);
         await server.RunAsync();
@@ -676,11 +676,56 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         (await RowAsync(site, token.Id)).LastPushAt.Should().BeNull();
 
         _clock.Advance(TimeSpan.FromMinutes(13));
-        server.Sender.HeldUntil = _clock.GetUtcNow().AddMinutes(1);
+        server.Sender.Held = _clock.GetUtcNow().AddMinutes(1);
         (await server.RunAsync()).Should().Be(1);
         _clock.Advance(TimeSpan.FromMinutes(5));
         (await server.RunAsync()).Should().Be(0);
         server.Sender.Sent.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Tokens_that_wait_for_one_of_Apples_services_do_not_stop_those_of_the_other()
+    {
+        var site = await SeedSiteAsync();
+        for (var i = 0; i < WidgetPushJob.PushesPerRun; i++)
+            await SeedTokenAsync(site);
+        var other = await SeedTokenAsync(site, "production");
+        var server = NewServer();
+        server.Sender.HeldIn["sandbox"] = _clock.GetUtcNow().AddMinutes(1);
+
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+
+        server.Sender.Sent.Select(push => push.Token).Should().Equal(other.Token);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await server.RunAsync();
+        server.Sender.Sent.Should().HaveCount(1 + WidgetPushJob.PushesPerRun);
+    }
+
+    /// <summary>Apple calls a token bad in the environment that is not its own, and gives no time.</summary>
+    [Fact]
+    public async Task A_token_whose_app_corrected_its_environment_after_the_list_was_read_is_not_pushed_or_deleted()
+    {
+        var site = await SeedSiteAsync();
+        await SeedTokenAsync(site);
+        var corrected = await SeedTokenAsync(site);
+        var server = NewServer();
+        server.Sender.OnSend = async (push, _) =>
+        {
+            if (push.Token == corrected.Token)
+                server.Sender.Answer = new(AppPushOutcome.DeadToken);
+            await using var db = Context(site);
+            var row = await db.AppPushTokens.SingleAsync(t => t.Id == corrected.Id);
+            (row.Environment, row.LastRegisteredAt) = ("production", Now);
+            await db.SaveChangesAsync();
+            _clock.Advance(TimeSpan.FromSeconds(1));
+        };
+
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+
+        server.Sender.Sent.Should().ContainSingle();
+        (await RowAsync(site, corrected.Id)).LastPushAt.Should().BeNull();
     }
 
     [Theory]
@@ -740,7 +785,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
     }
 
     /// <summary>A widget token of a person of its own, who may read glucose and is signed in to the app.</summary>
-    private async Task<Seeded> SeedTokenAsync(Guid site)
+    private async Task<Seeded> SeedTokenAsync(Guid site, string environment = "sandbox")
     {
         var token = $"{Guid.NewGuid():N}{Guid.NewGuid():N}";
         var seeded = new Seeded(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), token);
@@ -782,7 +827,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
             InstallId = "install",
             Token = token,
             TokenHash = CredentialHash.PushToken(token),
-            Environment = "sandbox",
+            Environment = environment,
             AppId = AppId,
             CreatedAt = Now,
             LastRegisteredAt = Now,
@@ -940,7 +985,13 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
 
         public bool CanSend { get; init; }
 
-        public DateTimeOffset? HeldUntil { get; set; }
+        /// <summary>For the environment of each token that a test seeds, unless it is in <see cref="HeldIn"/>.</summary>
+        public DateTimeOffset? Held { get; set; }
+
+        public Dictionary<string, DateTimeOffset> HeldIn { get; } = [];
+
+        public DateTimeOffset? HeldUntil(string environment) =>
+            HeldIn.TryGetValue(environment, out var until) ? until : Held;
 
         public Func<Push, CancellationToken, Task>? OnSend { get; set; }
 

@@ -79,12 +79,21 @@ internal sealed class WidgetPushJob(
             .ToList();
         var access = run.Services.GetRequiredService<GrantAccess>();
         var tokens = run.Services.GetRequiredService<IAppPushTokenRepository>();
-        foreach (var target in due.Take(PushesPerRun))
+        DateTimeOffset? waitsUntil = null;
+        var pushes = 0;
+        foreach (var target in due)
         {
             if (!IsCurrent(readingAt, Now))
                 return JobOutcome.Done;
-            if (sender.HeldUntil is { } held && held > time.GetUtcNow())
-                return JobOutcome.Resume(null, held);
+            // Those that wait do not count, so they never take the place of the others.
+            if (sender.HeldUntil(target.Environment) is { } held && held > time.GetUtcNow())
+            {
+                waitsUntil = TimeBounds.Earlier(held, waitsUntil);
+                continue;
+            }
+
+            if (pushes == PushesPerRun)
+                return JobOutcome.Resume(null, time.GetUtcNow() + Pause);
             if (!await access.StillGivesAsync(target.Owner.GrantId, target.Owner.SubjectId, Scope.GlucoseRead, ct))
                 continue;
 
@@ -92,11 +101,12 @@ internal sealed class WidgetPushJob(
             if (!await tokens.ClaimPushAsync(target, readingAt, claimedAt, gap, ct))
                 continue;
 
+            pushes++;
             var result = await SendAsync(target, run.RequiredTenant.TenantId, ct);
             if (result.Outcome == AppPushOutcome.TooMany)
             {
                 await tokens.GiveBackPushAsync(target, readingAt, claimedAt, ct);
-                return JobOutcome.Resume(null, TimeBounds.Later(time.GetUtcNow() + Pause, sender.HeldUntil));
+                waitsUntil = TimeBounds.Earlier(sender.HeldUntil(target.Environment) ?? time.GetUtcNow(), waitsUntil);
             }
 
             // Apple gives no time with some answers. Then only a registration after the claim is newer than the answer.
@@ -104,7 +114,9 @@ internal sealed class WidgetPushJob(
                 await tokens.RemoveDeadAsync(target, result.DeadSince?.UtcDateTime ?? claimedAt, ct);
         }
 
-        return due.Count > PushesPerRun ? JobOutcome.Resume(null, time.GetUtcNow() + Pause) : JobOutcome.Done;
+        return waitsUntil is { } until
+            ? JobOutcome.Resume(null, TimeBounds.Later(time.GetUtcNow() + Pause, until))
+            : JobOutcome.Done;
     }
 
     private DateTime Now => time.GetUtcNow().UtcDateTime;

@@ -51,7 +51,8 @@ public abstract class PushServiceTest : IAsyncLifetime
     {
         var client = new HttpClient
         {
-            BaseAddress = await _service.StartAsync(settings, replace), Timeout = Eventually.DefaultPatience,
+            BaseAddress = await _service.StartAsync(settings, replace),
+            Timeout = Eventually.DefaultPatience,
         };
         client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CallerKey);
         _clients.Add(client);

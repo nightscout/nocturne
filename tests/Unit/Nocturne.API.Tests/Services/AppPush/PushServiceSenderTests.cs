@@ -5,6 +5,7 @@ using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Nocturne.API.Configuration;
@@ -56,7 +57,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
         (PushServiceSender)Sender(url.ToString(), key, clock, logs);
 
     /// <summary>The sender as the API registers it.</summary>
-    private static IAppPushSender Sender(string? url, string? key, TimeProvider clock, ILoggerProvider? logs)
+    private static IAppPushSender Sender(string? url, string? key, TimeProvider clock, ILoggerProvider? logs, Dictionary<string, string?>? settings = null)
     {
         var services = new ServiceCollection();
         services.AddLogging(logging =>
@@ -67,6 +68,10 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
         });
         services.AddSingleton(clock);
         services.Configure<AppPushOptions>(options => options.Service = new() { Url = url, Key = key });
+        // As the host has it for every client.
+        services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(settings).Build());
+        services.AddServiceDiscovery();
+        services.ConfigureHttpClientDefaults(http => http.AddServiceDiscovery());
         services.AddPushService();
         return services.BuildServiceProvider().GetRequiredService<IAppPushSender>();
     }
@@ -86,7 +91,8 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
         return SenderTo(new Uri(app.Urls.Single()), _service.CallerKey, _clock, _logs);
     }
 
-    private TimeSpan? Held(IAppPushSender sender) => sender.HeldUntil - _clock.GetUtcNow();
+    private TimeSpan? Held(IAppPushSender sender, string environment = PushEnvironments.Production) =>
+        sender.HeldUntil(environment) - _clock.GetUtcNow();
 
     private void NothingSecretIsIn(params string?[] texts) =>
         _logs.Logger.Text.Concat(texts).Where(text => text is not null).Should().NotContain(text =>
@@ -101,7 +107,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
         var result = await sender.SendAsync(_push, default);
 
         result.Should().Be(new AppPushResult(AppPushOutcome.Sent));
-        sender.HeldUntil.Should().BeNull();
+        Held(sender).Should().BeNull();
         var got = _service.Apple.Received.Should().ContainSingle().Subject;
         got.Path.Should().Be($"/3/device/{_push.Token}");
         got.Headers["apns-topic"].Should().Be("org.example.app.push-type.widgets");
@@ -128,8 +134,12 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
 
         JsonNode.DeepEquals(JsonNode.Parse(body!), new JsonObject
         {
-            ["kind"] = "widget", ["appId"] = "org.example.app", ["environment"] = "production", ["token"] = _push.Token,
-            ["lifetimeSeconds"] = 600, ["collapseId"] = "widgets",
+            ["kind"] = "widget",
+            ["appId"] = "org.example.app",
+            ["environment"] = "production",
+            ["token"] = _push.Token,
+            ["lifetimeSeconds"] = 600,
+            ["collapseId"] = "widgets",
         }).Should().BeTrue(body);
         headers!.Keys.Should().BeSubsetOf(["Authorization", "Host", "Content-Type", "Content-Length", "Transfer-Encoding"]);
         headers["Authorization"].Should().Be($"Bearer {_service.CallerKey}");
@@ -156,11 +166,12 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
         result.Outcome.Should().Be(dead ? AppPushOutcome.DeadToken : AppPushOutcome.Failed);
         result.DeadSince.Should().Be(reason == "Unregistered" ? since : null);
         result.Detail.Should().Be($"Apple: {status} {reason}");
-        sender.HeldUntil.Should().BeNull();
+        Held(sender).Should().BeNull();
     }
 
     [Theory]
     [InlineData(403, "InvalidProviderToken", null, 60)]
+    [InlineData(403, "BadEnvironmentKeyInToken", null, 60)]
     [InlineData(429, "TooManyProviderTokenUpdates", null, 60)]
     [InlineData(500, "InternalServerError", null, 60)]
     [InlineData(503, "ServiceUnavailable", "90", 90)]
@@ -176,6 +187,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
 
         result.Outcome.Should().Be(AppPushOutcome.Failed);
         Held(sender).Should().Be(TimeSpan.FromSeconds(seconds));
+        Held(sender, PushEnvironments.Sandbox).Should().BeNull("Apple's two services are apart");
         _service.Apple.Received.Should().ContainSingle();
     }
 
@@ -193,7 +205,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
         });
 
         (await sending).Should().Be(new AppPushResult(AppPushOutcome.Failed, Detail: "Apple: no answer"));
-        sender.HeldUntil.Should().NotBeNull();
+        Held(sender).Should().NotBeNull();
     }
 
     [Fact]
@@ -239,6 +251,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
 
         result.Should().Be(new AppPushResult(AppPushOutcome.Failed, Detail: detail));
         Held(sender).Should().Be(holds ? Minute : null);
+        Held(sender, PushEnvironments.Sandbox).Should().Be(Held(sender));
         _service.Apple.Received.Should().BeEmpty();
         NothingSecretIsIn(result.ToString());
     }
@@ -251,13 +264,17 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
         var result = await sender.SendAsync(
             new Push
             {
-                Kind = "a-later-kind", Token = _push.Token, Environment = _push.Environment, AppId = _push.AppId,
-                Lifetime = _push.Lifetime, CollapseId = _push.CollapseId,
+                Kind = "a-later-kind",
+                Token = _push.Token,
+                Environment = _push.Environment,
+                AppId = _push.AppId,
+                Lifetime = _push.Lifetime,
+                CollapseId = _push.CollapseId,
             },
             default);
 
         result.Should().Be(new AppPushResult(AppPushOutcome.Failed, Detail: "400 unknownKind"));
-        sender.HeldUntil.Should().BeNull();
+        Held(sender).Should().BeNull();
     }
 
     [Fact]
@@ -309,7 +326,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
         });
 
         await FluentActions.Awaiting(() => sender.SendAsync(_push, run.Token)).Should().ThrowAsync<OperationCanceledException>();
-        sender.HeldUntil.Should().BeNull();
+        Held(sender).Should().BeNull();
     }
 
     public static TheoryData<int, string, string> Strangers => new()
@@ -321,6 +338,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
         { 404, "", "404 without a reason" },
         { 429, "slow down", "429 without a reason" },
         { 429, """{"code":"notConfigured","detail":""}""", "429 notConfigured" },
+        { 503, """{"code":"tooManyRequests","detail":""}""", "503 tooManyRequests" },
         { 200, new string('x', PushServiceSender.LongestBody + 1), "ConfigurationLimitExceeded" },
     };
 
@@ -352,8 +370,11 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
             context.Response.StatusCode = status;
             await context.Response.WriteAsync(new JsonObject
             {
-                ["outcome"] = PushOutcomes.Refused, ["status"] = 400, ["reason"] = _push.Token,
-                ["code"] = text, ["detail"] = text,
+                ["outcome"] = PushOutcomes.Refused,
+                ["status"] = 400,
+                ["reason"] = _push.Token,
+                ["code"] = text,
+                ["detail"] = text,
             }.ToJsonString(), Encoding.UTF8);
         });
 
@@ -382,7 +403,38 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
         (await sender.SendAsync(_push, default)).Outcome.Should().Be(AppPushOutcome.Failed);
 
         elsewhere.Should().Be(0);
-        other.HeldUntil.Should().BeNull();
+        Held(other).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_setting_for_service_discovery_cannot_send_the_key_elsewhere()
+    {
+        var url = await _service.StartAsync();
+        var sender = Sender(url.ToString(), _service.CallerKey, _clock, _logs, new()
+        {
+            [$"services:{url.Host}:http:0"] = "http://127.0.0.1:1",
+            [$"services:{url.Host}:default:0"] = "http://127.0.0.1:1",
+        });
+
+        (await sender.SendAsync(_push, default)).Outcome.Should().Be(AppPushOutcome.Sent);
+    }
+
+    [Fact]
+    public async Task A_short_wait_does_not_cut_a_longer_one()
+    {
+        var answers = new Queue<string>(["60", "1"]);
+        var sender = await ToOtherAsync(context =>
+        {
+            context.Response.StatusCode = 429;
+            context.Response.Headers.RetryAfter = answers.Dequeue();
+            return context.Response.WriteAsJsonAsync(new PushRefusal(PushRefusals.TooManyRequests, ""));
+        });
+
+        await sender.SendAsync(_push, default);
+        await sender.SendAsync(_push, default);
+
+        answers.Should().BeEmpty();
+        Held(sender).Should().Be(Minute);
     }
 
     [Fact]

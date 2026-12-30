@@ -146,7 +146,7 @@ public class AppPushTokenRepository(
         var before = now - minimumGap;
         await using var db = await contexts.CreateAsync(ct);
         return await db.AppPushTokens
-            .Where(t => t.Id == target.Id && t.TokenHash == hash
+            .Where(t => t.Id == target.Id && t.TokenHash == hash && t.Environment == target.Environment && t.AppId == target.AppId
                 && (t.LastPushAt == null || t.LastPushAt <= before)
                 && (t.LastPushedReadingAt == null || t.LastPushedReadingAt < readingAt))
             .ExecuteUpdateAsync(

@@ -83,7 +83,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     {
         public bool CanSend { get; set; }
 
-        public DateTimeOffset? HeldUntil => null;
+        public DateTimeOffset? HeldUntil(string environment) => null;
 
         public ConcurrentQueue<AppPush> Sent { get; } = new();
 

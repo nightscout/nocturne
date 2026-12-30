@@ -16,7 +16,8 @@ namespace Nocturne.API.Services.AppPush;
 /// <para>
 /// It sends each push one time. A fault that concerns every push holds back the next ones for
 /// <see cref="HoldAfterFault"/>, so a service that is down gets a request now and then, and the pushes that wait keep
-/// their gap.
+/// their gap. A fault of Apple holds back only the pushes to the same one of Apple's two services: the other one works
+/// by itself, and a key can belong to one of them only.
 /// </para>
 /// <para>
 /// No text of an exception or of an answer goes to the log. An address or a body in it can hold a token.
@@ -42,7 +43,8 @@ internal sealed class PushServiceSender : IAppPushSender
     private readonly Uri? _endpoint;
     private readonly AuthenticationHeaderValue? _key;
     private readonly Lock _gate = new();
-    private DateTimeOffset? _heldUntil;
+    private readonly Dictionary<string, DateTimeOffset> _heldAtApple = new(StringComparer.Ordinal);
+    private DateTimeOffset? _held;
 
     public PushServiceSender(
         IHttpClientFactory http, IOptions<AppPushOptions> options, TimeProvider time, ILogger<PushServiceSender> logger)
@@ -64,13 +66,10 @@ internal sealed class PushServiceSender : IAppPushSender
 
     public bool CanSend => _endpoint is not null;
 
-    public DateTimeOffset? HeldUntil
+    public DateTimeOffset? HeldUntil(string environment)
     {
-        get
-        {
-            lock (_gate)
-                return _heldUntil;
-        }
+        lock (_gate)
+            return _heldAtApple.TryGetValue(environment, out var atApple) ? TimeBounds.Later(atApple, _held) : _held;
     }
 
     public async Task<AppPushResult> SendAsync(AppPush push, CancellationToken ct)
@@ -99,12 +98,12 @@ internal sealed class PushServiceSender : IAppPushSender
             using var response = await client.SendAsync(request, bound.Token);
             var body = await response.Content.ReadAsByteArrayAsync(bound.Token);
             return response.StatusCode == HttpStatusCode.OK
-                ? Read(Parse<PushAnswer>(body))
+                ? Read(Parse<PushAnswer>(body), push.Environment)
                 : Read(response, Parse<PushRefusal>(body));
         }
         catch (Exception ex) when (CallerCancellation.IsNot(ex, ct))
         {
-            return FaultOfAll(ex switch
+            return Fault(ex switch
             {
                 OperationCanceledException => "no answer in time",
                 HttpRequestException http => http.HttpRequestError.ToString(),
@@ -113,7 +112,7 @@ internal sealed class PushServiceSender : IAppPushSender
         }
     }
 
-    private AppPushResult Read(PushAnswer? answer)
+    private AppPushResult Read(PushAnswer? answer, string environment)
     {
         var detail = $"Apple: {answer?.Status} {Word(answer?.Reason)}";
         return answer switch
@@ -125,10 +124,10 @@ internal sealed class PushServiceSender : IAppPushSender
             // about this push, also the 429 for too many pushes to one phone.
             { Outcome: PushOutcomes.Refused, Status: 403 or >= 500 }
                 or { Outcome: PushOutcomes.Refused, Reason: "TooManyProviderTokenUpdates" } =>
-                FaultOfAll(detail, Seconds(answer.RetryAfterSeconds)),
+                Fault(detail, Seconds(answer.RetryAfterSeconds), environment),
             { Outcome: PushOutcomes.Refused } => new(AppPushOutcome.Failed, Detail: detail),
-            { Outcome: PushOutcomes.NoAnswer } => FaultOfAll("Apple: no answer"),
-            _ => FaultOfAll("an answer that is not one of a push service"),
+            { Outcome: PushOutcomes.NoAnswer } => Fault("Apple: no answer", environment: environment),
+            _ => Fault("an answer that is not one of a push service"),
         };
     }
 
@@ -147,22 +146,29 @@ internal sealed class PushServiceSender : IAppPushSender
             case PushRefusals.InvalidRequest or PushRefusals.UnknownKind or PushRefusals.UnknownApp or PushRefusals.TooLarge:
                 return new(AppPushOutcome.Failed, Detail: detail);
             default:
-                return FaultOfAll(detail, wait);
+                return Fault(detail, wait);
         }
     }
 
-    private AppPushResult FaultOfAll(string detail, TimeSpan? wait = null)
+    /// <summary>A fault of Apple's service for <paramref name="environment"/>, or with null one of the push service.</summary>
+    private AppPushResult Fault(string detail, TimeSpan? wait = null, string? environment = null)
     {
-        Hold(TimeBounds.Longer(wait ?? TimeSpan.Zero, HoldAfterFault));
+        Hold(TimeBounds.Longer(wait ?? TimeSpan.Zero, HoldAfterFault), environment);
         return new(AppPushOutcome.Failed, Detail: detail);
     }
 
-    private void Hold(TimeSpan? wait)
+    private void Hold(TimeSpan? wait, string? environment = null)
     {
         var length = TimeBounds.Longer(TimeBounds.Shorter(wait ?? TimeSpan.Zero, LongestHold), TimeSpan.FromSeconds(1));
+        var until = _time.GetUtcNow() + length;
         // Pushes run at the same time, and the longest wait counts.
         lock (_gate)
-            _heldUntil = TimeBounds.Later(_time.GetUtcNow() + length, _heldUntil);
+        {
+            if (environment is null)
+                _held = TimeBounds.Later(until, _held);
+            else
+                _heldAtApple[environment] = _heldAtApple.TryGetValue(environment, out var before) ? TimeBounds.Later(until, before) : until;
+        }
     }
 
     private static TimeSpan? Seconds(long? seconds) =>

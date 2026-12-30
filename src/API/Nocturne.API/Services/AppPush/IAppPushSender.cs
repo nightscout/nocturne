@@ -28,10 +28,10 @@ public interface IAppPushSender
     bool CanSend { get; }
 
     /// <summary>
-    /// Until when nothing can be sent, because of a fault that concerns every push. Null or past when there is none. A
-    /// push that is claimed before then only loses its gap.
+    /// Until when nothing can be sent to <paramref name="environment"/>, because of a fault that concerns every push there.
+    /// Null or past when there is none. A push that is claimed before then only loses its gap.
     /// </summary>
-    DateTimeOffset? HeldUntil { get; }
+    DateTimeOffset? HeldUntil(string environment);
 
     /// <summary>
     /// Sends <paramref name="push"/> once. The caller has claimed it, and sends it again only after
