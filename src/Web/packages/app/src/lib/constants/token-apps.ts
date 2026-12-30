@@ -11,6 +11,7 @@ export interface TokenApp {
  * guide of the docs and the pictures in it all read it here, so they cannot name different access.
  * An app that nobody could confirm gets glucose only.
  */
+// @wc-ignore
 export const TOKEN_APPS = {
   sugarmate: { label: "Sugarmate", scopes: ["glucose.read"], confirmed: false },
   sugarpixel: { label: "SugarPixel", scopes: ["glucose.read"], confirmed: false },
