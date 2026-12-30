@@ -47,7 +47,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("$app/navigation", async (importOriginal) => ({
   ...(await importOriginal<typeof import("$app/navigation")>()),
   replaceState: (url: URL) => {
-    page.shallow = { url: new URL(url) } as typeof page.shallow;
+    Object.assign(page, { shallow: { url: new URL(url) } });
   },
 }));
 vi.mock("#lib/api/generated/googleHealths.generated.remote.js", () => ({
@@ -1324,7 +1324,7 @@ function livePage(data: Record<string, unknown>) {
   }
   onTestFinished(() => {
     for (const name of names) {
-      delete (page as Record<string, unknown>)[name];
+      Reflect.deleteProperty(page, name);
       if (before[name]) Object.defineProperty(page, name, before[name]);
     }
   });
@@ -1332,7 +1332,7 @@ function livePage(data: Record<string, unknown>) {
 
 /** What a reload of the page data does: a new page.url from the address of the navigation. */
 function reloadData() {
-  (page as { url: URL }).url = new URL(page.url);
+  Object.assign(page, { url: new URL(page.url.href) });
 }
 
 describe("a link that names an app", () => {

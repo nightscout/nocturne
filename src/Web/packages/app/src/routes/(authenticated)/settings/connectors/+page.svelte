@@ -65,7 +65,6 @@
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { page } from "$app/state";
   import { replaceState } from "$app/navigation";
-  import { withoutQueryParam } from "#lib/navigation/query-param.js";
   import { TOKEN_APP_PARAMETER, TOKEN_APPS, isTokenAppId } from "#lib/constants/token-apps.js";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
@@ -357,9 +356,11 @@
 
   /** Drops parameters from the address, so a reload or Back does not follow the link again. */
   function dropParams(...names: string[]) {
-    const url = names.reduce((rest, name) => withoutQueryParam(rest, name) ?? rest, address);
+    if (!names.some((name) => address.searchParams.has(name))) return;
+    const url = new URL(address.href);
+    for (const name of names) url.searchParams.delete(name);
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus some params, already resolved
-    if (url !== address) replaceState(url, {});
+    replaceState(url, {});
   }
 
   // A link to /settings/connectors?connect=<app id>, as the docs and guides give, opens that
