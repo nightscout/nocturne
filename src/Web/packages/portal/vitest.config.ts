@@ -16,6 +16,8 @@ export default defineConfig({
           environment: "node",
           include: ["src/**/*.test.ts"],
           exclude: ["src/**/*.dom.svelte.test.ts"],
+          // TypeScript source, which Node does not load from node_modules.
+          server: { deps: { inline: ["osaid-compatibility-matrix"] } },
         },
       },
       {
