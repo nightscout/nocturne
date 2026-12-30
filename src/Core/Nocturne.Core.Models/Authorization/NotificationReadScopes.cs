@@ -75,6 +75,7 @@ public static class NotificationReadScopes
             [InAppNotificationType.ConnectorSourceEnding] = General,
             [InAppNotificationType.ConnectorFingerSticksOnly] = General,
             [InAppNotificationType.ConnectorSignInNeeded] = General,
+            [InAppNotificationType.ConnectorSignInExpiring] = General,
         };
 
     /// <summary>The kind of a notification by its wire type; <see cref="Messages"/> for a type with no entry.</summary>

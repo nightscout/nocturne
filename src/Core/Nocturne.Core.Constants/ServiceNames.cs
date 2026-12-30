@@ -100,6 +100,12 @@ public static class ServiceNames
     public const string HomeAssistantConnector = "home-assistant-connector";
 
     /// <summary>
+    /// Aspire resource name for the Glooko XT connector service.
+    /// </summary>
+    /// <seealso cref="DataSources.GlookoXtConnector"/>
+    public const string GlookoXtConnector = "glookoxt-connector";
+
+    /// <summary>
     /// Aspire resource name for the Eversense Now connector service.
     /// </summary>
     /// <seealso cref="DataSources.EversenseConnector"/>

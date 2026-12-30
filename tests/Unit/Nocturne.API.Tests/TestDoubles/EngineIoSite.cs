@@ -37,6 +37,12 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
     /// <summary>Whether the site answers a client's Close frame with pings and never with its own.</summary>
     public bool IgnoresClose { get; set; }
 
+    /// <summary>The status of a WebSocket handshake that is refused.</summary>
+    public int RefusesWebSocketsWith { get; set; } = StatusCodes.Status400BadRequest;
+
+    /// <summary>The message a namespace connect over a WebSocket is refused with, or null when it is accepted.</summary>
+    public string? RefusesConnectWith { get; set; }
+
     /// <summary>The method and path of each request the site received, a WebSocket handshake included.</summary>
     public ConcurrentQueue<string> Requests { get; } = new();
 
@@ -132,7 +138,7 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
 
             if (refuseWebSockets || _refuseHandshakes && !context.Request.Query.ContainsKey("sid"))
             {
-                context.Response.StatusCode = StatusCodes.Status400BadRequest;
+                context.Response.StatusCode = RefusesWebSocketsWith;
                 return;
             }
 
@@ -257,6 +263,12 @@ internal sealed class EngineIoSite(bool refuseWebSockets = false)
 
                 if (Encoding.UTF8.GetString(buffer, 0, received.Count) is "5" or ['4', '0', ..])
                 {
+                    if (RefusesConnectWith is { } refusal)
+                    {
+                        await SendAsync(socket, $"44{{\"message\":\"{refusal}\"}}", aborted);
+                        continue;
+                    }
+
                     await SendAsync(socket, "40{\"sid\":\"namespace\"}", aborted);
                     await SendAsync(socket, "42[\"dataUpdate\",{}]", aborted);
                 }

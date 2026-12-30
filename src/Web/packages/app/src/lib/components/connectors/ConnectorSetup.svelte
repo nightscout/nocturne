@@ -49,6 +49,7 @@
   import { Label } from "#lib/components/ui/label/index.js";
   import ConnectorConfigForm from "#lib/components/settings/ConnectorConfigForm.svelte";
   import CareLinkConnectPanel from "#lib/components/connectors/CareLinkConnectPanel.svelte";
+  import GlookoXtConnectPanel from "#lib/components/connectors/GlookoXtConnectPanel.svelte";
   import SettingsPageSkeleton from "#lib/components/settings/SettingsPageSkeleton.svelte";
   import ReadOnlyNotice from "#lib/components/settings/ReadOnlyNotice.svelte";
 
@@ -140,6 +141,10 @@
     permissionsQuery.current?.refusedAsDemoSubject !== true &&
       satisfiesScope(permissionsQuery.current?.scopes ?? [], "therapy.readwrite")
   );
+  const canManageSite = $derived(
+    permissionsQuery.current?.refusedAsDemoSubject !== true &&
+      satisfiesScope(permissionsQuery.current?.scopes ?? [], "tenant.settings")
+  );
 
   // --- Reactive queries ---
   const servicesOverviewQuery = getServicesOverview();
@@ -209,6 +214,9 @@
   // --- User-editable state ---
   let configuration = $state<Record<string, unknown>>({});
   let secrets = $state<Record<string, string>>({});
+
+  // Glooko XT signs in with a code that it sends by email, not with a stored password.
+  const isGlookoXt = $derived(connectorInfo?.id?.toLowerCase() === "glookoxt");
 
   // CareLink uses a browser-based sign-in (manual-paste OAuth) instead of a stored password.
   const isCareLink = $derived(connectorInfo?.id?.toLowerCase() === "carelink");
@@ -608,6 +616,17 @@
           onConnected={onCareLinkConnected}
           onReturn={() => void configQuery?.refresh().catch(() => {})}
         />
+      {/if}
+
+      {#if isGlookoXt && canManageSite}
+        <GlookoXtConnectPanel
+          email={typeof configuration.email === "string" ? configuration.email : ""}
+          onConnected={(email) => (configuration = { ...configuration, email })}
+        />
+      {:else if isGlookoXt && canSetUp}
+        <ReadOnlyNotice data-testid="glookoxt-read-only">
+          Only members who can manage this site's settings can sign in to Glooko XT.
+        </ReadOnlyNotice>
       {/if}
 
       <!-- Configuration Form -->

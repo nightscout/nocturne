@@ -43,7 +43,7 @@ public class ConnectorServiceResolutionTests
     [Fact]
     public void EveryShippedConnectorIsCovered()
     {
-        ConnectorServiceTypes().Count.Should().Be(14);
+        ConnectorServiceTypes().Count.Should().Be(15);
     }
 
     [Theory]

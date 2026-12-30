@@ -114,6 +114,10 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       name: "Connector sign-in needed",
       description: "A connector gets no data until you act on its sign-in.",
     },
+    [InAppNotificationType.ConnectorSignInExpiring]: {
+      name: "Connector sign-in ends soon",
+      description: "The sign-in of a connector ends in less than 14 days.",
+    },
     [InAppNotificationType.SystemDatabaseDiskLow]: {
       name: "Disk almost full",
       description: "The disk that holds the database has less than 2 GB free.",

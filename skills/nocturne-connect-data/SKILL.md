@@ -44,6 +44,7 @@ iAPS) already uploads to Nightscout. Then choose from the table.
 | CamAPS FX or YpsoPump | Connector **Glooko** | The Glooko account that the CamAPS FX data goes to, and the server. See the limits below the table |
 | mylife Cloud (ends 2026) | Connector **MyLife**, only to copy the history while mylife Cloud answers | The mylife account |
 | Glooko (also Omnipod data) | Connector **Glooko** | The Glooko account and server |
+| Glooko XT (formerly Diabnext) | Connector **Glooko XT** | The Glooko XT email and password, then the code that Glooko XT emails. The sign-in lasts about a year. |
 | Tidepool | Connector **Tidepool** | The Tidepool account |
 | Gluroo | Connector **Gluroo** | The Gluroo Global Connect secret |
 | A Nightscout site | Connector **Nightscout** | The Nightscout URL and API secret. See the `nocturne-from-nightscout` skill. |

@@ -134,6 +134,10 @@ public enum InAppNotificationType
     [EnumMember(Value = "connector.sign_in_needed"), JsonStringEnumMemberName("connector.sign_in_needed")]
     ConnectorSignInNeeded,
 
+    /// <summary>Tells an owner that a connector's sign-in, which only a person can renew, ends soon.</summary>
+    [EnumMember(Value = "connector.sign_in_expiring"), JsonStringEnumMemberName("connector.sign_in_expiring")]
+    ConnectorSignInExpiring,
+
     /// <summary>The notice that the source of a connector the site uses shuts down. Sent to owners.</summary>
     [EnumMember(Value = "connector.sourceEnding"), JsonStringEnumMemberName("connector.sourceEnding")]
     ConnectorSourceEnding,

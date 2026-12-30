@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Services;
 using System.Reflection;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;

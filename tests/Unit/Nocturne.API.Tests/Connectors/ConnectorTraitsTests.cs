@@ -70,6 +70,7 @@ public class ConnectorTraitsTests
     [InlineData(DataSources.MyLifeConnector, "ypsomed")]
     [InlineData(DataSources.EversenseConnector, "senseonics")]
     [InlineData(DataSources.GlookoConnector, null)]
+    [InlineData(DataSources.GlookoXtConnector, null)]
     [InlineData(DataSources.NightscoutConnector, null)]
     [InlineData(DataSources.TwiistConnector, null)]
     [InlineData(DataSources.XDrip, null)]

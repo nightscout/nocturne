@@ -122,6 +122,8 @@ public class DemoSubjectGatedEndpointsTests
         // tenant's connector configuration, which GET returns in the clear. The service guards that
         // write too, but Complete exchanges the visitor's code with Medtronic before it.
         { typeof(CareLinkConnectController), nameof(CareLinkConnectController.Start) },
+        { typeof(GlookoXtConnectController), nameof(GlookoXtConnectController.RequestCode) },
+        { typeof(GlookoXtConnectController), nameof(GlookoXtConnectController.Complete) },
         { typeof(CareLinkConnectController), nameof(CareLinkConnectController.Complete) },
         { typeof(CareLinkConnectController), nameof(CareLinkConnectController.Confirm) },
         { typeof(CareLinkConnectController), nameof(CareLinkConnectController.DesktopToken) },

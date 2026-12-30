@@ -24,7 +24,7 @@ public partial class ConnectorSyncExecutorRegistrationTests
     /// </summary>
     private static readonly string[] Expected =
     [
-        "carelink", "dexcom", "eversense", "glooko", "gluroo", "googlehealth", "librelinkup",
+        "carelink", "dexcom", "eversense", "glooko", "glookoxt", "gluroo", "googlehealth", "librelinkup",
         "myfitnesspal", "mylife", "nightscout", "nocturneremote", "tandem", "tidepool", "twiist",
     ];
 

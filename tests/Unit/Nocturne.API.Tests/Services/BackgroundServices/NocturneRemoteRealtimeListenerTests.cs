@@ -1,3 +1,4 @@
+using Nocturne.Connectors.Core.Services;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Tests.Services.Connectors;
 using Nocturne.Core.Models.Connectors;

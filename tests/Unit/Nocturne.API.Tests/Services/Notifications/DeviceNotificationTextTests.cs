@@ -180,6 +180,8 @@ public class DeviceNotificationTextTests
             [NotificationLabel.RejectedUploadsSubtitle] = Informational,
             [NotificationLabel.MembershipApproved] = Informational,
             [NotificationLabel.MembershipDenied] = Informational,
+            [NotificationLabel.ConnectorSignInExpiring] = Informational,
+            [NotificationLabel.ConnectorSignInExpiringSubtitle] = Informational,
             [NotificationLabel.ShareLinkReset] = "only rows filed before the key was renamed carry it",
             [NotificationLabel.ShareLinkResetSubtitle] = "only rows filed before the key was renamed carry it",
             [NotificationLabel.AlertResolvedAfterSubtitle] = "only the sample data files it, and alert.firing is not mirrored",

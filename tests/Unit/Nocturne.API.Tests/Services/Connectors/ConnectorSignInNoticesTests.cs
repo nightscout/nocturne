@@ -302,6 +302,36 @@ public sealed class ConnectorSignInNoticesTests : IDisposable
         _bell.Should().ContainSingle();
     }
 
+    [Fact]
+    public async Task ASignInThatEndsWithinTwoWeeks_IsToldOnce_AndANewSignInTakesItDown()
+    {
+        await SaveSettingsAsync(Glooko);
+        var end = _clock.GetUtcNow().UtcDateTime.AddDays(14).AddMinutes(1);
+        await _sut.EndAsync(_services, Glooko, default, end);
+        _bell.Should().BeEmpty();
+
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await _sut.EndAsync(_services, Glooko, default, end);
+        await _sut.EndAsync(_services, Glooko, default, end);
+        var told = _bell.Should().ContainSingle().Subject;
+        told.Type.Should().Be("connector.sign_in_expiring");
+        told.Metadata.Should().Contain("signInExpiresMills", end.ToMills()).And.Contain("connectorName", "Glooko");
+
+        await _sut.EndAsync(_services, Glooko, default, end.AddDays(365));
+        _bell.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ASignInThatEnded_ReplacesTheWarning()
+    {
+        await SaveSettingsAsync(Glooko);
+        await _sut.EndAsync(_services, Glooko, default, _clock.GetUtcNow().UtcDateTime.AddDays(1));
+
+        await SendAsync(Glooko);
+
+        _bell.Should().ContainSingle().Which.Type.Should().Be("connector.sign_in_needed");
+    }
+
     /// <summary>Written out member by member, so a new reason is judged here before it reaches a bell or stays silent.</summary>
     [Fact]
     public void OnlyWhatAPersonCanMend_NeedsThePerson()

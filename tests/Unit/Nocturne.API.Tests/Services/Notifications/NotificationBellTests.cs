@@ -51,6 +51,7 @@ public class NotificationBellTests
         [InAppNotificationType.ConnectorDeviceClockDeviation] = (null, false, true),
         [InAppNotificationType.ConnectorDeclaredZoneChanged] = (null, false, true),
         [InAppNotificationType.ConnectorSignInNeeded] = (null, false, true),
+        [InAppNotificationType.ConnectorSignInExpiring] = (null, false, true),
         [InAppNotificationType.ConnectorSourceEnding] = (null, false, true),
         [InAppNotificationType.ConnectorInsulinUnread] = (null, false, true),
         [InAppNotificationType.ConnectorFingerSticksOnly] = (null, false, true),

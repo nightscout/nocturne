@@ -24,6 +24,7 @@ public class NotificationLabelWireFormatTests
         "device_clock_ahead", "device_clock_ahead_subtitle", "declared_zone_changed",
         "declared_zone_changed_subtitle", "rejected_uploads", "rejected_uploads_subtitle",
         "connector_sign_in_needed", "connector_sign_in_needed_subtitle",
+        "connector_sign_in_expiring", "connector_sign_in_expiring_subtitle",
         "doses_unread", "doses_unread_subtitle", "basal_program_unread", "basal_program_unread_subtitle",
         "raw_mmol_profile_values", "raw_mmol_profile_values_subtitle", "dismiss", "acknowledge",
         "mute_for_me", "accept", "manage_keys", "rotate_api_key", "rotate_api_key_subtitle", "membership_approved", "membership_denied",
@@ -41,7 +42,8 @@ public class NotificationLabelWireFormatTests
         "external.operator", "external.app", "membership.requested",
         "membership.approved", "membership.denied", "sharing.link_rotated", "api-key-rotation",
         "alerts.deviceClockAhead", "connector.deviceClockDeviation", "connector.declaredZoneChanged", "connector.sourceEnding",
-        "connector.insulin_unread", "connector.fingerSticksOnly", "connector.sign_in_needed",
+        "connector.insulin_unread", "connector.fingerSticksOnly",
+        "connector.sign_in_needed", "connector.sign_in_expiring",
     ];
 
     [Fact]
