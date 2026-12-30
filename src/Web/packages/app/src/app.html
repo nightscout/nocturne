@@ -34,6 +34,11 @@
           stored = localStorage.getItem("nocturne-illustrations");
         } catch (e) {}
         if (stored === "still" || stored === "off") root.dataset.nwcPresentation = stored;
+        // The setup page waits for what a plan puts above it or in its place (PlanQuestion.svelte).
+        try {
+          var plan = /^#plan=/.test(location.hash) || sessionStorage.getItem("nocturne.setup.plan");
+          if (plan) root.dataset.planHeld = "";
+        } catch (e) {}
         if (navigator.connection && navigator.connection.saveData) root.dataset.saveData = "";
         // ServedAtGuard.svelte
         var served = document.querySelector('meta[name="served-at"]');

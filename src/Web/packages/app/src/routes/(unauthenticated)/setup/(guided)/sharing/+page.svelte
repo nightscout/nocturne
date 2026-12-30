@@ -20,6 +20,8 @@
   import { getPatientRelationship } from "#lib/api/generated/tenantSettings.generated.remote.js";
   import { PatientRelationship, SetupHubItemKey, SetupHubItemState } from "#lib/api/index.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
+  import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+  import { plannedAudiences } from "#lib/setup-plan/plan-meaning.svelte.js";
   import {
     familyRoleChoices,
     handoverRoleChoices,
@@ -46,23 +48,25 @@
     hubQuery.current?.items?.find((i) => i.key === SetupHubItemKey.Sharing)?.state
   );
 
-  let chosen = $state<SharingAudienceId[]>([]);
+  /** Null until the person changes what their plan selected. */
+  let picked = $state<SharingAudienceId[] | null>(null);
+  const chosen = $derived(picked ?? plannedAudiences(guidePlan.accepted));
   let error = $state<string | undefined>(undefined);
   let keeping = $state(false);
   let handoverInvited = $state(false);
 
   function toggle(audience: SharingAudience) {
     if (chosen.includes(audience.id)) {
-      chosen = chosen.filter((id) => id !== audience.id);
+      picked = chosen.filter((id) => id !== audience.id);
       return;
     }
     const exclusiveIds = audiences.filter((a) => a.exclusive).map((a) => a.id);
-    chosen = audience.exclusive
+    picked = audience.exclusive
       ? [audience.id]
       : [...chosen.filter((id) => !exclusiveIds.includes(id)), audience.id];
   }
 
-  const close = (id: SharingAudienceId) => (chosen = chosen.filter((c) => c !== id));
+  const close = (id: SharingAudienceId) => (picked = chosen.filter((c) => c !== id));
 
   /** The item is done by what was just created, which only a fresh read of the hub reports. */
   const shared = () => void hubQuery.refresh();

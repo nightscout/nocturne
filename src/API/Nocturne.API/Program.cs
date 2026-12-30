@@ -34,6 +34,7 @@ using Nocturne.API.Reports;
 using Nocturne.API.Middleware;
 using Nocturne.API.Multitenancy;
 using Nocturne.API.OpenApi;
+using Nocturne.API.RateLimiting;
 using Microsoft.AspNetCore.Cors.Infrastructure;
 using Scalar.AspNetCore;
 using Nocturne.Connectors.Core.Interfaces;
@@ -473,6 +474,7 @@ app.UseMiddleware<HeadRequestMiddleware>();
 // Here rather than where minimal hosting would insert it, so the middleware below see the
 // matched endpoint.
 app.UseRouting();
+app.UseMiddleware<RefreshRequestLimitMiddleware>();
 app.UseRequestDecompression();
 
 // The policies are attached to endpoints, so this needs UseRouting to have run. Everything

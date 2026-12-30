@@ -22,13 +22,13 @@ import {
   UNLISTED_SYSTEMS,
   isOwnAutomation,
   product,
-  type DataKind,
   type LimitId,
   type NeedId,
   type ProductId,
   type StepKind,
   type UnlistedSystem,
 } from "./products.js";
+import { coveredBy, onePath } from "@nocturne/app/constants/setup-sources";
 
 /** What runs the pump. `by-hand` is a pump that no automation runs. */
 export type SystemId = AlgorithmId | UnlistedSystem | OwnAutomation | "by-hand";
@@ -193,18 +193,6 @@ export function productOfSystem(pump: PumpId, system: SystemId): ProductId | nul
   if (isOpenSource(system)) return SYSTEM_PRODUCTS[system];
   if (isUnlisted(system)) return system;
   return AUTOMATION_ACCOUNT[system];
-}
-
-interface Path {
-  readonly by: ProductId | null;
-  readonly alternatives: readonly ProductId[];
-}
-
-/** One path for one kind of data: the first live candidate, else the first late one. */
-function onePath(kind: DataKind, candidates: readonly ProductId[]): Path {
-  const able = candidates.filter((id) => product(id).carries.includes(kind));
-  const by = able.find((id) => !product(id).late) ?? able[0] ?? null;
-  return { by, alternatives: able.filter((id) => id !== by) };
 }
 
 const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
@@ -627,15 +615,15 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const safeToStopAfter = firstSource === null && !onlyMeter ? null : "first-reading";
   const stopIndex = drafts.findIndex(({ id }) => id === safeToStopAfter);
 
-  const paths = [glucose.by, insulin.by, carbs.by];
   const covered: Plan["covered"][number][] = [];
   if (glucoseBy !== null && !lateGlucose) {
     if (sensor && ofSensor !== glucoseBy) covered.push({ what: "sensor", by: glucoseBy });
     if (pump && ofSystem === glucoseBy) covered.push({ what: "pump", by: glucoseBy });
   }
+  const paths = { glucose: glucose.by, insulin: insulin.by, carbs: carbs.by };
   for (const what of withRole("app", "account")) {
-    const by = product(what).carries.includes("insulin") ? insulin.by : glucoseBy;
-    if (by !== null && !paths.includes(what)) covered.push({ what, by });
+    const by = coveredBy(what, paths, glucoseBy);
+    if (by !== null) covered.push({ what, by });
   }
 
   return {
