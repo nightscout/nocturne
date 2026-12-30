@@ -1,5 +1,7 @@
 import {
   BasalDeliveryOrigin,
+  type BolusMarkerData,
+  type CarbMarkerData,
   type ChartBasalPoint,
   type SeriesFinders,
   type InspectedGlucose,
@@ -7,9 +9,10 @@ import {
   type MealPeriod,
   type MissingTherapySetting,
 } from "@nocturne/charts";
+import type { EntryGroup } from "#lib/components/entries/entry-group.svelte.js";
 import { noBasalScheduleLabel } from "../chart-labels.svelte.js";
 import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
-import { bgLabel, formatCarbDisplay, formatInsulinDisplay, bgText } from "#lib/utils/formatting.js";
+import { bgLabel, formatCarbDisplay, formatInsulinDisplay } from "#lib/utils/formatting.js";
 import { measuredMgdl, rangeSideOf, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
 import { chartSpanStateLabel } from "../chart-labels.svelte";
 
@@ -35,21 +38,20 @@ export interface InspectionContext {
   activityStates?: string[];
   isStaleBasal: boolean;
   nearbyBolus?: {
+    time: Date;
     insulin?: number;
     bolusType?: string;
-    treatmentId?: string;
+    recordId?: string;
     dataSource?: string;
     extendedPartInBasal?: boolean;
   };
   nearbyCarbs?: {
+    time: Date;
     carbs?: number;
     label?: string;
     mealPeriod?: MealPeriod;
-    treatmentId?: string;
+    recordId?: string;
     dataSource?: string;
-  };
-  nearbyBgCheck?: {
-    glucose: number;
   };
   previousGlucoseValue?: number;
   /** Whole minutes from the reading before to this one. */
@@ -68,15 +70,14 @@ export interface PointInspection {
   /** The reading inspected; null while an inspected time has none near it. */
   readonly glucosePoint: InspectedGlucose | null;
   readonly context: InspectionContext | null;
+  /** The entry whose details are open, when the person chose one rather than a time. */
+  readonly entry: EntryGroup | null;
   readonly activeDialog: InspectionDialog;
   readonly pickerOptions: InspectionPickerOption[];
-  /**
-   * The fingerstick reading near the point, in the person's unit; it has no view of its own to
-   * open.
-   */
-  readonly bgCheckSummary: string | null;
   inspect(time: Date, glucosePoint: InspectedGlucose, dataSource?: string): void;
   inspectFromTrack(time: Date): void;
+  /** Opens the details of one entry, recorded at `time`. */
+  inspectEntry(group: EntryGroup, time: Date): void;
   selectDialog(type: "glucose" | "delivery" | "treatment"): void;
   navigateTo(type: "glucose" | "delivery" | "treatment"): void;
   close(): void;
@@ -89,7 +90,29 @@ export interface InspectionSeriesData {
   cobData: () => SeriesPoint[];
   cobMissingSettings: () => readonly MissingTherapySetting[];
   basalData: () => ChartBasalPoint[];
+  bolusMarkers: () => readonly BolusMarkerData[];
+  carbMarkers: () => readonly CarbMarkerData[];
 }
+
+const bolusContext = (marker: BolusMarkerData | undefined): InspectionContext["nearbyBolus"] =>
+  marker && {
+    time: marker.time,
+    insulin: marker.insulin,
+    bolusType: marker.bolusType,
+    recordId: marker.recordId,
+    dataSource: marker.dataSource,
+    extendedPartInBasal: marker.extendedPartInBasal,
+  };
+
+const carbsContext = (marker: CarbMarkerData | undefined): InspectionContext["nearbyCarbs"] =>
+  marker && {
+    time: marker.time,
+    carbs: marker.carbs,
+    label: marker.label,
+    mealPeriod: marker.mealPeriod,
+    recordId: marker.recordId,
+    dataSource: marker.dataSource,
+  };
 
 // ===== Factory =====
 
@@ -99,15 +122,16 @@ export function createPointInspection(
   glucoseUnits: () => GlucoseUnits | undefined = () => undefined,
   /**
    * Opens the picker even at a point with only glucose to inspect, because the picker offers more
-   * than inspection there (logging an entry at that time).
+   * than inspection at `time`: logging an entry, or the entries near it.
    */
-  alwaysPick: () => boolean = () => false,
+  offersMore: (time: Date) => boolean = () => false,
   /** `basalMayBeHidden` of the viewer. */
   basalHidden: () => boolean = () => false
 ): PointInspection {
   let timestamp = $state<Date | null>(null);
   let glucosePoint = $state<InspectedGlucose | null>(null);
   let context = $state<InspectionContext | null>(null);
+  let entry = $state<EntryGroup | null>(null);
   let activeDialog = $state<InspectionDialog>(null);
 
   function readingPreview(point: InspectedGlucose): string {
@@ -162,12 +186,6 @@ export function createPointInspection(
     return opts;
   });
 
-  const bgCheckSummary = $derived(
-    context?.nearbyBgCheck
-      ? `${bgText(context.nearbyBgCheck.glucose, glucoseUnits())} ${bgLabel(glucoseUnits())}`
-      : null
-  );
-
   function gatherContext(
     time: Date,
     point: InspectedGlucose | null,
@@ -175,6 +193,7 @@ export function createPointInspection(
     readingTime: Date = time
   ): void {
     timestamp = time;
+    entry = null;
     glucosePoint = point && measuredMgdl(point.sgv) !== null ? point : null;
 
     const basal = finders.findBasalValue(seriesData.basalData(), time);
@@ -187,7 +206,6 @@ export function createPointInspection(
     const basalDelivery = finders.findActiveBasalDelivery(time);
     const nearbyBol = finders.findNearbyBolus(time);
     const nearbyCarb = finders.findNearbyCarbs(time);
-    const nearbyCheck = finders.findNearbyBgCheck(time);
     const prevPoint = finders.findPreviousGlucose(readingTime);
     const isStale = finders.isStaleBasalTime(time);
 
@@ -205,25 +223,8 @@ export function createPointInspection(
       profileName: profile?.state,
       activityStates: activities?.map((a) => a.state ?? "").filter(Boolean),
       isStaleBasal: isStale,
-      nearbyBolus: nearbyBol
-        ? {
-            insulin: nearbyBol.insulin,
-            bolusType: nearbyBol.bolusType,
-            treatmentId: nearbyBol.treatmentId,
-            dataSource: nearbyBol.dataSource,
-            extendedPartInBasal: nearbyBol.extendedPartInBasal,
-          }
-        : undefined,
-      nearbyCarbs: nearbyCarb
-        ? {
-            carbs: nearbyCarb.carbs,
-            label: nearbyCarb.label,
-            mealPeriod: nearbyCarb.mealPeriod,
-            treatmentId: nearbyCarb.treatmentId,
-            dataSource: nearbyCarb.dataSource,
-          }
-        : undefined,
-      nearbyBgCheck: nearbyCheck ? { glucose: nearbyCheck.glucose } : undefined,
+      nearbyBolus: bolusContext(nearbyBol),
+      nearbyCarbs: carbsContext(nearbyCarb),
       // A delta from an invalid reading measures the sensor's error, and one from or to a reading past the
       // sensor's range measures its stand-in: neither is a change in glucose.
       previousGlucoseValue:
@@ -243,7 +244,7 @@ export function createPointInspection(
     const hasDelivery = basal != null || basalDelivery != null;
     const hasTreatment = nearbyBol != null || nearbyCarb != null;
 
-    if (!hasDelivery && !hasTreatment && nearbyCheck == null && !alwaysPick()) {
+    if (!hasDelivery && !hasTreatment && !offersMore(time)) {
       activeDialog = "glucose";
     } else {
       activeDialog = "picker";
@@ -268,6 +269,20 @@ export function createPointInspection(
     gatherContext(time, point, nearest?.dataSource, nearest?.time);
   }
 
+  function inspectEntry(group: EntryGroup, time: Date): void {
+    const { id } = group.entry.data;
+    inspectFromTrack(time);
+    entry = group;
+    // The nearest dose can be another one than the entry.
+    const isEntry = (marker: { recordId?: string }) => id != null && marker.recordId === id;
+    context = {
+      ...context!,
+      nearbyBolus: bolusContext(seriesData.bolusMarkers().find(isEntry)),
+      nearbyCarbs: carbsContext(seriesData.carbMarkers().find(isEntry)),
+    };
+    activeDialog = "treatment";
+  }
+
   function selectDialog(type: "glucose" | "delivery" | "treatment"): void {
     activeDialog = type;
   }
@@ -281,6 +296,7 @@ export function createPointInspection(
     timestamp = null;
     glucosePoint = null;
     context = null;
+    entry = null;
   }
 
   return {
@@ -293,17 +309,18 @@ export function createPointInspection(
     get context() {
       return context;
     },
+    get entry() {
+      return entry;
+    },
     get activeDialog() {
       return activeDialog;
     },
     get pickerOptions() {
       return pickerOptions;
     },
-    get bgCheckSummary() {
-      return bgCheckSummary;
-    },
     inspect,
     inspectFromTrack,
+    inspectEntry,
     selectDialog,
     navigateTo,
     close,

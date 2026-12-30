@@ -1,10 +1,15 @@
 import { getRequestEvent, query } from "$app/server";
 import { z } from "zod";
-import type { EntryRecord } from "#lib/constants/entry-categories.js";
+import type { EntryCategoryId, EntryRecord } from "#lib/constants/entry-categories.js";
 import { errorStatus } from "#lib/forms/submit-error.js";
 
-const treatmentIdSchema = z.object({
-  treatmentId: z.string(),
+const entryIdSchema = z.object({
+  id: z.string(),
+});
+
+const entryRefSchema = z.object({
+  kind: z.enum(["bolus", "carbs", "bgCheck", "note", "deviceEvent", "basalInjection"]),
+  id: z.string(),
 });
 
 /** How far from an entry the others of its group are looked for. */
@@ -12,7 +17,8 @@ const GROUP_REACH_MS = 12 * 60 * 60 * 1000;
 /** The most records of one kind that the look reads. */
 const GROUP_READ_LIMIT = 1000;
 
-const NOT_THIS_KIND: readonly (number | undefined)[] = [403, 404];
+/** The caller may not read the kind, or it has no such record. */
+const NOT_READABLE: readonly (number | undefined)[] = [403, 404];
 
 type Page<T> = Promise<{ data?: T[] }>;
 
@@ -33,38 +39,41 @@ function readers({ apiClient }: App.Locals) {
         ((await client.getAll(from, to, GROUP_READ_LIMIT)).data ?? []).map(recordOf),
     };
   };
-  return [
-    reader<Extract<EntryRecord, { kind: "bolus" }>>("bolus", apiClient.bolus),
-    reader<Extract<EntryRecord, { kind: "carbs" }>>("carbs", apiClient.carbIntake),
-    reader<Extract<EntryRecord, { kind: "bgCheck" }>>("bgCheck", apiClient.bGCheck),
-    reader<Extract<EntryRecord, { kind: "note" }>>("note", apiClient.note),
-    reader<Extract<EntryRecord, { kind: "deviceEvent" }>>("deviceEvent", apiClient.deviceEvent),
-    reader<Extract<EntryRecord, { kind: "basalInjection" }>>(
+  return {
+    bolus: reader<Extract<EntryRecord, { kind: "bolus" }>>("bolus", apiClient.bolus),
+    carbs: reader<Extract<EntryRecord, { kind: "carbs" }>>("carbs", apiClient.carbIntake),
+    bgCheck: reader<Extract<EntryRecord, { kind: "bgCheck" }>>("bgCheck", apiClient.bGCheck),
+    note: reader<Extract<EntryRecord, { kind: "note" }>>("note", apiClient.note),
+    deviceEvent: reader<Extract<EntryRecord, { kind: "deviceEvent" }>>(
+      "deviceEvent",
+      apiClient.deviceEvent
+    ),
+    basalInjection: reader<Extract<EntryRecord, { kind: "basalInjection" }>>(
       "basalInjection",
       apiClient.basalInjection
     ),
-  ];
+  } satisfies Record<EntryCategoryId, unknown>;
 }
 
 /**
- * Look up a v4 entry record by treatmentId, trying each entity type sequentially, and the records
- * of its group with it. Returns null if no collection holds the record. Rejects when the record or
- * its whole group cannot be read.
+ * Look up a v4 entry record by its id, trying each entity type sequentially, and the records of its
+ * group with it. Returns null if no collection holds the record. Rejects when the record or its
+ * whole group cannot be read.
  */
-export const getEntryByTreatmentId = query(
-  treatmentIdSchema,
-  async ({ treatmentId }): Promise<{ entry: EntryRecord; correlated: EntryRecord[] } | null> => {
+export const getEntryById = query(
+  entryIdSchema,
+  async ({ id }): Promise<{ entry: EntryRecord; correlated: EntryRecord[] } | null> => {
     const { locals } = getRequestEvent();
-    const kinds = readers(locals);
+    const kinds = Object.values(readers(locals));
 
     for (const { byId } of kinds) {
       let entry: EntryRecord;
       try {
-        entry = await byId(treatmentId);
+        entry = await byId(id);
       } catch (err) {
         if (errorStatus(err) === 401) locals.answerUnauthorizedQuery();
         // Another kind can hold the id: this one has none, or the caller may not read it.
-        if (NOT_THIS_KIND.includes(errorStatus(err))) continue;
+        if (NOT_READABLE.includes(errorStatus(err))) continue;
         throw err;
       }
       if (entry.data?.id) return { entry, correlated: await groupOf(entry, kinds, locals) };
@@ -74,9 +83,31 @@ export const getEntryByTreatmentId = query(
   }
 );
 
+/**
+ * The records of known kinds and ids, in the order asked for, without those the caller cannot read.
+ * Rejects when one of them fails to load.
+ */
+export const getEntries = query(
+  z.object({ refs: z.array(entryRefSchema).max(100) }),
+  async ({ refs }): Promise<EntryRecord[]> => {
+    const { locals } = getRequestEvent();
+    const kinds = readers(locals);
+    const read = await Promise.all(
+      refs.map(({ kind, id }) =>
+        kinds[kind].byId(id).catch((err: unknown) => {
+          if (errorStatus(err) === 401) locals.answerUnauthorizedQuery();
+          if (NOT_READABLE.includes(errorStatus(err))) return null;
+          throw err;
+        })
+      )
+    );
+    return read.filter((entry) => entry !== null);
+  }
+);
+
 async function groupOf(
   { data: { id, correlationId, mills } }: EntryRecord,
-  kinds: ReturnType<typeof readers>,
+  kinds: ReturnType<typeof readers>[EntryCategoryId][],
   locals: App.Locals
 ): Promise<EntryRecord[]> {
   if (!correlationId || mills === undefined) return [];

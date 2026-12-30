@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Glooko.Services;
@@ -122,6 +123,33 @@ public class GlookoConnectorConfiguration : BaseConnectorConfiguration
     /// </summary>
     [ConnectorProperty(ConnectorPropertyKey.UseSsv2Sync, DefaultValue = "false")]
     public bool UseSsv2Sync { get; set; } = false;
+
+    /// <summary>The mode the settings ask for.</summary>
+    public GlookoReadMode ReadMode() =>
+        UseSsv2Sync ? GlookoReadMode.Ssv2 : UseV3Api ? GlookoReadMode.V3 : GlookoReadMode.V2;
+
+    /// <summary>What the stored records were read in, once <see cref="GoOnReading(GlookoReadState)"/> took it.</summary>
+    /// <remarks>Not public: a save sets every public property that its document names.</remarks>
+    internal GlookoReadState? ReadState { get; private set; }
+
+    /// <inheritdoc />
+    public override void GoOnReading(JsonNode? readMode)
+    {
+        if (GlookoReadState.Read(readMode) is { } state)
+            GoOnReading(state);
+    }
+
+    /// <summary>Has the connector read in the mode of <paramref name="state"/>, whatever the settings ask for.</summary>
+    public void GoOnReading(GlookoReadState state)
+    {
+        ReadState = state;
+        UseSsv2Sync = state.Mode is GlookoReadMode.Ssv2;
+        if (!UseSsv2Sync)
+            UseV3Api = state.Mode is GlookoReadMode.V3;
+    }
+
+    /// <inheritdoc />
+    public override JsonNode AskedReading() => new GlookoReadState(ReadMode()).ToJson();
 
     /// <summary>
     ///     The whole history on SSV2, whose cursors start at the account's first record. The

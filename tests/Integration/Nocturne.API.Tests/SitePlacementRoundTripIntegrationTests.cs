@@ -74,7 +74,7 @@ public class SitePlacementRoundTripIntegrationTests : ApiIntegrationTestBase
         var placement = (await PlacementsAsync()).Should().ContainSingle().Subject;
         placement.Kind.Should().Be(nameof(SitePlacementKind.InfusionSite));
         placement.BodySite.Should().Be(nameof(BodySite.FrontLeftLowerAbdomen));
-        placement.Orientation.Should().Be(nameof(Orientation.UpLeft));
+        placement.Arrow.Should().Be(nameof(SiteArrow.UpLeft));
         placement.Timestamp.Should().Be(DateTimeOffset.FromUnixTimeMilliseconds(Date).UtcDateTime);
         placement.DeviceEventId.Should().Be(await DeviceEventIdAsync());
     }
@@ -199,6 +199,30 @@ public class SitePlacementRoundTripIntegrationTests : ApiIntegrationTestBase
         (await PlacementsAsync()).Should().ContainSingle().Which.DeletedAt.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("FrontRightForearm", "Front Right Forearm")]
+    [InlineData("FrontLeftForearm", "Front Left Forearm")]
+    [InlineData("BackRightCalf", "Back Right Calf")]
+    [InlineData("BackLeftCalf", "Back Left Calf")]
+    public async Task A_row_that_an_earlier_version_stored_in_a_zone_the_map_dropped_is_served_and_kept(string stored, string zone)
+    {
+        var client = CreateAuthenticatedClient();
+        await PostV1Async(client, SiteChange());
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await db.SitePlacements.ExecuteUpdateAsync(s => s.SetProperty(p => p.BodySite, stored));
+
+        foreach (var served in await ReadAsync(client))
+            ((string?)served["location"]).Should().Be(zone);
+
+        await PostV1Async(client, SiteChange("<none>", arrow: null));
+        await PostV1Async(client, SiteChange(zone, "Down"));
+
+        foreach (var served in await ReadAsync(client))
+            ((string?)served["location"], (string?)served["arrow"]).Should().Be((zone, "Down"));
+        var placement = (await PlacementsAsync()).Should().ContainSingle().Subject;
+        (placement.BodySite, placement.RawBodySite, placement.DeletedAt).Should().Be((nameof(BodySite.Other), zone, null));
+    }
+
     [Fact]
     public async Task An_unknown_location_and_arrow_are_served_back_unchanged()
     {
@@ -212,7 +236,7 @@ public class SitePlacementRoundTripIntegrationTests : ApiIntegrationTestBase
         }
 
         var placement = (await PlacementsAsync()).Should().ContainSingle().Subject;
-        (placement.BodySite, placement.RawBodySite, placement.Orientation, placement.RawOrientation)
+        (placement.BodySite, placement.RawBodySite, placement.Arrow, placement.RawArrow)
             .Should().Be((nameof(BodySite.Other), "Left Earlobe", (string?)null, "Sideways"));
     }
 
@@ -330,9 +354,9 @@ public class SitePlacementRoundTripIntegrationTests : ApiIntegrationTestBase
             answer.StatusCode.Should().Be(HttpStatusCode.OK, await answer.Content.ReadAsStringAsync());
         var live = (await PlacementsAsync()).Should().ContainSingle().Subject;
         live.DeletedAt.Should().BeNull();
-        (live.BodySite, live.Orientation).Should().BeOneOf(
-            (nameof(BodySite.FrontLeftLowerAbdomen), nameof(Orientation.Up)),
-            (nameof(BodySite.SideRightUpperThigh), nameof(Orientation.Down)));
+        (live.BodySite, live.Arrow).Should().BeOneOf(
+            (nameof(BodySite.FrontLeftLowerAbdomen), nameof(SiteArrow.Up)),
+            (nameof(BodySite.SideRightUpperThigh), nameof(SiteArrow.Down)));
         var location = live.BodySite == nameof(BodySite.FrontLeftLowerAbdomen) ? "Front Left Lower Abdomen" : "Side Right Upper Thigh";
         foreach (var served in await ReadAsync(client))
             ((string?)served["location"]).Should().Be(location);

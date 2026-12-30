@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.CareLink.Mappers;
 using Nocturne.Connectors.CareLink.Models;
@@ -50,7 +51,7 @@ public class CareLinkTempBasalResyncTests : IDisposable
             TestLegacyRepositories.Of(tempBasals: tempBasals),
             Mock.Of<IBasalInjectionRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
-            Mock.Of<IBasalRateResolver>(),
+            Mock.Of<IBasalRateResolver>(), new ScheduleConvention(),
             Mock.Of<IPatientDeviceStamper>(),
             TestAuditHorizon.NeverPurged(),
             audit,

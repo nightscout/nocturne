@@ -68,23 +68,16 @@
   --gri-zone-d: oklch(0.7 0.17 55); /* Orange */
   --gri-zone-e: oklch(0.6 0.2 25); /* Red - worst glycemia */
 
+  /* HbA1c zones, low to high: the colour of a thin line where it is in the zone, held at 3:1 or
+     better on the page and a card. Apart from the GRI zones, which colour areas. */
+  --ehba1c-zone-healthy: oklch(0.5 0.115 158);
+  --ehba1c-zone-target: oklch(0.625 0.15 125);
+  --ehba1c-zone-high: oklch(0.57 0.155 45);
+  --ehba1c-zone-very-high: oklch(0.45 0.18 25);
+
   /* Data Exclusion - semi-transparent overlays for excluded data regions */
   --data-exclusion-compression-low: rgba(255, 165, 0, 0.15); /* Orange tint for compression lows */
   --data-exclusion-sensor-error: rgba(255, 0, 0, 0.1); /* Red tint for sensor errors */
-
-  /* eHbA1c reference zone bands (day-level estimate report). Reuses the GRI
-     severity hues (green/yellow-green/orange/red) for the swatches so "how good
-     is this number" reads consistently with the GRI report; these translucent
-     fills are distinct from --glucose-in-range/--chart-2, which happen to share
-     the same value and were indistinguishable as adjacent bands. */
-  --ehba1c-zone-healthy: oklch(0.72 0.17 145 / 12%);
-  --ehba1c-zone-target: oklch(0.78 0.15 120 / 14%);
-  --ehba1c-zone-high: oklch(0.7 0.17 55 / 16%);
-  --ehba1c-zone-very-high: oklch(0.6 0.2 25 / 16%);
-
-  /* eHbA1c trend line — a distinct vivid accent (not reused from --chart-1) so the line pops
-     against the reference bands in both themes. */
-  --ehba1c-line: oklch(0.55 0.22 300);
 
   /* Record kinds (bolus, carbs, BG check...) as labelled in lists, chips and forms, looked
      up through ENTRY_CATEGORIES. These are the text grade of @nocturne/charts'
@@ -108,6 +101,27 @@
   --glucose-in-range-text: oklch(from var(--glucose-in-range) min(l, 0.46) c h);
   --glucose-high-text: oklch(from var(--glucose-high) min(l, 0.52) c h);
   --glucose-very-high-text: oklch(from var(--glucose-very-high) min(l, 0.46) c h);
+
+  /* The solid field behind the current glucose reading, and the text on it. A range field is the range
+     colour itself; the dark scheme darkens it below, since a large area of it is too bright there.
+     Old, none (no reading) and unset (no range set) say nothing about the range, so no theme or
+     range palette changes them. */
+  --glucose-field-very-low: var(--glucose-very-low);
+  --glucose-field-low: var(--glucose-low);
+  --glucose-field-in-range: var(--glucose-in-range);
+  --glucose-field-high: var(--glucose-high);
+  --glucose-field-very-high: var(--glucose-very-high);
+  --glucose-field-old: oklch(0.9 0.008 264);
+  --glucose-field-none: oklch(0.955 0.006 264);
+  --glucose-field-unset: oklch(0.27 0.06 266);
+  --glucose-field-very-low-foreground: var(--glucose-very-low-foreground);
+  --glucose-field-low-foreground: var(--glucose-low-foreground);
+  --glucose-field-in-range-foreground: var(--glucose-in-range-foreground);
+  --glucose-field-high-foreground: var(--glucose-high-foreground);
+  --glucose-field-very-high-foreground: var(--glucose-very-high-foreground);
+  --glucose-field-old-foreground: oklch(0.44 0.025 264);
+  --glucose-field-none-foreground: oklch(0.44 0.025 264);
+  --glucose-field-unset-foreground: oklch(0.97 0.008 264);
 
   /* Synthetic demo data, kept apart from every clinical and outcome hue so it is never
      mistaken for a real reading or a real sync state. */
@@ -142,19 +156,13 @@
     --severity-info: oklch(0.707 0.165 254.624);
     --severity-info-foreground: oklch(0.21 0.034 264.665);
     --glucose-heatmap-outside: oklch(0.53 0.06 300);
+    --ehba1c-zone-healthy: oklch(0.72 0.15 158);
+    --ehba1c-zone-target: oklch(0.87 0.18 120);
+    --ehba1c-zone-high: oklch(0.75 0.16 55);
+    --ehba1c-zone-very-high: oklch(0.63 0.22 25);
     /* Data Exclusion - Dark Mode - slightly higher opacity for visibility on dark backgrounds */
     --data-exclusion-compression-low: rgba(255, 165, 0, 0.2);
     --data-exclusion-sensor-error: rgba(255, 0, 0, 0.15);
-
-    /* eHbA1c reference zone bands - Dark Mode - brighter and more saturated; the light-mode
-     alpha and lightness read as flat/muddy against a dark card background */
-    --ehba1c-zone-healthy: oklch(0.78 0.19 145 / 26%);
-    --ehba1c-zone-target: oklch(0.82 0.17 120 / 28%);
-    --ehba1c-zone-high: oklch(0.76 0.2 55 / 32%);
-    --ehba1c-zone-very-high: oklch(0.68 0.24 25 / 34%);
-
-    /* eHbA1c trend line - Dark Mode - a brighter, more saturated pop of the same hue */
-    --ehba1c-line: oklch(0.78 0.19 300);
 
     --entry-bolus: oklch(0.707 0.165 254.624);
     --entry-basal: oklch(0.8 0.1 248.6);
@@ -175,6 +183,26 @@
     --report-patterns: oklch(0.811 0.111 293.571);
     --report-lifestyle: oklch(0.845 0.143 164.978);
     --report-treatment: oklch(0.879 0.169 91.605);
+  }
+
+  /* The Nightscout theme is dark in both schemes, and has no .dark in the light one. */
+  .dark,
+  .nightscout-theme {
+    --glucose-field-very-low: oklch(from var(--glucose-very-low) 0.42 calc(c * 0.67) h);
+    --glucose-field-low: oklch(from var(--glucose-low) 0.46 calc(c * 0.68) h);
+    --glucose-field-in-range: oklch(from var(--glucose-in-range) 0.4 calc(c * 0.68) h);
+    --glucose-field-high: oklch(from var(--glucose-high) 0.42 calc(c * 0.92) h);
+    --glucose-field-very-high: oklch(from var(--glucose-very-high) 0.41 calc(c * 0.66) h);
+    --glucose-field-old: oklch(0.33 0.024 262);
+    --glucose-field-none: oklch(0.265 0.026 262);
+    --glucose-field-unset: oklch(0.32 0.065 266);
+    --glucose-field-very-low-foreground: oklch(0.97 0.01 200);
+    --glucose-field-low-foreground: oklch(0.97 0.01 200);
+    --glucose-field-in-range-foreground: oklch(0.97 0.01 200);
+    --glucose-field-high-foreground: oklch(0.97 0.01 200);
+    --glucose-field-very-high-foreground: oklch(0.97 0.01 200);
+    --glucose-field-old-foreground: oklch(0.8 0.015 264);
+    --glucose-field-none-foreground: oklch(0.8 0.015 264);
   }
 }
 
@@ -222,6 +250,24 @@
   --color-glucose-in-range-text: var(--glucose-in-range-text);
   --color-glucose-high-text: var(--glucose-high-text);
   --color-glucose-very-high-text: var(--glucose-very-high-text);
+
+  /* The field of the current glucose */
+  --color-glucose-field-very-low: var(--glucose-field-very-low);
+  --color-glucose-field-very-low-foreground: var(--glucose-field-very-low-foreground);
+  --color-glucose-field-low: var(--glucose-field-low);
+  --color-glucose-field-low-foreground: var(--glucose-field-low-foreground);
+  --color-glucose-field-in-range: var(--glucose-field-in-range);
+  --color-glucose-field-in-range-foreground: var(--glucose-field-in-range-foreground);
+  --color-glucose-field-high: var(--glucose-field-high);
+  --color-glucose-field-high-foreground: var(--glucose-field-high-foreground);
+  --color-glucose-field-very-high: var(--glucose-field-very-high);
+  --color-glucose-field-very-high-foreground: var(--glucose-field-very-high-foreground);
+  --color-glucose-field-old: var(--glucose-field-old);
+  --color-glucose-field-old-foreground: var(--glucose-field-old-foreground);
+  --color-glucose-field-none: var(--glucose-field-none);
+  --color-glucose-field-none-foreground: var(--glucose-field-none-foreground);
+  --color-glucose-field-unset: var(--glucose-field-unset);
+  --color-glucose-field-unset-foreground: var(--glucose-field-unset-foreground);
 
   --color-demo: var(--demo);
   --color-favorite: var(--favorite);

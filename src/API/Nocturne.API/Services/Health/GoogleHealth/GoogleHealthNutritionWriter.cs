@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Nocturne.API.Services.Audit;
+using Nocturne.API.Services.Foods;
 using Nocturne.API.Services.V4;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Constants;
@@ -62,7 +63,8 @@ public sealed class GoogleHealthNutritionWriter(
     ITenantAccessor tenant,
     IAuditContext auditContext,
     TimeProvider time,
-    ILogger<GoogleHealthNutritionWriter> logger)
+    ILogger<GoogleHealthNutritionWriter> logger,
+    ServedFoodNames? foodNames = null)
 {
     public const string Source = DataSources.GoogleHealthConnector;
 
@@ -109,7 +111,8 @@ public sealed class GoogleHealthNutritionWriter(
 
         var before = (await entries.GetBySourceExternalIdsAsync(Source, [.. byKey.Keys], ct))
             .ToDictionary(entry => entry.ExternalEntryId, StringComparer.Ordinal);
-        var stored = (await entries.UpsertAsync(imports, ct)).Entries;
+        Task<ConnectorFoodEntryUpsert> StoreAsync() => entries.UpsertAsync(imports, ct);
+        var stored = (await (foodNames?.AnnouncingFoodsAsync(StoreAsync, ct) ?? StoreAsync())).Entries;
         var linked = await LinkedIntakesAsync(stored, ct);
         var withdrawn = new List<Guid>();
         foreach (var entry in stored.Where(entry => entry.Status != ConnectorFoodEntryStatus.Deleted))
@@ -256,7 +259,7 @@ public sealed class GoogleHealthNutritionWriter(
     {
         using var system = SystemAuditScope.Push(auditContext);
         await RemoveCarbIntakesAsync(releaseEntries: false, ct);
-        await entryService.PurgeSourceAsync(await SubjectAsync(ct), Source, keepOut: false, ct);
+        await entryService.PurgeSourceAsync(await SubjectAsync(ct), Source, keepOut: false, cancellationToken: ct);
     }
 
     /// <summary>
@@ -264,7 +267,7 @@ public sealed class GoogleHealthNutritionWriter(
     /// block per entry; the carb intakes go with the source purge of the record tables.
     /// </summary>
     public async Task<int> DeleteAsync(bool allowReimport, CancellationToken ct) =>
-        await entryService.PurgeSourceAsync(await SubjectAsync(ct), Source, keepOut: !allowReimport, ct);
+        await entryService.PurgeSourceAsync(await SubjectAsync(ct), Source, keepOut: !allowReimport, cancellationToken: ct);
 
     public Task<ConnectorFoodEntryStats?> DescribeAsync(DateTime? since, DateTime last24Hours, CancellationToken ct) =>
         entries.DescribeSourceAsync(Source, since, last24Hours, ct);
@@ -376,8 +379,11 @@ public sealed class GoogleHealthNutritionWriter(
         }
 
         await entries.SetResolutionAsync([entry.Id], ConnectorFoodEntryStatus.Matched, created.Id, ct);
-        await treatmentFoods.DeleteAsync(entry.Id, ct);
-        await treatmentFoods.CreateManyAsync([LineFor(entry, created.Id)], ct);
+        await WriteLineAsync(created.Id, entry.Id, origin, async () =>
+        {
+            await treatmentFoods.DeleteAsync(entry.Id, ct);
+            await treatmentFoods.CreateManyAsync([LineFor(entry, created.Id)], ct);
+        }, ct);
         return true;
     }
 
@@ -426,7 +432,7 @@ public sealed class GoogleHealthNutritionWriter(
         if (ApplyGoogleChanges(intake, prior, entry, log))
             await carbIntakes.UpdateAsync(intake.Id, intake, origin, ct);
         if (LineChanged(prior, entry))
-            await treatmentFoods.UpdateAsync(LineFor(entry, intake.Id), ct);
+            await WriteLineAsync(intake.Id, entry.Id, origin, () => treatmentFoods.UpdateAsync(LineFor(entry, intake.Id), ct), ct);
     }
 
     /// <summary>
@@ -450,8 +456,16 @@ public sealed class GoogleHealthNutritionWriter(
         }
 
         if (LineChanged(prior, entry))
-            await treatmentFoods.UpdateAsync(LineFor(entry, stored.Id), ct);
+            await WriteLineAsync(stored.Id, entry.Id, origin, () => treatmentFoods.UpdateAsync(LineFor(entry, stored.Id), ct), ct);
     }
+
+    /// <summary>
+    /// Runs <paramref name="write"/>, which writes the food line of the entry <paramref name="entryId"/> on
+    /// <paramref name="intakeId"/> after the carbs clients were told of, and tells them of its food. As of the carbs, they
+    /// are told nothing of a backfill.
+    /// </summary>
+    private Task WriteLineAsync(Guid intakeId, Guid entryId, WriteOrigin origin, Func<Task> write, CancellationToken ct) =>
+        foodNames is null || origin != WriteOrigin.Live ? write() : foodNames.AnnouncingLineAsync(intakeId, entryId, write, ct);
 
     /// <summary>Sets each field of <paramref name="intake"/> Google changed since <paramref name="prior"/>; whether any was.</summary>
     private static bool ApplyGoogleChanges(

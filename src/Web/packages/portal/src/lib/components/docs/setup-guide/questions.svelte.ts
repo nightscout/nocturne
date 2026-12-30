@@ -1,0 +1,581 @@
+import Backpack from "@lucide/svelte/icons/backpack";
+import BellOff from "@lucide/svelte/icons/bell-off";
+import BedDouble from "@lucide/svelte/icons/bed-double";
+import CircleSlash from "@lucide/svelte/icons/circle-slash";
+import Cloud from "@lucide/svelte/icons/cloud";
+import Droplet from "@lucide/svelte/icons/droplet";
+import HandHelping from "@lucide/svelte/icons/hand-helping";
+import HeartHandshake from "@lucide/svelte/icons/heart-handshake";
+import House from "@lucide/svelte/icons/house";
+import Laptop from "@lucide/svelte/icons/laptop";
+import Pen from "@lucide/svelte/icons/pen";
+import RadioReceiver from "@lucide/svelte/icons/radio-receiver";
+import Server from "@lucide/svelte/icons/server";
+import Smartphone from "@lucide/svelte/icons/smartphone";
+import Sprout from "@lucide/svelte/icons/sprout";
+import Stethoscope from "@lucide/svelte/icons/stethoscope";
+import Syringe from "@lucide/svelte/icons/syringe";
+import User from "@lucide/svelte/icons/user";
+import Users from "@lucide/svelte/icons/users";
+import { installPlaces } from "../install/install-places.svelte.js";
+import { deviceLook, lookOf } from "./looks.js";
+import { matrix, type PumpId } from "./matrix.js";
+import {
+  productOfSystem,
+  systemOptions,
+  type Question as Asked,
+  type SystemOption,
+} from "./plan.js";
+import {
+  CHAT_APPS,
+  PUMP_ACCOUNT,
+  SENSOR_ACCOUNT,
+  product,
+  type ProductId,
+  onlyPhone,
+} from "./products.js";
+import { QUESTION_IDS, type Option, type Question, type QuestionId } from "./types.js";
+
+/** What the wording and the options of a question depend on. */
+export interface Asker {
+  /** The person who reads the guide has the diabetes. */
+  readonly self: boolean;
+  /** The name to print, or empty. */
+  readonly name: string;
+  readonly pump: PumpId | undefined;
+  readonly places: readonly PlaceId[];
+  /** The apps that can bring the glucose of the sensor, when the plan asks for one. */
+  readonly sensorApps: readonly ProductId[];
+  /** The chat apps for alerts, the first one first. */
+  readonly chats: readonly ProductId[];
+  /** The site is there already. */
+  readonly hasSite: boolean;
+}
+
+/** One sentence for each reader, so a translator gets whole sentences. */
+export function voice(
+  { self, name }: Pick<Asker, "self" | "name">,
+  mine: string,
+  named: string,
+  other: string
+): string {
+  if (self) return mine;
+  return name ? named : other;
+}
+
+/** The question of the guide that answers what the plan asks. */
+export const QUESTION_OF: Readonly<Record<Asked, QuestionId>> = {
+  hosting: "hosting",
+  sensor: "glucose",
+  "sensor-app": "app",
+  pump: "pump",
+  system: "runner",
+};
+
+export const PLACE_IDS = ["phone", "bed", "computer", "home"] as const;
+export type PlaceId = (typeof PLACE_IDS)[number];
+
+/** What a person can use in each place. The place comes first, and the names of products after it. */
+export const DISPLAYS: Readonly<Record<PlaceId, readonly ProductId[]>> = {
+  phone: ["phone-browser", "loopfollow", "prelude", "sugarmate", "nightwatch"],
+  bed: ["clock", "sugarpixel"],
+  computer: ["browser-extension", "windows-widget", "windows-tray"],
+  home: ["alexa", "homeassistant"],
+};
+
+/** The way in that fits each kind of person, as the docs about sharing pair them. */
+export const PEOPLE = {
+  family: "member-account",
+  school: "member-account",
+  clinic: "guest-link",
+} as const satisfies Record<string, ProductId>;
+
+export const wayInOf = (person: string): ProductId | undefined =>
+  Object.entries(PEOPLE).find(([id]) => id === person)?.[1];
+
+const words = (...parts: (string | readonly string[] | undefined)[]) =>
+  parts.flatMap((part) => part ?? []).join(" ");
+
+const wordsOf = (id: ProductId | null) =>
+  id ? words(product(id).name, product(id).searchTerms) : undefined;
+
+function sensors(): Option[] {
+  return [
+    ...matrix.sensors.map(({ id, name, maker }) => ({
+      id,
+      title: name,
+      description:
+        SENSOR_ACCOUNT[id] === null
+          ? "Nobody checked yet that Nocturne can read it directly."
+          : undefined,
+      search: words("cgm", maker, wordsOf(SENSOR_ACCOUNT[id])),
+      ...deviceLook("sensor", id),
+    })),
+    {
+      id: "meter",
+      title: "A meter with test strips",
+      description: "You enter each value. Nocturne cannot alert you about them.",
+      icon: Droplet,
+      search: "finger prick bg",
+    },
+  ];
+}
+
+function pumps(): Option[] {
+  return matrix.pumps.map(({ id, name, maker }) => ({
+    id,
+    title: name,
+    search: words(maker, wordsOf(PUMP_ACCOUNT[id])),
+    ...deviceLook("pump", id),
+  }));
+}
+
+function platformText(id: ProductId): string | undefined {
+  const phone = onlyPhone(id);
+  if (phone === undefined) return undefined;
+  return phone === "iphone" ? "An iPhone app" : "An Android app";
+}
+
+function runner(pump: PumpId, option: SystemOption): Option {
+  switch (option.kind) {
+    case "by-hand":
+      return {
+        id: option.id,
+        title: "No automation",
+        description: "The pump does what a person sets on it.",
+        icon: Syringe,
+        search: "manual by hand",
+      };
+    case "own-automation":
+      return {
+        id: option.id,
+        title: option.name ?? option.id,
+        description: "The automation of the pump or its app",
+        icon: RadioReceiver,
+        search: "automatic itself",
+      };
+    default: {
+      const app = productOfSystem(pump, option.id);
+      return {
+        id: option.id,
+        title: option.name ?? option.id,
+        description: app ? platformText(app) : undefined,
+        search: words("diy open source", wordsOf(app)),
+        ...(app ? lookOf(app, "app") : { icon: Smartphone }),
+      };
+    }
+  }
+}
+
+const app = (id: ProductId): Option => ({
+  id,
+  title: product(id).name,
+  description: platformText(id),
+  search: wordsOf(id),
+  ...lookOf(id, "app"),
+});
+
+function displayText(id: ProductId): string | undefined {
+  switch (id) {
+    case "phone-browser":
+      return "There is no app to install.";
+    case "clock":
+      return "Nocturne on a spare phone or tablet";
+    case "sugarpixel":
+      return "A glucose display that you buy";
+    case "loopfollow":
+      return "An app for followers";
+    default:
+      return product(id).support === "not-yet" ? "Not yet in Nocturne" : platformText(id);
+  }
+}
+
+function displays(places: readonly PlaceId[]): Option[] {
+  const headings: Record<PlaceId, string> = {
+    phone: "On a phone",
+    bed: "Beside the bed",
+    computer: "On a computer",
+    home: "At home",
+  };
+  return PLACE_IDS.filter((place) => places.includes(place)).flatMap((place) =>
+    DISPLAYS[place].map((id) => ({
+      id,
+      group: headings[place],
+      title: product(id).name,
+      description: displayText(id),
+      search: wordsOf(id),
+      ...lookOf(id, "view"),
+    }))
+  );
+}
+
+const matches = (option: Option, term: string) =>
+  words(option.title, option.description, option.search).toLowerCase().includes(term);
+
+/** The options that have the words of a search in them. An empty search has all of them. */
+export function searched(options: readonly Option[], query: string): Option[] {
+  const term = query.trim().toLowerCase();
+  return options.filter((option) => matches(option, term));
+}
+
+/** An answer of another question, also of one that is not asked before an earlier answer. */
+export function answerElsewhere(
+  id: QuestionId,
+  query: string,
+  asker: Asker
+): { title: string; question: string } | undefined {
+  const askers = matrix.pumps.map((pump) => ({ ...asker, pump: pump.id, places: PLACE_IDS }));
+  const questions = QUESTION_IDS.filter((other) => other !== id && other !== "app").flatMap(
+    (other) =>
+      (other === "runner" ? askers : askers.slice(0, 1)).map((each) => question(other, each))
+  );
+  const term = query.trim().toLowerCase();
+  const all = questions.flatMap(({ title, options }) =>
+    searched(options, term).map((option) => ({ title: option.title, question: title }))
+  );
+  // The words of an account also find the devices behind it, so a name that fits comes first.
+  return all.find(({ title }) => title.toLowerCase().includes(term)) ?? all[0];
+}
+
+/** What a person can still do when a search finds no answer in any question. */
+export function noAnswerText(id: QuestionId): string {
+  return id === "glucose"
+    ? "The guide does not know a sensor with that name. You can prepare your site, but the guide cannot connect the sensor."
+    : "There is no answer with that name. You can continue without it, and the rest of the guide works.";
+}
+
+export function question(id: QuestionId, asker: Asker): Question {
+  const { pump } = asker;
+  switch (id) {
+    case "who":
+      // The three answers of Nocturne's own setup (`WhoFor.svelte`), which asks this again.
+      return {
+        id,
+        topic: "who",
+        title: "Who is this setup for?",
+        options: [
+          { id: "self", title: "Me", description: "I have diabetes.", icon: User },
+          {
+            id: "caregiver",
+            title: "Someone I care for",
+            description: "A child, partner, or parent.",
+            icon: HeartHandshake,
+            search: "son daughter",
+          },
+          {
+            id: "helper",
+            title: "I'm setting it up for someone else",
+            description: "I will hand it over to them when it is ready.",
+            icon: HandHelping,
+            search: "friend patient",
+          },
+        ],
+        help: [
+          "Think of the person whose glucose you want to see.",
+          "If that is you, select Me. Without an answer, the guide speaks to you as that person.",
+        ],
+      };
+    case "start":
+      return {
+        id,
+        topic: "start",
+        title: "Do you use Nocturne or Nightscout now?",
+        options: [
+          { id: "new", title: "No, I am new to both", icon: Sprout },
+          {
+            id: "nightscout",
+            title: "I use Nightscout",
+            description: "It stays on while you try Nocturne.",
+            logo: "nightscout",
+            search: "ns cgm in the cloud",
+          },
+          {
+            id: "nocturne",
+            title: "I have a Nocturne site",
+            description: "You want to connect more to it.",
+            logo: "nocturne",
+          },
+          {
+            id: "both",
+            title: "I have both",
+            description: "Your Nocturne site does not replace Nightscout yet.",
+            logo: "nocturne",
+            search: "nightscout ns",
+          },
+        ],
+        help: [
+          "Both are websites that show glucose. If you do not know the names, you are new to both.",
+          "Without an answer, the plan starts from the beginning.",
+        ],
+      };
+    case "glucose":
+      return {
+        id,
+        topic: "glucose",
+        title: voice(
+          asker,
+          "What measures your glucose?",
+          `What measures ${asker.name}'s glucose?`,
+          "What measures their glucose?"
+        ),
+        options: sensors(),
+        help: [
+          "Look at the box of the sensor, or at the app that shows the glucose.",
+          "Without an answer, the plan can prepare your site, but it cannot connect the sensor. You can answer later.",
+        ],
+      };
+    case "phone":
+      return {
+        id,
+        topic: "glucose",
+        title: "Which phone shows the readings?",
+        options: [
+          { id: "iphone", title: "An iPhone", icon: Smartphone, search: "apple ios" },
+          {
+            id: "android",
+            title: "An Android phone",
+            icon: Smartphone,
+            search: "samsung pixel google",
+          },
+          {
+            id: "none",
+            title: "No phone",
+            description: "A receiver or a reader shows them.",
+            icon: RadioReceiver,
+          },
+        ],
+        help: [
+          "Nocturne gets the readings of most sensors from the app on a phone, and not from a receiver or a reader.",
+          "If the back of the phone has an apple on it, it is an iPhone. Other phones are usually Android.",
+          "Without an answer, the steps say only “the phone”.",
+        ],
+      };
+    case "app":
+      return {
+        id,
+        topic: "glucose",
+        title: "Which app shows the readings?",
+        options: asker.sensorApps.map(app),
+        help: [
+          "Look at the phone that shows the glucose. The name of the app is below its icon.",
+          "Without an answer, the plan cannot connect the sensor. You can answer later.",
+        ],
+      };
+    case "insulin":
+      return {
+        id,
+        topic: "insulin",
+        title: voice(
+          asker,
+          "How do you take insulin?",
+          `How does ${asker.name} take insulin?`,
+          "How do they take insulin?"
+        ),
+        options: [
+          { id: "pump", title: "With a pump", icon: RadioReceiver, search: "pod tube" },
+          { id: "pen", title: "With a pen or a syringe", icon: Pen, search: "mdi injection" },
+          { id: "none", title: "No insulin", icon: CircleSlash },
+        ],
+        help: [
+          "A pump stays on the body and gives insulin by itself. A pen or a syringe is used for each dose.",
+          "Without an answer, the plan sets up glucose only. You can add insulin later.",
+        ],
+      };
+    case "pump":
+      return {
+        id,
+        topic: "insulin",
+        title: "Which pump is it?",
+        options: pumps(),
+        help: [
+          "The name is on the pump, or on the first screen of its app.",
+          "Without an answer, the plan sets up glucose only. You can add the pump later.",
+        ],
+      };
+    case "runner":
+      return {
+        id,
+        topic: "insulin",
+        title: "What runs the pump?",
+        lead: "This tells the guide which app or account has the data of the pump.",
+        options: pump ? systemOptions(pump).map((option) => runner(pump, option)) : [],
+        help: [
+          "If a person built a special app for the pump, select the name of that app.",
+          "Without an answer, the plan sets up glucose only. You can answer later.",
+        ],
+      };
+    case "places":
+      return {
+        id,
+        topic: "places",
+        title: "Where do you want to see the glucose?",
+        lead: "Select all the places that you want.",
+        several: true,
+        options: [
+          { id: "phone", title: "On a phone", icon: Smartphone, search: "mobile" },
+          { id: "bed", title: "Beside the bed", icon: BedDouble, search: "night bedroom clock" },
+          { id: "computer", title: "On a computer", icon: Laptop, search: "desktop work" },
+          {
+            id: "home",
+            title: "At home",
+            description: "With a speaker, or in a smart home",
+            icon: House,
+            search: "voice",
+          },
+        ],
+        help: [
+          "Start with one place. A phone is a good first one.",
+          "Without an answer, you see glucose on your Nocturne site. You can add places later.",
+        ],
+      };
+    case "displays":
+      return {
+        id,
+        topic: "places",
+        title: "What do you want to use there?",
+        lead: "Select the things that you have, or that you want to try.",
+        several: true,
+        options: displays(asker.places),
+        help: [
+          "You do not need to buy anything. A browser shows your Nocturne site on each device.",
+          "Without an answer, you see glucose on your Nocturne site. You can add things later.",
+        ],
+      };
+    case "people":
+      return {
+        id,
+        topic: "people",
+        title: "Who else wants to see it?",
+        lead: "Each person gets their own access. You can remove it at any time.",
+        several: true,
+        options: [
+          {
+            id: "family",
+            title: "Family or friends",
+            icon: Users,
+            search: "partner parent grandparent",
+          },
+          { id: "school", title: "School or childcare", icon: Backpack, search: "nurse teacher" },
+          {
+            id: "clinic",
+            title: "A care team",
+            description: "A link for one visit. It works one time and stops after 48 hours.",
+            icon: Stethoscope,
+            search: "doctor clinic nurse",
+          },
+          { id: "nobody", title: "Nobody else", icon: User, alone: true },
+        ],
+        help: [
+          "You can invite people on any day after the setup. A care team that needs access for a longer time can get an account too.",
+          "Without an answer, the plan invites nobody.",
+        ],
+      };
+    case "chat":
+      return {
+        id,
+        title:
+          asker.chats.length > 0
+            ? "Which chat apps do you want for alerts?"
+            : "Do you also want alerts in a chat app?",
+        lead:
+          asker.chats.length > 0
+            ? "You can add another app, or clear one that you do not want."
+            : "Select one app. You can add another one later.",
+        // The first time, one app is sufficient to start.
+        several: asker.chats.length > 0,
+        options: [
+          ...CHAT_APPS.map((id) => ({
+            id,
+            title: product(id).name,
+            description: product(id).limits.includes("message-window")
+              ? "An alert can fail 24 hours after your last message."
+              : undefined,
+            search: wordsOf(id),
+            ...lookOf(id, "alert"),
+          })),
+          {
+            id: "not-now",
+            title: "Not now",
+            icon: BellOff,
+            alone: true,
+          },
+        ],
+        help: [
+          "Select an app that you use each day and that can make a sound at night. If you use none of them, select “Not now”.",
+          "A chat app needs a bot. A provider runs it for you. On your own server, you set it up first.",
+          "To change the answer later, open your plan and select “Change an answer”.",
+        ],
+      };
+    case "hosting":
+      if (asker.hasSite) {
+        return {
+          id,
+          topic: "hosting",
+          title: "Where does your Nocturne run?",
+          lead: "The alerts in a chat app need a bot, and the answer says who sets it up.",
+          options: [
+            { id: "hosted", title: "A provider runs it", icon: Cloud, search: "managed cloud" },
+            {
+              id: "self-hosted",
+              title: "It runs on my own server",
+              icon: Server,
+              search: "self-host docker raspberry pi vps linux",
+            },
+          ],
+          help: [
+            "If you signed up on a website and installed nothing, a provider runs it.",
+            "Without an answer, the plan cannot say how the bot gets on the server.",
+          ],
+        };
+      }
+      return {
+        id,
+        topic: "hosting",
+        title: "Where will your Nocturne run?",
+        lead: "Nocturne is a website of your own. It needs a computer that is always on.",
+        options: [
+          {
+            id: "hosted",
+            title: "A provider runs it",
+            description: "You sign up, and the provider stores the data.",
+            facts: [
+              "Cost: the provider sets the price.",
+              "Time: you install nothing.",
+              "Later: the provider nocturne.run does the updates and the backups. For another one, read its page.",
+            ],
+            icon: Cloud,
+            search: "managed hosted cloud",
+          },
+          {
+            id: "self-hosted",
+            title: "I run it on my own server",
+            description: "You install it, and the data stays on your server.",
+            facts: [
+              "Cost: from nothing to a monthly price for a rented server.",
+              "Time: longer than with a provider, because you install it.",
+              "Later: on most servers, Nocturne updates itself. In Home Assistant, you install each update. The backups and the rest of the server are your job.",
+            ],
+            icon: Server,
+            search: "self-host docker raspberry pi vps linux",
+          },
+        ],
+        help: [
+          "If you do not know what a server is, a provider is the shorter way.",
+          "Without an answer, the plan stops before the site. You can answer later.",
+        ],
+      };
+    case "server":
+      return {
+        id,
+        topic: "hosting",
+        title: "Which server do you have?",
+        lead: "The guide selects an installation guide from your answer.",
+        options: installPlaces(),
+        help: [
+          "If you do not know, you probably have no server. A provider can run Nocturne for you, or you can make a free server at Oracle Cloud.",
+          "If you rented a server or use a Raspberry Pi, select A Linux server.",
+          "If you skip this question, the plan makes a free server at Oracle Cloud.",
+        ],
+      };
+  }
+}

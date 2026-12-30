@@ -25,8 +25,8 @@ public interface ISensorSessionInferenceService
     Task InferHistoryAsync(PatientDevice device, CancellationToken ct = default);
 
     /// <summary>
-    /// Withdraws every inferred start of <paramref name="device"/>, before its registration is
-    /// deleted and they can no longer be told from any other device's.
+    /// Withdraws every inferred start of <paramref name="device"/>, which was deleted. The starts name it for as long as
+    /// its row is kept.
     /// </summary>
     Task ForgetDeviceAsync(PatientDevice device, CancellationToken ct = default);
 

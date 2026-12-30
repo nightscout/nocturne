@@ -17,6 +17,7 @@ public static class BolusCalculationMapper
     {
         return new BolusCalculationEntity
         {
+            EditedFields = model.EditedFields,
             BloodGlucoseInput = model.BloodGlucoseInput,
             BloodGlucoseInputSource = model.BloodGlucoseInputSource,
             CarbInput = model.CarbInput,
@@ -43,6 +44,7 @@ public static class BolusCalculationMapper
     {
         return new BolusCalculation
         {
+            EditedFields = entity.EditedFields,
             BloodGlucoseInput = entity.BloodGlucoseInput,
             BloodGlucoseInputSource = entity.BloodGlucoseInputSource,
             CarbInput = entity.CarbInput,

@@ -32,6 +32,12 @@ public sealed record TenantMemberRecord(
     DateTime SysCreatedAt,
     IReadOnlyList<TenantMemberReasonRecord> Reasons)
 {
+    /// <summary>The pause of the membership; null when it is not paused.</summary>
+    public MembershipPause? Pause { get; init; }
+
+    /// <summary>Whether the member holds a reason from a team, beside a direct one or not, in force or not.</summary>
+    public bool IsOfTeam => HeldReasons.Any(r => r.Kind == MembershipReasonKind.Team);
+
     /// <summary>
     /// The reasons the member holds, as the writer reads them: one direct reason equal to the row when
     /// every stored reason is direct or none is stored, since the row wins over a direct reason
@@ -152,7 +158,15 @@ public sealed record NewTenantMember(
 
     /// <summary>The subject who let them in: the invite's maker, or the approver of a request; null otherwise.</summary>
     public required Guid? By { get; init; }
+
+    /// <summary>The pause the membership starts with, for one that replaces a paused one; null otherwise.</summary>
+    public MembershipPause? Pause { get; init; }
 }
+
+/// <summary>
+/// The pause of a membership: since when, in UTC, and who paused it, null for a credential held to no membership.
+/// </summary>
+public sealed record MembershipPause(DateTime At, Guid? By);
 
 /// <summary>How a subject became a member of a tenant.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter<MembershipJoinHow>))]
@@ -244,11 +258,21 @@ public sealed record NewTenantRole(
 public sealed record TenantRoleEdit(string Name, string Slug, string? Description, IReadOnlyList<string> Permissions)
 {
     /// <summary>
-    /// The role's permissions when the edit was judged, so the write applies only the change from them
-    /// (<see cref="PermissionEdit.Onto"/>). Null to write <see cref="Permissions"/> as they are.
+    /// The role the edit was made from, so the write applies only the change from it: a name or a description equal
+    /// to the one read stays as it is stored, and so does each permission the edit neither adds nor removes
+    /// (<see cref="PermissionEdit.Onto"/>). Null to write the edit as it is.
     /// </summary>
-    public IReadOnlyList<string>? ReadPermissions { get; init; }
+    public TenantRoleRead? Read { get; init; }
+
+    /// <summary>
+    /// Whether the editor may make the edit to a role that holds the permissions it is given, asked under the locks of
+    /// the write. Null asks nothing.
+    /// </summary>
+    public Func<IReadOnlyList<string>, bool>? Allows { get; init; }
 }
+
+/// <summary>What an editor of a role saw of it.</summary>
+public sealed record TenantRoleRead(string Name, string? Description, IReadOnlyList<string> Permissions);
 
 /// <summary>What an edit of a member's direct permissions found.</summary>
 public enum DirectPermissionEditOutcome
@@ -276,6 +300,9 @@ public enum RoleChangeOutcome
 
     /// <summary>A member holds no permission but those the role gives, so it may not be deleted.</summary>
     LeavesMembersWithNone,
+
+    /// <summary>The editor may not make the edit to the role as it is now (<see cref="TenantRoleEdit.Allows"/>).</summary>
+    NotAllowed,
 }
 
 /// <summary>What a role edit found, and the role after it when it changed.</summary>
@@ -402,6 +429,27 @@ public sealed record DirectReasonRemoval(OwnerGuardedChange Outcome, bool Member
 /// end was widened, cleared or left as it was. What the member made outlives that end until it is capped there.
 /// </param>
 public sealed record AccessEndChange(OwnerGuardedChange Outcome, DateTime? AccessEndLoweredTo);
+
+/// <summary>What pausing or resuming a membership did.</summary>
+public enum MemberPauseOutcome
+{
+    /// <summary>The membership is as asked, also when it already was.</summary>
+    Done,
+
+    NotFound,
+
+    /// <summary>The caller may not pause or resume the member as they are now, so nothing was changed.</summary>
+    NotAllowed,
+
+    /// <summary>The member is an owner, who cannot be paused.</summary>
+    Owner,
+
+    /// <summary>The member is a system subject, which cannot be paused.</summary>
+    SystemSubject,
+
+    /// <summary>The member reaches the site through a team, and the caller is not an owner of it.</summary>
+    OwnerOnly,
+}
 
 /// <summary>What a membership change that may not leave the tenant without an owner found.</summary>
 public enum OwnerGuardedChange

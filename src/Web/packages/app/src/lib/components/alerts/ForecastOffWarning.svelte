@@ -1,5 +1,6 @@
 <script lang="ts">
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
+  import { untrack } from "svelte";
   import { Debounced } from "runed";
   import { AlertForecastUse } from "@nocturne/api-client";
   import * as Alert from "#lib/components/ui/alert/index.js";
@@ -23,8 +24,10 @@
 
   let warning: Props = $props();
 
+  // Kept outside the derived for the reason `heldQuery` in current-glucose-status gives.
+  const status = getPredictionStatus({});
   // The server says which setting the forecast lacks; null while it runs or is not set up.
-  const missing = $derived(getPredictionStatus({}).current?.missingSetting ?? null);
+  const missing = $derived(status.current?.missingSetting ?? null);
 
   const tree = $derived(warning.inline ? null : JSON.stringify(stripEditorFields(warning.node)));
   // One question once the person stops editing, not one per keystroke.
@@ -41,7 +44,8 @@
       return;
     }
     const ask = ++asked;
-    void classifyForecastUse({ condition: JSON.parse(condition) }).then(
+    // Untracked for the reason CustomReportQuery gives.
+    void untrack(() => classifyForecastUse({ condition: JSON.parse(condition) })).then(
       (answer) => {
         if (ask === asked) use = answer.forecastUse ?? AlertForecastUse.None;
       },

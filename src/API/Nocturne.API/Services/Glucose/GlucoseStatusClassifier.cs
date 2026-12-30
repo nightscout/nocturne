@@ -17,7 +17,7 @@ namespace Nocturne.API.Services.Glucose;
 public interface IGlucoseStatusClassifier
 {
     /// <summary>Configured thresholds, before any tenant rule overrides them.</summary>
-    TenantOverviewThresholds Defaults { get; }
+    GlucoseStatusBounds Defaults { get; }
 
     /// <summary>How old a reading may be before <see cref="Classify"/> returns <see cref="GlucoseStatus.Stale"/>.</summary>
     TimeSpan StaleAfter { get; }
@@ -34,7 +34,7 @@ public interface IGlucoseStatusClassifier
     /// thresholds would tell the target, so a rule whose limit names it is left out, as it is when the target is unknown.</param>
     /// <param name="nowUtc">The instant whose target is in effect.</param>
     /// <param name="ct">Stops the read.</param>
-    Task<TenantOverviewThresholds> ResolveThresholdsAsync(
+    Task<GlucoseStatusBounds> ResolveThresholdsAsync(
         IEnumerable<AlertRuleSnapshot> enabledRules, ITargetRangeResolver? targets, DateTime nowUtc, CancellationToken ct);
 
     /// <summary>
@@ -45,7 +45,7 @@ public interface IGlucoseStatusClassifier
         double? mgdl,
         DateTime? readingTimestamp,
         DateTime? lastReadingAt,
-        TenantOverviewThresholds thresholds,
+        GlucoseStatusBounds bounds,
         DateTime nowUtc);
 }
 
@@ -72,11 +72,11 @@ public static class GlucoseStatusClassifierExtensions
     {
         try
         {
-            var thresholds = reader.IsShare || !mayReadAlertRules
+            var bounds = reader.IsShare || !mayReadAlertRules
                 ? classifier.Defaults
                 : await classifier.ResolveThresholdsAsync(
                     await alertRepository.GetEnabledRulesAsync(cancellationToken), targets: null, nowUtc, cancellationToken);
-            return classifier.Classify(mgdl, readingTimestamp, lastReadingAt: null, thresholds, nowUtc);
+            return classifier.Classify(mgdl, readingTimestamp, lastReadingAt: null, bounds, nowUtc);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -93,19 +93,22 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
 
     public GlucoseStatusClassifier(IConfiguration configuration, ILogger<GlucoseStatusClassifier> logger)
     {
-        Defaults = new TenantOverviewThresholds(
-            UrgentLow: configuration.GetValue("Thresholds:BgLow", ApplicationConstants.Web.Thresholds.BgLow),
-            Low: configuration.GetValue("Thresholds:BgTargetBottom", ApplicationConstants.Web.Thresholds.BgTargetBottom),
-            High: configuration.GetValue("Thresholds:BgTargetTop", ApplicationConstants.Web.Thresholds.BgTargetTop),
-            UrgentHigh: configuration.GetValue("Thresholds:BgHigh", ApplicationConstants.Web.Thresholds.BgHigh));
+        Defaults = new GlucoseStatusBounds(
+            UrgentLow: Configured("<", "Thresholds:BgLow", ApplicationConstants.Web.Thresholds.BgLow),
+            Low: Configured("<", "Thresholds:BgTargetBottom", ApplicationConstants.Web.Thresholds.BgTargetBottom),
+            High: Configured(">", "Thresholds:BgTargetTop", ApplicationConstants.Web.Thresholds.BgTargetTop),
+            UrgentHigh: Configured(">", "Thresholds:BgHigh", ApplicationConstants.Web.Thresholds.BgHigh));
+
+        GlucoseStatusBound Configured(string @operator, string key, double fallback) =>
+            GlucoseStatusBound.Of(@operator, configuration.GetValue(key, fallback));
         _logger = logger;
     }
 
-    public TenantOverviewThresholds Defaults { get; }
+    public GlucoseStatusBounds Defaults { get; }
 
     public TimeSpan StaleAfter { get; } = TimeSpan.FromMinutes(GlucoseConstants.StaleAfterMinutes);
 
-    public async Task<TenantOverviewThresholds> ResolveThresholdsAsync(
+    public async Task<GlucoseStatusBounds> ResolveThresholdsAsync(
         IEnumerable<AlertRuleSnapshot> enabledRules, ITargetRangeResolver? targets, DateTime nowUtc, CancellationToken ct)
     {
         var rules = ParseThresholdRules(enabledRules.Where(r => r.ConditionType == AlertConditionType.Threshold)).ToList();
@@ -118,7 +121,7 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
             from rule in rules
             let limit = LimitOf(rule.Condition, target)
             where limit is not null
-            select (rule.Direction, (double)limit.Value, rule.Severity));
+            select (rule.Condition.Operator, (double)limit.Value, rule.Severity));
     }
 
     /// <summary>The target in effect; null when there is none or it cannot be read, as the alert engine has it.</summary>
@@ -150,11 +153,11 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
         double? mgdl,
         DateTime? readingTimestamp,
         DateTime? lastReadingAt,
-        TenantOverviewThresholds thresholds,
+        GlucoseStatusBounds bounds,
         DateTime nowUtc) =>
-        Classify(mgdl, readingTimestamp, lastReadingAt, thresholds, StaleAfter, nowUtc);
+        Classify(mgdl, readingTimestamp, lastReadingAt, bounds, StaleAfter, nowUtc);
 
-    private IEnumerable<(string Direction, ThresholdCondition Condition, AlertRuleSeverity Severity)> ParseThresholdRules(
+    private IEnumerable<(ThresholdCondition Condition, AlertRuleSeverity Severity)> ParseThresholdRules(
         IEnumerable<AlertRuleSnapshot> rules)
     {
         foreach (var rule in rules)
@@ -172,96 +175,91 @@ public class GlucoseStatusClassifier : IGlucoseStatusClassifier
 
             // An `==` threshold, or one whose operator is absent (STJ materializes the record
             // with a null Operator), alerts on neither side and cannot be bucketed.
-            if (condition is null || ThresholdSide.Of(condition.Operator) is not { } direction)
+            if (condition is null || ThresholdSide.Of(condition.Operator) is null)
             {
                 if (condition is not null)
                     _logger.LogWarning("Threshold rule {RuleId} alerts on neither side; skipped", rule.Id);
                 continue;
             }
 
-            yield return (direction, condition, rule.Severity);
+            yield return (condition, rule.Severity);
         }
     }
 
     /// <summary>
     /// Overrides configuration defaults from the tenant's enabled threshold rules.
     /// Multiple rules in the same bucket resolve to the most conservative value
-    /// (below: highest, above: lowest); urgent bounds are then clamped so
-    /// UrgentLow &lt;= Low and High &lt;= UrgentHigh, and finally Low is clamped
-    /// to High so the in-range band cannot invert.
+    /// (below: highest, above: lowest). The bounds stay in order, from UrgentLow up to
+    /// UrgentHigh: a critical rule's limit moves the bounds inside it, so a reading beyond
+    /// it shows as urgent, and a configured urgent bound gives way to the others. Where a low
+    /// and a high limit cross, the low one gives way. A bound keeps whether its rule includes
+    /// the limit, so a reading has the status of the alert it opens.
     /// </summary>
-    internal static TenantOverviewThresholds ResolveThresholds(
-        TenantOverviewThresholds defaults,
-        IEnumerable<(string Direction, double Value, AlertRuleSeverity Severity)> rules)
+    internal static GlucoseStatusBounds ResolveThresholds(
+        GlucoseStatusBounds defaults,
+        IEnumerable<(string Operator, double Value, AlertRuleSeverity Severity)> rules)
     {
-        double? urgentLow = null, low = null, high = null, urgentHigh = null;
+        GlucoseStatusBound? urgentLow = null, low = null, high = null, urgentHigh = null;
 
-        foreach (var (direction, value, severity) in rules)
+        foreach (var (@operator, value, severity) in rules)
         {
-            if (string.IsNullOrEmpty(direction)) continue;
-
-            switch (direction, severity)
+            var bound = GlucoseStatusBound.Of(@operator, value);
+            switch (ThresholdSide.Of(@operator), severity)
             {
-                case ("below", AlertRuleSeverity.Critical):
-                    urgentLow = Math.Max(urgentLow ?? double.MinValue, value);
+                case (ThresholdSide.Below, AlertRuleSeverity.Critical):
+                    urgentLow = GlucoseStatusBound.Higher(urgentLow ?? bound, bound);
                     break;
-                case ("below", _):
-                    low = Math.Max(low ?? double.MinValue, value);
+                case (ThresholdSide.Below, _):
+                    low = GlucoseStatusBound.Higher(low ?? bound, bound);
                     break;
-                case ("above", AlertRuleSeverity.Critical):
-                    urgentHigh = Math.Min(urgentHigh ?? double.MaxValue, value);
+                case (ThresholdSide.Above, AlertRuleSeverity.Critical):
+                    urgentHigh = GlucoseStatusBound.Lower(urgentHigh ?? bound, bound);
                     break;
-                case ("above", _):
-                    high = Math.Min(high ?? double.MaxValue, value);
+                case (ThresholdSide.Above, _):
+                    high = GlucoseStatusBound.Lower(high ?? bound, bound);
                     break;
             }
         }
 
-        var resolved = new TenantOverviewThresholds(
-            urgentLow ?? defaults.UrgentLow,
-            low ?? defaults.Low,
-            high ?? defaults.High,
-            urgentHigh ?? defaults.UrgentHigh);
+        if (urgentLow is { } criticalLow && urgentHigh is { } criticalHigh)
+            urgentLow = GlucoseStatusBound.Lower(criticalLow, criticalHigh);
 
-        resolved = resolved with
+        GlucoseStatusBound WithinCritical(GlucoseStatusBound bound)
         {
-            UrgentLow = Math.Min(resolved.UrgentLow, resolved.Low),
-            UrgentHigh = Math.Max(resolved.UrgentHigh, resolved.High),
-        };
+            var raised = GlucoseStatusBound.Higher(bound, urgentLow ?? bound);
+            return GlucoseStatusBound.Lower(raised, urgentHigh ?? raised);
+        }
 
-        // A "below" rule above the high bound (e.g. below-200 with High=180) would invert
-        // the in-range band; keep Low <= High (and UrgentLow <= the clamped Low) so
-        // classification stays ordered.
-        var clampedLow = Math.Min(resolved.Low, resolved.High);
-        return resolved with
-        {
-            Low = clampedLow,
-            UrgentLow = Math.Min(resolved.UrgentLow, clampedLow),
-        };
+        var resolvedHigh = WithinCritical(high ?? defaults.High);
+        var resolvedLow = GlucoseStatusBound.Lower(WithinCritical(low ?? defaults.Low), resolvedHigh);
+        return new GlucoseStatusBounds(
+            GlucoseStatusBound.Lower(urgentLow ?? defaults.UrgentLow, resolvedLow),
+            resolvedLow,
+            resolvedHigh,
+            GlucoseStatusBound.Higher(urgentHigh ?? defaults.UrgentHigh, resolvedHigh));
     }
 
-    /// <summary>
-    /// Boundary values are in range / non-urgent (strict comparisons throughout).
-    /// </summary>
     internal static GlucoseStatus Classify(
         double? mgdl,
         DateTime? readingTimestamp,
         DateTime? lastReadingAt,
-        TenantOverviewThresholds thresholds,
+        GlucoseStatusBounds bounds,
         TimeSpan staleAfter,
         DateTime nowUtc)
     {
         var freshness = readingTimestamp ?? lastReadingAt;
         if (freshness is null) return GlucoseStatus.Unknown;
         if (nowUtc - freshness.Value > staleAfter) return GlucoseStatus.Stale;
-        if (mgdl is null) return GlucoseStatus.Unknown;
+        // An upload without a value is stored as 0, which is not a low.
+        if (mgdl is not > 0) return GlucoseStatus.Unknown;
 
-        return mgdl.Value switch
+        // The alert engine compares decimals, and a reading converted from mmol/L can carry a binary tail.
+        return (double)mgdl.Value.ToDecimal() switch
         {
-            var v when v < thresholds.UrgentLow => GlucoseStatus.UrgentLow,
-            var v when v < thresholds.Low => GlucoseStatus.Low,
-            var v when v > thresholds.UrgentHigh => GlucoseStatus.UrgentHigh,
-            var v when v > thresholds.High => GlucoseStatus.High,
+            var v when bounds.UrgentLow.IsAbove(v) => GlucoseStatus.UrgentLow,
+            var v when bounds.Low.IsAbove(v) => GlucoseStatus.Low,
+            var v when !bounds.UrgentHigh.IsAbove(v) => GlucoseStatus.UrgentHigh,
+            var v when !bounds.High.IsAbove(v) => GlucoseStatus.High,
             _ => GlucoseStatus.InRange,
         };
     }

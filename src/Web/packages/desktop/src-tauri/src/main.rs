@@ -522,7 +522,8 @@ fn set_device_capabilities(
 }
 
 /// One poll cycle: refresh the token, write glucose.json, emit `glucose-updated`. Best-effort —
-/// a token-refresh or fetch failure is logged and skipped, never fatal.
+/// a token-refresh or fetch failure is logged and skipped, never fatal, and the reading on the tray
+/// goes on getting older.
 async fn poll_glucose(client: &reqwest::Client, app: &tauri::AppHandle) {
     let (server, token) = match auth::get_valid_token(client).await {
         Ok(pair) => pair,
@@ -530,6 +531,8 @@ async fn poll_glucose(client: &reqwest::Client, app: &tauri::AppHandle) {
             eprintln!("glucose poller: {e}");
             if matches!(e, auth::TokenError::NotLinked(_)) {
                 tray::update_tray(app, None);
+            } else {
+                tray::refresh_tooltip(app);
             }
             return;
         }
@@ -545,7 +548,10 @@ async fn poll_glucose(client: &reqwest::Client, app: &tauri::AppHandle) {
                 let _ = app.emit("glucose-updated", &current);
             }
         }
-        Err(e) => eprintln!("glucose poller: {e}"),
+        Err(e) => {
+            eprintln!("glucose poller: {e}");
+            tray::refresh_tooltip(app);
+        }
     }
 }
 

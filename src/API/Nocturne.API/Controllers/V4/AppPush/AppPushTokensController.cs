@@ -1,0 +1,124 @@
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
+using Nocturne.API.Models;
+using Nocturne.API.Services.AppPush;
+using Nocturne.Core.Contracts.AppPush;
+using Nocturne.Core.Models.Authorization;
+
+namespace Nocturne.API.Controllers.V4.AppPush;
+
+/// <summary>
+/// The push tokens of phone apps. An app registers the token Apple gave a part of it, such as its widgets, so that the
+/// server can ask Apple to refresh that part. An app reaches only the tokens of its own grant.
+/// </summary>
+/// <remarks>
+/// A push carries no reading, so <c>glucose.read</c> is enough to register a token: the app then reads with its own
+/// access.
+/// </remarks>
+/// <seealso cref="AppPushTokens"/>
+[ApiController]
+[Tags("Identity")]
+[Route("api/v4/app-push-tokens")]
+[Authorize]
+[RequireConnectedApp]
+[DenyDemoSubject]
+[RequireScope(Scope.GlucoseRead)]
+[ErrorEnvelope]
+[Produces("application/json")]
+[ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepository tokens) : ControllerBase
+{
+    /// <summary>The <see cref="ProblemCodeExtensions.CodeExtension"/> of the refusal of an app the operator did not allow.</summary>
+    public const string AppNotAllowedCode = "app_not_allowed";
+
+    /// <summary>The <see cref="ProblemCodeExtensions.CodeExtension"/> of the refusal of one token too many.</summary>
+    public const string LimitReachedCode = "too_many_tokens";
+
+    /// <summary>The tokens this app registered, the last registered first. None shows the token itself.</summary>
+    [HttpGet]
+    [ProducesResponseType(typeof(IReadOnlyList<AppPushTokenRecord>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    public async Task<ActionResult<IReadOnlyList<AppPushTokenRecord>>> GetAppPushTokens(CancellationToken ct) =>
+        Ok(await tokens.GetAsync(Owner(), ct));
+
+    /// <summary>
+    /// Register a token, or register it again. An app does so each time it starts, and when Apple gives a new token. A
+    /// token that this site holds for another install, app or person moves to this one. The answer says whether the
+    /// server sends pushes.
+    /// </summary>
+    /// <remarks>
+    /// 400 with <c>app_not_allowed</c> when the operator did not allow the app. 409 with <c>too_many_tokens</c> when the
+    /// app holds the most tokens of the kind it may: remove one that is no longer used. A sign-out of the app on one phone
+    /// removes its tokens on every phone, so each has to register again. 401 when the access token is older than a sign-out
+    /// of the app on any phone: refresh it, and register again. A token that is not registered again for 60 days
+    /// is removed.
+    /// </remarks>
+    [HttpPost]
+    [ProducesResponseType(typeof(AppPushTokenRegistration), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status409Conflict)]
+    public Task<ActionResult<AppPushTokenRegistration>> RegisterAppPushToken(
+        [FromBody] AppPushTokenRequest request, CancellationToken ct) =>
+        RegisterAsync(request, replaces: null, ct);
+
+    /// <summary>Replace a token this app registered with the new one Apple gave for it. The kind stays the same.</summary>
+    [HttpPut("{id:guid}")]
+    [ProducesResponseType(typeof(AppPushTokenRegistration), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public Task<ActionResult<AppPushTokenRegistration>> UpdateAppPushToken(
+        Guid id, [FromBody] AppPushTokenRequest request, CancellationToken ct) =>
+        RegisterAsync(request, id, ct);
+
+    /// <summary>Remove a token this app registered.</summary>
+    [HttpDelete("{id:guid}")]
+    [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult> RemoveAppPushToken(Guid id, CancellationToken ct) =>
+        await tokens.RemoveAsync(Owner(), id, ct) ? NoContent() : NotFound();
+
+    private async Task<ActionResult<AppPushTokenRegistration>> RegisterAsync(
+        AppPushTokenRequest request, Guid? replaces, CancellationToken ct)
+    {
+        var write = new AppPushTokenWrite
+        {
+            Kind = request.Kind,
+            InstallId = request.InstallId,
+            Token = request.Token,
+            Environment = request.Environment,
+            AppId = request.AppId,
+        };
+        if (await rules.RegisterAsync(Owner(), SignIn(), write, replaces, ct) is not var (outcome, token))
+            return this.ProblemWithCode(
+                AppNotAllowedCode, "This server accepts no push tokens from this app.", StatusCodes.Status400BadRequest);
+
+        return outcome switch
+        {
+            AppPushTokenOutcome.Registered => Ok(new AppPushTokenRegistration
+            {
+                Registration = token!,
+                CanSendPushes = AppPushTokens.CanSend,
+            }),
+            AppPushTokenOutcome.NotFound => NotFound(),
+            AppPushTokenOutcome.LimitReached => this.ProblemWithCode(
+                LimitReachedCode,
+                $"An app can register {AppPushTokens.MaxPerGrantAndKind} push tokens of one kind. Remove one that is no longer used.",
+                StatusCodes.Status409Conflict),
+            _ => Unauthorized(),
+        };
+    }
+
+    private AppPushSignIn SignIn() => new(HttpContext.GetAuthContext()!.JwtId, HttpContext.GetAuthContext()!.IssuedAt!.Value);
+
+    private AppPushOwner Owner() => new(HttpContext.GetSubjectId()!.Value, HttpContext.GetGrantId()!.Value);
+}

@@ -2,7 +2,7 @@
   import { tv, type VariantProps } from "tailwind-variants";
 
   const disclosureSummaryVariants = tv({
-    base: "flex cursor-pointer list-none items-center outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 [&::-webkit-details-marker]:hidden",
+    base: "flex cursor-pointer list-none items-center outline-none focus-visible:ring-[3px] focus-visible:ring-ring [&::-webkit-details-marker]:hidden",
     variants: {
       variant: {
         inline: "w-fit gap-1 rounded-sm text-muted-foreground select-none hover:text-foreground",

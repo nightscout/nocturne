@@ -1,0 +1,439 @@
+<script lang="ts">
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Search from "@lucide/svelte/icons/search";
+  import { tick, untrack } from "svelte";
+  import { Button } from "@nocturne/ui/ui/button";
+  import { Checkbox } from "@nocturne/ui/ui/checkbox";
+  import { Input } from "@nocturne/ui/ui/input";
+  import * as InputGroup from "@nocturne/ui/ui/input-group";
+  import { Label } from "@nocturne/ui/ui/label";
+  import { RadioGroup } from "@nocturne/ui/ui/radio-group";
+  import { formatList } from "@nocturne/app/utils/formatting";
+  import ChoiceCard from "@nocturne/app/components/wizard/ChoiceCard.svelte";
+  import { guide, NAME_LENGTH } from "./guide.svelte.js";
+  import GuideHeading from "./GuideHeading.svelte";
+  import NodeTile from "./NodeTile.svelte";
+  import { endPart } from "./part-end.js";
+  import PictureStrip from "./PictureStrip.svelte";
+  import { open } from "./open.js";
+  import { answerElsewhere, noAnswerText, searched } from "./questions.svelte.js";
+  import SetupPicture from "./SetupPicture.svelte";
+  import { chapterTitle } from "./text.svelte.js";
+  import { QUESTION_IDS, type Option, type QuestionId } from "./types.js";
+
+  interface Props {
+    id: QuestionId;
+  }
+
+  let { id }: Props = $props();
+
+  const uid = $props.id();
+  /** A list this long shows its search field; a shorter one has a button for it. */
+  const LONG = 5;
+
+  // A person with a plan looks at an answer or changes it, and the plan waits until they save it.
+  const editing = untrack(() => guide.mapped);
+  const answeredBefore = untrack(() => guide.answered(id));
+  let draft = $state(untrack(() => [...(guide.answers[id] ?? [])]));
+  let draftName = $state(untrack(() => guide.name));
+
+  const current = $derived(guide.question(id));
+  /** A part of the plan asks this, so it has no place in the row of questions before the plan. */
+  const inPart = $derived(current.topic === undefined);
+  const chosen = $derived(
+    (editing ? draft : (guide.answers[id] ?? [])).filter((answer) =>
+      current.options.some((option) => option.id === answer)
+    )
+  );
+  /** The part asks it now, and nobody changes an old answer. */
+  const asked = untrack(
+    () =>
+      (id === "chat" && (guide.asksChat || guide.asksHosting)) ||
+      (id === "hosting" && guide.reading.asker.hasSite && !guide.answered(id))
+  );
+  const undone = $derived(editing && !asked ? guide.undoneBy(id, chosen) : []);
+  const forOther = $derived(
+    editing
+      ? id === "who" && (chosen.includes("caregiver") || chosen.includes("helper"))
+      : id === "who" && !guide.reading.asker.self
+  );
+  const topic = $derived(guide.topics.findIndex((topic) => topic === current.topic) + 1);
+  /** How much of this part's bar is full: a follow-up question fills the next piece of it. */
+  const share = $derived.by(() => {
+    const together = QUESTION_IDS.filter((other) => guide.question(other).topic === current.topic);
+    return ((together.indexOf(id) + 1) / together.length) * 100;
+  });
+
+  let addsSteps = false;
+
+  let query = $state("");
+  let searching = $state(false);
+  let helping = $state(false);
+  let searchField = $state<HTMLInputElement | null>(null);
+  let nameField = $state<HTMLElement | null>(null);
+  let help = $state<HTMLElement | null>(null);
+
+  const isLong = $derived(!inPart && current.options.length >= LONG);
+  const showsSearch = $derived(searching || isLong);
+  const shown = $derived(searched(current.options, query));
+  const groups = $derived([...new Set(shown.map((option) => option.group))]);
+  // Someone who types "Loop" at the first question learns that it comes later.
+  const elsewhere = $derived(
+    query.trim().length < 2 || shown.length > 0
+      ? undefined
+      : answerElsewhere(id, query, guide.reading.asker)
+  );
+
+  function choose(options: string[]) {
+    if (editing) draft = options;
+    else guide.answer(id, options);
+  }
+
+  /** The logo on the card, which goes into the picture at the top of a phone. */
+  function rememberCard(card: Element | null | undefined) {
+    guide.travelsFrom = card?.querySelector("[data-tile]")?.getBoundingClientRect();
+  }
+
+  function toggle(option: Option, on: boolean) {
+    if (!on) {
+      choose(chosen.filter((answer) => answer !== option.id));
+      return;
+    }
+    rememberCard(document.getElementById(`${uid}-${option.id}`)?.closest("label"));
+    const kept = option.alone
+      ? []
+      : chosen.filter((answer) => !current.options.find(({ id }) => id === answer)?.alone);
+    choose([...kept, option.id]);
+  }
+
+  /** The name field opens below the answers, where the buttons of a phone can cover it. */
+  async function chooseOne(value: string) {
+    rememberCard(document.getElementById(`${uid}-card-${value}`));
+    choose([value]);
+    await tick();
+    nameField?.scrollIntoView({ block: "nearest" });
+  }
+
+  function proceed() {
+    const next = guide.after(id);
+    if (next) {
+      open({ kind: "question", id: next });
+      return;
+    }
+    // A person with a site says who runs it only for the bot.
+    const step =
+      id === "chat" || (id === "hosting" && guide.reading.asker.hasSite)
+        ? guide.chatStep()
+        : undefined;
+    const alerts = guide.plan.chapters.find((chapter) => chapter.id === "alerts");
+    if (step && addsSteps) open({ kind: "step", id: step.id, stuck: false });
+    else if (asked && alerts && guide.finished(alerts)) endPart(alerts);
+    else {
+      guide.reachMap();
+      open({ kind: "map" });
+    }
+  }
+
+  function save() {
+    const before = guide.answers[id] ?? [];
+    addsSteps = chosen.some((answer) => !before.includes(answer));
+    guide.answer(id, chosen);
+    if (id === "who") guide.call(draftName);
+    proceed();
+  }
+
+  function keep() {
+    if (answeredBefore) open({ kind: "map" });
+    else leaveOpen();
+  }
+
+  function back() {
+    if (asked && id === "hosting") {
+      open(guide.asksHosting ? { kind: "question", id: "chat" } : { kind: "map" });
+      return;
+    }
+    const rule = asked && guide.plan.chapters.flatMap(({ steps }) => steps);
+    const step = rule && rule.find(({ kind }) => kind === "make-alert-rule");
+    if (step) {
+      open({ kind: "step", id: step.id, stuck: false });
+      return;
+    }
+    const previous = guide.before(id);
+    if (previous) open({ kind: "question", id: previous });
+    else open({ kind: "front" });
+  }
+
+  function leaveOpen() {
+    guide.leaveOpen(id);
+    // The bot has steps that need no answer.
+    addsSteps = asked;
+    proceed();
+  }
+
+  /** The group itself moves only the focus while nothing is selected, and a radio group selects. */
+  function selectFocused({ key, altKey, ctrlKey, metaKey }: KeyboardEvent) {
+    // With one of these, an arrow is a shortcut of the browser, such as Back.
+    if (altKey || ctrlKey || metaKey) return;
+    const focused = document.activeElement?.closest<HTMLElement>("[role=radio]")?.dataset.value;
+    if (chosen.length === 0 && /^Arrow/.test(key) && focused) void chooseOne(focused);
+  }
+
+  async function startSearch() {
+    searching = true;
+    await tick();
+    searchField?.focus();
+  }
+
+  async function toggleHelp() {
+    helping = !helping;
+    await tick();
+    if (!helping) return;
+    help?.focus({ preventScroll: true });
+    help?.scrollIntoView({ block: "nearest" });
+  }
+</script>
+
+{#snippet content(option: Option)}
+  <span class="flex items-center gap-3 pr-7">
+    {#if option.logo || option.icon}
+      <span data-tile><NodeTile node={option} /></span>
+    {/if}
+    <span class="min-w-0">
+      <span class="block font-medium text-foreground wrap-anywhere">{option.title}</span>
+      {#if option.description}
+        <span class="mt-0.5 block text-sm text-muted-foreground">{option.description}</span>
+      {/if}
+      {#each option.facts as fact (fact)}
+        <span class="mt-1 block text-sm text-muted-foreground">{fact}</span>
+      {/each}
+    </span>
+  </span>
+{/snippet}
+
+{#snippet backButton()}
+  <Button size="lg" variant="ghost-muted" class="ml-auto" onclick={back}>
+    <ArrowLeft aria-hidden="true" />
+    Back
+  </Button>
+{/snippet}
+
+{#snippet unsure()}
+  <div class="mt-3 flex flex-wrap gap-x-6 gap-y-2">
+    <Button
+      variant="subtle"
+      size="inline"
+      class="min-h-11"
+      aria-expanded={helping}
+      aria-controls="{uid}-help"
+      onclick={toggleHelp}
+    >
+      I'm not sure
+    </Button>
+    {#if !showsSearch && !inPart && !asked}
+      <Button variant="subtle" size="inline" class="min-h-11" onclick={startSearch}>
+        <Search aria-hidden="true" />
+        Search
+      </Button>
+    {/if}
+  </div>
+  <div id="{uid}-help" bind:this={help} tabindex="-1" class="scroll-mb-28 outline-none">
+    {#if helping}
+      <div class="mt-2 max-w-prose rounded-lg bg-muted/50 p-4">
+        <p class="font-medium">That is fine.</p>
+        {#each current.help as line (line)}
+          <p class="mt-2 text-sm text-muted-foreground">{line}</p>
+        {/each}
+        {#if id === "server"}
+          <!-- A person who does not know the server probably has none. -->
+          <div class="mt-4 flex flex-wrap gap-2">
+            <Button variant="outline" onclick={() => open({ kind: "question", id: "hosting" })}>
+              Let a provider run it
+            </Button>
+            <Button variant="outline" onclick={() => chooseOne("oracle-cloud")}>
+              Make a free server
+            </Button>
+          </div>
+        {:else if !editing || (asked && !inPart)}
+          <Button class="mt-4" variant="outline" onclick={leaveOpen}>
+            Continue without an answer
+          </Button>
+        {/if}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
+<div class="grid grid-cols-1 gap-16 py-4 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-20 lg:py-10">
+  <div class="min-w-0">
+    <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+      <p class="shrink-0 text-sm text-muted-foreground">
+        {#if asked}
+          {chapterTitle("alerts")}
+        {:else if editing}
+          Change your plan
+        {:else}
+          Part {topic} of {guide.topics.length}
+        {/if}
+      </p>
+      <div class="lg:hidden"><PictureStrip /></div>
+    </div>
+    {#if !editing}
+      <div class="mt-3 flex gap-1" aria-hidden="true">
+        {#each guide.topics as name, index (name)}
+          <span class="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+            <span
+              class="block h-full w-(--share) rounded-full bg-brand"
+              style:--share="{index + 1 < topic ? 100 : index + 1 === topic ? share : 0}%"
+            ></span>
+          </span>
+        {/each}
+      </div>
+    {/if}
+
+    <div class="mt-8">
+      <GuideHeading>{current.title}</GuideHeading>
+      {#if current.lead}
+        <p id="{uid}-lead" class="mt-2 text-muted-foreground">{current.lead}</p>
+      {/if}
+    </div>
+
+    {#if showsSearch}
+      <InputGroup.Root class="mt-6 max-w-sm">
+        <InputGroup.Addon><Search aria-hidden="true" /></InputGroup.Addon>
+        <InputGroup.Input
+          bind:ref={searchField}
+          bind:value={query}
+          type="search"
+          placeholder="Search by name"
+          aria-label="Search the answers"
+          autocomplete="off"
+        />
+      </InputGroup.Root>
+    {/if}
+    <!-- Below a long list, nobody finds it. -->
+    {#if isLong}{@render unsure()}{/if}
+
+    <div class="mt-6">
+      <!-- The region is there before its text, so that a screen reader says the text. -->
+      <p class="max-w-prose text-muted-foreground" aria-live="polite" data-no-answer>
+        {#if elsewhere}
+          {elsewhere.title} is an answer to a different question: “{elsewhere.question}”
+        {:else if shown.length === 0}
+          {noAnswerText(id)}
+        {/if}
+      </p>
+      {#if shown.length > 0 && current.several}
+        <div role="group" aria-labelledby="guide-heading" class="space-y-6">
+          {#each groups as group (group)}
+            <div>
+              {#if group}
+                <h2 class="mb-2 text-sm font-medium text-muted-foreground">{group}</h2>
+              {/if}
+              <div class="grid gap-3 sm:grid-cols-2">
+                {#each shown.filter((option) => option.group === group) as option (option.id)}
+                  <label
+                    for="{uid}-{option.id}"
+                    class="relative block cursor-pointer rounded-lg border-2 p-4 transition-colors hover:bg-accent/50 {chosen.includes(
+                      option.id
+                    )
+                      ? 'border-primary bg-accent/30'
+                      : 'border-border'}"
+                  >
+                    {@render content(option)}
+                    <span class="absolute right-4 top-4">
+                      <Checkbox
+                        id="{uid}-{option.id}"
+                        checked={chosen.includes(option.id)}
+                        onCheckedChange={(on) => toggle(option, on)}
+                      />
+                    </span>
+                  </label>
+                {/each}
+              </div>
+            </div>
+          {/each}
+        </div>
+      {:else if shown.length > 0}
+        <RadioGroup
+          value={chosen[0] ?? ""}
+          onValueChange={chooseOne}
+          onkeydown={selectFocused}
+          aria-labelledby="guide-heading"
+          class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
+        >
+          {#each shown as option (option.id)}
+            <ChoiceCard value={option.id} id="{uid}-card-{option.id}">
+              {@render content(option)}
+            </ChoiceCard>
+          {/each}
+        </RadioGroup>
+      {/if}
+    </div>
+
+    {#if forOther}
+      <div bind:this={nameField} class="mt-6 max-w-sm scroll-mb-24 space-y-2">
+        <Label for="{uid}-name">What is their first name? (optional)</Label>
+        <Input
+          id="{uid}-name"
+          value={editing ? draftName : guide.name}
+          oninput={(event) => {
+            draftName = event.currentTarget.value;
+            if (!editing) guide.call(draftName);
+          }}
+          maxlength={NAME_LENGTH}
+          autocomplete="off"
+          aria-describedby="{uid}-name-hint"
+        />
+        <p id="{uid}-name-hint" class="text-sm text-muted-foreground">
+          The steps then say, for example, “On Sam's iPhone”. The name stays in this browser.
+        </p>
+      </div>
+    {/if}
+
+    {#if !isLong}{@render unsure()}{/if}
+
+    <!-- With very large text the buttons need several rows, and would cover the answers. -->
+    <div
+      class={[
+        "-mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 sm:mx-0 sm:px-0",
+        // Over the answers, it would hide "Not now", which must be as easy to select as an app.
+        !inPart && "sticky bottom-0 @max-[18rem]:static",
+        !isLong && "sm:static sm:border-0 sm:bg-transparent",
+      ]}
+    >
+      <!-- The region is there before its text, so that a screen reader says the text. -->
+      <div aria-live="polite">
+        {#if undone.length > 0}
+          <p class="mb-3 max-w-prose text-sm">
+            This changes parts that you finished:
+            {formatList(undone.map((chapter) => chapterTitle(chapter.id)))}. If you change back
+            later, they are finished again.
+          </p>
+        {/if}
+      </div>
+      {#if asked}
+        <div class="flex flex-wrap items-center gap-2">
+          <Button size="lg" disabled={chosen.length === 0} onclick={save}>Continue</Button>
+          {@render backButton()}
+        </div>
+      {:else if editing}
+        <div class="flex flex-wrap items-center gap-2">
+          <Button size="lg" disabled={chosen.length === 0} onclick={save}>Save this answer</Button>
+          <Button size="lg" variant="ghost-muted" onclick={keep}>
+            {answeredBefore ? "Keep my old answer" : "Leave it open"}
+          </Button>
+        </div>
+      {:else}
+        <div class="flex flex-wrap items-center gap-2">
+          <Button size="lg" disabled={chosen.length === 0} onclick={proceed}>Continue</Button>
+          <Button size="lg" variant="ghost-muted" onclick={leaveOpen}>Skip</Button>
+          {@render backButton()}
+        </div>
+      {/if}
+    </div>
+  </div>
+
+  <aside class="hidden lg:block" aria-label="Your setup">
+    <div class="sticky top-28"><SetupPicture /></div>
+  </aside>
+</div>

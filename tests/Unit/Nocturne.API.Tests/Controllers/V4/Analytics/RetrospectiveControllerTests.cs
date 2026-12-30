@@ -8,6 +8,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Core.Contracts.Entries;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Treatments;
@@ -78,7 +79,7 @@ public partial class RetrospectiveControllerTests
         var reader = new IobCobReader(_iobCalculatorMock.Object, _cobCalculatorMock.Object, _bolusRepoMock.Object,
             _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _basalSegments.Object,
             _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-            TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
+            TestTenantCache.Create(partition: null), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
         return CreateController(reader, timeProvider);
     }
 
@@ -95,7 +96,7 @@ public partial class RetrospectiveControllerTests
             pointReader ?? new IobCobReader(_iobCalculatorMock.Object, _cobCalculatorMock.Object, _bolusRepoMock.Object,
                 _tempBasalRepoMock.Object, _carbIntakeRepoMock.Object, _therapyTimelineResolverMock.Object, _basalSegments.Object,
                 _stateSpans.Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
+                TestTenantCache.Create(partition: null), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
             seriesReader,
             _reads,
             timeProvider ?? TimeProvider.System,

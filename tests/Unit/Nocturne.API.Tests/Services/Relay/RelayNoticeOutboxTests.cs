@@ -8,6 +8,7 @@ using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.Alerts.Webhooks;
 using Nocturne.API.Services.Relay;
 using Nocturne.API.Tests.Services.Alerts.Webhooks;
 using Nocturne.API.Tests.Services.Chat;
@@ -50,9 +51,17 @@ public class RelayNoticeOutboxTests
         public HttpStatusCode Status { get; set; }
         public List<(string Path, JsonElement Body)> Received { get; } = [];
 
+        /// <summary>The signature of the latest request, and the one its body and timestamp have under "shared".</summary>
+        public (string? Sent, string? Expected) Signature { get; private set; }
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
-            Received.Add((request.RequestUri!.AbsolutePath, JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct)).RootElement));
+            var body = await request.Content!.ReadAsStringAsync(ct);
+            Received.Add((request.RequestUri!.AbsolutePath, JsonDocument.Parse(body).RootElement));
+            var headers = request.Headers.Concat(request.Content.Headers).ToDictionary(h => h.Key, h => h.Value.Single());
+            Signature = headers.TryGetValue("X-Nocturne-Signature", out var sent)
+                ? (sent, WebhookSignature.Create("shared", body, long.Parse(headers["X-Nocturne-Timestamp"])))
+                : (null, null);
             return new HttpResponseMessage(Status);
         }
     }
@@ -131,6 +140,26 @@ public class RelayNoticeOutboxTests
         body.GetProperty("Id").GetGuid().Should().Be((await RowsAsync()).Single().Id);
         body.EnumerateObject().Select(p => p.Name).Should().BeEquivalentTo("Kind", "Id", "TenantId", "Site", "Since", "Cause");
         Enum.GetNames<AlertPayloadKind>().Should().NotContain(Enum.GetNames<RelayNoticeKind>());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_webhook_gets_it_signed_with_the_secret_it_has(bool hasSecret)
+    {
+        _channels =
+        [
+            Channel(ChannelType.Webhook, WebhookTestHarness.Url) with
+            {
+                Secret = hasSecret ? WebhookTestHarness.Encryption().Encrypt("shared") : null,
+            },
+        ];
+
+        await StopAsync("discord");
+
+        _webhook.Received.Should().ContainSingle();
+        (_webhook.Signature.Sent is not null).Should().Be(hasSecret);
+        _webhook.Signature.Sent.Should().Be(_webhook.Signature.Expected);
     }
 
     [Fact]

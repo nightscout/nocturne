@@ -7,8 +7,14 @@ import { computeNightscoutTrackLayout } from "@nocturne/charts/core";
 const baseTime = new Date("2026-01-01T12:00:00Z").getTime();
 const minutes = (n: number) => new Date(baseTime + n * 60 * 1000);
 
-const meal = { time: minutes(60), carbs: 40, treatmentId: "meal1" };
-const offset = { time: minutes(90), carbs: 15, treatmentId: "meal1", isOffset: true };
+const meal = { time: minutes(60), carbs: 40, treatmentId: "meal1", recordId: "carbs1" };
+const offset = {
+  time: minutes(90),
+  carbs: 15,
+  treatmentId: "meal1",
+  recordId: "carbs1",
+  isOffset: true,
+};
 
 function carbGlyphs(container: HTMLElement): SVGPolygonElement[] {
   return Array.from(container.querySelectorAll("polygon"));
@@ -121,7 +127,7 @@ describe("IobCobTrack carb markers", () => {
     await vi.waitFor(() => expect(carbGlyphs(container)).toHaveLength(2));
   });
 
-  it("opens the parent meal when the offset marker is clicked", async () => {
+  it("opens the parent meal, at its own time, when the offset marker is clicked", async () => {
     const onMarkerClick = vi.fn();
     const { container } = await render(Harness, { carbMarkers: [meal, offset], onMarkerClick });
 
@@ -130,7 +136,7 @@ describe("IobCobTrack carb markers", () => {
       new MouseEvent("click", { bubbles: true })
     );
 
-    expect(onMarkerClick).toHaveBeenCalledWith("meal1");
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("carbs1", offset.time);
   });
 
   it("renders every carb marker that has no treatmentId", async () => {
@@ -257,7 +263,9 @@ describe("IobCobTrack Nightscout bubbles", () => {
     const { container } = await render(Harness, {
       variant: "nightscout",
       glucoseData,
-      bolusMarkers: [{ time: minutes(120), insulin: 1, treatmentId: "bolus1" }],
+      bolusMarkers: [
+        { time: minutes(120), insulin: 1, treatmentId: "upload1", recordId: "bolus1" },
+      ],
       onMarkerClick,
     });
 
@@ -266,7 +274,7 @@ describe("IobCobTrack Nightscout bubbles", () => {
       new MouseEvent("click", { bubbles: true })
     );
 
-    expect(onMarkerClick).toHaveBeenCalledWith("bolus1");
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("bolus1", minutes(120));
   });
 
   it("draws no IOB/COB track", async () => {

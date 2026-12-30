@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
@@ -31,20 +32,26 @@ public partial class NocturneRemoteConnectorService
     /// <param name="Type">The type its failures are logged as.</param>
     /// <param name="Kind">What is stored here.</param>
     /// <param name="Pages">
-    ///     What the remote lists from a time, or from its first record, to another, newest first. With a category, only
-    ///     that one.
+    ///     What the remote lists from a time to another, newest first. With no start it goes back far enough to find an
+    ///     older row. With a category, only that one.
     /// </param>
-    /// <param name="ExistsAsync">Whether the remote has the row of a key, listed or not.</param>
+    /// <param name="ExistsAsync">
+    ///     Whether the remote has the row of a key, listed or not. Null for a kind it cannot be asked for by a key: what it
+    ///     does not list is then no proof of a delete, so none of it is deleted here.
+    /// </param>
     private sealed record RowSource(
         SyncDataType Type, CopiedRowKind Kind,
         Func<StateSpanCategory?, DateTime?, DateTime, CancellationToken, IAsyncEnumerable<ListedRow[]>> Pages,
-        Func<string, CancellationToken, Task<bool>> ExistsAsync)
+        Func<string, CancellationToken, Task<bool>>? ExistsAsync)
     {
         /// <summary>The longest range one list covers.</summary>
         public TimeSpan Slice { get; init; } = MonthWindow;
 
         /// <summary>Whether the mirror can hold too many rows to read them all at once.</summary>
         public bool IsSeries { get; init; }
+
+        /// <summary>Whether the comparison lists more than the crawl of a range, which reads one source of a series.</summary>
+        public bool ListsMoreThanTheCrawl { get; init; }
 
         /// <summary>Whether a row was copied from the remote and its type is synced.</summary>
         public Func<CopiedRow, bool> IsFollowed { get; init; } = _ => true;
@@ -59,7 +66,7 @@ public partial class NocturneRemoteConnectorService
         /// <summary>
         ///     Those of some keys that a row here is or was stored under, where a person can have moved a row out of the
         ///     time compared or deleted it. What a person did stays, so none of these is stored again. Null for a kind that
-        ///     no page edits.
+        ///     no page edits, which is stored without the proof of an older row too.
         /// </summary>
         public Func<IReadOnlyCollection<string>, CancellationToken, Task<IReadOnlySet<string>>>? TakenAsync { get; init; }
 
@@ -102,13 +109,18 @@ public partial class NocturneRemoteConnectorService
                 yield return new RowSource(
                     SyncDataType.DeviceStatus, CopiedRowKind.DeviceStatus,
                     (_, from, to, ct) => Rows(
-                        FetchV1DeviceStatusPagesAsync(from, to, config, ct), status => new ListedRow(status.Id, DeviceStatusTime(status) ?? now, DeviceStatusTime(status))),
+                        FetchV1DeviceStatusPagesAsync(from, to, config, ct), status => new ListedRow(
+                            status.Id, DeviceStatusTime(status) ?? now, DeviceStatusTime(status),
+                            Record: DeviceStatusTime(status) is null ? null : status)),
                     async (id, ct) => (await FetchOrFailAsync<DeviceStatus[]>(
                             $"{V1DeviceStatusEndpoint}?count=1&find[_id]={Uri.EscapeDataString(id)}", V1DeviceStatusEndpoint, config, ct))
                         .Any(status => string.Equals(status.Id, id, StringComparison.OrdinalIgnoreCase)))
                 {
                     Slice = RecentWindow,
                     IsSeries = true,
+                    StoreAsync = (records, ct) => StoreLateDeviceStatusesAsync(records.Cast<DeviceStatus>().ToList(), config, now, ct),
+                    // The store itself leaves out one that a person deleted.
+                    TakenAsync = (keys, ct) => publisher.Copied.GetHeldRowsAsync(CopiedRowKind.DeviceStatus, ConnectorSource, keys, ct),
                 };
             yield break;
         }
@@ -141,6 +153,17 @@ public partial class NocturneRemoteConnectorService
                 ShownForAsync = SpanShownForAsync,
             };
 
+        if (spans)
+            yield return new RowSource(
+                SyncDataType.StateSpans, CopiedRowKind.ProfileActivation,
+                (_, from, to, ct) => ActivationRowsAsync(from ?? to - MonthWindow, to, config, ct),
+                ExistsAsync: null)
+            {
+                StoreAsync = (records, ct) => PublishByRouteAsync(records.Cast<ProfileActivation>().ToList(), config, ct),
+                // The store itself refuses a switch that a person deleted.
+                TakenAsync = (keys, ct) => publisher.Copied.GetHeldRowsAsync(CopiedRowKind.ProfileActivation, ConnectorSource, keys, ct),
+            };
+
         if (activity || types.Contains(SyncDataType.Sleep))
             yield return new RowSource(
                 SyncDataType.Sleep, CopiedRowKind.SleepSession,
@@ -166,6 +189,34 @@ public partial class NocturneRemoteConnectorService
                 SyncDataType.Food, CopiedRowKind.Food,
                 (_, _, _, _) => new[] { _remoteFoods.Select(id => new ListedRow(id, default, default(DateTime))).ToArray() }.ToAsyncEnumerable(),
                 async (id, ct) => await FindOnRemoteAsync<Food>(NocturneRemoteConstants.Foods, id, ct) is not null);
+    }
+
+    /// <remarks>A remote that predates activations lists none.</remarks>
+    private async IAsyncEnumerable<ListedRow[]> ActivationRowsAsync(
+        DateTime from, DateTime to, NocturneRemoteConnectorConfiguration config, [EnumeratorCancellation] CancellationToken ct)
+    {
+        if (await FetchAppliedProfileActivationsAsync(from, to, config, ct) is { } activations)
+            yield return
+            [
+                .. activations.Select(ToProfileActivation).Select(activation => new ListedRow(
+                    activation.SyncIdentifier, activation.StartTimestamp, activation.EndTimestamp, Record: activation)),
+            ];
+    }
+
+    /// <summary>
+    ///     Stores what the crawl went past. A status can hold nothing that is stored, which the publish of recent ones
+    ///     leaves out, and one from before <see cref="BaseConnectorService{TConfig}.LiveSpan"/> is news to no client.
+    /// </summary>
+    private async Task<bool> StoreLateDeviceStatusesAsync(
+        List<DeviceStatus> statuses, NocturneRemoteConnectorConfiguration config, DateTime now, CancellationToken ct)
+    {
+        foreach (var part in statuses.GroupBy(status => DeviceStatusTime(status) >= now - LiveSpan))
+        {
+            if (await PublishRecentByRouteAsync(part.ToList(), config, ct, part.Key ? null : WriteOrigin.Backfill) is null)
+                return false;
+        }
+
+        return true;
     }
 
     /// <summary>The listed span that another source sent of the same event, as the deduplication of an instance joins spans.</summary>
@@ -203,6 +254,7 @@ public partial class NocturneRemoteConnectorService
         {
             Slice = RecentWindow,
             IsSeries = true,
+            ListsMoreThanTheCrawl = true,
             IsServedAsync = ct => ServesEverySourceAsync(everySource, config, ct),
             StoreAsync = (records, ct) => PublishByRouteAsync(records.Cast<T>().ToList(), config, ct),
         };
@@ -246,7 +298,7 @@ public partial class NocturneRemoteConnectorService
             try
             {
                 if (await source.IsServedAsync(ct))
-                    await CollectServedAsync(from, to ?? now, stores: source.IsSeries || to is null, ct);
+                    await CollectServedAsync(from, to ?? now, stores: source.ListsMoreThanTheCrawl || to is null, ct);
             }
             catch (TokenLacksRightException)
             {
@@ -266,6 +318,9 @@ public partial class NocturneRemoteConnectorService
         private async Task CollectServedAsync(DateTime? from, DateTime to, bool stores, CancellationToken ct)
         {
             stores &= source.StoreAsync is not null;
+            if (!stores && source.ExistsAsync is null)
+                return;
+
             var missing = new List<CopiedRow>();
             var proofs = new Dictionary<StateSpanCategory, (string Key, DateTime Until)>();
             var lowest = from ?? (source.IsSeries ? to - MonthWindow : DateTime.UnixEpoch);
@@ -330,7 +385,8 @@ public partial class NocturneRemoteConnectorService
                         && (!proofs.TryGetValue(row.Category ?? default, out var proof) || until < proof.Until))
                         proofs[row.Category ?? default] = (row.Key, until);
                 }
-                else if (!row.EditedByPerson && (row.SyncIdentifier is not { } identifier || !identifiers.Contains(identifier))
+                else if (source.ExistsAsync is not null && !row.EditedByPerson
+                    && (row.SyncIdentifier is not { } identifier || !identifiers.Contains(identifier))
                     && !connector._lookups.LookedUpRecently(connector.LookupSource, LookupKey(row.Key), now))
                     missing.Add(row);
             }
@@ -370,7 +426,7 @@ public partial class NocturneRemoteConnectorService
                 return;
 
             var lowest = _uncopied.Values.Min(row => row.At);
-            if (_oldestShared <= lowest || await OlderSharedAsync(null, lowest, ct) is not null)
+            if (_oldestShared <= lowest || await OlderSharedAsync(null, lowest, ct, over: false) is not null)
                 return;
 
             foreach (var (key, row) in _uncopied.ToList())
@@ -446,12 +502,19 @@ public partial class NocturneRemoteConnectorService
             }
         }
 
-        /// <summary>The key of a row that was over at <paramref name="at"/>, which the remote lists and the mirror holds, or null.</summary>
-        private async Task<string?> OlderSharedAsync(StateSpanCategory? category, DateTime at, CancellationToken ct)
+        /// <summary>The key of a row from before <paramref name="at"/>, which the remote lists and the mirror holds, or null.</summary>
+        /// <param name="category">The category of the row, or null for any.</param>
+        /// <param name="at">The latest time of the row.</param>
+        /// <param name="ct">Cancels the read.</param>
+        /// <param name="over">
+        ///     Whether the row must have ended by then, as the proof of a delete needs. That the remote is the instance the
+        ///     mirror copied is shown by one that still runs too, such as the switch a temporary one was set over.
+        /// </param>
+        private async Task<string?> OlderSharedAsync(StateSpanCategory? category, DateTime at, CancellationToken ct, bool over = true)
         {
             await foreach (var page in source.Pages(category, null, at, ct))
             {
-                string[] keys = [.. page.Where(row => row.Until <= at).Select(row => row.Key).OfType<string>()];
+                string[] keys = [.. page.Where(row => over ? row.Until <= at : row.At <= at).Select(row => row.Key).OfType<string>()];
                 return (await copied.GetHeldRowsAsync(source.Kind, connector.ConnectorSource, keys, ct)).FirstOrDefault();
             }
 
@@ -485,7 +548,7 @@ public partial class NocturneRemoteConnectorService
 
                 try
                 {
-                    if (await source.ExistsAsync(key, ct))
+                    if (await source.ExistsAsync!(key, ct))
                         connector._lookups.Remember(connector.LookupSource, LookupKey(key), now + LookUpAgainAfter);
                     else
                         _gone.Add(key);
@@ -508,7 +571,7 @@ public partial class NocturneRemoteConnectorService
         {
             foreach (var key in _shared)
             {
-                if (!await source.ExistsAsync(key, ct))
+                if (!await source.ExistsAsync!(key, ct))
                     throw connector.FetchFailed(
                         source.Kind.ToString(), "the remote does not find a record it lists by its id", ConnectorSyncReason.AnswerUnreadable);
             }

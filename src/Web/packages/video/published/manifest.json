@@ -119,7 +119,7 @@
   "comparison": {
     "title": "Comparison",
     "summary": "Put two periods side by side, and see what changed.",
-    "duration": 66.5,
+    "duration": 68.2,
     "width": 1920,
     "height": 1080,
     "video": "comparison.mp4",
@@ -128,7 +128,7 @@
       {
         "heading": "Two weeks against two weeks",
         "notes": [
-          "The report opens on the last 14 days against the 14 days before. Time in range went from 75.9% to 81.1%."
+          "The report opens on the last 14 days against the 14 days before. Time in range went from 76.5% to 79.9%."
         ]
       },
       {
@@ -141,15 +141,20 @@
       {
         "heading": "What changed",
         "notes": [
-          "The table updates at once. Over 30 days, time in range went from 72.5% to 78.2%.",
-          "Your Glycemic Risk Index fell from 37 to 29. A bar to the left means lower, and here lower is better."
+          "The table updates at once. Over 30 days, time in range went from 81.0% to 78.7%."
+        ]
+      },
+      {
+        "heading": "What changed",
+        "notes": [
+          "Your Glycemia Risk Index rose from 21 to 24. A bar to the right means higher, and here lower is better."
         ]
       },
       {
         "heading": "Time in range, side by side",
         "notes": [
-          "In the earlier 30 days, 72% of your readings were in range.",
-          "In the last 30 days, 78% are in range, and the red very high band is smaller."
+          "In the earlier 30 days, 81% of your readings were in range.",
+          "In the last 30 days, 79% are in range, and the red very high band is larger."
         ]
       }
     ]
@@ -415,23 +420,23 @@
   "idp": {
     "title": "Insulin Dosing Profile",
     "summary": "Your insulin and your glucose, side by side.",
-    "duration": 75.2,
+    "duration": 77.3,
     "width": 1920,
     "height": 1080,
     "video": "idp.mp4",
     "poster": "idp.webp",
     "transcript": [
       {
-        "heading": "Glycemic Risk Index",
+        "heading": "Glycemia Risk Index",
         "notes": [
-          "The Glycemic Risk Index puts the risk of lows and highs into one number, from 0 to 100. A lower score is better.",
-          "The dot shows where your lows and highs put you. Over 14 days your score is 25, in Zone B: 21 to 40."
+          "The Glycemia Risk Index puts the risk of lows and highs into one number, from 0 to 100. A lower score is better.",
+          "The dot shows where your lows and highs put you. Over 14 days your score is 23, in Zone B: 21 to 40."
         ]
       },
       {
         "heading": "Your boluses",
         "notes": [
-          "Under your glucose pattern and basal rate, this chart shows how many boluses you give in each hour. Most come at breakfast: 3.7 a day at 7am."
+          "Under your glucose pattern and basal rate, this chart shows how many boluses you give in each hour. Most come at 6am, 10am and 1pm: about 0.6 a day in each of these hours."
         ]
       },
       {
@@ -439,13 +444,13 @@
         "notes": [
           "Before a clinic visit, set the period your care team asks for. Open the date range.",
           "Select 30 Days. The calendar marks the days it covers.",
-          "Then select Apply Filters. The whole report loads again for 30 days."
+          "Then select Apply filters. The whole report loads again for 30 days."
         ]
       },
       {
         "heading": "Thirty days",
         "notes": [
-          "Over 30 days your score is 29. It is still in Zone B, with highs as the larger part of your risk."
+          "Over 30 days your score is 24. It is still in Zone B, with highs as the larger part of your risk."
         ]
       }
     ]
