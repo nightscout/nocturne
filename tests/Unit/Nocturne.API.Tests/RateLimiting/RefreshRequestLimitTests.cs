@@ -327,8 +327,7 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
     private IReadOnlyList<string> TrackedTokens()
     {
         var limiter = Field(_host.Services.GetRequiredService<RefreshRequestLimiter>(), "_tokens");
-        return ((IDictionary)Field(limiter, "_limiters")).Keys.Cast<object>()
-            .Select(key => (string)key.GetType().GetProperty("Key")!.GetValue(key)!).ToList();
+        return [.. ((IDictionary)Field(limiter, "_limiters")).Keys.Cast<string>()];
 
         static object Field(object of, string name) =>
             of.GetType().GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(of)!;
