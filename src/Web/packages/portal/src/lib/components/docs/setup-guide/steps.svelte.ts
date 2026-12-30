@@ -188,9 +188,7 @@ const LOST_TOKEN = (action: Fix["action"] = OPEN_CONNECTORS()): Fix => ({
  */
 function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "title"> {
   const app = id && TOKEN_APPS[id];
-  const access = permissionRows(app?.scopes ?? VIEWER_SCOPES);
-  const states = formatList(access.map((row) => `${row.permission} is set to ${row.level}`));
-  const changes = formatList(access.map((row) => `${row.permission} to ${row.level}`));
+  const rows = permissionRows(app?.scopes ?? VIEWER_SCOPES);
   // A release that does not know the parameter opens the page without the box. A site can also be
   // newer than the release, so the words for that case fit both.
   const action = {
@@ -199,30 +197,38 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
   };
   const label = app?.label ?? name;
   return {
-    body: [
-      ...(RELEASE_KNOWS_GUIDE
-        ? [
-            app
-              ? `The button opens “Create API token”. The label is ${label}, and ${states}. No other permission is set. Make sure that this is correct, and then select “Create token”.`
-              : `The button opens “Create API token”. Enter ${label} as the label, and set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
-          ]
-        : [
-            "Open Connectors & apps. If “Create API token” does not open there, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
-            `Enter ${label} as the label. Set All health data to No access, and then set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
-          ]),
-      ...(app
-        ? []
-        : [
-            `We could not confirm all that ${name} reads, so this token gives only a small access. If data is missing in ${name}, create a new token and set only that data to Read.`,
-          ]),
-    ],
+    body: RELEASE_KNOWS_GUIDE
+      ? [
+          app
+            ? `The button opens “Create API token”. The label is ${label}.`
+            : `The button opens “Create API token”. Enter ${label} as the label.`,
+        ]
+      : [
+          "Open Connectors & apps. If “Create API token” does not open there, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
+          `Enter ${label} as the label. Set All health data to No access. The other rows of health data open after that. Until then, they are locked.`,
+        ],
+    access: {
+      lead: RELEASE_KNOWS_GUIDE && app ? "The permissions are:" : "Then set the permissions:",
+      rows,
+      then: [
+        RELEASE_KNOWS_GUIDE && app
+          ? "No other permission is set. Make sure that this is correct, and then select “Create token”."
+          : "Leave all other permissions at No access. Then select “Create token”.",
+        ...(app
+          ? []
+          : [
+              `We could not confirm all that ${name} reads, so this token gives only a small access. If data is missing in ${name}, create a new token and set only that data to Read.`,
+            ]),
+        KEEP_OPEN(),
+      ],
+    },
     device: "here",
     picture: id && { kind: "screenshot", id: `api-token-${id}`, opened: true },
     action,
     sees: "A token with a button to copy it.",
     fixes: [
       LOST_TOKEN(action),
-      ...(app && access.length === 1
+      ...(app && rows.length === 1
         ? [
             {
               problem: `Data is missing in ${name}`,
@@ -1183,14 +1189,10 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "“Nocturne URL” and the token, each with a button to copy it.",
     fixes: [LOST_TOKEN()],
   }),
-  "create-read-token": ({ product: { id, name } }) => {
-    const { body, ...step } = tokenStep(isTokenAppId(id) ? id : undefined, name);
-    return {
-      ...step,
-      title: `Create a token for ${name} that can only read`,
-      body: [...body, KEEP_OPEN()],
-    };
-  },
+  "create-read-token": ({ product: { id, name } }) => ({
+    ...tokenStep(isTokenAppId(id) ? id : undefined, name),
+    title: `Create a token for ${name} that can only read`,
+  }),
   "enter-site-in-app": ({ step, product: { id, name }, inSetup, reader }) => {
     const sends = step.product !== undefined && productOf(step.product).role === "app";
     const key = inSetup ? "the API key" : "the token";
