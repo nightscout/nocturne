@@ -2,13 +2,8 @@ import { sveltekit } from "@sveltejs/kit/vite";
 import adapter from "@sveltejs/adapter-static";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 import { mdsvex } from "mdsvex";
-import rehypeSlug from "rehype-slug";
-import { remarkVars } from "@nocturne/cms/remark/vars";
-import { rehypeInstallSteps } from "./src/lib/markdown/rehype-install-steps.js";
-import { remarkCodeBlocks } from "./src/lib/markdown/remark-code-blocks.js";
-import { rehypeReaderSite } from "@nocturne/cms/site/rehype";
-import { SITE_PLACEHOLDER } from "./src/lib/components/docs/site/site-address.js";
-import { docsSlug } from "./src/lib/markdown/docs-slug.js";
+import { releaseAssetPaths } from "./release-assets.js";
+import { mdsvexOptions } from "./src/lib/markdown/mdsvex-options.js";
 import { isReferenceAnchor } from "./src/lib/scalar/reference-anchors.js";
 import tailwindcss from "@tailwindcss/vite";
 import { wuchale } from "wuchale/vite";
@@ -16,7 +11,7 @@ import { privateDevCatalogue, WUCHALE_CONFIG_PATH } from "../app/wuchale.dev.js"
 import lingo from "vite-plugin-lingo";
 import { blogManifest } from "@nocturne/cms/blog/vite-plugin";
 import { resolve, sep } from "node:path";
-import { cpSync, rmSync, existsSync, mkdirSync, realpathSync } from "node:fs";
+import { cpSync, rmSync, existsSync, realpathSync } from "node:fs";
 import { defineConfig, searchForWorkspaceRoot, type Plugin } from "vite";
 
 const API_DESCRIPTIONS = resolve(__dirname, "../../../../docs/api-descriptions");
@@ -91,76 +86,11 @@ function releaseAssets(): Plugin {
   return {
     name: "release-assets",
     buildStart() {
-      const deployRoot = resolve(__dirname, "../../../../deploy");
       const dest = resolve(__dirname, "src/lib/release");
-
-      if (existsSync(dest)) {
-        rmSync(dest, { recursive: true, force: true });
-      }
-      mkdirSync(dest, { recursive: true });
-
-      const variants = ["portainer", "docker-compose"] as const;
-      for (const variant of variants) {
-        const srcDir = resolve(deployRoot, variant);
-        if (!existsSync(srcDir)) {
-          this.warn(`release-assets: deploy/${variant} not found at ${srcDir}; skipping`);
-          continue;
-        }
-        const variantDest = resolve(dest, variant);
-        mkdirSync(variantDest, { recursive: true });
-        // Copied under its release download name: Vite's dev server refuses to serve any
-        // `.env.*` file (server.fs.deny), so a `.env.example?raw` import 403s in the browser.
-        const files: Array<[string, string]> = [
-          ["docker-compose.yaml", "docker-compose.yaml"],
-          [".env.example", "default.env.example"],
-        ];
-        if (variant === "docker-compose") {
-          files.push(["docker-compose.bind-data.yaml", "docker-compose.bind-data.yaml"]);
-        }
-        for (const [file, destName] of files) {
-          const src = resolve(srcDir, file);
-          if (existsSync(src)) {
-            cpSync(src, resolve(variantDest, destName));
-          } else {
-            this.warn(`release-assets: ${file} not found in deploy/${variant}; skipping`);
-          }
-        }
-      }
-
-      const installer = resolve(deployRoot, "install/install.sh");
-      if (existsSync(installer)) {
-        mkdirSync(resolve(dest, "install"), { recursive: true });
-        cpSync(installer, resolve(dest, "install/install.sh"));
-      } else {
-        this.warn(`release-assets: install.sh not found at ${installer}; skipping`);
-      }
-
-      // The Kubernetes guide shows the values file that scripts/test-helm-install.sh installs with.
-      const guideValues = resolve(deployRoot, "helm/nocturne/ci/guide-values.yaml");
-      if (existsSync(guideValues)) {
-        mkdirSync(resolve(dest, "helm"), { recursive: true });
-        cpSync(guideValues, resolve(dest, "helm/guide-values.yaml"));
-      } else {
-        this.warn(`release-assets: guide-values.yaml not found at ${guideValues}; skipping`);
-      }
-
-      const oracleInstaller = resolve(deployRoot, "oracle-cloud/oracle-cloud-install.sh");
-      if (existsSync(oracleInstaller)) {
-        mkdirSync(resolve(dest, "oracle-cloud"), { recursive: true });
-        cpSync(oracleInstaller, resolve(dest, "oracle-cloud/oracle-cloud-install.sh"));
-      } else {
-        this.warn(
-          `release-assets: oracle-cloud-install.sh not found at ${oracleInstaller}; skipping`
-        );
-      }
-
-      // Copy standalone docs assets (e.g. BYO Postgres bootstrap script)
-      const docsRoot = resolve(__dirname, "../../../../docs");
-      const bootstrapSql = resolve(docsRoot, "postgres/bootstrap-roles.sql");
-      if (existsSync(bootstrapSql)) {
-        cpSync(bootstrapSql, resolve(dest, "bootstrap-roles.sql"));
-      } else {
-        this.warn(`release-assets: bootstrap-roles.sql not found at ${bootstrapSql}; skipping`);
+      rmSync(dest, { recursive: true, force: true });
+      for (const [name, source] of releaseAssetPaths) {
+        if (existsSync(source)) cpSync(source, resolve(dest, name));
+        else this.warn(`release-assets: ${source} not found; skipping`);
       }
     },
   };
@@ -183,23 +113,7 @@ export default defineConfig({
     }),
     blogManifest({ contentDir: resolve(__dirname, "src/content/blog") }),
     sveltekit({
-      preprocess: [
-        vitePreprocess(),
-        mdsvex({
-          extensions: [".svx"],
-          remarkPlugins: [remarkVars, remarkCodeBlocks],
-          rehypePlugins: [
-            rehypeSlug,
-            rehypeInstallSteps,
-            rehypeReaderSite({
-              placeholder: SITE_PLACEHOLDER,
-              site: { from: "#lib/components/docs/site/site.svelte.js", name: "docsSite" },
-              contentDir: "/content/docs/",
-              slugFor: docsSlug,
-            }),
-          ],
-        }),
-      ],
+      preprocess: [vitePreprocess(), mdsvex(mdsvexOptions)],
       extensions: [".svelte", ".svx"],
       compilerOptions: { experimental: { async: true } },
       adapter: adapter({

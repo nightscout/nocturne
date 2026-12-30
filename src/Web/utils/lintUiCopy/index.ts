@@ -37,7 +37,11 @@ import {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, "../../../..");
 const appDir = path.resolve(here, "../../packages/app");
-const docsDir = path.resolve(here, "../../packages/portal/src/content/docs");
+const portal = path.resolve(here, "../../packages/portal/src");
+// The second one has the parts of a page that a page shares with the setup guide.
+const docsDirs = ["content/docs", "lib/components/docs"].map((dir) =>
+  path.join(portal, dir),
+);
 const catalogPath = path.resolve(here, "../../locales/en.po");
 const exceptionsPath = path.join(here, "exceptions.txt");
 
@@ -200,15 +204,18 @@ const findings: Finding[] = Object.values(report)
   })
   .filter((f) => !exceptions.has(`${f.rule}\t${f.msgid}`));
 
-const docs = lintDocsProse(repoRoot, docsDir, minLevel);
-const docsFindings = docs.findings.filter(
-  (f) => !onlyRule || f.rule === onlyRule,
-);
-if (docs.error) {
-  console.error(`The docs pass did not run: ${docs.error}`);
+const docs = docsDirs.map((dir) => lintDocsProse(repoRoot, dir, minLevel));
+const docsFindings = docs
+  .flatMap((pass) => pass.findings)
+  .filter((f) => !onlyRule || f.rule === onlyRule);
+const docsError = docs.find((pass) => pass.error)?.error;
+if (docsError) {
+  console.error(`The docs pass did not run: ${docsError}`);
 }
 
-const controlProblems = findControlProblems(repoRoot, docsDir);
+const controlProblems = docsDirs.flatMap((dir) =>
+  findControlProblems(repoRoot, dir),
+);
 
 const tally = (list: { severity: Level }[]) =>
   levels
@@ -251,7 +258,7 @@ if (asJson) {
   const docsMode = gateDocs
     ? "gating"
     : "report only; --gate-docs makes them fail";
-  const docsTally = docs.error ? "did not run" : tally(docsFindings);
+  const docsTally = docsError ? "did not run" : tally(docsFindings);
   console.log(`\nDocs pages (${docsMode}): ${docsTally}.`);
 
   if (controlProblems.length > 0) {
@@ -264,7 +271,7 @@ if (asJson) {
   }
 }
 
-if (gateDocs && docs.error) process.exit(2);
+if (gateDocs && docsError) process.exit(2);
 if (gateDocs && controlProblems.length > 0) process.exit(1);
 const failing = [...findings, ...(gateDocs ? docsFindings : [])];
 process.exit(failing.some((f) => f.severity === "error") ? 1 : 0);

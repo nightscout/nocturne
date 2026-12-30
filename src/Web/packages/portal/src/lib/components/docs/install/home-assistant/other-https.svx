@@ -1,0 +1,32 @@
+<script>
+  import Callout from '@nocturne/cms/components/Callout.svelte';
+</script>
+
+### Certificate files
+
+The certificate must include the domain. A certificate that also includes
+`*.nocturne.example.com` lets you make more than one site, and one that includes
+`*.share.nocturne.example.com` lets you make share links. The app reads the
+certificate when it starts. Restart the app after the certificate is renewed.
+
+### A reverse proxy
+
+Your proxy must send these three names to the app: `nocturne.example.com`,
+`*.nocturne.example.com` and `*.share.nocturne.example.com`. Your proxy must keep
+the `Host` header and set the `X-Forwarded-Proto` and `X-Forwarded-Host` headers.
+
+Another app reaches Nocturne at `http://<app hostname>:8080`. The log of the app
+shows the hostname when the app starts. For a proxy on another computer, set a host
+port for `8080/tcp` in the **Network** section.
+[Bring your own reverse proxy](/docs/installation/reverse-proxy) has
+configurations for nginx, Traefik and Caddy.
+
+Nocturne reads the client address headers only from private network addresses. To
+change which addresses it trusts, set **Trusted proxies**.
+
+<Callout type="warning" title="Do not forward port 8080 from the internet">
+
+  Port 8080 does not use HTTPS, and requests to it do not go through your proxy.
+  Let only your proxy connect to it.
+
+</Callout>

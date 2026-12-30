@@ -1,3 +1,4 @@
+import type { InstallStepKind } from "../install/guide-ids.js";
 import type { ResolvedPathname } from "$app/types";
 import {
   CONNECTOR_SOURCES,
@@ -46,7 +47,12 @@ export type NeedId =
   | "amazon-developer"
   | "webhook-receiver"
   | "chat-account"
-  | "server-turned-on";
+  | "server-turned-on"
+  | "own-server"
+  | "new-server"
+  | "domain-name"
+  | "provider-account"
+  | "own-device";
 
 export type LimitId =
   | "late-data"
@@ -54,16 +60,16 @@ export type LimitId =
   | "file-import"
   | "trio-old-records"
   | "store-listing-pending"
-  | "service-ends";
+  | "service-ends"
+  | "no-glucose-alerts"
+  | "not-checked";
 
 export type StepKind =
-  | "choose-hosting"
   | "prepare"
   | "sign-up-provider"
-  | "get-domain"
-  | "install-server"
+  | InstallStepKind
   | "open-site"
-  | "start-first-run"
+  | "finish-first-run"
   | "connect-in-setup"
   | "connect-nightscout-in-setup"
   | "import-history"
@@ -81,15 +87,21 @@ export type StepKind =
   | "scan-code"
   | "check-active"
   | "check-glucose"
+  | "skip-source-in-setup"
+  | "enter-meter-value"
   | "set-up-on-server"
   | "create-read-token"
   | "invite-member"
+  | "hand-over"
   | "create-guest-link"
   | "turn-on-public-link"
   | "make-clock"
+  | "open-clock"
+  | "open-on-phone"
   | "open-guide"
   | "link-chat-account"
   | "make-alert-rule"
+  | "add-channel-without-relay"
   | "add-channel"
   | "test-rule"
   | "keep-device-alarms"
@@ -125,6 +137,8 @@ export interface Product {
   readonly leadsTo?: ProductId;
   /** The owner of a self-hosted server must set it up before anybody can use it. */
   readonly ownerSetsUp?: true;
+  /** Nocturne Relay can carry it, so a server does not need a bot of its own for it. */
+  readonly relay?: true;
   /** The day a person compared the entry with the code and the docs. */
   readonly lastChecked: CheckedOn;
 }
@@ -137,7 +151,7 @@ type Facts = Omit<
 
 const CHECKED: CheckedOn = "2026-12-29";
 
-const CONNECT = ["add-connector", "enter-account", "turn-on-connector"] as const;
+const CONNECT = ["add-connector", "enter-account", "turn-on-connector", "check-active"] as const;
 const SEND = ["create-app-token", "enter-site-in-app", "check-active"] as const;
 const SCAN = ["scan-code", "check-active"] as const;
 const READ = ["create-read-token", "enter-site-in-app"] as const;
@@ -415,8 +429,18 @@ const VIEWS = [
     searchTerms: ["bedside", "tablet", "nightstand"],
     platforms: ["Web"],
     role: "view",
-    steps: ["make-clock"],
+    steps: ["make-clock", "open-clock"],
     links: ["/docs/sharing/clock"],
+    support: "supported",
+    lastChecked: CHECKED,
+  },
+  {
+    id: "phone-browser",
+    searchTerms: ["Safari", "Chrome", "website"],
+    platforms: ["Web"],
+    role: "view",
+    steps: ["open-on-phone"],
+    links: ["/docs/authentication/passkeys"],
     support: "supported",
     lastChecked: CHECKED,
   },
@@ -485,6 +509,19 @@ const VIEWS = [
     lastChecked: CHECKED,
   },
   {
+    id: "sugarpixel",
+    name: "SugarPixel",
+    searchTerms: ["Sugar Pixel", "Customtype One", "display"],
+    platforms: [],
+    role: "view",
+    steps: READ,
+    // The docs say what a display of its kind needs. The device itself was not tried.
+    limits: ["not-checked"],
+    links: ["/docs/migrating-from-nightscout"],
+    support: "limited",
+    lastChecked: CHECKED,
+  },
+  {
     id: "nightwatch",
     name: "Nightwatch",
     searchTerms: [],
@@ -501,7 +538,7 @@ const VIEWS = [
     searchTerms: ["Loop Follow"],
     platforms: [],
     role: "view",
-    steps: ["open-guide"],
+    steps: ["create-app-token", "enter-site-in-app"],
     links: [KEYS],
     support: "supported",
     lastChecked: CHECKED,
@@ -522,6 +559,7 @@ const ALERTS = [
     links: ["/docs/bots/discord", "/docs/bots"],
     support: "supported",
     ownerSetsUp: true,
+    relay: true,
     lastChecked: CHECKED,
   },
   {
@@ -702,6 +740,14 @@ const byId = new Map<string, Product>(PRODUCTS.map((product) => [product.id, pro
 
 export function product(id: ProductId): Product {
   return byId.get(id)!;
+}
+
+/** The phone that an app is for, when it is for one kind only. */
+export function onlyPhone(id: ProductId): "iphone" | "android" | undefined {
+  const { platforms } = product(id);
+  if (platforms.length !== 1) return undefined;
+  if (platforms[0] === "iOS") return "iphone";
+  return platforms[0] === "Android" ? "android" : undefined;
 }
 
 /** The product of each known OAuth client of Nocturne, by software id. */

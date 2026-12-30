@@ -32,6 +32,10 @@
     "heading": "Get involved",
     "alt": "Get involved, beside the commands that start Nocturne from its source"
   },
+  "/docs/setup-guide": {
+    "heading": "Your setup guide",
+    "alt": "Your setup guide, beside a screenshot of Nocturne"
+  },
   "/studio": {
     "heading": "Studio",
     "alt": "Studio, beside a screenshot of Nocturne"

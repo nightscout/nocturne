@@ -66,12 +66,14 @@ export const PLAN_MEANING: Readonly<Record<PlanProductId, PlanMeaning>> = {
   "guest-link": audience("temporary"),
   "public-link": audience("public"),
   clock: LATER,
+  "phone-browser": LATER,
   "browser-extension": LATER,
   "windows-widget": LATER,
   "windows-tray": LATER,
   pebble: LATER,
   alexa: LATER,
   sugarmate: LATER,
+  sugarpixel: LATER,
   nightwatch: LATER,
   loopfollow: LATER,
 
@@ -104,6 +106,8 @@ function ownName(id: PlanViewId | PlanAlertId): string {
       return "A public link";
     case "clock":
       return "A clock";
+    case "phone-browser":
+      return "Nocturne in the browser of a phone";
     case "browser-extension":
       return "The browser extension";
     case "windows-widget":
@@ -124,6 +128,9 @@ function ownName(id: PlanViewId | PlanAlertId): string {
     case "sugarmate":
       // @wc-ignore
       return "Sugarmate";
+    case "sugarpixel":
+      // @wc-ignore
+      return "SugarPixel";
     case "nightwatch":
       // @wc-ignore
       return "Nightwatch";

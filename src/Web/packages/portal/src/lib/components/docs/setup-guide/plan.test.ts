@@ -20,6 +20,40 @@ const NEW: Selections = { start: "new", hosting: "hosted" };
 const SITE: Selections = { ...NEW, hasSite: true };
 const NIGHTSCOUT: Selections = { start: "nightscout", hosting: "hosted" };
 
+const LINUX = ["get-domain", "check-server", "connect-to-server", "install-server"];
+
+describe("a person who sets it up for someone else", () => {
+  const plan = planFor({ ...NEW, sensor: "dexcom-g7", handOver: true });
+
+  it("hands the site over at the end, and leaves the alerts to the new owner", () => {
+    expect(stepsOf(plan, "followers")).toEqual(["hand-over"]);
+    expect(stepsOf(plan, "alerts")).toEqual(["keep-device-alarms"]);
+    expect(order(plan).at(-1)).toBe("followers");
+  });
+
+  it("moves no sender away from Nightscout, because only the new owner can set up the alerts", () => {
+    const moving = planFor({
+      ...NIGHTSCOUT,
+      sensor: "dexcom-g7",
+      pump: "omnipod-5",
+      system: "SmartAdjust",
+      handOver: true,
+    });
+    for (const id of ["glucose", "insulin", "turn-off-nightscout"] as const) {
+      expect(chapter(moving, id)).toMatchObject({ status: "not-yet", steps: [] });
+      expect(chapter(moving, id).waitsFor).toContain("new-owner");
+    }
+    expect(moving.chapters.flatMap(({ steps }) => steps.map(({ kind }) => kind))).not.toContain(
+      "check-alerts"
+    );
+  });
+
+  it("does so after the screens and the people that they selected", () => {
+    const more = planFor({ ...NEW, sensor: "dexcom-g7", handOver: true, products: ["clock"] });
+    expect(stepsOf(more, "followers")).toEqual(["make-clock", "open-clock", "hand-over"]);
+  });
+});
+
 describe("a person without a site", () => {
   const products = ["clock", "googlehealth", "email"] as const;
 
@@ -89,16 +123,97 @@ describe("a person without a site", () => {
     expect(ready.alternatives).toEqual(["tidepool"]);
   });
 
+  it("has nothing to prepare for a sensor without a way, except an own server", () => {
+    const sensor = "dexcom-one-plus";
+    const plan = planFor({ ...NEW, hosting: "hosted", sensor });
+    expect(order(plan).slice(0, 2)).toEqual(["site", "first-reading"]);
+    expect(chapter(plan, "first-reading")).toMatchObject({
+      status: "not-yet",
+      waitsFor: ["glucose"],
+    });
+    const own = chapter(
+      planFor({ ...NEW, hosting: "self-hosted", server: "linux", sensor }),
+      "get-ready"
+    );
+    expect(own.status).toBe("to-do");
+    expect(own.steps.map(({ kind }) => kind)).toEqual(LINUX);
+  });
+
+  it("names the server and the domain in what an own site needs, whatever the first source is", () => {
+    const needs = (more: Partial<Selections>) =>
+      chapter(planFor({ ...NEW, hosting: "self-hosted", server: "linux", ...more }), "get-ready")
+        .needs;
+    const server = ["own-server", "domain-name"];
+    expect(needs({ sensor: "libre2" })).toEqual(["librelinkup-follower", ...server]);
+    expect(needs({ start: "nightscout" })).toEqual(["nightscout-secret", ...server]);
+    for (const sensor of [undefined, "none", "dexcom-one-plus"] as const) {
+      expect(needs({ sensor }), sensor).toEqual(server);
+    }
+    expect(needs({ server: "oracle-cloud" })).toEqual(["new-server", "domain-name"]);
+    const hosted = planFor({ ...NEW, hosting: "hosted", sensor: "libre2" });
+    expect(chapter(hosted, "get-ready").needs).toEqual(["librelinkup-follower"]);
+    expect(chapter(hosted, "site").needs).toContain("provider-account");
+  });
+
   it("prepares the sensor first, and then the domain and the server of an own site", () => {
-    const own = { hosting: "self-hosted", sensor: "dexcom-g7" } as const;
-    const server = ["get-domain", "install-server"];
+    const own = { hosting: "self-hosted", server: "linux", sensor: "dexcom-g7" } as const;
+    const server = LINUX;
     expect(stepsOf(planFor({ ...NEW, ...own }), "get-ready")).toEqual(["prepare", ...server]);
     expect(stepsOf(planFor({ ...NIGHTSCOUT, ...own }), "get-ready")).toEqual([
       "prepare",
       ...server,
     ]);
-    expect(stepsOf(planFor({ ...NEW, hosting: "self-hosted" }), "get-ready")).toEqual(server);
+    expect(
+      stepsOf(planFor({ ...NEW, hosting: "self-hosted", server: "linux" }), "get-ready")
+    ).toEqual(server);
     expect(stepsOf(planFor({ ...SITE, ...own }), "glucose")).not.toContain("install-server");
+  });
+
+  it("has one step for each action of an own server, and one more for the records of a domain", () => {
+    const of = (server: Selections["server"], ownDomain?: boolean) =>
+      chapter(planFor({ ...NEW, hosting: "self-hosted", server, ownDomain }), "get-ready").steps;
+    const kinds = (...about: Parameters<typeof of>) => of(...about).map(({ kind }) => kind);
+    expect(kinds("linux", true)).toEqual([
+      "get-domain",
+      "check-server",
+      "point-domain",
+      "connect-to-server",
+      "install-server",
+    ]);
+    const account = ["get-domain", "create-oracle-account", "keep-free", "open-cloud-shell"];
+    expect(kinds("oracle-cloud")).toEqual([...account, "install-server"]);
+    expect(kinds("oracle-cloud", true)).toEqual([...account, "run-installer", "install-server"]);
+    // Without an answer, there is probably no server.
+    expect(kinds(undefined)).toEqual(kinds("oracle-cloud"));
+    expect(kinds("proxmox")).toEqual([
+      "get-domain",
+      "check-server",
+      "run-installer",
+      "open-ports",
+      "install-server",
+    ]);
+    expect(kinds("portainer")).toEqual([
+      "get-domain",
+      "check-server",
+      "make-keys",
+      "add-template",
+      "install-server",
+    ]);
+    expect(kinds("home-assistant")).toEqual([
+      "get-domain",
+      "check-server",
+      "add-repository",
+      "set-options",
+      "open-ports",
+      "install-server",
+    ]);
+    for (const server of ["linux", "oracle-cloud", "proxmox", "portainer"] as const) {
+      const guide = server === "linux" ? "install-script" : server;
+      const ids = of(server, true).map(({ id }) => id);
+      expect(ids[0]).toBe("self-hosted/get-domain");
+      expect(ids.at(-1)).toBe(`${guide}/install-server`);
+      expect(ids.slice(1).every((id) => id.startsWith(`${guide}/`))).toBe(true);
+    }
   });
 
   it("creates the site and connects one source in the first-run setup", () => {
@@ -109,18 +224,13 @@ describe("a person without a site", () => {
       products: ["tidepool"],
     } as const;
     const hosted = planFor({ ...NEW, ...answers });
-    expect(stepsOf(hosted, "site")).toEqual([
-      "sign-up-provider",
-      "open-site",
-      "start-first-run",
-      "connect-in-setup",
-    ]);
+    expect(stepsOf(hosted, "site")).toEqual(["sign-up-provider", "open-site", "connect-in-setup"]);
     expect(productsOf(hosted, "site")).toEqual(["dexcom"]);
     expect(productsOf(hosted, "insulin")).toEqual(["tandem"]);
     expect(order(hosted)).not.toContain("glucose");
 
     const own = planFor({ ...NEW, ...answers, hosting: "self-hosted" });
-    expect(stepsOf(own, "site")).toEqual(["open-site", "start-first-run", "connect-in-setup"]);
+    expect(stepsOf(own, "site")).toEqual(["open-site", "connect-in-setup"]);
 
     const nightscout = planFor({ ...NIGHTSCOUT, ...answers });
     expect(stepsOf(nightscout, "site").at(-1)).toBe("connect-nightscout-in-setup");
@@ -131,12 +241,16 @@ describe("a person without a site", () => {
     const plan = planFor(NEW);
     expect(chapter(plan, "get-ready")).toMatchObject({ status: "needs-answer", asks: ["sensor"] });
     expect(chapter(plan, "first-reading")).toMatchObject({
-      status: "not-yet",
-      waitsFor: ["glucose"],
+      status: "needs-answer",
+      asks: ["sensor"],
       steps: [],
     });
     expect(plan.safeToStopAfter).toBeNull();
-    expect(stepsOf(plan, "site")).toEqual(["sign-up-provider", "open-site", "start-first-run"]);
+    expect(stepsOf(plan, "site")).toEqual([
+      "sign-up-provider",
+      "open-site",
+      "skip-source-in-setup",
+    ]);
   });
 
   it("is asked where the site runs", () => {
@@ -153,6 +267,7 @@ describe("a person with a site", () => {
       "add-connector",
       "enter-account",
       "turn-on-connector",
+      "check-active",
     ]);
     const loop = planFor({ ...SITE, pump: "omnipod-dash", system: "loop" });
     expect(stepsOf(loop, "glucose")).toEqual([
@@ -472,6 +587,7 @@ describe("moving the senders", () => {
     const plan = planFor({ ...NIGHTSCOUT, ...MOVED });
     expect(stepsOf(plan, "glucose")).toEqual([
       "check-nobody-uses-nightscout",
+      "check-alerts",
       "add-connector",
       "enter-account",
       "turn-on-connector",
@@ -479,6 +595,10 @@ describe("moving the senders", () => {
     ]);
     expect(productsOf(plan, "insulin")).toEqual(["glooko"]);
     expect(stepsOf(plan, "insulin")).not.toContain("check-nobody-uses-nightscout");
+    const checks = plan.chapters.flatMap(({ steps }) =>
+      steps.filter(({ kind }) => kind === "check-alerts").map(({ id }) => id)
+    );
+    expect(new Set(checks).size).toBe(2);
     // Glucose has no way of its own here, so the insulin is the first to move.
     const insulin = planFor({ ...NIGHTSCOUT, ...MOVED, sensor: "dexcom-one-plus" });
     expect(stepsOf(insulin, "insulin")[0]).toBe("check-nobody-uses-nightscout");
@@ -683,11 +803,7 @@ describe("device alarms", () => {
     for (const selections of starts) {
       const plan = planFor(selections);
       expect(plan.reminders).toEqual(["keep-device-alarms"]);
-      expect(stepsOf(plan, "alerts")).toEqual([
-        "keep-device-alarms",
-        "make-alert-rule",
-        "test-rule",
-      ]);
+      expect(stepsOf(plan, "alerts")).toEqual(["keep-device-alarms", "make-alert-rule"]);
     }
   });
 });
@@ -706,7 +822,7 @@ describe("the matrix with its later fields", () => {
     ),
     algorithms: catalog.algorithms,
     cloudAccounts: [{ id: "glooko", name: "Glooko" }],
-    apps: ["sugarpixel", "sugarmate", "xdrip", "xdrip4ios"].map((id) => ({
+    apps: ["nightguard", "sugarmate", "xdrip", "xdrip4ios"].map((id) => ({
       id,
       name: id,
       roles: ["display"],
@@ -720,7 +836,7 @@ describe("the matrix with its later fields", () => {
       planFor({ ...NIGHTSCOUT, ...MOVED, followerApps: [app] }, later).chapters.flatMap((c) =>
         c.steps.map(({ id }) => id)
       );
-    const kept = idsWith("sugarpixel").filter((id) => idsWith("xdrip").includes(id));
+    const kept = idsWith("nightguard").filter((id) => idsWith("xdrip").includes(id));
     expect(kept).toContain("nightscout/stop-nightscout");
     expect(kept.filter((id) => /check-(every-app|nobody)/.test(id))).toEqual([]);
   });
@@ -744,11 +860,11 @@ describe("the matrix with its later fields", () => {
   });
 
   it("adds a follower app that only the matrix lists", () => {
-    const followerApps = ["sugarpixel", "sugarmate", "xdrip", "unknown"];
+    const followerApps = ["nightguard", "sugarmate", "xdrip", "unknown"];
     const steps = chapter(planFor({ ...SITE, followerApps }, later), "followers").steps;
     expect(steps.map(({ kind, followerApp }) => [kind, followerApp])).toEqual([
-      ["create-read-token", "sugarpixel"],
-      ["enter-site-in-app", "sugarpixel"],
+      ["create-read-token", "nightguard"],
+      ["enter-site-in-app", "nightguard"],
       ["create-read-token", "xdrip"],
       ["enter-site-in-app", "xdrip"],
     ]);

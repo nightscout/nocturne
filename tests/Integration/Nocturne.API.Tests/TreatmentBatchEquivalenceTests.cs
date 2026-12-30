@@ -110,6 +110,56 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
             });
     }
 
+    /// <summary>
+    /// The versions of one upload that carries a dose, short for: an event with its dose, with its insulin or its carbs
+    /// alone, by itself or invalid, and a bolus under its id, which a temp basal refuses.
+    /// </summary>
+    [Theory]
+    [InlineData("Temp Basal", "dose insulin")]
+    [InlineData("Temp Basal", "dose bolus insulin")]
+    [InlineData("Temp Basal", "insulin bolus insulin")]
+    [InlineData("Temp Basal", "dose alone insulin")]
+    [InlineData("Temp Basal", "dose carbs insulin")]
+    [InlineData("Temp Basal", "invalid insulin")]
+    [InlineData("Temp Basal", "dose invalid insulin")]
+    [InlineData("Temp Basal", "bolus insulin")]
+    [InlineData("BG Check", "dose insulin carbs")]
+    [InlineData("BG Check", "dose bolus insulin")]
+    [InlineData("Exercise", "dose insulin carbs")]
+    [InlineData("Exercise", "dose alone insulin")]
+    [InlineData("Site Change", "dose bolus dose insulin")]
+    public async Task VersionsOfADose_OneAtATime_EqualOneBatch(string eventType, string versions)
+    {
+        var sequence = versions.Split(' ').Select(version => new JsonObject
+        {
+            ["_id"] = "6a1f0000000000000000e001",
+            ["eventType"] = version == "bolus" ? "Correction Bolus" : eventType,
+            ["created_at"] = "2026-10-02T08:00:00.000Z",
+            ["duration"] = version == "bolus" ? null : 30,
+            ["insulin"] = version is "carbs" or "alone" ? null : 2,
+            ["carbs"] = version is "dose" or "carbs" or "invalid" ? 24 : null,
+            ["glucose"] = eventType == "BG Check" ? 120 : null,
+            ["isValid"] = version == "invalid" ? false : null,
+        }.ToJsonString()).ToList();
+
+        for (var stored = 0; stored < sequence.Count - 1; stored++)
+        {
+            await AssertEquivalentAsync(
+                stored + 1, sequence,
+                async (service, treatments) =>
+                {
+                    foreach (var treatment in treatments)
+                        await service.CreateTreatmentsAsync([treatment]);
+                },
+                async (service, treatments) =>
+                {
+                    foreach (var treatment in treatments.Take(stored))
+                        await service.CreateTreatmentsAsync([treatment]);
+                    await service.CreateTreatmentsAsync([.. treatments.Skip(stored)]);
+                });
+        }
+    }
+
     private async Task AssertEquivalentAsync(
         int seed, IReadOnlyList<string> sequence,
         Func<ITreatmentService, IReadOnlyList<Treatment>, Task> expected,
@@ -346,10 +396,14 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
                 1 => new() { ["eventType"] = "SMB", ["insulin"] = Math.Round(random.NextDouble() + 0.05, 2), ["automatic"] = true },
                 2 => new()
                 {
-                    ["eventType"] = "Bolus Wizard", ["insulin"] = Math.Round(random.NextDouble() * 5 + 0.5, 2),
-                    ["carbs"] = random.Next(10, 80), ["bloodGlucoseInput"] = random.Next(80, 250), ["CR"] = 10,
+                    ["eventType"] = "Bolus Wizard",
+                    ["insulin"] = Math.Round(random.NextDouble() * 5 + 0.5, 2),
+                    ["carbs"] = random.Next(10, 80),
+                    ["bloodGlucoseInput"] = random.Next(80, 250),
+                    ["CR"] = 10,
                     ["insulinOnBoard"] = Math.Round(random.NextDouble(), 2),
-                    ["notes"] = random.NextDouble() < 0.5 ? "lunch" : null, ["foodType"] = random.NextDouble() < 0.5 ? "pasta" : null,
+                    ["notes"] = random.NextDouble() < 0.5 ? "lunch" : null,
+                    ["foodType"] = random.NextDouble() < 0.5 ? "pasta" : null,
                 },
                 3 => new() { ["eventType"] = "Bolus Wizard", ["carbs"] = random.Next(10, 40), ["bloodGlucoseInput"] = random.Next(80, 250) },
                 4 => new() { ["eventType"] = "Meal Bolus", ["insulin"] = Math.Round(random.NextDouble() * 4 + 0.5, 2), ["carbs"] = random.Next(10, 60), ["foodType"] = random.NextDouble() < 0.5 ? "rice" : null },
@@ -365,8 +419,10 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
                 },
                 9 => new()
                 {
-                    ["eventType"] = "Profile Switch", ["profile"] = random.NextDouble() < 0.5 ? "Default" : "Sport",
-                    ["duration"] = random.NextDouble() < 0.5 ? 0 : 60, ["percentage"] = new[] { 80, 100, 110 }[random.Next(0, 3)],
+                    ["eventType"] = "Profile Switch",
+                    ["profile"] = random.NextDouble() < 0.5 ? "Default" : "Sport",
+                    ["duration"] = random.NextDouble() < 0.5 ? 0 : 60,
+                    ["percentage"] = new[] { 80, 100, 110 }[random.Next(0, 3)],
                 },
                 10 => new() { ["eventType"] = "Temporary Override", ["duration"] = random.Next(20, 90), ["reason"] = "Workout", ["insulinNeedsScaleFactor"] = 0.6 },
                 11 => random.NextDouble() < 0.8
@@ -395,9 +451,12 @@ public partial class TreatmentBatchEquivalenceTests : ApiIntegrationTestBase
                 var effectiveAt = at.AddSeconds(30);
                 items.Add((effectiveAt, Document($"{id[..20]}eff0", effectiveAt, new()
                 {
-                    ["eventType"] = "Note", ["notes"] = $"{profile} ({percentage}%)",
-                    ["originalProfileName"] = profile, ["originalPercentage"] = percentage,
-                    ["originalDuration"] = (int)body["duration"]! * 60_000, ["originalTimeshift"] = 0,
+                    ["eventType"] = "Note",
+                    ["notes"] = $"{profile} ({percentage}%)",
+                    ["originalProfileName"] = profile,
+                    ["originalPercentage"] = percentage,
+                    ["originalDuration"] = (int)body["duration"]! * 60_000,
+                    ["originalTimeshift"] = 0,
                 }).ToJsonString()));
             }
             else if (roll == 8 && oldBatchCases && random.NextDouble() < 0.3)

@@ -4,11 +4,12 @@ using System.Text.Json.Serialization;
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
-/// Which way a <see cref="SitePlacement"/> points: AAPS's <c>TE.Arrow</c>, named on the wire exactly as
-/// AAPS names it (<see cref="SiteWire"/>).
+/// The arrow a person chose for a <see cref="SitePlacement"/>: AAPS's <c>TE.Arrow</c>, named on the wire exactly as
+/// AAPS names it (<see cref="SiteWire"/>). A person means either a place within the zone or the way a pod points, and
+/// AAPS stores no word on which, so nothing here may take it as one of them.
 /// </summary>
-[JsonConverter(typeof(JsonStringEnumConverter<Orientation>))]
-public enum Orientation
+[JsonConverter(typeof(JsonStringEnumConverter<SiteArrow>))]
+public enum SiteArrow
 {
     [EnumMember(Value = "Up"), JsonStringEnumMemberName("Up")] Up,
     [EnumMember(Value = "Up Right"), JsonStringEnumMemberName("Up Right")] UpRight,
