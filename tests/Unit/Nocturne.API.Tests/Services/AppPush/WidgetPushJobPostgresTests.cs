@@ -21,6 +21,7 @@ using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Jobs;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
@@ -28,6 +29,7 @@ using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
+using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Infrastructure.Data.Security;
 using Nocturne.Tests.Shared.Infrastructure;
 using Nocturne.Tests.Shared.Logging;
@@ -113,7 +115,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         var server = NewServer();
         server.Sender.OnSend = (_, _) =>
         {
-            _clock.Advance(TimeSpan.FromMinutes(2));
+            _clock.Advance(TimeSpan.FromSeconds(61));
             return Task.CompletedTask;
         };
 
@@ -225,6 +227,24 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
                 .ClaimPushAsync(target, Now.AddSeconds(i), Now, Gap, default)))));
 
         won.Count(claimed => claimed).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task A_claim_for_the_same_or_an_older_reading_is_refused_also_after_the_gap()
+    {
+        var site = await SeedSiteAsync();
+        await SeedTokenAsync(site);
+        var server = NewServer();
+        var target = (await SendableAsync(server, site)).Single();
+        var reading = Now;
+        Task<bool> Claim(DateTime readingAt) => server.InSiteAsync(site, services =>
+            services.GetRequiredService<IAppPushTokenRepository>().ClaimPushAsync(target, readingAt, Now, Gap, default));
+
+        (await Claim(reading)).Should().BeTrue();
+        _clock.Advance(Gap);
+        (await Claim(reading)).Should().BeFalse();
+        (await Claim(reading.AddSeconds(-1))).Should().BeFalse();
+        (await Claim(reading.AddSeconds(1))).Should().BeTrue();
     }
 
     [Fact]
@@ -578,6 +598,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
             services.AddSingleton(AccountLinkRoutes.Off);
             services.AddSingleton(clock);
             services.AddTransient<IJobLedger, JobLedgerRepository>();
+            services.AddScoped<ISensorGlucoseRepository, SensorGlucoseRepository>();
             services.AddSingleton(Mock.Of<IDemoModeService>());
             services.AddScoped<DemoReadScope>();
             services.AddSingleton(Mock.Of<IPrimaryCgm>());
@@ -641,7 +662,8 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         {
             var started = await Scheduler.PollAsync(default);
             await Scheduler.DrainAsync();
-            Logs.Logger.Described.Should().NotContain(line => line.Contains("Scheduled job"), "no run fails");
+            // A run that fails sends nothing too.
+            Logs.Logger.Described.Where(line => line.Contains("Scheduled job")).Should().BeEmpty();
             return started;
         }
 
