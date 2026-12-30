@@ -191,12 +191,21 @@ async function showsToken(
   if ((await dialog.locator("#token-label").inputValue()) !== label)
     throw new Error(`the label of the token is not "${label}"`);
 
-  const none = ["All health data", "All permissions"].map((row) => ({ row, level: "No access" }));
-  const full = set.some(({ row }) => row === "All permissions");
-  for (const { row, level } of full ? set : [...set, ...none]) {
-    const shown = (await dialog.getByLabel(row, { exact: true }).innerText()).trim();
-    if (shown !== level) throw new Error(`${row} is "${shown}" and not "${level}"`);
-  }
+  const rows = dialog.locator('[data-testid="api-token-permissions"] button[aria-label]');
+  const shown = await rows.evaluateAll((buttons) =>
+    buttons.map((button) => ({
+      row: button.getAttribute("aria-label") ?? "",
+      level: button.textContent.trim(),
+    }))
+  );
+  // All permissions sets the level of each other row, so only its own is the choice of the person.
+  const chosen = shown.filter(
+    ({ row, level }) =>
+      level !== "No access" &&
+      (row === "All permissions" || !set.some((s) => s.row === "All permissions"))
+  );
+  if (JSON.stringify(chosen) !== JSON.stringify(set))
+    throw new Error(`the token for ${label} has ${JSON.stringify(chosen)}`);
 }
 
 /** The face the sample data seeds; {@link aSecondClockFace} adds another beside it. */

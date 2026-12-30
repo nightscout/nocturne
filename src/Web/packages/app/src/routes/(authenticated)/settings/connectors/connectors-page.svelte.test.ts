@@ -2,6 +2,7 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { render } from "vitest-browser-svelte";
 import { page as browserPage, userEvent } from "vitest/browser";
+import { tick } from "svelte";
 import { error } from "@sveltejs/kit";
 import { toast } from "svelte-sonner";
 import { page } from "$app/state";
@@ -42,6 +43,13 @@ const mocks = vi.hoisted(() => ({
   delegableScopes: ["health.read", "health.readwrite"],
 }));
 
+// The router keeps page.url and shows the new address in page.shallow.
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("$app/navigation")>()),
+  replaceState: (url: URL) => {
+    page.shallow = { url: new URL(url) } as typeof page.shallow;
+  },
+}));
 vi.mock("#lib/api/generated/googleHealths.generated.remote.js", () => ({
   getGoogleHealth: mocks.googleHealth,
 }));
@@ -1296,8 +1304,40 @@ describe("a session opened from a sign-in link", () => {
   });
 });
 
+/** The names in the query of the address that the browser shows. */
+const shownParams = () => [...(page.shallow?.url ?? page.url).searchParams.keys()];
+
+/** Makes the page of the router reactive, as the real one is, until the test ends. */
+function livePage(data: Record<string, unknown>) {
+  const names = ["url", "shallow", "data"] as const;
+  const before = Object.getOwnPropertyDescriptors(page);
+  const live = reactiveFields({ url: page.url, shallow: null as unknown, data });
+  for (const name of names) {
+    Object.defineProperty(page, name, {
+      get: () => live[name],
+      set: (value) => {
+        Object.assign(live, { [name]: value });
+      },
+      configurable: true,
+      enumerable: true,
+    });
+  }
+  onTestFinished(() => {
+    for (const name of names) {
+      delete (page as Record<string, unknown>)[name];
+      if (before[name]) Object.defineProperty(page, name, before[name]);
+    }
+  });
+}
+
+/** What a reload of the page data does: a new page.url from the address of the navigation. */
+function reloadData() {
+  (page as { url: URL }).url = new URL(page.url);
+}
+
 describe("a link that names an app", () => {
   afterEach(() => {
+    page.shallow = null;
     page.url = new URL("http://localhost/settings/connectors");
   });
 
@@ -1308,7 +1348,7 @@ describe("a link that names an app", () => {
     await expect
       .element(browserPage.getByRole("dialog", { name: "Configure xDrip+" }))
       .toBeVisible();
-    expect(page.url.searchParams.has("connect")).toBe(false);
+    expect(shownParams()).toEqual([]);
   });
 
   it("opens Add a connection for an app it does not know", async () => {
@@ -1318,7 +1358,32 @@ describe("a link that names an app", () => {
     await expect
       .element(browserPage.getByRole("dialog", { name: "Add a connection" }))
       .toBeVisible();
-    expect(page.url.searchParams.has("connect")).toBe(false);
+    expect(shownParams()).toEqual([]);
+  });
+});
+
+describe.each([
+  ["connect=xdrip", "Configure xDrip+"],
+  ["create-token=loopfollow", "Create API token"],
+])("the link with %s", (query, name) => {
+  afterEach(() => {
+    page.shallow = null;
+    page.url = new URL("http://localhost/settings/connectors");
+  });
+
+  it("does not open its dialog again when the page loads its data again", async () => {
+    mocks.delegableScopes = ["*"];
+    page.url = new URL(`http://localhost/settings/connectors?${query}`);
+    livePage(page.data);
+    await render(ConnectorsPage);
+    const dialog = browserPage.getByRole("dialog", { name });
+    await expect.element(dialog).toBeVisible();
+    await userEvent.keyboard("{Escape}");
+    await expect.element(dialog).not.toBeInTheDocument();
+
+    reloadData();
+    await tick();
+    await expect.element(dialog).not.toBeInTheDocument();
   });
 });
 
@@ -1339,6 +1404,7 @@ describe("a link that names an app for a token", () => {
   });
 
   afterEach(() => {
+    page.shallow = null;
     mocks.delegableScopes = ["health.read", "health.readwrite"];
     page.url = new URL("http://localhost/settings/connectors");
     page.data.isHandedOffSession = false;
@@ -1353,7 +1419,7 @@ describe("a link that names an app for a token", () => {
     await expect.element(level("Blood glucose")).not.toHaveTextContent("write");
     await expect.element(level("All health data")).toHaveTextContent("No access");
     await expect.element(level("All permissions")).toHaveTextContent("No access");
-    expect(page.url.searchParams.has("create-token")).toBe(false);
+    expect(shownParams()).toEqual([]);
   });
 
   it("creates nothing until the person selects Create, and then only what the box shows", async () => {
@@ -1415,7 +1481,7 @@ describe("a link that names an app for a token", () => {
       await expect.element(level("All health data")).toHaveTextContent("No access");
       await expect.element(level("All permissions")).toHaveTextContent("No access");
       await expect.element(create()).toBeDisabled();
-      expect(page.url.searchParams.has("create-token")).toBe(false);
+      expect(shownParams()).toEqual([]);
     }
   );
 
@@ -1429,21 +1495,57 @@ describe("a link that names an app for a token", () => {
   });
 
   it("asks a session from a sign-in link to sign in, and opens the box only after that", async () => {
-    const before = page.data;
-    const data = reactiveFields({ ...before, isHandedOffSession: true });
-    page.data = data;
-    onTestFinished(() => {
-      page.data = before;
-    });
-    await follow("create-token=sugarmate");
+    page.url = new URL("http://localhost/settings/connectors?create-token=sugarmate");
+    livePage({ ...page.data, isHandedOffSession: true });
+    await render(ConnectorsPage);
 
     await vi.waitFor(() => expect(confirmIdentity.open).toBe(true));
     await expect.element(box()).not.toBeInTheDocument();
-    expect(page.url.searchParams.get("create-token")).toBe("sugarmate");
+    expect(shownParams()).toEqual(["create-token"]);
 
-    data.isHandedOffSession = false;
+    // The sign-in loads the page data again before it closes its prompt.
+    page.data = { ...page.data, isHandedOffSession: false };
+    reloadData();
+    await tick();
+    await expect.element(box()).not.toBeInTheDocument();
     confirmIdentity.settle(true);
     await expect.element(box().getByLabelText("Label")).toHaveValue("Sugarmate");
+    expect(shownParams()).toEqual([]);
+  });
+
+  it("asks one time only, and opens nothing when the person does not sign in", async () => {
+    page.url = new URL("http://localhost/settings/connectors?create-token=sugarmate");
+    livePage({ ...page.data, isHandedOffSession: true });
+    await render(ConnectorsPage);
+    await vi.waitFor(() => expect(confirmIdentity.open).toBe(true));
+
+    confirmIdentity.settle(false);
+    reloadData();
+    await tick();
+    expect(confirmIdentity.open).toBe(false);
+    await expect.element(browserPage.getByRole("dialog")).not.toBeInTheDocument();
+    expect(mocks.createToken).not.toHaveBeenCalled();
+  });
+
+  it("gives a demo visitor the same box as the button, and shows the refusal of the server", async () => {
+    page.data.refusedAsDemoSubject = true;
+    onTestFinished(() => {
+      delete page.data.refusedAsDemoSubject;
+    });
+    mocks.createToken.mockRejectedValueOnce(new Error("refused"));
+    await follow("create-token=sugarmate");
+
+    await create().click();
+    await expect.element(box().getByRole("alert")).toBeVisible();
+    await expect.element(box().getByLabelText("API token")).not.toBeInTheDocument();
+  });
+
+  it("opens one box for a link that also names an app to set up", async () => {
+    await follow("connect=xdrip&create-token=sugarmate");
+
+    await expect.element(box().getByLabelText("Label")).toHaveValue("Sugarmate");
+    expect(browserPage.getByRole("dialog").elements()).toHaveLength(1);
+    expect(shownParams()).toEqual([]);
   });
 
   it("survives the return address of the sign-in", async () => {

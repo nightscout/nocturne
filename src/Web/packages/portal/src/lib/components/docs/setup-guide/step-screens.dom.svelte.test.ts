@@ -205,6 +205,19 @@ describe("a step", () => {
     await vi.waitFor(() => expect(code()).not.toBe(before));
   });
 
+  it("opens the token box with only the id of the app, and has its picture below the button", async () => {
+    plan({ ...MOVING, displays: ["sugarmate"], people: ["nobody"] });
+    const step = stepOf("create-read-token");
+    showStep(step);
+    await type("#docs-site", "sam.example.com");
+    const link = control(says(step).action!.label)!;
+    expect(link.getAttribute("href")).toBe(
+      "https://sam.example.com/settings/connectors?create-token=sugarmate"
+    );
+    const picture = document.querySelector("img[src*='api-token-sugarmate']")!;
+    expect(link.compareDocumentPosition(picture)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
   it("opens the code below the whole row, and keeps room for both labels of its button", async () => {
     plan(MOVING);
     showStep(stepOf("create-app-token"));

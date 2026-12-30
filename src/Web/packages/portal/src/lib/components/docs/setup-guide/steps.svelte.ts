@@ -177,7 +177,7 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
           ]),
     ],
     device: "here",
-    picture: id && { kind: "screenshot", id: `api-token-${id}` },
+    picture: id && { kind: "screenshot", id: `api-token-${id}`, opened: true },
     action,
     sees: "A token with a button to copy it.",
     fixes: [

@@ -351,15 +351,24 @@
     showSetupDialog = true;
   }
 
+  // replaceState leaves page.url as it was, and each later reload of the page data makes a new one
+  // from it. The address shown is page.shallow.url.
+  const address = $derived(page.shallow?.url ?? page.url);
+
+  /** Drops parameters from the address, so a reload or Back does not follow the link again. */
+  function dropParams(...names: string[]) {
+    const url = names.reduce((rest, name) => withoutQueryParam(rest, name) ?? rest, address);
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus some params, already resolved
+    if (url !== address) replaceState(url, {});
+  }
+
   // A link to /settings/connectors?connect=<app id>, as the docs and guides give, opens that
-  // app's setup. The parameter is dropped, so a reload or Back does not open it again.
+  // app's setup.
   $effect(() => {
-    const wanted = page.url.searchParams.get("connect");
+    const wanted = address.searchParams.get("connect");
     const apps = servicesOverview?.uploaderApps;
-    if (!wanted || !apps) return;
-    const url = withoutQueryParam(page.url, "connect");
-    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus one param, already resolved
-    if (url) replaceState(url, {});
+    if (!wanted || !apps || address.searchParams.has(TOKEN_APP_PARAMETER)) return;
+    dropParams("connect");
     const app = apps.find((candidate) => candidate.id === wanted);
     if (app && !handedOff) openUploaderSetup(app);
     else showAddDialog = true;
@@ -374,19 +383,18 @@
   // A link to /settings/connectors?create-token=<app id> opens "Create API token" with the label
   // and the permissions of that app. Anybody can write the link, so it names an app and nothing
   // else: the access comes from TOKEN_APPS. A session that must sign in first keeps the parameter,
-  // so the box opens after the sign-in.
+  // so the box opens after the sign-in, when its prompt is closed.
   let askedToSignIn = false;
   $effect(() => {
-    const wanted = page.url.searchParams.get(TOKEN_APP_PARAMETER);
+    const wanted = address.searchParams.get(TOKEN_APP_PARAMETER);
     if (wanted === null) return;
     if (handedOff) {
       if (!askedToSignIn) untrack(() => void confirmIdentity.request());
       askedToSignIn = true;
       return;
     }
-    const url = withoutQueryParam(page.url, TOKEN_APP_PARAMETER);
-    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus one param, already resolved
-    if (url) replaceState(url, {});
+    if (confirmIdentity.open) return;
+    dropParams(TOKEN_APP_PARAMETER, "connect");
     openTokenCreate(isTokenAppId(wanted) ? TOKEN_APPS[wanted] : { label: "", scopes: [] });
   });
 

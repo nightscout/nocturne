@@ -282,7 +282,7 @@ describe("a token for one app", () => {
       expect(text.body[0], id).toContain(`The label is ${label},`);
       expect(setIn(text.body[0]), id).toEqual(rows);
 
-      expect(text.picture, id).toEqual({ kind: "screenshot", id: `api-token-${id}` });
+      expect(text.picture, id).toMatchObject({ kind: "screenshot", id: `api-token-${id}` });
       const { alt } = manifest[`api-token-${id}`];
       expect(alt, id).toContain(`The label is ${label}.`);
       expect(setIn(alt), id).toEqual(rows);

@@ -113,7 +113,12 @@ type StepScreenshot = (typeof STEP_SCREENSHOTS)[number];
 
 /** A picture of the screen, or a drawing of a reading. The drawing has no digits. */
 export type Picture =
-  | { readonly kind: "screenshot"; readonly id: StepScreenshot }
+  | {
+      readonly kind: "screenshot";
+      readonly id: StepScreenshot;
+      /** It shows what the button of the step opens, so it stands below that button. */
+      readonly opened?: boolean;
+    }
   | { readonly kind: "reading" };
 
 export type DocsPath = `/docs/${string}`;
