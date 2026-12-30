@@ -1157,6 +1157,8 @@ fn through_doubt_is_threaded_as_it_is_and_one_that_cannot_be_read_sounds() {
         ("at", json!("yesterday")),
         ("at", json!("0000-01-01T00:00:00Z")),
         ("mgdl", json!("60")),
+        ("judged_at", Value::Null),
+        ("before", json!({ "mgdl": 60 })),
         ("answered_mgdl", json!(true)),
         ("answer", json!({ "snooze_count": -1 })),
         (
@@ -1200,7 +1202,7 @@ fn the_record_is_the_same_for_62_and_62_0() {
         low_unless_a_basal(now, &context, "not_met", &Value::Null)["tracker"]["through_doubt"]
             .to_string()
     };
-    assert!(doubt("62").contains(r#""mgdl":62}"#));
+    assert!(doubt("62").contains(r#""mgdl":62,"#));
     assert_eq!(doubt("62"), doubt("62.0"));
 }
 

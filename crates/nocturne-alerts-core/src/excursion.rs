@@ -647,13 +647,19 @@ impl ExcursionTracker {
     }
 
     /// The record afresh, while the open excursion is unanswered.
-    pub(crate) fn record_unanswered(&mut self, rule_id: Uuid, rest: &Rest) {
+    pub(crate) fn record_unanswered(
+        &mut self,
+        rule_id: Uuid,
+        rest: &Rest,
+        arrivals: &[Arrival],
+        now: DateTime<Utc>,
+    ) {
         if let Some(state) = self
             .states
             .get_mut(&rule_id)
             .filter(|s| s.open().is_some() && !s.lifecycle.is_answered())
         {
-            state.through_doubt = rest.record(state.through_doubt);
+            state.through_doubt = rest.record(state.through_doubt, arrivals, now);
         }
     }
 

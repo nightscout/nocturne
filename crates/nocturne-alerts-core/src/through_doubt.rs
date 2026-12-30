@@ -96,12 +96,27 @@ impl Rest {
     }
 
     /// The record an unanswered excursion leaves, after `last`.
-    pub(crate) fn record(&self, last: Option<ThroughDoubt>) -> Option<ThroughDoubt> {
+    pub(crate) fn record(
+        &self,
+        last: Option<ThroughDoubt>,
+        arrivals: &[Arrival],
+        now: DateTime<Utc>,
+    ) -> Option<ThroughDoubt> {
+        let last = last.filter(|last| last.rule == self.rule);
         self.reading.map(|(at, mgdl)| ThroughDoubt {
             rule: self.rule,
             at,
             mgdl,
-            before: last.and_then(|last| last.before(at)),
+            judged_at: last.map_or(now, |last| last.judged_at(at, mgdl, now)),
+            before: last
+                .filter(|last| {
+                    !Gap {
+                        from: last.at,
+                        to: at,
+                    }
+                    .is_long(arrivals, now)
+                })
+                .and_then(|last| last.before(at, mgdl)),
             answered_mgdl: None,
             worse: false,
             broken: false,
@@ -142,6 +157,13 @@ fn fingerprint(rule: &Rule) -> u64 {
     })
 }
 
+/// A reading that is no longer the newest judged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Before {
+    judged_at: DateTime<Utc>,
+    mgdl: Decimal,
+}
+
 /// What the tracker keeps so that an answer can outlast the close a known
 /// temporary basal makes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -150,9 +172,11 @@ pub struct ThroughDoubt {
     /// The newest usable reading on which the rest of the rule was true.
     at: DateTime<Utc>,
     mgdl: Decimal,
+    /// The first evaluation that judged that reading.
+    judged_at: DateTime<Utc>,
     /// The reading judged before that one, which an answer that reached the
     /// host late can be to.
-    before: Option<(DateTime<Utc>, Decimal)>,
+    before: Option<Before>,
     /// The glucose of the latest answer.
     answered_mgdl: Option<Decimal>,
     /// The glucose got worse while the root was not true.
@@ -193,7 +217,13 @@ impl ThroughDoubt {
             rule: rest.rule,
             at: if unsure(self.at) { at.min(now) } else { at },
             mgdl,
-            before: rest.reading.map_or(self.before, |(at, _)| self.before(at)),
+            judged_at: rest
+                .reading
+                .map_or(self.judged_at, |(at, mgdl)| self.judged_at(at, mgdl, now)),
+            before: rest
+                .reading
+                .filter(|_| !failed)
+                .and_then(|(at, mgdl)| self.before(at, mgdl)),
             answered_mgdl: Some(answered),
             worse: self.worse
                 || rest
@@ -213,24 +243,38 @@ impl ThroughDoubt {
         self.worse
     }
 
-    /// The reading judged before one at `at`.
-    fn before(&self, at: DateTime<Utc>) -> Option<(DateTime<Utc>, Decimal)> {
-        if at > self.at {
-            Some((self.at, self.mgdl))
+    /// Whether the reading at `at` is the newest one judged already.
+    fn is_newest(&self, at: DateTime<Utc>, mgdl: Decimal) -> bool {
+        at <= self.at && mgdl == self.mgdl
+    }
+
+    fn judged_at(&self, at: DateTime<Utc>, mgdl: Decimal, now: DateTime<Utc>) -> DateTime<Utc> {
+        if self.is_newest(at, mgdl) {
+            self.judged_at.min(now)
         } else {
+            now
+        }
+    }
+
+    /// The reading judged before the one at `at`.
+    fn before(&self, at: DateTime<Utc>, mgdl: Decimal) -> Option<Before> {
+        if self.is_newest(at, mgdl) {
             self.before
+        } else {
+            Some(Before {
+                judged_at: self.judged_at,
+                mgdl: self.mgdl,
+            })
         }
     }
 
     /// After an answer given at `now`, which is to the newest reading judged by
     /// then. With none known, nobody can say that the glucose is not worse.
     pub(crate) fn answered(self, now: DateTime<Utc>) -> Self {
-        let seen = if now >= self.at {
+        let seen = if now >= self.judged_at {
             Some(self.mgdl)
         } else {
-            self.before
-                .filter(|&(at, _)| now >= at)
-                .map(|(_, mgdl)| mgdl)
+            self.before.filter(|b| now >= b.judged_at).map(|b| b.mgdl)
         };
         ThroughDoubt {
             answered_mgdl: seen.or(Some(self.mgdl)),
@@ -281,10 +325,14 @@ impl ThroughDoubt {
         o.insert("rule".into(), format!("{:016x}", self.rule).into());
         o.insert("at".into(), format_instant(self.at).into());
         o.insert("mgdl".into(), number(self.mgdl));
-        if let Some((at, mgdl)) = self.before {
+        o.insert("judged_at".into(), format_instant(self.judged_at).into());
+        if let Some(before) = self.before {
             o.insert(
                 "before".into(),
-                json!({ "at": format_instant(at), "mgdl": number(mgdl) }),
+                json!({
+                    "judged_at": format_instant(before.judged_at),
+                    "mgdl": number(before.mgdl),
+                }),
             );
         }
         if let Some(mgdl) = self.answered_mgdl {
@@ -331,8 +379,12 @@ impl ThroughDoubt {
             rule: fingerprint,
             at: instant(wire.at)?,
             mgdl: decimal_from_number(&wire.mgdl)?,
+            judged_at: instant(wire.judged_at)?,
             before: match &wire.before {
-                Some(b) => Some((instant(b.at)?, decimal_from_number(&b.mgdl)?)),
+                Some(b) => Some(Before {
+                    judged_at: instant(b.judged_at)?,
+                    mgdl: decimal_from_number(&b.mgdl)?,
+                }),
                 None => None,
             },
             answered_mgdl: match &wire.answered_mgdl {
@@ -351,8 +403,9 @@ struct WireThroughDoubt {
     rule: String,
     at: DateTime<Utc>,
     mgdl: Number,
+    judged_at: DateTime<Utc>,
     #[serde(default)]
-    before: Option<WireJudged>,
+    before: Option<WireBefore>,
     #[serde(default)]
     answered_mgdl: Option<Number>,
     #[serde(default)]
@@ -364,8 +417,8 @@ struct WireThroughDoubt {
 }
 
 #[derive(Deserialize)]
-struct WireJudged {
-    at: DateTime<Utc>,
+struct WireBefore {
+    judged_at: DateTime<Utc>,
     mgdl: Number,
 }
 

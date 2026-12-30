@@ -575,7 +575,9 @@ pub fn evaluate_parsed_rule(
             .and_then(|policy| state.tracker.repeat(rule.id, policy, now))
     });
     if let Some(rest) = &rest {
-        state.tracker.record_unanswered(rule.id, rest);
+        state
+            .tracker
+            .record_unanswered(rule.id, rest, &state.arrivals, now);
     }
     let next_change_at = next_change_at(rule, body, ctx, now, state, excursion_open);
 
