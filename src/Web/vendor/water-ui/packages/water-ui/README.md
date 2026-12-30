@@ -286,6 +286,10 @@ assets for that artwork (same surface): `assets.ts` resolves a missing
 above is the source of truth; `defaultPaletteFor(id)` exposes it, and a test
 asserts it stays in sync with `scripts/bake-manifest.json`. The fallback applies
 to the bundled set only - an `assetBaseUrl` is served exactly as requested.
+Under `animated`, `mode: 'auto'` does not take a still of another palette than
+the one asked for in place of live: reduced motion renders the finished frame
+live, and a cold engine is booted. Without a GPU, or a free live slot, the default
+palette's assets are drawn. The `still` presentation and `mode: 'static'` draw it regardless.
 
 ## Performance
 

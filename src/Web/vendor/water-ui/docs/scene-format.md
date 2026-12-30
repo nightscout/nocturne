@@ -258,12 +258,13 @@ assets for that artwork (same surface): `assets.ts` resolves a missing
 a test asserts they stay in sync) is the source of truth. Icons resolve through
 the same rule: `iconAssetKey(name)` produces the `lucide-<name>` key and a
 missing palette falls back to the icon's default. The fallback applies to the
-bundled set only - an `assetBaseUrl` is served exactly as requested.
+bundled set only - an `assetBaseUrl` is served exactly as requested. `mode: 'auto'`
+prefers live to a still that is such a fallback, reduced motion included.
 
 An artwork's first manifest entry sets its default palette. A later entry for
 the same id bakes an extra palette, served when a host asks for that palette by
 name. `tab-underline` also ships in water, which is the palette a host paints
-navigation in.
+navigation in, and `wash` in water, which a host fills a selected card with.
 
 | Artwork | Default palette |
 |---|---|

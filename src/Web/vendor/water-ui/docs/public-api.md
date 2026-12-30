@@ -466,12 +466,14 @@ The component hands the element to the player as `paintedStill`
 |---|---|
 | `static` (still-first, reduced motion, no GPU, `mode: 'static'`, the `still` presentation) | Nothing is drawn. No asset lookup, fetch, decode or canvas context; state reads `static`, finished, and `ready` and `finished` fire. The image is the result. |
 | still-first, then live, for a host that drives it (`autoplay="never"`) | As `stillUntilReady`: a live instance settles to the finished frame on a hidden canvas, and in the task that canvas replaces the transparent one the image is released and removed. `ready` fires again. |
-| anything that draws from blank (should not occur for the props above) | The image is released when that backend is ready. |
+| live, for a bundled still that is not of the palette asked for (`mode: 'auto'`, where there is a GPU) | The live instance paints the finished frame in that palette on the player's canvas, whoever drives it, and the image is released in the task that presents it. |
+| anything else that draws from blank (should not occur for the props above) | The image is released when that backend is ready. |
 
 A painted still makes `mode: 'auto'` still-first whether or not the engine
 host is ready: a reveal would have to blank a picture already on screen. So
 the default `Artwork` on a server-rendered page shows its still and keeps it,
-exactly as it does today when it mounts while the engine is cold. An image
+exactly as it does today when it mounts while the engine is cold. A still of
+another palette than the one asked for is the exception, as in the table. An image
 that fails to load is dropped and the canvas path takes over.
 
 `setPresentation` writes `data-nwc-presentation` on `<html>`, and `off` hides

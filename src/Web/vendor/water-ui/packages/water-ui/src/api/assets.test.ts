@@ -35,7 +35,7 @@ describe('curated bundle', () => {
 
   // An artwork's first entry is its default palette; a later entry for the
   // same id bakes an extra palette a host asks for by name (tab-underline in
-  // water, for navigation).
+  // water, for navigation; wash in water, for a selected card).
   it('keeps the manifest palettes in sync with DEFAULT_PALETTE', () => {
     const seen = new Set<string>();
     for (const artwork of manifest.artworks) {
@@ -50,6 +50,9 @@ describe('curated bundle', () => {
     expect(bundledUrl({ id: 'tab-underline', palette: 'water' }, 'strip.webp')).toContain('/tab-underline/water/');
     expect(bundledUrl({ id: 'tab-underline', palette: 'water', surface: 'dark' }, 'strip.webp')).toContain('/tab-underline/water_dark/');
     expect(bundledUrl({ id: 'tab-underline' }, 'strip.webp')).toContain('/tab-underline/ember/');
+    expect(bundledUrl({ id: 'wash', palette: 'water' }, 'final-512.webp')).toContain('/wash/water/');
+    expect(bundledUrl({ id: 'wash', palette: 'water', surface: 'dark' }, 'final-512.webp')).toContain('/wash/water_dark/');
+    expect(bundledUrl({ id: 'wash' }, 'final-512.webp')).toContain('/wash/slate/');
   });
 
   /**
@@ -61,6 +64,7 @@ describe('curated bundle', () => {
    */
   const DRAWN_BY_THE_APP: ReadonlyArray<[ArtworkId, PaletteId | undefined]> = [
     ['wash', 'slate'],
+    ['wash', 'water'],
     ['avatar-wash', 'water'],
     ['selection-edge', 'water'],
     ['tab-underline', 'ember'],
