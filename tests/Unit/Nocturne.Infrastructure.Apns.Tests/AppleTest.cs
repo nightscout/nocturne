@@ -51,7 +51,7 @@ public abstract class AppleTest : IAsyncLifetime
     protected static string NewToken() => RandomNumberGenerator.GetHexString(64, lowercase: true);
 
     private protected Task<ApnsResult> SendAsync(ApnsPush? push = null) =>
-        Client.SendAsync(push ?? Push(), CancellationToken.None);
+        Client.SendAsync(push ?? Push(), CancellationToken.None).WaitAsync(Eventually.DefaultPatience);
 
     protected static string Jwt(ReceivedPush push) => push.Headers["authorization"]["bearer ".Length..];
 

@@ -13,14 +13,12 @@ public class ApnsConnectionsTests : AppleTest
     {
         var other = MakeKey(OtherTeam, "KEY0000002");
         var both = new TaskCompletionSource<AppleAnswer?>();
-        Apple.Answer = _ =>
-        {
-            if (Apple.Received.Count == 2)
-                both.TrySetResult(null);
-            return both.Task;
-        };
+        Apple.Answer = _ => both.Task;
 
-        var results = await Task.WhenAll(SendAsync(), SendAsync(Push(other)));
+        var sending = Task.WhenAll(SendAsync(), SendAsync(Push(other)));
+        await ReceivedAsync(2);
+        both.SetResult(null);
+        var results = await sending;
 
         results.Should().OnlyContain(result => result.Outcome == ApnsOutcome.Accepted);
         Apple.Received.Select(push => push.Connection).Distinct().Should().HaveCount(2);

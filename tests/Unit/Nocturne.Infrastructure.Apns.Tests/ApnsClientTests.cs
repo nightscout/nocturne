@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Nocturne.Tests.Shared.Apns;
 using Xunit;
 
@@ -46,6 +47,19 @@ public class ApnsClientTests : AppleTest
                 ["Content-Type"] = "application/json",
                 ["Content-Length"] = Encoding.UTF8.GetByteCount(push.Payload).ToString(),
             });
+    }
+
+    [Fact]
+    public async Task A_server_without_HTTP_2_gets_no_push()
+    {
+        await using var old = await FakeAppleServer.StartAsync(Clock, HttpProtocols.Http1);
+        using var client = new ApnsClient(Clock, () => old.Lead(ApnsClient.CreateHandler()));
+
+        var result = await client.SendAsync(Push(), CancellationToken.None);
+
+        result.Outcome.Should().Be(ApnsOutcome.NoAnswer);
+        old.Connections.Should().BePositive();
+        old.Received.Should().BeEmpty();
     }
 
     [Fact]

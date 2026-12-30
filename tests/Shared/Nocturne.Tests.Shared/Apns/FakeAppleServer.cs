@@ -64,7 +64,7 @@ public sealed class FakeAppleServer : IAsyncDisposable
         public (string Jwt, long IssuedAt) Token { get; set; }
     }
 
-    private FakeAppleServer(TimeProvider time)
+    private FakeAppleServer(TimeProvider time, HttpProtocols protocols)
     {
         _time = time;
         _certificate = Certificate();
@@ -77,7 +77,7 @@ public sealed class FakeAppleServer : IAsyncDisposable
             kestrel.AddServerHeader = false;
             kestrel.Listen(IPAddress.Loopback, 0, listen =>
             {
-                listen.Protocols = HttpProtocols.Http2;
+                listen.Protocols = protocols;
                 listen.UseHttps(_certificate);
             });
         });
@@ -86,9 +86,11 @@ public sealed class FakeAppleServer : IAsyncDisposable
     }
 
     /// <param name="time">The clock that the age of a signed token is measured with.</param>
-    public static async Task<FakeAppleServer> StartAsync(TimeProvider? time = null)
+    /// <param name="protocols">Apple speaks HTTP/2 only. Another value is for a test of what a client does without it.</param>
+    public static async Task<FakeAppleServer> StartAsync(
+        TimeProvider? time = null, HttpProtocols protocols = HttpProtocols.Http2)
     {
-        var server = new FakeAppleServer(time ?? TimeProvider.System);
+        var server = new FakeAppleServer(time ?? TimeProvider.System, protocols);
         await server._app.StartAsync();
         server._port = new Uri(server._app.Urls.Single()).Port;
         return server;
