@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { HOME_ASSISTANT } from "./home-assistant.js";
+import { HOME_ASSISTANT } from "@nocturne/app/constants/home-assistant";
 
 const file = (path: string) =>
-  readFileSync(new URL(`../../../../../../../${path}`, import.meta.url), "utf8");
+  readFileSync(new URL(`../../../../../../../../../${path}`, import.meta.url), "utf8");
 
 describe("Home Assistant", () => {
   it("is the same in the skill for agents", () => {

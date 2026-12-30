@@ -11,7 +11,7 @@
     CardTitle,
   } from "#lib/components/ui/card/index.js";
   import { HOME_ASSISTANT } from "#lib/constants/home-assistant.js";
-  import { copyToClipboard } from "@nocturne/ui/utils";
+  import { copyToClipboard } from "#lib/utils/index.js";
 
   let copied = $state<string>();
   let failed = $state(false);
