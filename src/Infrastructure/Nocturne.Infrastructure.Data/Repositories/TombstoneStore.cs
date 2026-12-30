@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Models;
 using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
 using Nocturne.Infrastructure.Data.Services;
@@ -201,6 +202,7 @@ public sealed class TombstoneStore(INocturneDbContextFactory contexts, IAuditEnt
             var now = db.NowAtStoredPrecision();
             foreach (var (entityType, ids) in ByTable(db.Model, tombstones))
             {
+                var placements = await SitePlacementSettlement.PlacementsOfAsync(db, entityType.ClrType, ids, token);
                 var erased = await db.Database
                     .SqlQueryRaw<Guid>(EraseSql(entityType, leaveBlock), [ids, db.TenantId, LinkedRecordTypes.LinkedRecordTypeKeyOf(entityType.ClrType) ?? ""])
                     .ToListAsync(token);
@@ -210,6 +212,11 @@ public sealed class TombstoneStore(INocturneDbContextFactory contexts, IAuditEnt
                 await RecordErasureAsync(
                     db, entityType.ClrType,
                     [.. erased.Select(id => AuditedEntityIds.Recorded(entityType.ClrType, id, entityIds))], now, token);
+                if (placements.Length > 0)
+                    await RecordErasureAsync(
+                        db, typeof(SitePlacementEntity),
+                        [.. placements.Except(await SitePlacementSettlement.PlacementsOfAsync(db, entityType.ClrType, ids, token))],
+                        now, token);
             }
 
             await db.SaveChangesAsync(token);

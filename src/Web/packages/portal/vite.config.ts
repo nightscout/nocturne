@@ -248,6 +248,8 @@ export default defineConfig({
       "@nocturne/ui",
       "@nocturne/cms",
       "@nocturne/locales",
+      // TypeScript source, which Node does not load from node_modules.
+      "osaid-compatibility-matrix",
       "layerchart",
       /^@layerstack\//,
     ],
