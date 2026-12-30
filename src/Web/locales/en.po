@@ -729,6 +729,7 @@ msgid "Disabled"
 msgstr "Disabled"
 
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
+#: src/lib/components/admin/lockout-override.svelte.ts
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/alerts/DndNoticeStrip.svelte
 #: src/lib/components/dashboard/PredictionSettings.svelte
@@ -751,6 +752,7 @@ msgid "Edit"
 msgstr "Edit"
 
 #: src/lib/components/admin/OidcProvidersTabContent.svelte
+#: src/lib/components/admin/lockout-override.svelte.ts
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/audit/AuditMutationsTable.svelte
 #: src/lib/components/audit/AuditMutationsTable.svelte
@@ -1905,7 +1907,6 @@ msgstr "Age: {0}"
 msgid "<0/> Complete"
 msgstr "<0/> Complete"
 
-#: src/lib/components/admin/lockout-override.svelte.ts
 #: src/lib/components/auth/RecoveryCodes.svelte
 #: src/routes/(unauthenticated)/join/recovery-email/+page.svelte
 msgid "Continue"
@@ -2821,6 +2822,7 @@ msgstr "Failed to load data sources"
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
 #: src/routes/(authenticated)/reports/data-quality/compression-lows/+page.svelte
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
 msgid "All"
 msgstr "All"
 
@@ -3216,7 +3218,6 @@ msgstr "Enter these values in {0}'s Nightscout settings."
 msgid "<0/> Generating API key..."
 msgstr "<0/> Generating API key..."
 
-#: src/lib/components/connectors/UploaderSetupDialog.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Copy this now. It cannot be shown again."
 msgstr "Copy this now. It cannot be shown again."
@@ -3238,6 +3239,7 @@ msgstr "Failed to load setup instructions"
 
 #: src/lib/components/dashboard/MiniOverviewChart.svelte
 #: src/lib/components/dashboard/glucose-chart/ZoomIndicator.svelte
+#: src/lib/components/reports/ehba1c/EHbA1cTimelineChart.svelte
 msgid "<0/> Reset zoom"
 msgstr "<0/> Reset zoom"
 
@@ -4210,6 +4212,7 @@ msgstr "Dashboard"
 msgid "Reports"
 msgstr "Reports"
 
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 #: src/lib/components/alerts/receipts.svelte.ts
 #: src/lib/components/dashboard/widgets/ClockWidget.svelte
 #: src/lib/navigation/app-navigation.svelte.ts
@@ -5231,12 +5234,10 @@ msgstr "Value"
 #~ msgid "No time blocks configured. Click \"Add Time Block\" to get started."
 #~ msgstr "No time blocks configured. Click \"Add Time Block\" to get started."
 
-#: src/lib/components/rbac/PermissionCategorySelector.svelte
 #: src/lib/components/rbac/permission-categories.svelte.ts
 msgid "No access"
 msgstr "No access"
 
-#: src/lib/components/rbac/PermissionSummary.svelte
 #: src/lib/components/rbac/permission-categories.svelte.ts
 msgid "Read"
 msgstr "Read"
@@ -5244,8 +5245,6 @@ msgstr "Read"
 #~ msgid "Read & Write"
 #~ msgstr "Read & Write"
 
-#: src/lib/components/rbac/PermissionSummary.svelte
-#: src/lib/components/rbac/PermissionSummary.svelte
 #: src/lib/components/rbac/permission-categories.svelte.ts
 msgid "Full access"
 msgstr "Full access"
@@ -5847,6 +5846,7 @@ msgstr "<0/> Try again"
 #: ../portal/src/routes/roadmap/+page.svelte
 #: src/lib/components/alerts/HistoryCheck.svelte
 #: src/lib/components/alerts/OpenStates.svelte
+#: src/lib/components/connectors/TokenAccessSwitch.svelte
 #: src/lib/components/entries/entry-deletion.svelte.ts
 #: src/lib/components/members/PublicAccessCard.svelte
 #: src/lib/components/members/TeamAccessCard.svelte
@@ -11243,6 +11243,7 @@ msgstr "per night"
 #: src/lib/components/people/PeopleViewsManager.svelte
 #: src/lib/components/reports/print/ReportPrintHeader.svelte
 #: src/routes/(authenticated)/reports/agp/+page.svelte
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
 #: src/routes/(authenticated)/reports/steps/+page.svelte
 #: src/routes/(authenticated)/reports/trends/+page.svelte
 #: src/routes/(authenticated)/reports/trends/+page.svelte
@@ -13112,8 +13113,9 @@ msgstr "3-32 characters: letters, numbers, dots, underscores, and hyphens."
 #~ msgid "Add follower access with one link"
 #~ msgstr "Add follower access with one link"
 
-#~ msgid "Set up alerts"
-#~ msgstr "Set up alerts"
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Set up alerts"
+msgstr "Set up alerts"
 
 #~ msgid "Your first report"
 #~ msgstr "Your first report"
@@ -13186,6 +13188,7 @@ msgstr "Migrate my Nightscout data"
 #~ msgid "<0/> Run side-by-side during the switchover"
 #~ msgstr "<0/> Run side-by-side during the switchover"
 
+#: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
 #: src/lib/components/migration/CollectionLanes.svelte
 msgid "Entries"
 msgstr "Entries"
@@ -14044,9 +14047,11 @@ msgstr "Enable rule"
 msgid "Row actions"
 msgstr "Row actions"
 
+#. 0: providerName
 #. 0: rule.name
 #. 0: sound.name
 #. 0: editor.name
+#: src/lib/components/admin/lockout-override.svelte.ts
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/lib/components/settings/CustomSoundUpload.svelte
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
@@ -14604,6 +14609,7 @@ msgstr "Settings - Nocturne"
 msgid "{0}u insulin"
 msgstr "{0}u insulin"
 
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 #: src/lib/components/alerts/channelText.svelte.ts
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
@@ -18087,8 +18093,9 @@ msgstr "Legacy"
 #~ msgid "Medtrum"
 #~ msgstr "Medtrum"
 
-#~ msgid "Twilio / SMS"
-#~ msgstr "Twilio / SMS"
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Twilio / SMS"
+msgstr "Twilio / SMS"
 
 #~ msgid "Messaging"
 #~ msgstr "Messaging"
@@ -21226,7 +21233,7 @@ msgstr "Result ({0})"
 msgid "<0/> Add lab result"
 msgstr "<0/> Add lab result"
 
-#. 0: formatA1c(point.data.a1cDisplay); 1: formatLongDate(point.data.date); 2: point .data.note ? ` — ${point.data.note}` \\: ""
+#. 0: formatA1c(point.a1cDisplay); 1: formatLongDate(point.date); 2: point.note ? ` — ${point.note}` \\: ""
 #: src/routes/(authenticated)/reports/ehba1c/+page.svelte
 msgid "Lab result: {0} ({1}){2}"
 msgstr "Lab result: {0} ({1}){2}"
@@ -22055,7 +22062,6 @@ msgid "Range limits {0} / {1}"
 msgstr "Range limits {0} / {1}"
 
 #: src/lib/components/dashboard/glucose-chart/chart-labels.svelte.ts
-#: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
 msgid "Fingerstick BG"
 msgstr "Fingerstick BG"
 
@@ -25779,17 +25785,15 @@ msgstr "Remove {0} color boundary {1}"
 msgid "<0/> Color boundary"
 msgstr "<0/> Color boundary"
 
-#. 0: Number.isFinite(limits[1]) ? `, between ${formatted(limits[0])} and ${formatted(limits[1])}${tail}` \\: ""
+#. 0: Number.isFinite(limits[1]) ? `, between ${formatted(limits[0])} and ${formatted(limits[1])}${tail}` \\: `, at or above ${formatted(limits[0])}${tail}`
 #: src/lib/components/reports/year-overview/ColorFocusRange.svelte
 msgid "Enter a focus window with its minimum below its maximum{0}."
 msgstr "Enter a focus window with its minimum below its maximum{0}."
 
-#. 0: Number.isFinite(limits[1]) ? ` and inside ${formatted(limits[0])}–${formatted(limits[1])}${tail}` \\: ` and above ${formatted(limits[0])}${tail}`
-#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
-msgid "Keep each color boundary between its neighbours{0}."
-msgstr "Keep each color boundary between its neighbours{0}."
+#~ msgid "Keep each color boundary between its neighbours{0}."
+#~ msgstr "Keep each color boundary between its neighbours{0}."
 
-#. 0: formatted(scale.window[0]); 1: formatted(scale.window[1]); 2: unitLabel
+#. 0: formatted(focus[0]); 1: formatted(focus[1]); 2: unitLabel
 #: src/lib/components/reports/year-overview/HeatmapLegend.svelte
 msgid "Focus {0}–{1} {2}"
 msgstr "Focus {0}–{1} {2}"
@@ -33432,7 +33436,6 @@ msgstr "Start time"
 msgid "No time blocks configured. Select \"Add time block\" to get started."
 msgstr "No time blocks configured. Select \"Add time block\" to get started."
 
-#: src/lib/components/rbac/PermissionSummary.svelte
 #: src/lib/components/rbac/permission-categories.svelte.ts
 msgid "Read & write"
 msgstr "Read & write"
@@ -41164,9 +41167,8 @@ msgstr "For a follower phone with AAPSClient 4.0 or later. The phone gets its ow
 msgid "QR code to connect AAPSClient"
 msgstr "QR code to connect AAPSClient"
 
-#: src/lib/components/AapsClientSetupCode.svelte
-msgid "This phone can read your data and send commands to your AAPS phone."
-msgstr "This phone can read your data and send commands to your AAPS phone."
+#~ msgid "This phone can read your data and send commands to your AAPS phone."
+#~ msgstr "This phone can read your data and send commands to your AAPS phone."
 
 #: src/lib/components/AapsClientSetupCode.svelte
 msgid "This phone can only read your data."
@@ -41184,9 +41186,8 @@ msgstr "Anyone who sees this code gets the same access. Show it only to the new 
 msgid "Let this phone send commands to your AAPS phone"
 msgstr "Let this phone send commands to your AAPS phone"
 
-#: src/lib/components/AapsClientSetupCode.svelte
-msgid "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. The API token can then also change the treatment profiles in Nocturne. When this is off, the phone cannot pair and can only read your data."
-msgstr "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. The API token can then also change the treatment profiles in Nocturne. When this is off, the phone cannot pair and can only read your data."
+#~ msgid "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. The API token can then also change the treatment profiles in Nocturne. When this is off, the phone cannot pair and can only read your data."
+#~ msgstr "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. The API token can then also change the treatment profiles in Nocturne. When this is off, the phone cannot pair and can only read your data."
 
 #: src/lib/components/AapsClientSetupCode.svelte
 msgid "<0/> Make QR code"
@@ -42811,8 +42812,10 @@ msgstr "Search signals"
 
 #. 0: offered.name
 #. 0: rangeLabel(need.preset.id)
+#. 0: zone
 #: src/lib/components/patient/InsulinFormFields.svelte
 #: src/lib/components/reports/custom/workspace/SignalCatalogue.svelte
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
 msgid "Use {0}"
 msgstr "Use {0}"
 
@@ -44563,8 +44566,10 @@ msgstr "The next sign-in on {0} will need an authenticator code. The device stay
 msgid "Are you sure you want to remove \"{0}\"? You will no longer be able to sign in with this authenticator app. This also removes your trusted devices."
 msgstr "Are you sure you want to remove \"{0}\"? You will no longer be able to sign in with this authenticator app. This also removes your trusted devices."
 
+#. 0: providerName
 #. 0: rule.name
 #. 0: editor.name
+#: src/lib/components/admin/lockout-override.svelte.ts
 #: src/lib/components/alerts/AlertRuleRow.svelte
 #: src/routes/(authenticated)/alerts/[id]/+page.svelte
 msgid "Disable \"{0}\"?"
@@ -49332,7 +49337,7 @@ msgstr "The team has roles that you cannot give: {0}. If you save, the team lose
 msgid "You can see only the last 24 hours, so the access that you give must keep this limit."
 msgstr "You can see only the last 24 hours, so the access that you give must keep this limit."
 
-#. 0: formatMediumDate(accessEndDate(team.accessEndsAt))
+#. 0: formatMediumDate(accessEndDate(opened.accessEndsAt))
 #: src/lib/components/members/TeamAccessEditForm.svelte
 msgid "This access ended on {0}. A new end date, or no end date, starts the access again for the approved staff."
 msgstr "This access ended on {0}. A new end date, or no end date, starts the access again for the approved staff."
@@ -52069,6 +52074,7 @@ msgstr "not exact"
 msgid "not OK, so Nocturne does not use the glucose value"
 msgstr "not OK, so Nocturne does not use the glucose value"
 
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 #: src/lib/components/alerts/receipts.svelte.ts
 #: src/lib/components/wrapped/share/ShareDialog.svelte
 msgid "Public link"
@@ -54833,7 +54839,9 @@ msgstr "Cannot load the permissions. Close this window and try again."
 msgid "Loading permissions"
 msgstr "Loading permissions"
 
-#. 0: parent
+#. 0: state.coveredBy
+#. 0: state.coveredBy
+#: src/lib/components/rbac/PermissionCategorySelector.svelte
 #: src/lib/components/settings/TokenScopeSelector.svelte
 msgid "Covered by {0}"
 msgstr "Covered by {0}"
@@ -55602,10 +55610,8 @@ msgstr "Asleep, most nights"
 msgid "Your steadiest hour of the year was one you <0>slept through</0>."
 msgstr "Your steadiest hour of the year was one you <0>slept through</0>."
 
-#. 0: hourText(hour, view.hour12); 1: hourText(hour + 1, view.hour12)
-#: src/lib/components/wrapped/slides/Nights.svelte
-msgid "Each column is one hour of the day, with a sample of the readings from that hour. The calmest is {0} to {1}, while you were asleep."
-msgstr "Each column is one hour of the day, with a sample of the readings from that hour. The calmest is {0} to {1}, while you were asleep."
+#~ msgid "Each column is one hour of the day, with a sample of the readings from that hour. The calmest is {0} to {1}, while you were asleep."
+#~ msgstr "Each column is one hour of the day, with a sample of the readings from that hour. The calmest is {0} to {1}, while you were asleep."
 
 #. 0: numberText(changes.length)
 #: src/lib/components/wrapped/slides/Nights.svelte
@@ -55695,9 +55701,8 @@ msgstr "<0/>You"
 msgid "You and your loop <0>shared the work</0>."
 msgstr "You and your loop <0>shared the work</0>."
 
-#: src/lib/components/wrapped/slides/Numbers.svelte
-msgid "At night, your loop gave <0/> of the insulin. In the day, you gave <1/>. Each column is one hour of the day, split by who gave the insulin."
-msgstr "At night, your loop gave <0/> of the insulin. In the day, you gave <1/>. Each column is one hour of the day, split by who gave the insulin."
+#~ msgid "At night, your loop gave <0/> of the insulin. In the day, you gave <1/>. Each column is one hour of the day, split by who gave the insulin."
+#~ msgstr "At night, your loop gave <0/> of the insulin. In the day, you gave <1/>. Each column is one hour of the day, split by who gave the insulin."
 
 #: src/lib/components/wrapped/slides/Rhythm.svelte
 msgid "Your last 90 days"
@@ -55726,23 +55731,18 @@ msgstr "Your most typical day was <0/>."
 msgid "The faint dots are a sample of readings from across your year, by time of day. The bright line is that one day. If your year were one day, it would look like this."
 msgstr "The faint dots are a sample of readings from across your year, by time of day. The bright line is that one day. If your year were one day, it would look like this."
 
-#. 0: shownText(columnWidth(scale), view.unit); 1: view.unitLabel; 2: shownText(fav.value ?? 0, view.unit)
-#: src/lib/components/wrapped/slides/Odd.svelte
-msgid "Each column is {0} {1} wide, as tall as the count of readings in it. The bright column holds {2}."
-msgstr "Each column is {0} {1} wide, as tall as the count of readings in it. The bright column holds {2}."
+#~ msgid "Each column is {0} {1} wide, as tall as the count of readings in it. The bright column holds {2}."
+#~ msgstr "Each column is {0} {1} wide, as tall as the count of readings in it. The bright column holds {2}."
 
-#: src/lib/components/wrapped/slides/Odd.svelte
-msgid "Each column is one value, as tall as the count of readings that showed it."
-msgstr "Each column is one value, as tall as the count of readings that showed it."
+#~ msgid "Each column is one value, as tall as the count of readings that showed it."
+#~ msgstr "Each column is one value, as tall as the count of readings that showed it."
 
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "Your glucose's favorite number was <0/>."
 msgstr "Your glucose's favorite number was <0/>."
 
-#. 0.0: numberText(fav.times ?? 0)
-#: src/lib/components/wrapped/slides/Odd.svelte
-msgid "It came up <0>{0} times</0>, more than any other number. <1/> The dots are a sample of your readings."
-msgstr "It came up <0>{0} times</0>, more than any other number. <1/> The dots are a sample of your readings."
+#~ msgid "It came up <0>{0} times</0>, more than any other number. <1/> The dots are a sample of your readings."
+#~ msgstr "It came up <0>{0} times</0>, more than any other number. <1/> The dots are a sample of your readings."
 
 #. 0: time
 #: src/lib/components/wrapped/slides/Odd.svelte
@@ -55777,40 +55777,34 @@ msgstr "Your flattest hour: <0>{0} to {1}</0> on {0}."
 msgid "In that hour, your glucose moved only <0/>. That is almost as flat as a sensor can see."
 msgstr "In that hour, your glucose moved only <0/>. That is almost as flat as a sensor can see."
 
-#: src/lib/components/wrapped/slides/Odd.svelte
-msgid "Each dot is one carb entry, stacked by size."
-msgstr "Each dot is one carb entry, stacked by size."
+#~ msgid "Each dot is one carb entry, stacked by size."
+#~ msgstr "Each dot is one carb entry, stacked by size."
 
-#. 0: numberText(per)
-#: src/lib/components/wrapped/slides/Odd.svelte
-msgid "Each dot is about {0} carb entries, stacked by size."
-msgstr "Each dot is about {0} carb entries, stacked by size."
+#~ msgid "Each dot is about {0} carb entries, stacked by size."
+#~ msgstr "Each dot is about {0} carb entries, stacked by size."
 
 #. 0.0: numberText(carbs.grams ?? 0)
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "Your favorite carb number was <0>{0} g</0>."
 msgstr "Your favorite carb number was <0>{0} g</0>."
 
-#. 0.0: numberText(carbs.times ?? 0); 0: per === 1 ? "Each dot is one carb entry, stacked by size." \\: `Each dot is about ${numberText(per)} carb entries, stacked by size.`
+#. 0.0: numberText(carbs.times ?? 0); 0: per === 1 ? "Each dot is one carb entry." \\: `Each dot is about ${numberText(per)} carb entries.`
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "You entered it <0>{0} times</0>. {0}"
 msgstr "You entered it <0>{0} times</0>. {0}"
 
-#: src/lib/components/wrapped/slides/Odd.svelte
-msgid "Each dot is one dose you gave, stacked by size."
-msgstr "Each dot is one dose you gave, stacked by size."
+#~ msgid "Each dot is one dose you gave, stacked by size."
+#~ msgstr "Each dot is one dose you gave, stacked by size."
 
-#. 0: numberText(per)
-#: src/lib/components/wrapped/slides/Odd.svelte
-msgid "Each dot is about {0} doses you gave, stacked by size."
-msgstr "Each dot is about {0} doses you gave, stacked by size."
+#~ msgid "Each dot is about {0} doses you gave, stacked by size."
+#~ msgstr "Each dot is about {0} doses you gave, stacked by size."
 
 #. 0.0: decimalText(dose.units ?? 0, 2)
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "Your signature dose was <0>{0} units</0>."
 msgstr "Your signature dose was <0>{0} units</0>."
 
-#. 0.0: numberText(dose.times ?? 0); 0: per === 1 ? "Each dot is one dose you gave, stacked by size." \\: `Each dot is about ${numberText(per)} doses you gave, stacked by size.`
+#. 0.0: numberText(dose.times ?? 0); 0: per === 1 ? "Each dot is one dose you gave." \\: `Each dot is about ${numberText(per)} doses you gave.`
 #: src/lib/components/wrapped/slides/Odd.svelte
 msgid "You gave it <0>{0} times</0>, more than any other dose. {0}"
 msgstr "You gave it <0>{0} times</0>, more than any other dose. {0}"
@@ -56437,10 +56431,8 @@ msgstr "Back above {0} {1}"
 msgid "In range, your glucose hit every number <0>but one</0>."
 msgstr "In range, your glucose hit every number <0>but one</0>."
 
-#. 0: shownText(all.lo, view.unit); 1: shownText(all.hi, view.unit); 2: view.unitLabel; 3: numberText(never.of ?? 0); 4: numberText(never.seen ?? 0)
-#: src/lib/components/wrapped/slides/Trivia.svelte
-msgid "From {0} to {1} {2}, there are {3} values. You got {4} of them. <0/> never came up. Each column is one value near it, as tall as the count of readings that showed it. The dots are a sample of your readings."
-msgstr "From {0} to {1} {2}, there are {3} values. You got {4} of them. <0/> never came up. Each column is one value near it, as tall as the count of readings that showed it. The dots are a sample of your readings."
+#~ msgid "From {0} to {1} {2}, there are {3} values. You got {4} of them. <0/> never came up. Each column is one value near it, as tall as the count of readings that showed it. The dots are a sample of your readings."
+#~ msgstr "From {0} to {1} {2}, there are {3} values. You got {4} of them. <0/> never came up. Each column is one value near it, as tall as the count of readings that showed it. The dots are a sample of your readings."
 
 #. 0.0: numberText(match.count ?? 0)
 #: src/lib/components/wrapped/slides/Trivia.svelte
@@ -56469,30 +56461,20 @@ msgstr "Your glucose read the same both ways <0><0/> times</0>."
 msgid "<0/> came up <1/> times."
 msgstr "<0/> came up <1/> times."
 
-#. 0: shownText(columnWidth(scale), view.unit); 1: view.unitLabel
-#: src/lib/components/wrapped/slides/Trivia.svelte
-msgid "Each column is {0} {1} wide, as tall as the count of readings in it. The bright part of a column is the readings that read the same from each end."
-msgstr "Each column is {0} {1} wide, as tall as the count of readings in it. The bright part of a column is the readings that read the same from each end."
+#~ msgid "Each column is {0} {1} wide, as tall as the count of readings in it. The bright part of a column is the readings that read the same from each end."
+#~ msgstr "Each column is {0} {1} wide, as tall as the count of readings in it. The bright part of a column is the readings that read the same from each end."
 
-#. 0: view.unitLabel
-#: src/lib/components/wrapped/slides/Trivia.svelte
-msgid "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values that read the same from each end."
-msgstr "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values that read the same from each end."
+#~ msgid "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values that read the same from each end."
+#~ msgstr "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values that read the same from each end."
 
-#. 0: formatList(labels.slice(0, 2).map((v) => shownText(v, view.unit)))
-#: src/lib/components/wrapped/slides/Trivia.svelte
-msgid "Like {0}. <0/>"
-msgstr "Like {0}. <0/>"
+#~ msgid "Like {0}. <0/>"
+#~ msgstr "Like {0}. <0/>"
 
-#. 0: shownText(columnWidth(scale), view.unit); 1: view.unitLabel
-#: src/lib/components/wrapped/slides/Trivia.svelte
-msgid "Each column is {0} {1} wide, as tall as the count of readings in it. The bright part of a column is the readings with the same digit two times."
-msgstr "Each column is {0} {1} wide, as tall as the count of readings in it. The bright part of a column is the readings with the same digit two times."
+#~ msgid "Each column is {0} {1} wide, as tall as the count of readings in it. The bright part of a column is the readings with the same digit two times."
+#~ msgstr "Each column is {0} {1} wide, as tall as the count of readings in it. The bright part of a column is the readings with the same digit two times."
 
-#. 0: view.unitLabel
-#: src/lib/components/wrapped/slides/Trivia.svelte
-msgid "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values with the same digit two times."
-msgstr "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values with the same digit two times."
+#~ msgid "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values with the same digit two times."
+#~ msgstr "Each column is one value in {0}, as tall as the count of readings that showed it. The bright columns are the values with the same digit two times."
 
 #. 0: numberText(example.length ?? 0); 1: shownText(example.value ?? 0, view.unit); 2: view.unitLabel; 3: clockText(example.minute ?? 0, view.hour12); 4: weekdayDateText(dateOfDay(view, example.day))
 #: src/lib/components/wrapped/slides/Trivia.svelte
@@ -60633,9 +60615,8 @@ msgstr "Glucose tabs / juice"
 msgid "Ketone strips"
 msgstr "Ketone strips"
 
-#: src/lib/forms/submit-messages.svelte.ts
-msgid "This guest link has expired. Ask the person who shared it for a new link."
-msgstr "This guest link has expired. Ask the person who shared it for a new link."
+#~ msgid "This guest link has expired. Ask the person who shared it for a new link."
+#~ msgstr "This guest link has expired. Ask the person who shared it for a new link."
 
 #: src/lib/components/connectors/ConnectionDetailDialog.svelte
 msgid "Sign in again to change this access."
@@ -68405,18 +68386,14 @@ msgstr "Disconnect this server from Nocturne Relay?"
 msgid "Alerts that go through the relay stop until you connect again. {0}"
 msgstr "Alerts that go through the relay stop until you connect again. {0}"
 
-#: src/lib/components/admin/lockout-override.svelte.ts
-msgid "Continue anyway?"
-msgstr "Continue anyway?"
+#~ msgid "Continue anyway?"
+#~ msgstr "Continue anyway?"
 
-#. 0: providerName
-#: src/lib/components/admin/lockout-override.svelte.ts
-msgid "Some members sign in only through \"{0}\". They will be locked out until an administrator gives them a recovery code."
-msgstr "Some members sign in only through \"{0}\". They will be locked out until an administrator gives them a recovery code."
+#~ msgid "Some members sign in only through \"{0}\". They will be locked out until an administrator gives them a recovery code."
+#~ msgstr "Some members sign in only through \"{0}\". They will be locked out until an administrator gives them a recovery code."
 
-#: src/lib/components/admin/lockout-override.svelte.ts
-msgid "Some members will then sign in only through Nocturne Relay. When the relay stops, they cannot sign in until an administrator gives them a recovery code."
-msgstr "Some members will then sign in only through Nocturne Relay. When the relay stops, they cannot sign in until an administrator gives them a recovery code."
+#~ msgid "Some members will then sign in only through Nocturne Relay. When the relay stops, they cannot sign in until an administrator gives them a recovery code."
+#~ msgstr "Some members will then sign in only through Nocturne Relay. When the relay stops, they cannot sign in until an administrator gives them a recovery code."
 
 #: src/lib/components/auth/redeem-retry.svelte.ts
 msgid "Nocturne could not check the invite link. Wait a minute and try again."
@@ -69092,6 +69069,7 @@ msgstr "This alert only shows while Nocturne is open."
 msgid "Send a test alert to make sure that this alert arrives."
 msgstr "Send a test alert to make sure that this alert arrives."
 
+#: src/lib/components/alerts/RuleSidebar.svelte
 #: src/lib/setup-hub/alerts-problem.svelte.ts
 msgid "No alert is on."
 msgstr "No alert is on."
@@ -71343,9 +71321,8 @@ msgstr "CareLink gave this username. It replaces the name that you entered."
 msgid "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the full name of the person whose data you want, as LibreLinkUp shows it."
 msgstr "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the full name of the person whose data you want, as LibreLinkUp shows it."
 
-#: src/lib/config/connector-property-labels.svelte.ts
-msgid "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want."
-msgstr "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want."
+#~ msgid "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want."
+#~ msgstr "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want."
 
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Keep this empty if the account follows only one person. If the account follows more than one person, enter the Twiist patient ID of the person whose data you want."
@@ -71542,3 +71519,715 @@ msgstr "You cannot send a report in the demo."
 #: src/routes/(authenticated)/community/translations/[locale]/+page.svelte
 msgid "You cannot submit translations in the demo."
 msgstr "You cannot submit translations in the demo."
+
+#: src/lib/components/AapsClientSetupCode.svelte
+msgid "This phone can read your data and send commands to your AAPS phone. It can also read the pairing keys of all paired phones, and change and delete your therapy settings."
+msgstr "This phone can read your data and send commands to your AAPS phone. It can also read the pairing keys of all paired phones, and change and delete your therapy settings."
+
+#~ msgid "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. With its API token, the phone can also read, change, and delete all Nightscout settings, including the pairing keys of all paired phones. It can change and delete your profiles, and change your patient record. When this is off, the phone cannot pair and can only read your data. To get the commands, your AAPS phone needs an API token with Nightscout settings set to Full access."
+#~ msgstr "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. With its API token, the phone can also read, change, and delete all Nightscout settings, including the pairing keys of all paired phones. It can change and delete your profiles, and change your patient record. When this is off, the phone cannot pair and can only read your data. To get the commands, your AAPS phone needs an API token with Nightscout settings set to Full access."
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want. That person can give you the username."
+msgstr "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want. That person can give you the username."
+
+#: src/lib/config/connector-property-labels.svelte.ts
+msgid "The API_SECRET of the site. Nightscout gives the configuration of AAPS 4 only to an access token. To see it, keep the API secret here and add ?token= and the access token to the URL."
+msgstr "The API_SECRET of the site. Nightscout gives the configuration of AAPS 4 only to an access token. To see it, keep the API secret here and add ?token= and the access token to the URL."
+
+#: src/lib/forms/submit-messages.svelte.ts
+msgid "This guest link does not work now. Ask the person who shared it for a new link or for help."
+msgstr "This guest link does not work now. Ask the person who shared it for a new link or for help."
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "A connector needs your action to sign in"
+msgstr "A connector needs your action to sign in"
+
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "Nocturne gets no data from it until you act. Open the connectors to see what to do."
+msgstr "Nocturne gets no data from it until you act. Open the connectors to see what to do."
+
+#. 0: connector
+#: src/lib/utils/notification-labels.svelte.ts
+msgid "{0} needs your action to sign in"
+msgstr "{0} needs your action to sign in"
+
+#: src/lib/components/admin/lockout-override.svelte.ts
+msgid "Some people can sign in only through it."
+msgstr "Some people can sign in only through it."
+
+#. 0: count
+#: src/lib/components/admin/lockout-override.svelte.ts
+msgid "People who can sign in only through it: {0}."
+msgstr "People who can sign in only through it: {0}."
+
+#: src/lib/components/admin/lockout-override.svelte.ts
+msgid "They cannot sign in until you enable it again or an administrator gives them a recovery code."
+msgstr "They cannot sign in until you enable it again or an administrator gives them a recovery code."
+
+#: src/lib/components/admin/lockout-override.svelte.ts
+msgid "They cannot sign in until an administrator gives them a recovery code."
+msgstr "They cannot sign in until an administrator gives them a recovery code."
+
+#: src/lib/components/admin/lockout-override.svelte.ts
+msgid "Some people will then sign in only through Nocturne Relay."
+msgstr "Some people will then sign in only through Nocturne Relay."
+
+#. 0: count
+#: src/lib/components/admin/lockout-override.svelte.ts
+msgid "People who will then sign in only through Nocturne Relay: {0}."
+msgstr "People who will then sign in only through Nocturne Relay: {0}."
+
+#. 0: who
+#: src/lib/components/admin/lockout-override.svelte.ts
+msgid "{0} When the relay stops, they cannot sign in until an administrator gives them a recovery code."
+msgstr "{0} When the relay stops, they cannot sign in until an administrator gives them a recovery code."
+
+#. 0: actor; 1: member
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} paused {1}'s access."
+msgstr "{0} paused {1}'s access."
+
+#. 0: actor; 1: member
+#: src/lib/components/members/MemberHistoryEntryRow.svelte
+msgid "{0} resumed {1}'s access."
+msgstr "{0} resumed {1}'s access."
+
+#. 0: whole > 0 ? "+" \\: ""; 1: whole; 2: start
+#: src/lib/components/profile/TimeshiftHint.svelte
+msgid "{0}{1} h: your 06:00 settings start at {2}"
+msgstr "{0}{1} h: your 06:00 settings start at {2}"
+
+#. 0: healthSourceName(source.slice(copyPrefix.length))
+#: src/lib/components/settings/health-sources.svelte.ts
+msgid "{0} (from the followed Nocturne)"
+msgstr "{0} (from the followed Nocturne)"
+
+#: ../portal/src/lib/components/docs/PebbleWatchfaces.svelte
+msgid "The watchface with a glucose of 117 in range, a flat trend arrow, a graph, and insulin and carbs on board"
+msgstr "The watchface with a glucose of 117 in range, a flat trend arrow, a graph, and insulin and carbs on board"
+
+#: ../portal/src/lib/components/docs/PebbleWatchfaces.svelte
+msgid "The watchface with a high glucose of 11.8 on a blue background and a rising trend arrow"
+msgstr "The watchface with a high glucose of 11.8 on a blue background and a rising trend arrow"
+
+#: ../portal/src/lib/components/docs/PebbleWatchfaces.svelte
+msgid "The watchface with a low glucose of 66 on a red background and a falling trend arrow"
+msgstr "The watchface with a low glucose of 66 on a red background and a falling trend arrow"
+
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "Kubernetes"
+msgstr "Kubernetes"
+
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "Install the Helm chart on a cluster that you already operate, with your own PostgreSQL database."
+msgstr "Install the Helm chart on a cluster that you already operate, with your own PostgreSQL database."
+
+#. 0: formatLongDate(zoom[0]); 1: formatLongDate(zoom[1])
+#: src/lib/components/reports/ehba1c/EHbA1cTimelineChart.svelte
+msgid "Showing {0} to {1}"
+msgstr "Showing {0} to {1}"
+
+#: src/lib/components/reports/ehba1c/EHbA1cTimelineChart.svelte
+msgid "Drag across the strip to select a period."
+msgstr "Drag across the strip to select a period."
+
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "Add a color boundary here"
+msgstr "Add a color boundary here"
+
+#. 0: metricLabel
+#. 0: metricLabel
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "{0} low color position"
+msgstr "{0} low color position"
+
+#. 0: metricLabel
+#. 0: metricLabel
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "{0} high color position"
+msgstr "{0} high color position"
+
+#. 0: metricLabel
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "{0} focus window"
+msgstr "{0} focus window"
+
+#. 0: formatted(thumb.value); 1: tail
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "{0}{1} or more"
+msgstr "{0}{1} or more"
+
+#. 0: metricLabel
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "{0} color controls"
+msgstr "{0} color controls"
+
+#. 0: Number.isFinite(limits[1]) ? `, between ${formatted(limits[0])} and ${formatted(limits[1])}${tail}` \\: `, at or above ${formatted(limits[0])}${tail}`
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "Enter a color range with its low end below its high end{0}."
+msgstr "Enter a color range with its low end below its high end{0}."
+
+#. 0: Number.isFinite(limits[1]) ? ` and inside ${formatted(limits[0])}–${formatted(limits[1])}${tail}` \\: ` and above ${formatted(limits[0])}${tail}`
+#: src/lib/components/reports/year-overview/ColorFocusRange.svelte
+msgid "Keep each color boundary between its neighbors{0}."
+msgstr "Keep each color boundary between its neighbors{0}."
+
+#: src/lib/components/wrapped/slides/Numbers.svelte
+msgid "At night, your loop gave <0/> of the insulin. In the day, you gave <1/>."
+msgstr "At night, your loop gave <0/> of the insulin. In the day, you gave <1/>."
+
+#. 0.0: numberText(fav.times ?? 0); 0: shownText(fav.value ?? 0, view.unit)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "It came up <0>{0} times</0>, more than any other number. The pink column holds {0}."
+msgstr "It came up <0>{0} times</0>, more than any other number. The pink column holds {0}."
+
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Each dot is one carb entry."
+msgstr "Each dot is one carb entry."
+
+#. 0: numberText(per)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Each dot is about {0} carb entries."
+msgstr "Each dot is about {0} carb entries."
+
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Each dot is one dose you gave."
+msgstr "Each dot is one dose you gave."
+
+#. 0: numberText(per)
+#: src/lib/components/wrapped/slides/Odd.svelte
+msgid "Each dot is about {0} doses you gave."
+msgstr "Each dot is about {0} doses you gave."
+
+#: src/lib/components/wrapped/slides/OwnerLastPage.test.svelte
+msgid "<0/>Share your card"
+msgstr "<0/>Share your card"
+
+#: src/lib/components/wrapped/slides/OwnerLastPage.test.svelte
+msgid "<0/>Share your whole year"
+msgstr "<0/>Share your whole year"
+
+#. 0: hourText(hour, view.hour12); 1: hourText(hour + 1, view.hour12)
+#: src/lib/components/wrapped/slides/Nights.svelte
+msgid "The calmest hour is {0} to {1}, while you were asleep."
+msgstr "The calmest hour is {0} to {1}, while you were asleep."
+
+#. 0: shownText(all.lo, view.unit); 1: shownText(all.hi, view.unit); 2: view.unitLabel; 3: numberText(never.of ?? 0); 4: numberText(never.seen ?? 0)
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "From {0} to {1} {2}, there are {3} values. You got {4} of them. <0/> never came up."
+msgstr "From {0} to {1} {2}, there are {3} values. You got {4} of them. <0/> never came up."
+
+#. 0: formatList(examples)
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "The pink part is the readings that are the same both ways, such as {0}."
+msgstr "The pink part is the readings that are the same both ways, such as {0}."
+
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "The pink part is the readings that are the same both ways."
+msgstr "The pink part is the readings that are the same both ways."
+
+#. 0: examples[0]
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "The pink part is the readings with a double digit, such as {0}."
+msgstr "The pink part is the readings with a double digit, such as {0}."
+
+#: src/lib/components/wrapped/slides/Trivia.svelte
+msgid "The pink part is the readings with a double digit."
+msgstr "The pink part is the readings with a double digit."
+
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
+msgid "3 months"
+msgstr "3 months"
+
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
+msgid "6 months"
+msgstr "6 months"
+
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
+msgid "1 year"
+msgstr "1 year"
+
+#: src/routes/(authenticated)/reports/ehba1c/+page.svelte
+msgid "Boundary: the lower limit of the range in its color"
+msgstr "Boundary: the lower limit of the range in its color"
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "Connector sign-in needed"
+msgstr "Connector sign-in needed"
+
+#: src/routes/(authenticated)/settings/notifications/notification-types.svelte.ts
+msgid "A connector gets no data until you act on its sign-in."
+msgstr "A connector gets no data until you act on its sign-in."
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Could not save the timezone."
+msgstr "Could not save the timezone."
+
+#. 0: askedEntry.timezone
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Is {0} correct?"
+msgstr "Is {0} correct?"
+
+#. 0: askedEntry.timezone
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Your data did not show which of these timezones is yours. Until you choose one, Nocturne uses {0}."
+msgstr "Your data did not show which of these timezones is yours. Until you choose one, Nocturne uses {0}."
+
+#. 0: askedEntry.timezone; 1: question.choices?.[1]
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "This history starts with {0}, but the timezone in your settings is {1}."
+msgstr "This history starts with {0}, but the timezone in your settings is {1}."
+
+#. 0: zone
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Keep {0}"
+msgstr "Keep {0}"
+
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "<0/> The clocks in these timezones are not the same all year."
+msgstr "<0/> The clocks in these timezones are not the same all year."
+
+#. 0: askedEntry.timezone
+#: src/routes/(authenticated)/settings/timezone/+page.svelte
+msgid "Your choice applies from the beginning of the history. If you moved, keep {0} and add a location change below."
+msgstr "Your choice applies from the beginning of the history. If you moved, keep {0} and add a location change below."
+
+#: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
+msgid "Select data to inspect or an entry."
+msgstr "Select data to inspect or an entry."
+
+#: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
+msgid "Select an entry."
+msgstr "Select an entry."
+
+#: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
+msgid "Could not load all the entries near this time. Try again."
+msgstr "Could not load all the entries near this time. Try again."
+
+#: src/lib/components/AapsClientSetupCode.svelte
+msgid "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. With its API token, the phone can also read, change, and delete all Nightscout settings, including the pairing keys of all paired phones. It can change and delete your profiles, and change your patient record. When this is off, the phone cannot pair and can only read your data. Your AAPS phone gets the commands only if its own API token allows it. Set that above Create API token."
+msgstr "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. With its API token, the phone can also read, change, and delete all Nightscout settings, including the pairing keys of all paired phones. It can change and delete your profiles, and change your patient record. When this is off, the phone cannot pair and can only read your data. Your AAPS phone gets the commands only if its own API token allows it. Set that above Create API token."
+
+#: src/lib/components/connectors/TokenAccessSwitch.svelte
+msgid "You cannot give this access, because your own access does not include it."
+msgstr "You cannot give this access, because your own access does not include it."
+
+#: src/lib/components/connectors/TokenAccessSwitch.svelte
+msgid "Could not load your access."
+msgstr "Could not load your access."
+
+#: src/lib/components/connectors/UploaderSetupDialog.svelte
+msgid "This token has full access to Nightscout settings."
+msgstr "This token has full access to Nightscout settings."
+
+#: src/lib/components/connectors/UploaderSetupDialog.svelte
+msgid "Copy this now. It cannot be shown again. <0/>"
+msgstr "Copy this now. It cannot be shown again. <0/>"
+
+#: src/lib/components/connectors/UploaderSetupDialog.svelte
+msgid "Let your AAPS phone get commands from paired phones"
+msgstr "Let your AAPS phone get commands from paired phones"
+
+#: src/lib/components/connectors/UploaderSetupDialog.svelte
+msgid "Your AAPS phone needs this if you pair AAPSClient phones that send commands to it. Without it, your AAPS phone gets no commands and shows no error. With this on, the API token can also find all Nightscout settings, including the pairing keys of all paired phones. It can read, change, and delete them."
+msgstr "Your AAPS phone needs this if you pair AAPSClient phones that send commands to it. Without it, your AAPS phone gets no commands and shows no error. With this on, the API token can also find all Nightscout settings, including the pairing keys of all paired phones. It can read, change, and delete them."
+
+#. 0: selectedUploader.name
+#: src/lib/components/connectors/UploaderSetupDialog.svelte
+msgid "Creates an API token for {0} with read and write access to health data, and full access to Nightscout settings."
+msgstr "Creates an API token for {0} with read and write access to health data, and full access to Nightscout settings."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Have this ready for {0}."
+msgstr "Have this ready for {0}."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Select a managed service, or use your own server."
+msgstr "Select a managed service, or use your own server."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Select a provider and sign up. The provider gives you the address of your site."
+msgstr "Select a provider and sign up. The provider gives you the address of your site."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Get a domain name and point it to your server."
+msgstr "Get a domain name and point it to your server."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Install Nocturne on your server."
+msgstr "Install Nocturne on your server."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Open your site and create your account."
+msgstr "Open your site and create your account."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Start the first-run setup of Nocturne and answer its questions."
+msgstr "Start the first-run setup of Nocturne and answer its questions."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In the first-run setup, select {0} as the data source and follow the steps on the screen."
+msgstr "In the first-run setup, select {0} as the data source and follow the steps on the screen."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In the first-run setup, select to migrate your Nightscout data. Enter the address and the API secret. Nocturne then imports your history and continues to read from Nightscout."
+msgstr "In the first-run setup, select to migrate your Nightscout data. Enter the address and the API secret. Nocturne then imports your history and continues to read from Nightscout."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Open Legacy > Move from Nightscout and import your history. The import only reads from Nightscout."
+msgstr "Open Legacy > Move from Nightscout and import your history. The import only reads from Nightscout."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Compare some days that you know in Nocturne and in Nightscout."
+msgstr "Compare some days that you know in Nocturne and in Nightscout."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Connectors & apps, add the Nightscout connector and turn it on. Do not change your apps yet."
+msgstr "In Site settings > Connectors & apps, add the Nightscout connector and turn it on. Do not change your apps yet."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Connectors & apps, add {0}."
+msgstr "In Site settings > Connectors & apps, add {0}."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Enter the details of your {0} account."
+msgstr "Enter the details of your {0} account."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Turn the {0} connection on."
+msgstr "Turn the {0} connection on."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In the settings of the Glooko connector, open Advanced and turn on Include CGM backfill."
+msgstr "In the settings of the Glooko connector, open Advanced and turn on Include CGM backfill."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "While mylife Cloud answers, add the mylife connector and use Fill in missing history."
+msgstr "While mylife Cloud answers, add the mylife connector and use Fill in missing history."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Connectors & apps, open {0} and import the file of your export."
+msgstr "In Site settings > Connectors & apps, open {0} and import the file of your export."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Connectors & apps, open Google Health, select Connect Google Health, and select the data to import."
+msgstr "In Site settings > Connectors & apps, open Google Health, select Connect Google Health, and select the data to import."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Connectors & apps, create an API token for {0}. Use one token for each app and phone."
+msgstr "In Site settings > Connectors & apps, create an API token for {0}. Use one token for each app and phone."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In {0}, open the Nightscout settings. Enter the address of your Nocturne site and the token."
+msgstr "In {0}, open the Nightscout settings. Enter the address of your Nocturne site and the token."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Connectors & apps, add {0} and scan the QR code with the app."
+msgstr "In Site settings > Connectors & apps, add {0} and scan the QR code with the app."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Make sure that {0} shows Active in Site settings > Connectors & apps."
+msgstr "Make sure that {0} shows Active in Site settings > Connectors & apps."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Make sure that your glucose shows in Nocturne."
+msgstr "Make sure that your glucose shows in Nocturne."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Set up {0} on your server. You do this one time for all the people on the server."
+msgstr "Set up {0} on your server. You do this one time for all the people on the server."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Create an API token that can only read, for {0}."
+msgstr "Create an API token that can only read, for {0}."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Sharing & privacy, create an invite and send the link to the person."
+msgstr "In Site settings > Sharing & privacy, create an invite and send the link to the person."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Sharing & privacy, create a guest link."
+msgstr "In Site settings > Sharing & privacy, create a guest link."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Site settings > Sharing & privacy, turn on the public link."
+msgstr "In Site settings > Sharing & privacy, turn on the public link."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In the Clock section, make a clock and open its link on the screen."
+msgstr "In the Clock section, make a clock and open its link on the screen."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Follow the guide for {0}."
+msgstr "Follow the guide for {0}."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Link your {0} account to your Nocturne account."
+msgstr "Link your {0} account to your Nocturne account."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "In Alerts, make an alert rule for each alarm that you want from Nocturne."
+msgstr "In Alerts, make an alert rule for each alarm that you want from Nocturne."
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Add {0} as a channel of the alert rule."
+msgstr "Add {0} as a channel of the alert rule."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Test each alert rule."
+msgstr "Test each alert rule."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Keep the alarms of your CGM app, pump and loop app on. Nocturne does not replace them."
+msgstr "Keep the alarms of your CGM app, pump and loop app on. Nocturne does not replace them."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne, and that your alert rules in Nocturne reach you."
+msgstr "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne, and that your alert rules in Nocturne reach you."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Make sure that each app that sent data to Nightscout shows Active in Nocturne, and that each person who follows you can open Nocturne."
+msgstr "Make sure that each app that sent data to Nightscout shows Active in Nocturne, and that each person who follows you can open Nocturne."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Make sure that your alert rules in Nocturne reach you."
+msgstr "Make sure that your alert rules in Nocturne reach you."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Turn the Nightscout connector off in Nocturne."
+msgstr "Turn the Nightscout connector off in Nocturne."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Export the database of Nightscout and keep the file."
+msgstr "Export the database of Nightscout and keep the file."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Stop the Nightscout site."
+msgstr "Stop the Nightscout site."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The Dexcom account that you use with the Dexcom app, with Share turned on"
+msgstr "The Dexcom account that you use with the Dexcom app, with Share turned on"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "A LibreLinkUp account that follows the sensor and shows its glucose. If LibreLinkUp shows no glucose, Nocturne gets none from it"
+msgstr "A LibreLinkUp account that follows the sensor and shows its glucose. If LibreLinkUp shows no glucose, Nocturne gets none from it"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "An Eversense NOW account that follows the person who wears the sensor"
+msgstr "An Eversense NOW account that follows the person who wears the sensor"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The CareLink account and its country"
+msgstr "The CareLink account and its country"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The Tandem Source account and its region"
+msgstr "The Tandem Source account and its region"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The account that follows the person who wears the pump"
+msgstr "The account that follows the person who wears the pump"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The Glooko account that gets the data of the pump"
+msgstr "The Glooko account that gets the data of the pump"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The Tidepool account"
+msgstr "The Tidepool account"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The Gluroo Global Connect secret"
+msgstr "The Gluroo Global Connect secret"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The address and the API secret of the Nightscout site"
+msgstr "The address and the API secret of the Nightscout site"
+
+#. 0: product
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "{0} on the phone, and it shows your glucose"
+msgstr "{0} on the phone, and it shows your glucose"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The address of the other Nocturne site and an access token from it"
+msgstr "The address of the other Nocturne site and an access token from it"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The MyFitnessPal account"
+msgstr "The MyFitnessPal account"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The Google account that has your Google Health data"
+msgstr "The Google account that has your Google Health data"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "A data export from Oura"
+msgstr "A data export from Oura"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Home Assistant with HACS"
+msgstr "Home Assistant with HACS"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "An Amazon developer account, which is free"
+msgstr "An Amazon developer account, which is free"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "A tool with a public address that accepts webhooks"
+msgstr "A tool with a public address that accepts webhooks"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "An account with the chat service"
+msgstr "An account with the chat service"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "The server must have this turned on. On your own server, you set it up first. With a managed service, ask your provider"
+msgstr "The server must have this turned on. On your own server, you set it up first. With a managed service, ask your provider"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "This data arrives late, sometimes by hours. Alerts on it are late too."
+msgstr "This data arrives late, sometimes by hours. Alerts on it are late too."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "It does not show how much insulin is in the reservoir, or the level of the pump battery."
+msgstr "It does not show how much insulin is in the reservoir, or the level of the pump battery."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Nocturne does not get new data by itself. Import a new export each time."
+msgstr "Nocturne does not get new data by itself. Import a new export each time."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "When you delete or change a record in Trio, the old record stays in Nocturne and still counts in the totals."
+msgstr "When you delete or change a record in Trio, the old record stays in Nocturne and still counts in the totals."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Until the widget is in the Microsoft Store, you must build it yourself."
+msgstr "Until the widget is in the Microsoft Store, you must build it yourself."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "This service ends, and you cannot get its history after the end."
+msgstr "This service ends, and you cannot get its history after the end."
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Works with Nocturne"
+msgstr "Works with Nocturne"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Works with limits"
+msgstr "Works with limits"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Ends soon"
+msgstr "Ends soon"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Not yet"
+msgstr "Not yet"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Get ready"
+msgstr "Get ready"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Create your Nocturne site"
+msgstr "Create your Nocturne site"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "See the first reading"
+msgstr "See the first reading"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Copy your history"
+msgstr "Copy your history"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Run Nightscout and Nocturne side by side"
+msgstr "Run Nightscout and Nocturne side by side"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Get your glucose into Nocturne"
+msgstr "Get your glucose into Nocturne"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Add your insulin and carbs"
+msgstr "Add your insulin and carbs"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Prepare your server"
+msgstr "Prepare your server"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Add more data"
+msgstr "Add more data"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Share with other people and screens"
+msgstr "Share with other people and screens"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Turn Nightscout off"
+msgstr "Turn Nightscout off"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Where will your Nocturne site run?"
+msgstr "Where will your Nocturne site run?"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Which glucose sensor do you use?"
+msgstr "Which glucose sensor do you use?"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Which pump do you use?"
+msgstr "Which pump do you use?"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "What runs your pump?"
+msgstr "What runs your pump?"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Which phone app shows your glucose?"
+msgstr "Which phone app shows your glucose?"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Member account"
+msgstr "Member account"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Guest link"
+msgstr "Guest link"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Browser extension"
+msgstr "Browser extension"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Windows 11 widget"
+msgstr "Windows 11 widget"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Windows tray app"
+msgstr "Windows tray app"
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "Pebble watchface"
+msgstr "Pebble watchface"

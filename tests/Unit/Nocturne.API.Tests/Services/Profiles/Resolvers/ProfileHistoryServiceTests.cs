@@ -10,6 +10,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Profiles.Resolvers;
 
@@ -25,7 +26,7 @@ public sealed class ProfileHistoryServiceTests : IDisposable
     private const long To = From + 24 * Hour;
 
     private readonly Mock<IActiveProfileResolver> _activeProfile = new();
-    private readonly Mock<IProfileActivationResolver> _activations = new();
+    private readonly Mock<IProfileActivationResolver> _activations = MockProfileActivations.None();
     private readonly Mock<IBasalScheduleRepository> _basal = new();
     private readonly Mock<ISensitivityScheduleRepository> _sensitivity = new();
     private readonly Mock<ICarbRatioScheduleRepository> _carbRatio = new();
@@ -38,9 +39,6 @@ public sealed class ProfileHistoryServiceTests : IDisposable
 
     public ProfileHistoryServiceTests()
     {
-        _activations
-            .Setup(a => a.GetRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
         _aps.Setup(a => a.GetLoopCyclesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         TargetsStored();
@@ -282,11 +280,11 @@ public sealed class ProfileHistoryServiceTests : IDisposable
         };
         _activations
             .Setup(a => a.GetRangeAsync(From, To, It.IsAny<CancellationToken>()))
-            .ReturnsAsync(
-            [
+            .Returns(new[]
+            {
                 new ResolvedProfileSegment(From + 12 * Hour, To, new ResolvedProfileActivation(
                     weekend, "Default", ProfileScheduleSource.ProfileStore, null, new CircadianAdjustment(120, 0))),
-            ]);
+            }.ToAsyncEnumerable());
         Spans(
             new ProfileSpan("Default", From, From + 12 * Hour, null),
             new ProfileSpan("Default", From + 12 * Hour, To, new CircadianAdjustment(120, 0)));

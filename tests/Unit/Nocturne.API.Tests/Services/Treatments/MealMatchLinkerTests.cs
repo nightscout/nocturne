@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Nocturne.API.Services.Treatments;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
@@ -21,7 +22,7 @@ public class MealMatchLinkerTests
     private readonly Mock<ICarbIntakeRepository> _carbIntakeRepository = new();
 
     private MealMatchLinker NewLinker() =>
-        new(_foodEntryRepository.Object, _carbIntakeRepository.Object, Mock.Of<ILogger<MealMatchLinker>>());
+        new(_foodEntryRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITreatmentFoodRepository>(), Mock.Of<ILogger<MealMatchLinker>>());
 
     private static ConnectorFoodEntry Entry(Guid id) => new()
     {
