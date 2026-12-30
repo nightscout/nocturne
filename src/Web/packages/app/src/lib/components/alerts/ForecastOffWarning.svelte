@@ -24,8 +24,11 @@
 
   let warning: Props = $props();
 
+  // Held while this is shown: when every object of a query is garbage collected, Kit drops the query,
+  // and an answer that comes later reaches nobody.
+  const status = getPredictionStatus({});
   // The server says which setting the forecast lacks; null while it runs or is not set up.
-  const missing = $derived(getPredictionStatus({}).current?.missingSetting ?? null);
+  const missing = $derived(status.current?.missingSetting ?? null);
 
   const tree = $derived(warning.inline ? null : JSON.stringify(stripEditorFields(warning.node)));
   // One question once the person stops editing, not one per keystroke.

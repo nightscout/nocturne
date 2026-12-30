@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
 import { ALERT_PRESETS } from "#lib/test-stubs/alert-presets.js";
@@ -284,6 +284,31 @@ describe("the rule editor", () => {
 
     await expectAskedOnce("classifyForecastUse");
   });
+
+  it.each([
+    ["the rule", "getRule", forecast],
+    ["the state of the forecast", "getPredictionStatus", { available: false, missingSetting: "isf" }],
+  ])(
+    "says that the forecast is off when %s comes last, after a garbage collection",
+    async (_which, last, value) => {
+      let answer = (_: unknown) => {};
+      Object.assign(answers, {
+        getRule: forecast,
+        getPredictionStatus: { available: false, missingSetting: "isf" },
+        classifyForecastUse: { forecastUse: "required" },
+        [last]: new Promise((resolve) => (answer = resolve)),
+      });
+      await open(RuleEditorPage);
+      expect(count(last)).toBe(1);
+
+      await cdp().send("HeapProfiler.collectGarbage");
+      await settle(100);
+      answer(value);
+
+      await expectAskedOnce("classifyForecastUse");
+      await expect.element(page.getByTestId("rule-forecast-off")).toBeVisible();
+    }
+  );
 
   it("settles on a rule while a channel goes through the relay", async () => {
     answers.getRule = relayed;
