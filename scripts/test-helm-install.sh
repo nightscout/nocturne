@@ -41,10 +41,6 @@ fail() {
 awk 'NR == FNR { want = want $0 "\n"; next } { have = have $0 "\n" } END { exit index(have, want) == 0 }' \
   "$values" "$chart/README.md" || fail "the README does not show ci/guide-values.yaml as it is"
 
-if grep -q '^dependencies:' "$chart/Chart.yaml" && ! ls "$chart"/charts/*/Chart.yaml >/dev/null 2>&1; then
-  (cd "$chart" && helm dependency build . >/dev/null && for tgz in charts/*.tgz; do tar xzf "$tgz" -C charts/; done)
-fi
-
 # --- What the guide expects to find -----------------------------------------------
 
 for namespace in databases ingress nocturne; do kubectl create namespace "$namespace" >/dev/null; done
