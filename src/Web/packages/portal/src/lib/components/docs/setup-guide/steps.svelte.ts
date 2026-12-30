@@ -76,7 +76,7 @@ function notListed(product: Pick<Product, "id" | "name">): string[] {
   const { id, name } = inNocturne(product);
   if (id === product.id) return [];
   return [
-    `Nocturne does not have ${product.name} in its list yet, so select ${name} there. ${product.name} has the same settings.`,
+    `Nocturne does not have ${product.name} in its list yet, and ${name} has the same settings.`,
   ];
 }
 
@@ -717,7 +717,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     const scans = isApp && productOf(id).steps.includes("scan-code");
     return {
       title: "Go through the setup in Nocturne",
-      body: [...setupBody(reader), ...notListed(product)],
+      body: setupBody(reader),
       device: "here",
       asked: [
         ...firstAnswers(reader, false),
@@ -727,7 +727,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           answer: reader.carries
             ? `${name}, below “From your plan”`
             : isApp
-              ? `${name}, below “Phone apps”`
+              ? [`${name}, below “Phone apps”`, ...notListed(product)].join(". ")
               : `${name}, below “Cloud services”`,
         },
         ...(isApp
