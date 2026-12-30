@@ -137,7 +137,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         purge.SetupGet(p => p.ConnectorName).Returns(GoogleHealthConnectorService.ConnectorName);
         purge.Setup(p => p.DescribeAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
-        purge.Setup(p => p.PurgeAsync(It.IsAny<bool>(), It.IsAny<IAuditContext>(), It.IsAny<CancellationToken>()))
+        purge.Setup(p => p.PurgeAsync(It.IsAny<bool>(), It.IsAny<IAuditContext>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new Dictionary<string, long> { ["Sleep"] = 1 });
         return purge;
     }
@@ -943,7 +943,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
             result.DeletedCounts.Should().Contain(new KeyValuePair<string, long>("Sleep", 1));
         }
 
-        sleep.Verify(p => p.PurgeAsync(allowReimport, _auditContext, It.IsAny<CancellationToken>()), Times.Once);
+        sleep.Verify(p => p.PurgeAsync(allowReimport, _auditContext, null, It.IsAny<CancellationToken>()), Times.Once);
         await using var db = NewContext();
         (await db.HeartRates.Select(r => r.DataSource).ToListAsync()).Should().Equal("manual");
         (await db.StepCounts.Select(r => r.DataSource).ToListAsync()).Should().Equal("manual");
@@ -959,7 +959,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
         await using (var ctx = NewContext())
             await CreateService(ctx, [sleep.Object]).DeleteConnectorDataAsync(ConnectorId);
 
-        sleep.Verify(p => p.PurgeAsync(It.IsAny<bool>(), It.IsAny<IAuditContext>(), It.IsAny<CancellationToken>()), Times.Never);
+        sleep.Verify(p => p.PurgeAsync(It.IsAny<bool>(), It.IsAny<IAuditContext>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         await using var db = NewContext();
         (await db.HeartRates.CountAsync()).Should().Be(2);
     }
@@ -1001,7 +1001,7 @@ public class DataSourceServiceDeleteConnectorDataTests : IDisposable
             result.ErrorCode.Should().Be(DataSourceDeleteError.SyncRunning);
         }
 
-        sleep.Verify(p => p.PurgeAsync(It.IsAny<bool>(), It.IsAny<IAuditContext>(), It.IsAny<CancellationToken>()), Times.Never);
+        sleep.Verify(p => p.PurgeAsync(It.IsAny<bool>(), It.IsAny<IAuditContext>(), It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()), Times.Never);
         await using var db = NewContext();
         (await db.HeartRates.CountAsync()).Should().Be(2);
     }

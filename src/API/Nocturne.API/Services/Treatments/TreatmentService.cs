@@ -456,6 +456,10 @@ internal class TreatmentService : ITreatmentService
         }
     }
 
+    /// <inheritdoc />
+    public Task SendDeletedByConnectorAsync(IReadOnlyCollection<IV4Record> deleted) =>
+        SendDeletedByConnectorAsync([.. deleted.Select(V4TreatmentChanges.RowOf).OfType<V4TreatmentChanges.Row>()]);
+
     /// <summary>
     /// Takes the documents of the records a connector deleted out of Nightscout
     /// (<see cref="V4TreatmentChanges.SendDeletedByConnectorAsync"/>), unless it is the Nightscout connector: its source
