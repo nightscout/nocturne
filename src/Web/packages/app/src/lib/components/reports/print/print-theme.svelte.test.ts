@@ -1,6 +1,7 @@
 import type {} from "@vitest/browser-playwright";
 import { cdp } from "vitest/browser";
 import { afterEach, describe, expect, it } from "vitest";
+import { RANGE_PALETTE_CLASS } from "#lib/stores/appearance-store.svelte.js";
 import { PRINT_LAYOUT_CLASS } from "#lib/components/charts/print/print-mode.svelte.js";
 
 const root = document.documentElement;
@@ -30,7 +31,8 @@ afterEach(async () => {
     "trio-theme",
     "aaps-theme",
     "classic-theme",
-    "nightscout-theme"
+    "nightscout-theme",
+    RANGE_PALETTE_CLASS
   );
   await emulateMedia("screen");
 });
@@ -112,11 +114,11 @@ describe("print paper theme", () => {
     expect(token("--background")).toBe(light);
   });
 
-  it.each(["dark", "nightscout-theme"])(
-    "prints the light field of the current glucose for .%s",
-    async (className) => {
+  it.each(["dark", "nightscout-theme", `${RANGE_PALETTE_CLASS} dark`])(
+    "prints the light field of the current glucose for %s",
+    async (classes) => {
       const old = token("--glucose-field-old");
-      root.classList.add(className);
+      root.classList.add(...classes.split(" "));
       expect(token("--glucose-field-old")).not.toBe(old);
       await emulateMedia("print");
       expect(token("--glucose-field-old")).toBe(old);
