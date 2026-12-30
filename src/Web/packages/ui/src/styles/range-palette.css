@@ -24,9 +24,9 @@ html:root.range-palette-clarity {
 
   /* The field behind the current glucose. The themes' formula turns high and very high into the same
      brown, and very low into almost the red of low, so each pair is set apart by lightness here. High
-     is an ochre, since a darker yellow of its own hue reads as olive. Low is as light as its text
-     allows, and very high no darker than this, to keep both off a green in-range field for an eye
-     without red or green cones. Where the Nightscout theme keeps its range colours, its fields stay
+     is an ochre, since a darker yellow of its own hue reads as olive. Low is kept as light
+     as a dark field may be, and very high no darker than this, to keep both off a green in-range field
+     for an eye without red or green cones. Where the Nightscout theme keeps its range colours, its fields stay
      with them. */
   html:root.range-palette-clarity.dark:not(.nightscout-theme),
   html:root.range-palette-clarity.nightscout-theme:not(.dark),
