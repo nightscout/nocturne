@@ -917,13 +917,26 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             return [];
 
         var held = await HeldLiveAsync(db, [.. documents.Select(d => d.Document.Id).Distinct()], ct);
-        var ofOneHalf = byPerson.Concat(bySystem).Where(send => send.IsOfThisHalfAlone).Select(send => send.Key).ToHashSet();
+        var ofOneHalf = byPerson.Concat(bySystem).Where(send => send.IsOfThisHalfAlone && held.Contains(send.Key)).Select(send => send.Key).ToHashSet();
+        var sentLive = new HashSet<string>();
+        if (ofOneHalf.Count > 0)
+        {
+            var forms = LegacyIdCase.LookupForms(ofOneHalf);
+            foreach (var table in DecomposedTreatmentTables.All)
+            {
+                sentLive.UnionWith((await table.KeptSendsUnderAsync(db, forms, ct))
+                    .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => LegacyIdCase.Stored(send.Key)!));
+            }
+        }
+
         return
         [
             .. documents.Distinct().Select(d =>
             {
-                var (isHeld, isOfOneHalf) = (held.Contains(d.Document.Id), ofOneHalf.Contains(d.Document.Id));
-                return new DeletedDocument(d.Row, d.Document, isHeld && !isOfOneHalf, isHeld && isOfOneHalf);
+                var isOfOneHalf = ofOneHalf.Contains(d.Document.Id);
+                return new DeletedDocument(
+                    d.Row, d.Document, held.Contains(d.Document.Id) && !isOfOneHalf, isOfOneHalf,
+                    isOfOneHalf && sentLive.Contains(LegacyIdCase.Stored(d.Document.Id)!));
             }),
         ];
 

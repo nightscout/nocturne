@@ -851,7 +851,7 @@ internal sealed class V4TreatmentWrites(
             .Where(r => !changes.AreTakenBack || changes.OnlySent || rows.All(live => live.Key != r.Key))
             .ToDictionary(r => r.Id);
         var absorbedByNone = new List<(Row Row, SentDocument Document)>();
-        foreach (var (id, document, heldLive, _) in await sentRecords.GetDeletedDocumentsAsync(gone.Keys, ct: ct))
+        foreach (var (id, document, heldLive, _, _) in await sentRecords.GetDeletedDocumentsAsync(gone.Keys, ct: ct))
         {
             var row = gone[id];
             if (IsWrittenUnder(document.Id))
@@ -929,8 +929,8 @@ internal sealed class V4TreatmentWrites(
 
     /// <summary>
     /// <paramref name="served"/> with the meal of each bolus that reads hide behind another copy of it, or serve with
-    /// carbs that were added, where the meal is one document: that of a record sent again, and one written onto a document
-    /// that had stayed.
+    /// carbs that were added, where the meal is one document: that of a record sent again, one written onto a document
+    /// that had stayed, and one that a delete took a half of.
     /// Without its bolus the rest of it would go to a document of its own, and count twice.
     /// </summary>
     private async Task<IReadOnlyList<Treatment?>> WithHiddenMealsAsync(
@@ -956,14 +956,23 @@ internal sealed class V4TreatmentWrites(
             List<int> meal = [.. beside.Where(at => Carries(document, rows[at]))];
             if (!changes.SentAgain.Contains(bolus.Key, StringComparer.OrdinalIgnoreCase))
             {
-                var isAMeal = meal.Count > 1 || changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(bolus, gone));
+                var hasLostAHalf = changes.Deleted.Values.Any(gone => IsHalf(gone) && IsLeftOf(bolus, gone));
+                if (meal.Count < 2 && !hasLostAHalf)
+                    continue;
+
                 // A copy the Nightscout connector pulled holds the dose too, but nothing of the meal: that is in a document
                 // of its own, if it was sent.
-                if (!isAMeal || await sentRecords.IsWrittenOntoAsync(bolus.Key, ct)
-                    || !(await sentRecords.GetSentRowsAsync([bolus.Id], ct)).Contains(bolus.Id)
-                    || await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is null)
+                var isHeldInAnother = await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is not null;
+                if (await sentRecords.IsWrittenOntoAsync(bolus.Key, ct))
+                {
+                    // Its own document has what the delete took out until the dose is written there.
+                    if (!hasLostAHalf || isHeldInAnother)
+                        continue;
+                }
+                else if (isHeldInAnother && (await sentRecords.GetSentRowsAsync([bolus.Id], ct)).Contains(bolus.Id))
+                    changes.OnStayedDocument[bolus.Id] = 0;
+                else
                     continue;
-                changes.OnStayedDocument[bolus.Id] = 0;
             }
 
             if (beside.Where(at => rows[at].Id == document.CarbsRecordId).Select(at => whole[at]).FirstOrDefault() is { } carbs)
@@ -974,7 +983,11 @@ internal sealed class V4TreatmentWrites(
                 if (meal.Contains(at))
                     whole[at] = document;
                 else if (whole[at]?.RecordId == bolus.Id && rows[at].Record is CarbIntake added)
-                    whole[at] = LegacyTreatmentTables.AssembleWritten([added])[0];
+                {
+                    var alone = LegacyTreatmentTables.AssembleWritten([added])[0];
+                    (alone.FoodType, alone.Fat, alone.Protein) = (whole[at]!.FoodType, whole[at]!.Fat, whole[at]!.Protein);
+                    whole[at] = alone;
+                }
             }
 
             bool IsCarbsOfItsId(Row row) => row.Model == typeof(CarbIntake) && row.Key == bolus.Key;

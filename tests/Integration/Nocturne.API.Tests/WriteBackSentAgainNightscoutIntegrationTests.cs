@@ -254,6 +254,24 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         await AssertTotalAsync(2, 0);
     }
 
+    /// <summary>Reads show the pump's dose, which is not sent, so Nightscout has it from the app's meal alone.</summary>
+    [Theory]
+    [InlineData("v1")]
+    [InlineData("v4")]
+    public async Task ADeleteOfTheCarbsOfAMealHiddenBehindAPumpsDose_LeavesItsInsulin(string over)
+    {
+        await ReportFromPumpAsync(2);
+        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+        await AssertTotalAsync(2, 30);
+        await EditCarbsAsync(await OneV4Async(Carbs), 40);
+
+        await DeleteAsync(over == "v4"
+            ? $"/api/v4/{Carbs}/{(string)(await OneV4Async(Carbs))["id"]!}"
+            : $"/api/v1/treatments/{(string)(await StoredAsync(Treatments)).Single(d => DoseOf(d).Carbs > 0)["_id"]!}");
+
+        await AssertTotalAsync(2, 0);
+    }
+
     /// <summary>
     /// A third app reports the dose too, in a document of its own. The meal's carbs are on the first app's document, which
     /// that app writes over, or which is the last to hold them when the meal is taken back.

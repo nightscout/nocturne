@@ -1546,7 +1546,8 @@ internal class TreatmentService : ITreatmentService
     /// </param>
     /// <returns>
     /// The treatment, when it was stored again under one of the keys meanwhile: the removal may have taken the new document.
-    /// And whether a document held the deleted half alone, beside a live one (<see cref="DeletedDocument.IsBesideALiveHalf"/>).
+    /// And whether a document held the deleted half alone, beside a live one that never had one
+    /// (<see cref="DeletedDocument.IsBesideALiveHalf"/>).
     /// </returns>
     /// <remarks>The delete has committed, so a failed read leaves the documents.</remarks>
     private async Task<(Treatment? StoredAgain, bool WentAlone)> RemoveUpstreamAsync(Treatment deleted, IReadOnlyCollection<Guid> rows, long? overtakenSince = null)
@@ -1563,7 +1564,7 @@ internal class TreatmentService : ITreatmentService
             if (documents.Count == 0)
                 return (null, false);
 
-            wentAlone = gone.Any(d => d.IsBesideALiveHalf);
+            wentAlone = gone.Any(d => d is { IsBesideALiveHalf: true, LiveHalfWasSent: false });
             await _upstreamDeletion.DeleteUpstreamAsync(deleted, documents, CancellationToken.None);
             // A live half beside the document was not stored again: it was never sent, or is held in another document.
             foreach (var document in documents.Except(gone.Where(d => d.IsBesideALiveHalf).Select(d => d.Document)))

@@ -181,7 +181,11 @@ public interface IWriteBackSentRecords : IWriteBackSends
 /// <param name="IsBesideALiveHalf">
 /// Whether a live row holds that key but was never in the document, which went with the deleted half alone.
 /// </param>
-public sealed record DeletedDocument(Guid Row, SentDocument Document, bool HeldLive, bool IsBesideALiveHalf = false);
+/// <param name="LiveHalfWasSent">
+/// Whether upstream accepted a document of that live row under the key before, so no other document need hold it now.
+/// </param>
+public sealed record DeletedDocument(
+    Guid Row, SentDocument Document, bool HeldLive, bool IsBesideALiveHalf = false, bool LiveHalfWasSent = false);
 
 /// <param name="Of">The row under the key.</param>
 /// <param name="Key">The key.</param>
