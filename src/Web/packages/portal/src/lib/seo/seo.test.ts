@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { describe, expect, it } from "vitest";
 import type { BlogPostMeta } from "@nocturne/cms/blog/types";
+import { llmsTxt } from "#lib/llms.js";
 import { SITE_PAGES, postPage, sitePage } from "./pages.js";
 import { sitemapXml } from "./sitemap.js";
 import { SOCIAL_CARDS, SOCIAL_IMAGE_SIZE, cardText, socialImage } from "./social-image.js";
@@ -91,6 +92,18 @@ describe("the sitemap", () => {
 
   it("leaves out the tools and the unlisted posts", () => {
     for (const path of ["/scalar", "/studio", "/blog/quiet"]) expect(xml).not.toContain(path);
+  });
+
+  it("leaves out the setup guide, which no menu, footer or list links yet", () => {
+    const path = "/docs/setup-guide";
+    expect(sitePage(path, [])?.kind).toBe("unlisted");
+    expect(xml).not.toContain(path);
+    expect(llmsTxt(SITE, [])).not.toContain(path);
+    const linking = readdirSync(src, { recursive: true, encoding: "utf8" })
+      .map((name) => name.replaceAll("\\", "/"))
+      .filter((name) => /\.(?:svelte|svx|ts)$/.test(name) && !name.includes("setup-guide/"))
+      .filter((name) => readFileSync(resolve(src, name), "utf8").includes(path.slice(1)));
+    expect(linking.sort()).toEqual(["lib/seo/pages.ts", "lib/seo/seo.test.ts"]);
   });
 
   it("has the blog only while a post is listed, and search skips the empty blog", () => {
