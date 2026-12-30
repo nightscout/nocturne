@@ -117,6 +117,12 @@ public class ConnectorPropertyAttribute : Attribute
     public string? NeedsSecret { get; set; }
 
     /// <summary>
+    ///     Whether this property names one of the people the account follows, and the connector has an
+    ///     <see cref="Interfaces.IConnectorPeopleReader"/> to list them. A form then offers the list.
+    /// </summary>
+    public bool ListsPeople { get; set; }
+
+    /// <summary>
     ///     Whether the connector sends this value in a request header, which holds it to
     ///     <see cref="Utilities.ConnectorHeaderValue"/>.
     /// </summary>

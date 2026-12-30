@@ -24,6 +24,7 @@
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import { DOCS_NAV_SECTIONS, type DocsSectionId } from "#lib/data/docs-nav.js";
   import { track } from "#lib/analytics.js";
+  import SetupGuideLink from "#lib/components/docs/SetupGuideLink.svelte";
 
   // Exhaustive by type: a new section in docs-nav.ts will not compile until it has an icon.
   const ICONS: Record<DocsSectionId, typeof Rocket> = {
@@ -76,6 +77,7 @@
 </script>
 
 <nav class="space-y-1">
+  <SetupGuideLink />
   {#each DOCS_NAV_SECTIONS as section (section.id)}
     {@const Icon = ICONS[section.id]}
     <details class="group" open={isOpen(section.id)}>

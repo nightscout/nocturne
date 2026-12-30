@@ -45,7 +45,7 @@
 </script>
 
 {#if asks}<DocsSiteField class="mb-4 max-w-sm" />{/if}
-<div class="flex flex-wrap items-start gap-2">
+{#snippet button()}
   <Button
     size="cta"
     {variant}
@@ -63,8 +63,13 @@
     {label}
     <ExternalLink aria-hidden="true" />
   </Button>
-  {#if url && code}<QrCode {url} />{/if}
-</div>
+{/snippet}
+
+{#if url && code}
+  <QrCode {url}>{@render button()}</QrCode>
+{:else}
+  {@render button()}
+{/if}
 {#if !url}
   <p id="{uid}-why" class="mt-2 text-sm text-muted-foreground">
     Enter the address of your site first. The button then opens the correct page.

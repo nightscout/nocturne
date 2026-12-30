@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Moq;
 using Nocturne.API.Hubs;
+using Nocturne.API.Services.Notifications;
 using Nocturne.API.Services.Realtime;
 using Nocturne.Tests.Shared.Infrastructure;
 
@@ -40,6 +41,7 @@ internal sealed class StorageBroadcastCapture
             StubHub<HomeAssistantHub>(),
             StubHub<OverviewHub>(),
             SettableTenantAccessor.Resolved(),
+            new OverlayAlarmState(),
             Options.Create(_protocol),
             NullLogger<SignalRBroadcastService>.Instance
         );

@@ -97,7 +97,8 @@ internal static class V4RecordTables
                 RecordType.StateSpan, table, s => s.CreatedAt, MatchCriteriaMapper.From, StateSpanMapper.ToDomainModel,
                 s => new SpanEnd(s.SupersededById, s.EndTimestamp),
                 DuplicateGroupPrimaries.ById, DuplicateGroupPrimaries.Touch)),
-        TimeSeries<ProfileActivationEntity>(SourceDataTypes.StateSpans, typeof(ProfileActivation), V4RecordKind.StateSpan, db => db.ProfileActivations, discovered: false),
+        TimeSeries<ProfileActivationEntity>(SourceDataTypes.StateSpans, typeof(ProfileActivation), V4RecordKind.StateSpan, db => db.ProfileActivations, discovered: false)
+            .WithholdingSources(WithheldSpanSources.WithSourcesShownTo, WithheldSpanSources.WhoseSourceIsShownTo),
         TimeSeries<HeartRateEntity>(SourceDataTypes.HeartRate, typeof(HeartRate), V4RecordKind.Activity, db => db.HeartRates),
         TimeSeries<StepCountEntity>(SourceDataTypes.Steps, typeof(StepCount), V4RecordKind.Activity, db => db.StepCounts),
         TimeSeries<FluidIntakeEntity>(SourceDataTypes.Hydration, typeof(FluidIntake), V4RecordKind.Activity, db => db.FluidIntakes),
@@ -1000,7 +1001,7 @@ internal sealed class V4RecordTable<T> : V4RecordTable
     internal static async Task<(int Count, IReadOnlyList<Guid> Kept)> DeleteMarkingAsync(
         NocturneDbContext db, IQueryable<T> rows, IAuditContext? audit, string scope, ISet<Guid> reopened, CancellationToken ct)
     {
-        var deleted = await db.SoftDeleteWithSummaryAsync(rows, audit, scope, DuplicateDelete.PromoteSurvivor, reopened, ct);
+        var deleted = await db.SoftDeleteWithSummaryAsync(rows, audit, scope, DuplicateDelete.PromoteSurvivor, reopened, holds: false, ct);
         return (deleted.Count, await LoopRecords.WithholdAsync<T>(db, deleted.Entities, ct));
     }
 

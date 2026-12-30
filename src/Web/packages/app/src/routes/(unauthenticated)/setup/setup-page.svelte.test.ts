@@ -1038,7 +1038,7 @@ describe("the plan of a setup guide link", () => {
     openLink("nightscout");
     await ask().click();
 
-    await expect.element(line()).toMatchTextContent("In your plan: Nightscout, in step 2.");
+    await expect.element(line()).toMatchTextContent("From your plan Nightscout, in step 2.");
     await expect.element(sendingCopy()).toBeVisible();
     await expect.element(page.getByText("Step 4 of 6")).toBeVisible();
   });
@@ -1112,14 +1112,14 @@ describe("the plan of a setup guide link", () => {
   it("shows the Nightscout path first and marks it, and names the step of the next mark", async () => {
     await render(SetupPage);
     await ask().click();
-    await expect.element(line()).toMatchTextContent("In your plan: Nightscout, in step 2.");
+    await expect.element(line()).toMatchTextContent("From your plan Nightscout, in step 2.");
     await skipButton().click();
 
-    await expect.element(line()).toMatchTextContent("In your plan: Nightscout, in this step.");
+    await expect.element(line()).toMatchTextContent("From your plan Nightscout, in this step.");
     const cards = page.getByRole("radio").elements();
     expect(cards[0]).toBe(migrationCard().element());
-    await expect.element(migrationCard()).toMatchTextContent(/In your plan/);
-    await expect.element(freshCard()).not.toMatchTextContent(/In your plan/);
+    await expect.element(migrationCard()).toMatchTextContent(/From your plan/);
+    await expect.element(freshCard()).not.toMatchTextContent(/From your plan/);
   });
 
   it("names a second source after the first one is connected, and sends an app to the guide after Nightscout", async () => {
@@ -1130,17 +1130,19 @@ describe("the plan of a setup guide link", () => {
     await skipButton().click();
     await skipToDataSource();
     await page.getByRole("button", { name: "Stub: choose dexcom" }).click();
-    await expect.element(line()).toMatchTextContent("In your plan: Dexcom, in this step.");
+    await expect.element(line()).toMatchTextContent("From your plan Dexcom, in this step.");
+    // One in the line above the steps, and one where the person signs in.
+    expect(page.getByText("From your plan").elements()).toHaveLength(2);
     await page.getByRole("button", { name: "Stub: connector saved" }).click();
     await expect
       .element(line())
-      .toMatchTextContent("In your plan: Glooko, in the setup list after these steps.");
+      .toMatchTextContent("From your plan Glooko, in the setup list after these steps.");
 
     // Another source on the screen is not a saved one, and the saved one stays saved.
     await page.getByRole("button", { name: /Connect a data source/ }).click();
-    await expect.element(line()).toMatchTextContent("In your plan: Glooko, in this step.");
+    await expect.element(line()).toMatchTextContent("From your plan Glooko, in this step.");
     await page.getByRole("button", { name: "Stub: choose glooko" }).click();
-    await expect.element(line()).toMatchTextContent("In your plan: Glooko, in this step.");
+    await expect.element(line()).toMatchTextContent("From your plan Glooko, in this step.");
     await first.unmount();
 
     sessionStorage.clear();
@@ -1149,7 +1151,7 @@ describe("the plan of a setup guide link", () => {
     await ask().click();
     await skipButton().click();
     await continueButton().click();
-    await expect.element(line()).toMatchTextContent("In your plan: Nightscout, in this step.");
+    await expect.element(line()).toMatchTextContent("From your plan Nightscout, in this step.");
     await page.getByRole("button", { name: /^Stub: complete/i }).click();
     await expect
       .element(line())
@@ -1162,7 +1164,7 @@ describe("the plan of a setup guide link", () => {
     writePlan({ ids: ["dexcom", "loop"] });
     await render(SetupPage);
     await ask().click();
-    await expect.element(line()).toMatchTextContent("In your plan: Loop, in step 4.");
+    await expect.element(line()).toMatchTextContent("From your plan Loop, in step 4.");
     await skipButton().click();
     await skipToDataSource();
     await expect.element(page.getByTestId("stub-planned")).toMatchTextContent(/^loop$/);
@@ -1173,7 +1175,7 @@ describe("the plan of a setup guide link", () => {
     await render(SetupPage);
     await ask().click();
     await skipButton().click();
-    await expect.element(line()).toMatchTextContent("In your plan: Loop, in step 4.");
+    await expect.element(line()).toMatchTextContent("From your plan Loop, in step 4.");
     await migrationCard().click();
     await expect.element(line()).toMatchTextContent(/^Move Loop with the guide\./);
   });

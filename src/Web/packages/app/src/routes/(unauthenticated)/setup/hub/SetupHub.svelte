@@ -8,11 +8,14 @@
   import * as Card from "#lib/components/ui/card/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { getSetupHub } from "#lib/api/generated/setupHubs.generated.remote.js";
+  import { getServicesOverview } from "#lib/api/generated/services.generated.remote.js";
   import { getPatientRelationship } from "#lib/api/generated/tenantSettings.generated.remote.js";
   import { PatientRelationship, SetupHubItemKey, SetupHubItemState } from "#lib/api/index.js";
   import { patientVoice } from "#lib/onboarding/patient-voice.svelte.js";
   import { page } from "$app/state";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
+  import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+  import { connectedSources, ofKind, planParts } from "#lib/setup-plan/plan-marks.js";
   import type { PlanMeaning } from "#lib/setup-plan/plan-meaning.svelte.js";
   import PlanInList from "#lib/setup-plan/PlanInList.svelte";
   import PlanQuestion from "#lib/setup-plan/PlanQuestion.svelte";
@@ -35,6 +38,25 @@
     return new Set<PlanMeaning["kind"]>([
       ...(isOpen(SetupHubItemKey.Sharing) ? [] : (["audience"] as const)),
       ...(isOpen(SetupHubItemKey.Alerts) ? [] : (["alert"] as const)),
+    ]);
+  });
+  // Only a person with a plan needs to know what is connected.
+  const overview = $derived(
+    guidePlan.accepted.size > 0 ? getServicesOverview().current : undefined
+  );
+  const plannedRows = $derived.by(() => {
+    const { marked } = planParts(guidePlan.accepted, {
+      stage: "hub",
+      connected: connectedSources(
+        overview?.availableConnectors ?? [],
+        overview?.activeDataSources ?? []
+      ),
+      closed: closedKinds,
+    });
+    return new Set<SetupHubItemKey | undefined>([
+      ...(overview && ofKind(marked, "source").length > 0 ? [SetupHubItemKey.ConnectData] : []),
+      ...(ofKind(marked, "audience").length > 0 ? [SetupHubItemKey.Sharing] : []),
+      ...(ofKind(marked, "alert").length > 0 ? [SetupHubItemKey.Alerts] : []),
     ]);
   });
   const complete = $derived(hub !== undefined && hub.openCount === 0);
@@ -160,7 +182,13 @@
             <DropGroup name="setup hub items">
               <ul class="divide-y">
                 {#each hub.items ?? [] as item (item.key)}
-                  <li><HubItemRow {item} {voice} /></li>
+                  <li>
+                    <HubItemRow
+                      {item}
+                      {voice}
+                      planned={item.state === SetupHubItemState.Open && plannedRows.has(item.key)}
+                    />
+                  </li>
                 {/each}
               </ul>
             </DropGroup>

@@ -801,7 +801,7 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
 
     /// <summary>
     /// A new <paramref name="configType"/> bound over the instance's own settings
-    /// (<c>CONNECT_{NAME}_*</c>), which the connector of the server's only site starts from. With
+    /// (<c>CONNECT_{PREFIX}_*</c>), which the connector of the server's only site starts from. With
     /// <see cref="LeavesOutInstanceSettingsAsync"/> only their on/off switch counts. Null when the type cannot be created.
     /// </summary>
     private async Task<BaseConnectorConfiguration?> InstanceBaselineAsync(Type configType, string connectorName, CancellationToken ct)
@@ -880,6 +880,11 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
                 if (connectorPropAttr.Hidden)
                 {
                     secretSchema["x-hidden"] = true;
+                }
+
+                if (ConnectorSignInHold.SignInKeys.Contains(connectorPropAttr.Key))
+                {
+                    secretSchema["x-signsIn"] = true;
                 }
 
                 if (!string.IsNullOrEmpty(envPrefix))
@@ -1092,6 +1097,16 @@ public class ConnectorConfigurationService : IConnectorConfigurationService, ICo
         if (!string.IsNullOrEmpty(connectorAttr.NeedsSecret))
         {
             schema["x-needsSecret"] = ToCamelCase(connectorAttr.NeedsSecret);
+        }
+
+        if (ConnectorSignInHold.SignInKeys.Contains(connectorAttr.Key))
+        {
+            schema["x-signsIn"] = true;
+        }
+
+        if (connectorAttr.ListsPeople)
+        {
+            schema["x-listsPeople"] = true;
         }
 
         return schema;

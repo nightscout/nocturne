@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
@@ -44,6 +46,7 @@ public class ConnectorSignInHoldTests
     [InlineData(ConnectorSyncReason.SignInCredentialsRefused)]
     [InlineData(ConnectorSyncReason.SignInSecretRefused)]
     [InlineData(ConnectorSyncReason.SignInWrongServer)]
+    [InlineData(ConnectorSyncReason.GlookoTwoFactorRequired)]
     public async Task ARefusal_HoldsForGood_AlsoInAnotherProcess(ConnectorSyncReason reason)
     {
         var stored = new StoredSignInHolds(_clock);
@@ -79,6 +82,7 @@ public class ConnectorSignInHoldTests
             ConnectorSyncReason.SignInSecretRefused,
             ConnectorSyncReason.SignInWrongServer,
             ConnectorSyncReason.SignInAccountLocked,
+            ConnectorSyncReason.GlookoTwoFactorRequired,
         ];
 
         foreach (var reason in Enum.GetValues<ConnectorSyncReason>().Except(refusals).Cast<ConnectorSyncReason?>().Append(null))
@@ -88,6 +92,22 @@ public class ConnectorSignInHoldTests
             (await stored.Open().StartIfRefusedAsync(new HeldConfiguration(), reason, earlier: null)).Should().BeFalse($"{reason}");
             stored.Rows.Should().BeEmpty($"{reason}");
         }
+    }
+
+    /// <summary>A hold outlives an upgrade, so the credentials it was stored for have to read the same after one.</summary>
+    [Fact]
+    public async Task TheStoredFormOfTheCredentials_DoesNotChange()
+    {
+        const string signIn =
+            """{"Password":"hunter2","Region":"EU","Server":"US","Url":"https://one.example.com","Username":"someone@example.com"}""";
+        var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signIn)));
+        var stored = new StoredSignInHolds(_clock);
+
+        await stored.Open().StartIfRefusedAsync(
+            new HeldConfiguration(), ConnectorSyncReason.SignInCredentialsRefused, earlier: null);
+
+        var cipher = Convert.FromBase64String(stored.Rows["Held"]["signIn"]!.GetValue<string>());
+        Encoding.UTF8.GetString(cipher).Should().EndWith(fingerprint);
     }
 
     public static TheoryData<string, Action<object>> OtherCredentials() => new()

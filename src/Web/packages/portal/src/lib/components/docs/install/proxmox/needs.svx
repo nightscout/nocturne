@@ -1,4 +1,8 @@
-You need:
+<script>
+  import YouNeed from '../YouNeed.svelte';
+</script>
+
+<YouNeed />
 
 - Proxmox VE 8.1 or newer, on a 64-bit Intel or AMD processor.
 - At least 2 GB of memory and 10 GB of disk space that the container can use. The

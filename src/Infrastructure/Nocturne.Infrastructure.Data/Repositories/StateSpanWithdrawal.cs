@@ -37,7 +37,7 @@ public static class StateSpanWithdrawal
         Guid[] ids = [.. unedited.Select(s => s.Id)];
         if (ids.Length > 0)
             await db.AuditedSoftDeleteAsync(
-                db.StateSpans.Where(s => ids.Contains(s.Id)), audit, scope, DuplicateDelete.PromoteSurvivor, reopened, ct);
+                db.StateSpans.Where(s => ids.Contains(s.Id)), audit, scope, DuplicateDelete.PromoteSurvivor, reopened, ct: ct);
         return unedited;
     }
 

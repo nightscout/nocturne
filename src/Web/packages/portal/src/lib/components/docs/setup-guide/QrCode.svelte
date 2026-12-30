@@ -1,13 +1,16 @@
 <script lang="ts">
   import QRCode from "qrcode";
+  import type { Snippet } from "svelte";
   import { Button } from "@nocturne/ui/ui/button";
   import QrCode from "@lucide/svelte/icons/qr-code";
 
   interface Props {
     url: string;
+    /** What stands before the button, in the same row. */
+    children: Snippet;
   }
 
-  let { url }: Props = $props();
+  let { url, children }: Props = $props();
 
   const uid = $props.id();
   let shown = $state(false);
@@ -15,7 +18,9 @@
   const image = $derived(shown ? QRCode.toDataURL(url, { width: 192, margin: 2 }) : undefined);
 </script>
 
-<div>
+<!-- The code opens below the whole row, and both labels keep their room: nothing in the row moves. -->
+<div class="flex flex-wrap items-start gap-2">
+  {@render children()}
   <Button
     variant="ghost-muted"
     aria-expanded={shown}
@@ -23,16 +28,23 @@
     onclick={() => (shown = !shown)}
   >
     <QrCode aria-hidden="true" />
-    {shown ? "Hide the code" : "Open it on another device"}
+    <span class="grid text-left *:[grid-area:1/1]">
+      <span class={[shown && "invisible"]}>Open it on another device</span>
+      <span class={[!shown && "invisible"]}>Hide the code</span>
+    </span>
   </Button>
-  <div id="{uid}-code">
-    {#if image}
-      {#await image then src}
-        <img {src} alt="A code with the address of this page" class="mt-3 size-48 rounded-lg" />
-      {/await}
-      <p class="mt-2 max-w-prose text-sm text-muted-foreground">
-        Open the camera on the other device and point it at the code. It opens {url}
-      </p>
-    {/if}
-  </div>
+</div>
+<div id="{uid}-code">
+  {#if image}
+    {#await image then src}
+      <img
+        {src}
+        alt="A code with the address of this page"
+        class="mt-3 aspect-square h-auto w-48 max-w-full rounded-lg"
+      />
+    {/await}
+    <p class="mt-2 max-w-prose text-sm wrap-anywhere text-muted-foreground">
+      Open the camera on the other device and point it at the code. It opens {url}
+    </p>
+  {/if}
 </div>

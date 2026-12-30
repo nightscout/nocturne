@@ -1,8 +1,9 @@
 <script lang="ts">
   import SystemRequirements from "../../SystemRequirements.svelte";
+  import YouNeed from "../YouNeed.svelte";
 </script>
 
-<p class="text-muted-foreground mb-2">You need:</p>
+<YouNeed class="text-muted-foreground mb-2" />
 <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-4">
   <li>
     A Linux server where you can run commands as root. A VPS, a home server, or a Raspberry Pi 4 or

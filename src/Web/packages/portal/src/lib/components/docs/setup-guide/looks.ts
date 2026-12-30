@@ -52,6 +52,10 @@ const LOGOS: Partial<Record<ProductId | SensorId | PumpId, string>> = {
   glucotracker: "glucotracker",
   prelude: "prelude",
   sugarmate: "sugarmate",
+  discord: "discord",
+  slack: "slack",
+  telegram: "telegram",
+  whatsapp: "whatsapp",
   "phone-browser": "nocturne",
 };
 

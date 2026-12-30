@@ -4,6 +4,7 @@ using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 using Nocturne.Infrastructure.Data.Services;
 
@@ -67,8 +68,10 @@ public sealed class SubjectDeletion(
                 evenLastOwner,
                 async (tenantId, inTenant) =>
                 {
-                    grantRevocation.EvictAtEnd(
-                        unit, await new OAuthGrantRepository(unit).GetActiveForSubjectAsync(subjectId, inTenant));
+                    var owned = await new OAuthGrantRepository(unit).GetActiveForSubjectAsync(subjectId, inTenant);
+                    grantRevocation.EvictAtEnd(unit, owned);
+                    // The cascade of the subject would take them too, and leave no audit row.
+                    await unit.Context.RemovePushTokensOfGrantsAsync([.. owned.Select(g => g.Id)], inTenant);
                     await MadeByStop.StopAsync(unit, grantRevocation, tenantId, subjectId, now, inTenant);
                 },
                 token,

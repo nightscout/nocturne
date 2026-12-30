@@ -26,6 +26,9 @@ public static class CareLinkConstants
         public const string ConnectData = "/patient/connect/data";
         public const string CountrySettings = "/patient/countries/settings";
         public const string LinkedPatients = "/patient/m2m/links/patients";
+
+        /// <summary>The username of the patient follows. Not confirmed on a live account: it is the address Nightscout reads.</summary>
+        public const string GuardianData = "/patient/m2m/connect/data/gc/patients/";
     }
 
     public static class UserAgents

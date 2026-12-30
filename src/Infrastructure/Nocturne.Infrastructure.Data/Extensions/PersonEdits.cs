@@ -581,6 +581,11 @@ public static class PersonEdits
         return written;
     }
 
+    /// <summary>Whether a write of <paramref name="writer"/> leaves <paramref name="row"/> at the time a person gave it.</summary>
+    internal static bool KeepsTime(object row, IAuditContext? writer) =>
+        writer.IsSystemWriter()
+        && row is IPersonEditedEntity { EditedFields: { } edited } && edited.Contains(nameof(V4RecordBase.Timestamp));
+
     /// <summary>
     /// Makes <paramref name="replacement"/>, the new row that takes the place of <paramref name="stored"/>, what
     /// <paramref name="writer"/> would have written onto it, with the edits it then holds.

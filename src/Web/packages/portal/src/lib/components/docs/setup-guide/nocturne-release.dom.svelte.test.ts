@@ -8,7 +8,7 @@ import PlanMap from "./PlanMap.svelte";
 import StepScreen from "./StepScreen.svelte";
 import type { Answers, QuestionId } from "./types.js";
 
-const release = vi.hoisted(() => ({ RELEASE_READS_PLAN: false }));
+const release = vi.hoisted(() => ({ RELEASE_KNOWS_GUIDE: false }));
 vi.mock("#lib/data/nocturne-release.js", () => release);
 
 const SITE = "zebedee.example.com";
@@ -47,7 +47,7 @@ describe.each([true, false])("when it is %s that the newest release reads the pl
 
   beforeEach(() => {
     window.scrollTo = () => {};
-    release.RELEASE_READS_PLAN = reads;
+    release.RELEASE_KNOWS_GUIDE = reads;
   });
 
   /** The words of each screen of a plan, on the way to the site and after it. */

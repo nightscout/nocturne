@@ -65,10 +65,11 @@ public interface ITreatmentService
     /// stored no record of that type. A treatment that holds a dose and is an exercise, an override or a fingerstick
     /// too is stored as more than one record under one legacy id, and that id reads the dose alone, under the dose's
     /// own type. The answer has the id the create was answered with, that of its own state span or else of the dose. A
-    /// span's was modified when either last was.
+    /// span's was modified when either last was. A treatment of <paramref name="eventType"/> itself, or with no dose, is
+    /// no part of another.
     /// </summary>
     Task<Treatment?> GetUploadBesideDoseAsync(
-        Treatment dose, string eventType, CancellationToken cancellationToken = default);
+        Treatment dose, string? eventType, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The upload <paramref name="id"/> names, or null: the values its app sent, under the id of its own record, also where
@@ -156,22 +157,46 @@ public interface ITreatmentService
         IReadOnlyCollection<Treatment> treatments, bool upload, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Replaces the stored meal <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
-    /// to, a meal <see cref="PreBolusSplit"/> changes, when the caller's history clamp hides it, so a
-    /// clamped writer re-sending a meal without an id stores it once, as an unclamped one does. Answers
-    /// what the replace served, or <see langword="null"/> when the caller is not clamped or no hidden
-    /// meal matches. Only a preBolus meal is matched; a hidden treatment of another type re-sent without an
-    /// id is stored again (#5305).
+    /// Replaces the stored treatment <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
+    /// to, when the caller's history clamp hides it, so a clamped writer re-sending a treatment without an id
+    /// stores it once, as an unclamped one does. Answers what the replace served, or <see langword="null"/> when
+    /// the caller is not clamped or no hidden treatment that it can replace matches.
     /// </summary>
-    /// <param name="treatment">The meal sent without an id.</param>
+    /// <param name="treatment">The treatment sent without an id.</param>
     /// <param name="upload">
-    /// Whether the replace is an upload (a POST), which claims a stored meal that names no source or an import
+    /// Whether the replace is an upload (a POST), which claims a stored treatment that names no source or an import
     /// label, as <see cref="ReplaceV1TreatmentAsync"/> does, or an edit (a PUT), which claims none, as
     /// <see cref="UpdateV1TreatmentAsync"/> does.
     /// </param>
     /// <param name="cancellationToken">Cancels the replace.</param>
     Task<Treatment?> ReplaceHiddenSameEventAsync(
         Treatment treatment, bool upload, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Whether <see cref="ReplaceHiddenSameEventAsync"/> looks for a stored treatment at all: the caller's history clamp
+    /// can hide one at the time of <paramref name="treatment"/>. It reads nothing.
+    /// </summary>
+    bool MayRepeatHidden(Treatment treatment);
+
+    /// <summary>
+    /// The stored treatment that a v3 create without an <c>identifier</c> repeats
+    /// (<see cref="TreatmentFallbackKey.IsSameV3Document"/>), or <see langword="null"/>.
+    /// </summary>
+    Task<Treatment?> FindRepeatedDocumentAsync(Treatment treatment, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Replaces the treatment <see cref="FindRepeatedDocumentAsync"/> would find for <paramref name="treatment"/> when the
+    /// caller's history clamp hides it. Answers what the replace served, or <see langword="null"/> when the caller is not
+    /// clamped, no hidden treatment that it can replace matches or <paramref name="mayReplace"/> says no.
+    /// </summary>
+    /// <param name="treatment">The treatment sent without an <c>identifier</c>.</param>
+    /// <param name="mayReplace">
+    /// Whether the hidden treatment it is given may be replaced. No value of that treatment may reach the caller.
+    /// </param>
+    /// <param name="cancellationToken">Cancels the replace.</param>
+    /// <exception cref="TreatmentRefusedException">The store can never keep the treatment.</exception>
+    Task<Treatment?> ReplaceHiddenDocumentAsync(
+        Treatment treatment, Func<Treatment, bool> mayReplace, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The treatment <see cref="PatchTreatmentAsync"/> would write for <paramref name="patchData"/> over

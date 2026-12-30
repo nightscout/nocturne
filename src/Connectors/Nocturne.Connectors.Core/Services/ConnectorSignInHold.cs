@@ -64,13 +64,15 @@ public sealed class ConnectorSignInHold(
     /// <summary>
     ///     Whether <paramref name="reason"/> says that the source judged the sign-in and refused it, so that
     ///     sending it again only adds to the vendor's count. A source that could not be asked does not, nor
-    ///     does one that accepted the credentials and wants the person to act on its own site first.
+    ///     does one that accepted the credentials and wants the person to act on its own site first. A source
+    ///     that asks for a two-factor code does count: each sign-in can send the person another code.
     /// </summary>
     public static bool Refuses(ConnectorSyncReason? reason) => reason
         is ConnectorSyncReason.SignInCredentialsRefused
         or ConnectorSyncReason.SignInSecretRefused
         or ConnectorSyncReason.SignInWrongServer
-        or ConnectorSyncReason.SignInAccountLocked;
+        or ConnectorSyncReason.SignInAccountLocked
+        or ConnectorSyncReason.GlookoTwoFactorRequired;
 
     /// <summary>
     ///     Whether <paramref name="reason"/> holds a run of <paramref name="config"/>: a refusal, and an answer
@@ -162,6 +164,10 @@ public sealed class ConnectorSignInHold(
 
     private static string NameOf(BaseConnectorConfiguration config) =>
         ConnectorRegistrationAttribute.DeclaredOn(config.GetType()).ConnectorName;
+
+    /// <summary>Whether the two configurations sign in with different values (<see cref="SignInKeys"/>).</summary>
+    internal static bool SignInDiffers(BaseConnectorConfiguration one, BaseConnectorConfiguration other) =>
+        Fingerprint(one) != Fingerprint(other);
 
     /// <summary>The values of the <see cref="SignInKeys"/>. Stored encrypted only: a bare hash of a password can be guessed.</summary>
     internal static string Fingerprint(BaseConnectorConfiguration config)

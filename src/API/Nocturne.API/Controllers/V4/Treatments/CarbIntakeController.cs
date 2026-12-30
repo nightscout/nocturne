@@ -9,6 +9,7 @@ using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Models.V4;
 using Nocturne.Core.Contracts.V4;
+using OpenApi.Remote.Attributes;
 
 namespace Nocturne.API.Controllers.V4.Treatments;
 
@@ -54,6 +55,72 @@ public class CarbIntakeController(
 
     /// <inheritdoc/>
     protected override bool MintsGroup => true;
+
+    /// <summary>
+    /// Lists carb intakes with pagination, optional date range, device, and source filtering. `sort`
+    /// is `timestamp_asc` (oldest first) or `timestamp_desc` (newest first, the default). `limit` is
+    /// capped at a maximum page size, and a `from`/`to` range wider than the maximum span is rejected
+    /// with `400 Bad Request`. `pagination.total` is returned only when `includeTotal` is `true`, or
+    /// when a first page shorter than `limit` carries its own length; `includeTotal` counts the records
+    /// the same filters match.
+    ///
+    /// Two sources can report one carb intake, for example an app and a pump. Nocturne lists one of the records and hides the
+    /// others, which count nowhere. With `includeCopies`, each carb intake names the records hidden behind it in `hiddenCopies`,
+    /// oldest first, also those outside `from` and `to`. Nocturne took these for the same carbs. That is a guess from the time
+    /// and the amount. The records, the pages and the total are the same with and without `includeCopies`.
+    /// </summary>
+    /// <param name="from">Inclusive start of the date range filter.</param>
+    /// <param name="to">Inclusive end of the date range filter.</param>
+    /// <param name="limit">Maximum number of records to return. Defaults to `100`.</param>
+    /// <param name="offset">Number of records to skip for pagination. Defaults to `0`.</param>
+    /// <param name="sort">Sort order for results by timestamp. Defaults to `timestamp_desc`.</param>
+    /// <param name="device">Optional filter to restrict results to a specific device.</param>
+    /// <param name="source">Optional filter to restrict results to a specific data source.</param>
+    /// <param name="includeTotal">Count every record the filters match and return it as `pagination.total`. Defaults to `false`.</param>
+    /// <param name="includeCopies">Name the hidden copies of each carb intake in `hiddenCopies`. Defaults to `false`.</param>
+    /// <param name="ct">Cancellation token.</param>
+    [HttpGet]
+    [RemoteQuery]
+    [ProducesResponseType(typeof(PaginatedResponse<CarbIntake>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public Task<ActionResult<PaginatedResponse<CarbIntake>>> GetAll(
+        [FromQuery] DateTime? from, [FromQuery] DateTime? to,
+        [FromQuery] int limit = 100, [FromQuery] int offset = 0,
+        [FromQuery] string sort = "timestamp_desc",
+        [FromQuery] string? device = null, [FromQuery] string? source = null,
+        [FromQuery] bool includeTotal = false,
+        [FromQuery] bool includeCopies = false,
+        CancellationToken ct = default)
+        => base.GetAll(from, to, limit, offset, sort, device, source, includeTotal, ct).NamingCopiesAsync(Repository, includeCopies, ct);
+
+    /// <summary>The base list action, withdrawn so the overload with <c>includeCopies</c> is the only route.</summary>
+    [NonAction]
+    public override Task<ActionResult<PaginatedResponse<CarbIntake>>> GetAll(
+        DateTime? from, DateTime? to, int limit = 100, int offset = 0, string sort = "timestamp_desc",
+        string? device = null, string? source = null, bool includeTotal = false,
+        CancellationToken ct = default)
+        => GetAll(from, to, limit, offset, sort, device, source, includeTotal, includeCopies: false, ct);
+
+    /// <summary>
+    /// Retrieves a single carb intake by its unique identifier, also one that is hidden as a copy of another. With
+    /// `includeCopies`, a listed carb intake names the records hidden behind it in `hiddenCopies`, and a hidden one names the
+    /// carb intake that is listed in its place in `shownAsId`. Nocturne took these for the same carbs. That is a guess from the
+    /// time and the amount.
+    /// </summary>
+    /// <param name="id">The unique identifier of the carb intake.</param>
+    /// <param name="includeCopies">Fill `hiddenCopies` and `shownAsId`. Defaults to `false`.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>Returns `404 Not Found` if no carb intake with the given <paramref name="id"/> exists.</remarks>
+    [HttpGet("{id:guid}")]
+    [ProducesResponseType(typeof(CarbIntake), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public Task<ActionResult<CarbIntake>> GetById(Guid id, [FromQuery] bool includeCopies = false, CancellationToken ct = default)
+        => base.GetById(id, ct).NamingCopiesAsync(Repository, includeCopies, ct);
+
+    /// <summary>The base action, withdrawn so the overload with <c>includeCopies</c> is the only route.</summary>
+    [NonAction]
+    public override Task<ActionResult<CarbIntake>> GetById(Guid id, CancellationToken ct = default)
+        => GetById(id, includeCopies: false, ct);
 
     /// <inheritdoc/>
     /// <remarks>

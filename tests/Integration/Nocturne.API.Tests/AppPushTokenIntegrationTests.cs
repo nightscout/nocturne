@@ -26,88 +26,18 @@ namespace Nocturne.API.Tests.Integration;
 [Collection(ApiIntegrationShards.Seven)]
 [Trait("Category", "Integration")]
 public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
-    : ApiIntegrationTestBase(fixture, output)
+    : AppPushTokenTestBase(fixture, output)
 {
-    private const string Route = "/api/v4/app-push-tokens";
-    private const string AppId = "org.example.follow";
-
-    private readonly List<HttpClient> _clients = [];
-    private Guid _person;
-    private string _directToken = null!;
-
-    private List<string> AllowedAppIds => Fixture.Services.GetRequiredService<IOptionsMonitor<AppPushOptions>>().CurrentValue.AllowedAppIds;
-
-    public override async Task InitializeAsync()
-    {
-        await base.InitializeAsync();
-        AllowedAppIds.Add(AppId);
-        await using var conn = await OpenPostgresAsync();
-        (_person, _directToken) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Widget Person");
-    }
-
-    public override async Task DisposeAsync()
-    {
-        AllowedAppIds.Clear();
-        (await AuthenticatedClient.DeleteAsync("/api/v4/share")).EnsureSuccessStatusCode();
-        _clients.ForEach(client => client.Dispose());
-        await base.DisposeAsync();
-    }
-
-    private static string NewToken() => Convert.ToHexString(Guid.NewGuid().ToByteArray().Concat(Guid.NewGuid().ToByteArray()).ToArray()).ToLowerInvariant();
-
-    private static JsonObject Body(string token, string install = "install-1", string environment = "production", string appId = AppId, string kind = "widget") =>
-        new() { ["kind"] = kind, ["installId"] = install, ["token"] = token, ["environment"] = environment, ["appId"] = appId };
-
-    private HttpClient Keep(HttpClient client)
-    {
-        _clients.Add(client);
-        return client;
-    }
-
-    /// <summary>An app that <paramref name="subject"/> connected on the consent page of <paramref name="host"/>.</summary>
-    private async Task<HttpClient> ConnectAppAsync(Guid subject, string scope = Scope.GlucoseRead, string? host = null)
-    {
-        using var session = AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subject));
-        session.DefaultRequestHeaders.Host = host ?? Fixture.TenantHost;
-        var clientId = await AuthTestHelpers.RegisterOAuthClientAsync(session, scope: scope);
-        var flow = await AuthTestHelpers.ExecutePkceFlowAsync(session, clientId, scope: scope);
-        var app = Keep(AuthTestHelpers.CreateBearerClient(Fixture, flow.AccessToken));
-        app.DefaultRequestHeaders.Host = host ?? Fixture.TenantHost;
-        return app;
-    }
-
-    private async Task<Guid> NewPersonAsync(string name)
-    {
-        await using var conn = await OpenPostgresAsync();
-        return (await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, name)).SubjectId;
-    }
-
-    private static async Task<Guid> RegisterAsync(HttpClient app, JsonObject body)
-    {
-        var response = await app.PostAsJsonAsync(Route, body);
-        var text = await response.Content.ReadAsStringAsync();
-        response.StatusCode.Should().Be(HttpStatusCode.OK, text);
-        return JsonNode.Parse(text)!["registration"]!["id"]!.GetValue<Guid>();
-    }
-
-    private static async Task<JsonArray> ListAsync(HttpClient app) => JsonNode.Parse(await app.GetStringAsync(Route))!.AsArray();
-
-    private async Task<List<AppPushTokenEntity>> RowsAsync(Guid? tenant = null)
-    {
-        await using var db = Fixture.CreateDbContext(tenant ?? Fixture.TenantId);
-        return await db.AppPushTokens.AsNoTracking().OrderBy(t => t.CreatedAt).ToListAsync();
-    }
-
     private async Task<List<MutationAuditLogEntity>> AuditAsync()
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        return await db.MutationAuditLog.AsNoTracking().Where(a => a.EntityType == "AppPushToken" && a.ActorSubjectId == _person).OrderBy(a => a.CreatedAt).ToListAsync();
+        return await db.MutationAuditLog.AsNoTracking().Where(a => a.EntityType == "AppPushToken" && a.ActorSubjectId == Person).OrderBy(a => a.CreatedAt).ToListAsync();
     }
 
     [Fact]
     public async Task An_app_registers_replaces_lists_and_removes_its_token_and_never_reads_it_back()
     {
-        var app = await ConnectAppAsync(_person);
+        var app = await ConnectAppAsync(Person);
         var (first, second) = (NewToken(), NewToken());
 
         var registered = await app.PostAsJsonAsync(Route, Body(first.ToUpperInvariant()));
@@ -122,7 +52,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         var replaced = await app.PutAsJsonAsync($"{Route}/{id}", Body(second, environment: "sandbox"));
         replaced.StatusCode.Should().Be(HttpStatusCode.OK);
         var row = (await RowsAsync()).Should().ContainSingle().Which;
-        (row.Id, row.SubjectId, row.Token, row.Environment, row.AppId, row.LastPushedReadingAt).Should().Be((id, _person, second, "sandbox", AppId, null));
+        (row.Id, row.SubjectId, row.Token, row.Environment, row.AppId, row.LastPushedReadingAt).Should().Be((id, Person, second, "sandbox", AppId, null));
 
         var listed = await app.GetStringAsync(Route);
         var entry = JsonNode.Parse(listed)!.AsArray().Should().ContainSingle().Which!;
@@ -139,7 +69,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [Fact]
     public async Task One_install_holds_more_than_one_token()
     {
-        var app = await ConnectAppAsync(_person);
+        var app = await ConnectAppAsync(Person);
 
         await RegisterAsync(app, Body(NewToken()));
         await RegisterAsync(app, Body(NewToken()));
@@ -155,7 +85,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     public async Task A_token_is_unique_within_its_kind_and_the_kinds_of_one_install_do_not_meet()
     {
         const string later = "a-later-kind";
-        var app = await ConnectAppAsync(_person);
+        var app = await ConnectAppAsync(Person);
         var (token, second) = (NewToken(), NewToken());
         await RegisterAsync(app, Body(token));
         await RegisterAsync(app, Body(second));
@@ -211,23 +141,23 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         switch (caller)
         {
             case Caller.Session:
-                return AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, _person));
+                return AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Person));
             case Caller.SessionCookie:
                 var handler = new HttpClientHandler();
                 handler.CookieContainer.Add(
-                    Fixture.CookieOrigin, new Cookie(".Nocturne.AccessToken", await AuthTestHelpers.IssueSessionTokenAsync(Fixture, _person)));
+                    Fixture.CookieOrigin, new Cookie(".Nocturne.AccessToken", await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Person)));
                 return Fixture.CreateHttpClient(handler);
             case Caller.ApiSecret:
                 return CreateAuthenticatedClient();
             case Caller.DirectToken:
-                return AuthTestHelpers.CreateBearerClient(Fixture, _directToken);
+                return AuthTestHelpers.CreateBearerClient(Fixture, DirectToken);
             case Caller.ExchangedDirectToken:
-                var exchanged = JsonNode.Parse(await ApiClient.GetStringAsync($"/api/v2/authorization/request/{_directToken}"))!;
+                var exchanged = JsonNode.Parse(await ApiClient.GetStringAsync($"/api/v2/authorization/request/{DirectToken}"))!;
                 return AuthTestHelpers.CreateBearerClient(Fixture, exchanged["token"]!.GetValue<string>());
             case Caller.GuestLink:
                 await using (var conn = await OpenPostgresAsync())
                 {
-                    var (_, code) = await AuthTestHelpers.SeedGuestLinkAsync(conn, _person);
+                    var (_, code) = await AuthTestHelpers.SeedGuestLinkAsync(conn, Person);
                     var guest = Fixture.CreateHttpClient(new HttpClientHandler());
                     (await guest.PostAsJsonAsync("/api/v4/guest-links/activate", new { code = $"{code[..3]}-{code[3..]}" })).EnsureSuccessStatusCode();
                     return guest;
@@ -243,7 +173,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
                     return share;
                 }
             case Caller.AppWithoutGlucose:
-                return await ConnectAppAsync(_person, Scope.TreatmentsRead);
+                return await ConnectAppAsync(Person, Scope.TreatmentsRead);
             default:
                 return Fixture.CreateHttpClient("nocturne-api");
         }
@@ -261,7 +191,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [InlineData(Caller.AppWithoutGlucose, HttpStatusCode.Forbidden)]
     public async Task Only_an_app_with_glucose_access_reaches_the_tokens(Caller caller, HttpStatusCode refusal)
     {
-        var id = await RegisterAsync(await ConnectAppAsync(_person), Body(NewToken()));
+        var id = await RegisterAsync(await ConnectAppAsync(Person), Body(NewToken()));
         var before = await RowsAsync();
         var client = Keep(await CallerAsync(caller));
         if (caller is Caller.ShareLink or Caller.GuestLink)
@@ -283,9 +213,9 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [Fact]
     public async Task Another_app_of_the_person_and_another_person_reach_no_token_of_the_grant()
     {
-        var id = await RegisterAsync(await ConnectAppAsync(_person), Body(NewToken()));
+        var id = await RegisterAsync(await ConnectAppAsync(Person), Body(NewToken()));
         var before = await RowsAsync();
-        foreach (var other in new[] { await ConnectAppAsync(_person), await ConnectAppAsync(await NewPersonAsync("Other Person")) })
+        foreach (var other in new[] { await ConnectAppAsync(Person), await ConnectAppAsync(await NewPersonAsync("Other Person")) })
         {
             (await ListAsync(other)).Should().BeEmpty();
             (await other.PutAsJsonAsync($"{Route}/{id}", Body(NewToken()))).StatusCode.Should().Be(HttpStatusCode.NotFound);
@@ -299,11 +229,11 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [Fact]
     public async Task Neither_the_person_nor_the_grant_alone_reaches_a_token()
     {
-        await RegisterAsync(await ConnectAppAsync(_person), Body(NewToken()));
+        await RegisterAsync(await ConnectAppAsync(Person), Body(NewToken()));
         var other = await NewPersonAsync("Other Person");
         await RegisterAsync(await ConnectAppAsync(other), Body(NewToken()));
         var rows = await RowsAsync();
-        var (own, foreign) = (rows.Single(r => r.SubjectId == _person), rows.Single(r => r.SubjectId == other));
+        var (own, foreign) = (rows.Single(r => r.SubjectId == Person), rows.Single(r => r.SubjectId == other));
 
         await WithTokensAsync(async tokens =>
         {
@@ -311,13 +241,15 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             {
                 (await tokens.GetAsync(mixed, default)).Should().BeEmpty();
                 (await tokens.RemoveAsync(mixed, own.Id, default)).Should().BeFalse();
-                (await tokens.RegisterAsync(mixed, Write(NewToken()), null, AppPushTokens.MaxPerGrantAndKind)).Outcome.Should().Be(AppPushTokenOutcome.GrantEnded);
-                (await tokens.RegisterAsync(mixed, Write(NewToken()), own.Id, AppPushTokens.MaxPerGrantAndKind)).Outcome.Should().Be(AppPushTokenOutcome.GrantEnded);
+                (await tokens.RegisterAsync(mixed, SignIn, Write(NewToken()), null, AppPushTokens.MaxPerGrantAndKind)).Outcome.Should().Be(AppPushTokenOutcome.GrantEnded);
+                (await tokens.RegisterAsync(mixed, SignIn, Write(NewToken()), own.Id, AppPushTokens.MaxPerGrantAndKind)).Outcome.Should().Be(AppPushTokenOutcome.GrantEnded);
             }
         });
 
         (await RowsAsync()).Should().BeEquivalentTo(rows);
     }
+
+    private static AppPushSignIn SignIn => new(Guid.NewGuid().ToString(), DateTimeOffset.UtcNow);
 
     private static AppPushTokenWrite Write(string token) =>
         new() { Kind = AppPushTokenKinds.Widget, InstallId = "install-1", Token = token, Environment = "production", AppId = AppId };
@@ -332,7 +264,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [Fact]
     public async Task A_grant_that_ended_while_the_request_ran_registers_nothing()
     {
-        await RegisterAsync(await ConnectAppAsync(_person), Body(NewToken()));
+        await RegisterAsync(await ConnectAppAsync(Person), Body(NewToken()));
         var row = (await RowsAsync()).Single();
         await using var conn = await OpenPostgresAsync();
         await conn.PinTenantAsync(Fixture.TenantId);
@@ -340,7 +272,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         await conn.ExecuteAsync("UPDATE oauth_grants SET revoked_at = now() WHERE id = @id", ("id", row.GrantId));
 
         var registration = WithTokensAsync(async tokens =>
-            (await tokens.RegisterAsync(new(row.SubjectId, row.GrantId), Write(NewToken()), null, AppPushTokens.MaxPerGrantAndKind))
+            (await tokens.RegisterAsync(new(row.SubjectId, row.GrantId), SignIn, Write(NewToken()), null, AppPushTokens.MaxPerGrantAndKind))
                 .Outcome.Should().Be(AppPushTokenOutcome.GrantEnded));
 
         await Task.WhenAny(registration, Task.Delay(TimeSpan.FromSeconds(1)));
@@ -355,7 +287,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     public async Task A_token_registered_again_under_another_grant_moves_to_it_and_shows_nothing_of_the_earlier_one()
     {
         var token = NewToken();
-        var first = await ConnectAppAsync(_person);
+        var first = await ConnectAppAsync(Person);
         var firstId = await RegisterAsync(first, Body(token, "install-of-the-first"));
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
             await db.AppPushTokens.ExecuteUpdateAsync(t => t.SetProperty(e => e.LastPushedReadingAt, DateTime.UtcNow));
@@ -366,7 +298,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
         var text = await answer.Content.ReadAsStringAsync();
         answer.StatusCode.Should().Be(HttpStatusCode.OK, text);
-        text.Should().NotContain(firstId.ToString()).And.NotContain("install-of-the-first").And.NotContain(_person.ToString());
+        text.Should().NotContain(firstId.ToString()).And.NotContain("install-of-the-first").And.NotContain(Person.ToString());
         var row = (await RowsAsync()).Should().ContainSingle().Which;
         (row.SubjectId, row.InstallId, row.LastPushedReadingAt).Should().Be((other, "install-of-the-second", null));
         row.Id.Should().NotBe(firstId);
@@ -379,7 +311,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     public async Task A_token_registered_again_by_its_app_moves_to_the_newest_install_and_one_put_in_its_place_leaves_one_row()
     {
         var (token, other) = (NewToken(), NewToken());
-        var app = await ConnectAppAsync(_person);
+        var app = await ConnectAppAsync(Person);
         var id = await RegisterAsync(app, Body(token, "install-1"));
 
         (await RegisterAsync(app, Body(token, "install-2"))).Should().Be(id);
@@ -403,9 +335,9 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
                 INSERT INTO tenant_members (id, tenant_id, subject_id, direct_permissions, sys_created_at, sys_updated_at, limit_to_24_hours)
                 VALUES (@id, @tenant, @subject, '["*"]'::jsonb, now(), now(), false);
                 """,
-                ("id", Guid.CreateVersion7()), ("tenant", otherSite), ("subject", _person));
+                ("id", Guid.CreateVersion7()), ("tenant", otherSite), ("subject", Person));
         var host = $"{slug}.{AuthTestHelpers.GetBaseDomain(ApiClient)}";
-        var (here, there) = (await ConnectAppAsync(_person), await ConnectAppAsync(_person, host: host));
+        var (here, there) = (await ConnectAppAsync(Person), await ConnectAppAsync(Person, host: host));
         var token = NewToken();
 
         var hereId = await RegisterAsync(here, Body(token));
@@ -469,9 +401,9 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [Fact]
     public async Task The_shared_visitor_of_a_demo_registers_nothing()
     {
-        var app = await ConnectAppAsync(_person);
+        var app = await ConnectAppAsync(Person);
         await using (var conn = await OpenPostgresAsync())
-            await conn.ExecuteAsync("UPDATE subjects SET is_demo_subject = true WHERE id = @id", ("id", _person));
+            await conn.ExecuteAsync("UPDATE subjects SET is_demo_subject = true WHERE id = @id", ("id", Person));
 
         (await app.PostAsJsonAsync(Route, Body(NewToken()))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
@@ -481,7 +413,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [Fact]
     public async Task The_limit_of_a_grant_holds_with_requests_at_once_and_does_not_stop_a_token_it_has()
     {
-        var app = await ConnectAppAsync(_person);
+        var app = await ConnectAppAsync(Person);
         var kept = NewToken();
         await RegisterAsync(app, Body(kept));
         for (var i = 2; i < AppPushTokens.MaxPerGrantAndKind; i++)
@@ -494,7 +426,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         (await answers.First(a => a.StatusCode == HttpStatusCode.Conflict).Content.ReadAsStringAsync()).Should().Contain("too_many_tokens");
         (await RowsAsync()).Should().HaveCount(AppPushTokens.MaxPerGrantAndKind);
         await RegisterAsync(app, Body(kept, "install-2"));
-        await RegisterAsync(await ConnectAppAsync(_person), Body(NewToken()));
+        await RegisterAsync(await ConnectAppAsync(Person), Body(NewToken()));
     }
 
     [Fact]
@@ -502,7 +434,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     {
         var apps = new List<HttpClient>();
         for (var i = 0; i < 4; i++)
-            apps.Add(await ConnectAppAsync(_person));
+            apps.Add(await ConnectAppAsync(Person));
 
         for (var round = 0; round < 5; round++)
         {
@@ -518,7 +450,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     public async Task The_audit_log_has_the_registration_and_the_removal_and_not_the_same_registration_again()
     {
         var token = NewToken();
-        var app = await ConnectAppAsync(_person);
+        var app = await ConnectAppAsync(Person);
 
         var id = await RegisterAsync(app, Body(token));
         var firstAt = (await RowsAsync()).Single().LastRegisteredAt;
@@ -531,7 +463,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         (await app.DeleteAsync($"{Route}/{id}")).EnsureSuccessStatusCode();
 
         var audit = await AuditAsync();
-        audit.Select(a => (a.Action, a.EntityId, a.ActorSubjectId)).Should().Equal(("create", id, _person), ("update", id, _person), ("delete", id, _person));
+        audit.Select(a => (a.Action, a.EntityId, a.ActorSubjectId)).Should().Equal(("create", id, Person), ("update", id, Person), ("delete", id, Person));
         audit[1].ChangesJson.Should().Contain("[redacted]");
         await using var conn = await OpenPostgresAsync();
         await conn.PinTenantAsync(Fixture.TenantId);
@@ -562,12 +494,12 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
                 + string.Join(' ', activity.Events.SelectMany(e => e.Tags).Select(t => t.Value))),
         };
         ActivitySource.AddActivityListener(listener);
-        var app = await ConnectAppAsync(_person);
+        var app = await ConnectAppAsync(Person);
         var token = NewToken();
         var errors = new List<string>();
 
         var id = await RegisterAsync(app, Body(token));
-        await RegisterAsync(await ConnectAppAsync(_person), Body(token));
+        await RegisterAsync(await ConnectAppAsync(Person), Body(token));
         errors.Add(await (await app.PutAsJsonAsync($"{Route}/{id}", Body(token))).Content.ReadAsStringAsync());
         errors.Add(await (await app.PostAsJsonAsync(Route, Body(token + "zz"))).Content.ReadAsStringAsync());
         errors.Add(await (await app.PostAsJsonAsync(Route, Body(token, environment: token))).Content.ReadAsStringAsync());
@@ -627,7 +559,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [MemberData(nameof(Refused))]
     public async Task A_registration_the_server_cannot_take_is_refused(string reason, JsonObject body)
     {
-        var app = await ConnectAppAsync(_person);
+        var app = await ConnectAppAsync(Person);
 
         var answer = await app.PostAsJsonAsync(Route, body);
 
@@ -639,7 +571,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [Fact]
     public async Task With_no_app_allowed_every_registration_is_refused()
     {
-        var app = await ConnectAppAsync(_person);
+        var app = await ConnectAppAsync(Person);
         new AppPushOptions().AllowedAppIds.Should().BeEmpty();
         AllowedAppIds.Clear();
 
