@@ -131,6 +131,12 @@ public class AuthContext
 
     public DateTimeOffset? ExpiresAt { get; set; }
 
+    /// <summary>The <c>jti</c> of an OAuth access token; null for every other credential.</summary>
+    public string? JwtId { get; set; }
+
+    /// <summary>When an OAuth access token was issued, in whole seconds; null for every other credential.</summary>
+    public DateTimeOffset? IssuedAt { get; set; }
+
     /// <summary>
     /// When a follower is acting on behalf of a data owner, this is the data owner's subject ID.
     /// Null when acting as self.
