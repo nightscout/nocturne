@@ -150,6 +150,33 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Activity_StoredBeforeTheWindow_KeepsItsLengthAndDoesNotAnswerIt()
+    {
+        var start = RecordTime.AtMillisecond(DateTime.UtcNow.AddDays(-5));
+        await SeedAsync(db => db.StateSpans.Add(new StateSpanEntity
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = _tenant,
+            LegacyId = "exercise-hidden",
+            Category = nameof(StateSpanCategory.Exercise),
+            State = "exercise",
+            StartTimestamp = start,
+            EndTimestamp = start.AddMinutes(45),
+        }));
+        await using var scope = ClampedScope();
+        StateSpan Sent(string notes) => ActivityStateSpanMapper.ToStateSpan(
+            new Activity { Id = "exercise-hidden", Type = "exercise", Mills = start.ToMills(), Notes = notes });
+
+        var answered = await StateSpans(scope).CreateActivitiesAsStateSpansAsync([Sent("first"), Sent("second")], WriteOrigin.Live);
+
+        answered.Select(span => ($"{span.Metadata!["notes"]}", span.EndTimestamp)).Should().Equal(("first", start), ("second", start));
+        await using var owner = await OwnerAsync();
+        var row = await owner.StateSpans.AsNoTracking().SingleAsync(s => s.LegacyId == "exercise-hidden");
+        row.EndTimestamp.Should().Be(start.AddMinutes(45));
+        row.MetadataJson.Should().Contain("second");
+    }
+
+    [Fact]
     public async Task StateSpan_UserDeletedBeforeTheWindow_IsNotRecreatedOrRevealed()
     {
         var now = DateTime.UtcNow;
@@ -419,13 +446,15 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
 
         await using var scope = ClampedScope();
         var sent = Session(start, "sleep-edited", createdAt: null);
-        sent.SentAsActivity = sentAsActivity;
+        (sent.SentAsActivity, sent.SentWithoutLength, sent.EndTime) = (sentAsActivity, sentAsActivity, start.AddHours(9));
         var answered = await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(sent);
 
-        (answered.SleepScore, answered.Stages).Should().BeEquivalentTo(((short?)null, new List<SleepStageInterval>()));
+        (answered.SleepScore, answered.Stages, answered.EndTime)
+            .Should().BeEquivalentTo(((short?)null, new List<SleepStageInterval>(), start.AddHours(9)));
         await using var read = await OwnerAsync();
         var row = await read.SleepSessions.AsNoTracking().Include(s => s.Stages).SingleAsync(s => s.OriginalId == "sleep-edited");
         row.SleepScore.Should().Be(12);
+        (row.EndTime - row.StartTime).Should().Be(TimeSpan.FromHours(sentAsActivity ? 8 : 9));
         row.Stages.Should().ContainSingle();
     }
 

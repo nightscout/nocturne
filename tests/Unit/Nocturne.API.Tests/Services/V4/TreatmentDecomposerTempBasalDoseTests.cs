@@ -42,6 +42,15 @@ public class TreatmentDecomposerTempBasalDoseTests
         Of(Sent(null, 30, -50)).Should().NotBe(Of(Sent(4, 30, -50)));
         Of(Sent(1, null)).Should().NotBe(Of(Sent(1, 120)));
 
+        Treatment WithNoInsulin(double? rate)
+        {
+            var treatment = Sent(rate, 30, -50, carbs: null);
+            treatment.Insulin = 0;
+            return treatment;
+        }
+        Of(WithNoInsulin(null)).Should().NotBe(Of(WithNoInsulin(0)));
+        TreatmentDecomposer.ContentId(WithNoInsulin(null)).Should().Be(TreatmentDecomposer.ContentId(WithNoInsulin(0)));
+
         Of(Sent(null, 30, -50, carbs: null)).Should().Be(Of(Sent(4, 30, -50, carbs: null)));
         var marked = Sent(null, 30, -50, carbs: null);
         marked.HasDoseBeside = true;

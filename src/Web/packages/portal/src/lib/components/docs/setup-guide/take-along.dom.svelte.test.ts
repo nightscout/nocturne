@@ -14,6 +14,9 @@ import SetupGuide from "./SetupGuide.svelte";
 import StepScreen from "./StepScreen.svelte";
 import type { Answers, QuestionId } from "./types.js";
 
+// nocturne-release.dom.svelte.test.ts has the texts for a release that does not read the plan.
+vi.mock("#lib/data/nocturne-release.js", () => ({ RELEASE_READS_PLAN: true }));
+
 const NAME = "Zebedee";
 const SITE = "zebedee.example.com";
 const PLAN: Answers = {

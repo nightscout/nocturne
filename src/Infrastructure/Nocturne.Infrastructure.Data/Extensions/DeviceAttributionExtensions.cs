@@ -63,7 +63,7 @@ public static class DeviceAttributionExtensions
         if (patientDeviceIdByRecordId.Count == 0) return 0;
 
         var ids = patientDeviceIdByRecordId.Keys.ToList();
-        if (!typeof(IPartlyMarkedEdits).IsAssignableFrom(typeof(TEntity)) || typeof(TEntity) == typeof(SensorGlucoseEntity))
+        if (!typeof(IPartlyMarkedEdits).IsAssignableFrom(typeof(TEntity)) || typeof(IMovedRow).IsAssignableFrom(typeof(TEntity)))
             return await SaveAsync(ct);
 
         return await ctx.ExecuteInTransactionAsync(

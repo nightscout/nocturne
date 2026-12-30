@@ -616,9 +616,12 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         deleted.Should().Be(0);
     }
 
-    /// <summary>A bolus calculation marks no edited field, so one that a person edited stays whole.</summary>
-    [Fact]
-    public async Task A_correction_leaves_a_bolus_calculation_a_person_edited()
+    /// <summary>A calculation whose edits are all marked follows its source in the rest. One with an edit from before the marks stays whole.</summary>
+    [Theory]
+    [InlineData("CarbInput", 1)]
+    [InlineData("PreBolus", 0)]
+    [InlineData(null, 0)]
+    public async Task A_correction_leaves_a_bolus_calculation_a_person_edited(string? marked, int movedBy)
     {
         var tenant = await NewTenantAsync();
         string[] ids = [.. Enumerable.Range(0, 2).Select(_ => Guid.CreateVersion7().ToString())];
@@ -637,6 +640,9 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
             stored.CarbInput = 14;
             await repository.UpdateAsync(stored.Id, stored, WriteOrigin.Live);
         });
+        await using (var db = Fixture.CreateDbContext(tenant.TenantId))
+            await db.BolusCalculations.Where(c => c.LegacyId == ids[1])
+                .ExecuteUpdateAsync(c => c.SetProperty(e => e.EditedFields, marked == null ? null : new[] { marked }));
 
         await InScopeAsync(tenant, async services =>
             (await services.GetRequiredService<IConnectorPublisher>().Copied.CorrectAsync(Served(10, 1), Source)).Should().BeTrue());
@@ -644,7 +650,7 @@ public class CopiedRecordsIntegrationTests(ApiIntegrationTestFixture fixture, IT
         await InScopeAsync(tenant, async services =>
             (await services.GetRequiredService<IBolusCalculationRepository>().GetByLegacyIdsAsync(ids))
                 .OrderBy(c => c.Timestamp).Select(c => (c.CarbInput, c.Timestamp)).Should().Equal(
-                    (10d, _t0.AddMinutes(1)), (14d, _t0.AddMinutes(100))));
+                    (10d, _t0.AddMinutes(1)), (14d, _t0.AddMinutes(100 + movedBy))));
     }
 
     /// <summary>
