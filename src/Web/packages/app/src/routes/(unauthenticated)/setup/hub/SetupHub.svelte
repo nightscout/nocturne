@@ -175,7 +175,13 @@
             <DropGroup name="setup hub items">
               <ul class="divide-y">
                 {#each hub.items ?? [] as item (item.key)}
-                  <li><HubItemRow {item} {voice} planned={plannedRows.has(item.key)} /></li>
+                  <li>
+                    <HubItemRow
+                      {item}
+                      {voice}
+                      planned={item.state === SetupHubItemState.Open && plannedRows.has(item.key)}
+                    />
+                  </li>
                 {/each}
               </ul>
             </DropGroup>

@@ -421,8 +421,13 @@ describe("the plan of a setup guide link", () => {
   it("has a badge on each row of the list that it is about", async () => {
     appPage.data = { effectivePermissions: ["*"], user: { subjectId: "subject-1" } };
     writePlan({ ids: ["dexcom", "guest-link"], acceptedBy: "subject-1" });
-    await render(SetupHub);
+    const done = await render(SetupHub);
+    // The first of the rows are done here, and a row that is done has nothing left from the plan.
+    await expect.poll(badges).toEqual(["hub-item-sharing"]);
+    await done.unmount();
 
+    hub.status = hubWith(0);
+    await render(SetupHub);
     await expect.poll(badges).toEqual(["hub-item-connect-data", "hub-item-sharing"]);
   });
 
