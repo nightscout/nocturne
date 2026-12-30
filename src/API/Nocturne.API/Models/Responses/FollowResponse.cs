@@ -56,6 +56,8 @@ public class FollowReadings
     /// <summary>
     /// The readings <c>GET /api/v4/glucose/sensor/trusted</c> lists from <see cref="From"/> on, newest first.
     /// Null when they were not read. <c>createdAt</c> of each is when it arrived at the server.
+    /// A reading whose <c>mgdl</c> is 0 has no value: it is not a low, and it does not show that the sensor still
+    /// sends values.
     /// </summary>
     public List<SensorGlucose>? Items { get; set; }
 

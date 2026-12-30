@@ -13,7 +13,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Nocturne.Infrastructure.Data.Migrations
 {
     [DbContext(typeof(NocturneDbContext))]
-    [Migration("20261230090153_AddFollowerRole")]
+    [Migration("20261230114940_AddFollowerRole")]
     partial class AddFollowerRole
     {
         /// <inheritdoc />
@@ -12366,6 +12366,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("phase");
+
+                    b.Property<bool>("ReopenedIntoWindow")
+                        .HasColumnType("boolean")
+                        .HasColumnName("reopened_into_window");
 
                     b.Property<Guid?>("RequestedActivationId")
                         .HasColumnType("uuid")

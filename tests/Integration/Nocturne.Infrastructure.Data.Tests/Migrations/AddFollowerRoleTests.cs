@@ -16,7 +16,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Migrations;
 public class AddFollowerRoleFixture : IAsyncLifetime
 {
     private const string PriorMigration = "20261230060351_AddAppPushTokens";
-    private const string ThisMigration = "20261230090153_AddFollowerRole";
+    private const string ThisMigration = "20261230114940_AddFollowerRole";
 
     internal static readonly Guid Plain = Guid.CreateVersion7();
     internal static readonly Guid Edited = Guid.CreateVersion7();
