@@ -468,8 +468,8 @@ it("says which product has a limit, and gives no product to a limit of the plan"
     planFor({ start: "new", hosting: "hosted", sensor: "dexcom-g7", ...more }).chapters.find(
       (other) => other.id === id
     )!;
-  const [ofScreen] = chapterLimits(chapter("followers", { products: ["clock", "sugarpixel"] }));
-  expect(ofScreen).toMatch(/^SugarPixel: /);
+  const [ofScreen] = chapterLimits(chapter("followers", { products: ["clock", "windows-widget"] }));
+  expect(ofScreen).toMatch(/^The Windows 11 widget: |^Windows 11 widget: /);
   const [ofPlan] = chapterLimits(chapter("alerts", { sensor: "none" }));
   expect(ofPlan).toBe(limitText("no-glucose-alerts"));
 });

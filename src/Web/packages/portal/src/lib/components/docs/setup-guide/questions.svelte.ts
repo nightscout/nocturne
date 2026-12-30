@@ -215,7 +215,7 @@ function displayText(id: ProductId): string | undefined {
     case "clock":
       return "Nocturne on a spare phone or tablet";
     case "sugarpixel":
-      return "A glucose display that you buy. Nobody checked yet that it works with Nocturne.";
+      return "A glucose display that you buy";
     case "loopfollow":
       return "An app for followers";
     default:

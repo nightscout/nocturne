@@ -205,7 +205,7 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
             "Open Connectors & apps. If “Create API token” does not open there, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
             `Enter ${label} as the label. Set All health data to No access, and then set ${changes}. Leave all other permissions at No access. Then select “Create token”.`,
           ]),
-      ...(app?.confirmed
+      ...(app
         ? []
         : [
             `We could not confirm all that ${name} reads, so this token gives only a small access. If data is missing in ${name}, create a new token and set only that data to Read.`,
@@ -217,6 +217,14 @@ function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "ti
     sees: "A token with a button to copy it.",
     fixes: [
       LOST_TOKEN(action),
+      ...(app && access.length === 1
+        ? [
+            {
+              problem: `Data is missing in ${name}`,
+              fix: "Create a new token and set that data to Read too. Enter the new token in the app, and revoke the old one.",
+            },
+          ]
+        : []),
       ...(RELEASE_KNOWS_GUIDE
         ? [
             {
@@ -1075,7 +1083,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         ...(untested
           ? [
               "The first setup of LoopFollow asks only for the address of the site. Finish it, and then enter the token in these settings.",
-              "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows your glucose.",
+              "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows a glucose number.",
             ]
           : []),
       ],
