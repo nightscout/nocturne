@@ -3,6 +3,7 @@ using Nocturne.API.Services.ClientDevices;
 using Nocturne.API.Services.Wrapped;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Repositories;
 
 namespace Nocturne.API.Services.Auth;
@@ -10,7 +11,7 @@ namespace Nocturne.API.Services.Auth;
 /// <summary>
 /// Applies every consequence of revoking a grant in one place: the <c>RevokedAt</c> stamp, the
 /// refresh tokens issued under it, the authorization codes its app has not used, its registered client
-/// devices, and its cached guest session.
+/// devices, its push tokens, and its cached guest session.
 /// </summary>
 /// <remarks>
 /// A writer on the caller's <see cref="DbUnitOfWork"/>, never a context it resolves itself, so a
@@ -69,6 +70,8 @@ public sealed class GrantRevocationService
         {
             removedDevices += await unit.Context.RemoveGrantDevicesAsync(grantId, ct);
         }
+
+        await unit.Context.RemovePushTokensOfGrantsAsync(grantIds, ct);
 
         var tokens = new OAuthTokenRepository(unit);
         var revokedTokens = await tokens.RevokeRefreshTokensOfGrantsAsync(grantIds, now, ct);

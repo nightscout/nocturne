@@ -79,7 +79,19 @@ public interface IOAuthTokenRepository
     /// out its replacements while none of them has been used, since a client that lost the answer to
     /// its refresh has only the old token to sign out with. Returns <c>false</c> when nothing was live.
     /// </summary>
+    /// <remarks>
+    /// A sign-out also deletes every push token of the grant, with the token. A person has one grant for an app on all
+    /// their phones, and no push token is linked to a sign-in, so the ones of this phone cannot be told from the others.
+    /// The app on another phone registers its own again when it next starts, and until then only misses refreshes;
+    /// a signed-out phone that kept its token would go on getting them.
+    /// </remarks>
     Task<bool> RevokeRefreshTokenAsync(Guid tokenId, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// Deletes the push tokens of <paramref name="grantId"/>, for a client that signs out with its access token
+    /// (<see cref="RevokeRefreshTokenAsync"/>).
+    /// </summary>
+    Task RemovePushTokensAsync(Guid tenantId, Guid grantId, CancellationToken ct);
 
     /// <summary>
     /// Stages, at <paramref name="now"/>, the revocation of the live, unexpired refresh tokens of

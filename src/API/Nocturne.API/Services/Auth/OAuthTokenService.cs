@@ -442,8 +442,8 @@ public class OAuthTokenService : IOAuthTokenService
     }
 
     /// <summary>
-    /// Blocklists <paramref name="token"/> by its <c>jti</c> if it is a valid access-token JWT.
-    /// Returns whether it was. The blocklist entry lives only as long as the token would have,
+    /// Blocklists <paramref name="token"/> by its <c>jti</c> if it is a valid access-token JWT, and removes the push
+    /// tokens of its grant. Returns whether it was. The blocklist entry lives only as long as the token would have,
     /// which is all a stateless token needs.
     /// </summary>
     private async Task<bool> RevokeAsAccessTokenAsync(string token, CancellationToken ct)
@@ -464,6 +464,11 @@ public class OAuthTokenService : IOAuthTokenService
         {
             return false;
         }
+
+        // Before the blocklist, which makes a second call for the token stop here: a retry of a sign-out that
+        // failed half-way does both, and a token that was signed out already cannot remove what came after.
+        if (claims is { GrantId: { } grantId, TenantId: { } tenantId } && !await _revocationCache.IsRevokedAsync(claims.JwtId, ct))
+            await _tokens.RemovePushTokensAsync(tenantId, grantId, ct);
 
         var remainingLifetime = claims.ExpiresAt - _timeProvider.GetUtcNow();
         await _revocationCache.RevokeAsync(claims.JwtId, remainingLifetime, ct);

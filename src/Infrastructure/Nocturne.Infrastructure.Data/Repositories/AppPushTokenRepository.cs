@@ -111,14 +111,60 @@ public class AppPushTokenRepository(INocturneDbContextFactory contexts, TimeProv
             ct: ct);
     }
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<AppPushTarget>> GetOfSignedInAppsAsync(
+        string kind, DateTime registeredAfter, DateTime now, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        var signedIn = SignedInApps(db, now);
+        return await db.AppPushTokens.AsNoTracking()
+            .Where(t => t.Kind == kind && t.LastRegisteredAt > registeredAfter && db.Tenants.Any(s => s.Id == t.TenantId && s.IsActive))
+            .Join(signedIn, t => new { Id = t.GrantId, t.SubjectId }, g => new { g.Id, g.SubjectId }, (t, g) => new { t, g.Scopes })
+            .OrderBy(row => row.t.Id)
+            .Select(row => new AppPushTarget
+            {
+                Id = row.t.Id,
+                Owner = new AppPushOwner(row.t.SubjectId, row.t.GrantId),
+                Token = row.t.Token,
+                Environment = row.t.Environment,
+                AppId = row.t.AppId,
+                LastPushedReadingAt = row.t.LastPushedReadingAt,
+                GrantScopes = row.Scopes,
+            })
+            .ToListAsync(ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<int> RemoveUnusedAsync(DateTime cutoff, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                // The lock waits for a registration of the same token, and the row is then read as that left it.
+                var unused = await db.AppPushTokens
+                    .FromSql($"SELECT * FROM app_push_tokens WHERE last_registered_at <= {cutoff} ORDER BY id FOR UPDATE")
+                    .ToListAsync(token);
+                db.StagePushTokenRemoval(unused);
+                await db.SaveChangesAsync(token);
+                return unused.Count;
+            },
+            ct: ct);
+    }
+
+    /// <summary>
+    /// The grants of connected apps that are live and still hold a refresh token. An app that signed out everywhere has
+    /// none, though its grant stays.
+    /// </summary>
+    private static IQueryable<OAuthGrantEntity> SignedInApps(NocturneDbContext db, DateTime now) =>
+        db.OAuthGrants.AsNoTracking().Where(g =>
+            g.GrantType == OAuthGrantTypes.App && g.RevokedAt == null && (g.ExpiresAt == null || g.ExpiresAt > now)
+            && db.OAuthRefreshTokens.Any(r => r.GrantId == g.Id && r.RevokedAt == null && r.ExpiresAt > now));
+
     private async Task<bool> HoldGrantAsync(NocturneDbContext db, AppPushOwner owner, CancellationToken ct)
     {
-        var grant = await db.OAuthGrants
-            .FromSql($"SELECT * FROM oauth_grants WHERE id = {owner.GrantId} FOR NO KEY UPDATE")
-            .AsNoTracking()
-            .SingleOrDefaultAsync(ct);
-        return grant is { GrantType: OAuthGrantTypes.App, RevokedAt: null }
-            && grant.SubjectId == owner.SubjectId
-            && !(grant.ExpiresAt <= time.GetUtcNow().UtcDateTime);
+        await db.HoldGrantsAsync([owner.GrantId], ct);
+        return await SignedInApps(db, time.GetUtcNow().UtcDateTime)
+            .AnyAsync(g => g.Id == owner.GrantId && g.SubjectId == owner.SubjectId, ct);
     }
 }
