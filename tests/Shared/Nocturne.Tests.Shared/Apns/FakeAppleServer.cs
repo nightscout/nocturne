@@ -58,6 +58,7 @@ public sealed class FakeAppleServer : IAsyncDisposable
     private readonly ConcurrentQueue<CuttableStream> _streams = new();
     private readonly ConcurrentDictionary<string, First> _connections = new();
     private int _port;
+    private int _abandoned;
 
     /// <summary>What the first good push of a connection ties it to.</summary>
     private sealed record First(string Team, string Key)
@@ -99,6 +100,9 @@ public sealed class FakeAppleServer : IAsyncDisposable
 
     /// <summary>Every push so far, also those that were refused, in their order.</summary>
     public IReadOnlyList<ReceivedPush> Received => [.. _received];
+
+    /// <summary>How many pushes the client gave up on while they waited for their answer.</summary>
+    public int Abandoned => Volatile.Read(ref _abandoned);
 
     /// <summary>How many connections were made, also those that sent nothing.</summary>
     public int Connections => _streams.Count;
@@ -203,6 +207,8 @@ public sealed class FakeAppleServer : IAsyncDisposable
             }
             catch (OperationCanceledException)
             {
+                if (context.RequestAborted.IsCancellationRequested)
+                    Interlocked.Increment(ref _abandoned);
                 context.Abort();
                 return;
             }

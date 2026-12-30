@@ -62,6 +62,19 @@ public sealed class TenantResolutionMiddlewareInactiveTenantTests : TenantResolu
         context.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
     }
 
+    [Theory]
+    [InlineData("/api/oauth/revoke", "POST", true)]
+    [InlineData("/api/oauth/revoke", "GET", false)]
+    [InlineData("/api/oauth/revoke/all", "POST", false)]
+    [InlineData("/api/oauth/token", "POST", false)]
+    public async Task An_app_can_sign_out_as_on_an_active_tenant_and_do_nothing_else(string path, string method, bool isServed)
+    {
+        var (context, nextCalled) = await OnTheLapsedHost(path, method);
+
+        nextCalled.Should().Be(isServed);
+        Resolve<ITenantAccessor>(context).IsResolved.Should().Be(isServed);
+    }
+
     [Fact]
     public async Task Only_the_method_the_slice_names_is_served()
     {

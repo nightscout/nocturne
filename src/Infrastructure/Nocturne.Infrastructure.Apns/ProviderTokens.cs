@@ -99,6 +99,12 @@ internal sealed class ProviderTokens(TimeProvider time, int limit)
         static string Segment(object value) => Base64Url.EncodeToString(JsonSerializer.SerializeToUtf8Bytes(value));
     }
 
+    public static bool CanRead(ReadOnlySpan<byte> privateKey)
+    {
+        using var key = Read(privateKey);
+        return key is not null;
+    }
+
     private static ECDsa? Read(ReadOnlySpan<byte> privateKey)
     {
         var key = ECDsa.Create();
