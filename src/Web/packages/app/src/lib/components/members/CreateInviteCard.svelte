@@ -34,6 +34,7 @@
   import { describeSubmitError, FormError } from "#lib/forms/index.js";
   import type { ProblemCodeMessages } from "#lib/forms/submit-error.js";
   import { giveAccessProblemMessages } from "#lib/teams/problem-messages.svelte.js";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
   import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import { accessEndInstant, isAccessEndChoiceValid } from "#lib/components/members/access-end.js";
@@ -275,12 +276,7 @@
                     </label>
                   </div>
                   {#if summary}
-                    <p
-                      id="invite-role-summary-{role.id}"
-                      class="mt-1 pl-6 text-xs text-muted-foreground"
-                    >
-                      {summary}
-                    </p>
+                    <RoleSummary {summary} id="invite-role-summary-{role.id}" class="pl-6" />
                   {/if}
                 </div>
               {/each}

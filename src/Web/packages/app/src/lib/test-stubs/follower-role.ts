@@ -21,4 +21,4 @@ export const followerRole: TenantRoleDto = {
 
 /** What the words about the role name, wherever it can be given. */
 export const followerWords =
-  /patient record.*push token.*settings document.*Cannot change any of this.*it stops for them only/;
+  /cannot change them:.*date of diagnosis.*AAPS shares with paired phones.*last remote command.*size of a bolus.*it stops for them only/;

@@ -17,6 +17,8 @@
   import CopyButton from "#lib/components/members/CopyButton.svelte";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import LimitTo24HoursField from "#lib/components/teams/LimitTo24HoursField.svelte";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
+  import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import PermissionList from "#lib/components/teams/PermissionList.svelte";
   import StaffNarrowingFields, {
     NO_CEILING,
@@ -304,6 +306,7 @@
               </Select.Content>
             </Select.Root>
             {#if chosenRole}
+              {@const summary = roleSummary(chosenRole)}
               <Collapsible.Root>
                 <Collapsible.Trigger>
                   {#snippet child({ props }: { props: Record<string, unknown> })}
@@ -317,7 +320,11 @@
                   {/snippet}
                 </Collapsible.Trigger>
                 <Collapsible.Content class="pt-2">
-                  <PermissionList permissions={chosenRole.permissions ?? []} />
+                  {#if summary}
+                    <RoleSummary {summary} />
+                  {:else}
+                    <PermissionList permissions={chosenRole.permissions ?? []} />
+                  {/if}
                 </Collapsible.Content>
               </Collapsible.Root>
             {:else}

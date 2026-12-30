@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { describe, expect, it, vi } from "vitest";
 import type { TenantRoleDto, TenantTeamAccess } from "@nocturne/api-client";
 import { EditTeamAccessRequestSchema } from "@nocturne/api-client/schemas";
+import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import { formatMediumDate } from "#lib/utils/formatting.js";
 import { accessEndDate, accessEndInstant } from "./access-end.js";
 import TeamAccessEditForm from "./TeamAccessEditForm.svelte";
@@ -78,6 +79,14 @@ describe("TeamAccessEditForm roles", () => {
     await expect.element(page.getByRole("checkbox", { name: "Caretaker" })).not.toBeChecked();
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
     expect(page.getByRole("checkbox", { name: "Night nurse" }).elements()).toHaveLength(0);
+  });
+
+  it("says in plain words what the Follower role gives a team", async () => {
+    await show({ roles: [viewer, { ...followerRole, canGiveToTeam: true }] });
+
+    await expect
+      .element(page.getByRole("group", { name: "Roles to give the team" }))
+      .toMatchTextContent(followerWords);
   });
 
   it("says which of the team's roles the caller cannot give, and that a save takes them away", async () => {

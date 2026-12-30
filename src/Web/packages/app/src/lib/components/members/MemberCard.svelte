@@ -38,6 +38,7 @@
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Users from "@lucide/svelte/icons/users";
   import { formatList, formatMediumDateTime, formatShortDate } from "#lib/utils/formatting.js";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
   import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import {
@@ -489,12 +490,11 @@
                 </label>
               </div>
               {#if summary}
-                <p
-                  id="member-role-summary-{member.subjectId}-{role.id}"
-                  class="mt-1 pl-6 text-xs text-muted-foreground"
-                >
+                <RoleSummary
                   {summary}
-                </p>
+                  id="member-role-summary-{member.subjectId}-{role.id}"
+                  class="pl-6"
+                />
               {/if}
             </div>
           {/each}

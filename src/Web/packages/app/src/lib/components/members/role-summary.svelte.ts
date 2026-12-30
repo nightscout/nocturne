@@ -8,17 +8,40 @@ const FOLLOWER_READS = [
   "alerts.read",
 ];
 
+export interface RoleSummaryWords {
+  lead: string;
+  sees: string[];
+  alerts: string;
+}
+
 /**
- * What the built-in Follower role lets a person see and do, in plain words. Undefined for every
- * other role, and for a Follower role whose permissions were edited so that the words are not
- * true.
+ * What the Follower role lets a person see and do, in plain words. Undefined for every other role,
+ * and for a Follower role whose permissions were edited so that the words are not true.
  */
-export function roleSummary(role: TenantRoleDto): string | undefined {
+export function roleSummary(
+  role: Pick<TenantRoleDto, "slug" | "permissions" | "accessLevel">
+): RoleSummaryWords | undefined {
   const holds = (permission: string) => role.permissions?.includes(permission) ?? false;
-  return role.isSystem &&
-    role.slug === "follower" &&
-    role.accessLevel === RoleAccessLevel.ReadOnly &&
-    FOLLOWER_READS.every(holds)
-    ? "Can see glucose, insulin, carbs, devices, trackers, alerts and alert rules. Can also see therapy settings, such as basal rates and targets, and the patient record, such as date of birth and weight. Can also read the push token of the phone that sends the data, and a stored app settings document, which can hold pairing keys. Cannot change any of this. If they acknowledge an alert, it stops for them only."
-    : undefined;
+  if (
+    role.slug !== "follower" ||
+    role.accessLevel !== RoleAccessLevel.ReadOnly ||
+    !FOLLOWER_READS.every(holds)
+  ) {
+    return undefined;
+  }
+
+  return {
+    lead: "With this role, a person can see all of these items, but cannot change them:",
+    sees: [
+      "Glucose, insulin, carbs, notes, and activities",
+      "Devices, body sites, trackers, alerts, and alert rules",
+      "Therapy settings, such as basal rates, carb ratios, and targets",
+      "The full patient record: name, picture, pronouns, sex, date of birth, type of diabetes, date of diagnosis, and time zone",
+      "Body weight and body fat, and the time zone history, which can show travel",
+      "The settings that AAPS shares with paired phones, and the pairing keys of those phones",
+      "The last remote command of each type that was sent to AAPS, and its answer. This can show the size of a bolus.",
+      "The remote commands that the phone with the pump app accepts, and their limits",
+    ],
+    alerts: "If they acknowledge an alert, it stops for them only.",
+  };
 }

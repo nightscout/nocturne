@@ -30,6 +30,7 @@
   } from "#lib/api/generated/roles.generated.remote.js";
   import type { TenantRoleDto } from "@nocturne/api-client";
   import { plural } from "#lib/utils/plural.js";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
   import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
 
   // Query
@@ -275,7 +276,7 @@
             </Badge>
           </div>
           {#if summary}
-            <p class="mt-1.5 text-xs text-muted-foreground">{summary}</p>
+            <RoleSummary {summary} class="mt-1.5" />
           {/if}
           {#if reach}
             <p id={reachReasonId} class="mt-1.5 text-xs text-muted-foreground">

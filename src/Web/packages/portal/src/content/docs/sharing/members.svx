@@ -40,21 +40,11 @@ access:
 | Role | What they can do |
 |------|------------------|
 | Viewer | Read-only: blood glucose and the whole Reports section. For a quick glance. |
-| Follower | Read-only: glucose, insulin, carbs, device status, therapy settings, the patient record (such as date of birth and weight), trackers, alerts and alert rules. For a parent or a partner whose own phone app needs the alert rules. If a Follower acknowledges an alert, it stops for them only. |
+| Follower | Read-only: glucose, insulin, carbs, devices, trackers, alerts, alert rules, therapy settings and the full patient record. For a parent or a partner whose own phone app needs the alert rules. See [what a Follower can see](#what-a-follower-can-see). |
 | Clinician | Read-only access across all data, including therapy settings and reports. For a doctor reviewing your numbers. |
 | Caretaker | Everything a Clinician sees. They can also log treatments, manage alerts, and set up data sources: connect, change, sync, and remove them. For someone who actively helps day to day. |
 | Administrator | Full access to data and settings, including inviting and managing other people. For a co-parent or trusted manager. |
 | Owner | You. Full control of the account. Nobody can remove the owner. |
-
-The Follower role lets a phone app read the alert rules. It does not make a phone sound. A phone can
-be off, silent or without a network, so do not rely on it as the only way to know about a low.
-
-The Follower role does not include the Reports section. To let a Follower read reports, give them the
-Viewer role too.
-
-A Follower can also read two technical items: the push token of the phone that sends the data, and a
-stored app settings document, which can hold pairing keys. To read a settings document, they must know its
-identifier. They cannot list the documents. A Clinician and a Caretaker can read the same items.
 
 If a role is close but not quite right, you can give an individual member extra
 **permissions** on top of it, without changing what the role means for everyone
@@ -80,6 +70,33 @@ works.
   remove them in one step.
 
 </Callout>
+
+### What a Follower can see
+
+Give this role only to a person who can know all of this:
+
+- Glucose, insulin, carbs, notes and activities
+- Devices, body sites, trackers, alerts and alert rules
+- Therapy settings, such as basal rates, carb ratios and targets
+- The full patient record: name, picture, pronouns, sex, date of birth, type of diabetes, date of diagnosis and
+  time zone
+- Body weight and body fat, and the time zone history, which can show travel
+- The settings that AAPS shares with paired phones, and the pairing keys of those phones
+- The last remote command of each type that was sent to AAPS, and its answer. This can show the size of a bolus.
+- The remote commands that the phone with the pump app accepts, and their limits
+
+A Follower cannot change any of this. If a Follower acknowledges an alert, it stops for them only.
+
+To read the stored settings, keys and commands of AAPS, a Follower's app must know the identifier of each one.
+It cannot list them, search them, or read their history.
+
+A Clinician and a Caretaker can see all of these items too.
+
+The Follower role lets a phone app read the alert rules. It does not make a phone sound. A phone can
+be off, silent or without a network, so do not rely on it as the only way to know about a low.
+
+The Follower role does not include the Reports section. To let a Follower read reports, give them the
+Viewer role too.
 
 ### Sites with a Follower role of their own
 

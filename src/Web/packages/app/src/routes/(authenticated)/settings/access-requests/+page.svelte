@@ -23,6 +23,7 @@
   } from "#lib/api/generated/accessRequests.generated.remote.js";
   import { getRoles } from "#lib/api/generated/roles.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
   import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import { relativeAge } from "#lib/utils/formatting.js";
   import FormError from "#lib/forms/FormError.svelte";
@@ -188,12 +189,11 @@
                         </label>
                       </div>
                       {#if summary}
-                        <p
-                          id="ar-role-summary-{subjectId}-{role.id}"
-                          class="mt-1 pl-6 text-xs text-muted-foreground"
-                        >
+                        <RoleSummary
                           {summary}
-                        </p>
+                          id="ar-role-summary-{subjectId}-{role.id}"
+                          class="pl-6"
+                        />
                       {/if}
                     </div>
                   {/each}

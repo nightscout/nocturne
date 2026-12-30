@@ -52,7 +52,9 @@ describe("RolesSection", () => {
     roles = [caretaker, followerRole];
     await render(RolesSection);
 
-    await expect.element(page.getByText(followerWords)).toBeVisible();
+    await expect
+      .element(page.getByRole("group", { name: "Follower" }))
+      .toMatchTextContent(followerWords);
   });
 
   it("offers no Statistics row, and says Reports covers statistics", async () => {

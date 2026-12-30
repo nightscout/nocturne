@@ -26,6 +26,19 @@ public class FollowIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
     private const string Windows = "/api/v4/alerts/dnd/windows";
     private const string Profile = "/api/v4/profile";
     private const string PatientRecord = "/api/v4/patient-record";
+    private const string BodyWeight = "/api/v4/body-weight";
+    private const string Registration = "/api/v4/profile/remote-control";
+    private const string Settings = "/api/v3/settings";
+    private const string PhoneToken = "invented-push-token";
+
+    /// <summary>What AAPS keeps for paired phones: its settings, a pairing key, the last bolus command and its answer.</summary>
+    private static readonly (string Identifier, string Content)[] AapsDocuments =
+    [
+        ("aaps", "invented settings"),
+        ("aaps_clientcontrol_key_phone", "invented pairing key"),
+        ("aaps_clientcontrol_ack_phone", "invented answer"),
+        ("aaps_clientcontrol_wizard_phone", "bolus of 2.5 U"),
+    ];
 
     private static readonly DateTimeOffset Now = DateTimeOffset.UtcNow;
 
@@ -118,23 +131,66 @@ public class FollowIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
         others["acknowledgedAt"].Should().BeNull();
     }
 
+    /// <summary>What <c>role-summary.svelte.ts</c> tells the person who gives the role, read as a phone reads it.</summary>
     [Fact]
-    public async Task A_follower_reads_the_therapy_category_that_a_viewer_does_not_and_changes_nothing_in_it()
+    public async Task A_follower_reads_what_the_words_of_the_role_say_and_a_viewer_does_not()
     {
+        await StoreTherapyAsync();
         using var follower = await MemberAsync("Therapy Follower", RoleSeeds.Permissions[RoleSeeds.Follower]);
         using var viewer = await MemberAsync("Therapy Viewer", RoleSeeds.Permissions[RoleSeeds.Viewer]);
 
-        foreach (var url in new[] { $"{Profile}/settings", PatientRecord, "/api/v4/body-weight", "/api/v1/profile" })
-        {
+        var record = await JsonAsync(follower, PatientRecord);
+        record["preferredName"]!.GetValue<string>().Should().Be("Sam");
+        record["dateOfBirth"]!.GetValue<string>().Should().Be("2015-04-03");
+        record["diagnosisDate"]!.GetValue<string>().Should().Be("2019-10-11");
+        (await JsonAsync(follower, BodyWeight)).ToJsonString().Should().Contain("31.5");
+        var registration = (await JsonAsync(follower, $"{Registration}/trio")).AsObject();
+        registration["remoteCommands"]!.AsArray().Select(c => c!.GetValue<string>()).Should().Equal("bolus");
+        registration.ToJsonString().Should().NotContain(PhoneToken, "the words do not name the push token");
+        foreach (var url in new[] { $"{Profile}/settings", "/api/v1/profile", "/api/v4/timezone-timeline", "/api/v4/observations/notes", "/api/v4/trackers/definitions" })
             (await follower.GetAsync(url)).StatusCode.Should().Be(HttpStatusCode.OK, url);
-            (await viewer.GetAsync(url)).StatusCode.Should().Be(HttpStatusCode.Forbidden, url);
-        }
+        foreach (var (identifier, content) in AapsDocuments)
+            (await JsonAsync(follower, $"{Settings}/{identifier}")).ToJsonString().Should().Contain(content, identifier);
 
-        (await follower.PutAsJsonAsync(PatientRecord, new { preferredName = "Changed" }))
-            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await follower.DeleteAsync($"{Profile}/by-name/Default")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await follower.PostAsJsonAsync("/api/v1/profile", new { defaultProfile = "Default" }))
-            .StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        string[] therapy =
+        [
+            PatientRecord, BodyWeight, $"{Registration}/trio", $"{Profile}/settings", "/api/v1/profile",
+            "/api/v4/timezone-timeline", .. AapsDocuments.Select(d => $"{Settings}/{d.Identifier}"),
+        ];
+        foreach (var url in therapy)
+            (await viewer.GetAsync(url)).StatusCode.Should().Be(HttpStatusCode.Forbidden, url);
+    }
+
+    [Fact]
+    public async Task A_follower_is_refused_every_write_of_therapy_and_the_list_the_search_and_the_history_of_settings()
+    {
+        await StoreTherapyAsync();
+        using var follower = await MemberAsync("Refused Follower", RoleSeeds.Permissions[RoleSeeds.Follower]);
+        var command = $"{Settings}/{AapsDocuments[^1].Identifier}";
+        var document = new { date = Now.ToUnixTimeMilliseconds(), app = "AAPS", envelope = "changed" };
+
+        HttpResponseMessage[] refused =
+        [
+            await follower.GetAsync(Settings),
+            await follower.GetAsync($"{Settings}?identifier$re=aaps"),
+            await follower.GetAsync($"{Settings}/history"),
+            await follower.GetAsync($"{Settings}/history/0"),
+            await follower.PostAsJsonAsync(Settings, document),
+            await follower.PutAsJsonAsync(command, document),
+            await follower.PatchAsJsonAsync(command, document),
+            await follower.DeleteAsync(command),
+            await follower.PutAsJsonAsync(PatientRecord, new { preferredName = "Changed" }),
+            await follower.PostAsJsonAsync(BodyWeight, new { mills = Now.ToUnixTimeMilliseconds(), weightKg = 40 }),
+            await follower.DeleteAsync($"{Profile}/by-name/Default"),
+            await follower.PostAsJsonAsync("/api/v1/profile", new { defaultProfile = "Default" }),
+            await follower.PutAsJsonAsync($"{Registration}/trio", new { deviceToken = "", bundleIdentifier = "", isAPNSProduction = true }),
+            await follower.DeleteAsync($"{Registration}/trio"),
+        ];
+
+        refused.Should().AllSatisfy(answer => answer.StatusCode.Should().Be(
+            HttpStatusCode.Forbidden, $"{answer.RequestMessage!.Method} {answer.RequestMessage.RequestUri!.PathAndQuery}"));
+        (await JsonAsync(_owner, command)).ToJsonString().Should().Contain(AapsDocuments[^1].Content);
+        (await JsonAsync(_owner, PatientRecord))["preferredName"]!.GetValue<string>().Should().Be("Sam");
     }
 
     [Fact]
@@ -310,6 +366,33 @@ public class FollowIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
         await using var conn = await OpenPostgresAsync();
         var (_, token) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, name, [.. permissions]);
         return AuthTestHelpers.CreateBearerClient(Fixture, token);
+    }
+
+    private async Task StoreTherapyAsync()
+    {
+        foreach (var (identifier, content) in AapsDocuments)
+        {
+            await StoredAsync(_owner.PutAsJsonAsync(
+                $"{Settings}/{identifier}", new { date = Now.ToUnixTimeMilliseconds(), app = "AAPS", envelope = content }));
+        }
+
+        await JsonAsync(_owner, PatientRecord);
+        await StoredAsync(_owner.PutAsJsonAsync(
+            PatientRecord, new { preferredName = "Sam", dateOfBirth = "2015-04-03", diagnosisDate = "2019-10-11" }));
+        await StoredAsync(_owner.PostAsJsonAsync(BodyWeight, new { mills = Now.ToUnixTimeMilliseconds(), weightKg = 31.5 }));
+        await StoredAsync(_owner.PutAsJsonAsync($"{Registration}/trio", new
+        {
+            deviceToken = PhoneToken,
+            bundleIdentifier = "org.example.app",
+            isAPNSProduction = true,
+            remoteCommands = new[] { "bolus" },
+        }));
+    }
+
+    private static async Task StoredAsync(Task<HttpResponseMessage> write)
+    {
+        using var answer = await write;
+        answer.IsSuccessStatusCode.Should().BeTrue(await answer.Content.ReadAsStringAsync());
     }
 
     private static async Task StoreReadingsAsync(HttpClient client, params (double Mgdl, int MinutesAgo)[] readings)

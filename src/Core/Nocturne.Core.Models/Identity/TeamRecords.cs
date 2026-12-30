@@ -227,7 +227,10 @@ public sealed record TeamDetail(
     int AccessesOutsideGroups);
 
 /// <summary>A seed role an access link may suggest, with its permissions as every new site is seeded with it.</summary>
-public sealed record TeamSuggestableRole(string Slug, string Name, IReadOnlyList<string> Permissions);
+public sealed record TeamSuggestableRole(string Slug, string Name, IReadOnlyList<string> Permissions)
+{
+    public Authorization.RoleAccessLevel? AccessLevel => Authorization.RoleAccessLevels.Of(Permissions);
+}
 
 /// <summary>
 /// The roles an access link may suggest and a staff member's role ceiling may name: the seed roles that

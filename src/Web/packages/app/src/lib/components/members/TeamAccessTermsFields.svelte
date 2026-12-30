@@ -1,6 +1,8 @@
 <script lang="ts">
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
+  import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import PermissionList from "#lib/components/teams/PermissionList.svelte";
   import type { TeamAccessRoleOption } from "@nocturne/api-client";
 
@@ -8,7 +10,7 @@
     /** Makes the control ids unique when the page shows more than one. */
     idPrefix: string;
     /** The roles the caller may give a team, from the API. */
-    roles: Pick<TeamAccessRoleOption, "id" | "name" | "permissions">[];
+    roles: Pick<TeamAccessRoleOption, "id" | "name" | "slug" | "permissions" | "accessLevel">[];
     roleIds: string[];
     onRoleIdsChange: (roleIds: string[]) => void;
     limited: boolean;
@@ -41,6 +43,7 @@
 <fieldset class="space-y-2">
   <legend class="text-sm font-medium">Roles to give the team</legend>
   {#each roles as role (role.id)}
+    {@const summary = roleSummary(role)}
     <div class="space-y-1 rounded-md border p-3">
       <div class="flex items-center gap-2">
         <Checkbox
@@ -51,7 +54,11 @@
         <Label for={`${idPrefix}-role-${role.id}`} variant="option">{role.name}</Label>
       </div>
       <p class="text-xs text-muted-foreground">What the team can see and change with this role</p>
-      <PermissionList permissions={role.permissions ?? []} />
+      {#if summary}
+        <RoleSummary {summary} />
+      {:else}
+        <PermissionList permissions={role.permissions ?? []} />
+      {/if}
     </div>
   {/each}
   {#if roleIds.length === 0}

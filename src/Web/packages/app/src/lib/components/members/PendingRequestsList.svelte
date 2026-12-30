@@ -12,6 +12,7 @@
   import MessageSquare from "@lucide/svelte/icons/message-square";
   import type { MembershipRequestDto, TenantRoleDto } from "@nocturne/api-client";
   import { relativeAge } from "#lib/utils/formatting.js";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
   import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import { accessEndInstant, isAccessEndChoiceValid } from "#lib/components/members/access-end.js";
@@ -153,12 +154,11 @@
                   </label>
                 </div>
                 {#if summary}
-                  <p
-                    id="request-role-summary-{request.id}-{role.id}"
-                    class="mt-1 pl-6 text-xs text-muted-foreground"
-                  >
+                  <RoleSummary
                     {summary}
-                  </p>
+                    id="request-role-summary-{request.id}-{role.id}"
+                    class="pl-6"
+                  />
                 {/if}
               </div>
             {/each}
