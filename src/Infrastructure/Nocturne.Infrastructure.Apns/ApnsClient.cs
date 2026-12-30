@@ -47,8 +47,11 @@ public sealed class ApnsClient : IApnsClient, IDisposable
     private const int Attempts = 2;
     private const int MaxAnswerBytes = 16 * 1024;
 
-    /// <summary>For one value. It is far above what Apple takes, and far below where the runtime refuses to send.</summary>
-    private const int MaxValueLength = 4096;
+    /// <summary>
+    /// For one value, far above any real one. The runtime does not send headers that are too large, and that would
+    /// look like a push without an answer.
+    /// </summary>
+    private const int MaxValueLength = 1024;
 
     /// <summary>For one try. It is longer than a dead connection needs to show (<see cref="CreateHandler"/>).</summary>
     internal static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(7);
