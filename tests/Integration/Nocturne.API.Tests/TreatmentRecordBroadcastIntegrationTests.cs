@@ -4,10 +4,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using FluentAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.API.Services.Health.GoogleHealth;
 using Nocturne.Connectors.Core.Interfaces;
+using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.GoogleHealth.Services;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Connectors;
@@ -17,6 +19,7 @@ using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Health;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
@@ -259,6 +262,113 @@ public class TreatmentRecordBroadcastIntegrationTests(ApiIntegrationTestFixture 
 
         Told().Should().Be(("update", carbs));
         Log.Served.Single().Treatment.Fat.Should().Be(4);
+    }
+
+    /// <summary>The line of an entry has its id, so the carbs of an earlier match lose it, and with it their food.</summary>
+    [Fact]
+    public async Task Carbs_that_lose_their_food_to_a_later_match_are_told_of_too()
+    {
+        var entry = new ConnectorFoodEntryEntity
+        {
+            Id = Guid.CreateVersion7(),
+            ConnectorSource = DataSources.MyFitnessPalConnector,
+            ExternalEntryId = "eaten",
+            ExternalFoodId = "food",
+            FoodName = "soup",
+            MealName = "Lunch",
+            ConsumedAt = _at,
+            Carbs = 30,
+            Servings = 1,
+        };
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            db.Add(entry);
+            await db.SaveChangesAsync();
+        }
+
+        async Task AcceptAsync(Guid carbs) => (await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v4/meal-matching/accept", new { foodEntryId = entry.Id, carbIntakeId = carbs, carbs = 30, timeOffsetMinutes = 0 })).IsSuccessStatusCode.Should().BeTrue();
+        var first = await PostAsync("nutrition/carbs", new { timestamp = _at, carbs = 30 });
+        var second = await PostAsync("nutrition/carbs", new { timestamp = _at.AddMinutes(-10), carbs = 30 });
+        await AcceptAsync(first);
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var stored = db.Set<ConnectorFoodEntryEntity>().Single();
+            (stored.Status, stored.MatchedCarbIntakeId, stored.ResolvedAt) = (ConnectorFoodEntryStatus.Pending, null, null);
+            await db.SaveChangesAsync();
+        }
+
+        Log.Clear();
+        await AcceptAsync(second);
+
+        Log.Served.Select(s => (s.Action, s.Treatment.RecordId, s.Treatment.FoodType))
+            .Should().BeEquivalentTo([("update", (Guid?)first, null), ("update", (Guid?)second, "soup")]);
+    }
+
+    /// <summary>Carbs that take the place of an entry are stored first and get its foods after it.</summary>
+    [Theory]
+    [InlineData(WriteOrigin.Live, 0, true)]
+    [InlineData(WriteOrigin.Backfill, 0, true)]
+    [InlineData(WriteOrigin.Live, 58, true)]
+    [InlineData(WriteOrigin.Live, 61, false)]
+    public async Task Carbs_that_a_connector_gives_the_foods_of_an_entry_are_told_of_with_them(WriteOrigin origin, int hoursAgo, bool told)
+    {
+        var at = _at.AddHours(-hoursAgo).UtcDateTime;
+        CarbIntake Carbs(string id, double grams) =>
+            new() { Timestamp = at, Carbs = grams, LegacyId = id, SyncIdentifier = id, DataSource = Source };
+        MealEntry entry = new("meal", 25, Deleted: false, [new MealBolus("bolus-1", NamesCarbs: true, Deleted: false)]);
+        await InSyncAsync(p => p.Treatments.PublishMealCarbsAsync([Carbs("meal", 25)], [entry], Source, WriteOrigin.Live));
+        Guid replaced;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            replaced = db.CarbIntakes.Single().Id;
+        (await AuthenticatedClient.PostAsJsonAsync($"/api/v4/nutrition/carbs/{replaced}/foods", new { portions = 1, carbs = 25, note = "soup" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        Log.Clear();
+
+        await InSyncAsync(p => p.Treatments.PublishMealCarbsAsync([Carbs("bolus-1", 30)], [entry], Source, origin));
+
+        await using var after = Fixture.CreateDbContext(Fixture.TenantId);
+        var successor = after.CarbIntakes.Single().Id;
+        successor.Should().NotBe(replaced);
+        after.TreatmentFoods.Single().CarbIntakeId.Should().Be(successor);
+        Log.Served.Where(s => s.Action != "delete").Select(s => (s.Action, s.Treatment.RecordId, s.Treatment.Carbs, s.Treatment.FoodType))
+            .Should().Equal(told ? [("create", successor, 30, null), ("update", successor, 30, "soup")] : []);
+        Log.Served.Where(s => s.Action == "delete").Select(s => s.Treatment.RecordId).Should().Equal(told ? [replaced] : []);
+    }
+
+    /// <summary>The replacement waits for the write before it, here the one a person edits the entry with.</summary>
+    [Fact]
+    public async Task An_entry_that_a_person_edits_while_its_replacement_waits_stays_with_its_foods()
+    {
+        CarbIntake Carbs(string id, double grams) =>
+            new() { Timestamp = _at.UtcDateTime, Carbs = grams, LegacyId = id, SyncIdentifier = id, DataSource = Source };
+        MealEntry entry = new("meal", 25, Deleted: false, [new MealBolus("bolus-1", NamesCarbs: true, Deleted: false)]);
+        await InSyncAsync(p => p.Treatments.PublishMealCarbsAsync([Carbs("meal", 25)], [entry], Source, WriteOrigin.Live));
+        Guid row;
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            row = db.CarbIntakes.Single().Id;
+        (await AuthenticatedClient.PostAsJsonAsync($"/api/v4/nutrition/carbs/{row}/foods", new { portions = 1, carbs = 25, note = "soup" }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var replacing = Task.CompletedTask;
+        await WithTenantScopeAsync(services => services.GetRequiredService<ITreatmentService>().AnnouncingRowsAsync(
+            typeof(CarbIntake), () => Task.FromResult<IReadOnlyCollection<Guid>>([row]), async () =>
+            {
+                using (ExecutionContext.SuppressFlow())
+                    replacing = Task.Run(() => InSyncAsync(p => p.Treatments.PublishMealCarbsAsync([Carbs("bolus-1", 30)], [entry], Source, WriteOrigin.Live)));
+                await using var db = Fixture.CreateDbContext(Fixture.TenantId);
+                while (!replacing.IsCompleted && await db.CarbIntakes.CountAsync() < 2)
+                    await Task.Delay(20);
+                await Task.Delay(TimeSpan.FromSeconds(1));
+                await db.CarbIntakes.Where(c => c.Id == row).ExecuteUpdateAsync(u => u
+                    .SetProperty(c => c.Carbs, 40).SetProperty(c => c.EditedFields, new[] { nameof(CarbIntake.Carbs) }));
+                return true;
+            }));
+        await replacing;
+
+        await using var after = Fixture.CreateDbContext(Fixture.TenantId);
+        after.CarbIntakes.Single(c => c.Id == row).Carbs.Should().Be(40);
+        after.TreatmentFoods.Single().CarbIntakeId.Should().Be(row);
     }
 
     /// <summary>What a write of a food does to the name of the carbs that have it.</summary>

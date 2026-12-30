@@ -34,6 +34,9 @@ public class HealthWatermarkPlanTests() : MigratedDatabase("health_watermark_pla
     [InlineData("device_events", "event_type, ", "'SiteChange', ")]
     [InlineData("heart_rates", "bpm, accuracy, ", "70, 1, ")]
     [InlineData("step_counts", "metric, source, ", "10, 1, ")]
+    [InlineData("meter_glucose", "mgdl, ", "100, ")]
+    [InlineData("calibrations", "", "")]
+    [InlineData("bolus_calculations", "", "")]
     public async Task TheWatermarkReadOfAnEditableRecordWalksTheSourceIndexPastTheMovedRows(string table, string columns, string values)
     {
         const int moved = 10;
@@ -67,6 +70,10 @@ public class HealthWatermarkPlanTests() : MigratedDatabase("health_watermark_pla
             "boluses" => new BolusRepository(factory, linker, audit, NullLogger<BolusRepository>.Instance).GetLatestTimestampAsync(Source, bound),
             "carb_intakes" => new CarbIntakeRepository(factory, linker, audit, NullLogger<CarbIntakeRepository>.Instance).GetLatestTimestampAsync(Source, bound),
             "bg_checks" => new BGCheckRepository(factory, linker, audit, NullLogger<BGCheckRepository>.Instance).GetLatestTimestampAsync(Source, bound),
+            "meter_glucose" => new MeterGlucoseRepository(factory, audit, NullLogger<MeterGlucoseRepository>.Instance).GetLatestTimestampAsync(Source, bound),
+            "calibrations" => new CalibrationRepository(factory, audit, NullLogger<CalibrationRepository>.Instance).GetLatestTimestampAsync(Source, bound),
+            "bolus_calculations" => new BolusCalculationRepository(factory, linker, audit, NullLogger<BolusCalculationRepository>.Instance)
+                .GetLatestTimestampAsync(Source, bound),
             "heart_rates" => new HeartRateRepository(factory, TimeProvider.System).GetLatestTimestampAsync(Source, bound),
             "step_counts" => new StepCountRepository(factory, TimeProvider.System).GetLatestTimestampAsync(Source, bound),
             _ => new DeviceEventRepository(factory, linker, audit, NullLogger<DeviceEventRepository>.Instance).GetLatestTimestampAsync(Source, bound),

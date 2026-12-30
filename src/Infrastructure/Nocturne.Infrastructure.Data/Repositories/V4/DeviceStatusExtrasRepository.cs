@@ -234,7 +234,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
 
         static bool HoldsSame(DeviceStatusExtrasEntity held, DeviceStatusExtrasEntity sent) =>
             held.Timestamp == sent.Timestamp
-            && (held.Device is null || held.Device == sent.Device)
+            && (held.Device is null || held.Device == SourceFilter.StoredDevice<DeviceStatusExtrasEntity>(sent.Device ?? ""))
             && (held.UtcOffset is null || held.UtcOffset == sent.UtcOffset)
             && JsonbStringComparer.Instance.Equals(held.ExtrasJson, sent.ExtrasJson);
 
@@ -256,10 +256,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
             .ToListAsync(ct);
         foreach (var entity in entities)
         {
-            var model = byCorrelationId[entity.CorrelationId];
-            DeviceStatusExtrasMapper.UpdateEntity(entity, model);
-            if (StoredDataSourceExtensions.UpsertClaims(entity.DataSource, model.DataSource))
-                entity.DataSource = model.DataSource;
+            entity.UpsertKeepingSyncKey(() => DeviceStatusExtrasMapper.UpdateEntity(entity, byCorrelationId[entity.CorrelationId]));
         }
 
         await ctx.SaveChangesAsync(ct);
@@ -273,7 +270,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
         if (await ctx.DeviceStatusExtras.FirstOrDefaultAsync(e => e.Id == model.Id, ct) is not { } entity)
             return null;
 
-        DeviceStatusExtrasMapper.UpdateEntity(entity, model);
+        entity.EditKeepingSyncKey(() => DeviceStatusExtrasMapper.UpdateEntity(entity, model));
         await ctx.SaveChangesAsync(ct);
         return DeviceStatusExtrasMapper.ToDomainModel(entity);
     }
@@ -323,7 +320,7 @@ public class DeviceStatusExtrasRepository : IDeviceStatusExtrasRepository
 
             return stored[candidate.Timestamp].FirstOrDefault(e => e.Device is null
                     ? JsonNode.DeepEquals(Parse(e.ExtrasJson), modelledOnly)
-                    : e.Device == (candidate.Device ?? "") && JsonNode.DeepEquals(Parse(e.ExtrasJson), extras))
+                    : e.Device == SourceFilter.StoredDevice<DeviceStatusExtrasEntity>(candidate.Device ?? "") && JsonNode.DeepEquals(Parse(e.ExtrasJson), extras))
                 is { } match ? DeviceStatusExtrasMapper.ToDomainModel(match) : null;
         })];
 

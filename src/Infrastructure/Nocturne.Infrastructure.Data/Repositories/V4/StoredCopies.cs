@@ -316,8 +316,8 @@ public static class StoredCopies
     }
 
     /// <summary>
-    /// What persons changed on each of <paramref name="rows"/> by the audit log, and when each property was last. Only a
-    /// few tables mark on the row what a person changed (<see cref="IPersonEditedEntity"/>), and none says when.
+    /// What persons changed on each of <paramref name="rows"/> by the audit log, and when each property was last. The
+    /// marks on a row (<see cref="IPersonEditedEntity"/>) do not say when.
     /// </summary>
     private static async Task<ILookup<Guid, PersonChange>> PersonChangesAsync<T>(
         NocturneDbContext db, Guid[] rows, CancellationToken ct)
