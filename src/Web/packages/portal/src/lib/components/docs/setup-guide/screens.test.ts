@@ -5,6 +5,11 @@ import { QUESTION_IDS } from "./types.js";
 const SCREENS: Screen[] = [
   { kind: "front" },
   { kind: "map" },
+  { kind: "print" },
+  { kind: "complete" },
+  { kind: "step", id: "dexcom+sensor.dexcom-g7/prepare/dexcom-share", stuck: false },
+  { kind: "step", id: "nocturne/test-rule", stuck: true },
+  { kind: "done", id: "get-ready" },
   ...QUESTION_IDS.map((id) => ({ kind: "question" as const, id })),
 ];
 
@@ -14,7 +19,15 @@ describe("the address of a screen", () => {
   });
 
   it("is the front page for a hash that names no screen", () => {
-    for (const hash of ["#", "#nothing", "#glucose/dexcom-g7", "#constructor"]) {
+    for (const hash of [
+      "#",
+      "#nothing",
+      "#glucose/dexcom-g7",
+      "#constructor",
+      "#step",
+      "#step/",
+      "#map/x",
+    ]) {
       expect(screenOf(hash)).toEqual({ kind: "front" });
     }
   });

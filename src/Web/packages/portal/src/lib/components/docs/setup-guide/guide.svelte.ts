@@ -1,10 +1,22 @@
 import { z } from "zod";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
-import { isFinished, planOf, readAnswers, selectedOptions } from "./answers.js";
+import { planOf, readAnswers, selectedOptions } from "./answers.js";
 import { pictureOf } from "./picture.svelte.js";
-import type { Chapter } from "./plan.js";
+import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
+import { product } from "./products.js";
+import {
+  connections,
+  isDone,
+  isExtra,
+  isFinished,
+  isLeft,
+  waiting,
+  type Connection,
+} from "./progress.js";
 import { question } from "./questions.svelte.js";
+import type { StepReader } from "./steps.svelte.js";
+import { noWayText } from "./text.svelte.js";
 import {
   QUESTION_IDS,
   type Answers,
@@ -24,6 +36,7 @@ const Saved = z.object({
   open: z.array(z.string()),
   name: z.string().max(NAME_LENGTH),
   done: z.array(z.string()),
+  aside: z.array(z.string()).default([]),
   mapped: z.boolean(),
   savedAt: z.number(),
 });
@@ -38,7 +51,7 @@ function readSaved(raw: string | null): SavedGuide | undefined {
   }
 }
 
-const EMPTY = { answers: {}, open: [], name: "", done: [], mapped: false };
+const EMPTY = { answers: {}, open: [], name: "", done: [], aside: [], mapped: false };
 
 const TOPICS: readonly TopicId[] = [
   "who",
@@ -50,6 +63,12 @@ const TOPICS: readonly TopicId[] = [
   "hosting",
 ];
 
+export interface StepPlace {
+  readonly chapter: Chapter;
+  readonly step: PlanStep;
+  readonly index: number;
+}
+
 /** The answers and the finished steps of one person. They stay in the storage of the browser. */
 export class SetupGuide {
   answers = $state<Answers>({});
@@ -58,10 +77,19 @@ export class SetupGuide {
   name = $state("");
   /** Finished steps, by the id that the plan gives them. */
   done = $state<string[]>([]);
+  /** Parts that the person left for later. The guide does not offer them as the next part. */
+  aside = $state<string[]>([]);
   /** The person saw the plan, so a changed answer is held until they save it. */
   mapped = $state(false);
   /** The page runs in a browser and has read what it saved. */
   started = $state(false);
+  /**
+   * What the part that finished a moment ago connected. Its lines draw themselves one time, and not
+   * after Back.
+   */
+  lit: readonly Connection[] = [];
+  /** The plan is new, so the map puts it together one time. */
+  assembling = false;
   /** Where the logo of a new answer starts its way into the picture on a phone. */
   travelsFrom: DOMRect | undefined;
 
@@ -69,12 +97,54 @@ export class SetupGuide {
   private hasNewPlace = false;
 
   readonly reading = $derived(readAnswers(this.answers, this.name));
+  /** The data of the person goes to Nightscout now, so its parts move it. */
+  readonly moves = $derived(this.reading.selections.start === "nightscout");
   readonly questions = $derived(this.reading.questions);
   readonly topics = $derived(
     TOPICS.filter((topic) => this.questions.some((id) => this.question(id).topic === topic))
   );
   readonly plan = $derived(planOf(this.reading, this.done));
-  readonly picture = $derived(pictureOf(this.reading, this.answers));
+  readonly picture = $derived(pictureOf(this.reading, this.answers, this.plan));
+  readonly connections = $derived(connections(this.plan, this.done));
+  /** The part to do next. A part for later is never the next one. */
+  readonly next = $derived(this.nextAfter());
+  /** Glucose shows in Nocturne, and the person saw it. */
+  readonly glucoseShows = $derived(this.connections.connected.has("nocturne"));
+  /** Nothing is left that a person can do, except to turn Nightscout off. */
+  readonly complete = $derived(
+    this.plan.chapters.every((chapter) => isExtra(chapter) || !isLeft(chapter, this.done))
+  );
+  /** The parts that nobody can do yet. With one of them, the setup is at its end and not whole. */
+  readonly waiting = $derived(waiting(this.plan));
+  /** What has alarms. With an open question, the guide does not know all of it and names none. */
+  private readonly alarms = $derived.by<StepReader["alarms"]>(() => {
+    const { sensor, pump, system } = this.reading.selections;
+    if (!sensor || (pump !== "none" && !system)) return undefined;
+    const from = pump && pump !== "none" && system ? productOfSystem(pump, system) : null;
+    return [
+      ...(sensor === "none" ? [] : (["sensor"] as const)),
+      ...(pump === "none" ? [] : (["pump"] as const)),
+      ...(from && product(from).role === "app" ? [{ app: product(from).name }] : []),
+    ];
+  });
+  /** What to say about a sensor that no known way reads, so that the plan never gets to a reading. */
+  readonly unreadable = $derived.by(() => {
+    const { chapters } = this.plan;
+    const [sensor] = this.selected("glucose");
+    const waits = chapters.some(({ id, status }) => id === "first-reading" && status === "not-yet");
+    if (!waits || !sensor) return undefined;
+    return noWayText(sensor.title, !chapters.some((c) => c.id === "site" && !this.finished(c)));
+  });
+  readonly stepReader = $derived<StepReader>({
+    asker: this.reading.asker,
+    who: this.pick("who", ["self", "caregiver", "helper"]),
+    phone: this.pick("phone", ["iphone", "android", "none"]),
+    server: this.selected("server")[0]?.id,
+    hosting: this.reading.selections.hosting,
+    pump: this.selected("pump")[0]?.title,
+    alarms: this.alarms,
+    moves: this.moves,
+  });
   readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);
 
   question(id: QuestionId): Question {
@@ -84,6 +154,10 @@ export class SetupGuide {
   /** The selected options of a question that applies. */
   selected(id: QuestionId): Option[] {
     return selectedOptions(this.reading, this.answers, id);
+  }
+
+  private pick<T extends string>(id: QuestionId, options: readonly T[]): T | undefined {
+    return options.find((option) => this.selected(id).some((chosen) => chosen.id === option));
   }
 
   answered(id: QuestionId): boolean {
@@ -149,14 +223,63 @@ export class SetupGuide {
     );
   }
 
-  finish(stepId: string): void {
-    if (!this.done.includes(stepId)) this.done.push(stepId);
+  /** The first part with something left in it, or the first one after `chapter`. */
+  nextAfter(chapter?: Chapter): Chapter | undefined {
+    const { chapters } = this.plan;
+    return chapters
+      .slice(chapter ? chapters.findIndex(({ id }) => id === chapter.id) + 1 : 0)
+      .find(
+        (other) => !isExtra(other) && !this.aside.includes(other.id) && isLeft(other, this.done)
+      );
+  }
+
+  isDone(step: PlanStep): boolean {
+    return isDone(step, this.done);
+  }
+
+  /** The step to open in a part: the first one that is left, or the first one to look at again. */
+  nextStep(chapter: Chapter): PlanStep | undefined {
+    return chapter.steps.find((step) => !this.isDone(step)) ?? chapter.steps[0];
+  }
+
+  find(stepId: string): StepPlace | undefined {
+    for (const chapter of this.plan.chapters) {
+      const index = chapter.steps.findIndex(({ id }) => id === stepId);
+      if (index !== -1) return { chapter, step: chapter.steps[index], index };
+    }
+    return undefined;
+  }
+
+  finish(step: PlanStep): void {
+    if (!this.isDone(step)) this.done.push(step.id);
+    this.save();
+  }
+
+  /** What `chapter` connected, for the screen that says that it is finished. */
+  light(chapter: Chapter): void {
+    const own = chapter.steps.map(({ id }) => id);
+    const before = connections(
+      this.plan,
+      this.done.filter((id) => !own.includes(id))
+    ).connected;
+    this.lit = [...this.connections.connected].filter((connection) => !before.has(connection));
+  }
+
+  setAside({ id }: Chapter): void {
+    if (!this.aside.includes(id)) this.aside.push(id);
+    this.save();
+  }
+
+  takeUp({ id }: Chapter): void {
+    if (!this.aside.includes(id)) return;
+    this.aside = this.aside.filter((other) => other !== id);
     this.save();
   }
 
   reachMap(): void {
     if (this.mapped) return;
     this.mapped = true;
+    this.assembling = true;
     this.save();
   }
 
@@ -190,12 +313,13 @@ export class SetupGuide {
     this.open = QUESTION_IDS.filter((id) => saved.open.includes(id));
     this.name = saved.name;
     this.done = [...saved.done];
+    this.aside = [...saved.aside];
     this.mapped = saved.mapped;
   }
 
   private save(): void {
-    const { answers, open, name, done, mapped } = this;
-    const saved: z.infer<typeof Saved> = { answers, open, name, done, mapped, savedAt: Date.now() };
+    const { answers, open, name, done, aside, mapped } = this;
+    const saved: SavedGuide = { answers, open, name, done, aside, mapped, savedAt: Date.now() };
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
     } catch {

@@ -2,12 +2,16 @@
   import { afterNavigate } from "$app/navigation";
   import { page } from "$app/state";
   import { onMount } from "svelte";
+  import ChapterDone from "./ChapterDone.svelte";
   import ClearPlan from "./ClearPlan.svelte";
+  import CompleteScreen from "./CompleteScreen.svelte";
   import FrontPage from "./FrontPage.svelte";
   import { guide } from "./guide.svelte.js";
+  import OnePage from "./OnePage.svelte";
   import PlanMap from "./PlanMap.svelte";
   import QuestionScreen from "./QuestionScreen.svelte";
   import { screenOf } from "./screens.js";
+  import StepScreen from "./StepScreen.svelte";
   import { titleOf } from "./titles.svelte.js";
   import WelcomeBack from "./WelcomeBack.svelte";
 
@@ -23,6 +27,11 @@
     }
     return started || asked.kind === "question" ? asked : screenOf("");
   });
+
+  const place = $derived(screen.kind === "step" ? guide.find(screen.id) : undefined);
+  const chapter = $derived(
+    screen.kind === "done" ? guide.plan.chapters.find(({ id }) => id === screen.id) : undefined
+  );
 
   const title = $derived(titleOf(screen, guide));
   $effect(() => {
@@ -45,7 +54,15 @@
 >
   {#if screen.kind === "question"}
     {#key screen.id}<QuestionScreen id={screen.id} />{/key}
-  {:else if screen.kind === "map"}
+  {:else if screen.kind === "step" && place}
+    {#key `${place.step.id} ${screen.stuck}`}<StepScreen {place} stuck={screen.stuck} />{/key}
+  {:else if chapter && guide.finished(chapter)}
+    <ChapterDone {chapter} />
+  {:else if screen.kind === "complete" && guide.complete}
+    <CompleteScreen />
+  {:else if screen.kind === "print"}
+    <OnePage />
+  {:else if screen.kind !== "front"}
     <PlanMap />
   {:else if started}
     <WelcomeBack />
@@ -53,6 +70,13 @@
     <FrontPage />
   {/if}
   {#if started}
-    <div class="mt-10 border-t border-border pt-4"><ClearPlan /></div>
+    <div
+      class="mt-10 border-t border-border pt-4 print:hidden {screen.kind === 'step' ||
+      screen.kind === 'print'
+        ? 'mx-auto max-w-2xl'
+        : ''}"
+    >
+      <ClearPlan />
+    </div>
   {/if}
 </div>

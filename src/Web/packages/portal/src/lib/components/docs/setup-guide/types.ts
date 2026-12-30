@@ -1,4 +1,9 @@
+import type manifest from "@nocturne/screenshots/manifest.json";
 import type { Component } from "svelte";
+import type { AppPath } from "./app-screens.js";
+import type { Connection } from "./progress.js";
+
+type ScreenshotId = keyof typeof manifest;
 
 /** The questions, in the order the guide shows them. */
 export const QUESTION_IDS = [
@@ -60,6 +65,8 @@ export interface PictureNode extends Look {
   readonly detail?: string;
   /** A place that a later question fills. */
   readonly empty?: boolean;
+  /** Its line is solid when each of these is connected. */
+  readonly needs?: readonly Connection[];
 }
 
 export interface SetupPictureModel {
@@ -67,4 +74,69 @@ export interface SetupPictureModel {
   readonly through: readonly PictureNode[];
   readonly sends: readonly PictureNode[];
   readonly shows: readonly PictureNode[];
+}
+
+/**
+ * Whose hands a step needs: this phone or computer, the phone of the person who has the diabetes, a
+ * phone or screen that shows glucose, the screen beside the bed, the server, or each device that
+ * has alarms, which can be a receiver or a pump and not a phone.
+ */
+export type Device = "here" | "wearer" | "viewer" | "bedside" | "server" | "alarms";
+
+/**
+ * The screenshots that a step can show. Each shows one card or dialog, and none has a glucose
+ * number: the number on a page of the app, or in its sidebar, can be taken for the person's own
+ * reading.
+ */
+export const STEP_SCREENSHOTS = [
+  "connections-add-cloud",
+  "connector-dexcom-credentials",
+  "connector-dexcom-enable",
+  "alert-rule-channels",
+  "sharing-invite-card",
+  "sharing-guest-links",
+] as const satisfies readonly ScreenshotId[];
+type StepScreenshot = (typeof STEP_SCREENSHOTS)[number];
+
+/** A picture of the screen, or a drawing of a reading. The drawing has no digits. */
+export type Picture =
+  | { readonly kind: "screenshot"; readonly id: StepScreenshot }
+  | { readonly kind: "reading" };
+
+export type DocsPath = `/docs/${string}`;
+
+/** `path` is on the person's own Nocturne. `href` is a page of the docs or of another site. */
+export type StepAction =
+  | {
+      readonly label: string;
+      readonly path: AppPath;
+      /** Nocturne's first-run setup: its first visit, or the way back to it. */
+      readonly setup?: "start" | "go-on";
+    }
+  | { readonly label: string; readonly href: DocsPath | `https://${string}` };
+
+export interface Fix {
+  readonly problem: string;
+  readonly fix: string;
+  readonly action?: { readonly label: string; readonly path: AppPath };
+}
+
+/** What the screen of a step says. The plan decides which steps there are, and in what order. */
+export interface StepText {
+  /** One instruction. */
+  readonly title: string;
+  /** What a person must know to do it. */
+  readonly body: readonly string[];
+  readonly device: Device;
+  readonly picture?: Picture;
+  /** For a setup in another app: what it asks, in order, with the answer to give there. */
+  readonly asked?: readonly { readonly asks: string; readonly answer: string }[];
+  readonly action?: StepAction;
+  /** Follows "When it works, you see". */
+  readonly sees: string;
+  /** What stays true when it goes wrong, for a step that changes a setup that works. */
+  readonly calm?: string;
+  readonly fixes: readonly Fix[];
+  /** For a long step: the help asks first where the person stopped. */
+  readonly stops?: readonly { readonly where: string; readonly fixes: readonly Fix[] }[];
 }

@@ -1,0 +1,238 @@
+<script lang="ts">
+  import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import ExternalLink from "@lucide/svelte/icons/external-link";
+  import Laptop from "@lucide/svelte/icons/laptop";
+  import Printer from "@lucide/svelte/icons/printer";
+  import Server from "@lucide/svelte/icons/server";
+  import Smartphone from "@lucide/svelte/icons/smartphone";
+  import { Button } from "@nocturne/ui/ui/button";
+  import Screenshot from "#lib/components/docs/Screenshot.svelte";
+  import { docsSite } from "#lib/components/docs/site/site.svelte.js";
+  import { guide, type StepPlace } from "./guide.svelte.js";
+  import GuideHeading from "./GuideHeading.svelte";
+  import { open } from "./open.js";
+  import { isExtra } from "./progress.js";
+  import PartNeeds from "./PartNeeds.svelte";
+  import ReadingPicture from "./ReadingPicture.svelte";
+  import SiteButton from "./SiteButton.svelte";
+  import { chapterLimits, chapterReason, placeText, stepText } from "./steps.svelte.js";
+  import StuckHelp from "./StuckHelp.svelte";
+  import { chapterTitle } from "./text.svelte.js";
+  import ViewersScreen from "./ViewersScreen.svelte";
+
+  interface Props {
+    place: StepPlace;
+    stuck: boolean;
+  }
+
+  let { place, stuck }: Props = $props();
+
+  const step = $derived(place.step);
+  const chapter = $derived(place.chapter);
+  const steps = $derived(chapter.steps);
+  const text = $derived(stepText(step, chapter.id, guide.stepReader));
+  const device = $derived(placeText(step, chapter.id, guide.stepReader));
+  const DeviceIcon = $derived(
+    text.device === "here" ? Laptop : text.device === "server" ? Server : Smartphone
+  );
+  /** The steps in a row on this device, said one time, when the person must fetch it. */
+  const run = $derived.by(() => {
+    const deviceOf = (index: number) =>
+      steps[index] && stepText(steps[index], chapter.id, guide.stepReader).device;
+    if (place.index === 0 || deviceOf(place.index - 1) === text.device) return 0;
+    let end = place.index;
+    while (deviceOf(end) === text.device) end++;
+    return end - place.index;
+  });
+
+  /** The answer is about other people and not about a screen. */
+  const asksViewers = $derived(step.kind === "check-nobody-uses-nightscout");
+  const setup = $derived(text.action && "path" in text.action ? text.action.setup : undefined);
+  // A person who goes on in the setup has it open. Without the address, a button cannot help.
+  const action = $derived(setup === "go-on" && docsSite.host === null ? undefined : text.action);
+  let opened = $state(false);
+  /** After the main button, "I see this" is the main thing to do. */
+  const looks = $derived(!action || opened);
+  /** "Continue" after another part jumps over the plan, which says the same. */
+  const isStart = $derived(
+    chapter.optional &&
+      place.index === steps.findIndex(({ product }) => product && product !== "nightscout")
+  );
+  const reason = $derived(isStart ? chapterReason(chapter, guide.stepReader) : undefined);
+  /** A part after the first glucose can wait, also when it is not finished. */
+  const canWait = $derived(
+    chapter.optional && !isExtra(chapter) && !guide.finished(chapter) && !asksViewers
+  );
+
+  function proceed() {
+    guide.finish(step);
+    const following = steps.slice(place.index + 1).find((other) => !guide.isDone(other));
+    if (following) {
+      open({ kind: "step", id: following.id, stuck: false });
+      return;
+    }
+    // There is no good place to stop between the new site and its first reading.
+    const next = chapter.id === "site" ? guide.nextAfter(chapter) : undefined;
+    const reading = next?.id === "first-reading" ? guide.nextStep(next) : undefined;
+    if (reading) {
+      open({ kind: "step", id: reading.id, stuck: false });
+      return;
+    }
+    guide.light(chapter);
+    open(
+      guide.complete && chapter.id !== "first-reading"
+        ? { kind: "complete" }
+        : { kind: "done", id: chapter.id }
+    );
+  }
+
+  function leave() {
+    guide.setAside(chapter);
+    open({ kind: "map" });
+  }
+
+  function back() {
+    if (stuck) open({ kind: "step", id: step.id, stuck: false });
+    else if (place.index === 0) open({ kind: "map" });
+    else open({ kind: "step", id: steps[place.index - 1].id, stuck: false });
+  }
+</script>
+
+<div class="mx-auto max-w-2xl py-4 lg:py-10">
+  <div class="flex items-center justify-between gap-4 text-sm text-muted-foreground">
+    <p class="min-w-0 wrap-anywhere">
+      {#if steps.length > 1}
+        {chapterTitle(chapter.id, guide.moves)}: step {place.index + 1} of {steps.length}
+      {:else}
+        {chapterTitle(chapter.id, guide.moves)}
+      {/if}
+    </p>
+    <Button
+      variant="subtle"
+      size="inline"
+      class="min-h-11 shrink-0"
+      onclick={() => open({ kind: "map" })}
+    >
+      My plan
+    </Button>
+  </div>
+
+  <div class="mt-6">
+    {#if stuck && asksViewers}
+      <ViewersScreen {chapter} onmoved={proceed} onleave={leave} />
+    {:else if stuck}
+      <p class="mb-2 text-muted-foreground">{text.title}</p>
+      <GuideHeading>{text.stops ? "Where did you stop?" : "What do you see?"}</GuideHeading>
+      <div class="mt-4"><StuckHelp {step} {chapter} onfixed={proceed} /></div>
+    {:else}
+      <p class="mb-3 flex items-center gap-2 font-medium">
+        <DeviceIcon class="size-5 text-muted-foreground" aria-hidden="true" />
+        {device}
+      </p>
+      <GuideHeading>{text.title}</GuideHeading>
+      <div class="mt-4 max-w-prose space-y-2 text-muted-foreground">
+        {#if run > 1 && text.device !== "here"}
+          <p class="text-foreground">You need this device for the next {run} steps.</p>
+        {/if}
+        {#if reason}<p>{reason}</p>{/if}
+        {#each text.body as line (line)}
+          <p>{line}</p>
+        {/each}
+        {#if place.index === 0}
+          {#each chapterLimits(chapter) as limit (limit)}
+            <p class="text-foreground">{limit}</p>
+          {/each}
+        {/if}
+      </div>
+      {#if isStart}<PartNeeds {chapter} />{/if}
+
+      {#if text.asked}
+        <h2 class="mt-8 text-sm font-medium">What Nocturne asks, and what to answer</h2>
+        <ol class="mt-3 list-none border-t border-border p-0">
+          {#each text.asked as { asks, answer } (asks)}
+            <li
+              class="border-b border-border py-3 last:border-b-0 sm:grid sm:grid-cols-[14rem_minmax(0,1fr)] sm:gap-6"
+            >
+              <span class="block text-sm text-muted-foreground">{asks}</span>
+              <span class="mt-0.5 block wrap-anywhere sm:mt-0">{answer}</span>
+            </li>
+          {/each}
+        </ol>
+        <Button
+          variant="subtle"
+          size="inline"
+          class="mt-3 min-h-11"
+          onclick={() => open({ kind: "print" })}
+        >
+          <Printer aria-hidden="true" />
+          One page to print
+        </Button>
+      {/if}
+
+      {#if text.picture?.kind === "screenshot"}
+        <Screenshot id={text.picture.id} class="my-6" />
+      {/if}
+
+      {#if action}
+        <div class="mt-6">
+          {#if "href" in action}
+            <Button
+              size="cta"
+              variant={looks ? "outline" : "default"}
+              href={action.href}
+              target="_blank"
+              rel="external noopener noreferrer"
+              onclick={() => (opened = true)}
+            >
+              {action.label}
+              <ExternalLink aria-hidden="true" />
+            </Button>
+          {:else}
+            <SiteButton
+              label={action.label}
+              path={action.path}
+              {setup}
+              variant={looks ? "outline" : "default"}
+              code={setup !== "go-on"}
+              onopen={() => (opened = true)}
+            />
+          {/if}
+        </div>
+      {/if}
+
+      <section class="mt-8 border-t border-border pt-6" aria-labelledby="step-sees">
+        {#if asksViewers}
+          <h2 id="step-sees" class="sr-only">Your answer</h2>
+        {:else}
+          <h2 id="step-sees" class="text-sm font-medium text-muted-foreground">
+            When it works, you see
+          </h2>
+          <p class="mt-1 text-lg">{text.sees}</p>
+        {/if}
+        {#if text.picture?.kind === "reading"}<ReadingPicture />{/if}
+        <div class="mt-5 flex flex-wrap gap-2">
+          <Button size="cta" variant={looks ? "default" : "outline"} onclick={proceed}>
+            {asksViewers ? "Nobody uses it now" : "I see this"}
+          </Button>
+          <Button
+            size="cta"
+            variant="ghost-muted"
+            onclick={() => open({ kind: "step", id: step.id, stuck: true })}
+          >
+            {asksViewers ? "Someone still uses it" : "It does not look like this"}
+          </Button>
+        </div>
+      </section>
+    {/if}
+  </div>
+
+  <div class="mt-10 flex flex-wrap items-center gap-x-4 gap-y-2">
+    <Button variant="ghost-muted" onclick={back}>
+      <ArrowLeft aria-hidden="true" />
+      Back
+    </Button>
+    {#if canWait}
+      <Button variant="ghost-muted" onclick={leave}>Leave this part for later</Button>
+    {/if}
+  </div>
+</div>

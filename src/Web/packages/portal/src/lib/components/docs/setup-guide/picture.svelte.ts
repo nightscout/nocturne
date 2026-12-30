@@ -4,16 +4,24 @@ import MonitorSmartphone from "@lucide/svelte/icons/monitor-smartphone";
 import Pen from "@lucide/svelte/icons/pen";
 import Users from "@lucide/svelte/icons/users";
 import { selectedOptions, type Reading } from "./answers.js";
-import { productOfSystem } from "./plan.js";
+import { productOfSystem, type Plan } from "./plan.js";
 import { product } from "./products.js";
-import { DISPLAYS, PLACE_IDS } from "./questions.svelte.js";
+import { sourcesOf, type Connection } from "./progress.js";
+import { DISPLAYS, PLACE_IDS, wayInOf } from "./questions.svelte.js";
 import type { Answers, Option, PictureNode, QuestionId, SetupPictureModel } from "./types.js";
 
 /** The picture of the setup. It has an empty place for each part that has no answer yet. */
-export function pictureOf(reading: Reading, answers: Answers): SetupPictureModel {
+export function pictureOf(reading: Reading, answers: Answers, plan: Plan): SetupPictureModel {
   const selected = (id: QuestionId) => selectedOptions(reading, answers, id);
-  const node = (id: string, option: Option, detail?: string): PictureNode => ({
+  const sources = sourcesOf(plan);
+  const node = (
+    id: string,
+    option: Option,
+    needs: readonly (Connection | undefined)[],
+    detail?: string
+  ): PictureNode => ({
     id,
+    needs: needs.filter((need) => need !== undefined),
     title: option.title,
     detail,
     logo: option.logo,
@@ -26,9 +34,13 @@ export function pictureOf(reading: Reading, answers: Answers): SetupPictureModel
   const [runner] = selected("runner");
   const devices = [
     ...(sensor
-      ? [node("sensor", sensor, sensor.id === "meter" ? "You enter the values" : undefined)]
+      ? [
+          sensor.id === "meter"
+            ? node("sensor", sensor, ["meter"], "You enter the values")
+            : node("sensor", sensor, [sources.glucose]),
+        ]
       : []),
-    ...(pump ? [node("pump", pump)] : []),
+    ...(pump ? [node("pump", pump, [sources.insulin])] : []),
   ];
   // An app on the phone sends the data of the devices behind it.
   const { system } = reading.selections;
@@ -36,16 +48,28 @@ export function pictureOf(reading: Reading, answers: Answers): SetupPictureModel
   const hub = by && product(by).role === "app" ? runner : undefined;
   const sends: PictureNode[] = [
     ...(sensor ? [] : [{ id: "empty-in", title: "Glucose", icon: Droplet, empty: true }]),
-    ...(hub ? [node("app", hub)] : app ? [node("app", app)] : devices),
-    ...(app && !hub && pump ? [node("pump", pump)] : []),
+    ...(hub
+      ? [node("app", hub, [by ?? undefined])]
+      : app
+        ? [node("app", app, [sources.glucose])]
+        : devices),
+    ...(app && !hub && pump ? [node("pump", pump, [sources.insulin])] : []),
     ...(selected("insulin").some(({ id }) => id === "pen")
       ? [{ id: "pen", title: "Pen or syringe", detail: "You enter the doses", icon: Pen }]
       : []),
     ...(reading.selections.start === "nightscout"
-      ? [{ id: "nightscout", title: "Nightscout", detail: "Stays on", logo: "nightscout" }]
+      ? [
+          {
+            id: "nightscout",
+            title: "Nightscout",
+            detail: "Stays on",
+            logo: "nightscout",
+            needs: ["nightscout" as const],
+          },
+        ]
       : []),
   ];
-  const through = hub ? devices : app && sensor ? [node("sensor", sensor)] : [];
+  const through = hub ? devices : app && sensor ? [node("sensor", sensor, [sources.glucose])] : [];
 
   const displays = selected("displays");
   const shows: PictureNode[] = selected("places").flatMap((place) => {
@@ -53,8 +77,10 @@ export function pictureOf(reading: Reading, answers: Answers): SetupPictureModel
     const there = displays.filter((option) => id && DISPLAYS[id].some((d) => d === option.id));
     // A place where nothing is selected shows the site in the browser.
     return there.length > 0
-      ? there.map((option) => node(option.id, option, place.title))
-      : [{ ...node(`place-${place.id}`, place), icon: place.icon ?? Laptop }];
+      ? there.map((option) =>
+          node(option.id, option, [DISPLAYS[id!].find((d) => d === option.id)], place.title)
+        )
+      : [{ ...node(`place-${place.id}`, place, ["nocturne"]), icon: place.icon ?? Laptop }];
   });
   const people = selected("people").filter(({ id }) => id !== "nobody");
   if (people.length > 0) {
@@ -63,6 +89,7 @@ export function pictureOf(reading: Reading, answers: Answers): SetupPictureModel
       title: people.length === 1 ? people[0].title : "Other people",
       detail: people.length === 1 ? undefined : people.map(({ title }) => title).join(", "),
       icon: Users,
+      needs: people.flatMap(({ id }) => wayInOf(id) ?? []),
     });
   }
   if (shows.length === 0) {

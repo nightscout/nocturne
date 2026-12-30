@@ -51,7 +51,7 @@ const chapter = (guide: SetupGuide, id: string) =>
   guide.plan.chapters.find((other) => other.id === id)!;
 
 function finish(guide: SetupGuide, id: string) {
-  for (const step of chapter(guide, id).steps) guide.finish(step.id);
+  for (const step of chapter(guide, id).steps) guide.finish(step);
 }
 
 describe("the way through the questions", () => {
@@ -162,6 +162,24 @@ describe("the picture of the setup", () => {
   });
 });
 
+it("knows what has alarms only when no question about it is open", () => {
+  const guide = new SetupGuide();
+  guide.answer("glucose", ["dexcom-g7"]);
+  expect(guide.stepReader.alarms).toBeUndefined();
+  guide.answer("insulin", ["pen"]);
+  expect(guide.stepReader.alarms).toEqual(["sensor"]);
+  guide.answer("insulin", ["pump"]);
+  guide.answer("pump", ["omnipod-5"]);
+  expect(guide.stepReader.alarms).toBeUndefined();
+  guide.answer("runner", ["loop"]);
+  expect(guide.stepReader.alarms).toEqual(["sensor", "pump", { app: "Loop" }]);
+  guide.answer("runner", ["SmartAdjust"]);
+  expect(guide.stepReader.alarms).toEqual(["sensor", "pump"]);
+  guide.answer("glucose", ["meter"]);
+  guide.answer("insulin", ["none"]);
+  expect(guide.stepReader.alarms).toEqual([]);
+});
+
 describe("an answer", () => {
   it("keeps the other answers, also the ones that do not apply for a while", () => {
     const guide = answered();
@@ -208,10 +226,10 @@ describe("a finished step", () => {
   it("finishes its part only with all the others, and a part that waits is not finished", () => {
     const guide = answered();
     const { steps } = chapter(guide, "site");
-    for (const { id } of steps.slice(1)) guide.finish(id);
+    for (const step of steps.slice(1)) guide.finish(step);
     expect(guide.finished(chapter(guide, "site"))).toBe(false);
-    guide.finish(steps[0].id);
-    guide.finish(steps[0].id);
+    guide.finish(steps[0]);
+    guide.finish(steps[0]);
     expect(guide.finished(chapter(guide, "site"))).toBe(true);
     expect(guide.done).toHaveLength(steps.length);
 

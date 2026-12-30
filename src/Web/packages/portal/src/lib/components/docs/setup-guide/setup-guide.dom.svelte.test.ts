@@ -58,11 +58,15 @@ it("has a page title for each screen, without the name of a person", () => {
   expect(front).not.toBe("");
   guide.answer("who", ["caregiver"]);
   guide.call("Zebedee");
-  const titles = ["#glucose", "#insulin", "#map"].map((hash) => {
+  guide.answer("glucose", ["dexcom-g7"]);
+  guide.answer("hosting", ["hosted"]);
+  const [step] = guide.plan.chapters[0].steps;
+  const hashes = [`#step/${step.id}`, `#stuck/${step.id}`, "#print"];
+  const titles = ["#glucose", "#insulin", "#map", ...hashes].map((hash) => {
     at(hash);
     return document.title;
   });
-  expect(new Set([front, ...titles]).size).toBe(4);
+  expect(new Set([front, ...titles]).size).toBe(7);
   expect(titles[0]).toContain("What measures their glucose?");
   expect(titles.join(" ")).not.toContain("Zebedee");
   at("");

@@ -1,63 +1,33 @@
-import { flushSync, mount, tick, unmount } from "svelte";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { goto } from "$app/navigation";
+import {
+  close,
+  control,
+  isOff,
+  opened,
+  press,
+  show as showScreen,
+  text,
+  type,
+} from "#lib/test-stubs/guide-screen.js";
 import { guide } from "./guide.svelte.js";
-import PlanMap from "./PlanMap.svelte";
 import QuestionScreen from "./QuestionScreen.svelte";
 import { noAnswerText } from "./questions.svelte.js";
 import type { QuestionId } from "./types.js";
 
-let screen: ReturnType<typeof mount> | undefined;
-
-function show(id: QuestionId) {
-  if (screen) void unmount(screen);
-  document.body.innerHTML = "";
-  screen = mount(QuestionScreen, { target: document.body, props: { id } });
-  flushSync();
-}
-
-const control = (name: string) =>
-  [...document.querySelectorAll<HTMLElement>("button, label, [role=radio]")].find((el) =>
-    el.textContent?.trim().startsWith(name)
-  );
-
-async function press(name: string) {
-  const found = control(name);
-  if (!found) throw new Error(`There is no ${name}`);
-  found.click();
-  flushSync();
-  await tick();
-}
-
-async function type(selector: string, value: string) {
-  const field = document.querySelector<HTMLInputElement>(selector)!;
-  field.value = value;
-  field.dispatchEvent(new Event("input", { bubbles: true }));
-  flushSync();
-  await tick();
-}
-
-const disabled = (name: string) => control(name)?.hasAttribute("disabled");
-const opened = () => vi.mocked(goto).mock.calls.map(([url]) => String(url).split("#")[1] ?? "");
-const text = () => document.body.textContent!.replace(/\s+/g, " ");
-
-// happy-dom has no animations, and no test here waits for one.
-Element.prototype.animate = () => ({ cancel() {}, currentTime: 0 }) as unknown as Animation;
+const show = (id: QuestionId) => showScreen(QuestionScreen, { id });
 
 beforeEach(() => {
   guide.clear();
   vi.mocked(goto).mockClear();
 });
 
-afterEach(() => {
-  if (screen) void unmount(screen);
-  screen = undefined;
-});
+afterEach(close);
 
 describe("a question", () => {
   it("goes on with an answer, and keeps it at once", async () => {
     show("glucose");
-    expect(disabled("Continue")).toBe(true);
+    expect(isOff("Continue")).toBe(true);
 
     await press("Dexcom G7");
     expect(guide.answers.glucose).toEqual(["dexcom-g7"]);
@@ -179,7 +149,7 @@ describe("a changed answer of a person who has a plan", () => {
     guide.answer("hosting", ["hosted"]);
     for (const id of guide.questions) if (!guide.answered(id)) guide.leaveOpen(id);
     guide.reachMap();
-    for (const step of guide.plan.chapters[0].steps) guide.finish(step.id);
+    for (const step of guide.plan.chapters[0].steps) guide.finish(step);
   });
 
   it("is held, says what it affects, and is dropped with the old answer", async () => {
@@ -219,23 +189,9 @@ describe("a changed answer of a person who has a plan", () => {
 
   it("can start from a question that was left open", async () => {
     show("people");
-    expect(disabled("Save this answer")).toBe(true);
+    expect(isOff("Save this answer")).toBe(true);
     await press("Leave it open");
     expect(guide.open).toContain("people");
     expect(opened()).toEqual(["map"]);
   });
-});
-
-it("shows the chapters of the plan, and leads to each open question", async () => {
-  guide.answer("glucose", ["dexcom-g7"]);
-  guide.answer("hosting", ["hosted"]);
-  guide.reachMap();
-  document.body.innerHTML = "";
-  screen = mount(PlanMap, { target: document.body });
-  flushSync();
-
-  const listed = [...document.querySelectorAll("ol > li")].map((li) => li.textContent?.trim());
-  expect(listed).toHaveLength(guide.plan.chapters.length);
-  await press(guide.question("insulin").title);
-  expect(opened()).toEqual(["insulin"]);
 });

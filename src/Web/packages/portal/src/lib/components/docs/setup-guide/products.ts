@@ -50,7 +50,12 @@ export type NeedId =
   | "amazon-developer"
   | "webhook-receiver"
   | "chat-account"
-  | "server-turned-on";
+  | "server-turned-on"
+  | "own-server"
+  | "new-server"
+  | "domain-name"
+  | "provider-account"
+  | "own-device";
 
 export type LimitId =
   | "late-data"
@@ -63,13 +68,12 @@ export type LimitId =
   | "not-checked";
 
 export type StepKind =
-  | "choose-hosting"
   | "prepare"
   | "sign-up-provider"
   | "get-domain"
   | "install-server"
   | "open-site"
-  | "start-first-run"
+  | "finish-first-run"
   | "connect-in-setup"
   | "connect-nightscout-in-setup"
   | "import-history"
@@ -92,9 +96,11 @@ export type StepKind =
   | "set-up-on-server"
   | "create-read-token"
   | "invite-member"
+  | "hand-over"
   | "create-guest-link"
   | "turn-on-public-link"
   | "make-clock"
+  | "open-clock"
   | "open-on-phone"
   | "open-guide"
   | "link-chat-account"
@@ -146,7 +152,7 @@ type Facts = Omit<
 
 const CHECKED: CheckedOn = "2026-12-29";
 
-const CONNECT = ["add-connector", "enter-account", "turn-on-connector"] as const;
+const CONNECT = ["add-connector", "enter-account", "turn-on-connector", "check-active"] as const;
 const SEND = ["create-app-token", "enter-site-in-app", "check-active"] as const;
 const SCAN = ["scan-code", "check-active"] as const;
 const READ = ["create-read-token", "enter-site-in-app"] as const;
@@ -430,7 +436,7 @@ const VIEWS = [
     searchTerms: ["bedside", "tablet", "nightstand"],
     platforms: ["Web"],
     role: "view",
-    steps: ["make-clock"],
+    steps: ["make-clock", "open-clock"],
     links: ["/docs/sharing/clock"],
     support: "supported",
     lastChecked: CHECKED,
@@ -539,7 +545,7 @@ const VIEWS = [
     searchTerms: ["Loop Follow"],
     platforms: [],
     role: "view",
-    steps: ["open-guide"],
+    steps: ["create-app-token", "enter-site-in-app"],
     links: [KEYS],
     support: "supported",
     lastChecked: CHECKED,

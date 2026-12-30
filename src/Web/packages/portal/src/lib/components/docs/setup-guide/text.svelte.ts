@@ -1,77 +1,15 @@
-import type { ChapterId } from "./plan.js";
-import type { LimitId, NeedId, OwnProductId, StepKind, Support } from "./products.js";
+import type { Chapter, ChapterId } from "./plan.js";
+import type { LimitId, NeedId, OwnProductId, Support } from "./products.js";
 
 /*
- * Every label of the guide is in this file. No test depends on the wording.
+ * The labels of the plan. What a step says is in steps.svelte.ts. No test depends on the wording.
  */
-
-/** `product` is the name of the product or follower app of the step, for a step that has one. */
-export function stepText(kind: StepKind, product = "Nocturne"): string {
-  const texts: Record<StepKind, string> = {
-    prepare: `Have this ready for ${product}.`,
-    "choose-hosting": "Select a managed service, or use your own server.",
-    "sign-up-provider":
-      "Select a provider and sign up. The provider gives you the address of your site.",
-    "get-domain": "Get a domain name and point it to your server.",
-    "install-server": "Install Nocturne on your server.",
-    "open-site": "Open your site and create your account.",
-    "start-first-run": "Start the first-run setup of Nocturne and answer its questions.",
-    "connect-in-setup": `In the first-run setup, select ${product} as the data source and follow the steps on the screen.`,
-    "connect-nightscout-in-setup":
-      "In the first-run setup, select to migrate your Nightscout data. Enter the address and the API secret. Nocturne then imports your history and continues to read from Nightscout.",
-    "import-history":
-      "Open Legacy > Move from Nightscout and import your history. The import only reads from Nightscout.",
-    "compare-days": "Compare some days that you know in Nocturne and in Nightscout.",
-    "connect-nightscout":
-      "In Site settings > Connectors & apps, add the Nightscout connector and turn it on. Do not change your apps yet.",
-    "add-connector": `In Site settings > Connectors & apps, add ${product}.`,
-    "enter-account": `Enter the details of your ${product} account.`,
-    "turn-on-connector": `Turn the ${product} connection on.`,
-    "turn-on-cgm-backfill":
-      "In the settings of the Glooko connector, open Advanced and turn on Include CGM backfill.",
-    "copy-mylife-history":
-      "While mylife Cloud answers, add the mylife connector and use Fill in missing history.",
-    "import-file": `In Site settings > Connectors & apps, open ${product} and import the file of your export.`,
-    "connect-google":
-      "In Site settings > Connectors & apps, open Google Health, select Connect Google Health, and select the data to import.",
-    "create-app-token": `In Site settings > Connectors & apps, create an API token for ${product}. Use one token for each app and phone.`,
-    "enter-site-in-app": `In ${product}, open the Nightscout settings. Enter the address of your Nocturne site and the token.`,
-    "scan-code": `In Site settings > Connectors & apps, add ${product} and scan the QR code with the app.`,
-    "check-active": `Make sure that ${product} shows Active in Site settings > Connectors & apps.`,
-    "skip-source-in-setup": "Continue the first-run setup without a data source.",
-    "enter-meter-value": "In the Treatment log, add a BG check with the last value of your meter.",
-    "check-glucose": "Make sure that your glucose shows in Nocturne.",
-    "set-up-on-server": `Set up ${product} on your server. You do this one time for all the people on the server.`,
-    "create-read-token": `Create an API token that can only read, for ${product}.`,
-    "invite-member":
-      "In Site settings > Sharing & privacy, create an invite and send the link to the person.",
-    "create-guest-link": "In Site settings > Sharing & privacy, create a guest link.",
-    "turn-on-public-link": "In Site settings > Sharing & privacy, turn on the public link.",
-    "make-clock": "In the Clock section, make a clock and open its link on the screen.",
-    "open-on-phone": "Open the address of your site on the phone, and sign in.",
-    "open-guide": `Follow the guide for ${product}.`,
-    "link-chat-account": `Link your ${product} account to your Nocturne account.`,
-    "make-alert-rule": "In Alerts, make an alert rule for each alarm that you want from Nocturne.",
-    "add-channel": `Add ${product} as a channel of the alert rule.`,
-    "test-rule": "Test each alert rule.",
-    "keep-device-alarms":
-      "Keep the alarms of your CGM app, pump and loop app on. Nocturne does not replace them.",
-    "check-nobody-uses-nightscout":
-      "Nightscout gets no new data from an app that you move. Make sure that each person, app and screen that used Nightscout now uses Nocturne.",
-    "check-every-app":
-      "Make sure that each app that sent data to Nightscout shows Active in Nocturne, and that each person who follows you can open Nocturne.",
-    "check-alerts": "Make sure that your alert rules in Nocturne reach you.",
-    "turn-off-nightscout-connector": "Turn the Nightscout connector off in Nocturne.",
-    "export-nightscout": "Export the database of Nightscout and keep the file.",
-    "stop-nightscout": "Stop the Nightscout site.",
-  };
-  return texts[kind];
-}
 
 /** `product` is the name of the product that needs it. */
 export function needText(need: NeedId, product: string): string {
   const texts: Record<NeedId, string> = {
-    "dexcom-share": "The Dexcom account that you use with the Dexcom app, with Share turned on",
+    "dexcom-share":
+      "A phone with the Dexcom app, and the user name and password of its Dexcom account",
     "librelinkup-follower":
       "A LibreLinkUp account that follows the sensor and shows its glucose. If LibreLinkUp shows no glucose, Nocturne gets none from it",
     "eversense-follower": "An Eversense NOW account that follows the person who wears the sensor",
@@ -82,10 +20,10 @@ export function needText(need: NeedId, product: string): string {
     "tidepool-account": "The Tidepool account",
     "gluroo-secret": "The Gluroo Global Connect secret",
     "nightscout-secret": "The address and the API secret of the Nightscout site",
-    "app-shows-glucose": `${product} on the phone, and it shows your glucose`,
+    "app-shows-glucose": `${product} on the phone, and it shows the glucose`,
     "other-nocturne-token": "The address of the other Nocturne site and an access token from it",
     "myfitnesspal-account": "The MyFitnessPal account",
-    "google-account": "The Google account that has your Google Health data",
+    "google-account": "The Google account that has the Google Health data",
     "oura-export": "A data export from Oura",
     "home-assistant-hacs": "Home Assistant with HACS",
     "amazon-developer": "An Amazon developer account, which is free",
@@ -93,6 +31,14 @@ export function needText(need: NeedId, product: string): string {
     "chat-account": "An account with the chat service",
     "server-turned-on":
       "The server must have this turned on. On your own server, you set it up first. With a managed service, ask your provider",
+    "own-server":
+      "A server where you can install software. For a server at home, also access to your router",
+    "new-server":
+      "Time to create a free server at Oracle Cloud, and a payment card. Oracle uses the card to verify your identity",
+    "domain-name": "A domain name, or a free one from DuckDNS",
+    "provider-account":
+      "The data for a new account with the provider, such as an email address. If the provider charges, also a way to pay",
+    "own-device": "Your own phone or computer, for your own sign-in",
   };
   return texts[need];
 }
@@ -125,15 +71,16 @@ export function supportText(support: Support): string {
   return texts[support];
 }
 
-export function chapterTitle(chapter: ChapterId): string {
+/** `moves` is for a person whose data goes to Nightscout now. */
+export function chapterTitle(chapter: ChapterId, moves = false): string {
   const texts: Record<ChapterId, string> = {
     "get-ready": "Get ready",
     site: "Create your Nocturne site",
     "first-reading": "See the first reading",
-    import: "Copy your history",
+    import: "Copy the history",
     "side-by-side": "Run Nightscout and Nocturne side by side",
-    glucose: "Get your glucose into Nocturne",
-    insulin: "Add your insulin and carbs",
+    glucose: moves ? "Move the glucose to Nocturne" : "Get the glucose into Nocturne",
+    insulin: moves ? "Move the insulin and carbs to Nocturne" : "Add the insulin and carbs",
     server: "Prepare your server",
     "more-data": "Add more data",
     followers: "Share with other people and screens",
@@ -141,6 +88,32 @@ export function chapterTitle(chapter: ChapterId): string {
     "turn-off-nightscout": "Turn Nightscout off",
   };
   return texts[chapter];
+}
+
+/** Why a person does not connect something that they selected. */
+export function coveredText(what: string, by: string): string {
+  return `${by} sends this data. You do not need to connect ${what}.`;
+}
+
+/** Why a chapter has nothing to do now. */
+export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFor">): string {
+  if (status === "needs-answer") return "It needs an answer first.";
+  const texts: Record<Chapter["waitsFor"][number], string> = {
+    glucose: "It waits for a way to get this glucose into Nocturne.",
+    "late-glucose": "It waits, because the glucose would then arrive late.",
+    insulin: "It waits, because Nocturne has no way to get this insulin yet.",
+    followers: "It waits, because a person or a screen can use only Nightscout for now.",
+    alerts: "It waits, because an alert can come only from Nightscout for now.",
+    "new-owner": "It waits for the new owner, who sets up the alerts first.",
+  };
+  return waitsFor[0] ? texts[waitsFor[0]] : "Nocturne has no way to get this data yet.";
+}
+
+/** For a sensor that no connector and no app of the guide is known to read. */
+export function noWayText(sensor: string, hasSite: boolean): string {
+  return hasSite
+    ? `Nobody checked yet that Nocturne can read the ${sensor} directly. Do not expect glucose from this sensor.`
+    : `Nobody checked yet that Nocturne can read the ${sensor} directly. You can set up a site now, but do not expect glucose from this sensor.`;
 }
 
 /** The names of the products that have no brand. */
