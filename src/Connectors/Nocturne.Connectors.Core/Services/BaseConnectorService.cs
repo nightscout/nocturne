@@ -823,6 +823,12 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     }
 
     /// <summary>
+    ///     Whether the connector stores <paramref name="record"/>. One it leaves out is stored already in a way the
+    ///     record's own id does not show.
+    /// </summary>
+    protected virtual bool Stores(TConfig config, object record) => true;
+
+    /// <summary>
     ///     Publishes one record type's batch through its <see cref="PublishRoutes"/> entry when the
     ///     type is active, reporting progress and recording the outcome through
     ///     <see cref="RecordPublishOutcome(SyncResult, SyncDataType, int, bool, string?)"/>.
@@ -847,8 +853,8 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
     ///     optional arguments. The batch is stamped, gated and counted as the route's would be.
     /// </param>
     /// <returns>
-    ///     Whether the batch reached the tenant. An inactive type, an empty batch and a rejected
-    ///     publish are alike <c>false</c>: no record was accepted in any of them.
+    ///     Whether the batch reached the tenant, or the connector stores none of it (<see cref="Stores"/>). An
+    ///     inactive type, an empty batch and a rejected publish are alike <c>false</c>: no record was accepted in any of them.
     /// </returns>
     protected async Task<bool> PublishRecordTypeAsync<T>(
         SyncResult result,
@@ -870,22 +876,44 @@ public abstract partial class BaseConnectorService<TConfig> : IConnectorService<
 
         if (!activeTypes.Contains(type)) return false;
 
-        if (records.Count == 0)
+        var stored = records.FindAll(record => Stores(config, record));
+        if (stored.Count == 0)
         {
             RecordPublishOutcome(result, type, 0, success: true);
-            return false;
+            return records.Count > 0;
         }
+
+        records = stored;
 
         await ReportSyncMessageAsync(SyncMessageType.PublishingDataType,
             new() { ["count"] = records.Count.ToString(), ["dataType"] = type.ToString() },
             cancellationToken);
 
-        var success = await DispatchAsync(route, records, config, false,
-            (publisher, resolved) => (publish ?? PublishOf(route))(publisher, records, ConnectorSource, resolved, cancellationToken),
-            origin,
-            publish is null ? RedateFor(route, records, cancellationToken) : null);
+        var success = await PublishApartAsync(records, config, origin, (part, given) => DispatchAsync(route, part, config, false,
+            (publisher, resolved) => (publish ?? PublishOf(route))(publisher, part, ConnectorSource, resolved, cancellationToken),
+            given,
+            publish is null ? RedateFor(route, part, cancellationToken) : null));
         RecordPublishOutcome(result, type, records.Count, success, context);
         return success;
+    }
+
+    /// <summary>
+    ///     The origin <paramref name="record"/> is published with, or null for that of the run: a source whose history is
+    ///     stored for the first time and one that is read on.
+    /// </summary>
+    protected virtual WriteOrigin? OriginOf(TConfig config, object record) => null;
+
+    /// <summary>
+    ///     Publishes <paramref name="records"/> through <paramref name="publish"/>, each with its own origin
+    ///     (<see cref="OriginOf"/>), those that are no news last. With an <paramref name="origin"/>, all under it.
+    /// </summary>
+    protected async Task<bool> PublishApartAsync<T>(
+        List<T> records, TConfig config, WriteOrigin? origin, Func<List<T>, WriteOrigin?, Task<bool>> publish) where T : class
+    {
+        var landed = true;
+        foreach (var part in records.GroupBy(record => origin ?? OriginOf(config, record)).OrderBy(part => part.Key is WriteOrigin.Backfill))
+            landed &= await publish([.. part], part.Key);
+        return landed;
     }
 
     /// <summary>

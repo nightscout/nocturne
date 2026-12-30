@@ -73,6 +73,9 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
     /// </summary>
     protected virtual TModel ForUpdate(TEntity stored, TModel record) => record;
 
+    /// <summary>The value of the column the history clamp reads for <paramref name="entity"/>, in Unix milliseconds.</summary>
+    protected abstract long RecencyMillsOf(TEntity entity);
+
     protected abstract IOrderedQueryable<TEntity> NewestFirst(IQueryable<TEntity> query);
 
     protected abstract IQueryable<TEntity> ObservedIn(IQueryable<TEntity> query, DateTime from, DateTime to);
@@ -132,7 +135,8 @@ public abstract class HealthSeriesRepository<TModel, TEntity> : IHealthSeriesRep
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
 
-        var plan = await HealthSeriesUpsertPlan.CreateAsync(db, records, ToEntity, Apply, ct);
+        var plan = await HealthSeriesUpsertPlan.CreateAsync(db, records, ToEntity, Apply, RecencyMillsOf, ct);
+        plan.ThrowIfOnlyRefused();
         var toInsert = plan.Inserted.ToList();
         var written = 0;
         if (toInsert.Count > 0 && ArrayInsertScope.IsOpen)

@@ -243,7 +243,7 @@ public partial class TenantOverviewServiceTests
         var empty = await ReadAsync(service, subjectId, new PeopleQuery("   ", [], null));
         var fixedSet = await ReadAsync(service, subjectId, new PeopleQuery("", [], null), OverviewRuleSet.Fixed);
 
-        empty.Should().BeEquivalentTo(none, o => o.WithStrictOrdering());
+        empty.Should().BeEquivalentTo(none, o => o.WithStrictOrdering().Excluding(r => r.ServerMills));
         none.Tenants.Select(t => t.Slug).Should().Equal("ruled", "stale", "calm");
         rules.FactsBegunFor.Should().OnlyContain(facts => facts.Count == 0);
         rules.Begun.Should().Be(2, "a fixed read with an empty query judges nothing");

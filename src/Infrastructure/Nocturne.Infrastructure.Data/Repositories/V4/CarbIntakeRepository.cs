@@ -467,7 +467,7 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
         await using var ctx = await ContextFactory.CreateAsync(ct);
         return await ctx.CarbIntakes.AsNoTracking()
             .Where(e => e.DataSource == dataSource && e.LegacyId != null)
-            .Select(e => new KeyedCarbs(e.LegacyId!, e.Timestamp, e.Carbs))
+            .Select(e => new KeyedCarbs(e.LegacyId!, e.Timestamp, e.Carbs, e.SyncIdentifier))
             .ToListAsync(ct);
     }
 

@@ -4,6 +4,7 @@ import {
   type ConnectorId,
   type UploaderId,
 } from "@nocturne/api-client/data-sources";
+import { findSourceFacts } from "./setup-sources.js";
 
 /*
  * The plan that the setup guide of the docs hands to `/setup`. The guide and the app both import
@@ -52,6 +53,42 @@ export const PLAN_PRODUCT_IDS: readonly PlanProductId[] = [
   ...PLAN_VIEW_IDS,
   ...PLAN_ALERT_IDS,
 ];
+
+/** Setup has no step for these. */
+export const PLAN_IDS_WITHOUT_STEP: ReadonlySet<PlanProductId> = new Set([
+  "googlehealth",
+  "oura",
+  "clock",
+  "phone-browser",
+  "browser-extension",
+  "windows-widget",
+  "windows-tray",
+  "pebble",
+  "alexa",
+  "sugarmate",
+  "sugarpixel",
+  "nightwatch",
+  "loopfollow",
+  "sms",
+  "imessage",
+  "google-chat",
+  "ms-teams",
+]);
+
+/**
+ * Whether setup has a step for a plan, so that a link with it is of use. The plan names no source
+ * that another one covers. With Nightscout in it, only the guide moves an app that sends data, and
+ * the first run of a site is the only place that connects Nightscout itself.
+ */
+export function planHasStep(ids: readonly PlanProductId[], siteReady: boolean): boolean {
+  const moves = ids.includes("nightscout");
+  return ids.some(
+    (id) =>
+      !PLAN_IDS_WITHOUT_STEP.has(id) &&
+      !(moves && findSourceFacts(id)?.role === "app") &&
+      !(siteReady && id === "nightscout")
+  );
+}
 
 const PARAMETER = "plan";
 const SEPARATOR = ".";

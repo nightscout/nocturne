@@ -211,9 +211,8 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             // By the id the client named, which may be one of a meal's carbs alone. A treatment found by its time is named
             // by its own row, as reads can serve it under the id of another source's copy.
             var target = string.IsNullOrEmpty(treatment.Id) ? existingTreatment.RecordId?.ToString() ?? existingId : treatment.Id;
-            // The match does not compare the amounts of one uploader's documents.
             processedTreatment.LeavesCarbs = string.IsNullOrEmpty(treatment.Id)
-                && TreatmentFallbackKey.LeavesCarbs(processedTreatment) && existingTreatment.Insulin == processedTreatment.Insulin;
+                && TreatmentFallbackKey.LeavesCarbsOf(processedTreatment, existingTreatment);
             Treatment? replaced;
             try
             {
@@ -234,6 +233,10 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
             treatment.Id = target;
         }
+
+        if (existingTreatment is null && string.IsNullOrEmpty(treatment.Id)
+            && await ReplaceHiddenAsync(processedTreatment, sent, cancellationToken) is { } hidden)
+            return hidden;
 
         // Route through TreatmentService which handles StateSpan creation for temp basals
         var created = await _treatmentService.CreateTreatmentsAsync(
@@ -395,7 +398,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
             var stored = await _treatmentService.GetTreatmentToEditAsync(id, cancellationToken);
             if (stored is not null)
-                stored = await UploadBesideDoseAsync(stored, treatment.EventType, cancellationToken) ?? stored;
+                stored = await _treatmentService.GetUploadBesideDoseAsync(stored, treatment.EventType, cancellationToken) ?? stored;
             if (stored is null && treatment.IsValid == false)
                 return ImmutableFieldRefusal("isValid");
 
@@ -571,7 +574,7 @@ public class TreatmentsController : BaseV3Controller<Treatment>
             return this.ForbiddenForScope(missingScope);
 
         if (patchData.ValueKind == JsonValueKind.Object && patchData.TryGetProperty("eventType", out var sentType) && sentType.ValueKind == JsonValueKind.String)
-            stored = await UploadBesideDoseAsync(stored, sentType.GetString(), cancellationToken) ?? stored;
+            stored = await _treatmentService.GetUploadBesideDoseAsync(stored, sentType.GetString(), cancellationToken) ?? stored;
 
         if (UnwrittenUpdateAnswer(
                 V3Collection.Treatments, patchData, ToV3Document(stored, stored.Id), id, replace: false) is { } answer)
@@ -597,58 +600,44 @@ public class TreatmentsController : BaseV3Controller<Treatment>
 
     #region Helper Methods
 
-    /// <summary><see cref="ITreatmentService.GetUploadBesideDoseAsync"/>, for a stored treatment and an event type sent.</summary>
-    private async Task<Treatment?> UploadBesideDoseAsync(Treatment stored, string? eventType, CancellationToken ct) =>
-        eventType is not null && stored.EventType != eventType && (stored.Insulin is > 0 || TreatmentFallbackKey.HoldsFood(stored))
-            ? await _treatmentService.GetUploadBesideDoseAsync(stored, eventType, ct)
-            : null;
-
     /// <summary>The upload <paramref name="id"/> names, as one of <paramref name="eventType"/> where it is.</summary>
     private async Task<Treatment?> FindUploadAsync(string id, string? eventType, CancellationToken ct) =>
         await _treatmentService.GetUploadedTreatmentAsync(id, ct) is { } upload
-            ? await UploadBesideDoseAsync(upload, eventType, ct) ?? upload
+            ? await _treatmentService.GetUploadBesideDoseAsync(upload, eventType, ct) ?? upload
             : null;
 
-    /// <summary>The first upload of <paramref name="stored"/> that <paramref name="treatment"/> repeats with its dose, or null.</summary>
-    private async Task<Treatment?> FindUploadBesideDoseAsync(
-        Treatment treatment, IEnumerable<Treatment> stored, CancellationToken ct)
-    {
-        var asServed = treatment.ShallowCopy();
-        foreach (var dose in stored)
-        {
-            asServed.EventType = dose.EventType;
-            if (TreatmentFallbackKey.IsSameV3Document(asServed, dose)
-                && await UploadBesideDoseAsync(dose, treatment.EventType, ct) is { } upload)
-                return upload;
-        }
-
-        return null;
-    }
-
     /// <summary>The stored treatment a create is of: the one its id names, else the one it is a repeat of.</summary>
-    private async Task<Treatment?> FindStoredAsync(Treatment treatment, CancellationToken ct)
+    private Task<Treatment?> FindStoredAsync(Treatment treatment, CancellationToken ct) =>
+        string.IsNullOrEmpty(treatment.Id)
+            ? _treatmentService.FindRepeatedDocumentAsync(treatment, ct)
+            : FindUploadAsync(treatment.Id, treatment.EventType, ct);
+
+    /// <summary>
+    /// The answer to a create that repeats a treatment the caller's history clamp hides, or null when it repeats none. It is
+    /// the answer for a shown one, but does not say when the hidden one was stored or last written.
+    /// </summary>
+    private async Task<ActionResult?> ReplaceHiddenAsync(Treatment treatment, JsonElement sent, CancellationToken ct)
     {
-        if (!string.IsNullOrEmpty(treatment.Id))
-            return await FindUploadAsync(treatment.Id, treatment.EventType, ct);
-
-        // A time and an event type name no treatment to delete (V1 TreatmentsController.ReplaceSameEventAsync).
-        if (treatment.IsValid == false || treatment.Mills <= 0 || !RepresentableInstant.Holds(treatment.Mills))
-            return null;
-
-        var typed = treatment.ShallowCopy();
-        typed.EventType = UntypedTreatment.TypeOf(treatment);
-        var uploads = await _treatmentService.GetUploadsAtAsync(treatment.Mills, ct);
-        if (uploads.Count == 0)
-            return null;
-
-        var ofTheApp = TreatmentFallbackKey.OfTheApp(typed, uploads);
-        var own = await FindUploadBesideDoseAsync(typed, ofTheApp, ct)
-            ?? ofTheApp.FirstOrDefault(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
-            ?? await FindUploadBesideDoseAsync(typed, uploads.OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored)), ct);
-        return own ?? (await _treatmentService.GetTreatmentsByRangeAsync(treatment.Mills, treatment.Mills, ct))
-            .Where(stored => TreatmentFallbackKey.IsSameV3Document(typed, stored))
-            .OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored))
-            .FirstOrDefault();
+        ActionResult? refused = null;
+        try
+        {
+            var replaced = await _treatmentService.ReplaceHiddenDocumentAsync(treatment, stored =>
+            {
+                var unstamped = stored.ShallowCopy();
+                unstamped.SrvModified = null;
+                unstamped.SrvCreated = null;
+                var answer = UnwrittenUpdateAnswer(
+                    V3Collection.Treatments, sent, ToV3Document(unstamped, stored.Id), stored.Id!, replace: true, deduplication: true);
+                if (answer is not null && TreatmentFallbackKey.IsSameUploader(treatment, stored))
+                    refused = answer;
+                return answer is null;
+            }, ct);
+            return replaced is null ? refused : V3Deduplicated(replaced.Id, srvModified: null);
+        }
+        catch (TreatmentRefusedException ex)
+        {
+            return TreatmentRefused(ex.Message);
+        }
     }
 
     /// <summary>Stores a replace of a document that is not there under the id its path names, as Nightscout does.</summary>

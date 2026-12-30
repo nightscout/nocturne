@@ -101,11 +101,11 @@ public interface IConnectorFoodEntryService
     );
 
     /// <summary>
-    /// Erases the entries of <paramref name="connectorSource"/>
+    /// Erases the entries of <paramref name="connectorSource"/>, or those consumed from <paramref name="since"/> on,
     /// (<see cref="IConnectorFoodEntryRepository.PurgeSourceAsync"/>) and withdraws the match suggestions
     /// <paramref name="userId"/> has for them.
     /// </summary>
     /// <returns>How many entries were erased.</returns>
     Task<int> PurgeSourceAsync(
-        string? userId, string connectorSource, bool keepOut, CancellationToken cancellationToken = default);
+        string? userId, string connectorSource, bool keepOut, DateTime? since = null, CancellationToken cancellationToken = default);
 }

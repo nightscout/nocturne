@@ -71,8 +71,11 @@ public sealed class OuraImportService(
 
     /// <remarks>Heart rate and steps carry the data source id and go with the source purge; only sleep is left to this.</remarks>
     async Task<IReadOnlyDictionary<string, long>> IConnectorDataPurge.PurgeAsync(
-        bool allowReimport, IAuditContext auditContext, CancellationToken ct)
+        bool allowReimport, IAuditContext auditContext, DateTime? from, CancellationToken ct)
     {
+        if (from is not null)
+            throw new NotSupportedException("This connector's records are deleted whole.");
+
         var scope = $"data_source={DataSources.OuraConnector}";
         var deleted = await sleepSessions.DeleteSourceAppAsync(
             SleepSource.Oura, OuraExportArchive.SourceApp, auditContext, scope, ct);

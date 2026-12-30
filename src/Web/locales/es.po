@@ -2622,6 +2622,7 @@ msgstr "<0/> Descargando..."
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/wrapped/engine/StoryPlayer.svelte
+#: src/lib/setup-plan/PlanQuestion.svelte
 msgid "Close"
 msgstr "Cerrar"
 
@@ -7142,6 +7143,7 @@ msgstr "Capturas de pantalla ({0})"
 #~ msgstr "Información de diagnóstico"
 
 #: ../portal/src/lib/components/docs/install/CopyKeysFile.svelte
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
 #: ../portal/src/lib/components/docs/setup-guide/StuckHelp.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
@@ -9306,6 +9308,7 @@ msgstr "Unirse a Nocturne"
 msgid "<0/> Tools"
 msgstr "<0/> Herramientas"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 msgid "Name your instance"
 msgstr "Pon nombre a tu instancia"
@@ -9314,6 +9317,7 @@ msgstr "Pon nombre a tu instancia"
 msgid "Instance"
 msgstr "Instancia"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/routes/(unauthenticated)/setup/SetupWizard.svelte
 msgid "Create your account"
 msgstr "Crea tu cuenta"
@@ -14921,6 +14925,7 @@ msgstr "{0} U de insulina"
 #: src/lib/components/alerts/in-app-alarm/InAppAlarmContacts.svelte
 #: src/lib/components/support/IssueCreatorDialog.svelte
 #: src/lib/config/connector-property-labels.svelte.ts
+#: src/lib/setup-plan/plan-meaning.svelte.ts
 msgid "Email"
 msgstr "Correo electrónico"
 
@@ -15279,7 +15284,7 @@ msgstr "Raspberry Pi"
 msgid "Troubleshooting"
 msgstr "Resolución de problemas"
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
 #: ../portal/src/routes/docs/installation/+page.svelte
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
 #: ../portal/src/routes/docs/installation/portainer/+page.svelte
@@ -15327,7 +15332,7 @@ msgstr "Próximamente habrá guías para GCP, Azure, Heroku y otras plataformas 
 msgid "Windows / macOS"
 msgstr "Windows / macOS"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Needs.svelte
 msgid "A running Portainer instance (Community or Business Edition)"
 msgstr "Una instancia de Portainer en ejecución (Community o Business Edition)"
 
@@ -18073,7 +18078,8 @@ msgstr "Omnipod"
 #~ msgid "GlucoTracker"
 #~ msgstr "GlucoTracker"
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 #: ../portal/src/routes/docs/installation/+page.svelte
 msgid "Home Assistant"
 msgstr "Home Assistant"
@@ -19236,18 +19242,18 @@ msgstr "Descarga <0/> del repositorio de Nocturne en <1/>. <2><0>Ver bootstrap-r
 msgid "For deployments that use a managed PostgreSQL service or an existing shared database server instead of Nocturne's bundled Postgres container."
 msgstr "Para despliegues que usan un servicio PostgreSQL gestionado o un servidor de base de datos compartido existente en lugar del contenedor Postgres incluido con Nocturne."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Needs.svelte
 msgid "Docker Engine 24+ and Docker Compose 2.23.1+"
 msgstr "Docker Engine 24+ y Docker Compose 2.23.1+"
 
 #~ msgid "A domain with a DNS <0>A</0> record pointing at your server (<1/>), plus a wildcard <2>A</2> record (<3/>) to run more than one tenant."
 #~ msgstr "Un dominio con un registro DNS <0>A</0> apuntando a tu servidor (<1/>), más un registro comodín <2>A</2> (<3/>) para ejecutar más de un inquilino."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Needs.svelte
 msgid "Ports <0/> and <1/> open to the internet for automatic TLS certificates."
 msgstr "Puertos <0/> y <1/> abiertos a Internet para obtener certificados TLS automáticos."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/FillForm.svelte
 msgid "Navigate to <0>App Templates</0> in the sidebar."
 msgstr "Ve a <0>Plantillas de aplicaciones</0> en la barra lateral."
 
@@ -21922,7 +21928,7 @@ msgstr "Tema"
 #~ msgid "Option 1: upgrade the account to Pay As You Go (recommended)"
 #~ msgstr "Opción 1: actualizar la cuenta a Pay As You Go (recomendada)"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "In the Oracle console, open <0>Billing & Cost Management</0>, then <1>Upgrade and Manage Payment</1>, and choose Pay As You Go. Your card is already on file from sign-up. Always Free resources stay free after the upgrade, and Oracle's own terms exempt Pay As You Go accounts from idle reclamation. Everything this installer creates is within the free allowance, so the upgrade does not by itself cost anything."
 msgstr "En la consola de Oracle, abre <0>Facturación y gestión de costes</0>, después <1>Actualizar y gestionar el pago</1> y elige Pay As You Go. Tu tarjeta ya está registrada desde el alta. Los recursos Always Free siguen siendo gratuitos después de la actualización y las propias condiciones de Oracle eximen a las cuentas Pay As You Go de la recuperación por inactividad. Todo lo que crea este instalador está dentro de la asignación gratuita, por lo que la actualización no cuesta nada por sí sola."
 
@@ -21941,30 +21947,30 @@ msgstr "En la consola de Oracle, abre <0>Facturación y gestión de costes</0>, 
 #~ msgid "Work is contributed anonymously by default. To count it towards a team, add <0/> as well. Trial accounts cannot be charged, but the installer still creates the spending alert in case the account is upgraded later."
 #~ msgstr "El trabajo se aporta de forma anónima por defecto. Para que cuente para un equipo, añade también <0/>. Las cuentas de prueba no pueden recibir cargos, pero el instalador sigue creando la alerta de gasto por si la cuenta se actualiza más adelante."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Keep the run alive if Cloud Shell disconnects"
 msgstr "Mantener la ejecución activa si Cloud Shell se desconecta"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Cloud Shell closes idle sessions, which stops the installer part-way. Run <0/> first and the run survives a dropped connection. Detach with Ctrl-B then D, and come back to it with <1/>."
 msgstr "Cloud Shell cierra las sesiones inactivas, lo que detiene el instalador a mitad de proceso. Ejecuta primero <0/> y la ejecución sobrevivirá a una desconexión. Desacóplate con Ctrl-B y después D, y vuelve con <1/>."
 
 #~ msgid "Sets up a spending alert that emails you if the account is ever charged, and a quota policy that stops the account creating anything outside the Always Free compute shapes"
 #~ msgstr "Configura una alerta de gasto que te envía un correo si alguna vez se cobra algo en la cuenta y una política de cuota que impide crear recursos fuera de las formas de cómputo Always Free"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Creates a virtual network with ports 80 and 443 open, in your home region"
 msgstr "Crea una red virtual con los puertos 80 y 443 abiertos en tu región principal"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Reserves a public IP address so it never changes"
 msgstr "Reserva una dirección IP pública para que nunca cambie"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Generates an SSH key in your Cloud Shell home if you do not have one"
 msgstr "Genera una clave SSH en tu directorio de Cloud Shell si aún no tienes una"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Starts an Ampere A1 server with 1 core and 6 GB of memory, half the Always Free allowance, retrying when Oracle has no free capacity"
 msgstr "Inicia un servidor Ampere A1 con 1 núcleo y 6 GB de memoria, la mitad de la asignación Always Free, reintentando cuando Oracle no tiene capacidad gratuita"
 
@@ -21974,24 +21980,24 @@ msgstr "Inicia un servidor Ampere A1 con 1 núcleo y 6 GB de memoria, la mitad d
 #~ msgid "On the server: opens the firewall, installs Docker, downloads the Nocturne release bundle, generates the database passwords and starts everything once DNS resolves, checking each of these again on every run"
 #~ msgstr "En el servidor: abre el cortafuegos, instala Docker, descarga el paquete de Nocturne, genera las contraseñas de la base de datos e inicia todo cuando el DNS se resuelve, comprobando cada uno de estos pasos en cada ejecución"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "What the script does"
 msgstr "Qué hace el script"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "If Oracle has no free capacity"
 msgstr "Si Oracle no tiene capacidad gratuita"
 
 #~ msgid "Ampere A1 servers are popular and regions often run out. The installer tries every availability domain in your region and keeps retrying for 30 minutes. It already asks for the smallest size the installer offers, 1 core and 6 GB, so there is nothing smaller to fall back to. If it gives up, run the command again later: it remembers your domain, so the command no longer needs it, and everything already created is reused. Upgrading to Pay As You Go also tends to end these errors, since paying accounts are served first when servers are scarce."
 #~ msgstr "Los servidores Ampere A1 son populares y las regiones se quedan sin capacidad a menudo. El instalador prueba todos los dominios de disponibilidad de tu región y sigue reintentando durante 30 minutos. Ya solicita el tamaño más pequeño que ofrece, 1 núcleo y 6 GB, así que no hay nada menor a lo que recurrir. Si se rinde, vuelve a ejecutar el comando más tarde: recuerda tu dominio, por lo que ya no necesitas incluirlo, y reutiliza todo lo que ya se haya creado. Actualizar a Pay As You Go también suele acabar con estos errores, porque las cuentas de pago tienen prioridad cuando escasean los servidores."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "To have it keep trying for longer instead of re-running by hand:"
 msgstr "Para que siga intentándolo durante más tiempo en vez de volver a ejecutarlo manualmente:"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "If anything goes wrong, run it again"
 msgstr "Si algo sale mal, vuelve a ejecutarlo"
 
@@ -22027,8 +22033,8 @@ msgstr "Para eliminarlo todo, termina la instancia en la consola de Oracle y des
 msgid "Run Nocturne on Oracle Cloud's Always Free tier. One command in the browser sets up the server, the network, HTTPS and Nocturne itself. No SSH or Docker knowledge needed."
 msgstr "Ejecuta Nocturne en el nivel Always Free de Oracle Cloud. Un comando en el navegador configura el servidor, la red, HTTPS y el propio Nocturne. Sin necesidad de conocimientos de SSH ni Docker."
 
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/PartNeeds.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
 msgid "What you need"
 msgstr "Qué necesitas"
 
@@ -22041,7 +22047,7 @@ msgstr "Qué necesitas"
 #~ msgid "The same works for a domain you already own if its DNS is hosted at deSEC. If it is hosted elsewhere, you add two records by hand in Step 3."
 #~ msgstr "Lo mismo funciona para un dominio que ya tengas si su DNS está alojado en deSEC. Si está alojado en otro sitio, añades dos registros manualmente en el paso 3."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
 msgid "Before you start: keeping it free"
 msgstr "Antes de empezar: mantenerlo gratis"
 
@@ -22051,17 +22057,14 @@ msgstr "Antes de empezar: mantenerlo gratis"
 #~ msgid "Pay As You Go suits most people: it is a single change in the Oracle console, adds nothing to the server, and paying accounts are served first when Ampere capacity is scarce. The trade-off is that the card already on file <0>can</0> be charged if anything outside the free allowance is ever created. Choose Folding@home instead if you would rather the account stay a trial that cannot be billed at all, and you do not mind a second piece of software with network access on the server that holds your health data."
 #~ msgstr "Pay As You Go es adecuado para la mayoría: es un único cambio en la consola de Oracle, no añade nada al servidor y las cuentas de pago tienen prioridad cuando escasea la capacidad Ampere. La contrapartida es que la tarjeta registrada <0>puede</0> recibir cargos si alguna vez se crea algo fuera de la asignación gratuita. Elige Folding@home en su lugar si prefieres que la cuenta siga siendo de prueba y no pueda facturarse, y no te importa que haya un segundo software con acceso de red en el servidor que contiene tus datos de salud."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "Step 1: Open Cloud Shell"
-msgstr "Paso 1: Abrir Cloud Shell"
+#~ msgid "Step 1: Open Cloud Shell"
+#~ msgstr "Paso 1: Abrir Cloud Shell"
 
 #~ msgid "Sign in to the <0>Oracle Cloud console</0> and click the terminal icon in the top-right toolbar, labelled <1>Developer tools</1>, then <2>Cloud Shell</2>. A terminal opens at the bottom of the page. It is already signed in as you, so there is nothing to install or configure."
 #~ msgstr "Inicia sesión en la <0>consola de Oracle Cloud</0> y haz clic en el icono de terminal de la barra superior derecha, llamado <1>Herramientas para desarrolladores</1>, y después en <2>Cloud Shell</2>. Se abrirá una terminal en la parte inferior de la página. Ya está autenticada como tú, así que no hay nada que instalar ni configurar."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "Step 2: Run the installer"
-msgstr "Paso 2: Ejecutar el instalador"
+#~ msgid "Step 2: Run the installer"
+#~ msgstr "Paso 2: Ejecutar el instalador"
 
 #~ msgid "Paste this into Cloud Shell, replacing <0/> with your domain. Nocturne will answer on that name and every site you create gets a subdomain under it, so pick something you are happy to keep. If you chose Folding@home above, add <1/> in front."
 #~ msgstr "Pega esto en Cloud Shell sustituyendo <0/> por tu dominio. Nocturne responderá en ese nombre y cada sitio que crees recibirá un subdominio bajo él, así que elige uno que quieras conservar. Si elegiste Folding@home arriba, añade <1/> delante."
@@ -22069,9 +22072,8 @@ msgstr "Paso 2: Ejecutar el instalador"
 #~ msgid "Early on it asks for a deSEC token. <0>Nothing appears on screen as you paste it</0> — the token is hidden, and the installer tells you how many characters it read so you can see the paste landed. If deSEC does not accept it you can paste another. Press Enter with nothing pasted and it prints two records for you to create by hand instead. Either way it keeps working while the server boots, and waits for the records before it requests certificates."
 #~ msgstr "Al principio te pide un token de deSEC. <0>No aparece nada en pantalla mientras lo pegas</0>: el token está oculto y el instalador te dice cuántos caracteres leyó para que sepas que se pegó. Si deSEC no lo acepta, puedes pegar otro. Pulsa Intro sin pegar nada y te mostrará dos registros para que los crees manualmente. En ambos casos sigue trabajando mientras arranca el servidor y espera a los registros antes de solicitar certificados."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "Step 3: Add the DNS records"
-msgstr "Paso 3: Añadir los registros DNS"
+#~ msgid "Step 3: Add the DNS records"
+#~ msgstr "Paso 3: Añadir los registros DNS"
 
 #~ msgid "Skip this step if you gave the installer a deSEC token. Otherwise, at your domain provider, create two <0>A</0> records pointing at the IP address the script printed:"
 #~ msgstr "Omite este paso si proporcionaste al instalador un token de deSEC. En caso contrario, crea en tu proveedor de dominio dos registros <0>A</0> que apunten a la dirección IP que mostró el script:"
@@ -22079,9 +22081,8 @@ msgstr "Paso 3: Añadir los registros DNS"
 #~ msgid "The second one is a wildcard. It makes every site's subdomain resolve without a record each. If you use Cloudflare, leave the proxy off for both records, shown as a grey cloud. Cloudflare's proxy cannot carry the certificates Nocturne issues for its own subdomains."
 #~ msgstr "El segundo es un comodín. Hace que el subdominio de cada sitio se resuelva sin necesitar un registro individual. Si usas Cloudflare, deja el proxy desactivado para ambos registros, mostrado como nube gris. El proxy de Cloudflare no puede transportar los certificados que Nocturne emite para sus propios subdominios."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "Step 4: Create your first site"
-msgstr "Paso 4: Crear tu primer sitio"
+#~ msgid "Step 4: Create your first site"
+#~ msgstr "Paso 4: Crear tu primer sitio"
 
 #~ msgid "Once the script reports that Nocturne is answering, open <0/> in a browser. You are taken to the setup page to name your first site and register a passkey, which is your phone's or computer's built-in unlock. Register a second device as soon as you can, because there is no password to fall back on."
 #~ msgstr "Cuando el script indique que Nocturne responde, abre <0/> en un navegador. Se te llevará a la página de configuración para poner nombre a tu primer sitio y registrar una clave de acceso, que usa el desbloqueo integrado de tu teléfono u ordenador. Registra un segundo dispositivo en cuanto puedas, porque no hay contraseña alternativa."
@@ -23116,11 +23117,11 @@ msgstr "<0/> · Por {0}"
 #~ msgid "Leave Discord, Telegram, Slack, and WhatsApp fields blank if you don't need them. They can be configured later by updating the stack."
 #~ msgstr "Deja en blanco los campos de Discord, Telegram, Slack y WhatsApp si no los necesitas. Puedes configurarlos más adelante actualizando el stack."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Deploy.svelte
 msgid "In Portainer, go to <0>Stacks › Add stack</0>. Name it <1/> and select <2>Web editor</2>."
 msgstr "En Portainer, ve a <0>Stacks › Añadir stack</0>. Ponle el nombre <1/> y selecciona <2>Editor web</2>."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/AddTemplate.svelte
 msgid "In Portainer, go to <0>Settings › App Templates</0> and set the URL to:"
 msgstr "En Portainer, ve a <0>Ajustes › Plantillas de aplicaciones</0> y establece la URL en:"
 
@@ -25107,6 +25108,7 @@ msgstr "Watchtower está incluido y comprueba diariamente si hay actualizaciones
 #~ msgstr ""
 
 #: ../portal/src/lib/components/docs/install/DuckDnsSteps.svelte
+#: ../portal/src/lib/components/docs/install/home-assistant/DuckDns.svelte
 msgid "Sign in at duckdns.org with one of the accounts it offers, such as GitHub or Google."
 msgstr "Inicia sesión en duckdns.org con una de las cuentas disponibles, como GitHub o Google."
 
@@ -25126,7 +25128,7 @@ msgstr "Copia el <0>token</0> que aparece en la parte superior de la página. Ti
 #~ msgid "The client runs at the lowest priority the system has, so Nocturne and its alarms always come first. To choose this option, add <0/> to the command in <1>Step 2</1>:"
 #~ msgstr "El cliente se ejecuta con la prioridad más baja del sistema, de modo que Nocturne y sus alarmas siempre tienen preferencia. Para elegir esta opción, añade <0/> al comando del <1>Paso 2</1>:"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "Work is contributed anonymously by default. To count it towards a team, add <0/> as well. Always Free accounts cannot be charged, but the installer still creates the spending alert in case the account is upgraded later."
 msgstr "El trabajo se aporta de forma anónima de manera predeterminada. Para atribuirlo a un equipo, añade también <0/>. Las cuentas Always Free no pueden recibir cargos, pero el instalador crea igualmente una alerta de gasto por si se amplía la cuenta."
 
@@ -25144,8 +25146,7 @@ msgstr "Para actualizar Caddy y Postgres, ejecuta <0/> en el servidor."
 #~ msgid "Nothing backs up your data automatically. In the Oracle console, under Block Storage, you can take a backup of the server's boot volume at any time. The free tier includes five volume backups, so take them by hand and delete old ones rather than attaching a scheduled policy, which would keep more than five and be charged."
 #~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
 msgid "No domain yet? Get one from DuckDNS"
 msgstr "¿Todavía no tienes dominio? Consigue uno en DuckDNS"
 
@@ -25170,9 +25171,8 @@ msgstr "¿Todavía no tienes dominio? Consigue uno en DuckDNS"
 #~ msgid "Skip this step if you gave the installer a DuckDNS token. For a DuckDNS name without one, sign in at duckdns.org, put the IP address the script printed into the <0>current ip</0> box next to your name and click <1>update ip</1>. For any other domain, create two <2>A</2> records at your domain provider, pointing at that address:"
 #~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "Once the script reports that Nocturne is answering, open <0/> in a browser. You are taken to the setup page to name your first site and create the owner account, with a passkey or a sign-in provider. A passkey is your phone's or computer's built-in unlock. If you choose one, register a second device as soon as you can, because there is no password to fall back on."
-msgstr "Cuando el script indique que Nocturne responde, abre <0/> en un navegador. Accederás a la página de configuración para dar nombre al primer sitio y crear la cuenta propietaria, con una clave de acceso o un proveedor de inicio de sesión. Una clave de acceso utiliza el desbloqueo integrado del teléfono o del ordenador. Si eliges esta opción, registra cuanto antes un segundo dispositivo, porque no habrá una contraseña alternativa."
+#~ msgid "Once the script reports that Nocturne is answering, open <0/> in a browser. You are taken to the setup page to name your first site and create the owner account, with a passkey or a sign-in provider. A passkey is your phone's or computer's built-in unlock. If you choose one, register a second device as soon as you can, because there is no password to fall back on."
+#~ msgstr "Cuando el script indique que Nocturne responde, abre <0/> en un navegador. Accederás a la página de configuración para dar nombre al primer sitio y crear la cuenta propietaria, con una clave de acceso o un proveedor de inicio de sesión. Una clave de acceso utiliza el desbloqueo integrado del teléfono o del ordenador. Si eliges esta opción, registra cuanto antes un segundo dispositivo, porque no habrá una contraseña alternativa."
 
 #~ msgid "Based on {0} {1} of data ({2} recommended)"
 #~ msgstr ""
@@ -30352,7 +30352,7 @@ msgstr "No se ha podido cargar el contenido"
 msgid "Portainer's stack editor and app template use the default named Docker volume. Portainer does not apply Compose override files. To put PostgreSQL data in a host directory, deploy the Docker Compose bundle from the command line with both <0/> and <1/>. See the <2>Docker Compose guide</2> for setup and existing-database migration precautions."
 msgstr "El editor de pilas y la plantilla de aplicaciones de Portainer utilizan el volumen Docker con nombre predeterminado. Portainer no aplica archivos de anulación de Compose. Para guardar los datos de PostgreSQL en un directorio del anfitrión, despliega el conjunto de Docker Compose desde la línea de comandos con <0/> y <1/>. Consulta la <2>guía de Docker Compose</2> para conocer las precauciones de configuración y migración de bases de datos existentes."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/OpenSite.svelte
 msgid "In Portainer, go to your <0>nocturne</0> stack. Make sure that all containers show as <1>Running</1>. Select any container to view its logs and check for errors."
 msgstr "En Portainer, ve a la pila <0>nocturne</0>. Comprueba que todos los contenedores aparecen como <1>En ejecución</1>. Selecciona cualquier contenedor para consultar sus registros y comprobar si hay errores."
 
@@ -30360,14 +30360,14 @@ msgstr "En Portainer, ve a la pila <0>nocturne</0>. Comprueba que todos los cont
 msgid "Data source connectors (Dexcom, LibreLinkUp, Glooko, and others) are configured through the Nocturne UI after deployment. No compose changes are required."
 msgstr "Los conectores de fuentes de datos (Dexcom, LibreLinkUp, Glooko y otros) se configuran desde la interfaz de Nocturne después del despliegue. No es necesario modificar Compose."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Account.svelte
 msgid "An <0>Oracle Cloud account</0>. Sign-up requires a payment card to verify your identity. The region you pick at sign-up becomes your home region. The free server can only be created there, and the choice cannot be changed later, so pick the region closest to you. Always Free gives you 2 Ampere cores, 12 GB of memory and 200 GB of storage. Oracle halved the cores and memory in June 2026, so older guides that quote 4 cores and 24 GB are out of date. This guide uses half the cores and memory and a quarter of the storage, which stays well inside the free allowance."
 msgstr "Una <0>cuenta de Oracle Cloud</0>. Para registrarte necesitas una tarjeta de pago que permita verificar tu identidad. La región elegida durante el registro será tu región principal. El servidor gratuito solo se puede crear allí y no podrás cambiar esa elección después, así que elige la región más cercana. Always Free ofrece 2 núcleos Ampere, 12 GB de memoria y 200 GB de almacenamiento. Oracle redujo a la mitad los núcleos y la memoria en junio de 2026, por lo que las guías antiguas que mencionan 4 núcleos y 24 GB están desactualizadas. Esta guía utiliza la mitad de los núcleos y la memoria y una cuarta parte del almacenamiento, dentro de los límites gratuitos."
 
 #~ msgid "A domain name. Nocturne gives every site its own subdomain, so the DNS provider must support wildcard records. If you do not have a domain, a free one from DuckDNS works well: <0>see below</0>."
 #~ msgstr "Un nombre de dominio. Nocturne asigna un subdominio a cada sitio, así que el proveedor de DNS debe admitir registros comodín. Si no tienes dominio, puedes utilizar uno gratuito de DuckDNS: <0>consulta las instrucciones siguientes</0>."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "Which option to choose"
 msgstr "Qué opción elegir"
 
@@ -30380,11 +30380,11 @@ msgstr "Qué opción elegir"
 #~ msgid "Ampere A1 servers are popular and regions often run out. The installer tries every availability domain in your region and keeps retrying for 30 minutes. It already requests the smallest size the installer offers, 1 core and 6 GB, so there is nothing smaller to fall back to. If it gives up, run the command again later: it remembers your domain, so the command no longer needs it, and everything already created is reused. Upgrading to Pay As You Go also tends to end these errors, since paying accounts are served first when servers are scarce."
 #~ msgstr ""
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/OpenCloudShell.svelte
 msgid "Sign in to the <0>Oracle Cloud console</0> and select the terminal icon in the top-right toolbar, labeled <1>Developer tools</1>, then <2>Cloud Shell</2>. A terminal opens at the bottom of the page. It is already signed in as you, so there is nothing to install or configure."
 msgstr "Inicia sesión en la <0>consola de Oracle Cloud</0> y selecciona el icono de terminal en la esquina superior derecha, denominado <1>Herramientas para desarrolladores</1>, y después <2>Cloud Shell</2>. Se abrirá un terminal en la parte inferior de la página. Ya habrás iniciado sesión, así que no necesitas instalar ni configurar nada."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/AddRecords.svelte
 msgid "The second one is a wildcard. It makes every site's subdomain resolve without a record each. If you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's proxy cannot carry the certificates Nocturne issues for its own subdomains."
 msgstr "El segundo es un registro comodín. Permite resolver todos los subdominios de los sitios sin crear un registro para cada uno. Si utilizas Cloudflare, desactiva el proxy en ambos registros (nube gris). El proxy de Cloudflare no puede gestionar los certificados que Nocturne emite para sus propios subdominios."
 
@@ -33487,6 +33487,7 @@ msgstr "Parámetros de consulta"
 msgid "<0/> Access data"
 msgstr "<0/> Datos de acceso"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/components/auth/RecoveryCodes.svelte
 #: src/routes/(unauthenticated)/auth/help/+page.svelte
 #: src/routes/(unauthenticated)/start/+page@.svelte
@@ -36485,22 +36486,22 @@ msgstr "En <0>domains</0>, escribe un nombre y selecciona <1>add domain</1>. Tu 
 #~ msgid "The change is that the card can now be charged if something outside the free tier is ever created. The installer closes that off from both ends. It refuses a server size above the free allowance. It also writes an Oracle quota policy. The policy stops the account creating anything outside the Always Free compute shapes, whether or not you upgraded. That policy is a real limit rather than a warning: Oracle refuses the request instead of billing you for it. The installer also sets a spending alert that emails you the moment the account is billed one unit of your currency. Nothing needs adding to the command in <0>Step 2</0>."
 #~ msgstr "El cambio consiste en que ahora pueden cobrarte en la tarjeta si alguna vez se crea algún recurso fuera del nivel gratuito. El instalador impide que eso ocurra por dos vías. Rechaza cualquier tamaño de servidor superior al permitido gratuitamente. También crea una política de cuotas de Oracle que impide a la cuenta crear recursos de computación distintos de los tipos Always Free, tanto si has cambiado de plan como si no. Esa política es un límite real, no una advertencia: Oracle rechaza la solicitud en lugar de cobrarte. El instalador también configura una alerta de gasto que te envía un correo electrónico en cuanto se factura una unidad de tu moneda. No necesitas añadir nada al comando del <0>Paso 2</0>."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "<0>Folding@home</0> is a research project that simulates how proteins fold. It helps to understand diseases such as Alzheimer's, cancer and, yes, diabetes. With this option the installer adds its client to the server and runs it from 02:00 to 04:00 UTC each night. Two hours a day of real computation is well above Oracle's idle threshold. The server is then never a candidate for reclamation, and the time goes to something useful."
 msgstr "<0>Folding@home</0> es un proyecto de investigación que simula cómo se pliegan las proteínas. Ayuda a comprender enfermedades como el alzhéimer, el cáncer y también la diabetes. Con esta opción, el instalador añade su cliente al servidor y lo ejecuta cada noche de 02:00 a 04:00 UTC. Dos horas diarias de cálculo real superan ampliamente el umbral de inactividad de Oracle. Así, el servidor deja de ser candidato a recuperación por inactividad y ese tiempo se dedica a algo útil."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Creates a spending alert that emails you if the account is ever charged. Also creates a quota policy that stops the account creating anything outside the Always Free compute shapes"
 msgstr "Configura una alerta de gastos que te envía un correo si alguna vez se realiza un cargo en la cuenta. También crea una política de cuotas que impide crear recursos fuera de las configuraciones de computación Always Free."
 
 #~ msgid "On the server, the installer opens the firewall and installs Docker. It downloads the Nocturne release bundle and generates the database passwords. It starts everything once DNS resolves. It checks each of these again on every run"
 #~ msgstr "En el servidor, el instalador abre el cortafuegos e instala Docker. Descarga el paquete de Nocturne y genera las contraseñas de la base de datos. Inicia todos los servicios cuando se resuelve el DNS. Vuelve a comprobar cada uno de estos pasos en cada ejecución."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Ampere A1 servers are popular and regions often run out. The installer tries every availability domain in your region and keeps retrying for 30 minutes. It already requests the smallest size the installer offers, 1 core and 6 GB, so there is nothing smaller to fall back to. If it gives up, run the command again later. It remembers your domain, so the command no longer needs it. Everything already created is reused. Upgrading to Pay As You Go also tends to end these errors, since paying accounts are served first when servers are scarce."
 msgstr "Los servidores Ampere A1 son populares y las regiones suelen quedarse sin capacidad. El instalador prueba todos los dominios de disponibilidad de tu región y sigue intentándolo durante 30 minutos. Ya solicita el tamaño mínimo que ofrece: 1 núcleo y 6 GB, por lo que no hay uno más pequeño al que recurrir. Si desiste, vuelve a ejecutar el comando más tarde. Recuerda tu dominio, por lo que el comando ya no necesita incluirlo. Se reutiliza todo lo que ya se haya creado. Cambiar a Pay As You Go también suele acabar con estos errores, porque las cuentas de pago tienen prioridad cuando escasean los servidores."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Running the installer a second time is the fix for almost any failure. It looks every resource up before creating it. It also checks the server itself on every run. A run that was interrupted or stopped part-way carries on from where it got to, rather than starting over. It remembers your domain, so the command on its own is enough."
 msgstr "Volver a ejecutar el instalador soluciona casi cualquier fallo. Busca cada recurso antes de crearlo y también comprueba el propio servidor en cada ejecución. Si una ejecución se interrumpe o se detiene a medias, continúa desde donde se quedó en lugar de empezar de nuevo. Recuerda tu dominio, por lo que basta con ejecutar el comando."
 
@@ -36508,14 +36509,13 @@ msgstr "Volver a ejecutar el instalador soluciona casi cualquier fallo. Busca ca
 msgid "Nothing backs up your data automatically. In the Oracle console, under Block Storage, you can take a backup of the server's boot volume at any time. The free tier includes five volume backups. Take them by hand and delete old ones. Do not attach a scheduled policy, because it would keep more than five and be charged."
 msgstr "No se realizan copias de seguridad de tus datos automáticamente. En la consola de Oracle, dentro de Almacenamiento de bloques, puedes hacer una copia de seguridad del volumen de arranque del servidor en cualquier momento. El nivel gratuito incluye cinco copias de seguridad de volúmenes. Hazlas manualmente y elimina las antiguas. No asocies una política programada, porque conservaría más de cinco y generaría cargos."
 
-#: ../portal/src/lib/components/docs/install/DuckDnsSteps.svelte
-msgid "<0>DuckDNS</0> is a free dynamic DNS service that gives out names under <1>duckdns.org</1>, each with a wildcard for the subdomains below it. The installer uses your DuckDNS token to point your name at your server, so there is nothing to configure by hand."
-msgstr "<0>DuckDNS</0> es un servicio gratuito de DNS dinámico que proporciona nombres bajo <1>duckdns.org</1>, cada uno con un comodín para sus subdominios. El instalador utiliza tu token de DuckDNS para dirigir tu nombre al servidor, así que no tienes que configurarlo manualmente."
+#~ msgid "<0>DuckDNS</0> is a free dynamic DNS service that gives out names under <1>duckdns.org</1>, each with a wildcard for the subdomains below it. The installer uses your DuckDNS token to point your name at your server, so there is nothing to configure by hand."
+#~ msgstr "<0>DuckDNS</0> es un servicio gratuito de DNS dinámico que proporciona nombres bajo <1>duckdns.org</1>, cada uno con un comodín para sus subdominios. El instalador utiliza tu token de DuckDNS para dirigir tu nombre al servidor, así que no tienes que configurarlo manualmente."
 
 #~ msgid "Oracle switches off servers on Always Free accounts that it judges idle for seven days in a row. Its measure is whether the processor, network and memory each stayed below 20 percent of capacity for nearly all of that week. A Nocturne server for one person does very little work by that yardstick. Left alone, it is likely to be stopped after its first quiet week. There are two ways to prevent that. One of them changes the command in <0>Step 2</0>, so pick now rather than later."
 #~ msgstr "Oracle apaga los servidores de las cuentas Always Free que considera inactivos durante siete días consecutivos. Para determinarlo, comprueba si el procesador, la red y la memoria se mantuvieron por debajo del 20 % de su capacidad durante casi toda esa semana. Según ese criterio, un servidor Nocturne para una sola persona realiza muy poco trabajo. Si se deja tal cual, es probable que se detenga después de su primera semana de poca actividad. Hay dos maneras de evitarlo. Una de ellas modifica el comando del <0>Paso 2</0>, así que elige ahora y no más tarde."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "Pay As You Go suits most people. It is a single change in the Oracle console and adds nothing to the server. Paying accounts are served first when Ampere capacity is scarce. The trade-off is that the card already on file <0>can</0> be charged if anything outside the free allowance is ever created. Choose Folding@home instead if you want an Always Free account that cannot be billed at all. This puts a second piece of software with network access on the server that holds your health data."
 msgstr "Pay As You Go es adecuado para la mayoría. Solo requiere un cambio en la consola de Oracle y no añade nada al servidor. Las cuentas de pago tienen prioridad cuando escasea la capacidad Ampere. La contrapartida es que se <0>pueden</0> realizar cargos en la tarjeta registrada si se crea algún recurso fuera de la asignación gratuita. Elige Folding@home si quieres una cuenta Always Free en la que no puedan cobrarte nada. Esto instala otro programa con acceso a la red en el servidor que contiene tus datos de salud."
 
@@ -36541,12 +36541,12 @@ msgstr "En los servicios PostgreSQL gestionados (RDS, Cloud SQL, Supabase, Neon)
 msgid "Bring your own PostgreSQL"
 msgstr "Utilizar tu propio PostgreSQL"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/FillForm.svelte
 msgid "Find <0>Nocturne</0> in the list and select it."
 msgstr "Busca <0>Nocturne</0> en la lista y selecciónalo."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Deploy.svelte
+#: ../portal/src/lib/components/docs/install/portainer/FillForm.svelte
 msgid "Select <0>Deploy the stack</0>."
 msgstr "Selecciona <0>Desplegar la pila</0>."
 
@@ -36565,7 +36565,7 @@ msgstr "Selecciona <0>Actualizar la pila</0>."
 msgid "Select <0>Update</0>"
 msgstr "Selecciona <0>Actualizar</0>."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/AddTemplate.svelte
 msgid "Select <0>Save settings</0>."
 msgstr "Selecciona <0>Guardar ajustes</0>."
 
@@ -38342,27 +38342,27 @@ msgstr "Tus datos de glucemia, tratamientos y ajustes permanecen en la base de d
 #~ msgid "The database passwords: you can set new ones. Put new values in <0/>, then do these steps to set the same values in the database."
 #~ msgstr "Contraseñas de la base de datos: puedes establecer otras nuevas. Introduce los nuevos valores en <0/> y sigue estos pasos para establecer los mismos valores en la base de datos."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/FillForm.svelte
 msgid "Base domain"
 msgstr "Dominio base"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/FillForm.svelte
 msgid "Instance key"
 msgstr "Clave de la instancia"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/FillForm.svelte
 msgid "PostgreSQL bootstrap password"
 msgstr "Contraseña inicial de PostgreSQL"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/FillForm.svelte
 msgid "Migrator role password"
 msgstr "Contraseña del rol de migración"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/FillForm.svelte
 msgid "App role password"
 msgstr "Contraseña del rol de la aplicación"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/FillForm.svelte
 msgid "Web role password"
 msgstr "Contraseña del rol web"
 
@@ -38372,8 +38372,8 @@ msgstr "Contraseña del rol web"
 #~ msgid "Scroll to <0>Environment variables</0>. Select <1>Advanced mode</1>. Paste the file that you made above."
 #~ msgstr "Desplázate hasta <0>Variables de entorno</0>. Selecciona <1>Modo avanzado</1>. Pega el archivo que has generado anteriormente."
 
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Make your keys and passwords"
 msgstr "Genera tus claves y contraseñas"
 
@@ -40073,6 +40073,7 @@ msgstr "Iniciar importación"
 
 #: ../portal/src/lib/components/docs/EnvFileGenerator.svelte
 #: ../portal/src/lib/components/docs/install/InstallGuideBar.svelte
+#: ../portal/src/lib/components/docs/setup-guide/InstallPart.svelte
 #: ../portal/src/lib/components/docs/site/ApiCheck.svelte
 msgid "Enter your domain"
 msgstr "Introduce tu dominio"
@@ -40123,7 +40124,11 @@ msgid "Steps in this guide"
 msgstr "Pasos de esta guía"
 
 #. 0: index + 1; 1: step.title
+#. 0: section.step; 1: section.title
+#. 0: step; 1: title
 #: ../portal/src/lib/components/docs/install/InstallGuideBar.svelte
+#: ../portal/src/lib/components/docs/install/InstallSteps.svelte
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
 #, python-brace-format
 msgid "Step {0}: {1}"
 msgstr "Paso {0}: {1}"
@@ -40241,10 +40246,8 @@ msgid "This command does not delete the database in your host directory. A stack
 msgstr "Este comando no elimina la base de datos del directorio de tu servidor. Si vuelves a iniciar la instalación, utilizará esa base de datos y sus contraseñas."
 
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
 #: ../portal/src/routes/docs/installation/lost-env-file/+page.svelte
 #: ../portal/src/routes/docs/installation/move-server/+page.svelte
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "Before you start"
 msgstr "Antes de empezar"
 
@@ -40286,203 +40289,201 @@ msgstr "Después, copia el archivo a <0/> dentro de la carpeta <1/> de tu servid
 msgid "After the installation"
 msgstr "Después de la instalación"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
 msgid "Deploy in Portainer"
 msgstr "Desplegar en Portainer"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
 msgid "Open your site"
 msgstr "Abrir tu sitio"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Deploy.svelte
 msgid "App template"
 msgstr "Plantilla de aplicación"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Deploy.svelte
 msgid "Portainer shows a form. You paste one value into each field."
 msgstr "Portainer muestra un formulario. Pega cada valor en su campo correspondiente."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Deploy.svelte
 msgid "Stack editor"
 msgstr "Editor de pilas"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Deploy.svelte
 msgid "You paste the stack file and the keys file into Portainer."
 msgstr "Pega el archivo de la pila y el archivo de claves en Portainer."
 
 #~ msgid "A domain with a DNS <0>A</0> record for <1/> that points at your server. To run more than one tenant, add a wildcard <2>A</2> record for <3/> also."
 #~ msgstr "Un dominio con un registro DNS <0>A</0> para <1/> que apunte a tu servidor. Para utilizar más de un sitio, añade también un registro <2>A</2> comodín para <3/>."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Deploy.svelte
 msgid "How to deploy in Portainer"
 msgstr "Cómo desplegar en Portainer"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/FillForm.svelte
 msgid "Fill in the configuration form. Copy each value below into the field with the same name. <0/>"
 msgstr "Rellena el formulario de configuración. Copia cada valor que aparece a continuación en el campo que tenga el mismo nombre. <0/>"
 
 #~ msgid "Leave the other fields as they are. If you do not need Discord, Telegram, Slack, or WhatsApp, leave their fields blank. You can configure them later."
 #~ msgstr "Deja los demás campos como están. Si no necesitas Discord, Telegram, Slack o WhatsApp, deja sus campos vacíos. Podrás configurarlos más adelante."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Deploy.svelte
 msgid "Add the template URL"
 msgstr "Añadir la URL de la plantilla"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Deploy.svelte
 msgid "Deploy from the template"
 msgstr "Desplegar desde la plantilla"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Deploy.svelte
 msgid "Paste the contents of <0/> into the editor. The file is below. It is also in the <1>latest GitHub Release</1>. <2><0>Show docker-compose.yaml</0> <1/></2>"
 msgstr "Pega el contenido de <0/> en el editor. El archivo aparece a continuación y también está disponible en la <1>última versión publicada en GitHub</1>. <2><0>Mostrar docker-compose.yaml</0> <1/></2>"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Deploy.svelte
 msgid "Scroll to <0>Environment variables</0>. Select <1>Advanced mode</1>. Paste the file that you made in Step 1. <2/>"
 msgstr "Desplázate hasta <0>Variables de entorno</0>. Selecciona <1>Modo avanzado</1>. Pega el archivo que creaste en el paso 1. <2/>"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "Step 1: Make your keys and passwords"
-msgstr "Paso 1: Crear las claves y contraseñas"
+#~ msgid "Step 1: Make your keys and passwords"
+#~ msgstr "Paso 1: Crear las claves y contraseñas"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "This page made a file in your browser, with a new random value for each key and password. The values do not leave your browser. Download the file and keep a copy. Step 2 uses these values."
-msgstr "Esta página ha generado un archivo en tu navegador con un valor aleatorio nuevo para cada clave y contraseña. Los valores no salen de tu navegador. Descarga el archivo y conserva una copia. En el paso 2 se utilizan estos valores."
+#~ msgid "This page made a file in your browser, with a new random value for each key and password. The values do not leave your browser. Download the file and keep a copy. Step 2 uses these values."
+#~ msgstr "Esta página ha generado un archivo en tu navegador con un valor aleatorio nuevo para cada clave y contraseña. Los valores no salen de tu navegador. Descarga el archivo y conserva una copia. En el paso 2 se utilizan estos valores."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "Step 2: Deploy in Portainer"
-msgstr "Paso 2: Desplegar en Portainer"
+#~ msgid "Step 2: Deploy in Portainer"
+#~ msgstr "Paso 2: Desplegar en Portainer"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Deploy.svelte
 msgid "There are two procedures. Select one. This page then shows only that procedure."
 msgstr "Hay dos procedimientos. Selecciona uno. Esta página mostrará únicamente el procedimiento elegido."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
-msgid "Step 3: Open your site"
-msgstr "Paso 3: Abrir tu sitio"
+#~ msgid "Step 3: Open your site"
+#~ msgstr "Paso 3: Abrir tu sitio"
 
 #~ msgid "Then open <0/>. The bundled Caddy proxy obtains Let's Encrypt TLS certificates automatically, with no certificate files to manage. Each tenant subdomain gets its own certificate on demand the first time it is visited."
 #~ msgstr "Después, abre <0/>. El proxy Caddy incluido obtiene automáticamente los certificados TLS de Let’s Encrypt, sin necesidad de gestionar archivos de certificados. Cada subdominio de usuario obtiene su propio certificado cuando se visita por primera vez."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "Open Cloud Shell"
 msgstr "Abrir Cloud Shell"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "Run the installer"
 msgstr "Ejecutar el instalador"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "Add the DNS records"
 msgstr "Añadir los registros DNS"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
 msgid "Create your first site"
 msgstr "Crear tu primer sitio"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "Upgrade to Pay As You Go"
 msgstr "Cambiar al plan de pago por uso"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "One change in the Oracle console. The card on file can be charged for resources outside the free allowance."
 msgstr "Un cambio en la consola de Oracle. La tarjeta registrada puede recibir cargos por recursos que superen los límites gratuitos."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "Donate spare time to Folding@home"
 msgstr "Donar tiempo de procesamiento libre a Folding@home"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "The account stays Always Free and cannot be billed. A research client runs on the server for two hours each night."
 msgstr "La cuenta permanece en el plan Always Free y no puede recibir cargos. Un cliente de investigación se ejecuta en el servidor durante dos horas cada noche."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/Needs.svelte
 msgid "A domain name. Nocturne gives every site its own subdomain, so the DNS provider must support wildcard records. If you do not have a domain, a free one from DuckDNS works well."
 msgstr "Un nombre de dominio. Nocturne asigna a cada sitio su propio subdominio, por lo que el proveedor de DNS debe admitir registros comodín. Si no tienes un dominio, puedes utilizar uno gratuito de DuckDNS."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
 msgid "Your DuckDNS token"
 msgstr "Tu token de DuckDNS"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "The installer uses the token in <0>Step 2</0>."
-msgstr "El instalador utiliza el token en el <0>paso 2</0>."
+#~ msgid "The installer uses the token in <0>Step 2</0>."
+#~ msgstr "El instalador utiliza el token en el <0>paso 2</0>."
 
 #~ msgid "Then enter your domain in the bar at the top of the page. If you already own a domain, enter that domain instead and ignore this section."
 #~ msgstr "Después, introduce tu dominio en la barra situada en la parte superior de la página. Si ya tienes un dominio propio, introdúcelo y omite esta sección."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "How to keep the server"
 msgstr "Cómo mantener el servidor"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "How the installer keeps the account free"
 msgstr "Cómo mantiene el instalador la cuenta gratuita"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
 msgid "The change is that the card can now be charged if something outside the free tier is ever created. The installer closes that off from both ends. It refuses a server size above the free allowance. It also writes an Oracle quota policy. The policy stops the account creating anything outside the Always Free compute shapes, whether or not you upgraded. That policy is a real limit rather than a warning: Oracle refuses the request instead of billing you for it. The installer also sets a spending alert that emails you the moment the account is billed one unit of your currency."
 msgstr "El cambio consiste en que la tarjeta puede recibir cargos si se crea algún recurso fuera del nivel gratuito. El instalador lo impide de dos maneras: rechaza tamaños de servidor que superen los límites gratuitos y configura una política de cuotas de Oracle. Esta política impide crear recursos de computación que no pertenezcan a las modalidades Always Free, hayas cambiado de plan o no. Es un límite real, no una advertencia: Oracle rechaza la solicitud en lugar de facturarla. El instalador también configura una alerta de gasto que te envía un correo electrónico en cuanto se factura una unidad de tu moneda."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "The client runs at the lowest priority the system has, so Nocturne and its alarms always come first. The command in <0>Step 2</0> now starts with <1/>."
-msgstr "El cliente se ejecuta con la prioridad más baja del sistema, para que Nocturne y sus alarmas tengan siempre preferencia. El comando del <0>paso 2</0> comienza ahora con <1/>."
+#~ msgid "The client runs at the lowest priority the system has, so Nocturne and its alarms always come first. The command in <0>Step 2</0> now starts with <1/>."
+#~ msgstr "El cliente se ejecuta con la prioridad más baja del sistema, para que Nocturne y sus alarmas tengan siempre preferencia. El comando del <0>paso 2</0> comienza ahora con <1/>."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Paste this into Cloud Shell. The command contains your domain and your selection above. Nocturne will answer on <0/>. Every site you create gets a subdomain under it, so pick something you are happy to keep."
 msgstr "Pega esto en Cloud Shell. El comando incluye tu dominio y la opción que has elegido arriba. Nocturne estará disponible en <0/>. Cada sitio que crees tendrá un subdominio propio, así que elige uno que quieras conservar."
 
 #~ msgid "Enter your domain in the bar at the top of the page, such as <0/>. The command below then contains it. Nocturne will answer on that name. Every site you create gets a subdomain under it, so pick something you are happy to keep. Then paste the command into Cloud Shell."
 #~ msgstr "Introduce tu dominio en la barra situada en la parte superior de la página, por ejemplo, <0/>. El comando siguiente lo incluirá. Nocturne estará disponible en ese nombre. Cada sitio que crees tendrá un subdominio propio, así que elige uno que quieras conservar. Después, pega el comando en Cloud Shell."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/PointDomain.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/AddRecords.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "A domain under duckdns.org:"
 msgstr "Un dominio de duckdns.org:"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another. If you press Enter with nothing pasted, the installer tells you the address to set yourself in <2>Step 3</2> instead."
-msgstr "<0/> Al principio, el instalador te pide tu token de DuckDNS. <1>No aparecerá nada en pantalla mientras lo pegas</1>. El token permanece oculto. El instalador indica cuántos caracteres ha leído para que puedas comprobar que se ha pegado. Si DuckDNS no lo acepta, puedes pegar otro. Si pulsas Intro sin pegar nada, el instalador te indicará la dirección que debes configurar manualmente en el <2>paso 3</2>."
+#~ msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another. If you press Enter with nothing pasted, the installer tells you the address to set yourself in <2>Step 3</2> instead."
+#~ msgstr "<0/> Al principio, el instalador te pide tu token de DuckDNS. <1>No aparecerá nada en pantalla mientras lo pegas</1>. El token permanece oculto. El instalador indica cuántos caracteres ha leído para que puedas comprobar que se ha pegado. Si DuckDNS no lo acepta, puedes pegar otro. Si pulsas Intro sin pegar nada, el instalador te indicará la dirección que debes configurar manualmente en el <2>paso 3</2>."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/PointDomain.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/AddRecords.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Any other domain:"
 msgstr "Cualquier otro dominio:"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "<0/> The installer prints the two records to create by hand in <1>Step 3</1>."
-msgstr "<0/> El instalador muestra los dos registros que debes crear manualmente en el <1>paso 3</1>."
+#~ msgid "<0/> The installer prints the two records to create by hand in <1>Step 3</1>."
+#~ msgstr "<0/> El instalador muestra los dos registros que debes crear manualmente en el <1>paso 3</1>."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Points your DuckDNS name at that address when you give it the token"
 msgstr "Apunta tu nombre de DuckDNS a esa dirección cuando proporcionas el token"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Prints the two DNS records to create by hand"
 msgstr "Muestra los dos registros DNS que debes crear manualmente"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Installs Folding@home on a nightly schedule"
 msgstr "Instala Folding@home para ejecutarlo cada noche"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/AddRecords.svelte
 msgid "<0/> Skip this step if you gave the installer a DuckDNS token. If you did not, sign in at duckdns.org. Put the IP address the script printed into the <1>current ip</1> box next to your name and select <2>update ip</2>."
 msgstr "<0/> Omite este paso si proporcionaste un token de DuckDNS al instalador. Si no lo hiciste, inicia sesión en duckdns.org. Introduce la dirección IP que mostró el script en el campo <1>current ip</1> junto a tu nombre y selecciona <2>update ip</2>."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/AddRecords.svelte
 msgid "<0/> Create two <1>A</1> records at your domain provider, pointing at the IP address the script printed:"
 msgstr "<0/> Crea dos registros <1>A</1> en tu proveedor de dominios que apunten a la dirección IP mostrada por el script:"
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
-msgid "Oracle switches off servers on Always Free accounts that it judges idle for seven days in a row. Its measure is whether the processor, network and memory each stayed below 20 percent of capacity for nearly all of that week. A Nocturne server for one person does very little work by that yardstick. Left alone, it is likely to be stopped after its first quiet week. There are two ways to prevent that. Select one. This page then shows only that option, and the command in <0>Step 2</0> matches it."
-msgstr "Oracle apaga los servidores de cuentas Always Free que considera inactivos durante siete días consecutivos. Para determinarlo, comprueba si el procesador, la red y la memoria han permanecido cada uno por debajo del 20 % de su capacidad durante casi toda la semana. Según ese criterio, un servidor Nocturne para una sola persona tiene muy poca actividad. Si no se hace nada, es probable que se detenga después de la primera semana tranquila. Hay dos formas de evitarlo. Elige una. La página mostrará solo esa opción y el comando del <0>paso 2</0> se adaptará a ella."
+#~ msgid "Oracle switches off servers on Always Free accounts that it judges idle for seven days in a row. Its measure is whether the processor, network and memory each stayed below 20 percent of capacity for nearly all of that week. A Nocturne server for one person does very little work by that yardstick. Left alone, it is likely to be stopped after its first quiet week. There are two ways to prevent that. Select one. This page then shows only that option, and the command in <0>Step 2</0> matches it."
+#~ msgstr "Oracle apaga los servidores de cuentas Always Free que considera inactivos durante siete días consecutivos. Para determinarlo, comprueba si el procesador, la red y la memoria han permanecido cada uno por debajo del 20 % de su capacidad durante casi toda la semana. Según ese criterio, un servidor Nocturne para una sola persona tiene muy poca actividad. Si no se hace nada, es probable que se detenga después de la primera semana tranquila. Hay dos formas de evitarlo. Elige una. La página mostrará solo esa opción y el comando del <0>paso 2</0> se adaptará a ella."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "The installer keeps working while the server boots, and waits for DNS before it requests certificates."
 msgstr "El instalador sigue trabajando mientras arranca el servidor y espera a que funcione el DNS antes de solicitar los certificados."
 
@@ -40534,78 +40535,78 @@ msgstr "¿Todavía no tienes servidor? Un comando desde el navegador crea uno gr
 #~ msgid "If you have a Linux server, use the install script. The other guides are for a server that you do not have yet, or for a setup that you manage yourself. All methods use the same Docker images and configuration."
 #~ msgstr "Si tienes un servidor Linux, utiliza el script de instalación. Las otras guías están pensadas para quienes aún no tienen servidor o prefieren gestionar su propia instalación. Todos los métodos utilizan las mismas imágenes Docker y la misma configuración."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "Point your domain at the server"
 msgstr "Apunta tu dominio al servidor"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/Needs.svelte
 msgid "A Linux server where you can run commands as root. A VPS, a home server, or a Raspberry Pi 4 or newer with a 64-bit system is sufficient. Ubuntu and Debian are the usual selection. The server must use systemd."
 msgstr "Un servidor Linux en el que puedas ejecutar comandos como root. Basta con un VPS, un servidor doméstico o una Raspberry Pi 4 o posterior con un sistema de 64 bits. Ubuntu y Debian son las opciones habituales. El servidor debe utilizar systemd."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/Needs.svelte
 msgid "A domain name. Nocturne gives each site its own subdomain, so the DNS provider must support wildcard records. If you do not have a domain, a free one from DuckDNS is sufficient."
 msgstr "Un nombre de dominio. Nocturne asigna a cada sitio su propio subdominio, por lo que el proveedor de DNS debe admitir registros comodín. Si no tienes un dominio, basta con uno gratuito de DuckDNS."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/Needs.svelte
 msgid "Ports <0/> and <1/> open from the internet to the server. On a home network, forward the two ports on your router to the server."
 msgstr "Puertos <0/> y <1/> abiertos desde Internet hacia el servidor. En una red doméstica, redirige ambos puertos del router al servidor."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "<0/> Do nothing here. The installer sets the record when you give it your DuckDNS token in <1>Step 2</1>."
-msgstr "<0/> No hagas nada aquí. El instalador configura el registro cuando introduces tu token de DuckDNS en el <1>paso 2</1>."
+#~ msgid "<0/> Do nothing here. The installer sets the record when you give it your DuckDNS token in <1>Step 2</1>."
+#~ msgstr "<0/> No hagas nada aquí. El instalador configura el registro cuando introduces tu token de DuckDNS en el <1>paso 2</1>."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/PointDomain.svelte
 msgid "<0/> Create two <1>A</1> records at your domain provider. Your server provider shows the public IP address of the server."
 msgstr "<0/> Crea dos registros <1>A</1> en tu proveedor de dominios. Tu proveedor de servidores muestra la dirección IP pública del servidor."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/PointDomain.svelte
 msgid "The second one is a wildcard. It makes every site's subdomain resolve without a record each. If you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's proxy cannot carry the certificates Nocturne issues for its own subdomains. You can also do this step later: the installer shows the two records with the address that it found, and waits for them."
 msgstr "El segundo es un comodín. Permite resolver los subdominios de todos los sitios sin crear un registro para cada uno. Si utilizas Cloudflare, desactiva el proxy en ambos registros (nube gris). El proxy de Cloudflare no puede gestionar los certificados que Nocturne emite para sus propios subdominios. También puedes realizar este paso más adelante: el instalador muestra los dos registros con la dirección que ha encontrado y espera a que estén disponibles."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Connect to your server and run these two commands. They contain your domain. Nocturne will answer on <0/>. Every site you create gets a subdomain under it."
 msgstr "Conéctate al servidor y ejecuta estos dos comandos. Incluyen tu dominio. Nocturne responderá en <0/>. Cada sitio que crees tendrá un subdominio propio."
 
 #~ msgid "Enter your domain in the bar at the top of the page. The commands below then contain it. Then connect to your server and run the two commands."
 #~ msgstr "Introduce tu dominio en la barra superior de la página. Los comandos siguientes lo incluirán. Después, conéctate al servidor y ejecuta ambos comandos."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another."
 msgstr "<0/> El instalador te pedirá al principio el token de DuckDNS. <1>No aparecerá nada en pantalla al pegarlo</1>. El token está oculto. El instalador indicará cuántos caracteres ha leído para que puedas comprobar que se ha pegado. Si DuckDNS no lo acepta, puedes pegar otro."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Finds the public IP address of the server"
 msgstr "Obtiene la dirección IP pública del servidor"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Opens ports 80 and 443 in a ufw firewall on the server"
 msgstr "Abre los puertos 80 y 443 en el cortafuegos ufw del servidor"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Installs Docker on a server that does not have it"
 msgstr "Instala Docker en un servidor que todavía no lo tenga"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Downloads the Nocturne release bundle to <0/>"
 msgstr "Descarga el paquete de la versión de Nocturne en <0/>"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Makes the keys and the database passwords, and writes them to <0/>. It does not change a value that exists"
 msgstr "Genera las claves y las contraseñas de la base de datos y las guarda en <0/>. No modifica los valores existentes"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Starts Nocturne when DNS resolves"
 msgstr "Inicia Nocturne cuando se resuelve el DNS"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Stops, and changes nothing, if Docker already holds Nocturne data from an installation that it did not make"
 msgstr "Se detiene sin modificar nada si Docker ya contiene datos de Nocturne de una instalación que no haya creado el instalador"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Keeps itself on the server as <0/>, with a systemd unit that starts Nocturne after a restart"
 msgstr "Se conserva en el servidor como <0/>, con una unidad de systemd que inicia Nocturne tras reiniciar"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Running the installer a second time is the fix for almost any failure. Each step checks before it acts, and it does not change keys or passwords that exist. It remembers your domain. The installer is also on the server as a command:"
 msgstr "Volver a ejecutar el instalador soluciona casi cualquier fallo. Cada paso comprueba el estado antes de actuar y no modifica las claves ni las contraseñas existentes. Recuerda tu dominio. También puedes ejecutar el instalador desde el servidor con este comando:"
 
@@ -40646,27 +40647,26 @@ msgstr "Cuándo utilizar otra guía"
 msgid "One script installs Nocturne on a Linux server. It installs Docker, makes the keys and passwords, gets the HTTPS certificates and starts Nocturne. You do not need to know Docker."
 msgstr "Un único script instala Nocturne en un servidor Linux. Instala Docker, genera las claves y contraseñas, obtiene los certificados HTTPS e inicia Nocturne. No necesitas conocimientos de Docker."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "Step 1: Point your domain at the server"
-msgstr "Paso 1: Apunta tu dominio al servidor"
+#~ msgid "Step 1: Point your domain at the server"
+#~ msgstr "Paso 1: Apunta tu dominio al servidor"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "The installer waits ten minutes for the DNS records. If they are not ready then, the installer stops waiting, and the server continues to wait by itself. Nocturne starts when the records resolve."
 msgstr "El instalador espera diez minutos a que estén disponibles los registros DNS. Si todavía no lo están, deja de esperar, pero el servidor sigue esperando por su cuenta. Nocturne se inicia cuando los registros se resuelven."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "The installer ends by printing your <0>instance key</0>. It is the master credential for this installation, used for administrative API access and account recovery. Save it in a password manager."
 msgstr "Al finalizar, el instalador muestra tu <0>clave de instancia</0>. Es la credencial principal de esta instalación y se utiliza para acceder a la API de administración y recuperar cuentas. Guárdala en un gestor de contraseñas."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-msgid "Step 3: Create your first site"
-msgstr "Paso 3: Crea tu primer sitio"
+#~ msgid "Step 3: Create your first site"
+#~ msgstr "Paso 3: Crea tu primer sitio"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/CreateSite.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/CreateSite.svelte
 msgid "When the script prints <0>Done</0>, open <1/> in a browser. You are taken to the setup page to name your first site and create the owner account, with a passkey or a sign-in provider. A passkey is your phone's or computer's built-in unlock. If you choose one, register a second device as soon as you can, because there is no password to fall back on."
 msgstr "Cuando el script muestre <0>Done</0>, abre <1/> en un navegador. Accederás a la página de configuración para dar nombre al primer sitio y crear la cuenta de propietario mediante una clave de acceso o un proveedor de inicio de sesión. Una clave de acceso utiliza el desbloqueo integrado del teléfono o del ordenador. Si eliges esta opción, registra un segundo dispositivo lo antes posible, porque no existe una contraseña alternativa."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "On the server, it runs the install script. That script opens the firewall and installs Docker. It downloads the Nocturne release bundle and generates the database passwords. It starts everything once DNS resolves. It checks each of these again on every run"
 msgstr "En el servidor se ejecuta el script de instalación. Este abre el cortafuegos e instala Docker, descarga el paquete de la versión de Nocturne y genera las contraseñas de la base de datos. Inicia todos los servicios cuando se resuelve el DNS. Vuelve a comprobar cada paso en cada ejecución."
 
@@ -46918,6 +46918,7 @@ msgid "An instance key"
 msgstr "Una clave de instancia"
 
 #: src/lib/components/members/MemberHistoryEntryRow.svelte
+#: src/lib/setup-plan/plan-meaning.svelte.ts
 msgid "A guest link"
 msgstr "Un enlace de invitado"
 
@@ -62041,14 +62042,13 @@ msgstr "Muestra tus datos del {0} al {1}."
 msgid "A year in review needs at least seven days of glucose readings from {0} to {1}."
 msgstr "El resumen del año necesita al menos siete días de lecturas de glucosa entre el {0} y el {1}."
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
 #: ../portal/src/routes/docs/installation/+page.svelte
 msgid "Proxmox VE"
 msgstr "Proxmox VE"
 
-#: ../portal/src/routes/docs/installation/+page.svelte
-msgid "One command in the shell of a Proxmox VE node makes a container and installs Nocturne in it. Run the command again to update or repair it."
-msgstr "Un solo comando en la shell de un nodo de Proxmox VE crea un contenedor e instala Nocturne en él. Vuelve a ejecutar el comando para actualizarlo o repararlo."
+#~ msgid "One command in the shell of a Proxmox VE node makes a container and installs Nocturne in it. Run the command again to update or repair it."
+#~ msgstr "Un solo comando en la shell de un nodo de Proxmox VE crea un contenedor e instala Nocturne en él. Vuelve a ejecutar el comando para actualizarlo o repararlo."
 
 #: ../portal/src/routes/docs/installation/+page.svelte
 msgid "Install Nocturne as an app on Home Assistant OS. Home Assistant backups include its data."
@@ -62714,12 +62714,11 @@ msgstr "Después prueba tu sitio e inicia sesión en <0/> para comprobar tus dat
 msgid "After the move"
 msgstr "Después del traslado"
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/DuckDns.svelte
 msgid "Then enter your domain in the docs menu. If you already own a domain, enter that domain instead and ignore this section."
 msgstr "Después introduce tu dominio en el menú de la documentación. Si ya tienes un dominio, introduce ese dominio y omite esta sección."
 
-#: ../portal/src/routes/docs/installation/oracle-cloud/+page.svelte
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
 msgid "Enter your domain in the docs menu, such as <0/>. The command below then contains it. Nocturne will answer on that name. Every site you create gets a subdomain under it, so pick something you are happy to keep. Then paste the command into Cloud Shell."
 msgstr "Introduce tu dominio en el menú de la documentación, como <0/>. Así el comando de abajo lo contendrá. Nocturne responderá en ese nombre. Cada sitio que crees tendrá un subdominio debajo de él, así que elige uno que quieras conservar. Después pega el comando en Cloud Shell."
 
@@ -62727,7 +62726,7 @@ msgstr "Introduce tu dominio en el menú de la documentación, como <0/>. Así e
 msgid "<0>Move to another server</0> moves Nocturne to new hardware with all of its data. Select Portainer as your setup."
 msgstr "<0>Mover a otro servidor</0> traslada Nocturne a un equipo nuevo con todos sus datos. Selecciona Portainer como tu instalación."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Enter your domain in the docs menu. The commands below then contain it. Then connect to your server and run the two commands."
 msgstr "Introduce tu dominio en el menú de la documentación. Así los comandos de abajo lo contendrán. Después conéctate a tu servidor y ejecuta los dos comandos."
 
@@ -62812,9 +62811,9 @@ msgstr "Ningún rol tiene <0/> ni <1/>. Nocturne se niega a arrancar si el rol d
 msgid "At startup Nocturne sets <0/> on each of its per-site tables. The rows of a new site then reach the query planner's statistics once they exceed about 1% of the table. The default is a tenth of the table. The value is a ceiling. Nocturne keeps a lower value that you set by hand on those tables. It replaces a higher or missing value on the next start."
 msgstr "Al arrancar, Nocturne establece <0/> en cada una de sus tablas por sitio. Así las filas de un sitio nuevo llegan a las estadísticas del planificador de consultas en cuanto superan aproximadamente el 1 % de la tabla. El valor predeterminado es una décima parte de la tabla. El valor es un máximo. Nocturne conserva un valor más bajo que hayas establecido a mano en esas tablas, y sustituye un valor más alto o ausente en el siguiente arranque."
 
+#: ../portal/src/lib/components/docs/install/install-script/Needs.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Needs.svelte
 #: ../portal/src/routes/docs/installation/docker-compose/+page.svelte
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
 msgid "You need:"
 msgstr "Necesitas:"
 
@@ -62834,15 +62833,15 @@ msgstr "Cuando hay una versión nueva disponible, cada propietario de sitio reci
 msgid "Read these notes after the installation:"
 msgstr "Lee estas notas después de la instalación:"
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/Needs.svelte
 msgid "A domain with a DNS <0>A</0> record for <1/> that points at your server. To run more than one site, add a wildcard <2>A</2> record for <3/> also."
 msgstr "Un dominio con un registro DNS <0>A</0> para <1/> que apunte a tu servidor. Para tener más de un sitio, añade también un registro <2>A</2> comodín para <3/>."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/FillForm.svelte
 msgid "Leave the other fields as they are. The form has no fields for Discord, Telegram, Slack or WhatsApp. You can configure them later."
 msgstr "Deja los demás campos como están. El formulario no tiene campos para Discord, Telegram, Slack ni WhatsApp. Puedes configurarlos más tarde."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/OpenSite.svelte
 msgid "Then open <0/>. The bundled Caddy proxy obtains Let's Encrypt TLS certificates automatically, with no certificate files to manage. Each site's subdomain gets its own certificate on demand the first time it is visited."
 msgstr "Después abre <0/>. El proxy Caddy incluido obtiene automáticamente los certificados TLS de Let's Encrypt, sin archivos de certificado que gestionar. El subdominio de cada sitio obtiene su propio certificado bajo demanda la primera vez que se visita."
 
@@ -63912,6 +63911,7 @@ msgstr "El relay no lo ha confirmado. Elimina también este servidor de tu cuent
 msgid "Could not disconnect from Nocturne Relay"
 msgstr "No se ha podido desconectar de Nocturne Relay"
 
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: src/lib/components/admin/RelayCard.svelte
 msgid "Nocturne Relay"
 msgstr "Nocturne Relay"
@@ -64892,7 +64892,7 @@ msgstr "<0/>. Contiene <1/>, <2/> y las contraseñas de las bases de datos. La b
 msgid "If you installed before <0/> was added, run <1/> on the server one time. It adds the key, and Nocturne then encrypts the stored keys. Data that these keys protect stays readable."
 msgstr "Si instalaste Nocturne antes de que se añadiera <0/>, ejecuta <1/> una sola vez en el servidor. Esto añade la clave y, a continuación, Nocturne cifra las claves almacenadas. Los datos protegidos por estas claves siguen siendo legibles."
 
-#: ../portal/src/routes/docs/installation/portainer/+page.svelte
+#: ../portal/src/lib/components/docs/install/portainer/FillForm.svelte
 msgid "Data protection key"
 msgstr "Clave de protección de datos"
 
@@ -67395,7 +67395,9 @@ msgid "Redirecting to {0} to start the connection..."
 msgstr "Redirigiendo a {0} para iniciar la conexión..."
 
 #. 0: app.name
+#. 0: planProductName(source)
 #: src/lib/components/quick-connect/ConnectPage.svelte
+#: src/lib/setup-plan/PlanInList.svelte
 msgid "Connect {0}"
 msgstr "Conectar {0}"
 
@@ -67965,11 +67967,11 @@ msgstr "No se ha podido iniciar tu sesión"
 msgid "Nocturne could not check the recovery code or link. Wait a minute and try again."
 msgstr "Nocturne no ha podido comprobar el código o el enlace de recuperación. Espera un minuto e inténtalo de nuevo."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "The server keeps the token in <0/>, which only root can read. Every five minutes, the server compares its public address with the last one it sent to DuckDNS. If the address changed, the server changes the record. The token controls every name on your DuckDNS account. If you do not want the server to keep it, press Enter at the token prompt and set the record yourself. To remove a token that the server keeps, delete the value after <1/> in that file. If you set <2/>, the server does not keep the token. On a server that already runs Nocturne, download the installer again and run it to give it the token."
 msgstr "El servidor guarda el token en <0/>, un archivo que solo puede leer el usuario root. Cada cinco minutos, el servidor compara su dirección pública con la última que envió a DuckDNS. Si la dirección ha cambiado, actualiza el registro. El token controla todos los nombres de tu cuenta de DuckDNS. Si no quieres que el servidor lo conserve, pulsa Intro cuando se solicite el token y configura el registro manualmente. Para eliminar un token que el servidor conserva, borra el valor que aparece después de <1/> en ese archivo. Si configuras <2/>, el servidor no guardará el token. En un servidor donde Nocturne ya esté instalado, descarga de nuevo el instalador y ejecútalo para proporcionarle el token."
 
-#: ../portal/src/routes/docs/installation/install-script/+page.svelte
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
 msgid "Points your DuckDNS name at that address when you give it the token, and keeps the record current. For any other domain, it prints the two records to create by hand"
 msgstr "Cuando le proporcionas el token, dirige tu nombre de DuckDNS a esa dirección y mantiene actualizado el registro. Para cualquier otro dominio, muestra los dos registros que debes crear manualmente."
 
@@ -72497,6 +72499,7 @@ msgid "You cannot use this invite"
 msgstr ""
 
 #: ../portal/src/lib/components/docs/NextSteps.svelte
+#: ../portal/src/lib/components/docs/install/ClaimNow.svelte
 msgid "Do this as soon as Nocturne runs. The first person who opens the address of a new server can create the owner account."
 msgstr ""
 
@@ -73639,6 +73642,7 @@ msgid "Your setup is empty now"
 msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+#: src/lib/setup-plan/PlanQuestion.svelte
 msgid "Your plan"
 msgstr ""
 
@@ -73769,6 +73773,7 @@ msgid "Your answers are still here, and your plan is ready."
 msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/ChapterDone.svelte
+#: ../portal/src/lib/components/docs/setup-guide/CutLinkScreen.svelte
 #: ../portal/src/lib/components/docs/setup-guide/WelcomeBack.svelte
 msgid "Open my plan"
 msgstr ""
@@ -73861,6 +73866,7 @@ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "On a computer"
 msgstr ""
 
@@ -74139,9 +74145,8 @@ msgstr ""
 msgid "I run it on my own server"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "You install it and keep it up to date."
-msgstr ""
+#~ msgid "You install it and keep it up to date."
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
 msgid "If you do not know what a server is, a provider is the shorter way."
@@ -74159,19 +74164,19 @@ msgstr ""
 msgid "The guide selects an installation guide from your answer."
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
 msgid "A Linux server"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
 msgid "A VPS, a home server or a Raspberry Pi"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
 msgid "No server yet"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
 msgid "Make a free one at Oracle Cloud."
 msgstr ""
 
@@ -74179,9 +74184,8 @@ msgstr ""
 msgid "If you rented a server or use a Raspberry Pi, select A Linux server."
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
-msgid "Without an answer, the plan uses the install script for Linux."
-msgstr ""
+#~ msgid "Without an answer, the plan uses the install script for Linux."
+#~ msgstr ""
 
 #~ msgid "Continue the first-run setup without a data source."
 #~ msgstr ""
@@ -74260,6 +74264,7 @@ msgstr ""
 msgid "Show the name"
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
 #: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
 msgid "<0/> My plan"
 msgstr ""
@@ -74277,7 +74282,7 @@ msgstr ""
 msgid "Not done"
 msgstr ""
 
-#. 0: placeText(step, chapter.id, reader); 1: text.sees
+#. 0: text.device === "here" ? "On a phone or a computer" \\: placeText(step, chapter.id, reader); 1: text.install?.domain === "asks" ? "A domain name for your site." \\: text.sees
 #: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
 msgid "{0}. You see: {1}"
 msgstr ""
@@ -74687,9 +74692,8 @@ msgstr ""
 msgid "A server where you can install software. For a server at home, also access to your router"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
-msgid "Time to create a free server at Oracle Cloud, and a payment card. Oracle uses the card to verify your identity"
-msgstr ""
+#~ msgid "Time to create a free server at Oracle Cloud, and a payment card. Oracle uses the card to verify your identity"
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
 msgid "A domain name, or a free one from DuckDNS"
@@ -75162,6 +75166,7 @@ msgstr ""
 msgid "The unit that the app or the meter shows, and their time zone."
 msgstr ""
 
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Open my site"
@@ -75318,66 +75323,56 @@ msgstr ""
 msgid "You can run Nocturne on your own server. Change your answer in My plan."
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "Get a domain name"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Your site needs a name on the internet. A free name from DuckDNS is sufficient."
-msgstr ""
+#~ msgid "Your site needs a name on the internet. A free name from DuckDNS is sufficient."
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The installation guide says how to point the name to your server."
-msgstr ""
+#~ msgid "The installation guide says how to point the name to your server."
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "Open the installation guide"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "A domain name that you can use for your server."
-msgstr ""
+#~ msgid "A domain name that you can use for your server."
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "I do not want to use a domain and a server"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
 msgid "A provider can run Nocturne for you. Change your answer in My plan."
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Install Nocturne on your server"
-msgstr ""
+#~ msgid "Install Nocturne on your server"
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Follow the installation guide to its end, and then come back here."
-msgstr ""
+#~ msgid "Follow the installation guide to its end, and then come back here."
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "Save the keys that it tells you to save. Do not enter them in this guide."
-msgstr ""
+#~ msgid "Save the keys that it tells you to save. Do not enter them in this guide."
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The end of the guide, with the address of your new site."
-msgstr ""
+#~ msgid "The end of the guide, with the address of your new site."
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The installation stops with an error"
-msgstr ""
+#~ msgid "The installation stops with an error"
+#~ msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The installation guide has a part for problems. With the install script, you can run it again."
-msgstr ""
+#~ msgid "The installation guide has a part for problems. With the install script, you can run it again."
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Open your site and create your account"
 msgstr ""
 
-#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
-msgid "The address of your site is at the end of the installation guide."
-msgstr ""
+#~ msgid "The address of your site is at the end of the installation guide."
+#~ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "The provider gives you the address of your site when you sign up."
@@ -76038,6 +76033,7 @@ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Open Alerts"
 msgstr ""
 
@@ -76491,4 +76487,1263 @@ msgstr ""
 
 #: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
 msgid "Nocturne Discord"
+msgstr ""
+
+#: src/lib/setup-plan/PlanInList.svelte
+msgid "Still in your plan: <0/>"
+msgstr ""
+
+#: src/lib/setup-plan/PlanInList.svelte
+msgid "We could not check which sources of your plan are connected. <0>See the sources</0>"
+msgstr ""
+
+#: src/lib/setup-plan/PlanInList.svelte
+msgid "Your plan has marks in: <0/>"
+msgstr ""
+
+#: src/lib/setup-plan/PlanInList.svelte
+msgid "Do these from the guide: <0/>"
+msgstr ""
+
+#: src/lib/setup-plan/PlanInList.svelte
+#: src/lib/setup-plan/PlanInSteps.svelte
+msgid "This setup has nothing more to do from your plan."
+msgstr ""
+
+#. 0: names
+#: src/lib/setup-plan/PlanInSteps.svelte
+msgid "In your plan: {0}, in the setup list after these steps."
+msgstr ""
+
+#. 0: names
+#: src/lib/setup-plan/PlanInSteps.svelte
+msgid "In your plan: {0}, in this step."
+msgstr ""
+
+#. 0: names; 1: next.step + 1
+#: src/lib/setup-plan/PlanInSteps.svelte
+msgid "In your plan: {0}, in step {1}."
+msgstr ""
+
+#. 0: formatList(parts.guide.map(planProductName))
+#: src/lib/setup-plan/PlanInSteps.svelte
+msgid "Do these from the guide: {0}."
+msgstr ""
+
+#. 0: formatList(ids.map(planProductName))
+#: src/lib/setup-plan/PlanMoves.svelte
+msgid "Move {0} with the guide. The people who look at Nightscout move first."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "Use the plan from your link?"
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "Continue your plan in the setup guide"
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "This setup has nothing left to do from your plan"
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "Use it only if the plan is yours."
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "You opened a link with a plan from the setup guide. <0/>"
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "Nocturne marks these in the setup."
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "Nocturne shows where to do these. It leaves out a source that is connected already."
+msgstr ""
+
+#. 0: formatList(unsureApps.map(planProductName))
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "If Nightscout is connected, move {0} with the guide."
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "These are connected already."
+msgstr ""
+
+#. 0: formatList(coveringApps.map(planProductName))
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "These need no step. Their data comes with {0}."
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "You finished the steps for these, or set them aside."
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "This setup has no step for these. Do these from the guide."
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "Use this plan"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CopyScreen.svelte
+#: src/lib/setup-plan/PlanQuestion.svelte
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "Do not use it"
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "The plan connects nothing and shares nothing. It does not change your units, therapy settings or alerts."
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "Keep this as a reminder"
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "Remove the plan"
+msgstr ""
+
+#: src/lib/setup-plan/PlanQuestion.svelte
+msgid "Nocturne does not use the plan."
+msgstr ""
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "An account for another person"
+msgstr ""
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "A public link"
+msgstr ""
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "A clock"
+msgstr ""
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "Nocturne in the browser of a phone"
+msgstr ""
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "The browser extension"
+msgstr ""
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "The Windows widget"
+msgstr ""
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "The Windows tray app"
+msgstr ""
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "The Pebble watchface"
+msgstr ""
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "A webhook"
+msgstr ""
+
+#: src/lib/setup-plan/plan-meaning.svelte.ts
+msgid "Text message"
+msgstr ""
+
+#: src/lib/test-stubs/DataSourceSelection.test-stub.svelte
+msgid "Stub: choose glooko"
+msgstr ""
+
+#: src/lib/components/connectors/DataSourceSelectionView.svelte
+#: src/lib/components/connectors/DataSourceSelectionView.svelte
+#: src/routes/(unauthenticated)/setup/steps/PathChoice.svelte
+msgid "In your plan"
+msgstr ""
+
+#: src/routes/(unauthenticated)/start/+page@.svelte
+msgid "<0/>If you made a plan with the setup guide, open its link again from the guide when you are on your new site. A plan does not move to a new site."
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "One command in the shell of a Proxmox VE node makes a container and installs Nocturne in it. Nocturne then updates itself. Run the command again to repair it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/InstallGuideFinder.svelte
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "Where will Nocturne run?"
+msgstr ""
+
+#: ../portal/src/routes/docs/installation/+page.svelte
+msgid "Select one to get the guide for it. All the guides are in the list below."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/DuckDnsSteps.svelte
+msgid "The installer uses your DuckDNS token to point your name at your server, so there is nothing to configure by hand."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/DuckDnsSteps.svelte
+msgid "<0>DuckDNS</0> is a free dynamic DNS service that gives out names under <1>duckdns.org</1>, each with a wildcard for the subdomains below it. <2/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/HomeRecords.svelte
+msgid "At your domain provider, create two <0>A</0> records. Both point at the public IP address of your home network: <1/>"
+msgstr ""
+
+#. 0: guide.title
+#: ../portal/src/lib/components/docs/install/InstallGuideFinder.svelte
+msgid "Open the {0} guide <0/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/KeyFields.svelte
+msgid "This page does not have your saved keys now, because it was loaded again or the file is not saved yet. If you downloaded the file before, copy each value from that file. If not, go back to “Save the keys”."
+msgstr ""
+
+#. 0: number
+#. 0: number
+#: ../portal/src/lib/components/docs/install/StepRef.svelte
+#: ../portal/src/lib/components/docs/install/StepRef.svelte
+msgid "Step {0}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+msgid "Connect Nocturne to the internet"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+msgid "Add the repository"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Set the options"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-guides.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Start the app"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Cost: a rented server has a monthly price, and your own server has none."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Time: the speed of your internet connection decides how long the installation takes. The steps before it take longer."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Delay: the installer waits for your domain for up to 10 minutes."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Later: Nocturne updates itself. The backups and the rest of the server are your job."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Cost: free, but Oracle verifies a payment card."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Time: the speed of the downloads decides how long the installation takes. The steps before it take longer."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Delay: Oracle can have no free server that day. The installer then tries for 30 minutes."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Cost: none on a server that you have."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Time: the installer needs 5 to 15 minutes, and more while it waits for the ports. The steps before it take longer."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Delay: you open ports on your router before it can finish."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Delay: your domain must point to the server first."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Cost: none on the Home Assistant that you have."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Time: the first start needs a few minutes. The steps before it take longer."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Delay: you open ports on your router first."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-places.svelte.ts
+msgid "Later: you install each update in Home Assistant. Its backups include Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/site/DocsSiteField.svelte
+msgid "This is an example. Put your own name in place of “yourname”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CopyScreen.svelte
+msgid "Use the plan from the link?"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CopyScreen.svelte
+msgid "Continue with the plan from the link"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CopyScreen.svelte
+msgid "Its finished steps come too."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CopyScreen.svelte
+msgid "This browser has a plan already. The plan from the link takes its place, and also deletes the name, the site address and the finished steps of the old plan."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CopyScreen.svelte
+msgid "The link is a copy of a plan from the moment that somebody made it. <0/> Use it only if the plan is yours."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CopyScreen.svelte
+msgid "The name and the address of the site are not in the link. You can enter them again on this device."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CopyScreen.svelte
+msgid "Keep my old plan"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CopyScreen.svelte
+#: ../portal/src/lib/components/docs/setup-guide/CopyScreen.svelte
+msgid "Use the plan from the link"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CutLinkScreen.svelte
+msgid "The plan in this browser stays as it is."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CutLinkScreen.svelte
+msgid "A part of the link is missing, so the guide does not use its plan. Make a new link on the other device."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CutLinkScreen.svelte
+msgid "Open your plan there, and select “Continue on another device”. Copy the full link, or use the code."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CutLinkScreen.svelte
+msgid "Go to the start of the guide"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/CutLinkScreen.svelte
+msgid "This link is not complete"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
+msgid "Point the camera of the other device at the code. You can also copy the link and send it to yourself."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
+msgid "The link is a copy of your plan as it is now. The two devices do not stay the same after that. When you want to change to another device again, make a new link."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
+msgid "The other device then asks if you want to use the plan. If it does not ask, the link is not complete."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
+msgid "A code with the link to your plan"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
+msgid "<0/> Copy the link"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
+msgid "The link is copied. You can paste it now."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
+msgid "The browser did not copy it. Copy the link from this field, or use the code."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
+msgid "The link to your plan"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
+msgid "The link has your answers and the steps that you finished. A person who gets it can see which devices and apps you selected."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
+msgid "It does not have the name, the address of your site, a password or a key."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/DeviceScreen.svelte
+msgid "Continue on another device"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/InstallPart.svelte
+msgid "This step needs your domain, and the guide does not have it yet."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/InstallPart.svelte
+msgid "Loading the step…"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/InstallPart.svelte
+msgid "The step did not load. Open the installation guide, or load this page again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "On a phone or a computer"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/OnePage.svelte
+msgid "A domain name for your site."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Other parts of this plan come first, because people still use Nightscout."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "The steps of this plan come first."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "<0/> Continue on another device"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Your Nocturne can show what is left of the plan. It asks you before it uses the plan."
+msgstr ""
+
+#. 0: senderWait
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Do not connect an app that sends to Nightscout yet. {0}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Open my site with this plan"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/PlanMap.svelte
+msgid "Take your plan with you"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "Let a provider run it"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/QuestionScreen.svelte
+msgid "Make a free server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I do not want to do this myself"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The installer says “Waiting for DNS” or “Installed, not answering yet”"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The server continues alone, and starts Nocturne when the domain points to it. Make sure that the domain has the address of the server, and that ports 80 and 443 are open. Then wait some minutes, or run the same command again to see “Done”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The installer stops with an error"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Run the same command again. It continues, and it does not change keys that exist."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "DuckDNS does not accept the token"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Copy the token again from the top of the page at duckdns.org. Make sure that your domain is in the list there. Then paste the token again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "When it works, open your new site immediately. The first person who opens it can create the owner account."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "At the end, it shows the instance key. Save it in a password manager."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Your site needs a name on the internet. A free name from DuckDNS is sufficient. If you own a domain, use that."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Your own domain name. A DuckDNS name also has the address of your server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "First, make sure that you have Home Assistant OS or Home Assistant Supervised. Home Assistant Container and Home Assistant Core cannot install apps, so this way does not work there."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Your own domain name. With DuckDNS, you also have the token."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I do not know how to open the ports"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "At home, this is a setting of your router with the name port forwarding. For a rented server, look for the firewall on the page of the server provider."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Check your Proxmox server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Make sure that your server has all of this before you start."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The web page of Proxmox, with a version and sufficient memory and space for Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Check your Portainer server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The web page of Portainer. Your domain points to the server, and the two ports are open."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Check your Home Assistant"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Make sure that it can install apps, and that it has sufficient memory."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Home Assistant OS or Home Assistant Supervised as the installation type."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I have Home Assistant Container or Home Assistant Core"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "These types cannot install apps. Select a different server, or a provider. Change your answer in My plan."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Check your server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "A Linux server that you can use as root, with the two ports open."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I do not have a server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "You can make a free one at Oracle Cloud, or a provider can run Nocturne for you. Change your answer in My plan."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The word “Done” from the installer."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The installer waits for these records, and then it continues."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "On a later day, read “Afterwards” in the installation guide. It says how to keep the key for your server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Run the installer again"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Do this only if the installer did not end with “Done”. The ports are open now, so it can finish."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Fill in the form"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The page does not show my keys"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The page forgets the keys when it loads again. Open the file that you downloaded, and copy the values from it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "A container is not “Running”"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Wait some minutes for the downloads. Then select the container, and look at its log for the reason."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The app stops"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The log says which option to change. Change it, select Save, and start the app again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Oracle has no free server now"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The installer tries for 30 minutes. If it stops, run the same command again later. It uses again what it made before."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Create an Oracle Cloud account"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Oracle verifies you with a payment card."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Select your region with care. You cannot change it later, and the free server can only be there."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The Oracle Cloud console, with your account signed in."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Oracle does not accept my card or my sign-up"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Only Oracle can help with an account. You can also select a different server, or a provider. Change your answer in My plan."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Keep the server free and on"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Oracle stops a free server that does little work. Select one way to prevent that."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Pay As You Go for your account in the Oracle console, or Folding@home selected on this page."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I do not want Oracle to charge my card"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Select Folding@home. The account then stays Always Free, and Oracle cannot charge it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "You do this on the page of your domain provider."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The two records, with the address of your server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I do not know the address of the server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Go on without the records. The installer shows them with the correct address, and waits for them."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Connect to your server"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The next step needs a line where you can enter commands on the server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "A line with the name of the server that ends with $ or #, where you can type."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I cannot connect"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Make sure that the address and the user name are correct, and that the server is on. Some server providers also have a console in the browser, on the page of the server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The server does not accept the password"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Type it again. Nothing shows as you type. Some servers accept only a key: the page of the server provider says how to use it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Cloud Shell is a place to enter commands, on the page of Oracle."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "A line at the bottom of the page, where you can type."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I do not find the icon"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Make the window of the browser wider. The icon is at the top right, with the name “Developer tools”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Save the keys"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Download the file, save a copy in a safe location, and then select the box below it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The installation guide makes other keys. Use only the keys of this page."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The file on your computer, and a check mark in the box “I saved a copy of this file”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I cannot download the file"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Make sure that your domain is in the field of the step “Get a domain name”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I downloaded a file before"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Use that file, and do not mix it with a new one. The page makes new keys each time it loads."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Add the template address"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Portainer then knows where to find Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Nocturne in the list of App Templates."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Nocturne is not in the list"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Make sure that you copied the whole address, and that you selected Save settings. Then load the page again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Add Nocturne to Home Assistant"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The app store of Home Assistant does not know Nocturne yet."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Nocturne as an installed app in Home Assistant."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Nocturne is not in the app store"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Make sure that you copied the whole address, also the part after #. Then load the page again."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The app needs your domain, and a way to serve HTTPS."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Your domain in the options of the app, after you select Save."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I do not find the options"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Open the app Nocturne in Home Assistant. The options are on its Configuration tab."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Open the ports of your router"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Nocturne must be reachable from the internet, so your router sends two ports to it."
+msgstr ""
+
+#. 0: target; 1: records
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Ports 80 and 443 in the settings of your router, with the address of {0}.{1}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I do not find this setting"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Look for the name port forwarding, or in the manual of the router."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "I cannot open the ports of my router"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "With a proxy that you already use, you do not need them. See “If you use your own reverse proxy” in this step."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "With a proxy that you already use, you do not need them. See “Other ways to serve HTTPS” in the step “Set the options”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Keep this window open. After the container is ready, the installer shows its address, and then it waits for the ports. Go to the next step while it waits."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "It waits for up to 10 minutes for the domain, and then for up to 10 minutes for the site."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The words “On your router, forward ports 80 and 443”, with the address of the container."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "The installer shows the address of the server early, and then continues. Go to the next step while it runs."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Two DNS records from the installer, with the address of your new server."
+msgstr ""
+
+#. 0: same; 1: range.from; 2: range.until
+#: ../portal/src/lib/components/docs/setup-guide/install-steps.svelte.ts
+msgid "Optional: {0} Start at “{1}”, and stop before “{2}”."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/text.svelte.ts
+msgid "A payment card for the free server at Oracle Cloud. Oracle uses the card to verify your identity"
+msgstr ""
+
+#. 0: own
+#: ../portal/src/lib/components/docs/setup-guide/titles.svelte.ts
+msgid "Continue on another device · {0}"
+msgstr ""
+
+#. 0: own
+#: ../portal/src/lib/components/docs/setup-guide/titles.svelte.ts
+msgid "A plan from a link · {0}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Cost: the provider sets the price."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Time: you install nothing."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Later: the provider nocturne.run does the updates and the backups. For another one, read its page."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "You install it, and the data stays on your server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Cost: from nothing to a monthly price for a rented server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Time: longer than with a provider, because you install it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "Later: on most servers, Nocturne updates itself. In Home Assistant, you install each update. The backups and the rest of the server are your job."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If you do not know, you probably have no server. A provider can run Nocturne for you, or you can make a free server at Oracle Cloud."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/questions.svelte.ts
+msgid "If you skip this question, the plan makes a free server at Oracle Cloud."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Connect only Nightscout in the setup. The apps move later, in the order of this plan."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your new site asks some questions. It asks some of this again, because the button brings only the names of products."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your new site asks some questions. It asks some of this again, because Nocturne does not know your answers from this guide."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Do this now. The first person who opens a new site can create the owner account."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The address is the domain that you selected for your server."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The button also brings your plan to the site. Nocturne asks you before it uses the plan."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Slug: a short name in small letters, such as “home”. Instance name: any name. You can change the name at any time."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "You cannot change the slug later."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your name, a username, and “Create account with passkey”. A passkey is the unlock of your phone or computer."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Save them in a password manager. You see them only one time."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your new site, with the question “Use the plan from your link?” or “Who is Nocturne for?”"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Make sure that the address is correct, that the domain points to your server, and that ports 80 and 443 are open. A new site can need some minutes."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Someone else created the owner account"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Do not enter data in that site. Get help from a person below."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Add a second way to get urgent alerts"
+msgstr ""
+
+#. 0: name; 1: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Add a second channel to the rule for the urgent low, before {0}. It still works when {1} or Nocturne Relay stops."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Select Email if it is set up on your server, or your own bot in a different chat app. In-app does not wake anyone: it shows only while Nocturne is open."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "With Nocturne Relay, an urgent low alert must have such a channel."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Email, or a chat app that is not {0}, in the rule for the urgent low."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "I cannot select Email"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "The owner of the server must set up email first. The page “Email alerts” of the docs says how. Until then, keep the alarms on the devices on."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Nocturne does not let me add {0}"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "An urgent low rule takes a channel on Nocturne Relay only after it has one without the relay. Add the other channel first."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "There are two ways. Select one."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your own bot"
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "You make an app at {0} and enter its details in Nocturne."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Your server sends the alerts itself."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "You make no app. You connect your server to your Nocturne account, which needs a paid plan with the relay."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Each alert goes through the relay. If the relay stops, the alert goes to your fallback channels and the app. Set those channels in Alerts."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "Open the integrations"
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} on the page “Alerts” of Nocturne, in the list of channels of a rule."
+msgstr ""
+
+#. 0: name
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "{0} is not in the list, or Nocturne says that it is not available"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/setup-guide/steps.svelte.ts
+msgid "With your own bot, make sure that each value from its guide is in Nocturne. With Nocturne Relay, the integrations page must say “Connected”."
+msgstr ""
+
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "Select \"Send somewhere else\" to see where this server can send alerts."
+msgstr ""
+
+#. 0: formatList(plannedPlaces)
+#: src/routes/(unauthenticated)/setup/(guided)/alerts/AlertSetup.svelte
+msgid "In your plan: {0}. The plan adds no place. <0/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/home-assistant/OpenPorts.svelte
+msgid "On your router, forward ports <0/> and <1/> to Home Assistant."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/home-assistant/DuckDns.svelte
+msgid "Under <0>domains</0>, type a name and select <1>add domain</1>. Copy the <2>token</2> shown at the top of the page, and keep it to yourself."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/home-assistant/DuckDns.svelte
+msgid "In Home Assistant, install the DuckDNS app. Give it your name and your token. It keeps the name pointed at your public address."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/home-assistant/DuckDns.svelte
+msgid "At the top of this page, enter the name for Nocturne: <0/>, with your own name in place of <1/>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/home-assistant/DuckDns.svelte
+msgid "<0>DuckDNS</0> is a free service that gives out names under <1>duckdns.org</1>. Nocturne uses a name below yours."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/home-assistant/SetOptions.svelte
+msgid "On the <0>Configuration</0> tab of the app, set <1>Domain</1> to <2/>. For HTTPS, select <3/>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/home-assistant/SetOptions.svelte
+msgid "Select <0>Save</0>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/home-assistant/SetOptions.svelte
+msgid "Other ways to serve HTTPS"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "Find the address of the server, the user name, and the password or the key. Your server provider shows them."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "Open a terminal on your computer. On Windows, open PowerShell."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "Enter this command, with your own user name in place of <0/> and the address of your server at the end: <1/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "The first time, it wants to know if you trust the server. Enter <0/>. Then enter the password. Nothing appears on the screen as you type it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/ConnectServer.svelte
+msgid "A computer is easier for this than a phone. For a server at home, you can also use its own keyboard and screen."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/DuckDns.svelte
+msgid "Keep the token ready. You enter it in the installer."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/DuckDns.svelte
+msgid "The installer uses the token in <0/>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/DuckDns.svelte
+msgid "Then enter your domain at the top of this page. If you already own a domain, enter that domain instead and ignore this section."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/PointDomain.svelte
+msgid "<0/> Do nothing here. The installer sets the record when you give it your DuckDNS token in <1/>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
+msgid "What the server does with the token"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/install-script/RunInstaller.svelte
+msgid "If anything goes wrong"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/CreateAccount.svelte
+msgid "You need: <0/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
+msgid "Select one. This page then shows only that option, and the command in <0/> matches it."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
+msgid "Oracle switches off servers on Always Free accounts that it judges idle for seven days in a row. Its measure is whether the processor, network and memory each stayed below 20 percent of capacity for nearly all of that week. A Nocturne server for one person does very little work by that yardstick. Left alone, it is likely to be stopped after its first quiet week. There are two ways to prevent that. <0/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
+msgid "The client runs at the lowest priority the system has, so Nocturne and its alarms always come first. The command in <0/> now starts with <1/>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/KeepFree.svelte
+msgid "Why this is necessary, and which one to select"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
+msgid "If Cloud Shell disconnects"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
+msgid "at duckdns.org: put it into the <0>current ip</0> box next to your name, and select <1>update ip</1>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
+msgid "in <0/> instead."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
+msgid "<0/> The installer asks early on for your DuckDNS token. <1>Nothing appears on screen as you paste it</1>. The token is hidden. The installer tells you how many characters it read, so you can see that the paste landed. If DuckDNS does not accept it, you can paste another. If you press Enter with nothing pasted, the installer tells you the address to set yourself <2/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
+msgid "<0/> The installer prints the two records to create by hand in <1/>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/oracle-cloud/RunInstaller.svelte
+msgid "If the installer stops"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/portainer/DuckDns.svelte
+msgid "Then put the public IP address of your server into the <0>current ip</0> box next to your name, and select <1>update ip</1>."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/portainer/MakeKeys.svelte
+msgid "You enter these values in Portainer later."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/portainer/MakeKeys.svelte
+msgid "Step 2 uses these values."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/portainer/MakeKeys.svelte
+msgid "This page made a file in your browser, with a new random value for each key and password. The values do not leave your browser. Download the file and keep a copy. <0/>"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/proxmox/OpenPorts.svelte
+msgid "On your router, make a DHCP reservation for the container. It then keeps the IP address that the installer showed."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/proxmox/OpenPorts.svelte
+msgid "On your router, forward ports <0/> and <1/> to that IP address."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/proxmox/ConnectToInternet.svelte
+#: ../portal/src/lib/components/docs/install/proxmox/OpenPorts.svelte
+msgid "If you use your own reverse proxy"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/proxmox/RunAgain.svelte
+msgid "The installer finds the container that it made. Select <0>Yes</0> when it wants to finish or update Nocturne in it. If it wants the DuckDNS token again, paste it. The installer does not change keys, passwords or data that exist."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/proxmox/RunInstaller.svelte
+msgid "<0>DuckDNS token</0>: paste the token that you copied."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/proxmox/RunInstaller.svelte
+msgid "Domain"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/proxmox/RunInstaller.svelte
+msgid "<0>HTTPS</0>: Nocturne serves HTTPS."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/proxmox/RunInstaller.svelte
+msgid "<0>Container settings</0>: select <1>Yes</1> to use the defaults."
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/proxmox/RunInstaller.svelte
+msgid "Give these answers:"
+msgstr ""
+
+#: ../portal/src/lib/components/docs/install/proxmox/RunInstaller.svelte
+msgid "All the settings, and what the installer does"
 msgstr ""
