@@ -15,6 +15,7 @@ import {
   markSaved,
   parseRule,
   applyChannelDestination,
+  channelSecretToSave,
   buildBody,
   buildCreateBody,
   currentChannelState,
@@ -740,6 +741,8 @@ describe("applyChannelDestination", () => {
     applyChannelDestination(channel, ELSEWHERE);
     channel.secret = "typed";
     expect(toChannelRequest(channel).secret).toBe("typed");
+    channel.secret = "";
+    expect(channelSecretToSave(channel)).toBe("");
   });
 
   it.each([true, false])(
