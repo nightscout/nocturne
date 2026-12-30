@@ -311,7 +311,9 @@
                 <Collapsible.Trigger>
                   {#snippet child({ props }: { props: Record<string, unknown> })}
                     <Button {...props} variant="subtle" size="inline-xs" class="group">
-                      What the team can see and change with this role
+                      {summary
+                        ? "What the team can see with this role"
+                        : "What the team can see and change with this role"}
                       <ChevronDown
                         aria-hidden="true"
                         class="transition-transform group-data-[state=open]:rotate-180"

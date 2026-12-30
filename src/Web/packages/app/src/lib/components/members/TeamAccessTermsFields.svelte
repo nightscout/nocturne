@@ -44,19 +44,21 @@
   <legend class="text-sm font-medium">Roles to give the team</legend>
   {#each roles as role (role.id)}
     {@const summary = roleSummary(role)}
+    {@const summaryId = `${idPrefix}-role-summary-${role.id}`}
     <div class="space-y-1 rounded-md border p-3">
       <div class="flex items-center gap-2">
         <Checkbox
           id={`${idPrefix}-role-${role.id}`}
           checked={roleIds.includes(role.id ?? "")}
+          aria-describedby={summary ? summaryId : undefined}
           onCheckedChange={(checked: boolean) => toggleRole(role.id ?? "", checked === true)}
         />
         <Label for={`${idPrefix}-role-${role.id}`} variant="option">{role.name}</Label>
       </div>
-      <p class="text-xs text-muted-foreground">What the team can see and change with this role</p>
       {#if summary}
-        <RoleSummary {summary} />
+        <RoleSummary {summary} id={summaryId} />
       {:else}
+        <p class="text-xs text-muted-foreground">What the team can see and change with this role</p>
         <PermissionList permissions={role.permissions ?? []} />
       {/if}
     </div>

@@ -81,12 +81,29 @@ describe("TeamAccessEditForm roles", () => {
     expect(page.getByRole("checkbox", { name: "Night nurse" }).elements()).toHaveLength(0);
   });
 
-  it("says in plain words what the Follower role gives a team", async () => {
-    await show({ roles: [viewer, { ...followerRole, canGiveToTeam: true }] });
+  it("describes the Follower box with what the role gives a team, where two teams are open", async () => {
+    const roles = [viewer, { ...followerRole, canGiveToTeam: true }];
+    await show({ roles });
+    await show({ roles, team: { ...team, teamId: "77777777-7777-7777-7777-777777777777" } });
 
+    const boxes = page.getByRole("checkbox", { name: "Follower" });
+    await expect.element(boxes.nth(1)).toHaveAccessibleDescription(followerWords);
+    await expect.element(boxes.first()).toHaveAccessibleDescription(followerWords);
+    const ids = boxes.elements().map((box) => box.getAttribute("aria-describedby"));
+    expect(new Set(ids).size).toBe(2);
     await expect
-      .element(page.getByRole("group", { name: "Roles to give the team" }))
-      .toMatchTextContent(followerWords);
+      .element(page.getByRole("checkbox", { name: "Viewer" }).first())
+      .not.toHaveAccessibleDescription();
+  });
+
+  it("says that a team can change things only above a role with no words of its own", async () => {
+    await show({ roles: [caretaker, { ...followerRole, canGiveToTeam: true }] });
+
+    const line = page.getByText("What the team can see and change with this role");
+    await expect.element(line).toBeVisible();
+    expect(line.elements()).toHaveLength(1);
+    const box = page.getByRole("checkbox", { name: "Caretaker" }).element();
+    expect(box.parentElement!.parentElement!.contains(line.element())).toBe(true);
   });
 
   it("also lists a permission that an edit gave the Follower role", async () => {

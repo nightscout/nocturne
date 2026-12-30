@@ -165,9 +165,22 @@ describe("InviteDialog", () => {
 
     await page.getByLabelText("Role that the link suggests").click();
     await page.getByRole("option", { name: "Follower" }).click();
-    await page.getByRole("button", { name: /What the team can see and change/ }).click();
+    await page.getByRole("button", { name: "What the team can see with this role" }).click();
 
     await expect.element(page.getByTestId("invite-dialog")).toMatchTextContent(followerWords);
+  });
+
+  it("names what a team can also change with a role that has no words of its own", async () => {
+    await render(InviteDialog, props({ kind: "access", direct: true }));
+
+    await page.getByLabelText("Role that the link suggests").click();
+    await page.getByRole("option", { name: "Viewer" }).click();
+
+    await expect
+      .element(
+        page.getByRole("button", { name: "What the team can see and change with this role" })
+      )
+      .toBeVisible();
   });
 
   it("shows the refusal and stays on the fields when making fails", async () => {
