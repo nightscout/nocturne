@@ -27,6 +27,15 @@ describe("roleSummary", () => {
     expect(roleSummary(followerRole)?.sees.some((item) => words.test(item))).toBe(true);
   });
 
+  it("leaves no permission unsaid that an edit gave the role", () => {
+    expect(roleSummary(followerRole)?.others).toEqual([]);
+    const permissions = [...(followerRole.permissions ?? []), "sleep.read", "goals.write"];
+    expect(roleSummary({ ...followerRole, permissions })?.others).toEqual([
+      "sleep.read",
+      "goals.write",
+    ]);
+  });
+
   it.each<[string, Partial<TenantRoleDto>]>([
     ["is another role", { slug: "viewer" }],
     ["can change something", { accessLevel: RoleAccessLevel.ReadAndLogTreatments }],

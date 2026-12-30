@@ -40,7 +40,8 @@ public class FollowResponse
 
     /// <summary>
     /// The version of what <c>GET /api/v4/alerts/dnd/windows/active</c> serves. A window that starts or ends
-    /// changes it too.
+    /// changes it too. The recurring Do Not Disturb schedule, which <c>GET /api/v4/tenant-alert-settings</c> serves,
+    /// does not.
     /// </summary>
     public FollowVersion DndWindows { get; set; } = new();
 

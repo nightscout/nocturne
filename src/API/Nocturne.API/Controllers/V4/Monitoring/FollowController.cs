@@ -30,8 +30,9 @@ namespace Nocturne.API.Controllers.V4.Monitoring;
 public class FollowController(FollowReader reader) : ControllerBase
 {
     /// <summary>
-    /// Read everything a phone that follows needs, for a phone that asks every few minutes. The caller needs one
-    /// of <c>glucose.read</c>, <c>alerts.read</c> and <c>devices.read</c>. Each part has a <c>status</c>:
+    /// Read what a phone that follows asks for every few minutes. The recurring Do Not Disturb schedule is not part
+    /// of it: a phone that evaluates rules itself also reads <c>GET /api/v4/tenant-alert-settings</c>. The caller
+    /// needs one of <c>glucose.read</c>, <c>alerts.read</c> and <c>devices.read</c>. Each part has a <c>status</c>:
     /// <c>read</c>, <c>not_permitted</c> when the caller's permissions do not include it, or <c>failed</c>. Only a
     /// part that was read has a value.
     /// </summary>

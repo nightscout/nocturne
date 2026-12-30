@@ -28,6 +28,7 @@ public class FollowIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
     private const string PatientRecord = "/api/v4/patient-record";
     private const string BodyWeight = "/api/v4/body-weight";
     private const string Registration = "/api/v4/profile/remote-control";
+    private const string Trackers = "/api/v4/trackers/definitions";
     private const string Settings = "/api/v3/settings";
     private const string PhoneToken = "invented-push-token";
 
@@ -147,8 +148,10 @@ public class FollowIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
         var registration = (await JsonAsync(follower, $"{Registration}/trio")).AsObject();
         registration["remoteCommands"]!.AsArray().Select(c => c!.GetValue<string>()).Should().Equal("bolus");
         registration.ToJsonString().Should().NotContain(PhoneToken, "the words do not name the push token");
-        foreach (var url in new[] { $"{Profile}/settings", "/api/v1/profile", "/api/v4/timezone-timeline", "/api/v4/observations/notes", "/api/v4/trackers/definitions" })
+        foreach (var url in new[] { $"{Profile}/settings", "/api/v1/profile", "/api/v4/timezone-timeline", "/api/v4/observations/notes" })
             (await follower.GetAsync(url)).StatusCode.Should().Be(HttpStatusCode.OK, url);
+        (await JsonAsync(follower, Trackers)).AsArray().Single()!["name"]!.GetValue<string>().Should().Be("Sensor");
+        (await JsonAsync(viewer, Trackers)).AsArray().Should().BeEmpty();
         foreach (var (identifier, content) in AapsDocuments)
             (await JsonAsync(follower, $"{Settings}/{identifier}")).ToJsonString().Should().Contain(content, identifier);
 
@@ -376,6 +379,7 @@ public class FollowIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutp
                 $"{Settings}/{identifier}", new { date = Now.ToUnixTimeMilliseconds(), app = "AAPS", envelope = content }));
         }
 
+        await StoredAsync(_owner.PostAsJsonAsync(Trackers, new { name = "Sensor", lifespanHours = 240 }));
         await JsonAsync(_owner, PatientRecord);
         await StoredAsync(_owner.PutAsJsonAsync(
             PatientRecord, new { preferredName = "Sam", dateOfBirth = "2015-04-03", diagnosisDate = "2019-10-11" }));

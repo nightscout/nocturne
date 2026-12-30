@@ -8,10 +8,15 @@ const FOLLOWER_READS = [
   "alerts.read",
 ];
 
+/** What the words need not name: control of the person's own phones. */
+const FOLLOWER_OWN_DEVICES = ["device.notify", "device.actuate"];
+
 export interface RoleSummaryWords {
   lead: string;
   sees: string[];
   alerts: string;
+  /** Permissions that an edit gave the role, which the words do not name. */
+  others: string[];
 }
 
 /**
@@ -43,5 +48,8 @@ export function roleSummary(
       "The remote commands that the phone with the pump app accepts, and their limits",
     ],
     alerts: "If they acknowledge an alert, it stops for them only.",
+    others: (role.permissions ?? []).filter(
+      (p) => !FOLLOWER_READS.includes(p) && !FOLLOWER_OWN_DEVICES.includes(p)
+    ),
   };
 }

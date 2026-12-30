@@ -89,6 +89,13 @@ describe("TeamAccessEditForm roles", () => {
       .toMatchTextContent(followerWords);
   });
 
+  it("also lists a permission that an edit gave the Follower role", async () => {
+    const permissions = [...(followerRole.permissions ?? []), "sleep.read"];
+    await show({ roles: [{ ...followerRole, permissions, canGiveToTeam: true }] });
+
+    await expect.element(page.getByText("View sleep data")).toBeVisible();
+  });
+
   it("says which of the team's roles the caller cannot give, and that a save takes them away", async () => {
     await show({
       team: {

@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { RoleSummaryWords } from "#lib/components/members/role-summary.svelte.js";
+  import PermissionList from "#lib/components/teams/PermissionList.svelte";
   import { cn } from "#lib/utils/index.js";
 
   interface Props {
@@ -19,4 +20,8 @@
     {/each}
   </ul>
   <p>{summary.alerts}</p>
+  {#if summary.others.length > 0}
+    <p>This role also gives these permissions:</p>
+    <PermissionList permissions={summary.others} />
+  {/if}
 </div>
