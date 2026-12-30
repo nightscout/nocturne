@@ -102,6 +102,12 @@ export async function assetAvailable(key: AssetKey, variant: AssetVariant, optio
   return hasBundledAsset(key, variant);
 }
 
+/** Whether {@link assetUrl} answers with the default palette's file because the palette asked for is not bundled. */
+export async function assetOfOtherPalette(key: AssetKey, variant: AssetVariant, options: AssetOptions = {}): Promise<boolean> {
+  if (options.assets?.[variant] || options.assetBaseUrl) return false;
+  return (await loadBundle()).isPaletteFallback(key, fileName(variant, 'webp'));
+}
+
 export async function assetUrl(key: AssetKey, variant: AssetVariant, options: AssetOptions = {}): Promise<string | undefined> {
   const explicit = options.assets?.[variant];
   if (explicit) return explicit;

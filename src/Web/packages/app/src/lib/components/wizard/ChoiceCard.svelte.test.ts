@@ -1,6 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { cdp, page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { DARK_ONLY_COLOR_THEMES, THEME_ROOT_CLASS } from "#lib/stores/appearance-store.svelte.js";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
 
 vi.mock("water-ui", async (importOriginal) => ({
@@ -89,6 +90,28 @@ describe("ChoiceCard", () => {
     await expect.element(card("Start with a blank slate")).toBeVisible();
     expect(dot("Start with a blank slate").className).toContain("bg-primary");
     expect(dot("Migrate Nightscout data").className).not.toContain("bg-primary");
+  });
+
+  it.each([
+    { theme: "a light", classes: "light", opacity: "0.45" },
+    { theme: "a dark", classes: "dark", opacity: "0.3" },
+    // With a light scheme stored, these carry no `dark`.
+    ...DARK_ONLY_COLOR_THEMES.map((theme) => ({
+      theme: `the ${theme}`,
+      classes: THEME_ROOT_CLASS[theme]!,
+      opacity: "0.3",
+    })),
+  ])("draws the wash at $opacity in $theme theme", async ({ classes, opacity }) => {
+    const root = document.documentElement;
+    const before = root.className;
+    root.className = classes;
+    try {
+      await render(ChoiceCard);
+      const wash = document.querySelector("[data-choice-wash]")!;
+      expect(getComputedStyle(wash).opacity).toBe(opacity);
+    } finally {
+      root.className = before;
+    }
   });
 
   it("leaves how the wash is drawn to the library, and shows it at once", async () => {

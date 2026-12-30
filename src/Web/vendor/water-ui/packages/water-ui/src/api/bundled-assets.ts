@@ -20,8 +20,12 @@ const bundled = import.meta.glob('../../assets/*/*/*.{avif,webp,json}', {
   eager: true,
 }) as Record<string, string>;
 
+function exactPath(key: AssetKey, file: string): string {
+  return `../../assets/${key.id}/${paletteKey(sourcePalette(key.id, key.palette), key.surface)}/${file}`;
+}
+
 function bundledPath(key: AssetKey, file: string): string {
-  const exact = `../../assets/${key.id}/${paletteKey(sourcePalette(key.id, key.palette), key.surface)}/${file}`;
+  const exact = exactPath(key, file);
   if (exact in bundled) return exact;
   const fallback = `../../assets/${key.id}/${paletteKey(defaultPaletteFor(key.id), key.surface)}/${file}`;
   return fallback in bundled ? fallback : exact;
@@ -29,6 +33,11 @@ function bundledPath(key: AssetKey, file: string): string {
 
 export function hasBundled(key: AssetKey, file: string): boolean {
   return bundledPath(key, file) in bundled;
+}
+
+/** Whether the file served for `key` is the default palette's, standing in for a palette that is not bundled. */
+export function isPaletteFallback(key: AssetKey, file: string): boolean {
+  return bundledPath(key, file) !== exactPath(key, file);
 }
 
 export function bundledUrl(key: AssetKey, file: string): string | undefined {

@@ -564,6 +564,16 @@
       ],
       "stripWidth": 160,
       "stripHeight": 160
+    },
+    {
+      "id": "wash",
+      "palette": "water",
+      "surfaces": [
+        "light",
+        "dark"
+      ],
+      "stripWidth": 160,
+      "stripHeight": 160
     }
   ]
 }

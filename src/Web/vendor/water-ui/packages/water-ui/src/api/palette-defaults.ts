@@ -2,7 +2,7 @@ import type { ArtworkId, PaletteId } from '../types';
 
 /**
  * The palette each artwork ships baked with (`scripts/bake-manifest.json`).
- * The bundle carries one set per artwork, so any other palette falls back to
+ * The bundle carries this set per artwork, and few others, so a missing palette falls back to
  * this one's assets rather than missing entirely.
  */
 export const DEFAULT_PALETTE: Record<string, PaletteId> = {
