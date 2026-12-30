@@ -36,7 +36,11 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
         db.Roles.Add(new RoleEntity { Id = _publicRole, Name = "public", Permissions = ["glucose:read"] });
         db.OidcProviders.Add(new OidcProviderEntity
         {
-            Id = _provider, Name = "Keycloak", IssuerUrl = "https://issuer.example", ClientId = "nocturne", IsEnabled = true,
+            Id = _provider,
+            Name = "Keycloak",
+            IssuerUrl = "https://issuer.example",
+            ClientId = "nocturne",
+            IsEnabled = true,
         });
         foreach (var tenant in new[] { _tenant, _otherTenant })
         {
@@ -44,7 +48,11 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
             _ownerRoles[tenant] = id;
             db.TenantRoles.Add(new TenantRoleEntity
             {
-                Id = id, TenantId = tenant, Name = "Owner", Slug = RoleSeeds.Owner, IsSystem = true,
+                Id = id,
+                TenantId = tenant,
+                Name = "Owner",
+                Slug = RoleSeeds.Owner,
+                IsSystem = true,
             });
         }
         db.SaveChanges();
@@ -94,8 +102,12 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
         using var db = _db.CreateContext();
         var identity = new SubjectOidcIdentityEntity
         {
-            Id = Guid.CreateVersion7(), SubjectId = subject, ProviderId = _provider, OidcSubjectId = sub,
-            Issuer = "https://issuer.example", LinkedAt = DateTime.UtcNow,
+            Id = Guid.CreateVersion7(),
+            SubjectId = subject,
+            ProviderId = _provider,
+            OidcSubjectId = sub,
+            Issuer = "https://issuer.example",
+            LinkedAt = DateTime.UtcNow,
         };
         db.SubjectOidcIdentities.Add(identity);
         db.SaveChanges();
@@ -110,7 +122,9 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
         if (owner)
             db.TenantMemberRoles.Add(new TenantMemberRoleEntity
             {
-                Id = Guid.CreateVersion7(), TenantMemberId = member.Id, TenantRoleId = _ownerRoles[tenant],
+                Id = Guid.CreateVersion7(),
+                TenantMemberId = member.Id,
+                TenantRoleId = _ownerRoles[tenant],
             });
         db.SaveChanges();
     }
@@ -127,7 +141,10 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
         using var db = _db.CreateContext();
         db.PasskeyCredentials.Add(new PasskeyCredentialEntity
         {
-            Id = Guid.CreateVersion7(), SubjectId = subject, CredentialId = Guid.NewGuid().ToByteArray(), PublicKey = [1],
+            Id = Guid.CreateVersion7(),
+            SubjectId = subject,
+            CredentialId = Guid.NewGuid().ToByteArray(),
+            PublicKey = [1],
         });
         db.SaveChanges();
     }
@@ -164,14 +181,22 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
             case "chat identity":
                 db.ChatIdentityDirectory.Add(new ChatIdentityDirectoryEntry
                 {
-                    Id = Guid.CreateVersion7(), Platform = "discord", PlatformUserId = "u", TenantId = _tenant,
-                    NocturneUserId = subject, Label = "l", DisplayName = "d",
+                    Id = Guid.CreateVersion7(),
+                    Platform = "discord",
+                    PlatformUserId = "u",
+                    TenantId = _tenant,
+                    NocturneUserId = subject,
+                    Label = "l",
+                    DisplayName = "d",
                 });
                 break;
             case "tenant creation invite it created":
                 db.TenantCreationInvites.Add(new TenantCreationInviteEntity
                 {
-                    Id = Guid.CreateVersion7(), CreatedBySubjectId = subject, TokenHash = "h", ExpiresAt = expires,
+                    Id = Guid.CreateVersion7(),
+                    CreatedBySubjectId = subject,
+                    TokenHash = "h",
+                    ExpiresAt = expires,
                 });
                 break;
             case "role it assigned":
@@ -186,14 +211,22 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
             case "team invite it created":
                 db.TeamInvites.Add(new TeamInviteEntity
                 {
-                    Id = Guid.CreateVersion7(), TeamId = Team(db, third), CreatedBySubjectId = subject, TokenHash = "h", ExpiresAt = expires,
+                    Id = Guid.CreateVersion7(),
+                    TeamId = Team(db, third),
+                    CreatedBySubjectId = subject,
+                    TokenHash = "h",
+                    ExpiresAt = expires,
                 });
                 break;
             case "team access link it created":
                 db.TeamAccessLinks.Add(new TeamAccessLinkEntity
                 {
-                    Id = Guid.CreateVersion7(), TeamId = Team(db, third), CreatedBySubjectId = subject, TokenHash = "h",
-                    ExpiresAt = expires, SuggestedRoleSlug = RoleSeeds.Owner,
+                    Id = Guid.CreateVersion7(),
+                    TeamId = Team(db, third),
+                    CreatedBySubjectId = subject,
+                    TokenHash = "h",
+                    ExpiresAt = expires,
+                    SuggestedRoleSlug = RoleSeeds.Owner,
                 });
                 break;
             default:
@@ -212,8 +245,11 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
 
     private static RefreshTokenEntity RefreshToken(Guid subject) => new()
     {
-        Id = Guid.CreateVersion7(), SubjectId = subject, TokenHash = Guid.NewGuid().ToString("N"),
-        IssuedAt = DateTime.UtcNow, ExpiresAt = DateTime.UtcNow.AddDays(1),
+        Id = Guid.CreateVersion7(),
+        SubjectId = subject,
+        TokenHash = Guid.NewGuid().ToString("N"),
+        IssuedAt = DateTime.UtcNow,
+        ExpiresAt = DateTime.UtcNow.AddDays(1),
     };
 
     /// <summary>
@@ -244,8 +280,14 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
             case "authorization code":
                 db.OAuthAuthorizationCodes.Add(new OAuthAuthorizationCodeEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, ClientEntityId = other, SubjectId = subject,
-                    CodeHash = "h", RedirectUri = "https://app.example/cb", CodeChallenge = "c", ExpiresAt = expires,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    ClientEntityId = other,
+                    SubjectId = subject,
+                    CodeHash = "h",
+                    RedirectUri = "https://app.example/cb",
+                    CodeChallenge = "c",
+                    ExpiresAt = expires,
                 });
                 break;
             case "excursion mute":
@@ -266,8 +308,13 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
             case "device code":
                 db.OAuthDeviceCodes.Add(new OAuthDeviceCodeEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, ClientId = "c", DeviceCodeHash = "h", UserCode = "u",
-                    ExpiresAt = expires, SubjectId = subject,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    ClientId = "c",
+                    DeviceCodeHash = "h",
+                    UserCode = "u",
+                    ExpiresAt = expires,
+                    SubjectId = subject,
                 });
                 break;
             case "alert invite it created":
@@ -279,22 +326,33 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
             case "excursion receipt":
                 db.AlertExcursionReceipts.Add(new AlertExcursionReceiptEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, AlertExcursionId = other,
-                    ActorKind = AlertActorKind.Member, ActorId = subject, SeenAt = DateTime.UtcNow,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    AlertExcursionId = other,
+                    ActorKind = AlertActorKind.Member,
+                    ActorId = subject,
+                    SeenAt = DateTime.UtcNow,
                 });
                 break;
             case "excursion event it did":
                 db.AlertExcursionEvents.Add(new AlertExcursionEventEntity
                 {
-                    Id = Guid.CreateVersion7(), TenantId = tenant, AlertExcursionId = other,
-                    Kind = AlertExcursionEventKind.Snoozed, OccurredAt = DateTime.UtcNow,
-                    ActorKind = AlertActorKind.Member, ActorId = subject,
+                    Id = Guid.CreateVersion7(),
+                    TenantId = tenant,
+                    AlertExcursionId = other,
+                    Kind = AlertExcursionEventKind.Snoozed,
+                    OccurredAt = DateTime.UtcNow,
+                    ActorKind = AlertActorKind.Member,
+                    ActorId = subject,
                 });
                 break;
             case "team access it approved":
                 db.TeamTenantAccess.Add(new TeamTenantAccessEntity
                 {
-                    Id = Guid.CreateVersion7(), TeamId = other, TenantId = tenant, ApprovedBySubjectId = subject,
+                    Id = Guid.CreateVersion7(),
+                    TeamId = other,
+                    TenantId = tenant,
+                    ApprovedBySubjectId = subject,
                 });
                 break;
             case "public link it made":
@@ -579,7 +637,11 @@ public class SubjectRepositorySetupAdoptionTests : IDisposable
         var identities = await db.SubjectOidcIdentities.AsNoTracking().ToListAsync();
         identities.Should().ContainSingle().Which.Should().BeEquivalentTo(new
         {
-            Id = taken, SubjectId = taker, OidcSubjectId = "ext-holder", Email = "t@x.example", ProviderId = _provider,
+            Id = taken,
+            SubjectId = taker,
+            OidcSubjectId = "ext-holder",
+            Email = "t@x.example",
+            ProviderId = _provider,
         });
         var row = await db.AuthAuditLog.AsNoTracking().SingleAsync(a => a.EventType == AuthAuditEventType.OidcIdentityLinked);
         row.TargetSubjectId.Should().Be(taker);

@@ -17,7 +17,6 @@ using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Tests.Shared.Infrastructure;
-using Nocturne.Tests.Shared.Logging;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -102,7 +101,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     private async Task<List<MutationAuditLogEntity>> AuditAsync()
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
-        return await db.MutationAuditLog.AsNoTracking().Where(a => a.EntityType == "AppPushToken").OrderBy(a => a.CreatedAt).ToListAsync();
+        return await db.MutationAuditLog.AsNoTracking().Where(a => a.EntityType == "AppPushToken" && a.ActorSubjectId == _person).OrderBy(a => a.CreatedAt).ToListAsync();
     }
 
     [Fact]
@@ -161,8 +160,14 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         var widget = (await RowsAsync())[0];
         AppPushTokenEntity Row(string kind, string value) => new()
         {
-            SubjectId = widget.SubjectId, GrantId = widget.GrantId, Kind = kind, InstallId = widget.InstallId, Token = value,
-            TokenHash = Nocturne.Infrastructure.Data.Security.CredentialHash.PushToken(value), Environment = "production", AppId = AppId,
+            SubjectId = widget.SubjectId,
+            GrantId = widget.GrantId,
+            Kind = kind,
+            InstallId = widget.InstallId,
+            Token = value,
+            TokenHash = Nocturne.Infrastructure.Data.Security.CredentialHash.PushToken(value),
+            Environment = "production",
+            AppId = AppId,
         };
         async Task StoreAsync(params AppPushTokenEntity[] rows)
         {
@@ -226,7 +231,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
                     return guest;
                 }
             case Caller.ShareLink:
-                using (var admin = CreateAuthenticatedClient())
+                using (var admin = await CallerAsync(Caller.Session))
                 {
                     var rotated = await admin.PostAsync("/api/v4/share/rotate", null);
                     var url = JsonNode.Parse(await rotated.Content.ReadAsStringAsync())!["url"]!.GetValue<string>();
@@ -503,7 +508,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [Fact]
     public async Task No_log_no_trace_and_no_error_text_holds_the_token()
     {
-        var logged = new ListLoggerProvider();
+        using var logged = new LogCapture();
         Fixture.Services.GetRequiredService<ILoggerFactory>().AddProvider(logged);
         var traced = new ConcurrentBag<string>();
         using var listener = new ActivityListener
@@ -525,12 +530,34 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         errors.Add(await (await app.PostAsJsonAsync(Route, Body(token + "zz"))).Content.ReadAsStringAsync());
         errors.Add(await (await app.PostAsJsonAsync(Route, Body(token, environment: token))).Content.ReadAsStringAsync());
         errors.Add(await (await app.PostAsJsonAsync(Route, Body(token, appId: token))).Content.ReadAsStringAsync());
-        errors.Add(await (await app.PostAsync(
-            Route, new StringContent($$"""{"token":"{{token}}","installId":{"a":1}}""", null, "application/json"))).Content.ReadAsStringAsync());
+        errors.Add(await (await app.PostAsJsonAsync(
+            Route, new JsonObject { ["token"] = token, ["installId"] = new JsonObject { ["a"] = 1 } })).Content.ReadAsStringAsync());
 
         errors.Should().OnlyContain(e => e.Length > 0 && !e.Contains(token, StringComparison.OrdinalIgnoreCase));
-        logged.Logger.Entries.Select(e => $"{e.Message} {e.Exception}").Should().NotContain(m => m.Contains(token, StringComparison.OrdinalIgnoreCase));
-        traced.Should().NotBeEmpty().And.NotContain(t => t.Contains(token, StringComparison.OrdinalIgnoreCase));
+        logged.Messages.Should().NotBeEmpty().And.NotContain(m => m.Contains(token, StringComparison.OrdinalIgnoreCase));
+        traced.Should().Contain(t => t.Contains("app-push-tokens")).And.NotContain(t => t.Contains(token, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>Takes every line of the running API until it is disposed, which the logger factory never does.</summary>
+    private sealed class LogCapture : ILoggerProvider, ILogger
+    {
+        private volatile bool _stopped;
+
+        public ConcurrentQueue<string> Messages { get; } = [];
+
+        public ILogger CreateLogger(string categoryName) => this;
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => !_stopped;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (!_stopped)
+                Messages.Enqueue($"{formatter(state, exception)} {exception}");
+        }
+
+        public void Dispose() => _stopped = true;
     }
 
     public static TheoryData<string, JsonObject> Refused => new()
