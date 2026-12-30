@@ -192,7 +192,9 @@ describe("the field of the current glucose", () => {
     const host = surfaceOf(theme);
     const ring = painted("--ring", host);
 
-    const measured = FIELDS.map((field) => contrast(ring, painted(`--glucose-field-${field}`, host)));
+    const measured = FIELDS.map((field) =>
+      contrast(ring, painted(`--glucose-field-${field}`, host))
+    );
 
     expect(measured.every((ratio) => ratio >= 1)).toBe(true);
     await annotate(FIELDS.map((field, i) => `${field} ${measured[i].toFixed(2)}:1`).join(", "));
