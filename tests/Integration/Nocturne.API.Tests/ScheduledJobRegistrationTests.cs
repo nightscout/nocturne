@@ -85,6 +85,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("trio-target-backfill", JobEnrolment.PerTenant),
         ("trusted-device-cleanup", JobEnrolment.Platform),
         ("usage-report", JobEnrolment.Platform),
+        ("widget-push", JobEnrolment.OnRequest),
         ("wrapped-link-purge", JobEnrolment.PerTenant),
     ];
 
