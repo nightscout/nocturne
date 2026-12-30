@@ -39,9 +39,9 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
     {
         await using var db = await contexts.CreateAsync(ct);
         var heartRatePlan = await HealthSeriesUpsertPlan.CreateAsync(
-            db, heartRates.Select(h => h.Record), HeartRateMapper.ToEntity, HeartRateMapper.UpdateEntity, ct);
+            db, heartRates.Select(h => h.Record), HeartRateMapper.ToEntity, HeartRateMapper.UpdateEntity, h => h.Timestamp.ToMills(), ct);
         var stepCountPlan = await HealthSeriesUpsertPlan.CreateAsync(
-            db, stepCounts.Select(s => s.Record), StepCountMapper.ToEntity, StepCountMapper.UpdateEntity, ct);
+            db, stepCounts.Select(s => s.Record), StepCountMapper.ToEntity, StepCountMapper.UpdateEntity, s => s.Timestamp.ToMills(), ct);
 
         db.HeartRates.AddRange(heartRatePlan.Inserted);
         db.StepCounts.AddRange(stepCountPlan.Inserted);
@@ -154,6 +154,7 @@ public sealed class ActivityRecordRepository(INocturneDbContextFactory contexts,
     {
         return new(
             [.. plan.DeletedByUser.Select(position => sent[position].Index)],
+            [.. plan.RefusedMoves.Select(position => sent[position].Index)],
             With(UpsertOutcome.Created), With(UpsertOutcome.Updated), With(UpsertOutcome.Unchanged));
 
         List<(int Index, TModel Record)> With(UpsertOutcome outcome) =>

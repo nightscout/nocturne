@@ -451,4 +451,20 @@ describe("a list that is not read", () => {
     await expect.element(page.getByText(/Could not load the roles/)).toBeVisible();
     expect(page.getByText("No roles configured").elements()).toHaveLength(0);
   });
+
+  it("reads again when asked, and shows what it read", async () => {
+    let failed = true;
+    unread = remoteQuery(() => (failed ? undefined : [{ id: "r1", name: "Night nurse" }]), {
+      error: () => (failed ? new Error("no answer") : undefined),
+      refresh: () => {
+        failed = false;
+      },
+    });
+    await render(RolesSection);
+
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(page.getByText("Night nurse")).toBeVisible();
+    expect(page.getByText(/Could not load the roles/).elements()).toHaveLength(0);
+  });
 });

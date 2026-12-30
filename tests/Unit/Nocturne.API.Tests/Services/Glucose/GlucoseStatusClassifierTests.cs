@@ -389,6 +389,15 @@ public class GlucoseStatusClassifierTests
             .Should().Be(expected);
     }
 
+    [Theory]
+    [InlineData(5, GlucoseStatus.Unknown)]
+    [InlineData(20, GlucoseStatus.Stale)]
+    public void Classify_aReadingStoredWithoutAValue_isNeverALow(int minutesAgo, GlucoseStatus expected)
+    {
+        GlucoseStatusClassifier.Classify(0, Now.AddMinutes(-minutesAgo), null, DefaultBounds, StaleAfter, Now)
+            .Should().Be(expected);
+    }
+
     [Fact]
     public void Classify_noReadingAndNoLastReadingAt_isUnknown()
     {

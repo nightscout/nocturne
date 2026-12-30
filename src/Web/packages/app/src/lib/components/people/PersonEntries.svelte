@@ -11,6 +11,7 @@
   } from "#lib/utils/formatting.js";
   import ChevronRight from "@lucide/svelte/icons/chevron-right";
   import Lock from "@lucide/svelte/icons/lock";
+  import { getReadState, serverNow } from "./read-state.js";
 
   interface Props {
     /** Null when the caller may not read this person's treatments. */
@@ -19,6 +20,7 @@
 
   const { entries }: Props = $props();
 
+  const read = getReadState();
   // A kind this build does not know is not shown as one it does.
   const known = $derived(
     (entries ?? []).filter(
@@ -87,7 +89,7 @@
               class="ml-auto text-xs text-muted-foreground tabular-nums"
               title={formatDateTime(entry.timestamp)}
             >
-              {relativeAge(entry.timestamp)}
+              {relativeAge(entry.timestamp, { now: serverNow(read) })}
             </span>
           </li>
         {/each}
