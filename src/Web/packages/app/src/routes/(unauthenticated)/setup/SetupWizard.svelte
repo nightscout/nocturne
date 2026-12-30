@@ -262,14 +262,20 @@
           behavior: prefersReducedMotion.current ? "auto" : "smooth",
         });
       }
-      const heading = stepCard.querySelector<HTMLElement>("h1");
-      if (heading) {
-        heading.tabIndex = -1;
-        heading.focus({ preventScroll: true });
-      }
+      focusHeading();
     });
   });
 
+  function focusHeading() {
+    const heading = stepCard?.querySelector<HTMLElement>("h1");
+    if (!heading) return;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+
+  const importStopped = $derived(
+    currentStep?.id === "import" && (importResult === "failed" || migrationStartError !== undefined)
+  );
   const importBlocking = $derived(activeStep?.id === "import" && !importSettled);
 
   function handleJumpToStep(index: number) {
@@ -700,6 +706,9 @@
     } finally {
       retryingImport = false;
     }
+    // The button that had the focus is gone.
+    await tick();
+    focusHeading();
   }
 </script>
 
@@ -957,7 +966,9 @@
 
               {#if !setupRequired}
                 <div
-                  class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 @xl/card:px-7 @xl/card:py-4.5 border-t bg-background @4xl/wizard:bg-muted/40 sticky bottom-0 z-10 @4xl/wizard:static"
+                  class="flex flex-wrap items-center justify-between gap-2 px-4 py-3 @xl/card:px-7 @xl/card:py-4.5 border-t bg-background @4xl/wizard:bg-muted/40 {importStopped
+                    ? ''
+                    : 'sticky bottom-0 z-10'} @4xl/wizard:static"
                 >
                   <div class="empty:hidden">
                     {#if stepIndex > 0 && currentStep?.id !== "finish" && !importBlocking}
@@ -975,9 +986,7 @@
                       </Button>
                     {:else if currentStep?.id === "import"}
                       {#if importSettled}
-                        {#if
-                          nightscoutConnected && (importResult === "failed" || migrationStartError)
-                        }
+                        {#if nightscoutConnected && importStopped}
                           <Button variant="outline" onclick={retryImport} disabled={retryingImport}>
                             Try again
                           </Button>

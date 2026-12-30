@@ -7,6 +7,8 @@
   import type { CollectionProgress } from "#lib/api/index.js";
   import { CODED_READ_SURFACE, describeRemoteError } from "#lib/forms/submit-error.js";
   import {
+    completedImportResult,
+    documentsImported,
     migrationRunNote,
     migrationRunNoteIsFault,
     stoppedAtSource,
@@ -153,10 +155,7 @@
           currentCollection = status.currentCollection;
           remaining = status.estimatedTimeRemaining;
           collections = status.collectionProgress ?? {};
-          totalMigrated = Object.values(collections).reduce(
-            (sum, c) => sum + (c.documentsMigrated ?? 0),
-            0
-          );
+          totalMigrated = documentsImported(status);
 
           // Check terminal states
           if (status.state === MigrationJobState.Completed) {
@@ -166,7 +165,7 @@
             caveat = migrationRunNote(status);
             caveatIsFault = migrationRunNoteIsFault(status);
             realProgress = 100;
-            onResult?.(caveatIsFault ? "partial" : "complete");
+            onResult?.(completedImportResult(status));
             onSettled?.();
             break;
           }
@@ -281,15 +280,7 @@
   });
 </script>
 
-{#snippet changeSource()}
-  {#if atSource && onChangeSource}
-    <Button variant="outline" class="self-center" onclick={onChangeSource}>
-      Check the Nightscout address and API secret
-    </Button>
-  {/if}
-{/snippet}
-
-<div class="@container flex flex-col gap-8 px-4 py-8">
+<div class="@container px-4 py-8">
   <!-- Heading -->
   <div class="flex flex-col items-center gap-4 text-center">
     <h1
@@ -316,23 +307,37 @@
     {/if}
   </div>
 
+  <!-- A screen reader reads only what is added to a region that was there before it. -->
+  <div role="status">
+    {#if error}
+      <div
+        class="mx-auto mt-8 flex max-w-140 items-start gap-3 @lg:flex-col @lg:items-center @lg:gap-4 @lg:text-center"
+      >
+        <AlertTriangle class="size-6 shrink-0 text-warning @lg:size-12" />
+        <div>
+          <p class="text-base text-foreground">{error}</p>
+          {#if startReason}
+            <p class="mt-1 text-base text-foreground">{startReason}</p>
+          {/if}
+        </div>
+      </div>
+    {/if}
+  </div>
+  {#if atSource && onChangeSource}
+    <div class="mt-4 flex justify-center">
+      <Button variant="outline" onclick={onChangeSource}>
+        Check the Nightscout address and API secret
+      </Button>
+    </div>
+  {/if}
+
   {#if loading}
-    <div class="flex flex-col items-center justify-center py-16 gap-4">
+    <div class="mt-8 flex flex-col items-center justify-center py-16 gap-4">
       <Loader2 class="h-12 w-12 animate-spin text-primary" />
       <p class="text-sm text-muted-foreground">Looking for the import...</p>
     </div>
-  {:else if nothingToShow}
-    <!-- Without the space and the icon, the reason is in view above the buttons of a phone. -->
-    <div class="flex flex-col items-center justify-center gap-4 @lg:py-16">
-      <AlertTriangle class="hidden h-12 w-12 text-warning @lg:block" />
-      <p class="max-w-120 text-center text-sm text-muted-foreground" role="status">{error}</p>
-      {#if startReason}
-        <p class="text-xs text-muted-foreground">{startReason}</p>
-      {/if}
-      {@render changeSource()}
-    </div>
-  {:else}
-    <div class="flex flex-col gap-3">
+  {:else if !nothingToShow}
+    <div class="mt-8 flex flex-col gap-3">
       <span
         class="font-brand font-hairline tabular-nums text-5xl @lg:text-6xl {faulted
           ? 'text-warning'
@@ -347,15 +352,13 @@
         data-testid="import-progress"
       />
       <p class="text-sm text-muted-foreground">
-        {#if error}
-          <span class="text-warning">{error}</span>
-        {:else if caveat}
+        {#if caveat}
           <span class={caveatIsFault ? "text-warning" : ""}>{caveat}</span>
-        {:else if phase === MigrationPhase.Connecting}
+        {:else if !error && phase === MigrationPhase.Connecting}
           Connecting to Nightscout
-        {:else if phase === MigrationPhase.Counting}
+        {:else if !error && phase === MigrationPhase.Counting}
           Counting the records in Nightscout
-        {:else if remaining && !done}
+        {:else if !error && remaining && !done}
           <TimeRemaining {remaining} /> &middot; {formatNumber(totalMigrated)} records
         {:else}
           {formatNumber(totalMigrated)} records imported
@@ -363,10 +366,10 @@
       </p>
     </div>
 
-    {@render changeSource()}
-
     {#if hasCollections}
-      <CollectionLanes {collections} {currentCollection} />
+      <div class="mt-8">
+        <CollectionLanes {collections} {currentCollection} />
+      </div>
     {/if}
   {/if}
 </div>

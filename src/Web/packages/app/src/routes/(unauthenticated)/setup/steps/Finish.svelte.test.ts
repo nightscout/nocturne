@@ -53,6 +53,7 @@ describe("Finish", () => {
     ["failed", words("some or all of the history is missing")],
     ["running", words("may still be running")],
     ["partial", words("not all of it")],
+    ["nothing", words("Nothing was copied from Nightscout.")],
     ["complete", words("now has a copy of")],
   ] as const)("describes a %s import as it ended", async (importResult, lead) => {
     await renderFinish("migration", { importResult });

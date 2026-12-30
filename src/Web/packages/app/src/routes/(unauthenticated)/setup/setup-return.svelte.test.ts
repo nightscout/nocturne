@@ -10,6 +10,8 @@ const site = vi.hoisted(() => ({
   recentDataReady: false,
   hasFailures: false,
   failureCause: undefined as MigrationFailureCause | undefined,
+  /** The next import fails at the count, with `failureCause`. */
+  startsFail: false,
   /** The saved connectors, and whether their sign-in was saved too. */
   connectors: {} as Record<string, boolean>,
   appSends: false,
@@ -52,13 +54,17 @@ vi.mock("#lib/api/generated/migrations.generated.remote.js", () => ({
     createQueryResource(async () => ({
       ...site.runs.find((run) => run.id === id),
       progressPercentage: 40,
-      collectionProgress: { entries: { failureCause: site.failureCause } },
+      failureCause: site.failureCause,
+      collectionProgress: {},
       recentDataReady: site.recentDataReady,
       hasFailures: site.hasFailures,
     })),
   startFromConnector: async (connector: string) => {
     calls.start(connector);
-    const run = { id: `job-${site.runs.length + 1}`, state: MigrationJobState.Running };
+    const run = {
+      id: `job-${site.runs.length + 1}`,
+      state: site.startsFail ? MigrationJobState.Failed : MigrationJobState.Running,
+    };
     site.runs = [run, ...site.runs];
     return run;
   },
@@ -174,6 +180,7 @@ beforeEach(async () => {
     recentDataReady: false,
     hasFailures: false,
     failureCause: undefined,
+    startsFail: false,
     connectors: {},
     appSends: false,
     historyUnreadable: false,
@@ -371,6 +378,36 @@ describe("setup closed during the import", () => {
     await expect.element(copying()).not.toBeInTheDocument();
     await expect.element(button("Try again")).toBeVisible();
     expect(calls.start).not.toHaveBeenCalled();
+  });
+
+  it("puts the focus on the title when Try again fails once more", async () => {
+    site.connectors = { nightscout: true };
+    site.runs = [{ id: "job-1", state: MigrationJobState.Failed }];
+    site.failureCause = MigrationFailureCause.ApiSecretRejected;
+    site.startsFail = true;
+    await open();
+
+    await button("Try again").click();
+
+    await expect.poll(() => calls.start.mock.calls.length).toBe(1);
+    await expect.element(button("Try again")).toBeVisible();
+    await expect.element(page.getByText(/Check the API secret/)).toBeVisible();
+    await expect
+      .element(page.getByRole("heading", { level: 1, name: /across/ }).last())
+      .toHaveFocus();
+  });
+
+  it("does not cover the reason or its button at 320 px", async () => {
+    await page.viewport(320, 568);
+    site.connectors = { nightscout: true };
+    site.runs = [{ id: "job-1", state: MigrationJobState.Failed }];
+    site.failureCause = MigrationFailureCause.ApiSecretRejected;
+    await open();
+    const source = button("Check the Nightscout address and API secret");
+    await expect.element(source).toBeVisible();
+
+    const bottom = source.element().getBoundingClientRect().bottom;
+    expect(button("Try again").element().getBoundingClientRect().top).toBeGreaterThan(bottom);
   });
 
   it("goes to the Nightscout step after a refused secret, and starts again from there", async () => {

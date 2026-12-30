@@ -370,7 +370,8 @@ describe("ImportProgress", () => {
   describe("a run that stopped", () => {
     const SECRET =
       "Nightscout refused access to this data. Check the API secret and start the import again.";
-    const UNREACHABLE = "Nocturne could not reach Nightscout. Start the import again later.";
+    const UNREACHABLE =
+      "Nocturne could not reach Nightscout. Check the address, or start the import again later.";
     const connect = () => page.getByRole("button", { name: /Check the Nightscout address/ });
 
     const stopped = (
@@ -430,8 +431,15 @@ describe("ImportProgress", () => {
     ] as const)(
       "says why with %s, in setup and outside it",
       async (_, cause, inside, outside, source) => {
-        for (const retryHere of [true, false]) {
+        for (const [retryHere, atTheCount] of [
+          [true, false],
+          [false, false],
+          [true, true],
+          [false, true],
+        ]) {
           status = stopped(MigrationJobState.Failed, cause);
+          // A run that fails at the count has reached no collection.
+          if (atTheCount) status = { ...status, failureCause: cause, collectionProgress: {} };
           const view = await render(ImportProgress, {
             voice,
             jobId: "job-stopped",
@@ -504,6 +512,29 @@ describe("ImportProgress", () => {
       await render(ImportProgress, { voice, jobId: "job-two-causes", onComplete: () => {} });
 
       await expect.element(page.getByText(SECRET)).toBeVisible();
+    });
+
+    it("reads the reason out, from a region that was there before it", async () => {
+      statusUnreachable = true;
+      status = stopped(MigrationJobState.Failed, MigrationFailureCause.ApiSecretRejected);
+      await render(ImportProgress, { voice, jobId: "job-secret", onComplete: () => {} });
+      const region = page.getByRole("status").element();
+      expect(region).toBeEmptyDOMElement();
+
+      statusUnreachable = false;
+
+      await expect.element(page.getByText(SECRET)).toBeVisible();
+      expect(region).toHaveTextContent(SECRET);
+    });
+
+    it("shows the reason in normal text with its icon on a phone", async () => {
+      await page.viewport(390, 800);
+      status = stopped(MigrationJobState.Failed, MigrationFailureCause.ApiSecretRejected);
+      await render(ImportProgress, { voice, jobId: "job-secret", onComplete: () => {} });
+
+      await expect.element(page.getByText(SECRET)).toHaveClass("text-base", "text-foreground");
+      expect(page.getByRole("status").element().querySelector("svg")).toBeVisible();
+      await page.viewport(1280, 900);
     });
 
     it("goes to the Nightscout step from its button", async () => {
@@ -587,9 +618,12 @@ describe("ImportProgress", () => {
   it.each([
     ["complete", MigrationJobState.Completed, false],
     ["partial", MigrationJobState.Completed, true],
+    ["nothing", MigrationJobState.Completed, true],
     ["failed", MigrationJobState.Failed, true],
   ] as const)("reports a %s run and stops blocking", async (expected, state, hasFailures) => {
-    status = { state, progressPercentage: 100, hasFailures, collectionProgress: {} };
+    const documentsMigrated = expected === "nothing" ? 0 : 3;
+    const collectionProgress = { entries: { collectionName: "entries", documentsMigrated } };
+    status = { state, progressPercentage: 100, hasFailures, collectionProgress };
     const onResult = vi.fn();
     const onSettled = vi.fn();
 

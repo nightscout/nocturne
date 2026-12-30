@@ -229,6 +229,72 @@ public class MigrationFailureReportingTests
         log.Messages.Should().Contain(m => m.StartsWith(UnreachableMessage) && !m.Contains("secret"));
     }
 
+    public static TheoryData<string, HttpMessageHandler, MigrationFailureCause> SourcesThatFailTheFirstRequests() => new()
+    {
+        { "401", new RoutedNightscout(_ => Json(HttpStatusCode.Unauthorized, $"\"{Leak}\"")), MigrationFailureCause.ApiSecretRejected },
+        { "403", new RoutedNightscout(_ => Json(HttpStatusCode.Forbidden, $"\"{Leak}\"")), MigrationFailureCause.ApiSecretRejected },
+        { "no connection", new ThrowingHost(() => new HttpRequestException($"No connection to {Leak}")), MigrationFailureCause.Unreachable },
+        { "no answer", new ThrowingHost(() => new TaskCanceledException(Leak)), MigrationFailureCause.Unreachable },
+        {
+            "wrong name",
+            new ThrowingHost(() => new Nocturne.Infrastructure.Outbound.OutboundRefusedException($"Could not find '{Leak}'.")),
+            MigrationFailureCause.Unreachable
+        },
+        { "500", new RoutedNightscout(_ => Json(HttpStatusCode.InternalServerError, $"\"{Leak}\"")), MigrationFailureCause.Status },
+    };
+
+    [Theory]
+    [MemberData(nameof(SourcesThatFailTheFirstRequests), DisableDiscoveryEnumeration = true)]
+    public async Task A_run_that_fails_at_its_first_requests_serves_its_cause_and_no_address_or_secret(
+        string source, HttpMessageHandler handler, MigrationFailureCause expected)
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(handler);
+
+        var live = await MigrationJobHarness.RunAsync(
+            provider, null, ["entries"], new ExceptionLog(), nightscoutUrl: "https://hunter2.example", apiSecret: "hunter2-secret");
+
+        await using var db = await provider.GetRequiredService<IDbContextFactory<NocturneDbContext>>().CreateDbContextAsync();
+        var run = await db.MigrationRuns.AsNoTracking().SingleAsync();
+        var stored = MigrationJob.StatusFromRecord(run, DateTime.UtcNow);
+        var info = MigrationJob.InfoFromRecord(run);
+
+        live.State.Should().Be(MigrationJobState.Failed, source);
+        new[] { live.FailureCause, stored.FailureCause, info.FailureCause }.Should().AllBeEquivalentTo(expected, source);
+        Served(live).Should().NotContain("hunter2");
+        Served(stored).Should().NotContain("hunter2");
+        Served(info with { SourceDescription = null }).Should().NotContain("hunter2");
+    }
+
+    [Fact]
+    public async Task A_source_that_answers_every_request_with_an_error_fails_the_run_with_all_its_collections()
+    {
+        await using var provider = MigrationJobHarness.BuildProvider(
+            new RoutedNightscout(_ => Json(HttpStatusCode.InternalServerError)));
+
+        var status = await MigrationJobHarness.RunAsync(provider);
+
+        status.State.Should().Be(MigrationJobState.Failed);
+        status.FailureCause.Should().Be(MigrationFailureCause.Status);
+    }
+
+    [Theory]
+    [InlineData(nameof(MigrationJobState.Failed), nameof(MigrationFailureCause.NotSent), MigrationFailureCause.NotSent)]
+    [InlineData(nameof(MigrationJobState.Failed), nameof(MigrationFailureCause.Unknown), null)]
+    [InlineData(nameof(MigrationJobState.Failed), "Could not reach " + Leak, null)]
+    [InlineData(nameof(MigrationJobState.Failed), "HttpRequestException", null)]
+    [InlineData(nameof(MigrationJobState.Failed), "1", null)]
+    [InlineData(nameof(MigrationJobState.Failed), "NotSent, Status", null)]
+    [InlineData(nameof(MigrationJobState.Failed), null, null)]
+    [InlineData(nameof(MigrationJobState.Completed), nameof(MigrationFailureCause.Status), null)]
+    public void A_run_record_serves_only_a_known_cause_of_a_failed_run(
+        string state, string? stored, MigrationFailureCause? expected)
+    {
+        var run = new MigrationRunEntity { State = state, ErrorMessage = stored };
+
+        MigrationJob.StatusFromRecord(run, DateTime.UtcNow).FailureCause.Should().Be(expected);
+        MigrationJob.InfoFromRecord(run).FailureCause.Should().Be(expected);
+    }
+
     [Fact]
     public async Task A_refusal_by_the_outbound_guard_keeps_its_own_wording()
     {

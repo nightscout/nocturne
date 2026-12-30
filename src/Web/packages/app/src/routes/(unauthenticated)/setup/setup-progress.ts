@@ -11,7 +11,9 @@ const setupProgressSchema = z.object({
   connector: z.string().nullable(),
   /** What the finish step says the wizard achieved. */
   source: z.enum(["connector-saved", "uploader-receiving"]).nullable(),
-  importResult: z.enum(["running", "background", "complete", "partial", "failed"]).nullable(),
+  importResult: z
+    .enum(["running", "background", "complete", "partial", "nothing", "failed"])
+    .nullable(),
   /** This tab reached the end, and the server recorded setup as complete. */
   recorded: z.boolean().default(false),
 });

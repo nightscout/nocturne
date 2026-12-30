@@ -5,7 +5,7 @@ import type {
   MigrationJobInfo,
   MigrationJobStatus,
 } from "#lib/api/index.js";
-import { migrationRunNoteIsFault } from "#lib/migration/migration-failure-copy.svelte.js";
+import { completedImportResult } from "#lib/migration/migration-failure-copy.svelte.js";
 
 const LIVE_STATES: (MigrationJobState | undefined)[] = [
   MigrationJobState.Running,
@@ -36,7 +36,12 @@ export type SetupResume =
       /** The API secret is saved too. A site that needs one can otherwise be only half connected. */
       secret: boolean;
     }
-  | { step: "finish"; path: "migration"; importResult: "complete" | "partial"; nightscout: boolean }
+  | {
+      step: "finish";
+      path: "migration";
+      importResult: "complete" | "partial" | "nothing";
+      nightscout: boolean;
+    }
   | { step: "finish"; path: "fresh"; source: "connector-saved" | "uploader-receiving" };
 
 /** What the site says of itself. A part that could not be read is undefined. */
@@ -47,7 +52,7 @@ export interface SiteFacts {
   /** The time zone the units step saved. A step before it was answered or skipped by then. */
   timezone?: string;
   /** How a finished import ended. */
-  outcome?: Pick<MigrationJobStatus, "state" | "hasFailures">;
+  outcome?: Pick<MigrationJobStatus, "state" | "hasFailures" | "collectionProgress">;
 }
 
 /** The first thing still to do, by what the site has, or null for the first question. */
@@ -59,11 +64,10 @@ export function resumePoint(site: SiteFacts): SetupResume | null {
   if (run?.id) {
     if (run.state !== MigrationJobState.Completed)
       return { step: "import", jobId: run.id, live: true, nightscout: !!nightscout };
-    const partial = site.outcome !== undefined && migrationRunNoteIsFault(site.outcome);
     return {
       step: "finish",
       path: "migration",
-      importResult: partial ? "partial" : "complete",
+      importResult: site.outcome ? completedImportResult(site.outcome) : "complete",
       nightscout: !!nightscout,
     };
   }
