@@ -3218,7 +3218,6 @@ msgstr "Enter these values in {0}'s Nightscout settings."
 msgid "<0/> Generating API key..."
 msgstr "<0/> Generating API key..."
 
-#: src/lib/components/connectors/UploaderSetupDialog.svelte
 #: src/lib/components/connectors/UploaderSetupView.svelte
 msgid "Copy this now. It cannot be shown again."
 msgstr "Copy this now. It cannot be shown again."
@@ -5846,6 +5845,7 @@ msgstr "<0/> Try again"
 #: ../portal/src/routes/roadmap/+page.svelte
 #: src/lib/components/alerts/HistoryCheck.svelte
 #: src/lib/components/alerts/OpenStates.svelte
+#: src/lib/components/connectors/TokenAccessSwitch.svelte
 #: src/lib/components/entries/entry-deletion.svelte.ts
 #: src/lib/components/members/PublicAccessCard.svelte
 #: src/lib/components/members/TeamAccessCard.svelte
@@ -71519,9 +71519,8 @@ msgstr "You cannot submit translations in the demo."
 msgid "This phone can read your data and send commands to your AAPS phone. It can also read the pairing keys of all paired phones, and change and delete your therapy settings."
 msgstr "This phone can read your data and send commands to your AAPS phone. It can also read the pairing keys of all paired phones, and change and delete your therapy settings."
 
-#: src/lib/components/AapsClientSetupCode.svelte
-msgid "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. With its API token, the phone can also read, change, and delete all Nightscout settings, including the pairing keys of all paired phones. It can change and delete your profiles, and change your patient record. When this is off, the phone cannot pair and can only read your data. To get the commands, your AAPS phone needs an API token with Nightscout settings set to Full access."
-msgstr "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. With its API token, the phone can also read, change, and delete all Nightscout settings, including the pairing keys of all paired phones. It can change and delete your profiles, and change your patient record. When this is off, the phone cannot pair and can only read your data. To get the commands, your AAPS phone needs an API token with Nightscout settings set to Full access."
+#~ msgid "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. With its API token, the phone can also read, change, and delete all Nightscout settings, including the pairing keys of all paired phones. It can change and delete your profiles, and change your patient record. When this is off, the phone cannot pair and can only read your data. To get the commands, your AAPS phone needs an API token with Nightscout settings set to Full access."
+#~ msgstr "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. With its API token, the phone can also read, change, and delete all Nightscout settings, including the pairing keys of all paired phones. It can change and delete your profiles, and change your patient record. When this is off, the phone cannot pair and can only read your data. To get the commands, your AAPS phone needs an API token with Nightscout settings set to Full access."
 
 #: src/lib/config/connector-property-labels.svelte.ts
 msgid "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the CareLink username of the person whose data you want. That person can give you the username."
@@ -71802,3 +71801,36 @@ msgstr "Select an entry."
 #: src/lib/components/dashboard/glucose-chart/dialogs/PointActionsDialog.svelte
 msgid "Could not load all the entries near this time. Try again."
 msgstr "Could not load all the entries near this time. Try again."
+
+#: src/lib/components/AapsClientSetupCode.svelte
+msgid "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. With its API token, the phone can also read, change, and delete all Nightscout settings, including the pairing keys of all paired phones. It can change and delete your profiles, and change your patient record. When this is off, the phone cannot pair and can only read your data. Your AAPS phone gets the commands only if its own API token allows it. Set that above Create API token."
+msgstr "After you pair it in AAPS, the phone can ask your AAPS phone for a bolus, a temporary target, or a profile switch. Your AAPS phone checks each command before it does it. With its API token, the phone can also read, change, and delete all Nightscout settings, including the pairing keys of all paired phones. It can change and delete your profiles, and change your patient record. When this is off, the phone cannot pair and can only read your data. Your AAPS phone gets the commands only if its own API token allows it. Set that above Create API token."
+
+#: src/lib/components/connectors/TokenAccessSwitch.svelte
+msgid "You cannot give this access, because your own access does not include it."
+msgstr "You cannot give this access, because your own access does not include it."
+
+#: src/lib/components/connectors/TokenAccessSwitch.svelte
+msgid "Could not load your access."
+msgstr "Could not load your access."
+
+#: src/lib/components/connectors/UploaderSetupDialog.svelte
+msgid "This token has full access to Nightscout settings."
+msgstr "This token has full access to Nightscout settings."
+
+#: src/lib/components/connectors/UploaderSetupDialog.svelte
+msgid "Copy this now. It cannot be shown again. <0/>"
+msgstr "Copy this now. It cannot be shown again. <0/>"
+
+#: src/lib/components/connectors/UploaderSetupDialog.svelte
+msgid "Let your AAPS phone get commands from paired phones"
+msgstr "Let your AAPS phone get commands from paired phones"
+
+#: src/lib/components/connectors/UploaderSetupDialog.svelte
+msgid "Your AAPS phone needs this if you pair AAPSClient phones that send commands to it. Without it, your AAPS phone gets no commands and shows no error. With this on, the API token can also find all Nightscout settings, including the pairing keys of all paired phones. It can read, change, and delete them."
+msgstr "Your AAPS phone needs this if you pair AAPSClient phones that send commands to it. Without it, your AAPS phone gets no commands and shows no error. With this on, the API token can also find all Nightscout settings, including the pairing keys of all paired phones. It can read, change, and delete them."
+
+#. 0: selectedUploader.name
+#: src/lib/components/connectors/UploaderSetupDialog.svelte
+msgid "Creates an API token for {0} with read and write access to health data, and full access to Nightscout settings."
+msgstr "Creates an API token for {0} with read and write access to health data, and full access to Nightscout settings."
