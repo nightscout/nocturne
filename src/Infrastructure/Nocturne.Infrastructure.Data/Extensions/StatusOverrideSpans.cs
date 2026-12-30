@@ -209,6 +209,19 @@ internal static class StatusOverrideSpans
         }, ct);
     }
 
+    private static IQueryable<TEntity> NarrowByDataSources<TEntity>(
+        IQueryable<TEntity> query, IReadOnlyList<string?> sources)
+        where TEntity : class, ISourcedEntity
+    {
+        var hasNull = sources.Any(s => s is null);
+        string[] nonNull = [.. sources.OfType<string>()];
+        if (hasNull && nonNull.Length > 0)
+            return query.Where(e => e.DataSource == null || nonNull.Contains(e.DataSource));
+        if (hasNull)
+            return query.Where(e => e.DataSource == null);
+        return query.Where(e => e.DataSource != null && nonNull.Contains(e.DataSource));
+    }
+
     /// <summary>
     /// The live spans of <paramref name="ids"/> that are <see cref="OpenedStatusOverride.Contested"/>: a status can
     /// carry a span from its start, or from a later time before its end.
@@ -223,19 +236,60 @@ internal static class StatusOverrideSpans
         if (ids.Length == 0)
             return [];
 
+        var apsBase = db.ApsSnapshots.Where(SourceFilter.NotNamed<ApsSnapshotEntity>(selector));
+        var pumpsBase = db.PumpSnapshots.Where(SourceFilter.NotNamed<PumpSnapshotEntity>(selector));
+        var uploadersBase = db.UploaderSnapshots.Where(SourceFilter.NotNamed<UploaderSnapshotEntity>(selector));
+
+        // Negated DataSource filters force (tenant_id, timestamp) scans over excluded sources.
+        // Resolve the distinct remaining sources first so single-source tenants exit early and
+        // multi-source queries stay bounded on (tenant_id, data_source, timestamp).
+        var apsSources = await apsBase.Select(a => a.DataSource).Distinct().ToListAsync(ct);
+        var pumpSources = await pumpsBase.Select(p => p.DataSource).Distinct().ToListAsync(ct);
+        var uploaderSources = await uploadersBase.Select(u => u.DataSource).Distinct().ToListAsync(ct);
+        if (apsSources.Count == 0 && pumpSources.Count == 0 && uploaderSources.Count == 0)
+            return [];
+
         // An open span needs an upper bound too, or the scan for each one has no end condition.
         var never = DateTime.SpecifyKind(DateTime.MaxValue, DateTimeKind.Utc);
-        var aps = db.ApsSnapshots.Where(SourceFilter.NotNamed<ApsSnapshotEntity>(selector));
-        var pumps = db.PumpSnapshots.Where(SourceFilter.NotNamed<PumpSnapshotEntity>(selector));
-        var uploaders = db.UploaderSnapshots.Where(SourceFilter.NotNamed<UploaderSnapshotEntity>(selector));
-        return await db.ReadPlannedForAsync(ids.Length, token => db.StateSpans
-            .Where(s => ids.Contains(s.Id))
-            .Where(s => aps.Any(a => (a.Device == s.Source || a.Device!.StartsWith(s.Source!)) && a.Timestamp == s.StartTimestamp)
-                || aps.Any(a => (a.Device == s.Source || a.Device!.StartsWith(s.Source!))
-                    && a.Timestamp > s.StartTimestamp && a.Timestamp < (s.EndTimestamp ?? never))
-                || pumps.Any(p => (p.Device == s.Source || p.Device!.StartsWith(s.Source!)) && p.Timestamp == s.StartTimestamp)
-                || uploaders.Any(u => (u.Device == s.Source || u.Device!.StartsWith(s.Source!)) && u.Timestamp == s.StartTimestamp))
-            .Select(s => s.Id)
-            .ToHashSetAsync(token), ct);
+        var longestList = Math.Max(ids.Length, Math.Max(apsSources.Count, Math.Max(pumpSources.Count, uploaderSources.Count)));
+
+        return await db.ReadPlannedForAsync(longestList, async token =>
+        {
+            var contested = new HashSet<Guid>();
+
+            if (apsSources.Count > 0)
+            {
+                var aps = NarrowByDataSources(apsBase, apsSources);
+                contested.UnionWith(await db.StateSpans
+                    .Where(s => ids.Contains(s.Id))
+                    .Where(s => aps.Any(a => (a.Device == s.Source || a.Device!.StartsWith(s.Source!)) && a.Timestamp == s.StartTimestamp)
+                        || aps.Any(a => (a.Device == s.Source || a.Device!.StartsWith(s.Source!))
+                            && a.Timestamp > s.StartTimestamp && a.Timestamp < (s.EndTimestamp ?? never)))
+                    .Select(s => s.Id)
+                    .ToListAsync(token));
+            }
+
+            if (pumpSources.Count > 0)
+            {
+                var pumps = NarrowByDataSources(pumpsBase, pumpSources);
+                contested.UnionWith(await db.StateSpans
+                    .Where(s => ids.Contains(s.Id))
+                    .Where(s => pumps.Any(p => (p.Device == s.Source || p.Device!.StartsWith(s.Source!)) && p.Timestamp == s.StartTimestamp))
+                    .Select(s => s.Id)
+                    .ToListAsync(token));
+            }
+
+            if (uploaderSources.Count > 0)
+            {
+                var uploaders = NarrowByDataSources(uploadersBase, uploaderSources);
+                contested.UnionWith(await db.StateSpans
+                    .Where(s => ids.Contains(s.Id))
+                    .Where(s => uploaders.Any(u => (u.Device == s.Source || u.Device!.StartsWith(s.Source!)) && u.Timestamp == s.StartTimestamp))
+                    .Select(s => s.Id)
+                    .ToListAsync(token));
+            }
+
+            return contested;
+        }, ct);
     }
 }
