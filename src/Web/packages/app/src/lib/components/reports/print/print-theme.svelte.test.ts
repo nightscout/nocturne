@@ -24,7 +24,14 @@ async function emulateMedia(media: "print" | "screen"): Promise<void> {
 const token = (name: string) => getComputedStyle(root).getPropertyValue(name).trim();
 
 afterEach(async () => {
-  root.classList.remove("dark", PRINT_LAYOUT_CLASS, "trio-theme", "aaps-theme", "classic-theme");
+  root.classList.remove(
+    "dark",
+    PRINT_LAYOUT_CLASS,
+    "trio-theme",
+    "aaps-theme",
+    "classic-theme",
+    "nightscout-theme"
+  );
   await emulateMedia("screen");
 });
 
@@ -104,4 +111,16 @@ describe("print paper theme", () => {
     await emulateMedia("print");
     expect(token("--background")).toBe(light);
   });
+
+  it.each(["dark", "nightscout-theme"])(
+    "prints the light field of the current glucose for .%s",
+    async (className) => {
+      const old = token("--glucose-field-old");
+      root.classList.add(className);
+      expect(token("--glucose-field-old")).not.toBe(old);
+      await emulateMedia("print");
+      expect(token("--glucose-field-old")).toBe(old);
+      expect(token("--glucose-field-high")).toBe(token("--glucose-high"));
+    }
+  );
 });
