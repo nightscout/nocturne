@@ -88,6 +88,7 @@ const PAGE_AREAS = new Set([
   "settings",
   "setup",
   "share",
+  "sites",
   "start",
   "teams",
   "tenant",
