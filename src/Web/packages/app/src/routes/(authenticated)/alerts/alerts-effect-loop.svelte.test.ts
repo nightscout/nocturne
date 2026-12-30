@@ -287,7 +287,11 @@ describe("the rule editor", () => {
 
   it.each([
     ["the rule", "getRule", forecast],
-    ["the state of the forecast", "getPredictionStatus", { available: false, missingSetting: "isf" }],
+    [
+      "the state of the forecast",
+      "getPredictionStatus",
+      { available: false, missingSetting: "isf" },
+    ],
   ])(
     "says that the forecast is off when %s comes last, after a garbage collection",
     async (_which, last, value) => {

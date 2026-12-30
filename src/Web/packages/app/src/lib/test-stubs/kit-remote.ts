@@ -9,8 +9,8 @@ import * as transport from "../../../node_modules/@sveltejs/kit/src/runtime/app/
 import { router } from "./kit-client";
 
 /**
- * What each remote function answers, by name. A test may change it while the page is open. A promise
- * leaves the request open until it resolves.
+ * What each remote function answers, by name. A test may change it while the page is open. A
+ * promise leaves the request open until it resolves.
  */
 export const answers: Record<string, unknown> = {};
 /** The name of each request sent, in order. */
