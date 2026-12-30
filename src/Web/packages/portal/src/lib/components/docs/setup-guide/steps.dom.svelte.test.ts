@@ -86,7 +86,7 @@ const all = everyStep().map(({ step, chapter }) => ({
 }));
 const actionsOf = ({ action, ways = [], fixes, stops = [] }: StepText) => [
   ...(action ? [action] : []),
-  ...ways.map((way) => way.action),
+  ...ways.flatMap((way) => way.action ?? []),
   ...[...fixes, ...stops.flatMap((stop) => stop.fixes)].flatMap((fix) => fix.action ?? []),
 ];
 
@@ -109,6 +109,7 @@ describe("every step", () => {
 
   it("opens a screen that is in the list, or a page of the docs that is there", () => {
     const docs = (href: string) =>
+      href === "https://hacs.xyz" ||
       [".svx", "/index.svx", "/+page.svelte"]
         .map((end) => `${end.startsWith("/+") ? "routes" : "content"}${href.split("#")[0]}${end}`)
         .some((file) => existsSync(resolve(src, file)));

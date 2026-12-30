@@ -990,7 +990,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
   "add-home-assistant-repository": () => ({
     title: "Add the Nocturne repository to Home Assistant",
     body: [
-      "Home Assistant gets Nocturne from this address on GitHub. The version of your Home Assistant decides where you add it.",
+      "Home Assistant gets Nocturne from this address on GitHub. The version of Home Assistant decides where you add it.",
       "People installed Nocturne through HACS. We could not confirm the way through the Marketplace yet, so a word there can be different.",
     ],
     device: "here",
@@ -1028,7 +1028,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     title: "Install Nocturne in Home Assistant",
     body: [
       "In the Marketplace or in HACS, search for Nocturne and install it.",
-      "Then restart Home Assistant. It finds Nocturne only after a restart. Your automations do not run until it is on again.",
+      "Then restart Home Assistant. It finds Nocturne only after a restart. Automations do not run until it is on again.",
     ],
     device: "here",
     sees: "Home Assistant works again after the restart, and Nocturne is installed.",
@@ -1047,8 +1047,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     title: "Connect Home Assistant to Nocturne",
     body: [
       reader.site
-        ? `Home Assistant asks for ${reader.site}.`
-        : "Home Assistant asks for the address of your Nocturne site.",
+        ? `Home Assistant needs ${reader.site} as its “Instance URL”.`
+        : "Home Assistant needs the address of your Nocturne site as its “Instance URL”.",
       "In Home Assistant, go to Settings, then Devices & Services, then Add Integration. Search for Nocturne and select it.",
     ],
     device: "here",
@@ -1099,11 +1099,11 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
       {
         problem: "I want a different unit",
-        fix: "Go to Settings, then Devices & Services, then Nocturne, then Configure, and change “Glucose units”. Check your automations first. A limit such as 70 means something else in mmol/L.",
+        fix: "Go to Settings, then Devices & Services, then Nocturne, then Configure, and change “Glucose units”. Check the automations first. A limit such as 70 means something else in mmol/L.",
       },
       {
         problem: "Home Assistant says that Nocturne shows a different unit",
-        fix: "The unit changed in Nocturne. Home Assistant keeps the old one until you decide, so that your automations keep working. In Configure, select “Same as Nocturne” to change it, or the old unit to keep it. Check your automations first.",
+        fix: "The unit changed in Nocturne. Home Assistant keeps the old one until you decide, so that the automations keep working. In Configure, select “Same as Nocturne” to change it, or the old unit to keep it. Check the automations first.",
       },
       {
         problem: "The graph has wrong numbers after a change of the unit",

@@ -75,6 +75,9 @@
   const action = $derived(setup === "go-on" && docsSite.host === null ? undefined : text.action);
   // Read one time: a part of an address can be a valid one, and the field must not go away then.
   const asksAddress = untrack(() => docsSite.host === null);
+  const waysNeedAddress = $derived(
+    [action, ...(text.ways ?? []).map((way) => way.action)].some((to) => to && "path" in to)
+  );
   let opened = $state(false);
   /** After the main button, "I see this" is the main thing to do. */
   const looks = $derived(
@@ -262,7 +265,7 @@
 
       {#if text.ways}
         <!-- One field for both ways, because a page can have only one. -->
-        {#if asksAddress && text.ways.some((way) => way.action && "path" in way.action)}
+        {#if asksAddress && waysNeedAddress}
           <DocsSiteField class="mt-6 max-w-sm" />
         {/if}
         <ul class="mt-6 grid list-none gap-4 p-0 sm:grid-cols-2">

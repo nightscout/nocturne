@@ -1,0 +1,209 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import QRCode from "qrcode";
+import { goto } from "$app/navigation";
+import { page } from "$app/state";
+import { trackPageview } from "#lib/analytics.js";
+import { docsSite } from "#lib/components/docs/site/site.svelte.js";
+import { close, press, show, text, type } from "#lib/test-stubs/guide-screen.js";
+import DeviceScreen from "./DeviceScreen.svelte";
+import { guide } from "./guide.svelte.js";
+import OnePage from "./OnePage.svelte";
+import { copyFragment } from "./plan-copy.js";
+import { linkedPlan } from "./plan-link.js";
+import { questionText } from "./question-text.svelte.js";
+import { stepText, type StepReader } from "./steps.svelte.js";
+import StepScreen from "./StepScreen.svelte";
+import { titleOf } from "./titles.svelte.js";
+import type { Answers, QuestionId } from "./types.js";
+import ViewersScreen from "./ViewersScreen.svelte";
+
+const HOST = "zebedee.nocturne.run";
+const SITE = `https://${HOST}`;
+const PLAN: Answers = {
+  who: ["self"],
+  start: ["nightscout"],
+  glucose: ["dexcom-g7"],
+  insulin: ["pump"],
+  pump: ["omnipod-5"],
+  runner: ["loop"],
+  places: ["phone", "home", "bed"],
+  displays: ["sugarmate", "homeassistant", "phone-browser", "clock"],
+  people: ["family"],
+  hosting: ["self-hosted"],
+  server: ["linux"],
+  chat: ["discord", "telegram"],
+};
+/** Words for the address that a screen may use only while the guide does not know it. */
+const UNKNOWN = /the address of (your|the)( own)?( Nocturne)? site(?! is copied)/i;
+
+const places = () =>
+  guide.plan.chapters.flatMap((chapter) =>
+    chapter.steps.map((step, index) => ({ chapter, step, index }))
+  );
+const placeOf = (kind: string, product?: string) =>
+  places().find(({ step }) => step.kind === kind && (!product || step.product === product))!;
+const copyLine = () =>
+  [...document.querySelectorAll("code")].map((code) => code.textContent).filter(Boolean);
+/** All that a step says, without the label of the block with the address. */
+const said = (reader: StepReader) =>
+  places().map(({ chapter, step }) => ({ id: step.id, ...stepText(step, chapter.id, reader) }));
+
+beforeEach(() => {
+  window.scrollTo = () => {};
+  guide.clear();
+  Object.assign(page, { url: new URL("https://docs.example.com/docs/setup-guide") });
+  vi.mocked(goto).mockClear();
+  for (const [id, options] of Object.entries(PLAN)) guide.answer(id as QuestionId, options);
+  guide.reachMap();
+});
+afterEach(() => {
+  close();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+  delete window.plausible;
+});
+
+describe("the address of the site", () => {
+  it("is in the first sentence of a step that enters it in an app, with a button to copy it", async () => {
+    docsSite.set(HOST);
+    const copied: string[] = [];
+    vi.stubGlobal("navigator", {
+      clipboard: { writeText: async (what: string) => void copied.push(what) },
+    });
+    for (const id of ["sugarmate", "loop"]) {
+      const place = placeOf("enter-site-in-app", id);
+      expect(stepText(place.step, place.chapter.id, guide.stepReader).body[0]).toMatch(
+        new RegExp(`^Enter ${SITE} and `)
+      );
+      show(StepScreen, { place, stuck: false });
+      expect(copyLine()).toEqual([SITE]);
+      expect(document.querySelector("#docs-site")).toBeNull();
+      await press("Copy");
+    }
+    expect(copied).toEqual([SITE, SITE]);
+  });
+
+  it("has no other words in any step while the guide knows it", () => {
+    docsSite.set(HOST);
+    expect(guide.stepReader.site).toBe(SITE);
+    const wrong = said(guide.stepReader).filter((step) => UNKNOWN.test(JSON.stringify(step)));
+    expect(wrong.map(({ id }) => id)).toEqual([]);
+    show(ViewersScreen, {
+      chapter: placeOf("enter-site-in-app", "loop").chapter,
+      onmoved: () => {},
+      onleave: () => {},
+    });
+    expect(text()).toContain(`enter ${SITE}.`);
+  });
+
+  it("is asked for in each step that uses it, one time, and is there after the answer", async () => {
+    const asking = places().filter(
+      ({ chapter, step }) => stepText(step, chapter.id, guide.stepReader).site
+    );
+    expect(asking.map(({ step }) => step.kind)).toEqual(
+      expect.arrayContaining(["open-site", "enter-site-in-app", "connect-home-assistant"])
+    );
+    for (const place of asking) {
+      docsSite.clear();
+      show(StepScreen, { place, stuck: false });
+      expect(document.querySelectorAll("#docs-site"), place.step.id).toHaveLength(1);
+      expect(copyLine(), place.step.id).toEqual([]);
+      await type("#docs-site", HOST);
+      expect(copyLine(), place.step.id).toEqual([SITE]);
+      expect(document.querySelectorAll("#docs-site"), place.step.id).toHaveLength(1);
+    }
+  });
+
+  it.each([
+    HOST,
+    `${SITE}/`,
+    `http://${HOST}`,
+    `  HTTPS://Zebedee.Nocturne.run/reports/agp?days=7#top `,
+    `${HOST}.`,
+  ])("is the same for %j", async (typed) => {
+    show(StepScreen, { place: placeOf("enter-site-in-app", "sugarmate"), stuck: false });
+    await type("#docs-site", typed);
+    expect(copyLine()).toEqual([SITE]);
+  });
+
+  it.each([
+    "zebedee",
+    "javascript:alert(1)",
+    "<img src=x>.example.com",
+    "sam@example.com:pw",
+    `${HOST}:8443`,
+    "192.168.1.5",
+  ])("is not shown for %j, which is no address of a site", async (typed) => {
+    show(StepScreen, { place: placeOf("enter-site-in-app", "sugarmate"), stuck: false });
+    await type("#docs-site", typed);
+    expect(copyLine()).toEqual([]);
+    expect(guide.stepReader.site).toBeUndefined();
+    expect(text()).toContain("Enter the address of your Nocturne site and the token");
+  });
+
+  it("gives the name of the site to the bot of a chat app", () => {
+    docsSite.set(HOST);
+    const { body, fixes } = said(guide.stepReader).find(({ id }) =>
+      id.endsWith("/link-chat-account")
+    )!;
+    expect(body.join(" ")).toContain(`enter zebedee. It is the first part of ${SITE}.`);
+    expect(JSON.stringify(fixes)).toContain("/connect zebedee");
+  });
+});
+
+describe("the address stays in this browser", () => {
+  beforeEach(() => docsSite.set(HOST));
+
+  it("and is not in the link of the plan", () => {
+    guide.finish(places()[0].step);
+    expect(decodeURIComponent(copyFragment(guide))).not.toMatch(/zebedee|nocturne\.run/i);
+    expect(decodeURIComponent(linkedPlan(guide.products))).not.toMatch(/zebedee|nocturne\.run/i);
+  });
+
+  it("and is not in the code of the plan", async () => {
+    const drawn: string[] = [];
+    vi.spyOn(QRCode, "toDataURL").mockImplementation(async (content: unknown) => {
+      drawn.push(String(content));
+      return "data:,";
+    });
+    show(DeviceScreen, {});
+    await vi.waitFor(() => expect(drawn).toHaveLength(1));
+    expect(decodeURIComponent(drawn[0])).not.toMatch(/zebedee|nocturne\.run/i);
+  });
+
+  it("and is not in an event for the count, also after the person copies it", async () => {
+    vi.stubGlobal("navigator", { clipboard: { writeText: async () => {} } });
+    const plausible = vi.fn();
+    window.plausible = plausible;
+    for (const place of places()) {
+      show(StepScreen, { place, stuck: true });
+      show(StepScreen, { place, stuck: false });
+      if (copyLine().includes(SITE)) await press("Copy");
+      guide.finish(place.step);
+    }
+    trackPageview(undefined, new URL("https://docs.example.com/docs/setup-guide#map"));
+    await vi.waitFor(() => expect(plausible.mock.calls.length).toBeGreaterThan(3));
+    expect(JSON.stringify(plausible.mock.calls)).not.toMatch(/zebedee|nocturne\.run/i);
+  });
+
+  it("and is not in a title, which goes to the history, or in the question for other people", () => {
+    for (const { chapter, step } of places()) {
+      const seen = [
+        titleOf({ kind: "step", id: step.id, stuck: false }, guide),
+        titleOf({ kind: "step", id: step.id, stuck: true }, guide),
+        questionText(guide, chapter, step, []),
+      ];
+      expect(seen.join(" "), step.id).not.toMatch(/zebedee|nocturne\.run/i);
+    }
+  });
+
+  it("and is on paper only when the person selects that", async () => {
+    show(OnePage, {});
+    expect(text()).not.toContain(HOST);
+    document.querySelector<HTMLElement>("#print-site")!.click();
+    await vi.waitFor(() => expect(text()).toContain(SITE));
+    docsSite.clear();
+    show(OnePage, {});
+    expect(document.querySelector("#print-site")).toBeNull();
+  });
+});
