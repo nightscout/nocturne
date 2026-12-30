@@ -57,6 +57,9 @@ describe("Home Assistant in the guide", () => {
     expect(hacs.title).toBe(`Version ${HOME_ASSISTANT.hacsUntil} or older`);
     expect(hacs.body.join(" ")).toContain("“Custom repositories”");
     expect(control("Open hacs.xyz")?.getAttribute("href")).toBe("https://hacs.xyz");
+    // The link is only for the exception, so it is not the main button.
+    expect(control("Open hacs.xyz")!.className).not.toContain("bg-primary");
+    expect(control("I see this")!.className).toContain("bg-primary");
     // Without this, the page asks for an address that no button here uses.
     expect(document.querySelector("#docs-site")).toBeNull();
   });

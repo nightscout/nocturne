@@ -83,7 +83,7 @@
   const looks = $derived(
     text.install
       ? text.install.domain === undefined || docsSite.host !== null
-      : (!action && !text.ways?.some((way) => way.action)) || opened
+      : (!action && !text.ways?.every((way) => way.action)) || opened
   );
   /** "Continue" after another part jumps over the plan, which says the same. */
   const needs = $derived(
