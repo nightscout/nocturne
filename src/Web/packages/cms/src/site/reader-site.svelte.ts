@@ -1,5 +1,11 @@
 import { tick } from "svelte";
-import { isDomain, normaliseSite, siteUrl, type SiteLinkMedium } from "./address.js";
+import {
+  isSiteAddress,
+  normaliseSite,
+  siteRefusal,
+  siteUrl,
+  type SiteLinkMedium,
+} from "./address.js";
 
 export interface ReaderSiteOptions {
   /** The domain shown until the reader gives theirs. */
@@ -31,12 +37,21 @@ export class ReaderSite {
 
   readonly domain: string;
   readonly valid: boolean;
-  /** The domain once it is usable in an address or a command. */
+  /** Why Nocturne cannot be there, see `siteRefusal`. */
+  readonly refusal: "ip" | "http" | undefined;
+  /**
+   * The domain without a port, once it is usable in a command, a DNS record or the configuration of
+   * a proxy. The installers take no port.
+   */
   readonly host: string | null;
+  /** The domain with its port, for a link to the site. */
+  readonly address: string | null;
   /** The reader gave a name from the text of the docs, see `examples`. */
   readonly isExample: boolean;
   /** The host, or the placeholder the docs show until the reader gives one. */
   readonly shown: string;
+  /** The address, or the placeholder. */
+  readonly shownAddress: string;
   /** {@link shown} with each dot as `[.]`, for a regular expression in a proxy's config. */
   readonly shownPattern: string;
 
@@ -48,9 +63,12 @@ export class ReaderSite {
     this.#reveal = options.reveal;
     // Declared here, not as field initialisers, which would run before the options are set.
     this.domain = $derived(normaliseSite(this.input, this.baseDomain));
-    this.isExample = $derived(this.#fromDocs(this.domain));
-    this.valid = $derived(isDomain(this.domain) && !this.isExample);
-    this.host = $derived(this.valid ? this.domain : null);
+    this.isExample = $derived(this.#fromDocs(this.domain.split(":")[0]));
+    this.refusal = $derived(siteRefusal(this.input));
+    this.valid = $derived(this.#usable(this.input));
+    this.address = $derived(this.valid ? this.domain : null);
+    this.host = $derived(this.address?.split(":")[0] ?? null);
+    this.shownAddress = $derived(this.address ?? this.placeholder);
     this.shown = $derived(this.host ?? this.placeholder);
     this.shownPattern = $derived(this.shown.replaceAll(".", "[.]"));
   }
@@ -64,7 +82,7 @@ export class ReaderSite {
     this.input = value;
     const domain = normaliseSite(value, this.baseDomain);
     if (domain === "") this.#write(null);
-    else if (isDomain(domain) && !this.#fromDocs(domain)) this.#write(domain);
+    else if (this.#usable(value)) this.#write(domain);
   }
 
   clear(): void {
@@ -77,8 +95,8 @@ export class ReaderSite {
    * own site gets the UTM parameters.
    */
   url(path: string, medium: SiteLinkMedium, content: string): string {
-    return this.host
-      ? siteUrl(this.host, path, medium, content)
+    return this.address
+      ? siteUrl(this.address, path, medium, content)
       : `https://${this.placeholder}${path.startsWith("/") ? path : `/${path}`}`;
   }
 
@@ -90,6 +108,11 @@ export class ReaderSite {
     this.#reveal?.();
     await tick();
     this.field?.focus({ preventScroll: true });
+  }
+
+  #usable(value: string): boolean {
+    const domain = normaliseSite(value, this.baseDomain);
+    return isSiteAddress(domain) && !siteRefusal(value) && !this.#fromDocs(domain.split(":")[0]);
   }
 
   #fromDocs(domain: string): boolean {

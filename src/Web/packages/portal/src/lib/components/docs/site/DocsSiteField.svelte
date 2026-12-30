@@ -65,6 +65,10 @@
   >
     {#if invalid && docsSite.isExample}
       This is an example. Put your own name in place of “yourname”.
+    {:else if invalid && docsSite.refusal === "ip"}
+      Nocturne needs a domain name, because a passkey does not work at an IP address.
+    {:else if invalid && docsSite.refusal === "http"}
+      Enter the address that starts with https, because a passkey works only there.
     {:else if invalid}
       Enter only the domain, for example {SITE_PLACEHOLDER}.
     {:else if docsSite.valid}

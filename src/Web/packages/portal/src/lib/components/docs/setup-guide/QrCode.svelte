@@ -34,7 +34,7 @@
     </span>
   </Button>
 </div>
-<div id="{uid}-code">
+<div id="{uid}-code" class="print:hidden">
   {#if image}
     {#await image then src}
       <img

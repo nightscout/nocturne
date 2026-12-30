@@ -137,7 +137,7 @@ export type StepAction =
 export interface Way {
   readonly title: string;
   readonly body: readonly string[];
-  readonly action: StepAction;
+  readonly action?: StepAction;
 }
 
 /** A question of the guide whose answer adds what the step needs. */
@@ -158,8 +158,20 @@ export interface StepText {
   readonly title: string;
   /** What a person must know to do it. */
   readonly body: readonly string[];
+  /** The access of the token that the step makes, as a list between two parts of the text. */
+  readonly access?: {
+    readonly lead: string;
+    readonly rows: readonly { readonly permission: string; readonly level: string }[];
+    readonly then: readonly string[];
+  };
   readonly device: Device;
   readonly picture?: Picture;
+  /** The step uses the address of the person's site, so the screen shows it, or asks for it. */
+  readonly site?: true;
+  /** What to paste in another app. */
+  readonly copies?: { readonly label: string; readonly text: string };
+  /** Who asks what is in `asked`. Missing for Nocturne. */
+  readonly askedBy?: string;
   /** For a setup in another app: what it asks, in order, with the answer to give there. */
   readonly asked?: readonly {
     readonly asks: string;

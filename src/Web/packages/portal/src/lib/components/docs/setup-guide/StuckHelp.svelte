@@ -12,6 +12,7 @@
   import type { Chapter, PlanStep } from "./plan.js";
   import { open } from "./open.js";
   import { questionText } from "./question-text.svelte.js";
+  import SiteAddress from "./SiteAddress.svelte";
   import SiteButton from "./SiteButton.svelte";
   import { communityOf, stepText } from "./steps.svelte.js";
   import type { Fix } from "./types.js";
@@ -31,6 +32,7 @@
   // Read one time: a part of an address can be a valid one, and the field must not go away then.
   const asksAddress = untrack(
     () =>
+      !text.site &&
       docsSite.host === null &&
       [...text.fixes, ...stops.flatMap((stop) => stop.fixes)].some(
         (fix) => fix.action && "path" in fix.action
@@ -95,6 +97,7 @@
       </details>
     {/each}
   </div>
+  {#if text.site}<SiteAddress help />{/if}
   {#if asksAddress}
     <div class="max-w-sm py-2">
       <p class="mb-3 text-sm text-muted-foreground">

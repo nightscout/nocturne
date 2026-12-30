@@ -104,6 +104,16 @@ const STEPS: Record<string, [marker: string, id: string, text: string][]> = {
 };
 
 describe("the pages of the installation guides", () => {
+  it.each(addresses)("have the port of the site only in an address, at %s", (address) => {
+    localStorage.setItem("nocturne-docs:install-domain", "sam.test.example:8443");
+    docsSite.start();
+    show(address);
+    // The test of the site names the address that it opens.
+    for (const test of all("button")) if (oneLine(test).startsWith("Test ")) test.remove();
+    const said = document.body.textContent!.match(/\S*sam\.test\.example\S*/g) ?? [];
+    for (const words of said) expect(words.includes(":8443"), words).toBe(/https:/.test(words));
+  });
+
   it("are at the addresses of the sidebar", () => {
     const { items } = DOCS_NAV_SECTIONS.find(({ id }) => id === "installation")!;
     expect([...addresses].sort()).toEqual(items.map(({ href }) => href).sort());

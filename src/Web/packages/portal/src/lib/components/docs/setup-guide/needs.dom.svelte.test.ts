@@ -47,16 +47,16 @@ describe("Sugarmate and Home Assistant", () => {
     }
   );
 
-  it("have HACS on the first step of Home Assistant only, and by its name on the map", () => {
+  it("have the version on the first step of Home Assistant only, and by its name on the map", () => {
     plan({ ...HOME, displays: ["sugarmate", "homeassistant"] });
     const shown = lists("homeassistant");
     expect(shown).toHaveLength(1);
-    expect(shown[0]).toContain("HACS");
+    expect(shown[0]).toContain("Or an older version with HACS");
     for (const { id, steps } of guide.plan.chapters) {
       if (id !== "followers") for (const step of steps) guide.finish(step);
     }
     show(PlanMap, {});
-    expect(text()).toContain("For Home Assistant: Home Assistant with HACS");
+    expect(text()).toContain("For Home Assistant: Home Assistant 2026.11 or later");
   });
 });
 

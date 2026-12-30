@@ -86,7 +86,7 @@ const all = everyStep().map(({ step, chapter }) => ({
 }));
 const actionsOf = ({ action, ways = [], fixes, stops = [] }: StepText) => [
   ...(action ? [action] : []),
-  ...ways.map((way) => way.action),
+  ...ways.flatMap((way) => way.action ?? []),
   ...[...fixes, ...stops.flatMap((stop) => stop.fixes)].flatMap((fix) => fix.action ?? []),
 ];
 
@@ -109,6 +109,7 @@ describe("every step", () => {
 
   it("opens a screen that is in the list, or a page of the docs that is there", () => {
     const docs = (href: string) =>
+      href === "https://hacs.xyz" ||
       [".svx", "/index.svx", "/+page.svelte"]
         .map((end) => `${end.startsWith("/+") ? "routes" : "content"}${href.split("#")[0]}${end}`)
         .some((file) => existsSync(resolve(src, file)));
@@ -242,9 +243,15 @@ it("sets LoopFollow up on its own phone, with a token that can only read", () =>
   }).chapters.find(({ id }) => id === "followers")!;
   expect(steps.map(({ kind }) => kind)).toEqual(["create-read-token", "enter-site-in-app"]);
   const [token, enter] = steps.map((step) => stepText(step, "followers", SELF));
-  for (const row of ["Blood glucose", "Treatments", "Device status", "Therapy settings"])
-    expect(token.body.join(" ")).toContain(`${row} to Read`);
-  expect(token.body.join(" ")).not.toMatch(/All permissions|Full access|write/);
+  expect(token.access?.rows.map(({ permission, level }) => `${permission}: ${level}`)).toEqual([
+    "Blood glucose: Read",
+    "Treatments: Read",
+    "Device status: Read",
+    "Therapy settings: Read",
+  ]);
+  expect(JSON.stringify([token.body, token.access])).not.toMatch(
+    /All permissions|Full access|write/
+  );
   expect(enter.device).toBe("viewer");
 });
 

@@ -10,6 +10,7 @@
   import { RadioGroup } from "@nocturne/ui/ui/radio-group";
   import { formatList } from "@nocturne/app/utils/formatting";
   import ChoiceCard from "@nocturne/app/components/wizard/ChoiceCard.svelte";
+  import ChoiceWash from "@nocturne/app/components/wizard/ChoiceWash.svelte";
   import { guide, NAME_LENGTH } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
   import NodeTile from "./NodeTile.svelte";
@@ -333,19 +334,30 @@
                 {#each shown.filter((option) => option.group === group) as option (option.id)}
                   <label
                     for="{uid}-{option.id}"
-                    class="relative block cursor-pointer rounded-lg border-2 p-4 transition-colors hover:bg-accent/50 {chosen.includes(
+                    class="relative isolate block cursor-pointer overflow-hidden rounded-lg border-2 p-4 transition-colors hover:bg-accent/50 has-focus-visible:ring-3 has-focus-visible:ring-ring forced-colors:has-focus-visible:outline-2 {chosen.includes(
                       option.id
                     )
                       ? 'border-primary bg-accent/30'
-                      : 'border-border'}"
+                      : 'border-border has-focus-visible:border-ring'}"
                   >
-                    {@render content(option)}
+                    <ChoiceWash name={option.id} selected={chosen.includes(option.id)} still />
+                    <!-- See ChoiceCard for the color. -->
+                    <span
+                      class="relative block {chosen.includes(option.id)
+                        ? '[--muted-foreground:var(--foreground)]'
+                        : ''}"
+                    >
+                      {@render content(option)}
+                    </span>
                     <span class="absolute right-4 top-4">
+                      <!-- eslint-disable shadcn/no-restyle -- the card around it has the focus ring -->
                       <Checkbox
                         id="{uid}-{option.id}"
+                        class="focus-visible:ring-0"
                         checked={chosen.includes(option.id)}
                         onCheckedChange={(on) => toggle(option, on)}
                       />
+                      <!-- eslint-enable shadcn/no-restyle -->
                     </span>
                   </label>
                 {/each}
@@ -362,7 +374,14 @@
           class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
         >
           {#each shown as option (option.id)}
-            <ChoiceCard value={option.id} id="{uid}-card-{option.id}">
+            <!-- eslint-disable shadcn/no-restyle -- forced colors remove the ring; the checkbox cards have this outline too -->
+            <ChoiceCard
+              value={option.id}
+              id="{uid}-card-{option.id}"
+              stillWash
+              class="forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
+            >
+              <!-- eslint-enable shadcn/no-restyle -->
               {@render content(option)}
             </ChoiceCard>
           {/each}

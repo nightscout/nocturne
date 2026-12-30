@@ -1,10 +1,16 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { TOKEN_APPS, type TokenApp, type TokenAppId } from "@nocturne/app/constants/token-apps";
+import { levelsOf, rowState } from "@nocturne/app/components/rbac/permission-categories.svelte.ts";
+import { scopeCategories } from "@nocturne/app/constants/scope-labels.svelte";
 import manifest from "@nocturne/screenshots/manifest.json";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { close, show, text as screenText } from "#lib/test-stubs/guide-screen.js";
 import { permissionRows } from "../known-client-rows.js";
+import { guide } from "./guide.svelte.js";
+import OnePage from "./OnePage.svelte";
 import { PRODUCTS, product } from "./products.js";
+import StepScreen from "./StepScreen.svelte";
 import { stepText } from "./steps.svelte.js";
 import type { StepText } from "./types.js";
 
@@ -34,10 +40,10 @@ const pairs = (text: string, pattern: RegExp) =>
   [...text.matchAll(pattern)].map(([, permission, level]) => ({ permission, level }));
 /** The rows that a text says are set. */
 const states = (text: string) => pairs(text, new RegExp(`([A-Z][\\w &]*) is set to ${LEVEL}`, "g"));
-/** The rows that a text tells the person to set. */
-const changes = (text: string) =>
-  pairs(text, new RegExp(`(?:[Ss]et |, and |, | and )([A-Z][\\w &]*) to ${LEVEL}`, "g"));
-const said = ({ body }: StepText) => body.join(" ");
+const said = ({ body, access }: StepText) =>
+  [...body, access?.lead, ...(access?.then ?? [])].join(" ");
+const listed = ({ access }: StepText) =>
+  access?.rows.map(({ permission, level }) => ({ permission, level }));
 
 it("is a step for each app of the list, and each read step is for an app of the list", () => {
   expect(steps().map(({ id }) => id)).toEqual(expect.arrayContaining([...ids]));
@@ -49,7 +55,9 @@ it("is a step for each app of the list, and each read step is for an app of the 
 describe.each([true, false])("when it is %s that the newest release knows the link", (knows) => {
   beforeEach(() => {
     release.RELEASE_KNOWS_GUIDE = knows;
+    guide.clear();
   });
+  afterEach(close);
 
   it("names the label and the access of the list, and shows them in the picture", () => {
     for (const { id, text } of steps()) {
@@ -63,16 +71,50 @@ describe.each([true, false])("when it is %s that the newest release knows the li
       expect(alt, id).toContain(`The label is ${label}.`);
       expect(states(alt), id).toEqual(rows);
 
-      if (knows) {
-        expect(said(text), id).toContain(`The label is ${label},`);
-        expect(states(said(text)), id).toEqual(rows);
-      } else {
-        expect(said(text), id).toContain(`Enter ${label} as the label`);
-        // The box starts with write access to all health data when the person opens it by hand.
-        const first = { permission: "All health data", level: "No access" };
-        expect(changes(said(text)), id).toEqual([first, ...rows]);
-      }
+      expect(listed(text), id).toEqual(rows);
+      expect(said(text), id).toContain(
+        knows ? `The label is ${label}.` : `Enter ${label} as the label`
+      );
+      expect(text.access?.lead, id).toBe(
+        knows ? "The permissions are:" : "Then set the permissions:"
+      );
+      expect(text.access?.then.at(-1), id).toContain("one time");
     }
+  });
+
+  it("says by hand that the other rows open only after All health data is at No access", () => {
+    const first =
+      "Set All health data to No access. The other rows of health data open after that. Until then, they are locked.";
+    for (const text of [...steps().map((step) => step.text), unlisted()]) {
+      expect(text.body.join(" ").includes(first)).toBe(!knows);
+    }
+  });
+
+  it("shows the permissions as a list on the screen, and names it on paper", () => {
+    guide.answer("start", ["nightscout"]);
+    guide.answer("glucose", ["dexcom-g7"]);
+    guide.answer("places", ["phone", "home"]);
+    guide.answer("displays", ["sugarmate", "loopfollow"]);
+    guide.reachMap();
+    const made = guide.plan.chapters
+      .flatMap((chapter) => chapter.steps)
+      .filter(({ kind }) => kind === "create-read-token");
+    expect(made.map((step) => step.product).sort()).toEqual(["loopfollow", "sugarmate"]);
+    for (const step of made) {
+      show(StepScreen, { place: guide.find(step.id)!, stuck: false });
+      const list = document.querySelector("[aria-labelledby=step-access]")!;
+      const rows = rowsOf(step.product as TokenAppId);
+      expect([...list.querySelectorAll("li")].map((row) => row.textContent)).toEqual(
+        rows.map(({ permission, level }) => `${permission}: ${level}`)
+      );
+    }
+    show(OnePage, {});
+    expect(screenText()).toContain(
+      "Permissions of the token: Blood glucose (Read), Treatments (Read), Device status (Read), and Therapy settings (Read). No other permission."
+    );
+    expect(screenText()).toContain(
+      "Permissions of the token: Blood glucose (Read). No other permission."
+    );
   });
 
   it("opens the page with the id of the app in both cases, and names the button for what it does", () => {
@@ -129,9 +171,20 @@ describe.each([true, false])("when it is %s that the newest release knows the li
   it("asks for the smallest access for an app that the list does not have", () => {
     const text = unlisted();
     expect(text.picture).toBeUndefined();
-    expect(changes(said(text)).at(-1)).toEqual({ permission: "Blood glucose", level: "Read" });
+    expect(listed(text)).toEqual([{ permission: "Blood glucose", level: "Read" }]);
     expect(said(text)).toContain("could not confirm");
   });
+});
+
+it("is right that All health data locks each other row that a token needs, until No access", () => {
+  const health = scopeCategories().find(({ read }) => read === "health.read")!;
+  for (const id of ids) {
+    for (const { id: scope } of permissionRows(TOKEN_APPS[id].scopes)) {
+      const levels = levelsOf(scopeCategories().find(({ read }) => read === scope)!);
+      expect(rowState(levels, [health.readwrite!]).coveredInFull, scope).toBe(true);
+      expect(rowState(levels, []).coveredInFull, scope).toBe(false);
+    }
+  }
 });
 
 it("gives LoopFollow the same access as the page about app keys", () => {
@@ -140,8 +193,8 @@ it("gives LoopFollow the same access as the page about app keys", () => {
     "utf8"
   );
   const part = page.split("\n## ").find((text) => text.startsWith("LoopFollow\n"))!;
-  const listed = [...part.matchAll(/^- \*\*(.+)\*\*$/gm)].map(([, row]) => row);
+  const named = [...part.matchAll(/^- \*\*(.+)\*\*$/gm)].map(([, row]) => row);
   expect(part).toContain("set these four to **Read**");
-  expect(listed).toEqual(rowsOf("loopfollow").map(({ permission }) => permission));
+  expect(named).toEqual(rowsOf("loopfollow").map(({ permission }) => permission));
   expect(rowsOf("loopfollow").every(({ level }) => level === "Read")).toBe(true);
 });

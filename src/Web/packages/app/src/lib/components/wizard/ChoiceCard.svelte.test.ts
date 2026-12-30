@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { cdp, page } from "vitest/browser";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { illustrations } from "#lib/stores/illustrations.svelte.js";
 
@@ -70,6 +70,18 @@ describe("ChoiceCard", () => {
     expect(muted("Migrate Nightscout data")).not.toBe(foregroundColour);
   });
 
+  it("keeps the chosen card's copy above the wash", async () => {
+    await render(ChoiceCard);
+
+    const copy = card("Start with a blank slate").element().lastElementChild!;
+    expect(copy.textContent).toContain("Start with a blank slate");
+    expect(getComputedStyle(copy).position).toBe("relative");
+    expect(
+      document.querySelector("[data-choice-wash]")!.compareDocumentPosition(copy) &
+        Node.DOCUMENT_POSITION_FOLLOWING
+    ).toBeTruthy();
+  });
+
   it("fills the chosen card's dot", async () => {
     await render(ChoiceCard);
 
@@ -77,5 +89,47 @@ describe("ChoiceCard", () => {
     await expect.element(card("Start with a blank slate")).toBeVisible();
     expect(dot("Start with a blank slate").className).toContain("bg-primary");
     expect(dot("Migrate Nightscout data").className).not.toContain("bg-primary");
+  });
+
+  it("leaves how the wash is drawn to the library, and shows it at once", async () => {
+    await render(ChoiceCard);
+
+    const wash = document.querySelector("[data-choice-wash]")!;
+    expect(wash.querySelector("[data-testid=artwork]")!.hasAttribute("data-mode")).toBe(false);
+    expect(getComputedStyle(wash).animationName).toBe("none");
+  });
+
+  describe("with the fixed picture", () => {
+    const wash = () => document.querySelector("[data-choice-wash]")!;
+    const reduceMotion = (value: "reduce" | "") =>
+      cdp().send("Emulation.setEmulatedMedia", {
+        features: [{ name: "prefers-reduced-motion", value }],
+      });
+
+    afterEach(() => reduceMotion(""));
+
+    it("draws no other, and fades it in from nothing when the card is chosen", async () => {
+      await render(ChoiceCard, { stillWash: true });
+      await card("Migrate Nightscout data").click();
+
+      const [fade] = wash().getAnimations();
+      expect(wash().querySelector("[data-testid=artwork]")!.getAttribute("data-mode")).toBe(
+        "static"
+      );
+      const { animationDuration } = getComputedStyle(wash());
+      expect(animationDuration).toBe("0.3s");
+      fade.pause();
+      fade.currentTime = 0;
+      expect(getComputedStyle(wash()).opacity).toBe("0");
+    });
+
+    it("does not fade it with reduced motion", async () => {
+      await reduceMotion("reduce");
+      await render(ChoiceCard, { stillWash: true });
+      await card("Migrate Nightscout data").click();
+
+      expect(wash().getAnimations()).toEqual([]);
+      expect(Number(getComputedStyle(wash()).opacity)).toBeGreaterThan(0);
+    });
   });
 });
