@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
+using Nocturne.API.Authorization;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
 using Nocturne.API.Services.Caching;
@@ -74,12 +75,26 @@ public class BolusController(
         => base.GetAll(from, to, limit, offset, sort, device, source, includeTotal, ct);
 
     /// <inheritdoc/>
+    [ScopeDecidedBy(typeof(SiteWriteScope))]
+    public override Task<ActionResult<Bolus>> Create([FromBody] CreateBolusRequest request, CancellationToken ct = default)
+        => base.Create(request, ct);
+
+    /// <inheritdoc/>
+    [ScopeDecidedBy(typeof(SiteWriteScope))]
+    public override Task<ActionResult<Bolus[]>> CreateBulk(
+        [FromBody] IReadOnlyList<CreateBolusRequest> requests, CancellationToken ct = default)
+        => base.CreateBulk(requests, ct);
+
+    /// <inheritdoc/>
     /// <remarks>
     /// V4 REST writes bypass the connector/decomposer ingest paths, so attribution happens here —
     /// otherwise direct API records stay unstamped and only ever surface as pseudo-devices.
     /// </remarks>
     protected override async Task<ObjectResult?> OnBeforeCreateAsync(Bolus model, CreateBolusRequest request, CancellationToken ct)
     {
+        if (this.RefuseSite(request.Site) is { } refused)
+            return refused;
+
         await ApplyInsulinAsync(
             model, request.PatientInsulinId, await StoredByAsync(request, ct),
             (await HiddenByAsync([model], [request], ct)).GetValueOrDefault(model), ct);
@@ -113,6 +128,7 @@ public class BolusController(
         BolusCalculationId = request.BolusCalculationId,
         ApsSnapshotId = request.ApsSnapshotId,
         CorrelationId = request.CorrelationId,
+        InlineSite = request.Site?.ForCreate(),
     }.WithHeaderFrom(request);
 
     /// <summary>Maps an <see cref="UpdateBolusRequest"/> onto a <see cref="Bolus"/> domain model, preserving immutable fields from the existing record.</summary>
@@ -153,6 +169,9 @@ public class BolusController(
     protected override async Task<ObjectResult?> OnBeforeBulkCreateAsync(
         IReadOnlyList<Bolus> models, IReadOnlyList<CreateBolusRequest> requests, CancellationToken ct)
     {
+        if (this.RefuseSite(requests.Select(r => r.Site)) is { } refused)
+            return refused;
+
         var stored = (await ((IBolusRepository)Repository).FindUpsertTargetsAsync(
             [.. models.Where((_, i) => requests[i].PatientInsulinId is not null)], ct))
             .ToDictionary(t => t.Sent, t => t.Stored, ReferenceEqualityComparer.Instance);
