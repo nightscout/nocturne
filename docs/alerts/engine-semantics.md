@@ -2663,8 +2663,8 @@ ends an answer, after it.
 
 *Worse while an excursion is open and answered.* The first evaluation whose root is true, or read as true (§6.4),
 with `worse` set ends the answer: the acknowledgement and the snooze are cleared,
-`acknowledgement_ended: true` is reported, and the alert is sent again as after a gap (§6.5.8), with
-`worse: true` in place of `after_gap`, at level 0, unless it is silent, whose release sends it. That holds
+`acknowledgement_ended: true` and `worse: true` are reported, and the alert is sent again as after a gap (§6.5.8), its
+`renotify` with `worse: true` in place of `after_gap`, at level 0, unless it is silent, whose release sends it. That holds
 for every excursion of such a rule, whether or not a doubt opened it, so that what a person is told of a fall
 does not depend on the connection. A `broken` record ends nothing by itself: the excursion keeps its answer as §6.5
 says, and is still compared.

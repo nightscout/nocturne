@@ -1192,6 +1192,19 @@ fn through_doubt_is_threaded_as_it_is_and_one_that_cannot_be_read_sounds() {
 }
 
 #[test]
+fn the_record_is_the_same_for_62_and_62_0() {
+    let doubt = |latest: &str| {
+        let mgdl: Value = serde_json::from_str(latest).unwrap();
+        let context = json!({ "active_temp_basal_unknown": true, "latest_value": mgdl });
+        let now = "2026-01-05T12:00:00Z";
+        low_unless_a_basal(now, &context, "not_met", &Value::Null)["tracker"]["through_doubt"]
+            .to_string()
+    };
+    assert!(doubt("62").contains(r#""mgdl":62}"#));
+    assert_eq!(doubt("62"), doubt("62.0"));
+}
+
+#[test]
 fn tracker_process_drops_through_doubt() {
     let (tracker, next) = closed_by_a_basal();
     let processed = process(&json!({

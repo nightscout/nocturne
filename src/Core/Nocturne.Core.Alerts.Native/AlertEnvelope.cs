@@ -414,6 +414,9 @@ public sealed record RustRuleResult
     [JsonPropertyName("acknowledgement_ended")]
     public bool AcknowledgementEnded { get; init; }
 
+    /// <summary>Glucose that got worse, not a gap, ended the answer; the wire carries it only when true.</summary>
+    public bool Worse { get; init; }
+
     /// <summary>
     /// The alert sent again, a <see cref="RustLifecycleOutcome.Renotify"/>: after a gap that ended its
     /// acknowledgement (<see cref="RustLifecycleTransition.AfterGap"/>, docs/alerts/engine-semantics.md

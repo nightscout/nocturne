@@ -73,6 +73,7 @@
           "excursion": 1
         },
         "acknowledgement_ended": true,
+        "worse": true,
         "renotify": {
           "type": "renotify",
           "worse": true

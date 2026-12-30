@@ -119,6 +119,7 @@
           "renotify_from": "2026-01-05T12:30:00Z"
         },
         "acknowledgement_ended": true,
+        "worse": true,
         "renotify": {
           "type": "renotify",
           "worse": true

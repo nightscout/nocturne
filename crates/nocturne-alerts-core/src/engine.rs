@@ -267,6 +267,8 @@ pub struct Evaluation {
     /// A gap ended the excursion's acknowledgement (engine-semantics.md
     /// §6.5.8), or worse glucose its answer (§6.6).
     pub acknowledgement_ended: bool,
+    /// Worse glucose ended it, not a gap.
+    pub worse: bool,
     /// The alert sent again: after a gap (engine-semantics.md §6.5.8), or an
     /// interval repeat this evaluation found due (§6.5.7).
     pub renotify: Option<Renotification>,
@@ -385,6 +387,9 @@ impl RuleOutcome {
         }
         if e.acknowledgement_ended {
             o.insert("acknowledgement_ended".into(), true.into());
+        }
+        if e.worse {
+            o.insert("worse".into(), true.into());
         }
         if let Some(renotification) = e.renotify {
             o.insert("renotify".into(), renotification.to_json());
@@ -589,6 +594,7 @@ pub fn evaluate_parsed_rule(
             auto_resolved,
             temp_basal_aside: outcome.aside,
             acknowledgement_ended: ended.acknowledgement_ended,
+            worse: worse.is_some(),
             renotify,
             timer_ops: state.timers.drain_ops(),
             next_change_at,

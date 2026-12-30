@@ -233,7 +233,7 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
                  tracker {state, excursion?,
                           hysteresis_started_at?, awaiting_rearm?,
                           held_since?},
-                 auto_resolved?, acknowledgement_ended?, renotify?,
+                 auto_resolved?, acknowledgement_ended?, worse?, renotify?,
                  temp_basal_aside?, answer_kept?,
                  timer_ops[], next_change_at?,
                  clock_anomaly?, met_by?, held_back_by? */ },
@@ -294,7 +294,7 @@ engine cannot read is as none, which sounds an alert too often and never too sel
 doubt alone caused can carry `"answer_kept": true`: the returned tracker has the acknowledgement or the snooze
 of the excursion that a known temporary basal closed, and the host raises the excursion with them and
 sends nothing. When the glucose got worse since the answer, the result carries
-`"acknowledgement_ended": true`, the tracker has neither acknowledgement nor snooze, and `result.renotify` is
+`"acknowledgement_ended": true` and `"worse": true`, the tracker has neither acknowledgement nor snooze, and `result.renotify` is
 `{"type": "renotify", "worse": true}`. `nocturne_alerts_tracker_process` drops `through_doubt`, since it judges no rule.
 
 A root or leaf that is unknown (`docs/alerts/engine-semantics.md` §2.4) reads

@@ -248,8 +248,10 @@ impl ThroughDoubt {
 
     #[must_use]
     pub fn to_json(&self) -> Value {
+        // One spelling, whichever the host's reading had.
         let number = |d: Decimal| {
-            d.to_string()
+            d.normalize()
+                .to_string()
                 .parse::<Number>()
                 .map_or(Value::Null, Value::Number)
         };
