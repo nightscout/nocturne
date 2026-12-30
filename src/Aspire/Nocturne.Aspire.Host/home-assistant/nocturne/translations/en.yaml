@@ -24,6 +24,11 @@ configuration:
     description: >-
       The address of Home Assistant, such as https://ha.example.com:8123, to show the signed-in
       Nocturne in a dashboard webpage card. Separate more than one address with spaces.
+  script_policy_report_only:
+    name: Do not refuse scripts
+    description: >-
+      Nocturne refuses scripts that are not its own. Turn this on only if a page stops working after
+      an update. While it is on, Nocturne has no protection against an injected script.
   trusted_proxies:
     name: Trusted proxies
     description: >-

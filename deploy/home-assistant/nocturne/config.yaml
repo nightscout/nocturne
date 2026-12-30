@@ -43,4 +43,5 @@ schema:
   certfile: match(^[^/]+(/[^/]+)*$)
   keyfile: match(^[^/]+(/[^/]+)*$)
   allowed_frame_ancestors: str?
+  script_policy_report_only: bool?
   trusted_proxies: str?
