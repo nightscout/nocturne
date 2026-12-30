@@ -2648,22 +2648,26 @@ record; the tracker (§7 step 3); the auto-resolve; the end of an answer by wors
 (§6.5.8), which then finds nothing acknowledged; the repeat; the record written afresh.
 
 **The check** is made of a record with an answer, open excursion or not. The answer is `worse` when the rest is
-true on a usable reading that arrived in time (§6.5.8), and that reading is worse than `answered_mgdl` (below).
+true on a usable reading that is worse than `answered_mgdl` (below), however late it arrived (§6.5.8).
 It is `broken` when any of these is so:
 
 - the rest is false;
-- the rest is true, but without such a reading, or with no side (below);
+- the rest is true, but without a usable reading, or with no side (below);
 - the stretch from `at` to the reading, or to `now` without one, is over `LONG_GAP` (30 minutes), `arrivals`
-  filling it as they fill any gap, or the reading itself is older than that;
+  filling it as they fill any gap, or the reading itself is older than that, as each one is that did not arrive in time;
 - `at` or the acknowledgement is more than the tolerance ahead of `now` (§5.4);
 - the fingerprint is another.
 
 `at` and `mgdl` then become those of the reading, where there is one, and `rule` the rule's. Neither mark goes away by
 itself: `broken` stays until the record is written afresh.
 
-*While an excursion is open and unanswered*, each evaluation that finds the rest true, on such a reading and
-with a side, writes the record afresh from it. One that does not removes it. So does the evaluation that
-ends an answer, after it.
+*While an excursion is open and unanswered*, each evaluation that finds the rest true, on a usable reading and
+with a side, writes the record afresh from it. One that does not leaves the last record, `broken` and
+without `before`: whoever answers now answers to that glucose. The evaluation that
+ends an answer does the same, after it.
+
+*An open excursion that is answered and has no record*, as after a loss, gets one at the check, `broken` and from the reading of that evaluation. So it
+outlasts no close, and a fall from there on is told.
 
 *Worse while an excursion is open and answered.* The first evaluation whose root is true, or read as true (§6.4),
 with `worse` set ends the answer: the acknowledgement and the snooze are cleared,
@@ -2711,10 +2715,11 @@ minutes, enabled_at, severity]`, an absent member `null`, as the crate writes it
 edit, and so is an `enabled_at` a host moves with its clock. Both sound once too often at worst.
 
 **Failure.** A missing record is no record, and neither is one that cannot be read, which is never an error, nor one that
-`tracker_process` is given, which has no rule to judge: the next opening sounds.
+`tracker_process` is given, which has no rule to judge. The next opening sounds, and an open excursion is compared
+from the next evaluation on, since what the person answered is not known.
 
 This fails in a stated direction. A rule on glucose buckets, on a forecast or on no glucose sounds at each
-doubt, as does one whose answer was given before a record was written, and one whose auto-resolve tree the
+doubt, as does one whose answer was given before a record was written or after an evaluation without a usable reading, and one whose auto-resolve tree the
 temporary basal itself makes true. An answer that is kept ends after 30 minutes without readings also where
 readings that arrive later would have saved the acknowledgement of an open excursion.
 

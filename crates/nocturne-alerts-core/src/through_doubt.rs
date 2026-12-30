@@ -11,10 +11,11 @@ use crate::clock_anomaly::since_anchor;
 use crate::context::{SensorContext, check_timestamp};
 use crate::engine::{Rule, format_instant};
 use crate::enums::{CmpOp, WireEnum};
+use crate::eval::glucose::usable_reading_at;
 use crate::eval::{Env, TempBasalReading, eval_node, eval_payload};
 use crate::leaf_identity::{collect_leaves, collect_leaves_with_polarity};
 use crate::lifecycle::Lifecycle;
-use crate::long_gap::{Arrival, Gap, LONG_GAP, reading_in_time};
+use crate::long_gap::{Arrival, Gap, LONG_GAP};
 use crate::model::{ConditionKind, Node, Payload, decimal_from_number};
 use crate::truth::Truth;
 
@@ -57,8 +58,7 @@ impl Sides {
 pub(crate) struct Rest {
     pub(crate) truth: Truth,
     rule: u64,
-    /// The usable reading that arrived in time, when the rest is true on it
-    /// and worse can be told.
+    /// The usable reading, when the rest is true on it and worse can be told.
     reading: Option<(DateTime<Utc>, Decimal)>,
     sides: Sides,
 }
@@ -88,22 +88,30 @@ impl Rest {
         Rest {
             truth,
             rule: fingerprint(rule),
-            reading: reading_in_time(ctx, rule.glucose_freshness, env.now)
+            reading: usable_reading_at(ctx, rule.glucose_freshness, env.now)
                 .zip(ctx.latest_value)
                 .filter(|_| truth.is_true() && sides != Sides::default()),
             sides,
         }
     }
 
-    /// The record an unanswered excursion leaves, after `last`.
+    /// The record an unanswered excursion leaves, after `last`. Without a
+    /// reading it is the last one, broken: an answer now is still to that glucose.
     pub(crate) fn record(
         &self,
         last: Option<ThroughDoubt>,
         arrivals: &[Arrival],
         now: DateTime<Utc>,
     ) -> Option<ThroughDoubt> {
+        let Some((at, mgdl)) = self.reading else {
+            return last.map(|last| ThroughDoubt {
+                broken: true,
+                before: None,
+                ..last
+            });
+        };
         let last = last.filter(|last| last.rule == self.rule);
-        self.reading.map(|(at, mgdl)| ThroughDoubt {
+        Some(ThroughDoubt {
             rule: self.rule,
             at,
             mgdl,
@@ -121,6 +129,15 @@ impl Rest {
             worse: false,
             broken: false,
             answer: None,
+        })
+    }
+
+    /// The record of an answer that has none, so that a fall from here on is
+    /// told.
+    pub(crate) fn record_late(&self, now: DateTime<Utc>) -> Option<ThroughDoubt> {
+        self.record(None, &[], now).map(|record| ThroughDoubt {
+            broken: true,
+            ..record
         })
     }
 }

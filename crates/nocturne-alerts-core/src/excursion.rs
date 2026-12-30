@@ -593,7 +593,10 @@ impl ExcursionTracker {
             return;
         };
         let (Some(record), Some(rest)) = (state.through_doubt, rest) else {
-            state.through_doubt = None;
+            let is_answered = state.open().is_some() && state.lifecycle.is_answered();
+            state.through_doubt = rest
+                .filter(|_| is_answered)
+                .and_then(|rest| rest.record_late(now));
             return;
         };
         state.through_doubt = match record.answer {

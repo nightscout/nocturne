@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 use nocturne_alerts_core::context::SensorContext;
 use nocturne_alerts_core::engine::{EngineState, Rule, WireRule, evaluate_rule};
-use nocturne_alerts_core::lifecycle::{Action, SnoozePolicy};
+use nocturne_alerts_core::lifecycle::{ActOutcome, Action, SnoozePolicy};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Basal {
@@ -190,17 +190,70 @@ proptest! {
             let _ = state.tracker.act(rule.id, &action, None, now);
             let lifecycle = state.tracker.state(rule.id).unwrap().lifecycle;
             let again = action == Action::Acknowledge && before.is_some_and(|a| a.acknowledged);
-            // An answer to a low that has ended is to nothing that can come again.
-            if !again && (low || before.is_some()) {
+            if !again {
                 answered = Some(Answered {
                     mgdl: tick.mgdl,
                     acknowledged: lifecycle.acknowledged_at.is_some(),
                     snoozed_until: lifecycle.snoozed_until,
-                    broken: before.is_some_and(|a| a.broken),
+                    broken: !low || before.is_some_and(|a| a.broken),
                     worse: false,
                 });
             }
             let _ = state.tracker.close_elapsed_hysteresis(rule.id, now);
+        }
+    }
+
+    /// Whatever the host does between: it leaves windows open, and some passes
+    /// have no usable reading.
+    #[test]
+    fn no_answer_stands_over_a_low_that_ended_or_got_worse(
+        ticks in vec((tick(), any::<bool>(), prop::bool::weighted(0.2)), 2..24)
+    ) {
+        let rule = rule();
+        let mut state = EngineState::new();
+        let mut now: DateTime<Utc> = "2026-01-05T12:00:00Z".parse().unwrap();
+        let mut last_low = None;
+        let mut answered_to = None;
+        let mut has_ended = false;
+        for (tick, closes, without_reading) in ticks {
+            now += TimeDelta::minutes(tick.after);
+            let mut wire = context(tick, now);
+            if without_reading {
+                wire.latest_value = None;
+            }
+            let was_open = state.tracker.excursion_open(rule.id);
+            let result = evaluate_rule(&rule, &wire, now, &mut state, false).to_json();
+            let low = tick.mgdl < 70;
+            if !without_reading {
+                has_ended |= !low;
+                last_low = if low { Some(tick.mgdl) } else { last_low };
+                let is_answered = state
+                    .tracker
+                    .state(rule.id)
+                    .is_some_and(|s| s.lifecycle.is_answered());
+                if result["root"] == true && is_answered {
+                    prop_assert!(!worse(answered_to.unwrap(), tick.mgdl), "{result}");
+                    prop_assert!(was_open || !has_ended, "a new low is quiet: {result}");
+                }
+            }
+            if closes {
+                let _ = state.tracker.close_elapsed_hysteresis(rule.id, now);
+            }
+            let action = match tick.answer {
+                Answer::None => continue,
+                Answer::Acknowledge => Action::Acknowledge,
+                Answer::Snooze(minutes) => Action::Snooze {
+                    minutes,
+                    policy: SnoozePolicy { max_count: 1000, ..SnoozePolicy::default() },
+                },
+            };
+            if matches!(
+                state.tracker.act(rule.id, &action, None, now),
+                ActOutcome::Acknowledged | ActOutcome::Snoozed
+            ) {
+                answered_to = last_low;
+                has_ended = has_ended && !low;
+            }
         }
     }
 }
