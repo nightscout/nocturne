@@ -85,7 +85,10 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         var push = server.Sender.Sent.Should().ContainSingle().Subject;
         push.Should().BeEquivalentTo(new Push
         {
-            Kind = AppPushTokenKinds.Widget, Token = token.Token, Environment = "sandbox", AppId = AppId,
+            Kind = AppPushTokenKinds.Widget,
+            Token = token.Token,
+            Environment = "sandbox",
+            AppId = AppId,
         });
     }
 
@@ -309,6 +312,44 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         server.Sender.Sent.Select(push => push.Token).Should().Equal(first.Token, second.Token, first.Token);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_token_that_moves_to_another_registration_keeps_its_gap(bool replaces)
+    {
+        var site = await SeedSiteAsync();
+        var first = await SeedTokenAsync(site);
+        var server = NewServer();
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+        server.Sender.Sent.Should().ContainSingle();
+
+        var second = await SeedTokenAsync(site);
+        var (outcome, _) = await server.InSiteAsync(site, services =>
+            services.GetRequiredService<IAppPushTokenRepository>().RegisterAsync(
+                new AppPushOwner(second.Subject, second.Grant), new AppPushSignIn(null, _clock.GetUtcNow()),
+                new AppPushTokenWrite
+                {
+                    Kind = AppPushTokenKinds.Widget,
+                    InstallId = "install",
+                    Token = first.Token,
+                    Environment = "sandbox",
+                    AppId = AppId,
+                },
+                replaces ? second.Id : null, maxPerKind: 20));
+        outcome.Should().Be(AppPushTokenOutcome.Registered);
+
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+        server.Sender.Sent.Count(push => push.Token == first.Token).Should().Be(1);
+
+        _clock.Advance(Gap);
+        await UploadAsync(server, site, Now);
+        await server.RunAsync();
+        server.Sender.Sent.Count(push => push.Token == first.Token).Should().Be(2);
+    }
+
     [Fact]
     public async Task A_reading_gives_one_push_however_short_the_gap_is()
     {
@@ -492,7 +533,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         var site = await SeedSiteAsync();
         var token = await SeedTokenAsync(site);
         var server = NewServer();
-        server.Sender.OnSend = (_, _) => throw new HttpRequestException("refused");
+        server.Sender.OnSend = (push, _) => throw new HttpRequestException($"https://push.example.org/3/device/{push.Token} refused");
 
         await UploadAsync(server, site, Now);
         await server.RunAsync();
@@ -522,24 +563,43 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         db.Subjects.Add(new SubjectEntity { Id = seeded.Subject, Name = "follower" });
         db.TenantMembers.Add(new TenantMemberEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = site, SubjectId = seeded.Subject, DirectPermissions = [Scope.GlucoseRead],
+            Id = Guid.CreateVersion7(),
+            TenantId = site,
+            SubjectId = seeded.Subject,
+            DirectPermissions = [Scope.GlucoseRead],
         });
         db.OAuthClients.Add(new OAuthClientEntity { Id = client, ClientId = $"app-{client:N}", RedirectUris = "[]" });
         db.OAuthGrants.Add(new OAuthGrantEntity
         {
-            Id = seeded.Grant, ClientEntityId = client, SubjectId = seeded.Subject,
-            GrantType = OAuthGrantTypes.App, Scopes = [Scope.GlucoseRead],
+            Id = seeded.Grant,
+            ClientEntityId = client,
+            SubjectId = seeded.Subject,
+            GrantType = OAuthGrantTypes.App,
+            Scopes = [Scope.GlucoseRead],
         });
         db.OAuthRefreshTokens.Add(new OAuthRefreshTokenEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = site, GrantId = seeded.Grant, TokenHash = $"{Guid.NewGuid():N}",
-            IssuedAt = Now, ExpiresAt = Now.AddDays(30),
+            Id = Guid.CreateVersion7(),
+            TenantId = site,
+            GrantId = seeded.Grant,
+            TokenHash = $"{Guid.NewGuid():N}",
+            IssuedAt = Now,
+            ExpiresAt = Now.AddDays(30),
         });
         db.AppPushTokens.Add(new AppPushTokenEntity
         {
-            Id = seeded.Id, TenantId = site, SubjectId = seeded.Subject, GrantId = seeded.Grant,
-            Kind = AppPushTokenKinds.Widget, InstallId = "install", Token = token, TokenHash = CredentialHash.PushToken(token),
-            Environment = "sandbox", AppId = AppId, CreatedAt = Now, LastRegisteredAt = Now,
+            Id = seeded.Id,
+            TenantId = site,
+            SubjectId = seeded.Subject,
+            GrantId = seeded.Grant,
+            Kind = AppPushTokenKinds.Widget,
+            InstallId = "install",
+            Token = token,
+            TokenHash = CredentialHash.PushToken(token),
+            Environment = "sandbox",
+            AppId = AppId,
+            CreatedAt = Now,
+            LastRegisteredAt = Now,
         });
         await db.SaveChangesAsync();
         return seeded;

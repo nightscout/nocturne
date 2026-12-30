@@ -103,7 +103,9 @@ internal sealed class WidgetPushJob(
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {
-            logger.LogWarning(ex, "A widget push of tenant {TenantId} was not sent (token {TokenId})", tenantId, target.Id);
+            // Not the exception itself: Apple's address of a push holds the token, and its text can name the address.
+            logger.LogWarning(
+                "A widget push of tenant {TenantId} was not sent (token {TokenId}): {Error}", tenantId, target.Id, ex.GetType().Name);
         }
     }
 }

@@ -74,9 +74,9 @@ public class AppPushTokenRepository(
                 db.AppPushTokens.Add(row);
             }
 
-            // No push went to the new token yet.
+            // The gap is the token's, so it moves with the token from the row that held it.
             if (row.TokenHash != hash)
-                row.LastPushedReadingAt = row.LastPushAt = null;
+                (row.LastPushedReadingAt, row.LastPushAt) = (held?.LastPushedReadingAt, held?.LastPushAt);
             row.InstallId = write.InstallId;
             row.Token = write.Token.ToLowerInvariant();
             row.TokenHash = hash;
