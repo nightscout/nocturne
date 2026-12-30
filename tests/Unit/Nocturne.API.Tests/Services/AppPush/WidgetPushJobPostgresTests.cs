@@ -16,6 +16,7 @@ using Nocturne.API.Services.Jobs;
 using Nocturne.API.Services.Platform;
 using Nocturne.Core.Contracts.AppPush;
 using Nocturne.Core.Contracts.Audit;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Jobs;
@@ -598,6 +599,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
             services.AddSingleton(AccountLinkRoutes.Off);
             services.AddSingleton(clock);
             services.AddTransient<IJobLedger, JobLedgerRepository>();
+            services.AddSingleton(Mock.Of<IOAuthTokenRevocationCache>());
             services.AddScoped<ISensorGlucoseRepository, SensorGlucoseRepository>();
             services.AddSingleton(Mock.Of<IDemoModeService>());
             services.AddScoped<DemoReadScope>();
