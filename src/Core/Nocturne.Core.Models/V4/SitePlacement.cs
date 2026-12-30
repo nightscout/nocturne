@@ -26,10 +26,10 @@ public class SitePlacement : V4RecordBase
     /// <summary>The string a <see cref="BodySite.Other"/> was given, sent back as it came.</summary>
     public string? RawBodySite { get; set; }
 
-    public Orientation? Orientation { get; set; }
+    public SiteArrow? Arrow { get; set; }
 
-    /// <summary>An arrow no <see cref="V4.Orientation"/> names, sent back as it came.</summary>
-    public string? RawOrientation { get; set; }
+    /// <summary>An arrow no <see cref="V4.SiteArrow"/> names, sent back as it came.</summary>
+    public string? RawArrow { get; set; }
 
     public Guid? DeviceEventId { get; set; }
 

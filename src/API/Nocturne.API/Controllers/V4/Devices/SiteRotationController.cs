@@ -36,7 +36,8 @@ public class SiteRotationController(
     /// </summary>
     /// <remarks>
     /// A caller limited to the last 24 hours gets only which zones are in use, with `historyLimited`: how long a zone
-    /// has rested is history they may not see.
+    /// has rested is history they may not see. The map of injections needs `treatments.read`, and without it the other maps
+    /// name no injection.
     /// </remarks>
     /// <param name="kind">The kind of site to rotate.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -45,16 +46,20 @@ public class SiteRotationController(
     [RemoteQuery]
     [ProducesResponseType(typeof(SiteRotationState), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ScopeDecidedBy(typeof(InjectionSiteReadAccess))]
     public async Task<ActionResult<SiteRotationState>> GetSiteZones(
         [FromQuery] SitePlacementKind kind = SitePlacementKind.InfusionSite, CancellationToken ct = default)
     {
         if (!Enum.IsDefined(kind))
             return this.BadRequestProblem("kind is not valid.");
+        if (!InjectionSiteReadAccess.Allows(HttpContext, kind))
+            return this.ForbiddenForScope(Scope.TreatmentsRead);
 
         var now = time.GetUtcNow().UtcDateTime;
         var restDays = (await settings.GetAsync(ct)).Of(kind).RestDays;
-        return Ok(SiteRotation.StateOf(
-            kind, await placements.GetZoneUsesAsync(now, ct), restDays, now, HttpContext.IsCallerHistoryClamped()));
+        var uses = await placements.GetZoneUsesAsync(now, InjectionSiteReadAccess.Allows(HttpContext), ct);
+        return Ok(SiteRotation.StateOf(kind, uses, restDays, now, HttpContext.IsCallerHistoryClamped()));
     }
 
     /// <summary>

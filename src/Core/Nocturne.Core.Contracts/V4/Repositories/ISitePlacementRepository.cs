@@ -54,8 +54,11 @@ public interface ISitePlacementRepository
     /// </summary>
     Task<IReadOnlyCollection<Guid>> GetEventsServingAsync(SitePlacement placement, CancellationToken ct = default);
 
-    /// <summary>What each zone was used for up to <paramref name="now"/>, one for each zone and kind.</summary>
-    Task<IReadOnlyList<SiteZoneUse>> GetZoneUsesAsync(DateTime now, CancellationToken ct = default);
+    /// <summary>
+    /// What each zone was used for up to <paramref name="now"/>, one for each zone and kind, and for injections only
+    /// <paramref name="withInjections"/>.
+    /// </summary>
+    Task<IReadOnlyList<SiteZoneUse>> GetZoneUsesAsync(DateTime now, bool withInjections, CancellationToken ct = default);
 
     /// <summary>
     /// The running tracker runs of a sensor, site or pod with no open placement of their kind on their device. The
@@ -68,8 +71,12 @@ public interface ISitePlacementRepository
     Task<int> SettleAllAsync(CancellationToken ct = default);
 }
 
-/// <summary>Which placements to read. Each part that is null matches all.</summary>
+/// <summary>
+/// Which placements to read. Each part that is null matches all, but the sites of injections are left out unless
+/// <paramref name="WithInjections"/>, whatever the kind.
+/// </summary>
 public sealed record SitePlacementQuery(
+    bool WithInjections,
     SitePlacementKind? Kind = null,
     BodySite? Zone = null,
     DateTime? From = null,

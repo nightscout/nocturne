@@ -29,13 +29,13 @@ public class SitePlacementEntity : V4TimeSeriesEntityBase
     public string? RawBodySite { get; set; }
 
     [Column("orientation")]
-    [MaxLength(ColumnLengths.SitePlacement.Orientation)]
-    public string? Orientation { get; set; }
+    [MaxLength(ColumnLengths.SitePlacement.Arrow)]
+    public string? Arrow { get; set; }
 
     [Column("raw_orientation")]
     [MaxLength(ColumnLengths.SitePlacement.RawText)]
     [FitToColumn]
-    public string? RawOrientation { get; set; }
+    public string? RawArrow { get; set; }
 
     [Column("device_event_id")]
     public Guid? DeviceEventId { get; set; }

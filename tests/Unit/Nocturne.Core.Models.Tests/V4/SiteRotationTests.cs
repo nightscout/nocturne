@@ -32,7 +32,7 @@ public class SiteRotationTests
         var rested = Zone(state, BodySite.BackLeftButtock);
         (rested.State, rested.RestingUntilMills, rested.LastPlacedMills).Should().Be((SiteZoneState.Rested, null, Now.AddDays(-17).ToMills()));
         Zone(state, BodySite.BackRightButtock).State.Should().Be(SiteZoneState.NotUsed);
-        state.Zones.Should().HaveCount(30).And.NotContain(z => z.Zone == BodySite.Other);
+        state.Zones.Should().HaveCount(26).And.NotContain(z => z.Zone == BodySite.Other);
     }
 
     [Fact]
@@ -93,11 +93,7 @@ public class SiteRotationTests
     [Theory]
     [InlineData(BodySite.FrontLeftUpperChest)]
     [InlineData(BodySite.FrontRightUpperChest)]
-    [InlineData(BodySite.FrontLeftForearm)]
-    [InlineData(BodySite.FrontRightForearm)]
-    [InlineData(BodySite.BackLeftCalf)]
-    [InlineData(BodySite.BackRightCalf)]
-    public void Chest_forearm_and_calf_are_usual_for_sensors_only(BodySite zone)
+    public void The_upper_chest_is_usual_for_sensors_only(BodySite zone)
     {
         SiteRotation.IsTypical(zone, SitePlacementKind.Sensor).Should().BeTrue();
         SiteRotation.IsTypical(zone, SitePlacementKind.InfusionSite).Should().BeFalse();

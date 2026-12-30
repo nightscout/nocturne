@@ -1,4 +1,4 @@
-import { BodySite, Orientation, SitePlacementKind, SiteZoneState } from "#lib/api/index.js";
+import { BodySite, SiteArrow, SitePlacementKind, SiteZoneState } from "#lib/api/index.js";
 import type { SitePlacement } from "#lib/api/index.js";
 
 /** Built per call so wuchale reads them in the current locale. */
@@ -30,10 +30,6 @@ function zoneLabels(): Record<BodySite, string> {
     [BodySite.SideLeftUpperThigh]: "Left upper thigh, side",
     [BodySite.SideRightLowerThigh]: "Right lower thigh, side",
     [BodySite.SideLeftLowerThigh]: "Left lower thigh, side",
-    [BodySite.FrontRightForearm]: "Right forearm",
-    [BodySite.FrontLeftForearm]: "Left forearm",
-    [BodySite.BackRightCalf]: "Right calf",
-    [BodySite.BackLeftCalf]: "Left calf",
     [BodySite.Other]: "Other place",
   };
 }
@@ -74,20 +70,28 @@ export function zoneStateLabel(state: SiteZoneState): string {
   return stateLabels()[state];
 }
 
-function orientationLabels(): Record<Orientation, string> {
+function arrowLabels(): Record<SiteArrow, string> {
   return {
-    [Orientation.Up]: "Up",
-    [Orientation.UpRight]: "Up and right",
-    [Orientation.Right]: "Right",
-    [Orientation.DownRight]: "Down and right",
-    [Orientation.Down]: "Down",
-    [Orientation.DownLeft]: "Down and left",
-    [Orientation.Left]: "Left",
-    [Orientation.UpLeft]: "Up and left",
-    [Orientation.Center]: "Center",
+    [SiteArrow.Up]: "Up",
+    [SiteArrow.UpRight]: "Up and right",
+    [SiteArrow.Right]: "Right",
+    [SiteArrow.DownRight]: "Down and right",
+    [SiteArrow.Down]: "Down",
+    [SiteArrow.DownLeft]: "Down and left",
+    [SiteArrow.Left]: "Left",
+    [SiteArrow.UpLeft]: "Up and left",
+    [SiteArrow.Center]: "Center",
   };
 }
 
-export function orientationLabel(orientation: Orientation): string {
-  return orientationLabels()[orientation];
+export function arrowLabel(arrow: SiteArrow): string {
+  return arrowLabels()[arrow];
+}
+
+/**
+ * What an arrow can be. Which of the two the person meant is not recorded, so no text may choose
+ * one.
+ */
+export function arrowMeaning(): string {
+  return "An arrow shows a place within the zone, or the way that a pod points.";
 }

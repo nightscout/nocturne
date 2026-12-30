@@ -29,9 +29,9 @@ public static class SiteWire
     /// </remarks>
     public static SiteEdit Edit(SiteState? stored, string? location, string? arrow)
     {
-        var (orientation, rawOrientation) = arrow is null ? (stored?.Orientation, stored?.RawOrientation) : ReadArrow(arrow);
+        var (named, rawArrow) = arrow is null ? (stored?.Arrow, stored?.RawArrow) : ReadArrow(arrow);
         if (location is not null && !Clears(location))
-            return new SiteEdit.Place(ReadLocation(location) with { Orientation = orientation, RawOrientation = rawOrientation });
+            return new SiteEdit.Place(ReadLocation(location) with { Arrow = named, RawArrow = rawArrow });
 
         if (stored is not { } placed)
             return SiteEdit.Kept;
@@ -41,7 +41,7 @@ public static class SiteWire
 
         return arrow is null
             ? SiteEdit.Kept
-            : new SiteEdit.Place(placed with { Orientation = orientation, RawOrientation = rawOrientation });
+            : new SiteEdit.Place(placed with { Arrow = named, RawArrow = rawArrow });
     }
 
     /// <summary>The zone named by <paramref name="location"/>: <see cref="BodySite.Other"/>, keeping the string, for one no member names.</summary>
@@ -51,29 +51,26 @@ public static class SiteWire
             : new SiteState(BodySite.Other, location, null, null);
 
     /// <summary>The arrow named by <paramref name="arrow"/>, none for <see cref="None"/> or empty, and the string kept for one no member names.</summary>
-    public static (Orientation? Orientation, string? RawOrientation) ReadArrow(string arrow) =>
+    public static (SiteArrow? Arrow, string? RawArrow) ReadArrow(string arrow) =>
         Clears(arrow) ? (null, null)
-        : EnumWireNames<Orientation>.Parse(arrow) is { } orientation ? (orientation, null)
+        : EnumWireNames<SiteArrow>.Parse(arrow) is { } named ? (named, null)
         : (null, arrow);
 
     public static string LocationOf(SiteState site) => site.RawBodySite ?? EnumWireNames<BodySite>.Of(site.BodySite);
 
     public static string? ArrowOf(SiteState site) =>
-        site.RawOrientation ?? (site.Orientation is { } orientation ? EnumWireNames<Orientation>.Of(orientation) : null);
+        site.RawArrow ?? (site.Arrow is { } arrow ? EnumWireNames<SiteArrow>.Of(arrow) : null);
 
     private static bool Clears(string text) => text.Length == 0 || text == None;
 
-    private static bool AapsKnows(SiteState site) =>
-        site.RawBodySite is null
-        && site.BodySite is not (BodySite.FrontRightForearm or BodySite.FrontLeftForearm
-            or BodySite.BackRightCalf or BodySite.BackLeftCalf or BodySite.Other);
+    private static bool AapsKnows(SiteState site) => site.RawBodySite is null && site.BodySite != BodySite.Other;
 }
 
 /// <summary>The zone and arrow of a <see cref="SitePlacement"/>, the parts <see cref="SiteWire"/> reads and serves.</summary>
-public readonly record struct SiteState(BodySite BodySite, string? RawBodySite, Orientation? Orientation, string? RawOrientation)
+public readonly record struct SiteState(BodySite BodySite, string? RawBodySite, SiteArrow? Arrow, string? RawArrow)
 {
     public static SiteState Of(SitePlacement placement) =>
-        new(placement.BodySite, placement.RawBodySite, placement.Orientation, placement.RawOrientation);
+        new(placement.BodySite, placement.RawBodySite, placement.Arrow, placement.RawArrow);
 }
 
 /// <summary>What an upload does to its event's placement (<see cref="SiteWire.Edit"/>).</summary>

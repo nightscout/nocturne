@@ -51,11 +51,11 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
     [Fact]
     public async Task A_site_sent_with_a_device_event_is_listed_and_the_next_change_ends_it()
     {
-        var first = await EventAsync(Now.AddDays(-3), site: new { zone = "Front Left Lower Abdomen", orientation = "Up Left" });
+        var first = await EventAsync(Now.AddDays(-3), site: new { zone = "Front Left Lower Abdomen", arrow = "Up Left" });
         await EventAsync(Now.AddHours(-1), site: new { zone = "Back Right Buttock" });
 
         var one = (await ListAsync($"?deviceEventId={first}")).Should().ContainSingle().Subject!;
-        ((string?)one["bodySite"], (string?)one["orientation"], (string?)one["kind"]).Should().Be(("Front Left Lower Abdomen", "Up Left", "InfusionSite"));
+        ((string?)one["bodySite"], (string?)one["arrow"], (string?)one["kind"]).Should().Be(("Front Left Lower Abdomen", "Up Left", "InfusionSite"));
         ((DateTimeOffset)one["removedAt"]!).Should().Be(Now.AddHours(-1));
         (await ListAsync("?zone=Back Right Buttock&kind=InfusionSite")).Should().ContainSingle();
         (await ListAsync("?kind=Sensor")).Should().BeEmpty();
@@ -72,7 +72,7 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
             new { timestamp = Now, insulin = 1, site }, new { timestamp = Now, insulin = 2, kind = "Algorithm", site },
         }), HttpStatusCode.BadRequest);
         await ReadAsync(await AuthenticatedClient.PostAsJsonAsync("/api/v4/insulin/basal-injections",
-            new { timestamp = Now, units = 1, site = new { zone = "Back Right Buttock", orientation = "Up" } }), HttpStatusCode.BadRequest);
+            new { timestamp = Now, units = 1, site = new { zone = "Back Right Buttock", arrow = "Up" } }), HttpStatusCode.BadRequest);
 
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         ((await db.Boluses.CountAsync()) + (await db.DeviceEvents.CountAsync()) + (await db.BasalInjections.CountAsync()) + (await db.SitePlacements.CountAsync()))
@@ -115,12 +115,12 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
     [Fact]
     public async Task An_edit_of_an_event_changes_its_site_and_leaves_it_when_it_sends_none()
     {
-        var id = await EventAsync(Now.AddHours(-2), site: new { zone = "Back Left Buttock", orientation = "Up" });
+        var id = await EventAsync(Now.AddHours(-2), site: new { zone = "Back Left Buttock", arrow = "Up" });
         await ReadAsync(await AuthenticatedClient.PutAsJsonAsync($"{Events}/{id}", new { timestamp = Now.AddHours(-2), eventType = "SiteChange", site = new { zone = "Back Right Buttock" } }));
         await ReadAsync(await AuthenticatedClient.PutAsJsonAsync($"{Events}/{id}", new { timestamp = Now.AddHours(-1), eventType = "SiteChange" }));
 
         var placement = (await ListAsync()).Should().ContainSingle().Subject!;
-        ((string?)placement["bodySite"], (string?)placement["orientation"]).Should().Be(("Back Right Buttock", null));
+        ((string?)placement["bodySite"], (string?)placement["arrow"]).Should().Be(("Back Right Buttock", null));
         ((DateTimeOffset)placement["timestamp"]!).Should().Be(Now.AddHours(-1), "the site moves in time with its event");
     }
 
@@ -134,7 +134,7 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
         await ReadAsync(await PostAsync(new { kind = "InfusionSite", zone = "Back Left Buttock", deviceEventId = deviceEvent }), HttpStatusCode.Conflict);
 
         var updated = await ReadAsync(await AuthenticatedClient.PutAsJsonAsync($"{Placements}/{id}",
-            new { zone = "Back Right Buttock", orientation = "Up", placedAt = Now.AddHours(-2), removedAt = Now.AddHours(-1) }));
+            new { zone = "Back Right Buttock", arrow = "Up", placedAt = Now.AddHours(-2), removedAt = Now.AddHours(-1) }));
         ((bool)updated["placedAtSetByUser"]!, (bool)updated["removedAtSetByUser"]!).Should().Be((false, true), "only a time that changed is the person's");
         var treatment = (await ReadAsync(await AuthenticatedClient.GetAsync("/api/v1/treatments"))).AsArray().Should().ContainSingle().Subject!;
         ((string?)treatment["location"], (string?)treatment["arrow"]).Should().Be(("Back Right Buttock", "Up"));
@@ -159,7 +159,7 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
         new { kind = "Sensor", zone = "Back Left Buttock" },
         new { kind = "Sensor", zone = "Back Left Buttock", placedAt = Now.AddHours(1) },
         new { kind = "Sensor", zone = "Back Left Buttock", placedAt = Now, removedAt = Now.AddHours(-1) },
-        new { kind = "Injection", zone = "Back Left Buttock", placedAt = Now, orientation = "Up" },
+        new { kind = "Injection", zone = "Back Left Buttock", placedAt = Now, arrow = "Up" },
         new { kind = "Sensor", zone = "Back Left Buttock", placedAt = Now, patientDeviceId = Guid.NewGuid() },
         new { kind = "Sensor", zone = "Back Left Buttock", deviceEventId = Guid.NewGuid() },
         new { kind = "Sensor", zone = "Back Left Buttock", deviceEventId = Guid.NewGuid(), bolusId = Guid.NewGuid() },
@@ -222,14 +222,14 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
     public async Task An_upload_that_names_no_zone_leaves_the_site_its_event_took_over(string sent)
     {
         var site = await ReadAsync(
-            await PostAsync(new { kind = "InfusionSite", zone = "Back Left Buttock", orientation = "Left", placedAt = Now.AddHours(-2), notes = "sore" }), HttpStatusCode.Created);
+            await PostAsync(new { kind = "InfusionSite", zone = "Back Left Buttock", arrow = "Left", placedAt = Now.AddHours(-2), notes = "sore" }), HttpStatusCode.Created);
         var upload = JsonNode.Parse(sent)!.AsObject();
         upload["eventType"] = "Site Change";
         upload["created_at"] = Now.AddHours(-1).ToString("O");
         await ReadAsync(await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(upload)));
 
         var stored = (await ListAsync()).Should().ContainSingle().Subject!;
-        ((string?)stored["id"], (string?)stored["bodySite"], (string?)stored["orientation"], (string?)stored["notes"])
+        ((string?)stored["id"], (string?)stored["bodySite"], (string?)stored["arrow"], (string?)stored["notes"])
             .Should().Be(((string?)site["id"], "Back Left Buttock", "Left", "sore"));
         stored["deviceEventId"].Should().NotBeNull();
     }
@@ -282,7 +282,7 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
         share.DefaultRequestHeaders.Host = new Uri((string)link["url"]!).Authority;
         (await share.GetAsync("/api/v4/glucose/sensor")).StatusCode.Should().Be(HttpStatusCode.OK, "the share itself works");
 
-        foreach (var path in new[] { Placements, $"{Rotation}/zones?kind=Sensor", $"{Rotation}/runs-without-site", $"{Rotation}/settings" })
+        foreach (var path in new[] { Placements, $"{Placements}?kind=Injection", $"{Rotation}/zones?kind=Sensor", $"{Rotation}/zones?kind=Injection", $"{Rotation}/runs-without-site", $"{Rotation}/settings" })
             (await share.GetAsync(path)).StatusCode.Should().Be(HttpStatusCode.Forbidden, path);
     }
 
@@ -388,6 +388,53 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
         (await ListAsync()).Should().ContainSingle();
     }
 
+    private async Task<HttpClient> MemberAsync(params string[] permissions)
+    {
+        await using var conn = await OpenPostgresAsync();
+        var (_, token) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, Fixture.TenantId, "Site Member", permissions);
+        return AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, token);
+    }
+
+    public static TheoryData<bool, bool> InjectionReaders => new()
+    {
+        { false, false },
+        { false, true },
+        { true, false },
+        { true, true },
+    };
+
+    [Theory]
+    [MemberData(nameof(InjectionReaders))]
+    public async Task The_site_of_an_injection_is_told_only_to_a_reader_of_treatments(bool isMember, bool readsTreatments)
+    {
+        await EventAsync(Now.AddHours(-1), site: new { zone = "Back Left Buttock" });
+        await ReadAsync(await PostAsync(new { kind = "Injection", zone = "Side Left Upper Thigh", placedAt = Now.AddHours(-2) }), HttpStatusCode.Created);
+        var id = (string)(await ListAsync("?kind=Injection")).Single()!["id"]!;
+        string[] scopes = readsTreatments ? [Scope.DevicesReadWrite, Scope.TreatmentsRead] : [Scope.DevicesReadWrite];
+        using var reader = isMember ? await MemberAsync(scopes) : await ScopedAsync(scopes);
+        var (found, about) = readsTreatments ? (HttpStatusCode.OK, HttpStatusCode.OK) : (HttpStatusCode.NotFound, HttpStatusCode.Forbidden);
+
+        var page = await ReadAsync(await reader.GetAsync(Placements));
+        page["data"]!.AsArray().Select(p => (string?)p!["kind"])
+            .Should().Equal(readsTreatments ? ["InfusionSite", "Injection"] : ["InfusionSite"]);
+        ((int)page["pagination"]!["total"]!).Should().Be(readsTreatments ? 2 : 1);
+        var inZone = await ReadAsync(await reader.GetAsync($"{Placements}?zone=Side Left Upper Thigh"));
+        ((int)inZone["pagination"]!["total"]!).Should().Be(readsTreatments ? 1 : 0);
+
+        (await reader.GetAsync($"{Placements}/{id}")).StatusCode.Should().Be(found);
+        foreach (var query in new[] { "?kind=Injection", $"?bolusId={Guid.NewGuid()}", $"?basalInjectionId={Guid.NewGuid()}" })
+            (await reader.GetAsync(Placements + query)).StatusCode.Should().Be(about, query);
+        (await reader.GetAsync($"{Rotation}/zones?kind=Injection")).StatusCode.Should().Be(about);
+        var map = await ReadAsync(await reader.GetAsync($"{Rotation}/zones?kind=InfusionSite"));
+        map.ToJsonString().Should().NotContain("Injection");
+        (await reader.PutAsJsonAsync($"{Placements}/{id}", new { zone = "Back Left Buttock" })).StatusCode.Should().Be(found);
+        (await reader.PostAsJsonAsync(Placements, new { kind = "Injection", zone = "Back Left Buttock", placedAt = Now })).StatusCode
+            .Should().Be(readsTreatments ? HttpStatusCode.Created : HttpStatusCode.Forbidden);
+        (await reader.DeleteAsync($"{Placements}/{id}")).StatusCode.Should().Be(readsTreatments ? HttpStatusCode.NoContent : HttpStatusCode.NotFound);
+        ((string?)(await ListAsync("?kind=Injection")).FirstOrDefault(p => (string?)p!["id"] == id)?["bodySite"])
+            .Should().Be(readsTreatments ? null : "Side Left Upper Thigh", "a caller who is not told of it does not change it");
+    }
+
     [Fact]
     public async Task A_site_names_a_dose_only_for_a_caller_that_reads_doses()
     {
@@ -397,8 +444,7 @@ public class SitePlacementApiIntegrationTests(ApiIntegrationTestFixture fixture,
         using var devices = await ScopedAsync(Scope.DevicesReadWrite);
         using var both = await ScopedAsync(Scope.DevicesReadWrite, Scope.TreatmentsRead);
 
-        (await ReadAsync(await devices.PostAsJsonAsync(Placements, body), HttpStatusCode.BadRequest)).ToJsonString()
-            .Should().Contain("was not found");
+        await ReadAsync(await devices.PostAsJsonAsync(Placements, body), HttpStatusCode.Forbidden);
         await ReadAsync(await both.PostAsJsonAsync(Placements, body), HttpStatusCode.Created);
     }
 }

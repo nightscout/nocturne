@@ -2,7 +2,7 @@ import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { page as pageState } from "$app/state";
-import { BodySite, SitePlacementKind, type SitePlacement } from "#lib/api/index.js";
+import { BodySite, SiteArrow, SitePlacementKind, type SitePlacement } from "#lib/api/index.js";
 import {
   deleteSitePlacement,
   getSitePlacements,
@@ -90,6 +90,22 @@ describe("the page of body sites", () => {
     expect(page.getByRole("button", { name: "Add body site" }).elements()).toHaveLength(0);
     expect(page.getByRole("button", { name: /^Edit/ }).elements()).toHaveLength(0);
     expect(page.getByTestId("site-settings").elements()).toHaveLength(0);
+  });
+
+  it.each([
+    { permissions: ["devices.read"], tabs: 0 },
+    { permissions: ["devices.read", "treatments.read"], tabs: 1 },
+  ])("offers injections to a viewer with $permissions: $tabs", async ({ permissions, tabs }) => {
+    await open(permissions);
+    await expect.element(page.getByRole("tab", { name: "Sensor" })).toBeVisible();
+    expect(page.getByRole("tab", { name: "Injection" }).elements()).toHaveLength(tabs);
+  });
+
+  it("shows the arrow of a site and says what an arrow can be", async () => {
+    served.sites = [{ ...worn, arrow: SiteArrow.UpLeft }];
+    await open();
+    await expect.element(page.getByText("Arrow: Up and left")).toBeVisible();
+    await expect.element(page.getByText(/place within the zone, or the way/)).toBeVisible();
   });
 
   it("saves the settings, and refuses a rest that is not a day count", async () => {

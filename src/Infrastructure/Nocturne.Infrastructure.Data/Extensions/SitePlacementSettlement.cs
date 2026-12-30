@@ -301,8 +301,8 @@ internal static class SitePlacementSettlement
             Set(entry, nameof(SitePlacementEntity.Kind), kind.Value.ToString());
             Set(entry, nameof(SitePlacementEntity.BodySite), site.Zone.ToString());
             Set(entry, nameof(SitePlacementEntity.RawBodySite), null);
-            Set(entry, nameof(SitePlacementEntity.Orientation), site.Orientation?.ToString());
-            Set(entry, nameof(SitePlacementEntity.RawOrientation), null);
+            Set(entry, nameof(SitePlacementEntity.Arrow), site.Arrow?.ToString());
+            Set(entry, nameof(SitePlacementEntity.RawArrow), null);
             Set(entry, nameof(SitePlacementEntity.EditedByUser), placement.EditedByUser || db.AuditContext.IsPerson());
             if (entry.State is EntityState.Unchanged)
                 continue;

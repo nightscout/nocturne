@@ -41,9 +41,7 @@
   }
 
   let site = $state<SiteRequest | null>(
-    untrack(() =>
-      placement ? { zone: placement.bodySite, orientation: placement.orientation } : null
-    )
+    untrack(() => (placement ? { zone: placement.bodySite, arrow: placement.arrow } : null))
   );
   let placedAt = $state(untrack(() => shown(placement?.timestamp ?? new Date())));
   let removedAt = $state(untrack(() => shown(placement?.removedAt)));
@@ -80,7 +78,7 @@
     const saved = kind;
     const shared = {
       zone: site.zone,
-      orientation: kind === SitePlacementKind.Injection ? undefined : site.orientation,
+      arrow: kind === SitePlacementKind.Injection ? undefined : site.arrow,
       placedAt: asksTime ? timeOf(placedAt, placement?.timestamp) : undefined,
       notes: notes.trim() || undefined,
     };

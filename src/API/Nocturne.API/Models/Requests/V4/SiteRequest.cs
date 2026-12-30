@@ -8,10 +8,10 @@ public class SiteRequest
     /// <summary>The zone it went in.</summary>
     public BodySite? Zone { get; set; }
 
-    /// <summary>Which way it points. Not for an injection.</summary>
-    public Orientation? Orientation { get; set; }
+    /// <summary>An arrow: a place within the zone, or the way a pod points. Not for an injection.</summary>
+    public SiteArrow? Arrow { get; set; }
 
-    internal InlineSite ForCreate() => new(Zone!.Value, Orientation, OnlyIfNone: true);
+    internal InlineSite ForCreate() => new(Zone!.Value, Arrow, OnlyIfNone: true);
 
-    internal InlineSite ForUpdate() => new(Zone!.Value, Orientation);
+    internal InlineSite ForUpdate() => new(Zone!.Value, Arrow);
 }

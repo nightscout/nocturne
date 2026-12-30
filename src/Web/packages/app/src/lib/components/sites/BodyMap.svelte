@@ -14,6 +14,7 @@
     FIGURE,
     HEAD,
     MIRROR,
+    NAVEL,
     ZONE_SHAPES,
     centerOf,
     type BodyView,
@@ -63,12 +64,12 @@
           <defs>
             <pattern
               id="{id}-{view}-stripes"
-              width="6"
-              height="6"
+              width="4"
+              height="4"
               patternUnits="userSpaceOnUse"
               patternTransform="rotate(45)"
             >
-              <rect width="2" height="6" class="fill-background/70" />
+              <rect width="1.5" height="4" class="fill-background/70" />
             </pattern>
           </defs>
           <g class="fill-muted stroke-muted" stroke-width="0.5">
@@ -76,6 +77,9 @@
             <path d={BODY_HALF} transform={MIRROR} />
             <ellipse {...HEAD} />
           </g>
+          {#if view === "front"}
+            <circle cx={NAVEL.cx} cy={NAVEL.cy} r={NAVEL.mark} class="fill-muted-foreground" />
+          {/if}
           {#each ZONE_SHAPES.filter((shape) => shape.view === view) as shape (shape.zone)}
             {@const zone = byZone.get(shape.zone)}
             {#if zone}
@@ -95,13 +99,16 @@
                 data-state={zone.state}
               >
                 <title>{describe(zone)}</title>
+                {#if onSelect}
+                  <rect {...shape.touch} class="fill-transparent" data-testid="touch-area" />
+                {/if}
                 <path
                   d={shape.d}
                   {transform}
                   class={ZONE_STATE_FILL[zone.state ?? SiteZoneState.NotUsed]}
-                  stroke-width="1"
+                  stroke-width="0.75"
                   stroke-linejoin="round"
-                  stroke-dasharray={empty ? "3 2" : undefined}
+                  stroke-dasharray={empty ? "2 1.5" : undefined}
                 />
                 {#if zone.state === SiteZoneState.Resting}
                   <path d={shape.d} {transform} fill="url(#{id}-{view}-stripes)" />
@@ -111,7 +118,7 @@
                     d={shape.d}
                     {transform}
                     class="fill-none stroke-foreground"
-                    stroke-width="3"
+                    stroke-width="2"
                     stroke-linejoin="round"
                     data-testid="selected-zone"
                   />
@@ -121,15 +128,25 @@
                   <circle
                     cx={x}
                     cy={y}
-                    r="5"
+                    r="3.5"
                     class="fill-background stroke-foreground"
-                    stroke-width="2.5"
+                    stroke-width="2"
                     data-testid="suggested-zone"
                   />
                 {/if}
               </g>
             {/if}
           {/each}
+          {#if view === "front"}
+            <!-- Over the areas for a finger, so that a tap here selects no zone. -->
+            <circle
+              cx={NAVEL.cx}
+              cy={NAVEL.cy}
+              r={NAVEL.free}
+              class="fill-transparent"
+              data-testid="navel"
+            />
+          {/if}
         </svg>
         <figcaption class="text-center text-xs text-muted-foreground">{viewLabel(view)}</figcaption>
       </figure>

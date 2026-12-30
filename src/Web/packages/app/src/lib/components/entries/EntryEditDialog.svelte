@@ -380,7 +380,7 @@
   );
   const deviceEventSite = $derived<SiteRequest | null>(
     sites.deviceEvent ??
-      (storedSite ? { zone: storedSite.bodySite, orientation: storedSite.orientation } : null)
+      (storedSite ? { zone: storedSite.bodySite, arrow: storedSite.arrow } : null)
   );
   /** The place to send with a section: only one chosen here, so that no save rewrites a stored one. */
   function siteOf(key: EntryCategoryId): SiteRequest | null {
@@ -1137,13 +1137,8 @@
       {@const site = siteOf("deviceEvent")}
       {#if site?.zone}
         <input {...updateDeviceEventForm.fields.request.site.zone.as("hidden", site.zone)} />
-        {#if site.orientation}
-          <input
-            {...updateDeviceEventForm.fields.request.site.orientation.as(
-              "hidden",
-              site.orientation
-            )}
-          />
+        {#if site.arrow}
+          <input {...updateDeviceEventForm.fields.request.site.arrow.as("hidden", site.arrow)} />
         {/if}
       {/if}
     {:else}
@@ -1166,10 +1161,8 @@
       {@const site = siteOf("deviceEvent")}
       {#if site?.zone}
         <input {...createDeviceEventForm.fields.site.zone.as("hidden", site.zone)} />
-        {#if site.orientation}
-          <input
-            {...createDeviceEventForm.fields.site.orientation.as("hidden", site.orientation)}
-          />
+        {#if site.arrow}
+          <input {...createDeviceEventForm.fields.site.arrow.as("hidden", site.arrow)} />
         {/if}
       {/if}
       <input {...createDeviceEventForm.fields.recordId.as("hidden", newRecordIds.deviceEvent)} />

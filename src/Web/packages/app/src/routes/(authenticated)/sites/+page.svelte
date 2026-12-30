@@ -18,11 +18,13 @@
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import BodyMap from "#lib/components/sites/BodyMap.svelte";
+  import SiteArrowIcon from "#lib/components/sites/SiteArrowIcon.svelte";
   import SiteDialog from "#lib/components/sites/SiteDialog.svelte";
   import SiteSettingsCard from "#lib/components/sites/SiteSettingsCard.svelte";
   import ZoneSelect from "#lib/components/sites/ZoneSelect.svelte";
   import {
-    orientationLabel,
+    arrowLabel,
+    arrowMeaning,
     placementZoneLabel,
     siteKindLabel,
     zoneLabel,
@@ -49,17 +51,24 @@
   const canEdit = $derived(
     satisfiesScope(page.data.effectivePermissions ?? [], "devices.readwrite")
   );
+  const kinds = $derived(
+    Object.values(SitePlacementKind).filter(
+      (kind) =>
+        kind !== SitePlacementKind.Injection ||
+        satisfiesScope(page.data.effectivePermissions ?? [], "treatments.read")
+    )
+  );
+  /** The kind in the address, unless this viewer does not read it. */
+  const kind = $derived(kinds.includes(view.kind) ? view.kind : SitePlacementKind.InfusionSite);
   const canSet = $derived(
     canChangeTenantSettings(page.data.effectivePermissions, page.data.refusedAsDemoSubject)
   );
 
-  const map = $derived(getSiteZones({ kind: view.kind }));
+  const map = $derived(getSiteZones({ kind }));
   const zones = $derived(map.current?.zones ?? []);
 
   let limit = $state(PAGE_SIZE);
-  const history = $derived(
-    getSitePlacements({ kind: view.kind, zone: view.zone ?? undefined, limit })
-  );
+  const history = $derived(getSitePlacements({ kind, zone: view.zone ?? undefined, limit }));
   const placements = $derived(history.current?.data ?? []);
   const total = $derived(history.current?.pagination?.total ?? 0);
 
@@ -68,8 +77,8 @@
   let deleting = $state.raw<SitePlacement>();
   const deletion = useToastSubmission("Could not delete the site");
 
-  function showKind(kind: string) {
-    view.kind = Object.values(SitePlacementKind).find((k) => k === kind) ?? view.kind;
+  function showKind(next: string) {
+    view.kind = kinds.find((k) => k === next) ?? view.kind;
     limit = PAGE_SIZE;
   }
 
@@ -84,7 +93,7 @@
     await deletion.run(async () => {
       await deleteSitePlacement(id).updates(getSitePlacements);
       deleting = undefined;
-      await refreshSiteQueries(view.kind);
+      await refreshSiteQueries(kind);
     });
   }
 </script>
@@ -98,7 +107,7 @@
     <div class="space-y-1">
       <h1 class="text-2xl font-bold">Body sites</h1>
       <p class="text-sm text-muted-foreground">
-        See where your infusion sets, sensors, and injections went, and which places can rest.
+        See which places on the body were used, and which ones can rest.
       </p>
     </div>
     {#if canEdit}
@@ -109,9 +118,9 @@
     {/if}
   </header>
 
-  <Tabs.Root value={view.kind} onValueChange={showKind}>
+  <Tabs.Root value={kind} onValueChange={showKind}>
     <Tabs.List class="h-auto flex-wrap">
-      {#each Object.values(SitePlacementKind) as kind (kind)}
+      {#each kinds as kind (kind)}
         <Tabs.Trigger value={kind}>{siteKindLabel(kind)}</Tabs.Trigger>
       {/each}
     </Tabs.List>
@@ -155,7 +164,12 @@
     <Card.Root>
       <Card.Header>
         <Card.Title>History</Card.Title>
-        <Card.Description>Select a place on the map to see only its sites.</Card.Description>
+        <Card.Description>
+          Select a place on the map to see only its sites.
+          {#if placements.some((placement) => placement.arrow)}
+            {arrowMeaning()}
+          {/if}
+        </Card.Description>
       </Card.Header>
       <Card.Content class="space-y-4">
         <div class="flex items-end gap-2">
@@ -204,16 +218,17 @@
                     {/if}
                   </p>
                   <p class="text-muted-foreground">
-                    {#if view.kind === SitePlacementKind.Injection || !placement.removedAt}
+                    {#if kind === SitePlacementKind.Injection || !placement.removedAt}
                       {formatMediumDateTime(placement.timestamp)}
                     {:else}
                       {formatMediumDateTime(placement.timestamp)} to
                       {formatMediumDateTime(placement.removedAt)}
                     {/if}
                   </p>
-                  {#if placement.orientation}
-                    <p class="text-muted-foreground">
-                      Direction: {orientationLabel(placement.orientation)}
+                  {#if placement.arrow}
+                    <p class="flex items-center gap-1 text-muted-foreground">
+                      Arrow: {arrowLabel(placement.arrow)}
+                      <SiteArrowIcon arrow={placement.arrow} />
                     </p>
                   {/if}
                   {#if placement.notes}
@@ -259,11 +274,11 @@
 </div>
 
 {#if adding}
-  <SiteDialog kind={view.kind} onClose={() => (adding = false)} />
+  <SiteDialog {kind} onClose={() => (adding = false)} />
 {/if}
 {#if editing}
   {#key editing.id}
-    <SiteDialog kind={view.kind} placement={editing} onClose={() => (editing = undefined)} />
+    <SiteDialog {kind} placement={editing} onClose={() => (editing = undefined)} />
   {/key}
 {/if}
 <ConfirmDialog

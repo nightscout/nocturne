@@ -4,12 +4,7 @@
   never stored for them.
 -->
 <script lang="ts">
-  import {
-    Orientation,
-    SitePlacementKind,
-    type BodySite,
-    type SiteRequest,
-  } from "#lib/api/index.js";
+  import { SiteArrow, SitePlacementKind, type BodySite, type SiteRequest } from "#lib/api/index.js";
   import { getSiteZones } from "#lib/api/generated/siteRotations.generated.remote.js";
   import { Button } from "#lib/components/ui/button/index.js";
   import { enumValue } from "#lib/components/ui/enum-value.js";
@@ -17,7 +12,8 @@
   import * as Select from "#lib/components/ui/select/index.js";
   import BodyMap from "./BodyMap.svelte";
   import ZoneSelect from "./ZoneSelect.svelte";
-  import { orientationLabel, zoneLabel } from "./site-labels.svelte";
+  import SiteArrowIcon from "./SiteArrowIcon.svelte";
+  import { arrowLabel, arrowMeaning, zoneLabel } from "./site-labels.svelte";
 
   interface Props {
     kind: SitePlacementKind;
@@ -29,7 +25,7 @@
   let { kind, value = $bindable(), required = false }: Props = $props();
 
   const id = $props.id();
-  const NO_ORIENTATION = "none";
+  const NO_ARROW = "none";
 
   const map = $derived(getSiteZones({ kind }));
   const zones = $derived(map.current?.zones ?? []);
@@ -91,24 +87,35 @@
 
     {#if selected && kind !== SitePlacementKind.Injection}
       <div class="space-y-1.5">
-        <Label for="{id}-orientation">Direction (optional)</Label>
+        <Label for="{id}-arrow">Arrow (optional)</Label>
         <Select.Root
           type="single"
-          value={value?.orientation ?? NO_ORIENTATION}
+          value={value?.arrow ?? NO_ARROW}
           onValueChange={(next) => {
-            value = { ...value, orientation: enumValue(Orientation, next) };
+            value = { ...value, arrow: enumValue(SiteArrow, next) };
           }}
         >
-          <Select.Trigger id="{id}-orientation">
-            {value?.orientation ? orientationLabel(value.orientation) : "Not recorded"}
+          <Select.Trigger id="{id}-arrow">
+            {#if value?.arrow}
+              <span class="flex items-center gap-2">
+                <SiteArrowIcon arrow={value.arrow} />
+                {arrowLabel(value.arrow)}
+              </span>
+            {:else}
+              Not recorded
+            {/if}
           </Select.Trigger>
           <Select.Content>
-            <Select.Item value={NO_ORIENTATION} label="Not recorded" />
-            {#each Object.values(Orientation) as orientation (orientation)}
-              <Select.Item value={orientation} label={orientationLabel(orientation)} />
+            <Select.Item value={NO_ARROW} label="Not recorded" />
+            {#each Object.values(SiteArrow) as arrow (arrow)}
+              <Select.Item value={arrow} label={arrowLabel(arrow)}>
+                <SiteArrowIcon {arrow} />
+                {arrowLabel(arrow)}
+              </Select.Item>
             {/each}
           </Select.Content>
         </Select.Root>
+        <p class="text-xs text-muted-foreground">{arrowMeaning()}</p>
       </div>
     {/if}
   {/if}

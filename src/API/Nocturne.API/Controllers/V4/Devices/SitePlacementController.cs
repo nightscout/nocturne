@@ -22,7 +22,8 @@ namespace Nocturne.API.Controllers.V4.Devices;
 /// A placement ends by itself when a later device event says that something else went in or that it came out
 /// (<see cref="SiteWear"/>). It is deleted and restored with the record that placed it.
 ///
-/// `devices.read` covers every kind, injections too. Public share links and guest links are refused.
+/// `devices.read` covers infusion sites and sensors. The site of an injection needs `treatments.read` too: without it
+/// none is listed, counted or found, and a request about injections alone is refused. Public share links and guest links are refused.
 /// </remarks>
 [ApiController]
 [System.ComponentModel.DisplayName("Site Placements")]
@@ -63,6 +64,8 @@ public class SitePlacementController(
     [RemoteQuery]
     [ProducesResponseType(typeof(PaginatedResponse<SitePlacement>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ScopeDecidedBy(typeof(InjectionSiteReadAccess))]
     public async Task<ActionResult<PaginatedResponse<SitePlacement>>> GetSitePlacements(
         [FromQuery] SitePlacementKind? kind = null, [FromQuery] string? zone = null,
         [FromQuery] DateTime? from = null, [FromQuery] DateTime? to = null,
@@ -70,6 +73,9 @@ public class SitePlacementController(
         [FromQuery] int limit = 100, [FromQuery] int offset = 0, [FromQuery] string sort = "timestamp_desc",
         CancellationToken ct = default)
     {
+        var withInjections = InjectionSiteReadAccess.Allows(HttpContext);
+        if (!withInjections && (kind == SitePlacementKind.Injection || bolusId is not null || basalInjectionId is not null))
+            return this.ForbiddenForScope(Scope.TreatmentsRead);
         if (this.PrepareListPage(sort, ref limit, ref offset, out var descending) is { } invalid)
             return invalid;
         if (this.RejectDateSpan(from, to) is { } overlong)
@@ -79,7 +85,7 @@ public class SitePlacementController(
         if (!string.IsNullOrEmpty(zone) && bodySite is null)
             return this.BadRequestProblem("zone is not a zone of the body map.");
 
-        var query = new SitePlacementQuery(kind, bodySite, from, to, deviceEventId, bolusId, basalInjectionId);
+        var query = new SitePlacementQuery(withInjections, kind, bodySite, from, to, deviceEventId, bolusId, basalInjectionId);
         var data = await placements.GetAsync(query, limit, offset, descending, ct);
         return Ok(new PaginatedResponse<SitePlacement>
         {
@@ -93,7 +99,13 @@ public class SitePlacementController(
     [ProducesResponseType(typeof(SitePlacement), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult<SitePlacement>> GetSitePlacement(Guid id, CancellationToken ct = default) =>
-        await placements.GetByIdAsync(id, ct) is { } placement ? Ok(Served(placement)) : NotFound();
+        await ReadableAsync(id, ct) is { } placement ? Ok(Served(placement)) : NotFound();
+
+    /// <summary>The site with <paramref name="id"/>, or null when there is none that this caller reads.</summary>
+    private async Task<SitePlacement?> ReadableAsync(Guid id, CancellationToken ct) =>
+        await placements.GetByIdAsync(id, ct) is { } placement && InjectionSiteReadAccess.Allows(HttpContext, placement.Kind)
+            ? placement
+            : null;
 
     /// <summary>
     /// Records a site. Name the device event, bolus, basal injection or tracker run it belongs to, or none for something
@@ -115,6 +127,8 @@ public class SitePlacementController(
     {
         if (request.Kind is not { } kind || !Enum.IsDefined(kind))
             return this.BadRequestProblem("kind is required.");
+        if (!InjectionSiteReadAccess.Allows(HttpContext, kind))
+            return this.ForbiddenForScope(Scope.TreatmentsRead);
 
         SiteRun? run = null;
         if (request.TrackerInstanceId is { } instance)
@@ -164,7 +178,7 @@ public class SitePlacementController(
     }
 
     /// <summary>
-    /// Changes the zone, orientation, times or note of a site. A time that is not the stored one is kept from now on,
+    /// Changes the zone, arrow, times or note of a site. A time that is not the stored one is kept from now on,
     /// whatever later device events say. Send no `removedAt` to let the device events say when the site ended.
     /// </summary>
     [HttpPut("{id:guid}")]
@@ -177,7 +191,7 @@ public class SitePlacementController(
     public async Task<ActionResult<SitePlacement>> UpdateSitePlacement(
         Guid id, [FromBody] UpdateSitePlacementRequest request, CancellationToken ct = default)
     {
-        if (await placements.GetByIdAsync(id, ct) is not { } placement)
+        if (await ReadableAsync(id, ct) is not { } placement)
             return NotFound();
 
         if (request.PlacedAt?.UtcDateTime is { } placedAt && !SameTime(placedAt, placement.Timestamp))
@@ -199,7 +213,7 @@ public class SitePlacementController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteSitePlacement(Guid id, CancellationToken ct = default)
     {
-        if (await placements.GetByIdAsync(id, ct) is not { } placement)
+        if (await ReadableAsync(id, ct) is not { } placement)
             return NotFound();
 
         return await AnnouncingAsync(placement, () => placements.DeleteAsync(id, ct), ct) ? NoContent() : NotFound();
@@ -210,8 +224,8 @@ public class SitePlacementController(
     {
         if (request.Zone is not { } zone || !Enum.IsDefined(zone))
             return this.BadRequestProblem("zone is required.");
-        if (request.Orientation is { } orientation && (placement.Kind == SitePlacementKind.Injection || !Enum.IsDefined(orientation)))
-            return this.BadRequestProblem("orientation is not valid here.");
+        if (request.Arrow is { } arrow && (placement.Kind == SitePlacementKind.Injection || !Enum.IsDefined(arrow)))
+            return this.BadRequestProblem("arrow is not valid here.");
 
         var latest = time.GetUtcNow().UtcDateTime + FutureTolerance;
         if (placement.PlacedAtSetByUser && placement.Timestamp > latest)
@@ -238,8 +252,8 @@ public class SitePlacementController(
         // A zone the map does not have keeps the name the app gave it until a person picks another zone.
         if (zone != placement.BodySite)
             (placement.BodySite, placement.RawBodySite) = (zone, null);
-        if (request.Orientation is not null || placement.RawOrientation is null)
-            (placement.Orientation, placement.RawOrientation) = (request.Orientation, null);
+        if (request.Arrow is not null || placement.RawArrow is null)
+            (placement.Arrow, placement.RawArrow) = (request.Arrow, null);
         placement.Notes = string.IsNullOrWhiteSpace(request.Notes) ? null : request.Notes.Trim();
         placement.EditedByUser = true;
         return null;
@@ -277,8 +291,8 @@ public class UpdateSitePlacementRequest
 {
     public BodySite? Zone { get; set; }
 
-    /// <summary>Which way it points, or null when that is not known. Not for an injection.</summary>
-    public Orientation? Orientation { get; set; }
+    /// <summary>An arrow: a place within the zone, or the way a pod points. Nocturne does not know which. Not for an injection.</summary>
+    public SiteArrow? Arrow { get; set; }
 
     /// <summary>When it went in. Left out, the time stays, or is that of the record a new site belongs to.</summary>
     public DateTimeOffset? PlacedAt { get; set; }

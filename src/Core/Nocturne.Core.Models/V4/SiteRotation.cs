@@ -90,13 +90,11 @@ public static class SiteRotation
     };
 
     /// <summary>Whether people usually put a site of <paramref name="kind"/> at <paramref name="zone"/>.</summary>
-    /// <remarks>The chest, forearm and calf have little fat to deliver insulin into, so only a sensor is usual there.</remarks>
+    /// <remarks>The upper chest has little fat to deliver insulin into, so only a sensor is usual there.</remarks>
     public static bool IsTypical(BodySite zone, SitePlacementKind kind) => zone switch
     {
         BodySite.Other => false,
-        BodySite.FrontRightUpperChest or BodySite.FrontLeftUpperChest
-            or BodySite.FrontRightForearm or BodySite.FrontLeftForearm
-            or BodySite.BackRightCalf or BodySite.BackLeftCalf => kind == SitePlacementKind.Sensor,
+        BodySite.FrontRightUpperChest or BodySite.FrontLeftUpperChest => kind == SitePlacementKind.Sensor,
         _ => true,
     };
 

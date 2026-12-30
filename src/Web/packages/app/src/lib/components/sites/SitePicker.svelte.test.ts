@@ -3,7 +3,7 @@ import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   BodySite,
-  Orientation,
+  SiteArrow,
   SitePlacementKind,
   SiteZoneState,
   type SiteRotationState,
@@ -74,15 +74,30 @@ describe("SitePicker", () => {
 
   it("shows a place that is not usual only when asked", async () => {
     await open();
-    expect(zone(/^Left forearm/).elements()).toHaveLength(0);
+    expect(zone(/^Left upper chest/).elements()).toHaveLength(0);
     await page.getByRole("button", { name: "Show all places" }).click();
-    await expect.element(zone(/^Left forearm: Not used$/)).toBeInTheDocument();
+    await expect.element(zone(/^Left upper chest: Not used$/)).toBeInTheDocument();
   });
 
   it("selects a place on the map, which the list then names", async () => {
     const picked = await open();
     await zone(/^Right lower abdomen, front/).click();
     expect(picked.value).toEqual({ zone: BodySite.FrontRightLowerAbdomen });
+  });
+
+  it("selects a small place by a tap beside its shape, and none by a tap on the navel", async () => {
+    show({
+      ...SITE_MAP,
+      zones: Object.values(BodySite)
+        .filter((name) => name !== BodySite.Other)
+        .map((name) => ({ zone: name, isTypical: true, state: SiteZoneState.NotUsed })),
+    });
+    const picked = await open();
+    await page.getByTestId("navel").click();
+    expect(picked.value).toBeNull();
+    const arm = zone(/^Right upper arm, side/);
+    await arm.getByTestId("touch-area").click({ position: { x: 2, y: 2 } });
+    expect(picked.value).toEqual({ zone: BodySite.SideRightUpperArm });
   });
 
   it("says that the place can wait when the map does not load", async () => {
@@ -94,12 +109,13 @@ describe("SitePicker", () => {
       .toBeVisible();
   });
 
-  it("offers a direction for a set and none for an injection", async () => {
-    const value = { zone: BodySite.BackLeftButtock, orientation: Orientation.Up };
+  it("offers an arrow for a set, with what it can be, and none for an injection", async () => {
+    const value = { zone: BodySite.BackLeftButtock, arrow: SiteArrow.Up };
     const screen = await render(SitePicker, { kind: SitePlacementKind.InfusionSite, value });
-    await expect.element(page.getByLabelText("Direction (optional)")).toBeVisible();
+    await expect.element(page.getByLabelText("Arrow (optional)")).toBeVisible();
+    await expect.element(page.getByText(/place within the zone, or the way/)).toBeVisible();
     await screen.rerender({ kind: SitePlacementKind.Injection, value });
-    await expect.element(page.getByLabelText("Direction (optional)")).not.toBeInTheDocument();
+    await expect.element(page.getByLabelText("Arrow (optional)")).not.toBeInTheDocument();
   });
 
   it("draws no state for a viewer who sees only recent history", async () => {

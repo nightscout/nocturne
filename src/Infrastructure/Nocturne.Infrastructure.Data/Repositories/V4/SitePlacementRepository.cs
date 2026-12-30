@@ -87,9 +87,13 @@ public class SitePlacementRepository(
     private static IQueryable<SitePlacementEntity> Matching(NocturneDbContext ctx, SitePlacementQuery query)
     {
         var rows = ctx.SitePlacements.AsNoTracking();
+        if (!query.WithInjections)
+            rows = rows.Where(p => p.Kind != nameof(SitePlacementKind.Injection));
         if (query.Kind?.ToString() is { } kind)
             rows = rows.Where(p => p.Kind == kind);
-        if (query.Zone?.ToString() is { } zone)
+        if (query.Zone is BodySite.Other)
+            rows = rows.Where(p => !SitePlacementMapper.StoredZones.Contains(p.BodySite));
+        else if (query.Zone?.ToString() is { } zone)
             rows = rows.Where(p => p.BodySite == zone);
         if (query.From is { } from)
             rows = rows.Where(p => p.Timestamp >= from);
@@ -219,11 +223,11 @@ public class SitePlacementRepository(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<SiteZoneUse>> GetZoneUsesAsync(DateTime now, CancellationToken ct = default)
+    public async Task<IReadOnlyList<SiteZoneUse>> GetZoneUsesAsync(DateTime now, bool withInjections, CancellationToken ct = default)
     {
         await using var ctx = await contextFactory.CreateAsync(ct);
         var uses = await ctx.SitePlacements.AsNoTracking()
-            .Where(p => p.Timestamp <= now)
+            .Where(p => p.Timestamp <= now && (withInjections || p.Kind != nameof(SitePlacementKind.Injection)))
             .GroupBy(p => new { p.Kind, p.BodySite })
             .Select(g => new
             {

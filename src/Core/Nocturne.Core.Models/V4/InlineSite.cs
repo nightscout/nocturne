@@ -5,9 +5,9 @@ namespace Nocturne.Core.Models.V4;
 /// of the record, and never on the record.
 /// </summary>
 /// <param name="Zone">Where on the body it went.</param>
-/// <param name="Orientation">Which way it points, or null when that is not known.</param>
+/// <param name="Arrow">The arrow the person chose, or null for none.</param>
 /// <param name="OnlyIfNone">Leaves a site the record already has as it is.</param>
-public sealed record InlineSite(BodySite Zone, Orientation? Orientation, bool OnlyIfNone = false);
+public sealed record InlineSite(BodySite Zone, SiteArrow? Arrow, bool OnlyIfNone = false);
 
 /// <summary>A record, or the row it is stored in, that puts something in at a place on the body.</summary>
 public interface ISiteSource

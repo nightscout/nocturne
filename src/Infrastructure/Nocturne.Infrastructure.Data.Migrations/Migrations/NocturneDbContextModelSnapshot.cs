@@ -13272,6 +13272,11 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(256)")
                         .HasColumnName("app");
 
+                    b.Property<string>("Arrow")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("orientation");
+
                     b.Property<Guid?>("BasalInjectionId")
                         .HasColumnType("uuid")
                         .HasColumnName("basal_injection_id");
@@ -13338,11 +13343,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(1000)")
                         .HasColumnName("notes");
 
-                    b.Property<string>("Orientation")
-                        .HasMaxLength(32)
-                        .HasColumnType("character varying(32)")
-                        .HasColumnName("orientation");
-
                     b.Property<Guid?>("PatientDeviceId")
                         .HasColumnType("uuid")
                         .HasColumnName("patient_device_id");
@@ -13351,15 +13351,15 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("placed_at_set_by_user");
 
+                    b.Property<string>("RawArrow")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)")
+                        .HasColumnName("raw_orientation");
+
                     b.Property<string>("RawBodySite")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)")
                         .HasColumnName("raw_body_site");
-
-                    b.Property<string>("RawOrientation")
-                        .HasMaxLength(256)
-                        .HasColumnType("character varying(256)")
-                        .HasColumnName("raw_orientation");
 
                     b.Property<DateTime?>("ReleasedDeleteAt")
                         .HasColumnType("timestamp with time zone")

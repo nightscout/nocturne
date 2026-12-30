@@ -40,7 +40,7 @@ export const SITE_MAP: SiteRotationState = {
       restingUntilMills: Date.UTC(2026, 11, 30, 12),
     },
     { zone: BodySite.BackLeftButtock, isTypical: true, state: SiteZoneState.Rested },
-    { zone: BodySite.FrontLeftForearm, isTypical: false, state: SiteZoneState.NotUsed },
+    { zone: BodySite.FrontLeftUpperChest, isTypical: false, state: SiteZoneState.NotUsed },
   ],
   suggestedZone: BodySite.BackLeftButtock,
   suggestedIsResting: false,

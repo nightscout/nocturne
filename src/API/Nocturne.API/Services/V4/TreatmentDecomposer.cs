@@ -3190,7 +3190,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                     placed.Add(current);
                     current = null;
                 }
-                else if ((current.Orientation, current.RawOrientation) != (null, null))
+                else if ((current.Arrow, current.RawArrow) != (null, null))
                 {
                     continue;
                 }
@@ -3235,7 +3235,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             CorrelationId = deviceEvent.CorrelationId,
         };
         (placement.Kind, placement.Timestamp) = (kind, placedAt);
-        (placement.BodySite, placement.RawBodySite, placement.Orientation, placement.RawOrientation) = site;
+        (placement.BodySite, placement.RawBodySite, placement.Arrow, placement.RawArrow) = site;
         return placement;
     }
 

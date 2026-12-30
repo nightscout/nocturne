@@ -110,7 +110,7 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
         await db.SaveChangesAsync();
     }
 
-    private static readonly InlineSite Belly = new(BodySite.FrontLeftLowerAbdomen, Orientation.Up);
+    private static readonly InlineSite Belly = new(BodySite.FrontLeftLowerAbdomen, SiteArrow.Up);
     private static readonly InlineSite Thigh = new(BodySite.FrontRightUpperThigh, null);
 
     [Fact]
@@ -121,8 +121,8 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
         var second = await EventAsync(Day0.AddDays(3), site: Thigh);
 
         var one = await OfAsync(first);
-        (one.Kind, one.BodySite, one.Orientation, one.Timestamp, one.RemovedAt, one.ClosedByDeviceEventId).Should().Be(
-            (nameof(SitePlacementKind.InfusionSite), nameof(BodySite.FrontLeftLowerAbdomen), nameof(Orientation.Up), Day0, Day0.AddDays(3), (Guid?)second));
+        (one.Kind, one.BodySite, one.Arrow, one.Timestamp, one.RemovedAt, one.ClosedByDeviceEventId).Should().Be(
+            (nameof(SitePlacementKind.InfusionSite), nameof(BodySite.FrontLeftLowerAbdomen), nameof(SiteArrow.Up), Day0, Day0.AddDays(3), (Guid?)second));
         (await OfAsync(second)).RemovedAt.Should().BeNull();
     }
 
@@ -258,7 +258,7 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
         Guid id = Guid.CreateVersion7();
         await using (var db = Context())
         {
-            db.Boluses.Add(new BolusEntity { Id = id, Timestamp = Day0, Insulin = 4, InlineSite = Belly with { Orientation = null } });
+            db.Boluses.Add(new BolusEntity { Id = id, Timestamp = Day0, Insulin = 4, InlineSite = Belly with { Arrow = null } });
             await db.SaveChangesAsync();
         }
 
