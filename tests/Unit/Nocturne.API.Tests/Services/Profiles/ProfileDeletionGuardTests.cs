@@ -14,6 +14,7 @@ using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Repositories.V4;
 using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
+using Nocturne.Tests.Shared.Mocks;
 
 namespace Nocturne.API.Tests.Services.Profiles;
 
@@ -91,7 +92,7 @@ public class ProfileDeletionGuardTests : IDisposable
         await StoreAsync("doc", "Alpha", -1, documentDefault: documentDefault);
         await StoreAsync("doc", "Default", -1, documentDefault: documentDefault);
         var resolver = new ActiveProfileResolver(
-            Mock.Of<IProfileActivationResolver>(), Mock.Of<IProfileActivationRepository>(),
+            MockProfileActivations.None().Object, Mock.Of<IProfileActivationRepository>(),
             new ProfileStoreTimelineSource(Settings));
         (await resolver.GetDefaultProfileNameAsync(new DateTimeOffset(Now).ToUnixTimeMilliseconds()))
             .Should().Be("Default");

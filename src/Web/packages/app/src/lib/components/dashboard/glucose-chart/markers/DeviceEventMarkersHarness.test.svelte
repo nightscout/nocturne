@@ -2,15 +2,16 @@
   import { Chart, Svg } from "layerchart";
   import { scaleTime } from "d3-scale";
   import { DeviceEventMarkers, partialView, setGlucoseChartContext } from "@nocturne/charts";
-  import type { DeviceEventMarkerData } from "@nocturne/charts";
+  import type { DeviceEventMarkerData, MarkerClick } from "@nocturne/charts";
   import { computeTrackLayout } from "@nocturne/charts/core";
   import { appChartContext } from "../app-chart-context.svelte";
 
   interface Props {
     markers: DeviceEventMarkerData[];
+    onMarkerClick?: MarkerClick;
   }
 
-  let { markers }: Props = $props();
+  let { markers, onMarkerClick }: Props = $props();
 
   const from = new Date("2026-01-01T00:00:00Z");
   const to = new Date("2026-01-01T01:00:00Z");
@@ -54,7 +55,7 @@
     padding={{ left: 0, right: 0, top: 0, bottom: 0 }}
   >
     <Svg>
-      <DeviceEventMarkers />
+      <DeviceEventMarkers {onMarkerClick} />
     </Svg>
   </Chart>
 </div>

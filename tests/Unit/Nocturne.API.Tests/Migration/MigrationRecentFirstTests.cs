@@ -233,6 +233,28 @@ public class MigrationRecentFirstTests
         status.CollectionProgress["devicestatus"].FailureCause.Should().Be(MigrationFailureCause.Unreachable);
     }
 
+    [Fact]
+    public async Task A_host_that_dies_in_the_older_history_also_ends_a_collection_that_could_not_be_stored()
+    {
+        var entryPulls = 0;
+        var handler = new DatedNightscout(
+            entries: [Start.AddDays(-1), Start.AddDays(-400)],
+            treatments: [Start.AddDays(-2), Start.AddDays(-300)],
+            onRequest: request =>
+            {
+                if (request.StartsWith("/api/v1/entries.json") && ++entryPulls == 2)
+                    throw new HttpRequestException("connection refused");
+            });
+
+        await using var provider = MigrationJobHarness.BuildProvider(
+            handler, treatmentOutcome: _ => throw new InvalidOperationException("no room"));
+        var status = await RunAsync(provider, ["entries", "treatments"]);
+
+        status.State.Should().Be(MigrationJobState.Completed);
+        status.CollectionProgress["treatments"].FailureCause.Should().Be(MigrationFailureCause.Unreachable);
+        status.CollectionProgress["treatments"].IsComplete.Should().BeTrue();
+    }
+
     /// <summary>
     /// A final refusal says Nocturne stopped the request. A name that did not resolve is refused
     /// too, but may resolve later, so it reads as the connection failing.

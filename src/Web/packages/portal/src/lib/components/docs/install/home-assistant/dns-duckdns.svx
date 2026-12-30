@@ -1,0 +1,6 @@
+### DNS records
+
+For a domain under `duckdns.org`, set **Domain** to a name under your DuckDNS name,
+such as `nocturne.yourname.duckdns.org`. DuckDNS answers for every name under yours,
+so you do not create records. The DuckDNS app keeps the record pointed at your
+public address.

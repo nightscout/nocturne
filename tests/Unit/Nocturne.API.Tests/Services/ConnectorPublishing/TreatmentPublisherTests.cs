@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
@@ -88,7 +89,7 @@ public class TreatmentPublisherTests
                 deviceEvents: _mockDeviceEventRepository.Object),
             _mockBasalInjectionRepository.Object,
             _mockPatientInsulinRepository.Object,
-            _mockBasalRateResolver.Object,
+            _mockBasalRateResolver.Object, new ScheduleConvention(),
             Mock.Of<IPatientDeviceStamper>(),
             auditHorizon ?? TestAuditHorizon.NeverPurged(),
             auditContext,
@@ -412,11 +413,11 @@ public class TreatmentPublisherTests
     [InlineData(SyncDataType.ManualBG, 6)]
     [InlineData(SyncDataType.BGChecks, 6)]
     [InlineData(SyncDataType.DeviceEvents, 3)]
-    [InlineData(SyncDataType.BolusCalculations, null)]
+    [InlineData(SyncDataType.BolusCalculations, 8)]
     [InlineData(SyncDataType.TempBasals, 7)]
     [InlineData(SyncDataType.BasalInjections, 2)]
     [InlineData(SyncDataType.Notes, 1)]
-    public async Task GetMovedTreatmentPointAsync_IsTheTypesOwn_AndTheEarliestOfAllForEveryType(SyncDataType? type, int? expectedHour)
+    public async Task GetMovedTreatmentPointAsync_IsTheTypesOwn_AndTheEarliestOfAllForEveryType(SyncDataType? type, int expectedHour)
     {
         _mockBolusRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(5));
         _mockCarbIntakeRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(4));
@@ -425,9 +426,10 @@ public class TreatmentPublisherTests
         _mockTempBasalRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(7));
         _mockBasalInjectionRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(2));
         _mockNoteRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(1));
+        _mockBolusCalculationRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase.AddHours(8));
 
         (await _publisher.GetMovedTreatmentPointAsync(type, "connector-a"))
-            .Should().Be(expectedHour is { } hour ? PerTypeBase.AddHours(hour) : null);
+            .Should().Be(PerTypeBase.AddHours(expectedHour));
         (await _publisher.GetMovedTreatmentPointAsync(type, "connector-b")).Should().BeNull();
     }
 
@@ -435,6 +437,14 @@ public class TreatmentPublisherTests
     public async Task GetMovedTreatmentPointAsync_ForEveryType_ReadsTheBasalInjectionsToo()
     {
         _mockBasalInjectionRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase);
+
+        (await _publisher.GetMovedTreatmentPointAsync(null, "connector-a")).Should().Be(PerTypeBase);
+    }
+
+    [Fact]
+    public async Task GetMovedTreatmentPointAsync_ForEveryType_ReadsTheBolusCalculationsToo()
+    {
+        _mockBolusCalculationRepository.Setup(r => r.GetMovedResumePointAsync("connector-a", It.IsAny<CancellationToken>())).ReturnsAsync(PerTypeBase);
 
         (await _publisher.GetMovedTreatmentPointAsync(null, "connector-a")).Should().Be(PerTypeBase);
     }
@@ -557,9 +567,13 @@ public class TreatmentPublisherTests
         _mockBasalRateResolver.AnswersBasalRates(_ => 0.7);
         var bolus = new TempBasal
         {
-            LegacyId = "b", StartTimestamp = new DateTime(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc),
+            LegacyId = "b",
+            StartTimestamp = new DateTime(2026, 5, 1, 8, 0, 0, DateTimeKind.Utc),
             EndTimestamp = new DateTime(2026, 5, 1, 9, 0, 0, DateTimeKind.Utc),
-            Rate = 1, ExtendedBolusRate = 1, Origin = TempBasalOrigin.ExtendedBolus, OriginEvidence = TempBasalOriginEvidence.Reported,
+            Rate = 1,
+            ExtendedBolusRate = 1,
+            Origin = TempBasalOrigin.ExtendedBolus,
+            OriginEvidence = TempBasalOriginEvidence.Reported,
         };
 
         await _publisher.PublishTempBasalsAsync([bolus], "nocturne-remote", WriteOrigin.Backfill);

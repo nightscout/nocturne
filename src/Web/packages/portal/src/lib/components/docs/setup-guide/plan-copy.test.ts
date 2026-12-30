@@ -1,0 +1,163 @@
+import QRCode from "qrcode";
+import { describe, expect, it } from "vitest";
+import { planOf, readAnswers } from "./answers.js";
+import { matrix } from "./matrix.js";
+import { planFor, systemOptions } from "./plan.js";
+import { copyFragment, endOf, isCopy, readCopy, stepMark, type PlanCopy } from "./plan-copy.js";
+import { DISPLAYS, PLACE_IDS } from "./questions.svelte.js";
+import type { Answers } from "./types.js";
+
+const LARGE: Answers = {
+  who: ["caregiver"],
+  start: ["nightscout"],
+  glucose: ["dexcom-g7"],
+  phone: ["iphone"],
+  insulin: ["pump"],
+  pump: ["omnipod-5"],
+  runner: ["loop"],
+  places: [...PLACE_IDS],
+  displays: Object.values(DISPLAYS).flat(),
+  people: ["family", "clinic"],
+  hosting: ["self-hosted"],
+  server: ["linux"],
+};
+const stepsOf = (answers: Answers, done: string[] = []) =>
+  planOf(readAnswers(answers), done).chapters.flatMap(({ steps }) => steps.map(({ id }) => id));
+
+const copyOf = (answers: Answers, more: Partial<PlanCopy> = {}): PlanCopy => ({
+  answers,
+  open: [],
+  done: [],
+  aside: [],
+  mapped: true,
+  ...more,
+});
+/** A link with its end, as somebody could write it. */
+const ended = (query: string) => `#${query}&end=${endOf(new URLSearchParams(query))}`;
+const sent = (copy: PlanCopy) => readCopy(copyFragment(copy));
+
+describe("a copy of a plan", () => {
+  it("arrives as it left: the answers, the open questions, the steps and the parts for later", () => {
+    const done = stepsOf(LARGE).slice(0, 7);
+    const copy = copyOf(LARGE, { done, aside: ["alerts"] });
+    expect(sent(copy)).toEqual(copy);
+    const early = copyOf({ who: ["self"] }, { open: ["glucose"], mapped: false });
+    expect(sent(early)).toEqual(early);
+  });
+
+  it("keeps each kind of answer", () => {
+    for (const { id } of matrix.sensors) {
+      expect(sent(copyOf({ glucose: [id] }))?.answers, id).toEqual({ glucose: [id] });
+    }
+    for (const { id: pump } of matrix.pumps) {
+      for (const { id: runner } of systemOptions(pump)) {
+        const answers = { insulin: ["pump"], pump: [pump], runner: [runner] };
+        expect(sent(copyOf(answers))?.answers, `${pump} ${runner}`).toEqual(answers);
+      }
+    }
+  });
+
+  it("remembers that the first-run setup is over, also after another sensor", () => {
+    const before = { glucose: ["dexcom-g7"], hosting: ["hosted"] };
+    const setup = stepsOf(before).filter((id) => id.endsWith("in-setup"));
+    expect(setup).toHaveLength(1);
+    const after = { ...before, glucose: ["libre2"] };
+    const { done } = sent(copyOf(after, { done: setup }))!;
+    expect(done).toEqual(setup);
+    expect(stepsOf(after, [...done])).toEqual(stepsOf(after, setup));
+    expect(stepsOf(after, [...done])).not.toEqual(stepsOf(after));
+  });
+
+  it("keeps the steps of a domain of one's own, which the other device does not know yet", () => {
+    const { selections } = readAnswers(LARGE);
+    const idsOf = (ownDomain: boolean) =>
+      planFor({ ...selections, ownDomain }).chapters.flatMap((c) => c.steps.map(({ id }) => id));
+    const done = idsOf(true);
+    expect(done.length).toBeGreaterThan(idsOf(false).length);
+    expect(new Set(sent(copyOf(LARGE, { done }))?.done)).toEqual(new Set(done));
+  });
+
+  it("is short enough for a code that a phone can read", () => {
+    const steps = stepsOf(LARGE);
+    const none = copyFragment(copyOf(LARGE)).length;
+    const all = copyFragment(copyOf(LARGE, { done: steps })).length;
+    // Each finished step costs its mark and a separator, however long its id is.
+    expect(all - none).toBe("&done=".length + steps.length * 7 - 1);
+    expect(none).toBeLessThan(400);
+    const { modules } = QRCode.create(
+      `https://getnocturne.dev/docs/setup-guide#${"x".repeat(all)}`,
+      {
+        errorCorrectionLevel: "L",
+      }
+    );
+    // In the 256 pixels of the screen, each square of the code is then at least 2 pixels wide.
+    expect(modules.size).toBeLessThanOrEqual(128);
+  });
+
+  it("is refused when it is cut, at each length", () => {
+    const fragment = copyFragment(
+      copyOf(LARGE, { done: stepsOf(LARGE), aside: ["alerts"], open: [] })
+    );
+    expect(readCopy(fragment)).not.toBeNull();
+    for (let length = 1; length < fragment.length; length++) {
+      const cut = fragment.slice(0, length);
+      expect(isCopy(cut), cut).toBe(true);
+      expect(readCopy(cut), cut).toBeNull();
+    }
+  });
+
+  it("opens when an app writes the same signs in another way, and not when it adds some", () => {
+    const fragment = copyFragment(copyOf(LARGE));
+    expect(readCopy(fragment.replaceAll(".", "%2E"))).toEqual(readCopy(fragment));
+    expect(readCopy(`${fragment}.`)).toBeNull();
+  });
+
+  it("does not take one step for another one", () => {
+    const ids = new Set<string>();
+    for (const start of ["new", "nightscout", "nocturne", "both"]) {
+      for (const hosting of ["hosted", "self-hosted"]) {
+        for (const { id } of matrix.sensors) {
+          for (const pump of matrix.pumps) {
+            for (const system of systemOptions(pump.id)) {
+              const devices = { glucose: [id], pump: [pump.id], runner: [system.id] };
+              const answers = { ...LARGE, start: [start], hosting: [hosting], ...devices };
+              for (const step of stepsOf(answers)) ids.add(step);
+            }
+          }
+        }
+      }
+    }
+    expect(ids.size).toBeGreaterThan(500);
+    expect(new Set([...ids].map(stepMark)).size).toBe(ids.size);
+  });
+
+  it("has nothing that is not an answer, a question, a step or a part of the guide", () => {
+    const typed = "Zebedee-sam.example.com-hunter2";
+    const copy = copyOf({ ...LARGE, glucose: [typed, "dexcom-g7"], displays: [typed] } as Answers, {
+      done: [typed, stepsOf(LARGE)[0]],
+      aside: [typed],
+      open: [typed as never],
+    });
+    const fragment = copyFragment({ ...copy, name: typed, site: typed } as PlanCopy);
+    expect(decodeURIComponent(fragment)).not.toMatch(/zebedee|example|hunter/i);
+    expect(readCopy(fragment)?.answers.glucose).toEqual(["dexcom-g7"]);
+  });
+
+  it.each([
+    ["nothing", ended("copy=plan")],
+    ["unknown answers", ended("copy=plan&glucose=new-sensor&name=Zebedee")],
+    ["no end", "#copy=plan&glucose=dexcom-g7"],
+    ["another fragment", "#map"],
+    ["the plan for Nocturne", "#plan=dexcom"],
+  ])("is not there in a link with %s", (_, hash) => {
+    expect(readCopy(hash)).toBeNull();
+  });
+
+  it("ignores what this guide does not know", () => {
+    expect(
+      readCopy(
+        ended("copy=plan&glucose=dexcom-g7.x&who=__proto__&done=zzzzzz&later=x&open=constructor")
+      )
+    ).toEqual(copyOf({ glucose: ["dexcom-g7"] }));
+  });
+});

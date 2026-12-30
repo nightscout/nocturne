@@ -171,6 +171,11 @@
           name: editName.trim(),
           description: editDescription.trim() || undefined,
           permissions: editPermissions,
+          seen: {
+            name: originalEditName.trim(),
+            description: originalEditDescription.trim() || undefined,
+            permissions: originalEditPermissions,
+          },
         },
       });
       message.success("Role updated successfully.", { wash: true });
@@ -321,7 +326,7 @@
     {/each}
 
     {#if rolesQuery.current === undefined && rolesQuery.error}
-      <ReadFailed compact message="Could not load the roles. Reload the page to try again." />
+      <ReadFailed compact message="Could not load the roles." query={rolesQuery} />
     {:else if rolesQuery.current === undefined}
       <ReadPending />
     {:else if roles.length === 0}

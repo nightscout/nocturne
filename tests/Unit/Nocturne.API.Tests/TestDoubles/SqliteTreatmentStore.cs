@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -63,7 +64,7 @@ internal sealed class SqliteTreatmentStore : IDisposable
                 tempBasals: TempBasals),
             Mock.Of<IBasalInjectionRepository>(),
             Insulins = new PatientInsulinRepository(contexts, NullLogger<PatientInsulinRepository>.Instance, TimeProvider.System),
-            basalRates.Object,
+            basalRates.Object, new ScheduleConvention(),
             Mock.Of<IPatientDeviceStamper>(),
             TestAuditHorizon.NeverPurged(),
             audit,

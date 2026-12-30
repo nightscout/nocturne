@@ -13,11 +13,15 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="TreatmentInsulinContext"/>
 /// <seealso cref="IV4Record"/>
 [JsonSchemaFlatten]
-public class BasalInjection : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, IPersonEditable, IPartlyMarkedEdits
+public class BasalInjection : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, IPersonEditable, IPartlyMarkedEdits, ISiteSource
 {
     /// <inheritdoc />
     [JsonIgnore]
     public string[]? EditedFields { get; set; }
+
+    /// <inheritdoc />
+    [JsonIgnore]
+    public InlineSite? InlineSite { get; set; }
 
     public string? SyncIdentifier { get; set; }
 

@@ -1,0 +1,407 @@
+import { z } from "zod";
+import {
+  INSTALL_PLACE_IDS,
+  SHARED_GUIDE_IDS,
+  installSteps,
+  placeOf,
+} from "../install/guide-ids.js";
+import { isDuckDns } from "../install/guide.svelte.js";
+import { docsSite } from "#lib/components/docs/site/site.svelte.js";
+import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
+import { RELEASE_READS_PLAN } from "#lib/data/nocturne-release.js";
+import { planOf, readAnswers, selectedOptions, type Reading } from "./answers.js";
+import { forgetInstallations } from "./installations.svelte.js";
+import type { PlanCopy } from "./plan-copy.js";
+import { planProducts } from "./plan-link.js";
+import { pictureOf } from "./picture.svelte.js";
+import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
+import { product } from "./products.js";
+import {
+  connections,
+  isDone,
+  isExtra,
+  isFinished,
+  isLeft,
+  waiting,
+  type Connection,
+} from "./progress.js";
+import { question } from "./questions.svelte.js";
+import type { StepReader } from "./steps.svelte.js";
+import { noWayText } from "./text.svelte.js";
+import {
+  QUESTION_IDS,
+  type Answers,
+  type Option,
+  type Question,
+  type QuestionId,
+  type TopicId,
+} from "./types.js";
+
+// @wc-ignore
+const STORAGE_KEY = "nocturne-docs:setup-guide";
+const KEEP_MS = 90 * 24 * 60 * 60 * 1000;
+export const NAME_LENGTH = 40;
+
+const Saved = z.object({
+  answers: z.record(z.string(), z.array(z.string())),
+  open: z.array(z.string()),
+  name: z.string().max(NAME_LENGTH),
+  done: z.array(z.string()),
+  aside: z.array(z.string()).default([]),
+  mapped: z.boolean(),
+  savedAt: z.number(),
+});
+type SavedGuide = z.infer<typeof Saved>;
+
+function readSaved(raw: string | null): SavedGuide | undefined {
+  try {
+    const saved = raw === null ? undefined : Saved.safeParse(JSON.parse(raw)).data;
+    return saved && Date.now() - saved.savedAt < KEEP_MS ? saved : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A finished installation from a plan with fewer steps has all of its steps finished. */
+function withEarlierSteps(id: string): string[] {
+  const guide = SHARED_GUIDE_IDS.find((other) => id === `${other}/install-server`);
+  if (!guide) return [id];
+  const steps = [...installSteps(guide), ...installSteps(guide, true)];
+  return steps.filter(({ kind }) => kind !== "get-domain").map(({ kind }) => `${guide}/${kind}`);
+}
+
+const EMPTY = { answers: {}, open: [], name: "", done: [], aside: [], mapped: false };
+
+const TOPICS: readonly TopicId[] = [
+  "who",
+  "start",
+  "glucose",
+  "insulin",
+  "places",
+  "people",
+  "hosting",
+];
+
+export interface StepPlace {
+  readonly chapter: Chapter;
+  readonly step: PlanStep;
+  readonly index: number;
+}
+
+/** The answers and the finished steps of one person. They stay in the storage of the browser. */
+export class SetupGuide {
+  answers = $state<Answers>({});
+  /** The questions a person left open with "Skip" or "I'm not sure". */
+  open = $state<QuestionId[]>([]);
+  name = $state("");
+  /** Finished steps, by the id that the plan gives them. */
+  done = $state<string[]>([]);
+  /** Parts that the person left for later. The guide does not offer them as the next part. */
+  aside = $state<string[]>([]);
+  /** The person saw the plan, so a changed answer is held until they save it. */
+  mapped = $state(false);
+  /** The page runs in a browser and has read what it saved. */
+  started = $state(false);
+  /**
+   * What the part that finished a moment ago connected. Its lines draw themselves one time, and not
+   * after Back.
+   */
+  lit: readonly Connection[] = [];
+  /** The plan is new, so the map puts it together one time. */
+  assembling = false;
+  /** Where the logo of a new answer starts its way into the picture on a phone. */
+  travelsFrom: DOMRect | undefined;
+
+  /** The last answer added a place, and the person did not say yet what they use there. */
+  private hasNewPlace = false;
+
+  readonly reading = $derived(this.read(this.answers));
+  /** The data of the person goes to Nightscout now, so its parts move it. */
+  readonly moves = $derived(this.reading.selections.start === "nightscout");
+  readonly questions = $derived(this.reading.questions);
+  readonly topics = $derived(
+    TOPICS.filter((topic) => this.questions.some((id) => this.question(id).topic === topic))
+  );
+  readonly plan = $derived(planOf(this.reading, this.done));
+  /** The site is there, and the person went through its first-run setup. */
+  readonly siteReady = $derived(
+    this.plan.chapters.every((chapter) => chapter.id !== "site" || this.finished(chapter))
+  );
+  /** What the setup of Nocturne can use of the plan. */
+  readonly products = $derived(planProducts(this.plan, this.siteReady));
+  readonly picture = $derived(pictureOf(this.reading, this.answers, this.plan));
+  readonly connections = $derived(connections(this.plan, this.done));
+  /** The part to do next. A part for later is never the next one. */
+  readonly next = $derived(this.nextAfter());
+  /** Glucose shows in Nocturne, and the person saw it. */
+  readonly glucoseShows = $derived(this.connections.connected.has("nocturne"));
+  /** Nothing is left that a person can do, except to turn Nightscout off. */
+  readonly complete = $derived(
+    this.plan.chapters.every((chapter) => isExtra(chapter) || !isLeft(chapter, this.done))
+  );
+  /** The parts that nobody can do yet. With one of them, the setup is at its end and not whole. */
+  readonly waiting = $derived(waiting(this.plan));
+  /** What has alarms. With an open question, the guide does not know all of it and names none. */
+  private readonly alarms = $derived.by<StepReader["alarms"]>(() => {
+    const { sensor, pump, system } = this.reading.selections;
+    if (!sensor || (pump !== "none" && !system)) return undefined;
+    const from = pump && pump !== "none" && system ? productOfSystem(pump, system) : null;
+    return [
+      ...(sensor === "none" ? [] : (["sensor"] as const)),
+      ...(pump === "none" ? [] : (["pump"] as const)),
+      ...(from && product(from).role === "app" ? [{ app: product(from).name }] : []),
+    ];
+  });
+  /** What to say about a sensor that no known way reads, so that the plan never gets to a reading. */
+  readonly unreadable = $derived.by(() => {
+    const { chapters } = this.plan;
+    const [sensor] = this.selected("glucose");
+    const waits = chapters.some(({ id, status }) => id === "first-reading" && status === "not-yet");
+    if (!waits || !sensor) return undefined;
+    return noWayText(sensor.title, !chapters.some((c) => c.id === "site" && !this.finished(c)));
+  });
+  readonly stepReader = $derived<StepReader>({
+    asker: this.reading.asker,
+    who: this.pick("who", ["self", "caregiver", "helper"]),
+    phone: this.pick("phone", ["iphone", "android", "none"]),
+    server: this.pick("server", INSTALL_PLACE_IDS),
+    hosting: this.reading.selections.hosting,
+    pump: this.selected("pump")[0]?.title,
+    alarms: this.alarms,
+    moves: this.moves,
+    forSetup: this.products.length > 0,
+    carries: this.products.length > 0 && RELEASE_READS_PLAN,
+  });
+  readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);
+
+  /** The answers, with the domain that the person entered. */
+  private read(answers: Answers): Reading {
+    const reading = readAnswers(answers, this.name);
+    const { host } = docsSite;
+    const ownDomain = host === null ? undefined : !isDuckDns(host);
+    return { ...reading, selections: { ...reading.selections, ownDomain } };
+  }
+
+  question(id: QuestionId): Question {
+    return question(id, this.reading.asker);
+  }
+
+  /** The selected options of a question that applies. */
+  selected(id: QuestionId): Option[] {
+    return selectedOptions(this.reading, this.answers, id);
+  }
+
+  private pick<T extends string>(id: QuestionId, options: readonly T[]): T | undefined {
+    return options.find((option) => this.selected(id).some((chosen) => chosen.id === option));
+  }
+
+  answered(id: QuestionId): boolean {
+    return this.selected(id).length > 0;
+  }
+
+  answer(id: QuestionId, options: string[]): void {
+    if (id === "places") {
+      const before = this.answers.places ?? [];
+      this.hasNewPlace = options.some((place) => !before.includes(place));
+    }
+    this.answers[id] = options;
+    this.open = this.open.filter((other) => other !== id);
+    // The other docs pages then show the same path.
+    if (id === "hosting" && options.length > 0) {
+      hosting.choose(options[0] === "self-hosted" ? "self-host" : "managed");
+    }
+    this.save();
+  }
+
+  leaveOpen(id: QuestionId): void {
+    delete this.answers[id];
+    if (!this.open.includes(id)) this.open.push(id);
+    this.save();
+  }
+
+  call(name: string): void {
+    this.name = name.slice(0, NAME_LENGTH);
+    this.save();
+  }
+
+  /** Not answered, and not left open: the guide still has to ask it. */
+  private waits(id: QuestionId): boolean {
+    return !this.answered(id) && !this.open.includes(id);
+  }
+
+  /** The question after this one, or null for the plan. A person who changes one answer goes back. */
+  after(id: QuestionId): QuestionId | null {
+    if (this.mapped && id === "places" && this.hasNewPlace) return "displays";
+    const rest = this.questions.slice(this.questions.indexOf(id) + 1);
+    return (this.mapped ? rest.find((other) => this.waits(other)) : rest[0]) ?? null;
+  }
+
+  before(id: QuestionId): QuestionId | null {
+    return this.questions[this.questions.indexOf(id) - 1] ?? null;
+  }
+
+  /** Where a person who left during the questions continues. */
+  firstUnanswered(): QuestionId | null {
+    return this.questions.find((id) => this.waits(id)) ?? null;
+  }
+
+  finished(chapter: Chapter): boolean {
+    return isFinished(chapter, this.done);
+  }
+
+  /** The finished parts that a new answer takes out of the plan or opens again. */
+  undoneBy(id: QuestionId, options: string[]): Chapter[] {
+    const next = planOf(this.read({ ...this.answers, [id]: options }), this.done);
+    const kept = next.chapters.filter((chapter) => this.finished(chapter)).map((c) => c.id);
+    return this.plan.chapters.filter(
+      (chapter) => this.finished(chapter) && !kept.includes(chapter.id)
+    );
+  }
+
+  /** The first part with something left in it, or the first one after `chapter`. */
+  nextAfter(chapter?: Chapter): Chapter | undefined {
+    const { chapters } = this.plan;
+    return chapters
+      .slice(chapter ? chapters.findIndex(({ id }) => id === chapter.id) + 1 : 0)
+      .find(
+        (other) => !isExtra(other) && !this.aside.includes(other.id) && isLeft(other, this.done)
+      );
+  }
+
+  isDone(step: PlanStep): boolean {
+    return isDone(step, this.done);
+  }
+
+  /** The step to open in a part: the first one that is left, or the first one to look at again. */
+  nextStep(chapter: Chapter): PlanStep | undefined {
+    return chapter.steps.find((step) => !this.isDone(step)) ?? chapter.steps[0];
+  }
+
+  find(stepId: string): StepPlace | undefined {
+    for (const chapter of this.plan.chapters) {
+      const index = chapter.steps.findIndex(({ id }) => id === stepId);
+      if (index !== -1) return { chapter, step: chapter.steps[index], index };
+    }
+    return undefined;
+  }
+
+  finish(step: PlanStep): void {
+    // A domain that comes later can add a step to an installation that is finished.
+    for (const id of withEarlierSteps(step.id)) if (!this.done.includes(id)) this.done.push(id);
+    this.save();
+  }
+
+  /** What `chapter` connected, for the screen that says that it is finished. */
+  light(chapter: Chapter): void {
+    const own = chapter.steps.map(({ id }) => id);
+    const before = connections(
+      this.plan,
+      this.done.filter((id) => !own.includes(id))
+    ).connected;
+    this.lit = [...this.connections.connected].filter((connection) => !before.has(connection));
+  }
+
+  setAside({ id }: Chapter): void {
+    if (!this.aside.includes(id)) this.aside.push(id);
+    this.save();
+  }
+
+  takeUp({ id }: Chapter): void {
+    if (!this.aside.includes(id)) return;
+    this.aside = this.aside.filter((other) => other !== id);
+    this.save();
+  }
+
+  reachMap(): void {
+    if (this.mapped) return;
+    this.mapped = true;
+    this.assembling = true;
+    this.save();
+  }
+
+  /** Browser only. */
+  start(): void {
+    if (this.started) return;
+    docsSite.start();
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      const saved = readSaved(raw);
+      if (saved) {
+        this.load(saved);
+        // A visit is a use, so the days start again.
+        this.save();
+      } else if (raw !== null) localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Storage is blocked. The guide then starts empty.
+    }
+    this.started = true;
+  }
+
+  /**
+   * Another tab saved or cleared the guide. Without this, the next click here brings the old one
+   * back.
+   */
+  sync({ key, newValue }: Pick<StorageEvent, "key" | "newValue">): void {
+    if (key !== null && key !== STORAGE_KEY) return;
+    this.load(readSaved(newValue) ?? EMPTY);
+  }
+
+  /**
+   * Takes the plan of a link. A plan that was here can be of another person, so its name and its
+   * site go with it.
+   */
+  adopt({ answers, open, done, aside, mapped }: PlanCopy): void {
+    if (this.begun) this.clear();
+    this.load({ answers, open: [...open], name: "", done: [...done], aside: [...aside], mapped });
+    this.save();
+  }
+
+  /** An older guide can have saved a question that is not here now. */
+  private load(saved: Omit<SavedGuide, "savedAt">): void {
+    this.answers = Object.fromEntries(
+      QUESTION_IDS.flatMap((id) => (saved.answers[id] ? [[id, [...saved.answers[id]]]] : []))
+    );
+    this.open = QUESTION_IDS.filter((id) => saved.open.includes(id));
+    this.keepInstallation(saved.done);
+    this.name = saved.name;
+    this.done = saved.done
+      .flatMap(withEarlierSteps)
+      .filter((id, index, all) => all.indexOf(id) === index);
+    this.aside = [...saved.aside];
+    this.mapped = saved.mapped;
+  }
+
+  /** An older guide installed on Linux without an answer about the server. Another one starts again. */
+  private keepInstallation(done: readonly string[]): void {
+    if (this.answers.server) return;
+    const guide = SHARED_GUIDE_IDS.find((other) => done.includes(`${other}/install-server`));
+    const place = guide && placeOf(guide);
+    if (!place) return;
+    this.answers.server = [place];
+    this.open = this.open.filter((id) => id !== "server");
+  }
+
+  private save(): void {
+    const { answers, open, name, done, aside, mapped } = this;
+    const saved: SavedGuide = { answers, open, name, done, aside, mapped, savedAt: Date.now() };
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(saved));
+    } catch {
+      // Storage is blocked. The plan holds for this page load.
+    }
+  }
+
+  /** Forgets the plan, the name, the site address and the keys of an installation. */
+  clear(): void {
+    this.load(EMPTY);
+    docsSite.clear();
+    forgetInstallations();
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // See save.
+    }
+  }
+}
+
+export const guide = new SetupGuide();

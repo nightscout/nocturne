@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { AlertRuleChannelResponse, AlertSetupStatus, AlertSetupTest } from "#lib/api/index.js";
 
@@ -34,7 +34,10 @@ vi.mock("#lib/api/generated/linkedPlatforms.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/systems.generated.remote.js", () => ({
   getChannelStatuses: () =>
     remoteQuery(() => ({
-      channels: [{ channelType: "telegram_dm", offered: true, requiresDestination: false }],
+      channels: [
+        { channelType: "telegram_dm", offered: true, requiresDestination: false },
+        { channelType: "resend_email", offered: true, requiresDestination: true },
+      ],
     })),
 }));
 vi.mock("#lib/api/generated/clientDevices.generated.remote.js", () => ({
@@ -58,6 +61,8 @@ import {
 } from "#lib/api/index.js";
 import { page as pageState } from "$app/state";
 import { formatMediumDate } from "#lib/utils/formatting.js";
+import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+import { writePlan } from "#lib/setup-plan/plan-storage.js";
 import AlertSetup from "./AlertSetup.svelte";
 
 function status(overrides: Partial<AlertSetupStatus> = {}): AlertSetupStatus {
@@ -745,6 +750,41 @@ describe("alerts guided page", () => {
       }
     );
 
+    it("shows with a test that a channel removed and added again has stopped", async () => {
+      failTest();
+      const email = stopped({
+        channelType: ChannelType.ResendEmail,
+        destination: "one@example.invalid",
+      });
+      api.save.mockResolvedValue(savedTo({ ...email, id: "channel-new" }));
+      render(AlertSetup, { status: savedTo(email), voice: self });
+      await page.getByRole("button", { name: "Remove channel" }).click();
+      await page.getByRole("button", { name: "Add channel" }).click();
+      await page.getByRole("menuitem", { name: /Email/ }).click();
+      await page.getByLabelText("Email address").fill("one@example.invalid");
+      expect(channelState().elements()).toHaveLength(0);
+
+      await page.getByRole("button", { name: "Send a test alert" }).click();
+
+      await expect.element(channelState()).toBeVisible();
+      await expect.element(keepButton()).toBeVisible();
+      // The channels are the stored ones, so those of the other alerts stay.
+      expect(api.save.mock.lastCall![0]).toMatchObject({ keepChannels: true });
+    });
+
+    it("saves nothing for a channel that was added and then not chosen", async () => {
+      render(AlertSetup, { status: status({ saved: true }), voice: self });
+      await page.getByRole("button", { name: "Send somewhere else" }).click();
+      await page.getByRole("button", { name: "Add channel" }).click();
+      await page.getByRole("menuitem", { name: /Email/ }).click();
+      await page.getByRole("button", { name: "Send to this device instead" }).click();
+
+      await page.getByRole("button", { name: "Send a test alert" }).click();
+
+      await vi.waitFor(() => expect(api.send).toHaveBeenCalledOnce());
+      expect(api.save).not.toHaveBeenCalled();
+    });
+
     it("takes no input that the answer to a save would discard", async () => {
       let answer: (saved: AlertSetupStatus) => void = () => {};
       api.save.mockReturnValue(new Promise((resolve) => (answer = resolve)));
@@ -1112,5 +1152,55 @@ describe("alerts guided page", () => {
 
       await vi.waitFor(() => expect(lastSave().keepChannels).toBe(false));
     });
+  });
+});
+
+describe("the plan of a setup guide link", () => {
+  afterEach(() => {
+    writePlan(null);
+    guidePlan.restore();
+  });
+
+  const form = () => [
+    ...page
+      .getByRole("switch")
+      .elements()
+      .map((e) => e.getAttribute("aria-checked")),
+    ...page
+      .getByRole("spinbutton")
+      .elements()
+      .map((e) => (e as HTMLInputElement).value),
+    ...page
+      .getByRole("checkbox")
+      .elements()
+      .map((e) => e.getAttribute("aria-checked")),
+    ...page
+      .getByRole("radio")
+      .elements()
+      .map((e) => e.getAttribute("aria-checked")),
+  ];
+
+  it("is named beside where alerts go, and changes no choice, level or save", async () => {
+    const plain = await render(AlertSetup, { status: status(), voice: self });
+    await expect.element(urgentLowSwitch()).toBeVisible();
+    const before = form();
+    expect(before.length).toBeGreaterThan(6);
+    expect(page.getByTestId("alerts-planned").elements()).toHaveLength(0);
+    await plain.unmount();
+
+    writePlan({ ids: ["discord", "email", "sms", "dexcom"], acceptedBy: "subject-1" });
+    pageState.data = {
+      tenantSlug: "dev",
+      user: { subjectId: "subject-1" },
+    } as unknown as typeof pageState.data;
+    guidePlan.restore();
+    await render(AlertSetup, { status: status(), voice: self });
+
+    await expect
+      .element(page.getByTestId("alerts-planned"))
+      .toMatchTextContent(/In your plan: Discord and Email\. The plan adds no place\./);
+    expect(form()).toEqual(before);
+    expect(api.save).not.toHaveBeenCalled();
+    expect(api.keep).not.toHaveBeenCalled();
   });
 });

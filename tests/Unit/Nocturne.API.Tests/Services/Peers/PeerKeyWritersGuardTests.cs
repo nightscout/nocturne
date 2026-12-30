@@ -86,6 +86,15 @@ public partial class PeerKeyWritersGuardTests
     [InlineData("class C { void M(PeerKeyEntity key) { key.RetiredAt = DateTime.UtcNow; } }", true)]
     [InlineData("class C { async Task M(NocturneDbContext db) { var key = await db.PeerKeys.FirstAsync(); key.AnnouncedUnderKeyId = null; } }", true)]
     [InlineData("class Other { public DateTime? RetiredAt; } class C { void M(PeerKeyEntity key, Other o) { o.RetiredAt = key.RetiredAt; } }", false)]
+    [InlineData("class C { object M(DbContext db) => db.Database.ExecuteSqlRawAsync(\"UPDATE public.peer_keys SET retired_at = now()\"); }", true)]
+    [InlineData("class C { object M(DbContext db) => db.Database.ExecuteSqlRawAsync(\"UPDATE \\\"peer_keys\\\" SET retired_at = now()\"); }", true)]
+    [InlineData("class C { object M(DbContext db) => db.Database.ExecuteSqlRawAsync(\"INSERT INTO public.\\\"peer_keys\\\" (id) VALUES (@id)\"); }", true)]
+    [InlineData("class C { object M(DbContext db) => db.Database.ExecuteSqlRawAsync(\"DELETE FROM \\\"public\\\".\\\"peer_keys\\\"\"); }", true)]
+    [InlineData("class C { object M(DbContext db) => db.Database.ExecuteSqlRawAsync(\"DELETE FROM public.peer_key_blocks\"); }", false)]
+    [InlineData("class C { object M(DbContext db) => db.Database.ExecuteSqlRawAsync(\"UPDATE \\\"public\\\".\\\"peer_key_blocks\\\" SET key_id = @k\"); }", false)]
+    [InlineData("class C { object M(DbContext db) => db.Database.SqlQuery<int>($\"SELECT count(*) FROM public.peer_keys\").SingleAsync(); }", false)]
+    [InlineData("class C { void M(PeerEntity peer) { peer.Keys.Clear(); } }", true)]
+    [InlineData("class C { object M(NocturneDbContext db) => db.Peers.SelectMany(p => p.Keys).ExecuteDeleteAsync(); }", true)]
     public void DetectsAWriteToAPeersKeys(string source, bool expected)
     {
         var found = KeyWriters.FoundIn(new SourceFile("src/X.cs", source), Usings);
@@ -115,6 +124,26 @@ public partial class PeerKeyWritersGuardTests
                     """),
                 Usings)
             .Members.Should().BeEquivalentTo("src/X.cs: C.Inner", "src/X.cs: C.Middle", "src/X.cs: C.Outer");
+
+    [Fact]
+    public void AMemberThatPassesOnAWriterOrCallsOneWithTypeArgumentsIsAWriter() =>
+        KeyWriters.FoundIn(
+                new SourceFile("src/X.cs", """
+                    class C
+                    {
+                        Task PassesOn(NocturneDbContext db) => RunAsync(db, Inner);
+                        Task CallsGeneric(NocturneDbContext db) => Generic<int>(db);
+                        Task PassesOnGeneric(NocturneDbContext db) => RunAsync(db, Generic<int>);
+                        Task PassesOnReader(NocturneDbContext db) => RunAsync(db, Reader);
+                        Task Inner(NocturneDbContext db) => db.PeerKeys.ExecuteDeleteAsync();
+                        Task Generic<T>(NocturneDbContext db) => db.PeerKeys.ExecuteDeleteAsync();
+                        Task Reader(NocturneDbContext db) => db.PeerKeys.ToListAsync();
+                        Task RunAsync(NocturneDbContext db, Func<NocturneDbContext, Task> work) => work(db);
+                    }
+                    """),
+                Usings)
+            .Members.Should().BeEquivalentTo(
+                "src/X.cs: C.Inner", "src/X.cs: C.Generic", "src/X.cs: C.PassesOn", "src/X.cs: C.CallsGeneric", "src/X.cs: C.PassesOnGeneric");
 
     /// <summary>
     /// The members of a source that write key rows, and those that call one of them or pass it on: a
@@ -159,7 +188,7 @@ public partial class PeerKeyWritersGuardTests
             [.. constructing.Unbound, .. columns.Unbound, .. MentionsKeyRows().IsMatch(source.Text) ? EntityWrites.Unbound(model, root) : []]);
     }
 
-    [GeneratedRegex(@"\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+peer_keys\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(""?public""?\.)?""?peer_keys\b", RegexOptions.IgnoreCase)]
     private static partial Regex SqlWrite();
 
     /// <summary>A file that reaches a key row names its set or its type, or the navigation of a peer it names.</summary>

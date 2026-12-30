@@ -81,6 +81,23 @@ public class RecreationBlockStoreReleaseTests : IDisposable
     }
 
     [Fact]
+    public async Task TheBlocksOfAStatusWithoutASnapshot_AreReleasedByTheSourceDeviceOrWriterTheyName()
+    {
+        var extras = Table<DeviceStatusExtrasEntity>();
+        Block(extras, "a-source", RecreationBlockKind.Id, dataSource: "loop");
+        Block(extras, "b-device", RecreationBlockKind.Id, device: "loop");
+        Block(extras, "c-writer", RecreationBlockKind.Id, writer: Grant);
+        Block(extras, "d-other", RecreationBlockKind.Id, dataSource: "aaps", device: "aaps", writer: OtherGrant);
+        await HeldAsync();
+
+        await _context.ReleaseAsync<DeviceStatusExtrasEntity>(RecordSelector.ForSource("loop"));
+        (await HeldAsync()).Should().Equal("c-writer", "d-other");
+
+        await _context.ReleaseAsync<DeviceStatusExtrasEntity>(RecordSelector.ForWriters([Grant]));
+        (await HeldAsync()).Should().Equal("d-other");
+    }
+
+    [Fact]
     public async Task ARelease_ClearsTheStatusExtrasBlocksUnderItsCorrelations()
     {
         var statuses = Table<ApsSnapshotEntity>();

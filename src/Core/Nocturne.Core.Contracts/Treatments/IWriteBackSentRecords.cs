@@ -16,8 +16,9 @@ public interface IWriteBackSends
 {
     /// <summary>
     /// Stamps the live rows of each of <paramref name="records"/> with the documents upstream accepted
-    /// it as (<see cref="WriteBackFingerprint.Accepted"/>). A treatment deleted during its send, with no live
-    /// row under its legacy id left, is stamped on its own deleted row, so the copy upstream then holds can be removed.
+    /// it as (<see cref="WriteBackFingerprint.Accepted"/>). A record deleted during its send, with no live row under
+    /// its id left, is stamped on its deleted rows, so the copy upstream then holds can be removed: a treatment on its own
+    /// row only, an entry or activity on each its id names.
     /// A send of the record under the key of a document that had stayed for it (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>)
     /// is stamped on the deleted row of that key.
     /// </summary>
@@ -52,21 +53,34 @@ public interface IWriteBackSends
 public interface IWriteBackSentKeys : IWriteBackSends
 {
     /// <summary>
-    /// The documents a delete of the records <paramref name="ids"/> name removes upstream: one for each live row it takes
-    /// that holds a send upstream accepted (<see cref="WriteBackFingerprint.SendAccepted"/>), by the row's legacy id, or
-    /// its uuid when it has none. An accepted edit makes the original of a record that was pulled or imported one of them
-    /// (<see cref="SentDocument.IsNocturnes"/> is then false); one Nocturne never sent back is not.
+    /// The live rows a delete of the records <paramref name="ids"/> name takes, each with the key upstream has its record
+    /// under: the row's legacy id, or its uuid when it has none. A delete takes the copies of the record with it.
+    /// Rows of two tables can share a uuid.
     /// </summary>
-    /// <param name="ids">A legacy id, or a row's own uuid. A delete takes the copies of the record with it.</param>
+    /// <param name="ids">A legacy id, or a row's own uuid.</param>
     /// <param name="ct">Cancels the operation.</param>
-    Task<IReadOnlyList<SentDocument>> GetSentDocumentsAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
+    Task<IReadOnlyList<RowOfDelete>> GetRowsOfDeleteAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether a row <paramref name="key"/> names, live or deleted, says that upstream held the record before Nocturne
-    /// did, because it was pulled or imported.
+    /// The documents upstream holds of the deleted rows among <paramref name="rowIds"/>: one for each that keeps a send
+    /// upstream accepted (<see cref="WriteBackFingerprint.SendAccepted"/>). An accepted edit makes the original of a record
+    /// that was pulled or imported one of them (<see cref="SentDocument.IsNocturnes"/> is then false) when a person or a
+    /// credential deleted the row; one Nocturne never sent back is not, nor one the system deleted, since its source took
+    /// it back itself.
     /// </summary>
-    Task<bool> IsHeldBeforeAsync(string key, CancellationToken ct = default);
+    Task<IReadOnlyList<SentDocument>> GetSentDocumentsOfDeletedAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// The documents a send upstream accepted leaves there of the record <paramref name="key"/> names, which a delete
+    /// overtook: Nocturne's own under that key, or for a record that was pulled or imported, what
+    /// <see cref="GetSentDocumentsOfDeletedAsync"/> answers for the rows deleted last. None for such a record with a live row.
+    /// </summary>
+    Task<IReadOnlyList<SentDocument>> GetDocumentsOfOvertakenAsync(string key, CancellationToken ct = default);
 }
+
+/// <param name="Id">The row's uuid.</param>
+/// <param name="Key">The key upstream has its record under.</param>
+public sealed record RowOfDelete(Guid Id, string Key);
 
 /// <summary><see cref="IWriteBackSends"/> over the rows of treatments, with what an edit and a delete of one ask of them.</summary>
 public interface IWriteBackSentRecords : IWriteBackSends
@@ -85,8 +99,7 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// The ids among <paramref name="rowIds"/> of live boluses, carbs and bolus calculations that are a connector's as it stored them: no
     /// credential inserted them, no person changed them, and upstream accepted no send of them. A half that an edit adds
     /// to a connector's treatment takes that treatment's source, so the source alone does not tell. The Nightscout
-    /// connector's are not among them: upstream holds those itself. A bolus calculation keeps no
-    /// mark of a person's change, so one is among them until upstream accepts a send of it.
+    /// connector's are not among them: upstream holds those itself.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
@@ -137,6 +150,12 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// document stayed. Null when there is none.
     /// </summary>
     Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Whether a live record under <paramref name="key"/> says that a send of Nocturne's under that key was accepted, so
+    /// upstream has a document of its own for it. A record that went in the document of another key does not count.
+    /// </summary>
+    Task<bool> IsWrittenOntoAsync(string key, CancellationToken ct = default);
 }
 
 /// <param name="Row">The deleted row the document goes with.</param>

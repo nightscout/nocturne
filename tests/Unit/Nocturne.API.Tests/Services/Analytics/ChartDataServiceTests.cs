@@ -1990,4 +1990,20 @@ public class ChartDataServiceTests
             late.Select(s => s.Id).Should().Equal($"{manual.Id}:{Start + 20 * Minute}");
         }
     }
+
+    [Fact]
+    public void A_marker_names_its_record_beside_the_treatment_it_was_uploaded_as()
+    {
+        Guid bolus = Guid.NewGuid(), carbs = Guid.NewGuid(), site = Guid.NewGuid(), check = Guid.NewGuid();
+
+        var bolusMarker = ChartDataService.BuildBolusMarkers([new() { Id = bolus, LegacyId = "meal", Insulin = 4 }]).Single();
+        var carbMarker = ChartDataService.BuildCarbMarkers([new() { Id = carbs, LegacyId = "meal", Carbs = 40 }], null).Single();
+        var siteMarker = ChartDataService.BuildDeviceEventMarkers([new() { Id = site, LegacyId = "site" }]).Single();
+        var checkMarker = ChartDataService.BuildBgCheckMarkers([new() { Id = check, LegacyId = "check", Glucose = 110 }]).Single();
+
+        (bolusMarker.TreatmentId, bolusMarker.RecordId).Should().Be(("meal", bolus));
+        (carbMarker.TreatmentId, carbMarker.RecordId).Should().Be(("meal", carbs));
+        (siteMarker.TreatmentId, siteMarker.RecordId).Should().Be(("site", site));
+        (checkMarker.TreatmentId, checkMarker.RecordId).Should().Be(("check", check));
+    }
 }

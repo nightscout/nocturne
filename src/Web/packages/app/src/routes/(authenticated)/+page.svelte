@@ -128,6 +128,9 @@
       </div>
     {/if}
 
+    <!-- Above the chart: setup counts as complete before all of it is done. -->
+    <SetupStrip />
+
     <div class="flex flex-col-reverse @md:flex-col gap-3 @md:gap-6">
       <!--
         Ungated: the grid's contents are a per-user preference
@@ -179,9 +182,8 @@
       {/if}
     </div>
 
-    <!-- Below the reading and the chart, so they never compete with the current reading. -->
+    <!-- Below the reading and the chart, so it never competes with the current reading. -->
     <WrappedEntryCard />
-    <SetupStrip />
 
     {#if isMainSectionEnabled(widgets, WidgetId.DailyStats)}
       <RecentEntriesCard />

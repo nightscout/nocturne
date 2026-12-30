@@ -34,13 +34,13 @@ public static class SystemEventMapper
     /// <summary>
     /// Convert database entity to domain model
     /// </summary>
-    public static SystemEvent ToDomainModel(SystemEventEntity entity) => ToDomainModel(entity, entity.CreatedAt);
+    public static SystemEvent ToDomainModel(SystemEventEntity entity) => ToDomainModel(entity, entity.CreatedAt, entity.Source);
 
     /// <summary>
-    /// Convert database entity to domain model, answering <paramref name="createdAt"/> in place of the
-    /// stored creation time.
+    /// Convert database entity to domain model, answering <paramref name="createdAt"/> and
+    /// <paramref name="source"/> in place of what is stored.
     /// </summary>
-    public static SystemEvent ToDomainModel(SystemEventEntity entity, DateTime? createdAt)
+    public static SystemEvent ToDomainModel(SystemEventEntity entity, DateTime? createdAt, string? source)
     {
         return new SystemEvent
         {
@@ -54,7 +54,7 @@ public static class SystemEventMapper
             Code = entity.Code,
             Description = entity.Description,
             Mills = entity.Mills,
-            Source = entity.Source,
+            Source = source,
             Metadata = MapperHelpers.DeserializeJson<Dictionary<string, object>>(entity.MetadataJson),
             OriginalId = entity.OriginalId,
             CreatedAt = createdAt,
