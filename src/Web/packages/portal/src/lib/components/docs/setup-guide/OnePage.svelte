@@ -21,10 +21,16 @@
   import { chapterTitle } from "./text.svelte.js";
 
   let named = $state(true);
+  /**
+   * A page of paper can get to other people, so the address is on it only for a person who wants
+   * it.
+   */
+  let sited = $state(false);
   const asker = $derived(guide.reading.asker);
   const reader = $derived<StepReader>({
     ...guide.stepReader,
     asker: { self: asker.self, name: named ? asker.name : "" },
+    site: sited ? guide.stepReader.site : undefined,
   });
   const chapters = $derived(guide.plan.chapters.filter(({ steps }) => steps.length > 0));
 </script>
@@ -45,6 +51,12 @@
         <Label for="print-name">Show the name</Label>
       </span>
     {/if}
+    {#if guide.stepReader.site}
+      <span class="flex items-center gap-2">
+        <Switch id="print-site" bind:checked={sited} />
+        <Label for="print-site">Show the address of the site</Label>
+      </span>
+    {/if}
   </div>
 
   <GuideHeading>
@@ -54,6 +66,7 @@
       Nocturne setup
     {/if}
   </GuideHeading>
+  {#if reader.site}<p class="mt-2 wrap-anywhere">{reader.site}</p>{/if}
   <p class="mt-2 text-sm text-muted-foreground">
     Keep the alarms of {alarmSources(reader)} on. Do not write passwords on this page.
   </p>

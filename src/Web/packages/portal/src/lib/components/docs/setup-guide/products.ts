@@ -43,7 +43,7 @@ export type NeedId =
   | "myfitnesspal-account"
   | "google-account"
   | "oura-export"
-  | "home-assistant-hacs"
+  | "home-assistant"
   | "amazon-developer"
   | "webhook-receiver"
   | "chat-account"
@@ -238,9 +238,14 @@ const CONNECTORS = {
     lastChecked: CHECKED,
   },
   homeassistant: {
-    searchTerms: ["HA", "HACS", "smart home"],
-    needs: ["home-assistant-hacs"],
-    steps: ["add-connector"],
+    searchTerms: ["HA", "HACS", "Marketplace", "smart home"],
+    needs: ["home-assistant"],
+    steps: [
+      "add-home-assistant-repository",
+      "install-in-home-assistant",
+      "connect-home-assistant",
+      "check-home-assistant",
+    ],
     links: [START],
     support: "supported",
     direction: "both",

@@ -1,15 +1,11 @@
 import { z } from "zod";
-import {
-  INSTALL_PLACE_IDS,
-  SHARED_GUIDE_IDS,
-  installSteps,
-  placeOf,
-} from "../install/guide-ids.js";
+import { INSTALL_PLACE_IDS, SHARED_GUIDE_IDS, placeOf } from "../install/guide-ids.js";
 import { isDuckDns } from "../install/guide.svelte.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { RELEASE_KNOWS_GUIDE } from "#lib/data/nocturne-release.js";
 import { planOf, readAnswers, selectedOptions, type Reading } from "./answers.js";
+import { withEarlierSteps } from "./earlier-steps.js";
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
 import { planProducts } from "./plan-link.js";
@@ -62,14 +58,6 @@ function readSaved(raw: string | null): SavedGuide | undefined {
   } catch {
     return undefined;
   }
-}
-
-/** A finished installation from a plan with fewer steps has all of its steps finished. */
-function withEarlierSteps(id: string): string[] {
-  const guide = SHARED_GUIDE_IDS.find((other) => id === `${other}/install-server`);
-  if (!guide) return [id];
-  const steps = [...installSteps(guide), ...installSteps(guide, true)];
-  return steps.filter(({ kind }) => kind !== "get-domain").map(({ kind }) => `${guide}/${kind}`);
 }
 
 const EMPTY = { answers: {}, open: [], name: "", done: [], aside: [], mapped: false };
@@ -203,6 +191,9 @@ export class SetupGuide {
     moves: this.moves,
     forSetup: this.products.length > 0,
     carries: this.products.length > 0 && RELEASE_KNOWS_GUIDE,
+    // The store lets only a domain through, so this has no path and no end of its own.
+    // @wc-ignore
+    site: docsSite.host === null ? undefined : `https://${docsSite.host}`,
   });
   readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);
 

@@ -1,4 +1,5 @@
 import { planOf, readAnswers, selectedOptions, setupEnds } from "./answers.js";
+import { earlierIds } from "./earlier-steps.js";
 import { planFor } from "./plan.js";
 import { QUESTION_IDS, type Answers, type QuestionId } from "./types.js";
 
@@ -104,7 +105,9 @@ export function readCopy(hash: string): PlanCopy | null {
   );
   if (Object.keys(answers).length + open.length === 0) return null;
   const marks = list("done");
-  const done = [...new Set(stepsFor(answers))].filter((id) => marks.includes(stepMark(id)));
+  const done = [...new Set(stepsFor(answers))].filter((id) =>
+    [id, ...earlierIds(id)].some((known) => marks.includes(stepMark(known)))
+  );
   const later = list("later");
   return {
     answers,
