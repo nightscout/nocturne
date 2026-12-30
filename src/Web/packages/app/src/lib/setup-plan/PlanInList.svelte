@@ -12,6 +12,7 @@
   import { guidePlan } from "./guide-plan.svelte.js";
   import { planProductName } from "./plan-meaning.svelte.js";
   import { connectedSources, ofKind, planParts, type PlanState } from "./plan-marks.js";
+  import PlanBadge from "./PlanBadge.svelte";
   import PlanMoves from "./PlanMoves.svelte";
   import PlanProducts from "./PlanProducts.svelte";
 
@@ -70,7 +71,7 @@
   {#if overview}
     {#if sources.length > 0}
       <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-        Still in your plan:
+        <PlanBadge /> Still to do:
         {#each sources as source (source)}
           <Button
             variant="link-underlined"
@@ -93,7 +94,7 @@
   {/if}
   {#if closed && rows.length > 0}
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-      Your plan has marks in:
+      <PlanBadge /> Also in:
       {#each rows as row (row.slug)}
         <Button
           variant="link-underlined"

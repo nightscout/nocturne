@@ -38,9 +38,7 @@
     {:then { bodies, envTemplate }}
       <InstallSection guide={id} body={bodies[install.section]} {envTemplate} />
     {:catch}
-      <p class="mt-6" role="alert">
-        The step did not load. Open the installation guide, or load this page again.
-      </p>
+      <p class="mt-6" role="alert">The step did not load. Load this page again.</p>
     {/await}
   {/if}
 </div>

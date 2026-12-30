@@ -26,7 +26,7 @@ import {
 } from "./products.js";
 import { voice, type Asker } from "./questions.svelte.js";
 import { limitText, needText } from "./text.svelte.js";
-import type { Device, DocsPath, Fix, StepText } from "./types.js";
+import type { Device, DocsPath, Fix, QuestionAction, StepText } from "./types.js";
 
 /*
  * What each step says, for every product. A menu path, a time or a price stands here only when a
@@ -391,7 +391,7 @@ const setupBody = ({ carries, forSetup }: StepReader) => [
 /** The help for the long step in Nocturne: it asks first where the person stopped. */
 function setupStops(
   product: Pick<Product, "id" | "name"> | undefined,
-  moves: boolean
+  { moves, carries }: { readonly moves: boolean; readonly carries?: boolean }
 ): StepText["stops"] {
   return [
     {
@@ -418,7 +418,9 @@ function setupStops(
               : [
                   {
                     problem: `I cannot find ${product.name}`,
-                    fix: "Nocturne has two lists: “Cloud services” and “Phone apps”. Look in both.",
+                    fix: carries
+                      ? "Nocturne has the lists “From your plan”, “Cloud services” and “Phone apps”. Look in each of them."
+                      : "Nocturne has two lists: “Cloud services” and “Phone apps”. Look in both.",
                   },
                   {
                     problem: "Nocturne does not accept the sign-in",
@@ -480,6 +482,7 @@ const isChat = (id: string) => CHAT_APPS.some((app) => app === id);
 
 const OPEN_INTEGRATIONS = () =>
   ({ label: "Open the integrations", path: "/settings/admin?tab=integrations" }) as const;
+const SELECT_CHAT = (): QuestionAction => ({ label: "Select a chat app", question: "chat" });
 const OPEN_CHAT_ACCOUNTS = () =>
   ({ label: "Open the chat accounts", path: "/settings/integrations/chat" }) as const;
 
@@ -593,7 +596,11 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         units(reader),
         {
           asks: "Connect a data source",
-          answer: isApp ? `${name}, below “Phone apps”` : `${name}, below “Cloud services”`,
+          answer: reader.carries
+            ? `${name}, below “From your plan”`
+            : isApp
+              ? `${name}, below “Phone apps”`
+              : `${name}, below “Cloud services”`,
         },
         ...(isApp
           ? []
@@ -618,7 +625,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         : "The words “You are in.” Select “Continue setting up”, and then come back here.",
       calm: calmSetup(),
       fixes: [],
-      stops: setupStops(product, false),
+      stops: setupStops(product, { moves: false, carries: reader.carries }),
     };
   },
   "connect-nightscout-in-setup": ({ product, reader }) => ({
@@ -651,7 +658,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "The dashboard of Nocturne, or a last screen with “Continue setting up”. Then come back here.",
     calm: "Nightscout works as before.",
     fixes: [],
-    stops: setupStops(product, true),
+    stops: setupStops(product, { moves: true }),
   }),
   "skip-source-in-setup": ({ reader }) => ({
     title: "Go through the setup in Nocturne",
@@ -667,7 +674,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "The words “You are in.” Select “Continue setting up”, and then come back here.",
     calm: calmSetup(),
     fixes: [],
-    stops: setupStops(undefined, false),
+    stops: setupStops(undefined, { moves: false }),
   }),
   "finish-first-run": ({ product: { name } }) => ({
     title: "Finish the setup in Nocturne",
@@ -1029,6 +1036,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
     device: "here",
     action: { label: "Open the alert setup", path: "/setup/alerts" },
+    ...(who === "caregiver" ? { needs: SELECT_CHAT() } : {}),
     sees: TESTED(),
     fixes: [
       ...testFixes(),
@@ -1037,8 +1045,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             {
               problem: "I have no channel that works while Nocturne is closed",
               fix: "Email is one, and the page “Email alerts” of the docs says how to set it up. A chat app is one too. Select an app, and the plan shows how to set it up before this step.",
-              action: { label: "Select a chat app", question: "chat" },
-            } as const,
+              action: SELECT_CHAT(),
+            },
           ]
         : []),
       {
@@ -1456,29 +1464,79 @@ export function stepText(step: PlanStep, chapter: ChapterId, reader: StepReader)
 }
 
 /**
- * The limits of a chapter, each with the product that has it when the chapter is about more than
- * one. A limit of the plan has none.
+ * The first step that sets up a product in its part. Nightscout is only looked at in the parts that
+ * move an app away from it, and the channel without the relay is not about the chat app.
  */
-export function chapterLimits({ limits, steps }: Pick<Chapter, "limits" | "steps">): string[] {
+export const startsProduct = (step: PlanStep, steps: readonly PlanStep[]) =>
+  step.product !== undefined &&
+  step.product !== "nightscout" &&
+  steps.find(
+    ({ kind, product }) => product === step.product && kind !== "add-channel-without-relay"
+  )?.id === step.id;
+
+type Has = Pick<Chapter, "needs" | "limits" | "steps">;
+
+const productsOf = (steps: readonly PlanStep[]) =>
+  steps
+    .flatMap(({ product }) => product ?? [])
+    .filter((id, index, all) => all.indexOf(id) === index)
+    .map((id) => productOf(id));
+
+/** The limits of a chapter, each with the products that have it. A limit of the plan has none. */
+export function chapterLimits({ limits, steps }: Omit<Has, "needs">): string[] {
   // A move from Nightscout has steps about Nightscout too.
   const about = steps.map((step) => stepProduct(step).id).filter((id) => id !== "nightscout");
   if (about.length > 0 && about.every((id) => id === about[0])) return limits.map(limitText);
   return limits.map((limit) => {
-    const by = steps.find((step) => step.product && productOf(step.product).limits.includes(limit));
-    return by ? `${stepProduct(by).name}: ${limitText(limit)}` : limitText(limit);
+    const by = productsOf(steps).filter((known) => known.limits.includes(limit));
+    const names = formatList(by.map(({ name }) => name));
+    return names ? `${names}: ${limitText(limit)}` : limitText(limit);
   });
 }
 
-/** What a person needs for a chapter. */
-export function chapterNeeds({ needs, steps }: Pick<Chapter, "needs" | "steps">): string[] {
-  return needs.flatMap((need) => {
-    const by = steps.filter((step) => step.product && productOf(step.product).needs.includes(need));
-    const names = by.length > 0 ? by.map((step) => stepProduct(step).name) : ["Nocturne"];
-    return names
-      .map((name) => needText(need, name))
-      .filter((text, index, all) => all.indexOf(text) === index);
-  });
+/** The limits to say on a step: those of the product that it starts, and first those of the plan. */
+export function stepLimits(step: PlanStep, { limits, steps }: Omit<Has, "needs">): string[] {
+  const ofProducts = productsOf(steps).flatMap((known) => known.limits);
+  const own =
+    step.product && startsProduct(step, steps) ? productOf(step.product).limits : undefined;
+  const isFirst = steps[0]?.id === step.id;
+  return limits
+    .filter((limit) => (ofProducts.includes(limit) ? own?.includes(limit) : isFirst))
+    .map(limitText);
 }
+
+export interface Needs {
+  /** Missing for what the part needs itself, and when the part is about one product only. */
+  readonly of?: string;
+  readonly needs: readonly string[];
+}
+
+/** What a person needs for a chapter, by the product that needs it. */
+export function chapterNeeds(
+  { needs, steps }: Omit<Has, "limits">,
+  hosting?: StepReader["hosting"]
+): Needs[] {
+  const products = productsOf(steps);
+  const ofPart = needs.filter((need) => !products.some((known) => known.needs.includes(need)));
+  return [
+    { needs: ofPart.map((need) => needText(need, "Nocturne", hosting)) },
+    ...products.map(({ name, needs: own }) => ({
+      of: products.length > 1 ? name : undefined,
+      needs: own.filter((n) => needs.includes(n)).map((need) => needText(need, name, hosting)),
+    })),
+  ].filter((group) => group.needs.length > 0);
+}
+
+/** What a person needs for the product that this step starts, and nothing of another one. */
+export const stepNeeds = (
+  step: PlanStep,
+  { needs, steps }: Omit<Has, "limits">,
+  hosting?: StepReader["hosting"]
+): Needs[] => {
+  if (!step.product || !startsProduct(step, steps)) return [];
+  const own = productOf(step.product).needs.filter((need) => needs.includes(need));
+  return chapterNeeds({ needs: own, steps: [step] }, hosting);
+};
 
 /** The cost, the time and the delays of an own server, on the part that installs it. */
 export function chapterFacts({ steps }: Pick<Chapter, "steps">): readonly string[] | undefined {
@@ -1491,10 +1549,14 @@ export function chapterReason(
   { id, steps }: Pick<Chapter, "id" | "steps">,
   { pump }: StepReader
 ): string | undefined {
-  const from = steps.find((step) => step.product && step.product !== "nightscout")?.product;
+  const from = reasonStep({ steps })?.product;
   if (id !== "insulin" || !pump || !from || productOf(from).role !== "account") return undefined;
   return `The data of the ${pump} goes to ${productOf(from).name}. Nocturne reads it there.`;
 }
+
+/** The step that the reason is about. */
+export const reasonStep = ({ steps }: Pick<Chapter, "steps">): PlanStep | undefined =>
+  steps.find((step) => startsProduct(step, steps));
 
 /** What is true after the preparation of one need. */
 function preparedText({ need, product }: PlanStep): string {

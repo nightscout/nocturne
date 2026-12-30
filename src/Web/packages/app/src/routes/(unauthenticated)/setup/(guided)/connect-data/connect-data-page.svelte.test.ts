@@ -68,6 +68,24 @@ describe("connect data", () => {
   });
 
   it.each([
+    ["dexcom", 1],
+    ["glooko", 0],
+  ])("keeps the badge where the person signs in to %s", async (source, marks) => {
+    site.connectors = [
+      { id: "dexcom", name: "Dexcom" },
+      { id: "glooko", name: "Glooko" },
+    ];
+    appPage.data = { user: { subjectId: "subject-1" } };
+    writePlan({ ids: ["dexcom"], acceptedBy: "subject-1" });
+    guidePlan.restore();
+    appPage.state = { connectSource: source };
+    await render(ConnectData);
+
+    await expect.element(page.getByTestId("connector-id")).toHaveTextContent(source);
+    expect(page.getByText("From your plan").elements()).toHaveLength(marks);
+  });
+
+  it.each([
     ["marks the app of a plan, and not what it covers", false, 1],
     ["marks no app while Nightscout is connected", true, 0],
   ])("%s", async (_, isConfigured, marks) => {
@@ -80,7 +98,7 @@ describe("connect data", () => {
     guidePlan.restore();
     await render(ConnectData);
 
-    await expect.element(list()).toBeVisible();
-    expect(page.getByText("In your plan").elements()).toHaveLength(marks);
+    await expect.element(page.getByRole("button", { name: /Loop/ })).toBeVisible();
+    expect(page.getByText("From your plan").elements()).toHaveLength(marks);
   });
 });

@@ -433,15 +433,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
             })
           )
         : [];
-    const serverNeeds: readonly NeedId[] =
-      ownServer.length > 0
-        ? [
-            suggestedGuide(selections.server) === "oracle-cloud" ? "new-server" : "own-server",
-            "domain-name",
-          ]
-        : [];
     if (firstSource === null) {
-      const rest: Draft = { id, needs: serverNeeds, steps: ownServer };
+      const rest: Draft = { id, steps: ownServer };
       if (glucoseDraft?.status === "needs-answer") return { ...glucoseDraft, ...rest };
       // A sensor without a way has nothing to prepare. The first reading says that it waits.
       return ownServer.length > 0 ? rest : null;
@@ -451,7 +444,7 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     return {
       id,
       alternatives: fromNightscout ? [] : glucoseDraft?.alternatives,
-      needs: [...needs, ...serverNeeds],
+      needs,
       limits,
       steps: [
         ...needs.map((need) => step("prepare", about, { product: firstSource, need })),

@@ -6,7 +6,11 @@ import type { LimitId, NeedId, OwnProductId, Support } from "./products.js";
  */
 
 /** `product` is the name of the product that needs it. */
-export function needText(need: NeedId, product: string): string {
+export function needText(
+  need: NeedId,
+  product: string,
+  hosting?: "hosted" | "self-hosted"
+): string {
   const texts: Record<NeedId, string> = {
     "dexcom-share":
       "A phone with the Dexcom app, and the user name and password of its Dexcom account",
@@ -29,12 +33,11 @@ export function needText(need: NeedId, product: string): string {
     "amazon-developer": "An Amazon developer account, which is free",
     "webhook-receiver": "A tool with a public address that accepts webhooks",
     "chat-account": `A ${product} account`,
-    "server-turned-on": `${product} on the server. On your own server, you set it up first. With a provider, ask if they have it`,
-    "own-server":
-      "A server where you can install software. For a server at home, also access to your router",
-    "new-server":
-      "A payment card for the free server at Oracle Cloud. Oracle uses the card to verify your identity",
-    "domain-name": "A domain name, or a free one from DuckDNS",
+    "server-turned-on": {
+      hosted: `${product} on the server of your provider. Ask if they have it`,
+      "self-hosted": `${product} on your server. You set it up first`,
+      open: `${product} on the server. On your own server, you set it up first. With a provider, ask if they have it`,
+    }[hosting ?? "open"],
     "provider-account":
       "The data for a new account with the provider, such as an email address. If the provider charges, also a way to pay",
     "own-device": "Your own phone or computer, for your own sign-in",

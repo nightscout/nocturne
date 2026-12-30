@@ -252,7 +252,9 @@ describe("a part of the plan", () => {
     expect(chapterReason(part, reader)).toBe(
       "The data of the Omnipod 5 goes to Glooko. Nocturne reads it there."
     );
-    expect(chapterNeeds(part)).toEqual([needText("glooko-account", "Glooko")]);
+    expect(chapterNeeds(part)).toEqual([
+      { of: undefined, needs: [needText("glooko-account", "Glooko")] },
+    ]);
     expect(chapterReason(insulin("tslim-x2", "Control-IQ"), reader)).toContain("Tandem");
     expect(chapterReason(insulin("omnipod-5", "loop"), reader)).toBeUndefined();
   });
@@ -354,6 +356,22 @@ describe("Nocturne's own setup", () => {
   });
 
   it("answers the question about the plan of the link only when the button brings one", () => {
+    const source = (carries: boolean) =>
+      setup({ glucose: ["dexcom-g7"] }, { ...SELF, carries }).text.asked!.find(
+        ({ asks }) => asks === "Connect a data source"
+      )!.answer;
+    const app = resolve(import.meta.dirname, "../../../../../../app/src/lib");
+    const badge = readFileSync(resolve(app, "setup-plan/PlanBadge.svelte"), "utf8");
+    expect(badge).toContain("From your plan");
+    expect(source(true)).toContain("below “From your plan”");
+    expect(source(false)).toContain("below “Cloud services”");
+    // A release that does not know the plan has only the two other lists.
+    for (const answers of [{ glucose: ["dexcom-g7"] }, { glucose: ["libre2"] }]) {
+      const said = (carries: boolean) => JSON.stringify(setup(answers, { ...SELF, carries }).text);
+      expect(said(true).split("“From your plan”")).toHaveLength(3);
+      expect(said(false)).not.toMatch(/from your (?:plan|link)/i);
+      expect(said(false)).toContain("two lists: “Cloud services” and “Phone apps”");
+    }
     const first = (reader: StepReader) => setup({ glucose: ["dexcom-g7"] }, reader).text.asked![0];
     expect(first({ ...SELF, carries: true }).asks).toBe("Use the plan from your link?");
     expect(first(SELF).asks).toBe("Who is Nocturne for?");
@@ -482,7 +500,14 @@ describe("a person who sets it up for somebody else", () => {
           expect(wrong(chapterResult({ id, steps: some, optional }, PARENT)), id).toEqual([]);
         }
       }
-      expect(wrong(chapterNeeds(part).join(". ")), id).toEqual([]);
+      expect(
+        wrong(
+          chapterNeeds(part)
+            .flatMap(({ needs }) => needs)
+            .join(". ")
+        ),
+        id
+      ).toEqual([]);
       for (const moves of [true, false]) expect(wrong(chapterTitle(id, moves))).toEqual([]);
     }
     for (const limit of PRODUCTS.flatMap(({ limits }) => limits)) {

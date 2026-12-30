@@ -1,8 +1,9 @@
 <script lang="ts">
   import Domain from "../Domain.svelte";
+  import YouNeed from "../YouNeed.svelte";
 </script>
 
-<p class="text-muted-foreground mb-2">You need:</p>
+<YouNeed class="text-muted-foreground mb-2" />
 <ul class="list-disc list-inside space-y-2 text-muted-foreground mb-8">
   <li>A running Portainer instance (Community or Business Edition)</li>
   <li>Docker Engine 24+ and Docker Compose 2.23.1+</li>

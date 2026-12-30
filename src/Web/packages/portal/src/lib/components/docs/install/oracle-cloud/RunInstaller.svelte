@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Afterwards from "./Afterwards.svelte";
   import More from "../More.svelte";
   import Callout from "@nocturne/cms/components/Callout.svelte";
   import CodeBlock from "../../CodeBlock.svelte";
@@ -126,3 +127,6 @@
     </p>
   </Callout>
 </More>
+{#if guide.inSetupGuide && guide.duckDns}
+  <More title="Afterwards"><Afterwards /></More>
+{/if}
