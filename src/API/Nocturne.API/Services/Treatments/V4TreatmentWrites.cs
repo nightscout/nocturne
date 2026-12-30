@@ -928,8 +928,9 @@ internal sealed class V4TreatmentWrites(
     }
 
     /// <summary>
-    /// <paramref name="served"/> with the meal of each bolus that reads hide behind another copy of it, where the meal is one
-    /// document: that of a record sent again, and one written onto a document that had stayed.
+    /// <paramref name="served"/> with the meal of each bolus that reads hide behind another copy of it, or serve with
+    /// carbs that were added, where the meal is one document: that of a record sent again, and one written onto a document
+    /// that had stayed.
     /// Without its bolus the rest of it would go to a document of its own, and count twice.
     /// </summary>
     private async Task<IReadOnlyList<Treatment?>> WithHiddenMealsAsync(
@@ -939,12 +940,13 @@ internal sealed class V4TreatmentWrites(
         for (var i = 0; i < rows.Count; i++)
         {
             var bolus = rows[i];
-            if (whole[i] is not null || bolus.Model != typeof(Bolus) || changes.HeldElsewhere.ContainsKey(bolus.Id))
+            if (bolus.Model != typeof(Bolus) || changes.HeldElsewhere.ContainsKey(bolus.Id)
+                || (whole[i] is { } read && !(rows.Any(IsCarbsOfItsId) && rows.Any(row => row.Id == read.CarbsRecordId && !IsCarbsOfItsId(row)))))
                 continue;
 
             // Another bolus of the group that reads serve has the carbs then. Carbs added to the meal have a document of their
             // own, also when they are more than those that came with it.
-            List<int> beside = [.. Enumerable.Range(0, rows.Count).Where(at => IsLeftOf(bolus, rows[at]) && whole[at]?.Insulin is null)];
+            List<int> beside = [.. Enumerable.Range(0, rows.Count).Where(at => IsLeftOf(bolus, rows[at]) && (whole[at]?.Insulin is null || whole[at]!.RecordId == bolus.Id))];
             if (beside.Exists(at => IsCarbsOfItsId(rows[at])))
                 beside.RemoveAll(at => rows[at].Model == typeof(CarbIntake) && !IsCarbsOfItsId(rows[at]));
             if (LegacyTreatmentTables.AssembleWritten([.. beside.Select(at => rows[at].Record).OfType<IV4Record>()])
@@ -966,8 +968,14 @@ internal sealed class V4TreatmentWrites(
 
             if (beside.Where(at => rows[at].Id == document.CarbsRecordId).Select(at => whole[at]).FirstOrDefault() is { } carbs)
                 (document.FoodType, document.Fat, document.Protein) = (carbs.FoodType, carbs.Fat, carbs.Protein);
-            foreach (var at in meal)
-                whole[at] = document;
+            // What it had read back with instead goes alone.
+            for (var at = 0; at < rows.Count; at++)
+            {
+                if (meal.Contains(at))
+                    whole[at] = document;
+                else if (whole[at]?.RecordId == bolus.Id && rows[at].Record is CarbIntake added)
+                    whole[at] = LegacyTreatmentTables.AssembleWritten([added])[0];
+            }
 
             bool IsCarbsOfItsId(Row row) => row.Model == typeof(CarbIntake) && row.Key == bolus.Key;
         }

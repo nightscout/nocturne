@@ -1454,7 +1454,7 @@ internal class TreatmentService : ITreatmentService
                     sent = true;
                 }
             }
-            else if (sent && await RemoveUpstreamAsync(written, held, overtakenSince: began) is { } back)
+            else if (sent && (await RemoveUpstreamAsync(written, held, overtakenSince: began)).StoredAgain is { } back)
             {
                 current = back;
                 Watch(back);
@@ -1546,27 +1546,30 @@ internal class TreatmentService : ITreatmentService
     /// </param>
     /// <returns>
     /// The treatment, when it was stored again under one of the keys meanwhile: the removal may have taken the new document.
+    /// And whether a document held the deleted half alone, beside a live one (<see cref="DeletedDocument.IsBesideALiveHalf"/>).
     /// </returns>
     /// <remarks>The delete has committed, so a failed read leaves the documents.</remarks>
-    private async Task<Treatment?> RemoveUpstreamAsync(Treatment deleted, IReadOnlyCollection<Guid> rows, long? overtakenSince = null)
+    private async Task<(Treatment? StoredAgain, bool WentAlone)> RemoveUpstreamAsync(Treatment deleted, IReadOnlyCollection<Guid> rows, long? overtakenSince = null)
     {
         if (_upstreamDeletion is null || rows.Count == 0)
-            return null;
+            return (null, false);
 
+        var wentAlone = false;
         try
         {
             var gone = await _store.GetDeletedDocumentsAsync(rows, asOneDocument: overtakenSince is not null, CancellationToken.None);
             var stay = overtakenSince is { } since ? _overlapping?.OriginalsThatStay(gone, since) ?? [] : [];
             List<SentDocument> documents = [.. gone.Select(d => d.Document).Except(stay)];
             if (documents.Count == 0)
-                return null;
+                return (null, false);
 
+            wentAlone = gone.Any(d => d.IsBesideALiveHalf);
             await _upstreamDeletion.DeleteUpstreamAsync(deleted, documents, CancellationToken.None);
             // A live half beside the document was not stored again: it was never sent, or is held in another document.
             foreach (var document in documents.Except(gone.Where(d => d.IsBesideALiveHalf).Select(d => d.Document)))
             {
                 if (await ReadingForUpstreamAsync(store => store.GetByIdAsync(document.Id, CancellationToken.None)) is { } back)
-                    return back;
+                    return (back, wentAlone);
             }
         }
         catch (Exception ex) when (StoreFailure.Is(ex))
@@ -1574,7 +1577,7 @@ internal class TreatmentService : ITreatmentService
             _logger.LogWarning(ex, "Whether a deleted treatment has a copy upstream could not be read");
         }
 
-        return null;
+        return (null, wentAlone);
     }
 
     /// <summary>
@@ -1736,11 +1739,13 @@ internal class TreatmentService : ITreatmentService
         await _events.OnDeletedAsync(deletion.Served, CancellationToken.None);
         Guid[] rows = [.. (copies?.Deleted.SelectMany(ids => ids) ?? []).Union(RowsOf(deletion.Served))];
         _overlapping?.NoteUpstreamDelete(rows);
-        if (await RemoveUpstreamAsync(deletion.Served, rows) is { } back)
+        var (back, wentAlone) = await RemoveUpstreamAsync(deletion.Served, rows);
+        if (back is not null)
             await SendUpdatedUpstreamAsync(back, null, [], NoGroups, began);
 
-        // Upstream holds a meal as one document, which has the deleted carbs until it is sent again.
-        if (deletion.LeftId is { } leftId
+        // Upstream holds a meal as one document, which has the deleted carbs until it is sent again. Carbs that went alone
+        // were in none of the hidden bolus: it had been left out since another document holds its dose.
+        if (deletion.LeftId is { } leftId && !(wentAlone && deletion.LeftHidden is not null)
             && (deletion.LeftHidden
                 ?? await ReadingForUpstreamAsync(store => store.GetByIdAsync(leftId, CancellationToken.None))) is { } left)
             await SendUpdatedUpstreamAsync(
