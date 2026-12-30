@@ -131,6 +131,7 @@ public class GrantCeilingSumReaderGuardTests
         ["src/API/Nocturne.API/Reports/ReportRenderer.cs"] = (Reads.AccessCheck, "redacts and clamps the caller's report"),
         ["src/API/Nocturne.API/Services/Devices/PatientDeviceHistory.cs"] = (Reads.AccessCheck, "leaves a device whose older records a clamped writer cannot read to the job"),
         ["src/API/Nocturne.API/Services/Identity/AuthorizationService.cs"] = (Reads.HoldsFullAccess, "limits a device subject's token as its [RequireSuperuser] maker reads"),
+        ["src/API/Nocturne.API/Services/ProfileActivations/ProfileActivationWriter.cs"] = (Reads.AccessCheck, "settles a clamped caller's change past the clamp, who is answered none of it"),
         ["src/API/Nocturne.API/Services/Realtime/ServedDocuments.cs"] = (Reads.AccessCheck, "sends clients who are not clamped, and upstream, what a clamped caller's write left stored"),
         ["src/API/Nocturne.API/Services/Treatments/ServedRowChanges.cs"] = (Reads.AccessCheck, "reads what other clients hold past the clamp only for a clamped caller, who is answered none of it"),
         ["src/API/Nocturne.API/Services/Treatments/TreatmentService.cs"] = (Reads.AccessCheck, "looks a re-sent meal up past the clamp only for a clamped caller"),

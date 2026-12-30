@@ -209,6 +209,28 @@ public class WidgetSummaryServiceStatusTests
         summary.History.Should().ContainSingle().Which.Status.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task ANewestReadingWithoutAValue_isNoCurrentReading(int hours)
+    {
+        var summary = await NewService(Reading(0, minutesAgo: 1), Reading(110, minutesAgo: 6)).GetSummaryAsync(hours);
+
+        summary.Current.Should().BeNull("an older reading is not the current one, and 0 would show as a low");
+        summary.History.Select(r => r.Sgv).Should().Equal(hours == 0 ? [] : [110]);
+        summary.StaleAfterMills.Should().BePositive();
+    }
+
+    [Fact]
+    public async Task History_leavesOutReadingsWithoutAValue()
+    {
+        var summary = await NewService(Reading(120, minutesAgo: 1), Reading(0, minutesAgo: 6), Reading(110, minutesAgo: 11))
+            .GetSummaryAsync(hours: 1);
+
+        summary.Current!.Sgv.Should().Be(120);
+        summary.History.Select(r => r.Sgv).Should().Equal(110);
+    }
+
     [Fact]
     public async Task History_ofAOneMinuteSensor_coversEveryHourAskedFor()
     {
@@ -293,6 +315,22 @@ public class WidgetSummaryServiceStatusTests
     [Fact]
     public async Task TheCurrentReadingAlone_isNullWithoutAReading() =>
         (await NewService().GetCurrentReadingAsync()).Should().BeNull();
+
+    [Fact]
+    public async Task TheCurrentReadingAlone_isNullWhenTheNewestHasNoValue() =>
+        (await NewService(Reading(0, minutesAgo: 1)).GetCurrentReadingAsync()).Should().BeNull();
+
+    [Fact]
+    public async Task TheHistoryBeforeThePrimaryReading_leavesOutReadingsWithoutAValue()
+    {
+        _canonical.Setup(c => c.GetPrimaryAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SensorGlucose { Mgdl = 112, Timestamp = DateTime.UtcNow.AddMinutes(-4) });
+
+        var summary = await NewService(Reading(0, minutesAgo: 9), Reading(105, minutesAgo: 14)).GetSummaryAsync(hours: 1);
+
+        summary.Current!.Sgv.Should().Be(112);
+        summary.History.Select(r => r.Sgv).Should().Equal(105);
+    }
 
     [Theory]
     [InlineData("mbg")]

@@ -845,7 +845,7 @@ public class GoogleHealthTests : IDisposable
         Assert.Empty(await purge.DescribeAsync(start.AddDays(1), start.AddDays(1), default));
 
         var deleted = await purge.PurgeAsync(allowReimport,
-            new AuditContext { SubjectId = Guid.NewGuid(), SubjectName = "owner", AuthType = "Session" }, default);
+            new AuditContext { SubjectId = Guid.NewGuid(), SubjectName = "owner", AuthType = "Session" }, null, default);
 
         Assert.Equal(1, deleted["Sleep"]);
         Assert.Equal("Google Fit", (await db.SleepSessions.AsNoTracking().SingleAsync()).SourceApp);

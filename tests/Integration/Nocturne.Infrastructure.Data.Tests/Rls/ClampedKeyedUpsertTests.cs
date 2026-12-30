@@ -24,7 +24,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// <summary>
 /// A history-clamped writer re-sending a keyed record stored before its window updates that record as an
 /// unclamped writer does. The unique index on the key spans the tenant, so an insert beside the row the
-/// clamp hides would fail with 23505. The answer carries nothing the writer did not send.
+/// clamp hides would fail with 23505. The answer carries nothing the writer did not send. A record that would move
+/// such a row into the window is refused, since the writer would then read what the row keeps.
 /// </summary>
 [Trait("Category", "Integration")]
 [Collection("RLS completeness")]
@@ -579,7 +580,7 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         await using var scope = ClampedScope();
 
         var written = await new ActivityRecordRepository(Factory(scope), TimeProvider.System).WriteHealthSeriesAsync(
-            [(0, new HeartRate { Id = shownId, Timestamp = DateTime.UtcNow.AddHours(-1), Bpm = 90, DataSource = "watch", SyncIdentifier = "beat" })], []);
+            [(0, new HeartRate { Id = shownId, Timestamp = DateTime.UtcNow.AddDays(-3), Bpm = 90, DataSource = "watch", SyncIdentifier = "beat" })], []);
 
         written.HeartRateWrites.Updated.Should().ContainSingle().Which.Record.Id.Should().Be(hiddenId.ToString());
         await using var owner = await OwnerAsync();
@@ -604,7 +605,7 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         foreach (var record in answered.Concat(written.HeartRateWrites.Updated.Select(u => u.Record)))
             (record.Id, record.Bpm, record.DataSource, record.SyncIdentifier).Should().Be((id, 90, null, null));
         await using var owner = await OwnerAsync();
-        var row = await owner.HeartRates.AsNoTracking().SingleAsync();
+        var row = await owner.HeartRates.AsNoTracking().SingleAsync(h => h.OriginalId == HiddenId);
         (row.Bpm, row.DataSource, row.SyncIdentifier).Should().Be((90, "stored-source", "stored-key"));
     }
 
@@ -632,6 +633,214 @@ public class ClampedKeyedUpsertTests(RlsCompletenessFixture fx) : IAsyncLifetime
         await using var scope = ClampedScope();
 
         (await new ActivityRecordRepository(Factory(scope), TimeProvider.System).IsSleepDeletedByUserAsync(id)).Should().Be(refused);
+    }
+
+    private const string HiddenId = "a0000000000000000000000a";
+
+    /// <summary>
+    /// The record names a row stored before the window by its id alone, so the row would keep its source and sync key and
+    /// the writer read them.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeartRate_MovedIntoTheWindow_IsRefusedAndTheRestIsWritten(bool byActivity)
+    {
+        var stored = Truncated(DateTime.UtcNow.AddDays(-3));
+        await SeedAsync(db => db.HeartRates.Add(new HeartRateEntity
+        {
+            Id = Guid.CreateVersion7(), OriginalId = HiddenId, Timestamp = stored, Bpm = 60,
+            DataSource = "stored-source", SyncIdentifier = "stored-key",
+        }));
+        await using var scope = ClampedScope();
+        HeartRate Moved(int bpm) => new() { Id = HiddenId, Timestamp = DateTime.UtcNow.AddHours(-1), Bpm = bpm };
+
+        var answered = await WriteAsync(scope, byActivity, Moved(90), new HeartRate { Timestamp = DateTime.UtcNow.AddHours(-2), Bpm = 91 });
+
+        answered.Should().ContainSingle().Which.Bpm.Should().Be(91);
+        await using var owner = await OwnerAsync();
+        var row = await owner.HeartRates.AsNoTracking().SingleAsync(h => h.OriginalId == HiddenId);
+        (row.Bpm, row.Timestamp, row.DataSource, row.SyncIdentifier).Should().Be((60, stored, "stored-source", "stored-key"));
+        (await new HeartRateRepository(Factory(scope), TimeProvider.System).GetNewestFirstAsync(10, 0))
+            .Should().ContainSingle().Which.Bpm.Should().Be(91);
+    }
+
+    /// <summary>The refused record gives way to the one of its id that keeps the row where it is, whichever comes last.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task HeartRate_MovedAndNotMovedInOneBatch_IsWrittenAsTheRecordThatIsNotRefused(bool movedLast)
+    {
+        var stored = Truncated(DateTime.UtcNow.AddDays(-3));
+        await SeedAsync(db => db.HeartRates.Add(new HeartRateEntity
+        {
+            Id = Guid.CreateVersion7(), OriginalId = HiddenId, Timestamp = stored, Bpm = 60,
+        }));
+        await using var scope = ClampedScope();
+        var moved = new HeartRate { Id = HiddenId, Timestamp = DateTime.UtcNow.AddHours(-1), Bpm = 90 };
+        var kept = new HeartRate { Id = HiddenId, Timestamp = stored, Bpm = 91 };
+
+        await WriteAsync(scope, byActivity: true, movedLast ? [kept, moved] : [moved, kept]);
+
+        await using var owner = await OwnerAsync();
+        var row = await owner.HeartRates.AsNoTracking().SingleAsync(h => h.OriginalId == HiddenId);
+        (row.Bpm, row.Timestamp).Should().Be((91, stored));
+    }
+
+    /// <summary>A sync does not move a record from the time a person gave it, so there is no move to refuse.</summary>
+    [Fact]
+    public async Task HiddenRecords_AtATimeAPersonSet_AreSyncedAndStayBeforeTheWindow()
+    {
+        var stored = Truncated(DateTime.UtcNow.AddDays(-3));
+        await SeedAsync(db =>
+        {
+            db.HeartRates.Add(new HeartRateEntity
+            {
+                Id = Guid.CreateVersion7(), OriginalId = HiddenId, Timestamp = stored, Bpm = 60, EditedFields = ["Timestamp"],
+            });
+            var night = SleepSessionMapper.ToEntity(Session(stored, "moved-by-a-person", createdAt: null), _tenant);
+            night.EditedFields = ["Timestamp"];
+            db.SleepSessions.Add(night);
+        });
+        await using var scope = ClampedScope();
+        var now = DateTime.UtcNow;
+
+        await new HeartRateRepository(Factory(scope), TimeProvider.System)
+            .UpsertAsync([new HeartRate { Id = HiddenId, Timestamp = now.AddHours(-1), Bpm = 90 }]);
+        await new SleepSessionRepository(Factory(scope), time: TimeProvider.System)
+            .UpsertSessionAsync(Session(now.AddHours(-9), "moved-by-a-person", createdAt: null));
+
+        await using var owner = await OwnerAsync();
+        var row = await owner.HeartRates.AsNoTracking().SingleAsync(h => h.OriginalId == HiddenId);
+        (row.Bpm, row.Timestamp).Should().Be((90, stored));
+        (await owner.SleepSessions.AsNoTracking().SingleAsync(s => s.OriginalId == "moved-by-a-person")).StartTime.Should().Be(stored);
+    }
+
+    [Fact]
+    public async Task HealthRecords_AloneAndMovedIntoTheWindow_AreRefused()
+    {
+        var before = DateTime.UtcNow.AddDays(-3);
+        var bySyncKey = Guid.CreateVersion7();
+        await SeedAsync(db =>
+        {
+            db.StepCounts.Add(new StepCountEntity { Id = Guid.CreateVersion7(), OriginalId = HiddenId, Timestamp = before, Metric = 100 });
+            db.BodyWeights.Add(new BodyWeightEntity
+            {
+                Id = bySyncKey, Mills = before.ToMills(), WeightKg = 70, DataSource = "scale", SyncIdentifier = "weigh-in",
+            });
+        });
+        await using var scope = ClampedScope();
+        var now = DateTime.UtcNow;
+
+        var steps = () => new StepCountRepository(Factory(scope), TimeProvider.System)
+            .UpsertAsync([new StepCount { Id = HiddenId, Timestamp = now, Metric = 200 }]);
+        var weight = () => new BodyWeightRepository(Factory(scope), TimeProvider.System)
+            .UpsertAsync([new BodyWeight { Mills = now.ToMills(), WeightKg = 71, DataSource = "scale", SyncIdentifier = "weigh-in" }]);
+
+        await steps.Should().ThrowAsync<HistoryClampRefusalException>();
+        await weight.Should().ThrowAsync<HistoryClampRefusalException>();
+        await using var owner = await OwnerAsync();
+        (await owner.StepCounts.AsNoTracking().SingleAsync(c => c.OriginalId == HiddenId)).Metric.Should().Be(100);
+        (await owner.BodyWeights.AsNoTracking().SingleAsync(w => w.Id == bySyncKey)).WeightKg.Should().Be(70);
+    }
+
+    [Fact]
+    public async Task SystemEvent_StoredBeforeTheWindow_AnswersTheSourceSentAndNotTheOneStored()
+    {
+        var mills = DateTime.UtcNow.AddDays(-2).ToMills();
+        await SeedAsync(db => db.SystemEvents.Add(HiddenEvent(mills)));
+        await using var scope = ClampedScope();
+
+        var answered = await new SystemEventRepository(Factory(scope)).UpsertSystemEventAsync(Event(mills, "resent"));
+
+        answered.Source.Should().BeNull();
+        await using var owner = await OwnerAsync();
+        var row = await owner.SystemEvents.AsNoTracking().SingleAsync();
+        (row.Source, row.Description).Should().Be(("stored-source", "resent"));
+    }
+
+    [Fact]
+    public async Task SystemEvent_MovedIntoTheWindow_IsRefusedAndTheRestIsWritten()
+    {
+        var mills = DateTime.UtcNow.AddDays(-2).ToMills();
+        await SeedAsync(db => db.SystemEvents.Add(HiddenEvent(mills)));
+        await using var scope = ClampedScope();
+        var repository = new SystemEventRepository(Factory(scope));
+        var moved = Event(DateTime.UtcNow.ToMills(), "moved");
+        var added = Event(DateTime.UtcNow.ToMills(), "added");
+        added.OriginalId = "event-new";
+
+        await repository.Awaiting(r => r.UpsertSystemEventAsync(moved)).Should().ThrowAsync<HistoryClampRefusalException>();
+        await repository.Awaiting(r => r.UpdateStoredAsync([moved])).Should().ThrowAsync<HistoryClampRefusalException>();
+        (await repository.BulkUpsertAsync([moved, added])).Should().Be(1);
+
+        await using var owner = await OwnerAsync();
+        (await owner.SystemEvents.AsNoTracking().OrderBy(e => e.Description).Select(e => e.Description).ToListAsync())
+            .Should().Equal("added", "stored");
+        (await owner.SystemEvents.AsNoTracking().SingleAsync(e => e.OriginalId == "event-hidden")).Mills.Should().Be(mills);
+    }
+
+    private static SystemEventEntity HiddenEvent(long mills) => new()
+    {
+        Id = Guid.CreateVersion7(), EventType = "Info", Category = "Pump", Description = "stored", Mills = mills,
+        OriginalId = "event-hidden", Source = "stored-source", CreatedAt = StoredCreatedAt,
+    };
+
+    private static SystemEvent Event(long mills, string description) => new()
+    {
+        EventType = SystemEventType.Info, Category = SystemEventCategory.Pump, Description = description, Mills = mills,
+        OriginalId = "event-hidden",
+    };
+
+    /// <summary>The clamp reads the end of a night, so one that began before the window and ends in it is a move too.</summary>
+    [Theory]
+    [InlineData(-8)]
+    [InlineData(-30)]
+    public async Task SleepSession_MovedIntoTheWindow_IsRefused(int startHours)
+    {
+        var start = Truncated(DateTime.UtcNow.AddDays(-7));
+        Guid storedId;
+        await using (var unclamped = UnclampedScope())
+        {
+            var stored = Session(start, "sleep-of-a-watch", createdAt: StoredCreatedAt);
+            stored.Source = SleepSource.Oura;
+            storedId = Guid.Parse((await new SleepSessionRepository(Factory(unclamped), time: TimeProvider.System)
+                .UpsertSessionAsync(stored)).Id!);
+        }
+
+        await using var scope = ClampedScope();
+        var moved = Session(DateTime.UtcNow.AddHours(startHours), "sent-original-id", createdAt: null);
+        moved.Id = storedId.ToString();
+
+        await new SleepSessionRepository(Factory(scope), time: TimeProvider.System)
+            .Awaiting(r => r.UpsertSessionAsync(moved)).Should().ThrowAsync<HistoryClampRefusalException>();
+
+        await using var owner = await OwnerAsync();
+        var row = await owner.SleepSessions.AsNoTracking().SingleAsync(s => s.Id == storedId);
+        (row.StartTime, row.Source, row.OriginalId).Should().Be((start, nameof(SleepSource.Oura), "sleep-of-a-watch"));
+    }
+
+    [Fact]
+    public async Task SleepSession_StoredBeforeTheWindow_IsNotAnsweredWithTheConnectorThatStoredIt()
+    {
+        var start = DateTime.UtcNow.AddDays(-7);
+        Guid storedId;
+        await using (var unclamped = UnclampedScope())
+        {
+            var stored = Session(start, "sleep-of-a-watch", createdAt: null);
+            stored.DataSource = "stored-connector";
+            storedId = Guid.Parse((await new SleepSessionRepository(Factory(unclamped), time: TimeProvider.System)
+                .UpsertSessionAsync(stored)).Id!);
+        }
+
+        await using var scope = ClampedScope();
+        var resent = Session(start, "sent-original-id", createdAt: null);
+        resent.Id = storedId.ToString();
+
+        (await new SleepSessionRepository(Factory(scope), time: TimeProvider.System).UpsertSessionAsync(resent))
+            .DataSource.Should().BeNull();
+        await using var owner = await OwnerAsync();
+        (await owner.SleepSessions.AsNoTracking().SingleAsync(s => s.Id == storedId)).DataSource.Should().Be("stored-connector");
     }
 
     private static DateTime Truncated(DateTime value) =>

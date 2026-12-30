@@ -708,6 +708,7 @@ internal class MigrationJob
                     _state, _documentWeighted, _pullStartedAt, _currentCollection, _collectionProgress, _progressPercentage, UtcNow),
                 HasFailures = HasFailures(_state, _collectionProgress.Values),
                 HasUnimportedCollections = _state is MigrationJobState.Completed && _errorMessage is not null,
+                FailureCause = RunFailureCause(_state, _errorMessage),
                 RecentDataReady = _recentDataReady || _state is MigrationJobState.Completed,
                 CollectionProgress = _collectionProgress.ToDictionary(kvp => kvp.Key, kvp => kvp.Value),
             };
@@ -1306,6 +1307,7 @@ internal class MigrationJob
                     state, saved.DocumentWeighted, saved.PullStartedAt, saved.Collection, outcomes, progress, now),
             HasFailures = HasFailures(state, outcomes.Values),
             HasUnimportedCollections = HasUnimportedCollections(run, state, outcomes.Values),
+            FailureCause = RunFailureCause(state, run.ErrorMessage),
             RecentDataReady = state == MigrationJobState.Completed || saved?.RecentDataReady == true,
             CollectionProgress = outcomes,
         };
@@ -1317,6 +1319,19 @@ internal class MigrationJob
     /// </summary>
     private static bool HasFailures(MigrationJobState state, IEnumerable<CollectionProgress> collections) =>
         state is MigrationJobState.Failed || collections.Any(c => c.FailureCause is not null);
+
+    /// <summary>
+    /// The cause a failed run stored as its message. Any other message, such as the name of an exception or the text
+    /// an earlier build stored, gives none: it can hold an address or a secret.
+    /// </summary>
+    /// <remarks>The name is compared because <see cref="Enum.TryParse{TEnum}(string, out TEnum)"/> also takes numbers and lists.</remarks>
+    private static MigrationFailureCause? RunFailureCause(MigrationJobState state, string? message) =>
+        state is MigrationJobState.Failed
+        && Enum.TryParse<MigrationFailureCause>(message, out var cause)
+        && cause.ToString() == message
+        && cause is not MigrationFailureCause.Unknown
+            ? cause
+            : null;
 
     /// <remarks>The message is null on a run from before <see cref="GivesStoreFailures"/> that lost a page.</remarks>
     private static bool HasUnimportedCollections(
@@ -1427,6 +1442,7 @@ internal class MigrationJob
             CompletedAt = run.CompletedAt,
             HasFailures = HasFailures(state, outcomes),
             HasUnimportedCollections = HasUnimportedCollections(run, state, outcomes),
+            FailureCause = RunFailureCause(state, run.ErrorMessage),
             DocumentsFailed = outcomes.Sum(c => c.DocumentsFailed),
         };
     }
@@ -1710,13 +1726,14 @@ internal class MigrationJob
         if (_collectionProgress.Values.Any(c => c.DocumentsMigrated > 0))
             return false;
 
-        return IsConnectionLevel(cause) || !(_answered.Count > 0 || _collectionProgress.Values.Any(IsCleanCompletion));
+        return IsConnectionLevel(cause)
+            || !(_answered.Any(name => Progress(name).FailureCause is null) || _collectionProgress.Values.Any(IsCleanCompletion));
     }
 
     /// <summary>
-    /// The collections the source has served a pass of without a fault. A dated collection is not
-    /// complete until its last pass, and a source with nothing recent imports nothing in the first,
-    /// so this is what says the source was answering when a later collection fails.
+    /// The collections that had a pass read. A dated collection is not complete until its last pass, and a
+    /// source with nothing recent imports nothing in the first, so this is what says the source was answering when a
+    /// later collection fails. One that recorded a fault of its own, as the subjects step does, says no such thing.
     /// </summary>
     private readonly HashSet<string> _answered = [];
 

@@ -585,7 +585,7 @@ public class TreatmentsController : ControllerBase
                 // Storing one can move the match to another time: the carbs split off a meal, or a treatment
                 // whose time was edited and that the document names by its content.
                 var matched = matches.TryGetValue(treatment, out var storedId);
-                if (matched || PreBolusSplit.Applies(treatment))
+                if (matched || _treatmentService.MayRepeatHidden(treatment))
                     await CreateUnmatchedAsync();
                 if (matched && written)
                     storedId = await _treatmentService.FindSameEventIdAsync(treatment, upload: true, cancellationToken);
@@ -634,8 +634,8 @@ public class TreatmentsController : ControllerBase
     /// <summary>
     /// Replaces the stored treatment a document without an identity matches by its
     /// <see cref="TreatmentFallbackKey"/>, which Nightscout's upsert matches and <paramref name="storedId"/>
-    /// names, and answers what the replace served; null when none is replaced. A meal the writer's history
-    /// clamp hides is matched too (<see cref="ITreatmentService.ReplaceHiddenSameEventAsync"/>). A POST's replace is an upload and
+    /// names, and answers what the replace served; null when none is replaced. A treatment the writer's
+    /// history clamp hides is matched too (<see cref="ITreatmentService.ReplaceHiddenSameEventAsync"/>). A POST's replace is an upload and
     /// claims a stored treatment that names no source or an import label; a PUT's is an edit and never does.
     /// </summary>
     private async Task<Treatment?> ReplaceSameEventAsync(

@@ -333,7 +333,7 @@ public interface IConnectorConfigurationService
     Task<bool> DeleteConfigurationAsync(string connectorName, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether the tenant's connectors start without the server's own settings (<c>CONNECT_{NAME}_*</c>), which hold
+    /// Whether the tenant's connectors start without the server's own settings (<c>CONNECT_{PREFIX}_*</c>), which hold
     /// one account: they are for the only site of a server, and with several sites each enters its own. The switch
     /// that turns a connector off for the server holds for every site.
     /// </summary>

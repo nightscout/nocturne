@@ -69,6 +69,18 @@ public class GlookoConnectorService
 
     public override string ServiceName => "Glooko";
 
+    protected override bool Stores(GlookoConnectorConfiguration config, object record) =>
+        GlookoModeKinds.Stores(config.ReadState, record);
+
+    /// <remarks>
+    ///     What a change of the mode has read again was stored before, so it is no news. The last day goes out live, also when
+    ///     the change left no record: the change took it back at Nightscout. Notes share the
+    ///     run's origin with the doses, which are stored before them.
+    /// </remarks>
+    protected override WriteOrigin? OriginOf(GlookoConnectorConfiguration config, object record) =>
+        config.ReadState is not { Importing: true } || GlookoModeKinds.TimeOf(record) is not { } at ? null
+        : at < Clock.GetUtcNow().UtcDateTime - LiveSpan ? WriteOrigin.Backfill : WriteOrigin.Live;
+
     private const string SyncSucceededMessage = "Sync completed successfully";
 
     protected override Task PrepareSignInAsync(
@@ -546,7 +558,12 @@ public class GlookoConnectorService
         CancellationToken cancellationToken)
     {
         if (config.UseSsv2Sync)
-            return await run(resume);
+        {
+            var read = await run(resume);
+            if (read.Success && CoversEveryType(request, config))
+                await RecordImportedAsync(config, cancellationToken);
+            return read;
+        }
 
         var now = Clock.GetUtcNow().UtcDateTime;
         var tier = await ResolveWindowTierAsync(RunSchedule, now, cancellationToken);
@@ -564,9 +581,30 @@ public class GlookoConnectorService
         var result = await run(resume.StartingAt(from));
 
         if (result.Success && coversEveryType)
+        {
             await RecordReadAsync(RunSchedule, tier, now, cancellationToken);
+            if (tier == GlookoWindowTier.FullWalk)
+                await RecordImportedAsync(config, cancellationToken);
+        }
 
         return result;
+    }
+
+    /// <summary>Ends what a change of the mode began (<see cref="GlookoReadState.Importing"/>): all it deleted is read again.</summary>
+    private async Task RecordImportedAsync(GlookoConnectorConfiguration config, CancellationToken cancellationToken)
+    {
+        if (config.ReadState is { Importing: true } state)
+            await WriteStateBestEffortAsync(
+                "record that the records of the mode are imported",
+                async () =>
+                {
+                    // A delete of all the data during the run ended the state.
+                    var stored = await VendorStateAsync<GlookoReadState>(ConnectorVendorStateKeys.ReadMode, cancellationToken);
+                    if (stored is not null && JsonNode.DeepEquals(stored.ToJson(), state.ToJson()))
+                        await SetVendorStateAsync(
+                            ConnectorVendorStateKeys.ReadMode, state with { Importing = false }, cancellationToken);
+                },
+                cancellationToken);
     }
 
     /// <summary>The stamps one schedule of short windows, lookbacks and full walks is kept under.</summary>
@@ -1482,7 +1520,7 @@ public class GlookoConnectorService
         [
             .. v3BolusCarbIntakes,
             .. historyMeals.Select(meal => meal.Carbs),
-            .. graphStored ? graphCarbs.Alone : [],
+            .. graphStored ? await WithoutStoredAppCarbsAsync(context.Config, graphCarbs.Alone, activeTypes, windowFrom, windowTo, cancellationToken) : [],
         ];
         if (v3Histories is not null && activeTypes.Contains(SyncDataType.CarbIntake))
             TakeMeals(context.V4TreatmentMapper.MealRecords(v3Histories, v3Data, storesFoods: activeTypes.Contains(SyncDataType.Food)));
@@ -1650,6 +1688,27 @@ public class GlookoConnectorService
         meals.Select(meal => (Meal: meal.Carbs.LegacyId!, Place: meal.GraphLegacyId))
             .Concat(mealBoluses.BolusOfMeal.Select(pair => (Meal: pair.Key, Place: pair.Value)))
             .ToLookup(place => place.Meal, place => place.Place, StringComparer.Ordinal);
+
+    /// <summary>
+    ///     The points of <paramref name="points"/> that are not carbs logged in the app which SSV2 stored, and which a change
+    ///     to V3 left (<see cref="GlookoModeKinds"/>). The graph draws those again, under an id of its own.
+    /// </summary>
+    private async Task<IReadOnlyList<CarbIntake>> WithoutStoredAppCarbsAsync(
+        GlookoConnectorConfiguration config, IReadOnlyList<CarbIntake> points, HashSet<SyncDataType> activeTypes,
+        DateTime from, DateTime to, CancellationToken cancellationToken)
+    {
+        if (points.Count == 0 || config.ReadState?.NotBefore is null || !activeTypes.Contains(SyncDataType.CarbIntake)
+            || Publisher is not { IsAvailable: true } publisher)
+            return points;
+
+        var logged = (await publisher.Treatments.GetStoredCarbIntakesAsync(ConnectorSource, from, to, cancellationToken) ?? [])
+            .Where(GlookoV4TreatmentMapper.IsOfApp)
+            .Select(carbs => (carbs.Timestamp.Ticks / TimeSpan.TicksPerSecond, carbs.Carbs))
+            .ToHashSet();
+        return logged.Count == 0
+            ? points
+            : [.. points.Where(point => !logged.Contains((point.Timestamp.Ticks / TimeSpan.TicksPerSecond, point.Carbs)))];
+    }
 
     /// <summary>
     ///     Counts the graph carbs a window leaves out and that no earlier run stored, and logs as counts only what all of
@@ -1927,6 +1986,7 @@ public class GlookoConnectorService
         if (!activeTypes.Contains(SyncDataType.Food))
             return [];
 
+        foodEntryImports = foodEntryImports.FindAll(import => Stores(config, import.Entry));
         if (foodEntryImports.Count == 0)
         {
             RecordPublishOutcome(result, SyncDataType.Food, 0, success: true);
@@ -3050,10 +3110,12 @@ public class GlookoConnectorService
         SyncResult result, SyncDataType type, List<T> records, GlookoConnectorConfiguration config,
         CancellationToken cancellationToken, bool counted = true, string? detail = null) where T : class
     {
+        records = records.FindAll(record => Stores(config, record));
         if (records.Count == 0)
             return true;
 
-        var landed = await PublishByRouteAsync(records, config, cancellationToken);
+        var landed = await PublishApartAsync(records, config, origin: null, (part, origin) =>
+            PublishByRouteAsync(part, config, cancellationToken, origin));
         if (counted || !landed)
             RecordPublishOutcome(result, type, records.Count, landed, detail);
         return landed;

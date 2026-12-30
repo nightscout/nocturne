@@ -1,8 +1,11 @@
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
+using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
+using Nocturne.Infrastructure.Data.Services;
 
 namespace Nocturne.API.Services.ProfileActivations;
 
@@ -47,12 +50,19 @@ public sealed class ProfileActivationWriter
 
     private readonly IProfileActivationRepository _repository;
     private readonly ITempBasalRateReresolver _tempBasalRates;
+    private readonly ICategoryReadContext _reader;
+    private readonly IServiceProvider _services;
 
     public ProfileActivationWriter(
-        IProfileActivationRepository repository, ITempBasalRateReresolver tempBasalRates)
+        IProfileActivationRepository repository,
+        ITempBasalRateReresolver tempBasalRates,
+        ICategoryReadContext reader,
+        IServiceProvider services)
     {
         _repository = repository;
         _tempBasalRates = tempBasalRates;
+        _reader = reader;
+        _services = services;
     }
 
     /// <summary>
@@ -131,9 +141,17 @@ public sealed class ProfileActivationWriter
         }
 
         await family.SaveAsync(_repository, ct);
-        var replaced = accepted.Select(w => w.Stored).OfType<ProfileActivation>();
-        await _tempBasalRates.AfterActivationsChangedAsync(
-            [.. written.OfType<ProfileActivation>().Select(Span), .. replaced.Select(Span)], ct);
+        List<(DateTime Start, DateTime? End)> governed =
+            [.. written.OfType<ProfileActivation>().Select(Span), .. accepted.Select(w => w.Stored).OfType<ProfileActivation>().Select(Span)];
+
+        // The neighbourhood was read under the clamp, so an activation it hides still ends where the moved one was. Its end
+        // decides the rates too. The write has committed, so neither is cancelled.
+        if (_reader.IsHistoryClamped
+            && accepted.Where(w => w.Stored is { } stored && LeavesNeighbours(stored, w.Activation)).Select(w => w.Stored!).ToList()
+                is { Count: > 0 } left)
+            await SettleAsNoOneAsync(settling => settling.ResettleAsync(left, governed, CancellationToken.None));
+        else
+            await _tempBasalRates.AfterActivationsChangedAsync(governed, ct);
         return written;
     }
 
@@ -150,7 +168,7 @@ public sealed class ProfileActivationWriter
             activation.RequestedActivationId = settlement.Confirms.GetValueOrDefault(activation.Id);
             family.Put(activation);
             family.Apply(settlement, except: activation.Id);
-            if (stored is not null && (MovedFrom(stored, activation) || EndsFewer(stored, activation)))
+            if (stored is not null && LeavesNeighbours(stored, activation))
                 family.Resettle([stored], family.Members);
         }
     }
@@ -172,18 +190,48 @@ public sealed class ProfileActivationWriter
         var written = await WriteAsync(activation, activation, store, ct);
         if (written is not null)
         {
-            await ResettleNeighboursOfAsync([written], ct);
+            await SettleAsNoOneAsync(settling => settling.ResettleNeighboursOfAsync([written], ct));
         }
         return written;
     }
 
     /// <summary>Settles again the live neighbours of the removed activations, then re-resolves the rates they govern.</summary>
-    public async Task ResettleAfterRemovalAsync(IReadOnlyCollection<Guid> removedIds, CancellationToken ct)
+    public Task ResettleAfterRemovalAsync(IReadOnlyCollection<Guid> removedIds, CancellationToken ct) =>
+        SettleAsNoOneAsync(async settling =>
+        {
+            IReadOnlyList<ProfileActivation> removed =
+                removedIds.Count > 0 ? await settling._repository.GetIncludingDeletedAsync(removedIds, ct) : [];
+            await settling.ResettleAsync(removed, [.. removed.Select(Span)], ct);
+        });
+
+    /// <summary>Settles the neighbours of <paramref name="removed"/> again, then re-resolves the rates in <paramref name="governed"/>.</summary>
+    private async Task ResettleAsync(
+        IReadOnlyList<ProfileActivation> removed, IReadOnlyCollection<(DateTime Start, DateTime? End)> governed, CancellationToken ct)
     {
-        IReadOnlyList<ProfileActivation> removed =
-            removedIds.Count > 0 ? await _repository.GetIncludingDeletedAsync(removedIds, ct) : [];
         await ResettleNeighboursOfAsync(removed, ct);
-        await _tempBasalRates.AfterActivationsChangedAsync(removed.Select(Span).ToList(), ct);
+        await _tempBasalRates.AfterActivationsChangedAsync(governed, ct);
+    }
+
+    /// <summary>The audit actor of the settle after a history-clamped writer's change of an activation.</summary>
+    private const string SettledActor = "profile-activations:settled";
+
+    /// <summary>
+    /// Runs <paramref name="settle"/> with this writer or, for a history-clamped caller, with one in a scope that reads as no
+    /// one: which activations one had ended does not depend on who took it away. One this brings into the window is marked
+    /// (<see cref="ClampedWriteScope"/>).
+    /// </summary>
+    private async Task SettleAsNoOneAsync(Func<ProfileActivationWriter, Task> settle)
+    {
+        if (!_reader.IsHistoryClamped)
+        {
+            await settle(this);
+            return;
+        }
+
+        await using var job = TenantJobScope.Open(
+            _services, _services.GetRequiredService<ITenantAccessor>().Context, SettledActor);
+        using var clampedWrite = ClampedWriteScope.Open();
+        await settle(job.ServiceProvider.GetRequiredService<ProfileActivationWriter>());
     }
 
     private static (DateTime Start, DateTime? End) Span(ProfileActivation activation) =>
@@ -487,6 +535,10 @@ public sealed class ProfileActivationWriter
         activation.EndTimestamp = activation.EndTimestamp is { } end ? RecordTime.AtMillisecond(end) : null;
         activation.EndedAt = activation.EndedAt is { } ended ? RecordTime.AtMillisecond(ended) : null;
     }
+
+    /// <summary>Whether <paramref name="written"/>, in the place of <paramref name="stored"/>, no longer settles all the neighbours it did.</summary>
+    private static bool LeavesNeighbours(ProfileActivation stored, ProfileActivation written) =>
+        MovedFrom(stored, written) || EndsFewer(stored, written);
 
     private static bool MovedFrom(ProfileActivation stored, ProfileActivation written) =>
         stored.StartTimestamp != written.StartTimestamp

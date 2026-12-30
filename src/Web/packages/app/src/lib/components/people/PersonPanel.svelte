@@ -88,7 +88,7 @@
       <!-- eslint-disable svelte/no-navigation-without-resolve -- an absolute cross-subdomain URL, not an app route -->
       <a
         href={siteHref}
-        class="inline-flex items-center gap-1 rounded-sm text-sm text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring/50"
+        class="inline-flex items-center gap-1 rounded-sm text-sm text-primary outline-none hover:underline focus-visible:ring-3 focus-visible:ring-ring"
       >
         Open {name}'s site
         <ExternalLink class="size-3.5" aria-hidden="true" />

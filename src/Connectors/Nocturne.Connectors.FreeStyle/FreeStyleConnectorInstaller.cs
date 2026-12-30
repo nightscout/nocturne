@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Services;
 using Nocturne.Connectors.FreeStyle.Configurations;
@@ -29,4 +30,9 @@ public class FreeStyleConnectorInstaller()
                 ["Version"] = "4.16.0",
                 ["Product"] = "llu.android"
             },
-        });
+        })
+{
+    /// <inheritdoc />
+    protected override void InstallAdditional(IServiceCollection services, LibreLinkUpConnectorConfiguration config) =>
+        services.AddConnectorPeopleReader<LibrePeopleReader>();
+}
