@@ -68,7 +68,12 @@ impl Judged {
                 || leaf.kind() == ConditionKind::Predicted
                 || leaf.payload().limit_fact() == Some(LimitFact::LatestGlucose)
         }) {
-            Judged::At(reading_in_time(ctx, glucose_freshness, now))
+            Judged::At(
+                usable_reading_at(ctx, glucose_freshness, now).filter(|&at| {
+                    ctx.latest_received_at
+                        .is_none_or(|received| arrived_in_time(at, received.min(now)))
+                }),
+            )
         } else if leaves
             .iter()
             .any(|leaf| judges_determination_freshness(leaf.kind()))
@@ -78,18 +83,6 @@ impl Judged {
             Judged::Held(held_since)
         }
     }
-}
-
-/// The time of the usable reading, when it arrived in time.
-pub(crate) fn reading_in_time(
-    ctx: &SensorContext,
-    glucose_freshness: TimeDelta,
-    now: DateTime<Utc>,
-) -> Option<DateTime<Utc>> {
-    usable_reading_at(ctx, glucose_freshness, now).filter(|&at| {
-        ctx.latest_received_at
-            .is_none_or(|received| arrived_in_time(at, received.min(now)))
-    })
 }
 
 /// Whether a reading taken at `at` shows that somebody could watch then. One
