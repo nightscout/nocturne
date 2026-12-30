@@ -336,14 +336,16 @@ public sealed class AppleAnswer
     private readonly int _status;
     private readonly string? _body;
     private readonly string? _retryAfter;
-    private readonly bool _breaksOff;
+    private readonly End _end;
 
-    private AppleAnswer(int status, string? body = null, string? retryAfter = null, bool breaksOff = false)
+    private enum End { Whole, BreaksOff, Stalls }
+
+    private AppleAnswer(int status, string? body = null, string? retryAfter = null, End end = End.Whole)
     {
         _status = status;
         _body = body;
         _retryAfter = retryAfter;
-        _breaksOff = breaksOff;
+        _end = end;
     }
 
     public static AppleAnswer Accepted { get; } = new(200);
@@ -361,7 +363,10 @@ public sealed class AppleAnswer
     public static AppleAnswer Raw(int status, string body) => new(status, body);
 
     /// <summary>The status comes, and the connection ends before the body does.</summary>
-    public static AppleAnswer BrokenOff(int status) => new(status, """{"reason":""", breaksOff: true);
+    public static AppleAnswer BrokenOff(int status) => new(status, """{"reason":""", end: End.BreaksOff);
+
+    /// <summary>The status comes, and the rest of the body never does.</summary>
+    public static AppleAnswer Stalled(int status) => new(status, """{"reason":""", end: End.Stalls);
 
     /// <summary>No answer comes, until the client gives up.</summary>
     public static Task<AppleAnswer?> Silence { get; } = new TaskCompletionSource<AppleAnswer?>().Task;
@@ -376,10 +381,11 @@ public sealed class AppleAnswer
             return;
         context.Response.ContentType = "application/json";
         await context.Response.WriteAsync(_body);
-        if (_breaksOff)
-        {
-            await context.Response.Body.FlushAsync();
-            context.Abort();
-        }
+        if (_end == End.Whole)
+            return;
+        await context.Response.Body.FlushAsync();
+        if (_end == End.Stalls)
+            await Task.Delay(Timeout.Infinite, context.RequestAborted).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+        context.Abort();
     }
 }

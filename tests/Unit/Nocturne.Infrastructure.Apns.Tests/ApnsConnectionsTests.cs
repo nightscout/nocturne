@@ -102,7 +102,7 @@ public class ApnsConnectionsTests : AppleTest
         var third = MakeKey("TEAM000003", "KEY0000003");
 
         foreach (var key in new[] { Key, second, Key, third, Key })
-            (await client.SendAsync(Push(key), CancellationToken.None)).Outcome.Should().Be(ApnsOutcome.Accepted);
+            (await SendAsync(Push(key), client)).Outcome.Should().Be(ApnsOutcome.Accepted);
 
         Apple.Connections.Should().Be(3, "the first team was busy later than the second one and kept its connection");
         await Eventually.UntilAsync("the second team's connection to close", () => Apple.OpenConnections == 2);
@@ -116,9 +116,9 @@ public class ApnsConnectionsTests : AppleTest
         var held = new TaskCompletionSource<AppleAnswer?>();
         Apple.Answer = _ => held.Task;
 
-        var first = client.SendAsync(Push(), CancellationToken.None);
+        var first = SendAsync(Push(), client);
         await ReceivedAsync(1);
-        var second = client.SendAsync(Push(other), CancellationToken.None);
+        var second = SendAsync(Push(other), client);
         await TriesAsync(2);
         held.SetResult(null);
 

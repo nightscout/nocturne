@@ -1,10 +1,13 @@
 using System.Buffers.Text;
+using System.Diagnostics.Metrics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using FluentAssertions;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
+using Microsoft.Extensions.DependencyInjection;
 using Nocturne.Tests.Shared.Apns;
+using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 
 namespace Nocturne.Infrastructure.Apns.Tests;
@@ -55,7 +58,7 @@ public class ApnsClientTests : AppleTest
         await using var old = await FakeAppleServer.StartAsync(Clock, HttpProtocols.Http1);
         using var client = new ApnsClient(Clock, () => old.Lead(ApnsClient.CreateHandler()));
 
-        var result = await client.SendAsync(Push(), CancellationToken.None);
+        var result = await SendAsync(Push(), client);
 
         result.Outcome.Should().Be(ApnsOutcome.NoAnswer);
         old.Connections.Should().BePositive();
@@ -241,6 +244,40 @@ public class ApnsClientTests : AppleTest
     }
 
     [Fact]
+    public async Task An_answer_that_stops_after_its_status_ends_with_the_time_of_the_try_and_is_not_tried_again()
+    {
+        Apple.Answer = _ => Answer(AppleAnswer.Stalled(503));
+        await using var services = new ServiceCollection().AddMetrics().BuildServiceProvider();
+        var meters = services.GetRequiredService<IMeterFactory>();
+        var statusCame = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, self) =>
+            {
+                if (instrument.Meter.Scope == meters && instrument.Name == "http.client.request.duration")
+                    self.EnableMeasurementEvents(instrument);
+            },
+        };
+        listener.SetMeasurementEventCallback<double>((_, _, _, _) => statusCame.TrySetResult());
+        listener.Start();
+        using var client = new ApnsClient(Clock, () =>
+        {
+            var handler = Apple.Lead(ApnsClient.CreateHandler());
+            handler.MeterFactory = meters;
+            return handler;
+        });
+
+        var sending = SendAsync(Push(), client);
+        await statusCame.Task.WaitAsync(Eventually.DefaultPatience);
+        Clock.Advance(ApnsClient.AttemptTimeout);
+
+        var result = await sending;
+        result.Outcome.Should().Be(ApnsOutcome.Refused);
+        result.Status.Should().Be(503);
+        Apple.Received.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Without_an_answer_the_push_is_sent_twice_and_not_a_third_time()
     {
         Apple.Answer = _ => AppleAnswer.Silence;
@@ -316,7 +353,7 @@ public class ApnsClientTests : AppleTest
             return handler;
         });
 
-        var result = await client.SendAsync(Push(), CancellationToken.None);
+        var result = await SendAsync(Push(), client);
 
         result.Should().Be(new ApnsResult(ApnsOutcome.NoAnswer, Detail: "ConnectionError; then ConnectionError"));
     }

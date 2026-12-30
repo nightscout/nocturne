@@ -95,7 +95,7 @@ public class FakeAppleServerTests : AppleTest
     private async Task<string> TokenAsync(ApnsKey key)
     {
         using var client = NewClient();
-        await client.SendAsync(Push(key), CancellationToken.None);
+        await SendAsync(Push(key), client);
         return Jwt(Apple.Received[^1]);
     }
 

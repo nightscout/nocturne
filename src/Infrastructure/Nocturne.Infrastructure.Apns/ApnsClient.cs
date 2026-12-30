@@ -216,10 +216,12 @@ public sealed class ApnsClient : IApnsClient, IDisposable
             using var document = await JsonDocument.ParseAsync(body, cancellationToken: either);
             (reason, since) = Refusal(document.RootElement);
         }
-        catch (Exception e) when (e is JsonException or HttpRequestException or IOException
-            || (e is OperationCanceledException && !ct.IsCancellationRequested))
+        // Apple refused, and the status says so also without a reason. A second try would be a second push.
+        catch (Exception e) when (e is JsonException or HttpRequestException or IOException)
         {
-            // Apple refused, and the status says so also without a reason. A second try would be a second push.
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
         }
 
         return new ApnsResult(
