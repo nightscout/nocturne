@@ -68,11 +68,17 @@ internal static class ProfileActivationSelection
                 boundaries.Add(end);
         }
 
+        // Only what runs at a point is looked through there: a part of a long history holds thousands of each.
+        var waiting = new Queue<ProfileActivation>(eligible.OrderBy(a => a.Mills));
+        var running = new List<ProfileActivation>();
         var segments = new List<(long Start, long End, ProfileActivation Active)>();
         var points = boundaries.ToList();
         for (var i = 0; i < points.Count - 1; i++)
         {
-            if (At(eligible, points[i]) is not { } active)
+            running.RemoveAll(a => !Covers(a, points[i]));
+            while (waiting.TryPeek(out var next) && next.Mills <= points[i])
+                running.Add(waiting.Dequeue());
+            if (At(running, points[i]) is not { } active)
                 continue;
 
             if (segments.Count > 0 && segments[^1].End == points[i] && segments[^1].Active.Id == active.Id)

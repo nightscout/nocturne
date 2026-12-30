@@ -379,7 +379,7 @@ public sealed class GoogleHealthNutritionWriter(
         }
 
         await entries.SetResolutionAsync([entry.Id], ConnectorFoodEntryStatus.Matched, created.Id, ct);
-        await WriteLineAsync(created.Id, origin, async () =>
+        await WriteLineAsync(created.Id, entry.Id, origin, async () =>
         {
             await treatmentFoods.DeleteAsync(entry.Id, ct);
             await treatmentFoods.CreateManyAsync([LineFor(entry, created.Id)], ct);
@@ -432,7 +432,7 @@ public sealed class GoogleHealthNutritionWriter(
         if (ApplyGoogleChanges(intake, prior, entry, log))
             await carbIntakes.UpdateAsync(intake.Id, intake, origin, ct);
         if (LineChanged(prior, entry))
-            await WriteLineAsync(intake.Id, origin, () => treatmentFoods.UpdateAsync(LineFor(entry, intake.Id), ct), ct);
+            await WriteLineAsync(intake.Id, entry.Id, origin, () => treatmentFoods.UpdateAsync(LineFor(entry, intake.Id), ct), ct);
     }
 
     /// <summary>
@@ -456,15 +456,16 @@ public sealed class GoogleHealthNutritionWriter(
         }
 
         if (LineChanged(prior, entry))
-            await WriteLineAsync(stored.Id, origin, () => treatmentFoods.UpdateAsync(LineFor(entry, stored.Id), ct), ct);
+            await WriteLineAsync(stored.Id, entry.Id, origin, () => treatmentFoods.UpdateAsync(LineFor(entry, stored.Id), ct), ct);
     }
 
     /// <summary>
-    /// Runs <paramref name="write"/>, which writes the food line of <paramref name="intakeId"/> after the carbs clients
-    /// were told of, and tells them of its food. As of the carbs, they are told nothing of a backfill.
+    /// Runs <paramref name="write"/>, which writes the food line of the entry <paramref name="entryId"/> on
+    /// <paramref name="intakeId"/> after the carbs clients were told of, and tells them of its food. As of the carbs, they
+    /// are told nothing of a backfill.
     /// </summary>
-    private Task WriteLineAsync(Guid intakeId, WriteOrigin origin, Func<Task> write, CancellationToken ct) =>
-        foodNames is null || origin != WriteOrigin.Live ? write() : foodNames.AnnouncingLinesAsync(intakeId, write, ct);
+    private Task WriteLineAsync(Guid intakeId, Guid entryId, WriteOrigin origin, Func<Task> write, CancellationToken ct) =>
+        foodNames is null || origin != WriteOrigin.Live ? write() : foodNames.AnnouncingLineAsync(intakeId, entryId, write, ct);
 
     /// <summary>Sets each field of <paramref name="intake"/> Google changed since <paramref name="prior"/>; whether any was.</summary>
     private static bool ApplyGoogleChanges(

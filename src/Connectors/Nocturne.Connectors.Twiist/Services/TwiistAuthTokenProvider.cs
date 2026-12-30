@@ -60,8 +60,7 @@ public class TwiistAuthTokenProvider(
             async attempt =>
             {
                 _logger.LogInformation(
-                    "Authenticating with Twiist Cognito for account: {Username} (attempt {Attempt}/{MaxRetries})",
-                    config.Username,
+                    "Authenticating with Twiist Cognito (attempt {Attempt}/{MaxRetries})",
                     attempt + 1,
                     maxRetries);
 
