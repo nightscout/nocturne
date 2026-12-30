@@ -1,6 +1,5 @@
 using Nocturne.API.Services.Realtime;
 using Nocturne.API.Services.Audit;
-using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.Uploads;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
@@ -251,7 +250,7 @@ internal abstract class ConnectorPublisherBase
         return written;
 
         Task SendAsync(BulkWrite<TRecord> committed) =>
-            _treatments is null || committed.Updated.Count == 0 || !LegacyTreatmentTables.Models.Contains(typeof(TRecord))
+            _treatments is null || committed.Updated.Count == 0
                 ? Task.CompletedTask
                 : _treatments.SendChangedByConnectorAsync(committed.Updated);
     }
