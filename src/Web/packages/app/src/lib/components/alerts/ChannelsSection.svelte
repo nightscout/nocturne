@@ -11,6 +11,7 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import CalendarClock from "@lucide/svelte/icons/calendar-clock";
   import RadioTower from "@lucide/svelte/icons/radio-tower";
+  import { untrack } from "svelte";
   import { Debounced } from "runed";
   import { getLinkedPlatforms } from "#lib/api/generated/linkedPlatforms.generated.remote.js";
   import { getCapabilityCatalog } from "#lib/api/generated/clientDevices.generated.remote.js";
@@ -149,7 +150,8 @@
   $effect(() => {
     const input = settledRequirementInput.current;
     if (input === null) return;
-    void classifyRelayChannelRequirement(JSON.parse(input)).then(
+    // Untracked for the reason CustomReportQuery gives.
+    void untrack(() => classifyRelayChannelRequirement(JSON.parse(input))).then(
       (answer) => {
         answered = { input, requirement: answer.requirement ?? RelayChannelRequirement.None };
       },

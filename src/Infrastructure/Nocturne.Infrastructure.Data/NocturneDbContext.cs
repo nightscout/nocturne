@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -204,6 +205,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<MyFitnessPalMatchingSettingsEntity> MyFitnessPalMatchingSettings { get; set; }
 
     public DbSet<ExerciseAdjustmentSettingsEntity> ExerciseAdjustmentSettings { get; set; }
+
+    public DbSet<SiteRotationSettingsEntity> SiteRotationSettings { get; set; }
 
     public DbSet<GlucoseProcessingSettingsEntity> GlucoseProcessingSettings { get; set; }
 
@@ -590,6 +593,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     public DbSet<ClientDeviceEntity> ClientDevices { get; set; }
 
+    public DbSet<AppPushTokenEntity> AppPushTokens { get; set; }
+
     public DbSet<ChatIdentityDirectoryEntry> ChatIdentityDirectory { get; set; }
 
     public DbSet<ChatIdentityPendingLinkEntity> ChatIdentityPendingLinks { get; set; }
@@ -730,7 +735,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// on their newest timestamp and none of the others, which share the index for a source's count.
     /// </summary>
     internal static readonly Type[] SourceTimestampIndexedEntities =
-    [.. V4RecordTables.All.Select(t => t.Entity)
+    [.. V4RecordTables.Attributed.Select(t => t.Entity)
         .Where(t => typeof(ISourcedEntity).IsAssignableFrom(t) && typeof(IObservationTimestamped).IsAssignableFrom(t))];
 
     /// <summary>
@@ -1057,9 +1062,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             }
 
             UpdateTimestamps();
-            return HistoryClamped && InsertsOnly()
-                ? await this.WriteWithHistoryClampLiftedAsync(token => base.SaveChangesAsync(token), cancellationToken)
-                : await base.SaveChangesAsync(cancellationToken);
+            var sites = _settlingSites ? null : SitePlacementSettlement.Read(ChangeTracker.Entries());
+            return sites is not null && await SitePlacementSettlement.IsNeededAsync(this, sites, cancellationToken)
+                ? await this.ExecuteInTransactionAsync(async token =>
+                {
+                    var saved = await SaveStampedAsync(token);
+                    await SitePlacementSettlement.SettleAsync(this, sites, token);
+                    return saved;
+                }, ct: cancellationToken)
+                : await SaveStampedAsync(cancellationToken);
         }
         catch
         {
@@ -1071,6 +1082,27 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             ChangeTracker.AutoDetectChangesEnabled = autoDetectChanges;
             if (opened)
                 await Database.CloseConnectionAsync();
+        }
+    }
+
+    private Task<int> SaveStampedAsync(CancellationToken ct) => HistoryClamped && InsertsOnly()
+        ? this.WriteWithHistoryClampLiftedAsync(token => base.SaveChangesAsync(token), ct)
+        : base.SaveChangesAsync(ct);
+
+    private bool _settlingSites;
+
+    /// <summary>Runs <paramref name="work"/>, whose own saves are the settlement of the placements and start no other.</summary>
+    internal async Task<T> WithoutSiteSettlementAsync<T>(Func<Task<T>> work)
+    {
+        var settling = _settlingSites;
+        _settlingSites = true;
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            _settlingSites = settling;
         }
     }
 
@@ -1307,12 +1339,13 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// Whether a save would write nothing to the row of <paramref name="entry"/>, a tracked entity
     /// just assigned to: no property is modified but the update stamps the save itself manages. The
     /// fingerprint the open <see cref="UpstreamFingerprintScope"/> names is applied first, as the save
-    /// applies it, so a row whose fingerprint alone differs is still written.
+    /// applies it, so a row whose fingerprint alone differs is still written. So is a row the write gives a site,
+    /// which the save stores as its placement.
     /// </summary>
     internal static bool WritesNothing(EntityEntry entry)
     {
         ApplyUpstreamFingerprint(entry);
-        return !HasModificationBesideStamps(entry, countFingerprint: true);
+        return entry.Entity is not ISiteSource { InlineSite: not null } && !HasModificationBesideStamps(entry, countFingerprint: true);
     }
 
     private static bool HasModificationBesideStamps(EntityEntry entry, bool countFingerprint)

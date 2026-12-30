@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
 
 namespace Nocturne.Core.Models.V4;
@@ -15,8 +16,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="Bolus"/>
 /// <seealso cref="CalculationType"/>
 [JsonSchemaFlatten]
-public class BolusCalculation : V4RecordBase
+public class BolusCalculation : V4RecordBase, IPersonEditable, IPartlyMarkedEdits
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public string[]? EditedFields { get; set; }
+
     public double? BloodGlucoseInput { get; set; }
 
     /// <summary>

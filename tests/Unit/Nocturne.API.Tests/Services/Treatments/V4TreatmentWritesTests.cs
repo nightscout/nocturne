@@ -76,6 +76,11 @@ public class V4TreatmentWritesTests
             .ReturnsAsync((IEnumerable<Guid> groups, CancellationToken _) => InGroups<CarbIntake>(groups));
         _carbs.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<string> ids, CancellationToken _) => UnderIds<CarbIntake>(ids));
+        var events = new Mock<IDeviceEventRepository>();
+        events.Setup(r => r.GetByIdsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => [.. _stored.OfType<DeviceEvent>().Where(r => ids.Contains(r.Id))]);
+        events.Setup(r => r.GetByLegacyIdsAsync(It.IsAny<IEnumerable<string>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((IEnumerable<string> ids, CancellationToken _) => UnderIds<DeviceEvent>(ids));
         var calculations = new Mock<IBolusCalculationRepository>();
         calculations.Setup(r => r.GetByCorrelationIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IEnumerable<Guid> groups, CancellationToken _) => InGroups<BolusCalculation>(groups));
@@ -113,7 +118,7 @@ public class V4TreatmentWritesTests
         _sender = () => new V4TreatmentWrites(
             _store.Object,
             new LegacyTreatmentRepositories(
-                _boluses.Object, _carbs.Object, Mock.Of<IBGCheckRepository>(), Mock.Of<INoteRepository>(), Mock.Of<IDeviceEventRepository>(),
+                _boluses.Object, _carbs.Object, Mock.Of<IBGCheckRepository>(), Mock.Of<INoteRepository>(), events.Object,
                 Mock.Of<ITempBasalRepository>(), calculations.Object, Mock.Of<IProfileActivationRepository>(),
                 Mock.Of<ISitePlacementRepository>()),
             _sent.Object,
@@ -135,6 +140,8 @@ public class V4TreatmentWritesTests
     {
         if (_stored.FirstOrDefault(r => r.Id == id) is not { } row)
             return null;
+        if (row is DeviceEvent)
+            return LegacyTreatmentTables.ProjectAlone(row);
 
         var group = _stored.Where(r => r.Id == id || (r.CorrelationId is not null && r.CorrelationId == row.CorrelationId)).ToList();
         var dose = row is BolusCalculation calculation ? LegacyTreatmentTables.DoseOf(calculation, group) : row;
@@ -741,6 +748,98 @@ public class V4TreatmentWritesTests
 
         _updates.Should().ContainSingle().Which.Insulin.Should().Be(3);
         _absorbed.Should().ContainSingle().Which.Should().Equal(stayed);
+    }
+
+    /// <summary>A connector can link thousands of foods to its own carbs, none of which goes upstream.</summary>
+    [Fact]
+    public async Task TheFoodOfAConnectorsOwnCarbs_WaitsForNoOtherSend()
+    {
+        var own = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 20, LegacyId = "pump-1", DataSource = "pump-connector" };
+        _connectors.Add(own.Id);
+        var hung = new TaskCompletionSource();
+        _answer = _ => hung.Task;
+        var other = SendAsync(Edited(5), _bolus);
+        var food = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { OnlySent = true };
+        food.CarbsWithFoods[own.Id] = 0;
+
+        await _sender().SendAsync(food).WaitAsync(TimeSpan.FromSeconds(30));
+
+        other.IsCompleted.Should().BeFalse();
+        hung.SetResult();
+        await other;
+        _updates.Should().ContainSingle().Which.Carbs.Should().BeNull();
+    }
+
+    private static DeviceEvent SiteChange(string? source = null) => new()
+    {
+        Id = Guid.CreateVersion7(), Timestamp = At, EventType = DeviceEventType.SiteChange, DataSource = source,
+    };
+
+    /// <summary>No repository reports the event of a site that was written on its own, so the site alone has it sent.</summary>
+    [Fact]
+    public async Task ASiteWrittenOnItsOwn_SendsItsEvent()
+    {
+        var change = SiteChange();
+        var changes = Collecting();
+        changes.IsEmpty.Should().BeTrue();
+
+        changes.SiteWritten(change.Id);
+
+        changes.IsEmpty.Should().BeFalse("a send with nothing in it is not made");
+        await SendAsync(changes, change);
+        _updates.Should().ContainSingle().Which.RecordId.Should().Be(change.Id);
+    }
+
+    /// <summary>An event upstream never accepted gives it nothing new for a site that is not a person's write.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ASiteOfAnEvent_ThatOnlyCorrects_IsSentOnlyWhenUpstreamHoldsTheEvent(bool held)
+    {
+        var change = SiteChange();
+        if (!held)
+            _unsent.Add(change.Id);
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { OnlySent = true };
+        changes.EventsWithSites[change.Id] = 0;
+
+        await SendAsync(changes, change);
+
+        _updates.Select(t => t.RecordId).Should().Equal(held ? [change.Id] : new Guid?[] { });
+    }
+
+    /// <summary>A connector's own carbs leave the send before it waits, and the event of a site stays in it.</summary>
+    [Fact]
+    public async Task TheSiteOfAnEvent_BesideTheFoodOfAConnectorsOwnCarbs_IsSent()
+    {
+        var change = SiteChange();
+        var own = new CarbIntake { Id = Guid.CreateVersion7(), Timestamp = At, Carbs = 20, LegacyId = "pump-1", DataSource = "pump-connector" };
+        _connectors.Add(own.Id);
+        var changes = new V4TreatmentChanges(
+            Mock.Of<IServiceScopeFactory>(), Mock.Of<ITenantAccessor>(), NullLogger<V4TreatmentChanges>.Instance)
+        { OnlySent = true };
+        changes.CarbsWithFoods[own.Id] = 0;
+        changes.EventsWithSites[change.Id] = 0;
+
+        await SendAsync(changes, change, own);
+
+        _updates.Should().ContainSingle().Which.RecordId.Should().Be(change.Id);
+    }
+
+    /// <summary>Another write deletes the event before the send reads it, and that write takes its document away.</summary>
+    [Fact]
+    public async Task TheSiteOfAnEventDeletedSince_SendsNothing()
+    {
+        var changes = Collecting();
+        changes.SiteWritten(Guid.CreateVersion7());
+
+        await SendAsync(changes);
+
+        _updates.Should().BeEmpty();
+        _creates.Should().BeEmpty();
     }
 
     /// <summary>The document sent carries what the app sent again, so the app's own would count that twice.</summary>

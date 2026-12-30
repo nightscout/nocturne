@@ -32,8 +32,17 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
 {
     private const string Phone = "openaps://phone";
 
-    /// <summary>The start of the temp basals, 5 hours ago on a whole minute.</summary>
-    private readonly DateTimeOffset _start = DateTimeOffset.FromUnixTimeSeconds(DateTimeOffset.UtcNow.AddHours(-5).ToUnixTimeSeconds() / 60 * 60);
+    /// <summary>
+    /// The start of the temp basals, 5 hours ago on a whole minute, or 7 when the 2 hours after it would go past
+    /// midnight: a report by the hour gives the mean of the days it covers.
+    /// </summary>
+    private readonly DateTimeOffset _start = StartOn(DateTimeOffset.UtcNow.AddHours(-5));
+
+    private static DateTimeOffset StartOn(DateTimeOffset at)
+    {
+        var minute = DateTimeOffset.FromUnixTimeSeconds(at.ToUnixTimeSeconds() / 60 * 60);
+        return minute.Hour >= 22 ? minute.AddHours(-2) : minute;
+    }
 
     private static readonly TimeSpan Settled = TempBasalOriginCorroborationJob.SettlingDelay + TimeSpan.FromMinutes(1);
 
@@ -397,11 +406,14 @@ public class AapsScheduledRateIntegrationTests(ApiIntegrationTestFixture fixture
         return (Math.Round(days.Sum(d => (double)d!["basal"]!) * 100) / 100, Math.Round(days.Sum(d => (double)d!["bolus"]!) * 100) / 100);
     }
 
+    /// <summary>The units of the whole window. The endpoint averages over the days with data, two when the window crosses midnight.</summary>
     private async Task<(double Basal, double Bolus)> HourlySplitAsync(HttpClient client)
     {
         var statistics = await client.GetFromJsonAsync<JsonObject>("/api/v4/statistics/hourly-insulin-delivery" + Window);
         var hours = statistics!["hours"]!.AsArray();
-        return (Math.Round(hours.Sum(h => (double)h!["basal"]!) * 10) / 10, Math.Round(hours.Sum(h => (double)h!["manualBolus"]!) * 10) / 10);
+        var days = (int)statistics["daysWithData"]!;
+        double Units(string part) => Math.Round(hours.Sum(h => (double)h![part]!) * days, 1);
+        return (Units("basal"), Units("manualBolus"));
     }
 
     private async Task<double> BasalAnalysisAsync(HttpClient client) =>

@@ -58,8 +58,8 @@ internal interface ITreatmentStore
     /// </summary>
     Task<StoredUpload?> GetUploadAsync(string id, CancellationToken ct = default);
 
-    /// <inheritdoc cref="ITreatmentService.GetUploadsAtAsync"/>
-    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(long mills, CancellationToken ct = default);
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetUploadsAtAsync"/>
+    Task<IReadOnlyList<Treatment>> GetUploadsAtAsync(IReadOnlyCollection<long> instants, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetCurrentTreatmentIdAsync"/>
     Task<string> GetCurrentIdAsync(string id, CancellationToken ct = default);
@@ -109,6 +109,9 @@ internal interface ITreatmentStore
     /// <param name="toMills">Inclusive upper bound of the time window (Unix ms).</param>
     /// <param name="ct">The cancellation token.</param>
     Task<IReadOnlyList<Treatment>> GetByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
+
+    /// <inheritdoc cref="IV4ToLegacyProjectionService.GetProjectedTreatmentsAtAsync"/>
+    Task<IReadOnlyList<Treatment>> GetAtAsync(IReadOnlyCollection<long> instants, CancellationToken ct = default);
 
     /// <inheritdoc cref="ITreatmentService.GetDosesByRangeAsync"/>
     Task<IReadOnlyList<Treatment>> GetDosesByRangeAsync(long fromMills, long toMills, CancellationToken ct = default);
