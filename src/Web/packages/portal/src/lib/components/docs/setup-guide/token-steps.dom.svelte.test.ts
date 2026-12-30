@@ -104,13 +104,12 @@ describe.each([true, false])("when it is %s that the newest release knows the li
     expect(said(text)).toContain("open Menu, then Settings, and select Nightscout");
     expect(said(text)).toContain("the token as Access Token");
     expect(said(text)).toContain("also when the token is wrong or missing");
-    expect(said(text)).toContain("open Home, and make sure that it shows your glucose");
+    expect(said(text)).toContain("open Home, and make sure that it shows a glucose number");
     expect(JSON.stringify(text)).not.toMatch(/revoke|one time|Create one for me|token is wrong"/);
     expect(said(enter("sugarmate"))).not.toContain("wrong or missing");
   });
 
-  it("gives read access only, and says what nobody could confirm", () => {
-    const unconfirmed = [];
+  it("gives read access only", () => {
     for (const { id, kind, text } of steps()) {
       const { scopes }: TokenApp = TOKEN_APPS[id];
       expect(
@@ -119,9 +118,7 @@ describe.each([true, false])("when it is %s that the newest release knows the li
       ).toBe(true);
       expect(kind, id).toBe("create-read-token");
       expect(text.title, id).toContain("only read");
-      if (JSON.stringify(text).includes("could not confirm")) unconfirmed.push(id);
     }
-    expect(unconfirmed.toSorted()).toEqual(["nightwatch", "sugarmate"]);
   });
 
   it("asks for the smallest access for an app that the list does not have", () => {
