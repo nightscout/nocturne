@@ -57,7 +57,8 @@ public class SitePlacementRepositoryTests(SitePlacementRepositoryTests.Database 
         return deviceEvent.Id;
     }
 
-    private async Task<Guid> PlacementAsync(Guid tenant, Guid? deviceEvent, DateTime? deletedAt = null)
+    private async Task<Guid> PlacementAsync(Guid tenant, Guid? deviceEvent, DateTime? deletedAt = null, DateTime? placedAt = null,
+        string zone = nameof(BodySite.BackLeftButtock), SitePlacementKind kind = SitePlacementKind.InfusionSite)
     {
         await using var db = Context(tenant);
         var placement = new SitePlacementEntity
@@ -65,10 +66,10 @@ public class SitePlacementRepositoryTests(SitePlacementRepositoryTests.Database 
             Id = Guid.CreateVersion7(),
             TenantId = tenant,
             DeviceEventId = deviceEvent,
-            Timestamp = Now.AddHours(-1),
+            Timestamp = placedAt ?? Now.AddHours(-1),
             DataSource = "aaps",
-            Kind = nameof(SitePlacementKind.InfusionSite),
-            BodySite = nameof(BodySite.BackLeftButtock),
+            Kind = kind.ToString(),
+            BodySite = zone,
             DeletedAt = deletedAt,
         };
         db.SitePlacements.Add(placement);
@@ -83,7 +84,7 @@ public class SitePlacementRepositoryTests(SitePlacementRepositoryTests.Database 
         DataSource = "aaps",
         Kind = SitePlacementKind.InfusionSite,
         BodySite = BodySite.FrontLeftLowerAbdomen,
-        Orientation = Orientation.UpLeft,
+        Arrow = SiteArrow.UpLeft,
     };
 
     private async Task<(List<SitePlacementEntity> Placements, List<DeviceEventEntity> Events)> StoredAsync(Guid tenant)
@@ -103,12 +104,45 @@ public class SitePlacementRepositoryTests(SitePlacementRepositoryTests.Database 
         var live = await PlacementAsync(tenant, asked);
         await PlacementAsync(tenant, other);
         await PlacementAsync(tenant, deleted, Now);
-        await PlacementAsync(tenant, null);
+        await PlacementAsync(tenant, null, placedAt: Now.AddDays(-9));
 
         var read = await Repository(tenant).GetLiveByDeviceEventIdsAsync([asked, deleted]);
 
         read.Should().ContainSingle().Which.Should().Match<SitePlacement>(p => p.Id == live && p.DeviceEventId == asked);
         (await Repository(tenant).GetLiveByDeviceEventIdsAsync([])).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_row_in_a_zone_the_map_dropped_is_found_among_the_other_zones_and_rests_none()
+    {
+        var tenant = await TenantAsync();
+        var dropped = await PlacementAsync(tenant, null, zone: "BackLeftCalf");
+        var other = await PlacementAsync(tenant, null, placedAt: Now.AddHours(-2), zone: nameof(BodySite.Other));
+        await PlacementAsync(tenant, null);
+        var repository = Repository(tenant);
+
+        var read = await repository.GetAsync(new(WithInjections: true, Zone: BodySite.Other), 10, 0, descending: true);
+
+        read.Select(p => (p.Id, p.BodySite, p.RawBodySite)).Should().Equal(
+            (dropped, BodySite.Other, "Back Left Calf"), (other, BodySite.Other, null));
+        (await repository.GetZoneUsesAsync(Now, withInjections: true)).Where(u => u.Zone != BodySite.Other)
+            .Should().ContainSingle().Which.Zone.Should().Be(BodySite.BackLeftButtock);
+    }
+
+    [Fact]
+    public async Task Injections_are_read_counted_and_used_only_for_a_reader_who_may_read_them()
+    {
+        var tenant = await TenantAsync();
+        await PlacementAsync(tenant, null);
+        await PlacementAsync(tenant, null, zone: nameof(BodySite.BackRightButtock), kind: SitePlacementKind.Injection);
+        var repository = Repository(tenant);
+
+        foreach (var (with, expected) in new[] { (true, 2), (false, 1) })
+        {
+            (await repository.GetAsync(new(with), 10, 0, descending: true)).Should().HaveCount(expected);
+            (await repository.CountAsync(new(with))).Should().Be(expected);
+            (await repository.GetZoneUsesAsync(Now, with)).Should().HaveCount(expected);
+        }
     }
 
     [Fact]
@@ -130,7 +164,7 @@ public class SitePlacementRepositoryTests(SitePlacementRepositoryTests.Database 
 
         var (placements, events) = await StoredAsync(tenant);
         placements.Single(p => p.DeviceEventId == added).Should().Match<SitePlacementEntity>(p =>
-            p.BodySite == nameof(BodySite.FrontLeftLowerAbdomen) && p.Orientation == nameof(Orientation.UpLeft) && p.DeletedAt == null);
+            p.BodySite == nameof(BodySite.FrontLeftLowerAbdomen) && p.Arrow == nameof(SiteArrow.UpLeft) && p.DeletedAt == null);
         var movedRow = placements.Single(p => p.DeviceEventId == moved);
         (movedRow.BodySite, movedRow.DataSource)
             .Should().Be((nameof(BodySite.SideRightUpperThigh), "aaps"), "an edit keeps the source the placement was stored with");

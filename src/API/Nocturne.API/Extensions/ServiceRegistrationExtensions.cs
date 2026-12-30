@@ -1199,6 +1199,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<AapsScheduledRateBackfillJob>();
         services.AddScheduledJob<RefoldCutShortPumpModeSpansJob>();
         services.AddScheduledJob<RefoldOverlappingPumpSuspensionsJob>();
+        services.AddScheduledJob<SettleSitePlacementsJob>();
         services.AddScheduledJob<RefoldCareLinkPumpClockSpansJob>();
         services.AddScheduledJob<BackfillAapsPumpModesJob>();
         services.AddScheduledJob<RemoveUnsupportedPumpSuspensionsJob>();
