@@ -987,19 +987,17 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
   }),
 
-  "create-app-token": ({ product: known }) => {
-    return {
-      title: `Create a token for ${known.name}`,
-      body: [
-        "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
-        "Use one token for each app and phone. Then you can stop one and keep the others.",
-      ],
-      device: "here",
-      action: setupAction(known),
-      sees: "The address of your site and the token, each with a button to copy it.",
-      fixes: [LOST_TOKEN()],
-    };
-  },
+  "create-app-token": ({ product: known }) => ({
+    title: `Create a token for ${known.name}`,
+    body: [
+      "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
+      "Use one token for each app and phone. Then you can stop one and keep the others.",
+    ],
+    device: "here",
+    action: setupAction(known),
+    sees: "The address of your site and the token, each with a button to copy it.",
+    fixes: [LOST_TOKEN()],
+  }),
   "create-read-token": ({ product: { id, name } }) => {
     const { body, ...step } = tokenStep(isTokenAppId(id) ? id : undefined, name);
     return {
@@ -1019,7 +1017,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         id === "aaps"
           ? "In AAPS, open Config Builder, then Synchronization, and select NSClient V3. In its settings, enter the address as Nightscout URL and the key as NS access token."
           : untested
-            ? "In LoopFollow, open Menu, then Settings, and select Nightscout. Enter the address of your Nocturne site as URL, and the token as Access Token."
+            ? "After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter the address of your Nocturne site as URL, and the token as Access Token."
             : `In ${name}, open the Nightscout settings. Enter the address of your Nocturne site, and ${key} as the API secret or the token.`,
         ...(sends
           ? [
@@ -1028,7 +1026,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           : []),
         ...(untested
           ? [
-              "The first setup of LoopFollow asks only for the address of the site. Finish it, and then enter the token in these settings.",
+              "The first setup asks only for the address, and not for the token.",
               "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows a glucose number.",
             ]
           : []),
@@ -1040,12 +1038,15 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
           ? "The therapy settings did not change. You can enter the old address and secret again at any time."
           : undefined,
       fixes: [
-        {
-          problem: untested
-            ? "LoopFollow shows no glucose"
-            : `${name} says that the secret or the token is wrong`,
-          fix: "Copy it again. Make sure that there is no space before or after it.",
-        },
+        untested
+          ? {
+              problem: "LoopFollow shows no glucose",
+              fix: "Open Menu, then Settings, and select Nightscout. Copy the token to Access Token again. Make sure that there is no space before or after it.",
+            }
+          : {
+              problem: `${name} says that the secret or the token is wrong`,
+              fix: "Copy it again. Make sure that there is no space before or after it.",
+            },
         {
           problem: "I cannot find the Nightscout settings",
           fix: `They can have a different place in some versions. The documentation of ${name} shows it.`,
