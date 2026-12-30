@@ -410,6 +410,35 @@ describe("setup closed during the import", () => {
     expect(button("Try again").element().getBoundingClientRect().top).toBeGreaterThan(bottom);
   });
 
+  it("keeps the button to the Nightscout step in its card at 320 px, in a longer language too", async () => {
+    await page.viewport(320, 700);
+    site.connectors = { nightscout: true };
+    site.runs = [{ id: "job-1", state: MigrationJobState.Failed }];
+    site.failureCause = MigrationFailureCause.ApiSecretRejected;
+    await open();
+    const source = button("Check the Nightscout address and API secret");
+    await expect.element(source).toBeVisible();
+    const element = source.element() as HTMLElement;
+    const overflow = () => {
+      const around = element.parentElement!.getBoundingClientRect();
+      const { left, right } = element.getBoundingClientRect();
+      return Math.max(
+        around.left - left,
+        right - around.right,
+        element.scrollWidth - element.clientWidth
+      );
+    };
+
+    expect(overflow()).toBeLessThanOrEqual(0);
+    element.textContent = "Adresse und API-Schlüssel von Nightscout überprüfen";
+    expect(overflow()).toBeLessThanOrEqual(0);
+
+    await page.viewport(1280, 900);
+    expect(element.getBoundingClientRect().height).toBe(
+      button("Try again").element().getBoundingClientRect().height
+    );
+  });
+
   it("goes to the Nightscout step after a refused secret, and starts again from there", async () => {
     site.connectors = { nightscout: true };
     site.runs = [{ id: "job-1", state: MigrationJobState.Failed }];

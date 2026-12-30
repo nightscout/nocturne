@@ -325,7 +325,7 @@
   </div>
   {#if atSource && onChangeSource}
     <div class="mt-4 flex justify-center">
-      <Button variant="outline" onclick={onChangeSource}>
+      <Button variant="outline" size="wrap" onclick={onChangeSource}>
         Check the Nightscout address and API secret
       </Button>
     </div>
