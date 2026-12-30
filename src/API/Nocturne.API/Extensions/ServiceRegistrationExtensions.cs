@@ -113,6 +113,12 @@ namespace Nocturne.API.Extensions;
 public static class ServiceRegistrationExtensions
 {
     /// <summary>
+    /// Rate-limiting policy for the token endpoint, but for the refresh requests that <see cref="RefreshRequestLimiter"/>
+    /// counts, and for introspection.
+    /// </summary>
+    public const string OAuthTokenRateLimitPolicy = "oauth-token";
+
+    /// <summary>
     /// Rate-limiting policy for the documentation endpoints, which are mapped rather than
     /// controller actions and so cannot carry the attribute.
     /// </summary>
@@ -144,8 +150,7 @@ public static class ServiceRegistrationExtensions
     /// </summary>
     internal static readonly (string Policy, Func<HttpContext, string> PartitionKey, int PermitLimit, TimeSpan Window)[] FixedWindowPolicies =
     [
-        // The token endpoint, but for its refresh requests (RefreshRequestLimiter), and introspection.
-        ("oauth-token", ClientRateLimitKey.Resolve, 30, TimeSpan.FromMinutes(1)),
+        (OAuthTokenRateLimitPolicy, ClientRateLimitKey.Resolve, 30, TimeSpan.FromMinutes(1)),
         ("oauth-device", ClientRateLimitKey.Resolve, 10, TimeSpan.FromMinutes(1)),
         // RFC 7591 Dynamic Client Registration.
         ("oauth-register", ClientRateLimitKey.Resolve, 10, TimeSpan.FromHours(1)),
@@ -578,7 +583,7 @@ public static class ServiceRegistrationExtensions
             {
                 options.AddPolicy(
                     policy,
-                    context => RefreshRequestLimitMiddleware.HasCounted(context)
+                    context => policy == OAuthTokenRateLimitPolicy && RefreshRequestLimitMiddleware.HasCounted(context)
                         ? RateLimitPartition.GetNoLimiter(nameof(RefreshRequestLimiter))
                         : RateLimitPartition.GetFixedWindowLimiter(
                             partitionKey: partitionKeys[policy](context),

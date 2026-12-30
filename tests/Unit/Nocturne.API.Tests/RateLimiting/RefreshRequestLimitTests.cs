@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ApplicationParts;
 using Microsoft.AspNetCore.Mvc.Controllers;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -40,6 +41,7 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
     private const string AddressHeader = "X-Test-Address";
 
     private readonly RecordingLogs _logs = new();
+    private readonly SemaphoreSlim _ended = new(0);
     private IHost _host = null!;
     private HttpClient _client = null!;
 
@@ -48,8 +50,12 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
         _host = await new HostBuilder()
             .ConfigureLogging(logging => logging.SetMinimumLevel(LogLevel.Trace).AddProvider(_logs))
             .ConfigureWebHost(web => web
-                .UseKestrel()
-                .UseUrls("http://127.0.0.1:0")
+                .UseKestrel(options =>
+                {
+                    ApiKestrelLimits.Configure(options);
+                    options.Listen(IPAddress.Loopback, 0);
+                    options.Listen(IPAddress.Loopback, 0, listen => listen.Protocols = HttpProtocols.Http2);
+                })
                 .ConfigureServices(services =>
                 {
                     services.AddRequestDecompression();
@@ -62,10 +68,17 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
                 })
                 .Configure(app =>
                 {
-                    app.Use((context, next) =>
+                    app.Use(async (context, next) =>
                     {
                         context.SetClientAddress(IPAddress.Parse(context.Request.Headers[AddressHeader].ToString()));
-                        return next(context);
+                        try
+                        {
+                            await next(context);
+                        }
+                        finally
+                        {
+                            _ended.Release();
+                        }
                     });
                     app.UseRouting();
                     app.UseRequestDecompression();
@@ -74,7 +87,7 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
                     app.UseEndpoints(endpoints => endpoints.MapControllers());
                 }))
             .StartAsync();
-        _client = new HttpClient { BaseAddress = Address };
+        _client = new HttpClient { BaseAddress = Address() };
     }
 
     public async Task DisposeAsync()
@@ -84,8 +97,8 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
         _host.Dispose();
     }
 
-    private Uri Address =>
-        new(_host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.Single());
+    private Uri Address(bool http2 = false) =>
+        new(_host.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.ElementAt(http2 ? 1 : 0));
 
     private static string Refresh(string token) => $"grant_type=refresh_token&refresh_token={token}&client_id=widget";
 
@@ -200,6 +213,7 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
         "grant_type=refresh_token&refresh_token=N&request%5Bgrant_type%5D=authorization_code&request%5Bcode%5D=a",
         "grant_type=refresh_token&refresh_token=N&request.refresh_token=other",
         "grant_type[]=refresh_token&refresh_token=N",
+        "Request=x&grant_type=refresh_token&refresh_token=N",
         "grant_type=refresh_token&refresh_token=N" + string.Concat(Enumerable.Repeat("&a=b", 20)),
         "grant_type=refresh_token&refresh_token=N&pad=" + new string('x', RefreshRequestBody.MaxBytes),
     };
@@ -242,6 +256,27 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
         { true, 200_000 },
     };
 
+    [Fact]
+    public async Task The_endpoint_still_reads_the_whole_body_over_http2()
+    {
+        foreach (var padding in new[] { 10, 200_000 })
+        {
+            var token = "t" + new string('p', padding);
+            using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(Address(http2: true), "token"))
+            {
+                Version = HttpVersion.Version20,
+                VersionPolicy = HttpVersionPolicy.RequestVersionExact,
+                Content = new Trickle(Encoding.ASCII.GetBytes(Refresh(token))),
+                Headers = { { AddressHeader, Phone } },
+            };
+            using var response = await _client.SendAsync(request);
+
+            (await response.Content.ReadAsStringAsync()).Should().Be($"refresh_token|{token}|widget");
+        }
+
+        TrackedTokens().Should().Equal(HashUtils.Sha256Hex("t" + new string('p', 10)));
+    }
+
     [Theory]
     [MemberData(nameof(Bodies))]
     public async Task The_endpoint_still_reads_the_whole_body(bool chunked, int padding)
@@ -268,10 +303,9 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
     [Fact]
     public async Task A_compressed_refresh_is_counted_by_its_token_and_a_large_one_is_not_read_to_its_end()
     {
-        (await AdmittedAsync(1, _ => Refresh("plain"))).Should().Be(1);
-        using (var small = await SendAsync(Gzip(Refresh("plain"))))
-            small.StatusCode.Should().Be(HttpStatusCode.OK);
-        TrackedTokens().Should().ContainSingle();
+        using (var small = await SendAsync(Gzip(Refresh("packed"))))
+            (await small.Content.ReadAsStringAsync()).Should().Be("refresh_token|packed|widget");
+        TrackedTokens().Should().Equal(HashUtils.Sha256Hex("packed"));
 
         var bomb = new DefaultHttpContext();
         var endless = new CountingZeros();
@@ -299,16 +333,44 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
     [Fact]
     public async Task A_body_that_breaks_off_counts_for_no_token()
     {
-        using (var socket = new TcpClient())
+        using (await HalfARequestAsync())
         {
-            await socket.ConnectAsync(Address.Host, Address.Port);
-            await socket.GetStream().WriteAsync(Encoding.ASCII.GetBytes(
-                $"POST /token HTTP/1.1\r\nHost: x\r\n{AddressHeader}: {Phone}\r\n"
-                + "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 500\r\n\r\ngrant_type=refresh_token&refresh_token=half"));
         }
+
+        (await _ended.WaitAsync(TimeSpan.FromSeconds(30))).Should().BeTrue("the server is done with the broken request");
 
         (await StatusAsync(Refresh("whole"))).Should().Be(HttpStatusCode.OK);
         TrackedTokens().Should().Equal(HashUtils.Sha256Hex("whole"));
+    }
+
+    /// <summary>Without its own patience the peek would hold each of these for the minute the server allows.</summary>
+    [Fact]
+    public async Task A_body_that_never_ends_is_soon_counted_by_the_limit_of_the_other_requests()
+    {
+        var sockets = await Task.WhenAll(Enumerable.Range(0, CodePermitLimit + 1).Select(_ => HalfARequestAsync()));
+        try
+        {
+            var answers = sockets.Select(s => new StreamReader(s.GetStream()).ReadLineAsync()).ToList();
+            var first = await (await Task.WhenAny(answers)).WaitAsync(RefreshRequestBody.Patience * 4);
+
+            first.Should().Contain("429");
+            answers.Count(a => a.IsCompleted).Should().Be(1, "the endpoint waits for the body of the others, as it did");
+        }
+        finally
+        {
+            foreach (var socket in sockets)
+                socket.Dispose();
+        }
+    }
+
+    private async Task<TcpClient> HalfARequestAsync()
+    {
+        var socket = new TcpClient();
+        await socket.ConnectAsync(Address().Host, Address().Port);
+        await socket.GetStream().WriteAsync(Encoding.ASCII.GetBytes(
+            $"POST /token HTTP/1.1\r\nHost: x\r\n{AddressHeader}: {Phone}\r\n"
+            + "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: 500\r\n\r\ngrant_type=refresh_token&refresh_token=half"));
+        return socket;
     }
 
     [Fact]
@@ -320,7 +382,7 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
             .Where(m => m.GetCustomAttribute<LimitRefreshesByTokenAttribute>() is not null)
             .Should().ContainSingle().Which.Should().BeSameAs(typeof(OAuthController).GetMethod(nameof(OAuthController.Token)));
         typeof(OAuthController).GetMethod(nameof(OAuthController.Token))!
-            .GetCustomAttribute<EnableRateLimitingAttribute>()!.PolicyName.Should().Be("oauth-token");
+            .GetCustomAttribute<EnableRateLimitingAttribute>()!.PolicyName.Should().Be(ServiceRegistrationExtensions.OAuthTokenRateLimitPolicy);
     }
 
     /// <summary>The keys the token limiter holds memory for. The runtime offers no count of them.</summary>
@@ -416,12 +478,12 @@ public sealed class RefreshRequestLimitTests : IAsyncLifetime
 public sealed class TokenEchoController : ControllerBase
 {
     [HttpPost("token")]
-    [EnableRateLimiting("oauth-token")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.OAuthTokenRateLimitPolicy)]
     [LimitRefreshesByToken]
     [Consumes("application/x-www-form-urlencoded")]
     public string Token([FromForm] OAuthTokenRequest request) => $"{request.GrantType}|{request.RefreshToken}|{request.ClientId}";
 
     [HttpPost("introspect")]
-    [EnableRateLimiting("oauth-token")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.OAuthTokenRateLimitPolicy)]
     public string Introspect() => "";
 }

@@ -15,13 +15,19 @@ internal static class RefreshRequestBody
     /// <summary>Far above a refresh request, whose token is under 100 characters.</summary>
     internal const int MaxBytes = 8 * 1024;
 
+    /// <summary>
+    /// How long to wait for the rest of a body. Nothing counts the request until then, and the server itself allows a
+    /// client a minute to send one.
+    /// </summary>
+    internal static readonly TimeSpan Patience = TimeSpan.FromSeconds(5);
+
     private const int MaxFields = 16;
     private const string GrantType = "grant_type";
     private const string RefreshToken = "refresh_token";
 
     /// <summary>
     /// The refresh token of <paramref name="request"/>, or null for a request that is no refresh or not plainly one:
-    /// a large, malformed or oddly encoded body, or a field that is missing, empty or sent twice.
+    /// a large, slow, malformed or oddly encoded body, or a field that is missing, empty or sent twice.
     /// </summary>
     public static async Task<string?> PeekTokenAsync(HttpRequest request, CancellationToken ct)
     {
@@ -45,11 +51,14 @@ internal static class RefreshRequestBody
         && (!type.Charset.HasValue || HeaderUtilities.RemoveQuotes(type.Charset).Equals("utf-8", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>
-    /// The whole body, or null when it is over <see cref="MaxBytes"/>. Nothing is consumed, so the next reader of the
+    /// The whole body, or null when it is over <see cref="MaxBytes"/> or takes over <see cref="Patience"/>. Nothing is consumed, so the next reader of the
     /// pipe gets every byte.
     /// </summary>
     private static async Task<byte[]?> PeekAsync(PipeReader reader, CancellationToken ct)
     {
+        // Not a cancelled token, which would end the pipe for the endpoint as well.
+        using var patience = new CancellationTokenSource(Patience);
+        await using var stop = patience.Token.Register(reader.CancelPendingRead);
         while (true)
         {
             var read = await reader.ReadAsync(ct);
@@ -69,8 +78,9 @@ internal static class RefreshRequestBody
             ValueCountLimit = MaxFields,
         }.ReadFormAsync(ct);
 
-        // Model binding also reads a field from "request.grant_type" and "request[grant_type]", before the plain name.
-        return !form.Keys.Any(name => name.AsSpan().ContainsAny('.', '['))
+        // With a field of the name of its parameter, "request", "request.grant_type" or "request[grant_type]", the
+        // endpoint binds the names under it in place of the plain ones.
+        return !form.Keys.Any(name => name.Equals("request", StringComparison.OrdinalIgnoreCase) || name.AsSpan().ContainsAny('.', '['))
             && Only(form, GrantType) is { } grantType
             && EnumWireNames<OAuthTokenGrantType>.Parse(grantType) == OAuthTokenGrantType.RefreshToken
                 ? Only(form, RefreshToken)

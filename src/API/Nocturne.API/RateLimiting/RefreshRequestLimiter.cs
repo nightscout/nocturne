@@ -17,7 +17,7 @@ namespace Nocturne.API.RateLimiting;
 /// for a retry on a bad connection.
 /// </para>
 /// <para>
-/// A request refused for its token costs the address nothing, or one phone in a loop would sign out its neighbors. A
+/// A request refused for its token costs the address nothing, or one phone in a loop would stop the refreshes of its neighbors until the window ends. A
 /// request refused for its address is not looked up by its token, so invented tokens leave at most
 /// <see cref="AddressPermitLimit"/> entries for each address and window. Requests in flight at the same moment can
 /// add a few. The limiter drops an entry some seconds after its window ends.
@@ -41,7 +41,7 @@ public sealed class RefreshRequestLimiter : IDisposable
 
     /// <summary>Takes one refresh from the allowance of the token and of the address, or returns the refusal of one.</summary>
     /// <param name="address">The client address, reduced to its partition.</param>
-    /// <param name="refreshToken">The refresh token, which only its hash is kept of.</param>
+    /// <param name="refreshToken">The refresh token. Only its hash is kept.</param>
     public RateLimitLease Acquire(string address, string refreshToken)
     {
         var hasRoom = _addresses.AttemptAcquire(address, permitCount: 0);
@@ -79,7 +79,7 @@ public sealed class RefreshRequestLimitMiddleware(RequestDelegate next, RefreshR
 {
     private static readonly object Counted = new();
 
-    /// <summary>Whether <see cref="RefreshRequestLimiter"/> admitted the request, so that no policy counts it again.</summary>
+    /// <summary>Whether <see cref="RefreshRequestLimiter"/> admitted the request, so that the policy of the endpoint does not count it again.</summary>
     public static bool HasCounted(HttpContext context) => context.Items.ContainsKey(Counted);
 
     public async Task InvokeAsync(HttpContext context)
