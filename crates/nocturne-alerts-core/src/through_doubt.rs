@@ -95,12 +95,13 @@ impl Rest {
         }
     }
 
-    /// The record an unanswered excursion leaves.
-    pub(crate) fn record(&self) -> Option<ThroughDoubt> {
+    /// The record an unanswered excursion leaves, after `last`.
+    pub(crate) fn record(&self, last: Option<ThroughDoubt>) -> Option<ThroughDoubt> {
         self.reading.map(|(at, mgdl)| ThroughDoubt {
             rule: self.rule,
             at,
             mgdl,
+            before: last.and_then(|last| last.before(at)),
             answered_mgdl: None,
             worse: false,
             broken: false,
@@ -149,6 +150,9 @@ pub struct ThroughDoubt {
     /// The newest usable reading on which the rest of the rule was true.
     at: DateTime<Utc>,
     mgdl: Decimal,
+    /// The reading judged before that one, which an answer that reached the
+    /// host late can be to.
+    before: Option<(DateTime<Utc>, Decimal)>,
     /// The glucose of the latest answer.
     answered_mgdl: Option<Decimal>,
     /// The glucose got worse while the root was not true.
@@ -170,9 +174,10 @@ impl ThroughDoubt {
         now: DateTime<Utc>,
     ) -> Self {
         let unsure = |from| since_anchor(now.signed_duration_since(from)).is_err();
+        let old = |at| now.signed_duration_since(at) > LONG_GAP;
         let long = match rest.reading {
-            Some((to, _)) => Gap { from: self.at, to }.is_long(arrivals, now),
-            None => now.signed_duration_since(self.at) > LONG_GAP,
+            Some((to, _)) => Gap { from: self.at, to }.is_long(arrivals, now) || old(to),
+            None => old(self.at),
         };
         let failed = rest.truth.is_false()
             || (rest.truth.is_true() && rest.reading.is_none())
@@ -188,6 +193,7 @@ impl ThroughDoubt {
             rule: rest.rule,
             at: if unsure(self.at) { at.min(now) } else { at },
             mgdl,
+            before: rest.reading.map_or(self.before, |(at, _)| self.before(at)),
             answered_mgdl: Some(answered),
             worse: self.worse
                 || rest
@@ -207,13 +213,29 @@ impl ThroughDoubt {
         self.worse
     }
 
-    /// After an answer given at `now`. One given before the reading was not
-    /// an answer to it.
+    /// The reading judged before one at `at`.
+    fn before(&self, at: DateTime<Utc>) -> Option<(DateTime<Utc>, Decimal)> {
+        if at > self.at {
+            Some((self.at, self.mgdl))
+        } else {
+            self.before
+        }
+    }
+
+    /// After an answer given at `now`, which is to the newest reading judged by
+    /// then. With none known, nobody can say that the glucose is not worse.
     pub(crate) fn answered(self, now: DateTime<Utc>) -> Self {
+        let seen = if now >= self.at {
+            Some(self.mgdl)
+        } else {
+            self.before
+                .filter(|&(at, _)| now >= at)
+                .map(|(_, mgdl)| mgdl)
+        };
         ThroughDoubt {
-            answered_mgdl: Some(self.mgdl),
-            worse: false,
-            broken: now < self.at,
+            answered_mgdl: seen.or(Some(self.mgdl)),
+            worse: seen.is_none(),
+            broken: false,
             ..self
         }
     }
@@ -259,6 +281,12 @@ impl ThroughDoubt {
         o.insert("rule".into(), format!("{:016x}", self.rule).into());
         o.insert("at".into(), format_instant(self.at).into());
         o.insert("mgdl".into(), number(self.mgdl));
+        if let Some((at, mgdl)) = self.before {
+            o.insert(
+                "before".into(),
+                json!({ "at": format_instant(at), "mgdl": number(mgdl) }),
+            );
+        }
         if let Some(mgdl) = self.answered_mgdl {
             o.insert("answered_mgdl".into(), number(mgdl));
         }
@@ -303,6 +331,10 @@ impl ThroughDoubt {
             rule: fingerprint,
             at: instant(wire.at)?,
             mgdl: decimal_from_number(&wire.mgdl)?,
+            before: match &wire.before {
+                Some(b) => Some((instant(b.at)?, decimal_from_number(&b.mgdl)?)),
+                None => None,
+            },
             answered_mgdl: match &wire.answered_mgdl {
                 Some(n) => Some(decimal_from_number(n)?),
                 None => None,
@@ -320,6 +352,8 @@ struct WireThroughDoubt {
     at: DateTime<Utc>,
     mgdl: Number,
     #[serde(default)]
+    before: Option<WireJudged>,
+    #[serde(default)]
     answered_mgdl: Option<Number>,
     #[serde(default)]
     worse: bool,
@@ -327,6 +361,12 @@ struct WireThroughDoubt {
     broken: bool,
     #[serde(default)]
     answer: Option<WireAnswer>,
+}
+
+#[derive(Deserialize)]
+struct WireJudged {
+    at: DateTime<Utc>,
+    mgdl: Number,
 }
 
 #[derive(Deserialize)]

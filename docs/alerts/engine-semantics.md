@@ -2597,10 +2597,11 @@ Any other word is an error in the `evaluate` envelope. A host that does not send
 has no `temp_basal` leaf, evaluate exactly as they do without this section: nothing below is read,
 decided, stored or reported.
 
-**Leaving the doubt aside.** When the root is unknown and `on_unknown` is `hold`, the body is evaluated once
+**Leaving the doubt aside.** When the root is unknown and `on_unknown` is not `not_met`, the body is evaluated once
 more from the timers as they were before the evaluation, with each `temp_basal` leaf that is unknown read
 as false. A leaf that knows its answer keeps it, so of a temporary basal whose scheduled rate alone is
-missing the `rate` leaves still count. Only a **true** second answer stands: the evaluation is then one
+missing the `rate` leaves still count. Only a **true** second answer under `hold`
+stands: the evaluation is then one
 whose root is true, `temp_basal_aside: true` says why, and it ends a hold and opens, continues or resumes
 as any other. Any other second answer leaves the rule held. So a doubt alone neither raises "high, and the
 temporary basal is over 1 U/h" nor ends an alert.
@@ -2628,14 +2629,16 @@ acknowledgement or a snooze) outlasts that close, on the evidence of a record th
 | `rule` | the fingerprint of the rule as it was judged (below) |
 | `at` | the time of the newest usable reading on which the rest of the rule was found true |
 | `mgdl` | the glucose of that reading |
+| `before` | the reading judged before that one, its `at` and `mgdl`; absent when there is none |
 | `answered_mgdl` | the `mgdl` of the latest answer; absent while there is none |
 | `worse` | the glucose got worse since the answer, and the answer has not ended yet; absent when not |
 | `broken` | the answer cannot outlast the excursion; absent when it can |
 | `answer` | with no excursion open only: the lifecycle fields the closed one had (§6.5.1), but `silenced_since` and `watched_until` |
 
-`tracker_act` that records an acknowledgement or a snooze sets `answered_mgdl` to `mgdl`; an extension of a
-snooze is no answer of a person and does not. An acknowledgement or a snooze given before `at`, which reached
-the host late, is `broken`: the person had not seen that glucose. Any other clears `worse` and `broken`. The next evaluation sets
+`tracker_act` that records an acknowledgement or a snooze sets `answered_mgdl` to the glucose of the newest reading
+judged by the time it was given, and clears `worse` and `broken`. That is `mgdl`, or `before` for one that reached the host after the next reading was
+judged. One given before both sets `worse`, since what the person saw is not known. An extension of a
+snooze is no answer of a person and sets nothing. The next evaluation sets
 `answered_mgdl` for an answer that a host stored without `tracker_act`. A host that itself acknowledges an alert that nobody
 answered, as an `info` one, does not send `temp_basal_unknown` for its rule.
 
@@ -2650,7 +2653,7 @@ It is `broken` when any of these is so:
 - the rest is false;
 - the rest is true, but without such a reading, or with no side (below);
 - the stretch from `at` to the reading, or to `now` without one, is over `LONG_GAP` (30 minutes), `arrivals`
-  filling it as they fill any gap;
+  filling it as they fill any gap, or the reading itself is older than that;
 - `at` or the acknowledgement is more than the tolerance ahead of `now` (§5.4);
 - the fingerprint is another.
 
@@ -2672,13 +2675,14 @@ says, and is still compared.
 *A close* through hysteresis, with an answer and a record that is neither `worse` nor `broken`, moves the lifecycle into
 `answer`. So does the same close without an evaluation (`tracker_close_elapsed_hysteresis`) and in a held one,
 on the record as the last evaluation left it. Every other close (auto-resolve, manual, a rule turned off, the hold's bound)
-removes the record.
+removes the record, and so does a force-close with none open. A rule turned off and on without one is seen by its
+`enabled_at`, which a host that sends `temp_basal_unknown` has to send.
 
 *With no excursion open*, either mark removes the record, and so do two more things: the auto-resolve tree, evaluated in
 these evaluations at its own root and with its own timers, being true, since it says that the alert is over; and the end of a snooze with nothing acknowledged.
 
-*The next opening* takes the answer only when the root itself was unknown and the rest is true: only the
-doubt opened it. The new excursion has its own ordinal and the lifecycle in `answer`, the
+*The next opening* takes the answer only when the root itself was unknown, the second answer is true, and the rest is true:
+only the doubt opened it. The new excursion has its own ordinal and the lifecycle in `answer`, the
 result carries `answer_kept: true`, and the host raises it without sending anything, as it settles a silent
 one. It starts no repeat clock. `watched_until` starts at the record's `at` when it is acknowledged. A
 supersession is decided as for any opening. Any other opening, one with the basal known to be under the

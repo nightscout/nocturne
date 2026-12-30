@@ -518,6 +518,7 @@ impl ExcursionTracker {
         let Some(state) = self.states.get_mut(&rule_id) else {
             return Transition::none();
         };
+        state.through_doubt = None;
         let Some(excursion) = state.active_excursion else {
             return Transition::none();
         };
@@ -527,7 +528,6 @@ impl ExcursionTracker {
         state.active_excursion = None;
         state.hysteresis_started_at = None;
         state.lifecycle = Lifecycle::default();
-        state.through_doubt = None;
         state.touch(now);
         Transition {
             kind: TransitionType::ExcursionClosed,
@@ -540,8 +540,9 @@ impl ExcursionTracker {
 
     /// Applies a lifecycle action to the rule's open excursion
     /// (engine-semantics.md §6.5), reading the rule's `renotify`. Only the
-    /// lifecycle changes: the state machine's fields, `updated_at` among them,
-    /// are left as they are. A rule with no excursion open refuses it.
+    /// lifecycle changes, and the glucose the answer is to in
+    /// [`TrackerState::through_doubt`]: the state machine's fields,
+    /// `updated_at` among them, are left as they are. A rule with no excursion open refuses it.
     pub fn act(
         &mut self,
         rule_id: Uuid,
@@ -652,7 +653,7 @@ impl ExcursionTracker {
             .get_mut(&rule_id)
             .filter(|s| s.open().is_some() && !s.lifecycle.is_answered())
         {
-            state.through_doubt = rest.record();
+            state.through_doubt = rest.record(state.through_doubt);
         }
     }
 

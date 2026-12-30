@@ -606,7 +606,7 @@ pub fn evaluate_parsed_rule(
 /// A rule body's truth for one tick.
 pub(crate) struct BodyOutcome {
     pub(crate) root: Truth,
-    /// The root itself was unknown, whatever left the doubt aside.
+    /// The root itself was unknown, and true with the doubt left aside.
     pub(crate) doubted: bool,
     /// A doubt was left aside, which made the root true.
     pub(crate) aside: bool,
@@ -639,7 +639,7 @@ pub(crate) fn evaluate_body(
 ) -> BodyOutcome {
     let wire = rule.condition_type.name();
     let leaves_aside = rule.temp_basal_unknown.is_some()
-        && rule.on_unknown == OnUnknown::Hold
+        && rule.on_unknown != OnUnknown::NotMet
         && reads_temp_basal(body);
     let before = leaves_aside.then(|| timers.scratch(rule.id));
     let mut env = rule_env(rule, ctx, now, timers)
@@ -648,13 +648,17 @@ pub(crate) fn evaluate_body(
     env.nodes = Some(Vec::new());
     let (known_root, known_unknown) = eval_payload_unknown(body.payload(), wire, &mut env);
     let (mut root, mut unknown) = (known_root, known_unknown);
+    let mut doubted = false;
+    let mut aside_anomaly = ClockAnomalies::default();
     if let Some(before) = before.filter(|_| known_root.is_unknown()) {
         let mut second = before.scratch(rule.id);
         let mut aside = rule_env(rule, ctx, now, &mut second)
             .with_first_evaluation_bound(first_evaluation_bound)
             .with_excursion_open(excursion_open);
         aside.temp_basal = TempBasalReading::DoubtAside;
-        if eval_payload(body.payload(), wire, &mut aside).is_true() {
+        doubted = eval_payload(body.payload(), wire, &mut aside).is_true();
+        aside_anomaly = aside.into_clock_anomaly();
+        if doubted && rule.on_unknown == OnUnknown::Hold {
             root = Truth::True;
             unknown = UnknownFacts::default();
         }
@@ -704,10 +708,11 @@ pub(crate) fn evaluate_body(
         blocking.sort_unstable();
         blocking.dedup();
     }
-    let clock_anomaly = env.into_clock_anomaly();
+    let mut clock_anomaly = env.into_clock_anomaly();
+    clock_anomaly.merge(aside_anomaly);
     BodyOutcome {
         root,
-        doubted: known_root.is_unknown(),
+        doubted,
         aside: known_root.is_unknown() && root.is_true(),
         unknown,
         leaves,
