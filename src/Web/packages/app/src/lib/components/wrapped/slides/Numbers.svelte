@@ -270,7 +270,7 @@
   }
   .tick {
     font-size: 3.4px;
-    fill: color-mix(in oklab, var(--story-ink) 60%, transparent);
+    fill: color-mix(in oklab, var(--story-ink) 70%, transparent);
   }
   .year-centre {
     position: absolute;
