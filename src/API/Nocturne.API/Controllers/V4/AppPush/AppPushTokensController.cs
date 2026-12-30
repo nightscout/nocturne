@@ -87,10 +87,6 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
     private async Task<ActionResult<AppPushTokenRegistration>> RegisterAsync(
         AppPushTokenRequest request, Guid? replaces, CancellationToken ct)
     {
-        if (!rules.Allows(request.AppId))
-            return this.ProblemWithCode(
-                AppNotAllowedCode, "This server accepts no push tokens from this app.", StatusCodes.Status400BadRequest);
-
         var write = new AppPushTokenWrite
         {
             Kind = request.Kind,
@@ -99,7 +95,10 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
             Environment = request.Environment,
             AppId = request.AppId,
         };
-        var (outcome, token) = await rules.RegisterAsync(Owner(), write, replaces, ct);
+        if (await rules.RegisterAsync(Owner(), write, replaces, ct) is not var (outcome, token))
+            return this.ProblemWithCode(
+                AppNotAllowedCode, "This server accepts no push tokens from this app.", StatusCodes.Status400BadRequest);
+
         return outcome switch
         {
             AppPushTokenOutcome.Registered => Ok(new AppPushTokenRegistration

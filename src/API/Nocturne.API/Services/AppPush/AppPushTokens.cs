@@ -16,11 +16,13 @@ public sealed class AppPushTokens(IAppPushTokenRepository tokens, IOptionsMonito
     /// <summary>Whether this server sends pushes. Nothing sends them yet.</summary>
     public static bool CanSend => false;
 
-    /// <summary>Whether the operator lets the app <paramref name="appId"/> register tokens.</summary>
-    public bool Allows(string appId) => options.CurrentValue.AllowedAppIds.Contains(appId, StringComparer.Ordinal);
-
-    /// <inheritdoc cref="IAppPushTokenRepository.RegisterAsync"/>
-    public Task<(AppPushTokenOutcome Outcome, AppPushTokenRecord? Token)> RegisterAsync(
+    /// <summary>
+    /// <see cref="IAppPushTokenRepository.RegisterAsync"/> for an app the operator allowed. Null for any other app, and
+    /// nothing is stored.
+    /// </summary>
+    public async Task<(AppPushTokenOutcome Outcome, AppPushTokenRecord? Token)?> RegisterAsync(
         AppPushOwner owner, AppPushTokenWrite write, Guid? replaces, CancellationToken ct) =>
-        tokens.RegisterAsync(owner, write, replaces, MaxPerGrantAndKind, ct);
+        options.CurrentValue.AllowedAppIds.Contains(write.AppId, StringComparer.Ordinal)
+            ? await tokens.RegisterAsync(owner, write, replaces, MaxPerGrantAndKind, ct)
+            : null;
 }
