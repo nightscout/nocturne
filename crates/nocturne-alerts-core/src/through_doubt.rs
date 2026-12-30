@@ -118,11 +118,12 @@ impl Rest {
             judged_at: last.map_or(now, |last| last.judged_at(at, mgdl, now)),
             before: last
                 .filter(|last| {
-                    !Gap {
-                        from: last.at,
-                        to: at,
-                    }
-                    .is_long(arrivals, now)
+                    !last.broken
+                        && !Gap {
+                            from: last.at,
+                            to: at,
+                        }
+                        .is_long(arrivals, now)
                 })
                 .and_then(|last| last.before(at, mgdl)),
             answered_mgdl: None,
