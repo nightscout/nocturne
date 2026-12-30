@@ -118,3 +118,83 @@ describe("an HbA1c zone's colour as a line", () => {
     });
   });
 });
+
+describe("the field of the current glucose", () => {
+  const FIELDS = [...RANGES, "old", "none", "unset"] as const;
+  const isLight = ({ classes, island }: { classes: string; island: boolean }) =>
+    !island && !/\b(dark|nightscout-theme)\b/.test(classes);
+
+  /** The lightness, chroma and hue of a colour expression, before the screen's gamut limits it. */
+  function oklch(color: string, host: Element): number[] {
+    const probe = document.createElement("span");
+    probe.style.color = `oklch(from ${color} l c h)`;
+    host.append(probe);
+    const values = /^oklch\(([\d.]+) ([\d.]+) ([\d.]+)\)$/.exec(getComputedStyle(probe).color);
+    probe.remove();
+    return values!.slice(1).map(Number);
+  }
+
+  it.each(themes)("reaches 4.5:1 with its text: $name", (theme) => {
+    const host = surfaceOf(theme);
+
+    for (const field of FIELDS) {
+      const text = painted(`--glucose-field-${field}-foreground`, host);
+      expect(
+        contrast(text, painted(`--glucose-field-${field}`, host)),
+        field
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it.each(themes.filter(isLight))("is the range's own colour: $name", (theme) => {
+    const host = surfaceOf(theme);
+
+    for (const range of RANGES) {
+      expect(painted(`--glucose-field-${range}`, host), range).toEqual(
+        painted(`--glucose-${range}`, host)
+      );
+    }
+  });
+
+  it.each(themes.filter((theme) => !isLight(theme)))(
+    "is darker than the range's colour, in its hue: $name",
+    (theme) => {
+      const host = surfaceOf(theme);
+
+      for (const range of RANGES) {
+        const [lightness, chroma, hue] = oklch(`var(--glucose-field-${range})`, host);
+        const [, rangeChroma, rangeHue] = oklch(`var(--glucose-${range})`, host);
+        expect(lightness, range).toBeLessThanOrEqual(0.46);
+        expect(chroma, range).toBeLessThan(rangeChroma);
+        expect(hue, range).toBeCloseTo(rangeHue, 1);
+      }
+    }
+  );
+
+  it.each([
+    ["light", "", "E7000B F54A00 009689 6684FC DD003F DBDEE3 EEF0F4 182544"],
+    ["dark", "dark", "920B10 982F00 00554D 2D3FA5 8E002C 2F3642 1E2532 233154"],
+  ])("is the approved colour in the default theme: %s", (_, classes, approved) => {
+    root.className = classes;
+
+    const expected = approved.split(" ");
+    FIELDS.forEach((field, i) => {
+      const channels = expected[i].match(/../g)!.map((channel) => parseInt(channel, 16));
+      painted(`--glucose-field-${field}`, document.body).forEach((channel, c) => {
+        // One step of 255 is how the browser rounds a colour from outside sRGB.
+        expect(Math.abs(channel - channels[c]), field).toBeLessThanOrEqual(1);
+      });
+    });
+  });
+
+  // The ring is that of every control, not one for a field, so this reports and sets no limit.
+  it.for(themes)("reports the contrast of the focus ring: $name", async (theme, { annotate }) => {
+    const host = surfaceOf(theme);
+    const ring = painted("--ring", host);
+
+    const measured = FIELDS.map((field) => contrast(ring, painted(`--glucose-field-${field}`, host)));
+
+    expect(measured.every((ratio) => ratio >= 1)).toBe(true);
+    await annotate(FIELDS.map((field, i) => `${field} ${measured[i].toFixed(2)}:1`).join(", "));
+  });
+});
