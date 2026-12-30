@@ -43,7 +43,9 @@ export interface StepReader {
   readonly alarms?: readonly ("sensor" | "pump" | { readonly app: string })[];
   /** The data goes to Nightscout now. */
   readonly moves?: boolean;
-  /** The button to the setup of Nocturne brings products of the plan with it. */
+  /** The setup of Nocturne has a step for something in the plan. */
+  readonly forSetup?: boolean;
+  /** The plan goes to that setup with the button, and the setup knows it. */
   readonly carries?: boolean;
 }
 
@@ -374,10 +376,12 @@ const ONLY_NIGHTSCOUT = () =>
 /** Back to the setup, which the person has open. */
 const OPEN_SETUP = () => ({ label: "Open my site", path: "/setup", setup: "go-on" }) as const;
 
-const setupBody = ({ carries }: StepReader) => [
+const setupBody = ({ carries, forSetup }: StepReader) => [
   carries
     ? "Your new site asks some questions. It asks some of this again, because the button brings only the names of products."
-    : "Your new site asks some questions. It asks some of this again, because the guide does not send your answers.",
+    : forSetup
+      ? "Your new site asks some questions. It asks some of this again, because Nocturne does not know your answers from this guide."
+      : "Your new site asks some questions. It asks some of this again, because the guide does not send your answers.",
   "Keep this page open, and come back to it for each answer.",
 ];
 
@@ -515,7 +519,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             "The button also brings your plan to the site. Nocturne asks you before it uses the plan.",
           ]
         : []),
-      ...(reader.carries && reader.moves ? [ONLY_NIGHTSCOUT()] : []),
+      ...(reader.forSetup && reader.moves ? [ONLY_NIGHTSCOUT()] : []),
     ],
     device: "here",
     // The first screens of a new server, before the setup of the site.
@@ -610,7 +614,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     title: "Go through the setup in Nocturne",
     body: [
       ...setupBody(reader),
-      ...(reader.carries ? [ONLY_NIGHTSCOUT()] : []),
+      ...(reader.forSetup ? [ONLY_NIGHTSCOUT()] : []),
       "Nocturne only reads from Nightscout. It does not change the data there.",
     ],
     device: "here",
