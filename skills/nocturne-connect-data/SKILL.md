@@ -52,7 +52,7 @@ iAPS) already uploads to Nightscout. Then choose from the table.
 | Google Health (steps, heart rate, weight, sleep) | Connector **Google Health** | Sign in with Google. See `/docs/data-sources/google-health` |
 | Oura (sleep, heart rate, steps) | File import | An Oura data export. See `/docs/data-sources/oura` |
 | Home Assistant | The Nocturne integration from HACS | Set up in Home Assistant |
-| Loop, AAPS, Trio, iAPS, xDrip+, Spike, Juggluco, Sugarmate, GlucoTracker | Uploader | The site address and an API token, or OAuth sign-in |
+| Loop, AAPS, Trio, iAPS, xDrip+, xDrip4iOS, Zukka, Spike, Juggluco, Sugarmate, GlucoTracker | Uploader | The site address and an API token, or OAuth sign-in |
 
 Paths are under `https://getnocturne.dev`. Omnipod has no account to sign in to; its data comes
 through Glooko, twiist or a looping app.

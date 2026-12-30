@@ -302,6 +302,13 @@ const UPLOADERS = {
     support: "supported",
     lastChecked: CHECKED,
   },
+  zukka: {
+    searchTerms: ["xDrip for iOS", "xDrip4iOS", "xdripswift"],
+    steps: SEND,
+    links: [START],
+    support: "supported",
+    lastChecked: "2026-12-30",
+  },
   juggluco: {
     searchTerms: [],
     steps: SEND,
