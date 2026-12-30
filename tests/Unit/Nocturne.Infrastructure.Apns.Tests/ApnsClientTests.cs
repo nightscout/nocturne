@@ -377,6 +377,8 @@ public class ApnsClientTests : AppleTest
         Apple.Trust(Team, "KEYPEM0001", pair);
         var file = new ApnsKey(Team, "KEYPEM0001", Encoding.ASCII.GetBytes(pair.ExportPkcs8PrivateKeyPem() + "\n"));
 
+        file.CanSign().Should().BeTrue();
+        Key.CanSign().Should().BeTrue();
         (await SendAsync(Push(file))).Outcome.Should().Be(ApnsOutcome.Accepted);
         (await SendAsync(Push(Key))).Outcome.Should().Be(ApnsOutcome.Accepted);
     }
@@ -411,8 +413,11 @@ public class ApnsClientTests : AppleTest
     [MemberData(nameof(UnreadableKeys))]
     public async Task A_key_that_cannot_be_read_is_an_answer_and_no_exception(string kind)
     {
-        var result = await SendAsync(Push(new ApnsKey(Team, KeyId, MakeUnreadable[kind]())));
+        var key = new ApnsKey(Team, KeyId, MakeUnreadable[kind]());
 
+        var result = await SendAsync(Push(key));
+
+        key.CanSign().Should().BeFalse();
         result.Outcome.Should().Be(ApnsOutcome.UnreadableKey);
         result.Detail.Should().Contain("private key");
         Apple.Connections.Should().Be(0);

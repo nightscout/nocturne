@@ -32,6 +32,14 @@ public class ProfileActivationEntity
     [Column("end_timestamp")]
     public DateTime? EndTimestamp { get; set; }
 
+    /// <summary>
+    /// Whether the 24 hour history clamp shows the activation only because a history-limited writer moved or removed the
+    /// one that had ended it before the window (<see cref="Extensions.WithheldSpanSources"/>).
+    /// </summary>
+    [AuditIgnored]
+    [Column("reopened_into_window")]
+    public bool ReopenedIntoWindow { get; set; }
+
     [Column("phase")]
     [MaxLength(16)]
     public string Phase { get; set; } = null!;

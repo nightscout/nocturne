@@ -2,9 +2,9 @@
   import Check from "@lucide/svelte/icons/check";
   import Sprout from "@lucide/svelte/icons/sprout";
   import Cable from "@lucide/svelte/icons/cable";
-  import { Badge } from "#lib/components/ui/badge/index.js";
   import * as RadioGroup from "#lib/components/ui/radio-group/index.js";
   import ChoiceCard from "#lib/components/wizard/ChoiceCard.svelte";
+  import PlanBadge from "#lib/setup-plan/PlanBadge.svelte";
 
   import type { PatientVoice } from "#lib/onboarding/patient-voice.svelte.js";
 
@@ -87,7 +87,7 @@
           <span class="flex items-center gap-2">
             <option.icon class="size-6 text-primary" aria-hidden="true" />
             {#if migrationPlanned && option.value === "migration"}
-              <Badge>In your plan</Badge>
+              <PlanBadge />
             {/if}
           </span>
 

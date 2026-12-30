@@ -3,6 +3,7 @@ import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   WrappedArchetype,
+  WrappedGrowthFigure,
   WrappedSlideKind,
   WrappedTraitId,
   WrappedUnit,
@@ -266,38 +267,129 @@ function misfits(slide: Element): string[] {
   return out;
 }
 
-describe("the dawn chapters on a phone held sideways", () => {
-  it.each([
+const LONG_NAME = "FreeStyle Libre 3 Plus";
+
+/** What else the dawn chapters can hold, with their words further down. */
+const MORE_AT_DAWN = [
+  { chapter: "Growth", growth: { figure: WrappedGrowthFigure.Gmi, from: 7.4, to: 6.8 } },
+  { chapter: "Growth", growth: { figure: WrappedGrowthFigure.Cv, from: 38, to: 33 } },
+  {
+    chapter: "Crew",
+    crew: {
+      people: Array.from({ length: 8 }, (_, i) => ({ name: `Friend ${i + 1}` })),
+      total: 8,
+      alerts: 40,
+      hero: { name: "Friend 1", times: 30, medianSeconds: 45 },
+    },
+  },
+  {
+    chapter: "Crew",
+    lineup: {
+      devices: [LONG_NAME, ...Array.from({ length: 7 }, (_, i) => `Companion device ${i + 1}`)].map(
+        (name) => ({ name })
+      ),
+      since: "2024-02-04",
+    },
+  },
+].map((slide) => ({
+  kind: slide.growth ? K.Growth : slide.lineup ? K.Lineup : K.Crew,
+  seconds: 600,
+  ...slide,
+})) as WrappedSlide[];
+
+const DAWN = ["Growth", "Back", "Crew"];
+const NIGHT = CHAPTERS.map(([chapter]) => chapter).filter((id) => ![...DAWN, "Coda"].includes(id));
+
+/** Makes each sentence of the page longer by `share`, as some translations are. */
+function lengthen(slide: Element, share: number) {
+  for (const el of slide.querySelectorAll(".text-wrapped-lead, .text-wrapped-body")) {
+    for (const node of el.childNodes) {
+      const text = node.textContent!.trim();
+      if (node.nodeType === Node.TEXT_NODE && text.length > 14)
+        node.textContent = ` ${text} ${text.slice(0, Math.round(text.length * share))} `;
+    }
+  }
+  dispatchEvent(new Event("resize"));
+}
+
+/** The words of `chapters` that the browser paints with less than the 4.5:1 of WCAG AA. */
+async function hardToRead(chapters: string[], width: number, height: number, longer = 0) {
+  await page.viewport(width, height);
+  const slides = [...story.slides!, ...MORE_AT_DAWN]
+    .filter((slide) => chapters.includes(slide.chapter!))
+    // Eight devices under a name of three lines do not fit a screen this low.
+    .filter((slide) => height > 650 || slide.lineup?.devices?.[0]?.name !== LONG_NAME)
+    .sort((a, b) => chapters.indexOf(a.chapter!) - chapters.indexOf(b.chapter!));
+  await render(PublicStory, {
+    // The cover names the chapters of the whole story.
+    story: { ...story, slides: chapters === NIGHT ? story.slides! : slides, dots: [] },
+    referralLink: null,
+    title: "",
+  });
+  await document.fonts.ready;
+  const low: Record<string, number> = {};
+  const pages = slides.length + chapters.filter((id) => id !== "Cover").length;
+  const seen = new Set<Element>();
+  for (let step = 0; step < pages; step++) {
+    await expect.poll(() => document.querySelector(".horizon.shown")).not.toBeNull();
+    const slide = [...document.querySelectorAll("[data-story-slide]")].at(-1)!;
+    seen.add(slide);
+    if (longer > 0) lengthen(slide, longer);
+    const words = wordsOn(slide).filter((el) => !el.closest(".sr-only, .face"));
+    for (const [text, ratio] of Object.entries(await lowestContrast(words)))
+      if (ratio < 4.5) low[text] = Math.round(ratio * 10) / 10;
+    await userEvent.keyboard("{ArrowRight}");
+  }
+  expect(seen.size).toBe(pages);
+  return low;
+}
+
+describe("every word reads against the sky", () => {
+  const still = document.createElement("style");
+  // The slide that leaves fades for a while; without it each page can be measured at once.
+  still.textContent = `* { animation: none !important; transition: none !important }
+    [data-story-slide]:not(:last-child) { visibility: hidden !important }`;
+  beforeEach(() => void document.head.append(still));
+  afterEach(() => still.remove());
+
+  const SHORT = [
     [667, 375],
     [568, 320],
-  ])("keep every word readable on %i by %i", { timeout: 60_000 }, async (width, height) => {
-    const still = document.createElement("style");
-    still.textContent = "* { animation: none !important; transition: none !important }";
-    document.head.append(still);
-    await page.viewport(width, height);
-    const dawn = ["Growth", "Back", "Crew"];
-    const slides = story.slides!.filter((slide) => dawn.includes(slide.chapter!));
-    await render(PublicStory, {
-      story: { ...story, slides, dots: [] },
-      referralLink: null,
-      title: "",
-    });
-    const low: Record<string, number> = {};
-    const seen = new Set<Element>();
-    for (let step = 0; step < slides.length + dawn.length; step++) {
-      await expect.poll(() => document.querySelectorAll("[data-story-slide]")).toHaveLength(1);
-      await expect.poll(() => document.querySelector(".horizon.shown")).not.toBeNull();
-      const slide = document.querySelector("[data-story-slide]")!;
-      seen.add(slide);
-      const words = wordsOn(slide).filter((el) => !el.closest(".sr-only, .face"));
-      for (const [text, ratio] of Object.entries(await lowestContrast(words)))
-        if (ratio < 4.5) low[text] = Math.round(ratio * 10) / 10;
-      await userEvent.keyboard("{ArrowRight}");
-    }
-    still.remove();
-    expect(seen.size).toBe(slides.length + dawn.length);
-    expect(low).toEqual({});
+    [932, 430],
+    [375, 553],
+    [360, 640],
+    [375, 667],
+    [412, 740],
+  ] as const;
+  const TALL = [
+    [412, 760],
+    [360, 800],
+    [390, 844],
+    [412, 915],
+    [1280, 800],
+    [1920, 1080],
+  ] as const;
+
+  it.each([...SHORT, ...TALL])("at dawn on %i by %i", { timeout: 60_000 }, async (w, h) => {
+    expect(await hardToRead(DAWN, w, h)).toEqual({});
   });
+
+  it.each([
+    [390, 664],
+    [360, 760],
+    [390, 844],
+  ])("at dawn with longer sentences on %i by %i", { timeout: 60_000 }, async (w, h) => {
+    expect(await hardToRead(DAWN, w, h, 0.35)).toEqual({});
+  });
+
+  // One screen of each kind: sideways, short, tall, and a desktop.
+  it.each([SHORT[1], SHORT[3], SHORT[5], TALL[0], TALL[2], TALL[4]])(
+    "at night on %i by %i",
+    { timeout: 60_000 },
+    async (w, h) => {
+      expect(await hardToRead(NIGHT, w, h)).toEqual({});
+    }
+  );
 });
 
 const SCREENS = [

@@ -337,7 +337,7 @@ function connectorPropertyLabels(
         PatientUsername: {
           label: "Patient username (optional)",
           description:
-            "Keep this empty if the account follows only one person. If the account follows more than one person, enter the email address of the person whose data you want.",
+            "Keep this empty if the account follows only one person. If the account follows more than one person, select Show people and choose one, or enter the email address of the person.",
         },
         Server: {
           description:
@@ -353,7 +353,7 @@ function connectorPropertyLabels(
         PatientId: {
           label: "Patient ID (optional)",
           description:
-            "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, enter the full name of the person whose data you want, as LibreLinkUp shows it.",
+            "Keep this empty if the account can see the data of only one person. If it can see the data of more than one person, select Show people and choose the person whose data you want. You can also enter the full name of the person, as LibreLinkUp shows it.",
         },
       };
     case "carelink":

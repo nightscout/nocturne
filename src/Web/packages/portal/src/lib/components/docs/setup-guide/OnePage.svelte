@@ -1,5 +1,6 @@
 <script lang="ts">
   import ArrowLeft from "@lucide/svelte/icons/arrow-left";
+  import Check from "@lucide/svelte/icons/check";
   import Printer from "@lucide/svelte/icons/printer";
   import { Button } from "@nocturne/ui/ui/button";
   import { Label } from "@nocturne/ui/ui/label";
@@ -57,7 +58,8 @@
     Keep the alarms of {alarmSources(reader)} on. Do not write passwords on this page.
   </p>
 
-  <ol class="mt-6 list-none space-y-6 p-0 print:mt-4 print:space-y-4">
+  <!-- Two columns, so that most plans are on one sheet. -->
+  <ol class="mt-6 list-none space-y-6 p-0 print:mt-4 print:columns-2 print:gap-8 print:space-y-3">
     {#each chapters as chapter (chapter.id)}
       {@const reason = chapterReason(chapter, reader)}
       <li>
@@ -67,9 +69,12 @@
             <span class="font-normal text-muted-foreground">(optional)</span>
           {/if}
         </h2>
-        {#if reason}<p class="mt-1 text-sm">{reason}</p>{/if}
+        {#if guide.aside.includes(chapter.id) && !guide.finished(chapter)}
+          <p class="break-after-avoid mt-1 text-sm print:text-xs">You left this part for later.</p>
+        {/if}
+        {#if reason}<p class="break-after-avoid mt-1 text-sm print:text-xs">{reason}</p>{/if}
         {#each chapterLimits(chapter) as limit (limit)}
-          <p class="mt-1 text-sm font-medium">{limit}</p>
+          <p class="break-after-avoid mt-1 text-sm font-medium print:text-xs">{limit}</p>
         {/each}
         <ol class="mt-2 list-none space-y-2 p-0 print:space-y-1">
           {#each chapter.steps as step (step.id)}
@@ -81,18 +86,22 @@
                 role="img"
                 aria-label={done ? "Done" : "Not done"}
               >
-                {#if done}<span class="size-2 rounded-xs bg-foreground"></span>{/if}
+                <!-- A browser leaves out backgrounds when it prints, so the mark is a line. -->
+                {#if done}<Check class="size-3.5" strokeWidth={4} aria-hidden="true" />{/if}
               </span>
               <span class="min-w-0">
-                <span class="block">{text.title}</span>
-                <span class="block text-sm text-muted-foreground">
-                  {placeText(step, chapter.id, reader)}. You see: {text.sees}
+                <span class="block print:text-sm">{text.title}</span>
+                <span class="block text-sm text-muted-foreground print:text-xs">
+                  {text.device === "here"
+                    ? "On a phone or a computer"
+                    : placeText(step, chapter.id, reader)}. You see:
+                  {text.install?.domain === "asks" ? "A domain name for your site." : text.sees}
                 </span>
                 {#if step.kind === "check-nobody-uses-nightscout"}
-                  <span class="block text-sm font-medium">{text.body[0]}</span>
+                  <span class="block text-sm font-medium print:text-xs">{text.body[0]}</span>
                 {/if}
                 {#if text.asked}
-                  <span class="mt-1 block text-sm">
+                  <span class="mt-1 block text-sm print:text-xs">
                     {#each text.asked as { asks, answer, permanent } (asks)}
                       <span class="block">
                         <span class="text-muted-foreground">{asks}</span>
@@ -107,7 +116,7 @@
           {/each}
         </ol>
         {#if chapter.id === "first-reading"}
-          <p class="mt-2 text-sm font-medium">
+          <p class="mt-2 text-sm font-medium print:text-xs">
             {chapterResult(chapter, reader)} You can stop here, or do the rest on another day.
           </p>
         {/if}

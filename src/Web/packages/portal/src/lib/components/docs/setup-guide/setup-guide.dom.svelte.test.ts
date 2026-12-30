@@ -1,8 +1,9 @@
 import { flushSync, mount, unmount } from "svelte";
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { afterNavigate, type AfterNavigate } from "$app/navigation";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterNavigate, goto, type AfterNavigate } from "$app/navigation";
 import { page } from "$app/state";
 import { guide } from "./guide.svelte.js";
+import { copyFragment, readCopy } from "./plan-copy.js";
 import SetupGuide from "./SetupGuide.svelte";
 
 let screen: ReturnType<typeof mount>;
@@ -87,4 +88,59 @@ it("follows another tab", () => {
   guide.answer("glucose", ["dexcom-g7"]);
   window.dispatchEvent(new StorageEvent("storage", { key: null, newValue: null }));
   expect(guide.begun).toBe(false);
+});
+
+describe("a step that the guide does not have any more", () => {
+  /** Follows the address that the guide puts in place of the old one. */
+  const follow = (hash: string) => {
+    vi.mocked(goto).mockClear();
+    at(hash);
+    const [[address, options] = []] = vi.mocked(goto).mock.calls;
+    if (address) at(String(address).replace(/^[^#]*/, ""));
+    return { address: String(address), options };
+  };
+
+  beforeEach(() => {
+    guide.answer("glucose", ["dexcom-g7"]);
+    guide.answer("insulin", ["none"]);
+    guide.answer("hosting", ["self-hosted"]);
+    guide.answer("places", ["clock"]);
+    flushSync();
+  });
+
+  it("opens the first step that is left, and never one that needs it", () => {
+    const steps = guide.plan.chapters.flatMap((chapter) => chapter.steps);
+    for (const step of steps) {
+      const next = guide.next && guide.nextStep(guide.next);
+      for (const owner of [step.id.split("/")[0], "gone"]) {
+        const { address, options } = follow(`#step/${owner}/gone`);
+        expect(address.endsWith(next ? `#step/${next.id}` : "undefined")).toBe(true);
+        if (next) expect(options).toMatchObject({ replaceState: true });
+      }
+      guide.finish(step);
+      flushSync();
+    }
+  });
+
+  it("loses nothing else of a saved plan", () => {
+    const [kept] = guide.next!.steps;
+    guide.call("Robin");
+    guide.finish(kept);
+    guide.setAside(guide.plan.chapters.at(-1)!);
+    const stored = Object.entries(localStorage).find(([, value]) => value.includes(kept.id))!;
+    const saved = JSON.parse(stored[1]);
+    saved.done.unshift("gone/gone");
+    guide.sync({ key: stored[0], newValue: JSON.stringify(saved) });
+    flushSync();
+    expect(guide.answers).toEqual(saved.answers);
+    expect(guide.name).toBe("Robin");
+    expect(guide.aside).toEqual(saved.aside);
+    expect(guide.isDone(kept)).toBe(true);
+    expect(readCopy(copyFragment(guide))?.done).toEqual([kept.id]);
+  });
+});
+
+it("says what the site counts only where it counts", () => {
+  expect(title()).not.toBe("");
+  expect(document.body.textContent).not.toContain("this site counts");
 });

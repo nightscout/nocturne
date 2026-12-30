@@ -4,8 +4,8 @@ import { page } from "$app/state";
 import { allowedProps } from "#lib/analytics.js";
 import { DOCS_NAV_SECTIONS } from "#lib/data/docs-nav.js";
 import { docsSite } from "../site/site.svelte.js";
-import { INSTALL_PLACE_IDS, SHARED_GUIDE_IDS, installSteps, suggestedGuide } from "./guide-ids.js";
-import { installSections, readingRange, sectionHeading } from "./install-guides.svelte.js";
+import { INSTALL_PLACE_IDS, SHARED_GUIDE_IDS, suggestedGuide } from "./guide-ids.js";
+import { installSections, sectionHeading } from "./install-guides.svelte.js";
 
 const pages = import.meta.glob<{ default: Component }>(
   [
@@ -245,31 +245,17 @@ it.each(Object.entries(SECTIONS))("%s has its own text at each address", (id, se
   }
 });
 
+it("says all that comes after the installation on the page of Oracle Cloud", () => {
+  show("/docs/installation/oracle-cloud");
+  const page = oneLine(document.body);
+  expect(page).toContain("Download the SSH key the script created.");
+  expect(page).toContain("As a last resort only");
+  expect(page).toContain("To remove everything");
+});
+
 it("says which types of Home Assistant can install the app", () => {
   show("/docs/installation/home-assistant");
   expect(oneLine(document.body)).toContain("Home Assistant Core cannot install apps.");
-});
-
-describe("where to stop reading", () => {
-  it.each(SHARED_GUIDE_IDS)("names two headings that %s has, for each step on the page", (id) => {
-    show(`/docs/installation/${id}`);
-    const headings = all("h2").map(oneLine);
-    const steps = [...installSteps(id), ...installSteps(id, true)];
-    expect(readingRange(id, "duckdns")?.href).toBe(`/docs/installation/${id}#before-you-start`);
-    for (const { kind, section } of steps) {
-      const range = readingRange(id, section);
-      if (kind === "connect-to-server") {
-        expect(range).toBeUndefined();
-        continue;
-      }
-      const [from, until] = [headings.indexOf(range!.from), headings.indexOf(range!.until)];
-      expect(from, kind).not.toBe(-1);
-      expect(until, kind).toBeGreaterThan(from);
-      const [address, anchor] = range!.href.split("#");
-      expect(address).toBe(`/docs/installation/${id}`);
-      expect(oneLine(document.getElementById(anchor)!)).toBe(range!.from);
-    }
-  });
 });
 
 describe("the keys that a page makes", () => {

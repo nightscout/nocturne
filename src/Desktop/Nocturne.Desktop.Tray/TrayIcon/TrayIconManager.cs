@@ -92,8 +92,9 @@ public sealed class TrayIconManager : IDisposable
     {
         var value = GlucoseFormatHelper.FormatReading(reading, settings.Unit);
         var unit = GlucoseFormatHelper.FormatReadingUnit(reading, settings.Unit);
-        var arrow = DirectionHelper.ShownDirection(reading) is { } direction ? DirectionHelper.GetArrowText(direction) : "";
-        var delta = GlucoseRangeHelper.FormatDelta(reading.Delta, settings.Unit);
+        var stale = TimeAgoHelper.IsStale(reading.GetTimestamp());
+        var arrow = DirectionHelper.ShownDirection(reading, stale) is { } direction ? DirectionHelper.GetArrowText(direction) : "";
+        var delta = GlucoseRangeHelper.FormatDelta(DirectionHelper.ShownDelta(reading, stale), settings.Unit);
         var age = TimeAgoHelper.Format(reading.GetTimestamp());
 
         return string.Join(' ', new[] { "Nocturne -", value, unit, arrow, delta, $"({age})" }.Where(part => part.Length > 0));

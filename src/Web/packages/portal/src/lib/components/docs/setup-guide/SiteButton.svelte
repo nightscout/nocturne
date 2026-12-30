@@ -5,6 +5,8 @@
   import DocsSiteField from "#lib/components/docs/site/DocsSiteField.svelte";
   import { docsSite } from "#lib/components/docs/site/site.svelte.js";
   import type { AppPath } from "./app-screens.js";
+  import { guide } from "./guide.svelte.js";
+  import { linkedPlan } from "./plan-link.js";
   import QrCode from "./QrCode.svelte";
   import { returnToSetup, SETUP_TAB } from "./setup-tab.js";
 
@@ -37,29 +39,37 @@
   const asks = untrack(() => field && docsSite.host === null);
   // @wc-ignore
   const url = $derived(docsSite.host ? `https://${docsSite.host}${path}` : undefined);
+  // Only the setup knows the plan, and a code can end on the device of another person. A release that
+  // does not read the plan ignores it, and a newer one asks about it by itself.
+  const href = $derived(url && setup ? `${url}${linkedPlan(guide.products)}` : url);
 </script>
 
 {#if asks}<DocsSiteField class="mb-4 max-w-sm" />{/if}
-<div class="flex flex-wrap items-start gap-2">
+{#snippet button()}
   <Button
     size="cta"
     {variant}
-    href={url}
+    {href}
     disabled={url === undefined}
     aria-describedby={url ? undefined : `${uid}-why`}
     target={setup ? SETUP_TAB : "_blank"}
     rel={setup ? "external" : "external noopener noreferrer"}
     referrerpolicy="no-referrer"
     onclick={(event) => {
-      if (setup === "go-on" && url && returnToSetup(url)) event.preventDefault();
+      if (setup === "go-on" && href && returnToSetup(href)) event.preventDefault();
       onopen?.();
     }}
   >
     {label}
     <ExternalLink aria-hidden="true" />
   </Button>
-  {#if url && code}<QrCode {url} />{/if}
-</div>
+{/snippet}
+
+{#if url && code}
+  <QrCode {url}>{@render button()}</QrCode>
+{:else}
+  {@render button()}
+{/if}
 {#if !url}
   <p id="{uid}-why" class="mt-2 text-sm text-muted-foreground">
     Enter the address of your site first. The button then opens the correct page.

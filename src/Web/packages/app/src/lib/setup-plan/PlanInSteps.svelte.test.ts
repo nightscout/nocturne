@@ -7,16 +7,17 @@ import PlanInSteps from "./PlanInSteps.svelte";
 
 describe("PlanInSteps", () => {
   it.each<[PlanProductId[], number, string]>([
-    [["dexcom", "glooko"], 0, "In your plan: Dexcom and Glooko, in step 4."],
-    [["dexcom"], 3, "In your plan: Dexcom, in this step."],
+    [["dexcom", "glooko"], 0, "From your plan Dexcom and Glooko, in step 4."],
+    [["dexcom"], 3, "From your plan Dexcom, in this step."],
     [
       ["dexcom", "guest-link", "email"],
       5,
-      "In your plan: Dexcom, Sharing, and Alerts, in the setup list after these steps.",
+      "From your plan Dexcom, Sharing, and Alerts, in the setup list after these steps.",
     ],
-    [["dexcom", "loop"], 0, "In your plan: Loop, in step 4."],
-    [["nightscout", "loop"], 0, "In your plan: Nightscout, in step 2."],
-    [["clock"], 0, "This setup has nothing more to do from your plan."],
+    [["dexcom", "loop"], 0, "From your plan Loop, in step 4."],
+    [["nightscout", "loop"], 0, "From your plan Nightscout, in step 2."],
+    [["clock"], 0, "Do these from the guide: A clock."],
+    [[], 0, "This setup has nothing more to do from your plan."],
   ])("says for %j on step index %i where the next mark is", async (ids, current, line) => {
     const { container } = await render(PlanInSteps, {
       parts: planParts(ids, { stage: "core", connected: new Set() }),
@@ -40,6 +41,17 @@ describe("PlanInSteps", () => {
     );
   });
 
+  it("says it with the rest of the guide, and never that nothing is left", async () => {
+    const { container } = await render(PlanInSteps, {
+      parts: planParts(["loop", "clock"], { stage: "core", connected: new Set(["nightscout"]) }),
+      steps: { current: 3, path: 1, connect: 2, source: null, configuring: null },
+    });
+
+    expect(collapsed(container.textContent)).toBe(
+      "Move Loop with the guide. The people who look at Nightscout move first. Do these from the guide: A clock."
+    );
+  });
+
   it("says it beside a mark in the setup list too", async () => {
     const { container } = await render(PlanInSteps, {
       parts: planParts(["loop", "guest-link"], {
@@ -49,6 +61,6 @@ describe("PlanInSteps", () => {
       steps: { current: 3, path: 1, connect: 2, source: null, configuring: null },
     });
 
-    expect(collapsed(container.textContent)).toMatch(/^In your plan: Sharing, .* Move Loop with/);
+    expect(collapsed(container.textContent)).toMatch(/^From your plan Sharing, .* Move Loop with/);
   });
 });

@@ -411,6 +411,52 @@ describe("the plan of a setup guide link", () => {
     await expect.element(page.getByTestId("plan-question")).toBeVisible();
   });
 
+  const badges = () =>
+    page
+      .getByTestId(/^hub-item-/)
+      .elements()
+      .filter((row) => row.textContent.includes("From your plan"))
+      .map((row) => row.getAttribute("data-testid"));
+
+  it("has a badge on each row of the list that it is about", async () => {
+    appPage.data = { effectivePermissions: ["*"], user: { subjectId: "subject-1" } };
+    writePlan({ ids: ["dexcom", "guest-link"], acceptedBy: "subject-1" });
+    const done = await render(SetupHub);
+    // The first of the rows are done here, and a row that is done has nothing left from the plan.
+    await expect.poll(badges).toEqual(["hub-item-sharing"]);
+    await done.unmount();
+
+    hub.status = hubWith(0);
+    sources.overview = { availableConnectors: [{ id: "dexcom" }] };
+    await render(SetupHub);
+    await expect.poll(badges).toEqual(["hub-item-connect-data", "hub-item-sharing"]);
+  });
+
+  it.each([
+    ["the source is connected", ["dexcom"], [{ id: "dexcom", isConfigured: true }]],
+    ["only the guide moves the app", ["loop"], [{ id: "nightscout", isConfigured: true }]],
+  ] as const)("puts no badge on the row for a source when %s", async (_, ids, connectors) => {
+    appPage.data = { effectivePermissions: ["*"], user: { subjectId: "subject-1" } };
+    writePlan({ ids: [...ids, "guest-link"], acceptedBy: "subject-1" });
+    hub.status = hubWith(0);
+    sources.overview = { availableConnectors: [...connectors] };
+    await render(SetupHub);
+    await expect.poll(badges).toEqual(["hub-item-sharing"]);
+  });
+
+  it("puts no badge on the list before the yes, or without a plan", async () => {
+    appPage.data = { effectivePermissions: ["*"], user: { subjectId: "subject-1" } };
+    const asked = await render(SetupHub);
+    await expect.element(page.getByTestId("plan-question")).toBeVisible();
+    expect(badges()).toEqual([]);
+    await asked.unmount();
+
+    writePlan(null);
+    await render(SetupHub);
+    await expect.element(page.getByTestId("hub-progress")).toBeVisible();
+    expect(badges()).toEqual([]);
+  });
+
   it("is asked of nobody else", async () => {
     appPage.data = { effectivePermissions: ["tenant.settings"] };
     await render(SetupHub);
@@ -500,7 +546,22 @@ describe("the plan of a setup guide link", () => {
         .element(left().getByRole("link", { name: "Alerts" }))
         .toHaveAttribute("href", "/setup/alerts");
       await expect.element(left()).toMatchTextContent(/Do these from the guide: A clock/);
-      expect(left().element().textContent).not.toContain("Still in your plan");
+      expect(left().element().textContent).not.toContain("Still to do");
+    });
+
+    it.each([
+      ["both lines", ["dexcom", "glooko", "guest-link", "email"], /Still to do:.*Also in:/],
+      ["the sources only", ["dexcom", "glooko"], /Still to do:/],
+      ["the rows only", ["dexcom", "guest-link"], /Also in:/],
+    ] as const)("has one badge, for %s", async (_, ids, lines) => {
+      use(...ids);
+      sources.overview = {
+        availableConnectors: [{ id: "dexcom", isConfigured: true }, { id: "glooko" }],
+      };
+      await render(SetupHub);
+
+      await expect.element(left()).toMatchTextContent(lines);
+      expect(left().getByText("From your plan").elements()).toHaveLength(1);
     });
 
     it("says that nothing is left when it is all connected", async () => {

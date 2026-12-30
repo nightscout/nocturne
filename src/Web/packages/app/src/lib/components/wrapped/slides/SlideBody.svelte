@@ -19,6 +19,10 @@
       0 1px 14px rgb(7 12 32 / 0.75),
       0 0 2px rgb(7 12 32 / 0.6);
   }
+  /* The softer white of the night would need a darker dawn. */
+  :global([data-sky="dawn"]) .slide-body :global(:is(.text-wrapped-body, .text-wrapped-caption)) {
+    color: var(--story-ink);
+  }
   /* A round chart leaves room for the words under it on a short phone. */
   @media (max-height: 600px) {
     .slide-body > :global(.plot[data-square]) {

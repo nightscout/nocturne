@@ -69,6 +69,17 @@ describe("pageviewUrl", () => {
   });
 });
 
+describe("a pageview", () => {
+  const at = (path: string) => new URL(path, "https://getnocturne.dev");
+
+  it("has no plan of the setup guide", () => {
+    for (const hash of ["#copy=plan&glucose=dexcom-g7", "#plan=dexcom.loop"]) {
+      const url = pageviewUrl(at(`/docs/setup-guide?name=Zebedee${hash}`));
+      expect(url).toBe("https://getnocturne.dev/docs/setup-guide");
+    }
+  });
+});
+
 describe("docs navigation", () => {
   // `DocsNavSection.id` is typed against DOCS_SECTION_IDS, but this package's `check` script
   // typechecks neither .ts nor .svelte, so nothing in CI enforces that binding. This does.

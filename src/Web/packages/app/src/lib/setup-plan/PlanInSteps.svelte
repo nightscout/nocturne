@@ -4,6 +4,7 @@
   import { formatList } from "#lib/utils/formatting.js";
   import { planProductName } from "./plan-meaning.svelte.js";
   import { nextMark, ofKind, type PlanParts, type PlanSteps } from "./plan-marks.js";
+  import PlanBadge from "./PlanBadge.svelte";
   import PlanMoves from "./PlanMoves.svelte";
 
   const { parts, steps }: { parts: PlanParts; steps: PlanSteps } = $props();
@@ -23,14 +24,17 @@
 </script>
 
 {#if next?.at === "list"}
-  In your plan: {names}, in the setup list after these steps.
+  <PlanBadge /> {names}, in the setup list after these steps.
 {:else if next && next.step === steps.current}
-  In your plan: {names}, in this step.
+  <PlanBadge /> {names}, in this step.
 {:else if next}
-  In your plan: {names}, in step {next.step + 1}.
-{:else if parts.move.length === 0}
+  <PlanBadge /> {names}, in step {next.step + 1}.
+{:else if parts.move.length + parts.guide.length === 0}
   This setup has nothing more to do from your plan.
 {/if}
 {#if parts.move.length > 0 && next?.at !== "step"}
   <PlanMoves ids={parts.move} />
+{/if}
+{#if !next && parts.guide.length > 0}
+  Do these from the guide: {formatList(parts.guide.map(planProductName))}.
 {/if}

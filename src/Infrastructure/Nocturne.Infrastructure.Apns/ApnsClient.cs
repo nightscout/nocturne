@@ -54,7 +54,7 @@ public sealed class ApnsClient : IApnsClient, IDisposable
     private const int MaxValueLength = 1024;
 
     /// <summary>For one try. It is longer than a dead connection needs to show (<see cref="CreateHandler"/>).</summary>
-    internal static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(7);
+    public static readonly TimeSpan AttemptTimeout = TimeSpan.FromSeconds(7);
 
     private static readonly SearchValues<char> HeaderCharacters =
         SearchValues.Create(Enumerable.Range('!', '~' - '!' + 1).Select(c => (char)c).ToArray());

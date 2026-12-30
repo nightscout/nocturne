@@ -17,7 +17,8 @@ namespace Nocturne.Core.Contracts.V4.Repositories;
 /// <seealso cref="IBolusRepository"/>
 /// <seealso cref="IV4Repository{T}"/>
 public interface ICarbIntakeRepository
-    : ILegacyKeyedRepository<CarbIntake>, ISyncKeyedRepository<CarbIntake>, IRepeatableCreateRepository<CarbIntake>, IPersonEditedRepository
+    : ILegacyKeyedRepository<CarbIntake>, ISyncKeyedRepository<CarbIntake>, IRepeatableCreateRepository<CarbIntake>, IPersonEditedRepository,
+        ICopyNamingRepository<CarbIntake>
 {
     /// <summary>
     /// The page <see cref="IV4Repository{T}.GetAsync"/> describes. <paramref name="afterTimestamp"/> and
@@ -233,7 +234,7 @@ public sealed record ReplacedFoodLog(CarbIntake? Held)
 }
 
 /// <summary>What <see cref="ICarbIntakeRepository.GetKeyedCarbsAsync"/> reads of an intake.</summary>
-public sealed record KeyedCarbs(string LegacyId, DateTime Timestamp, double Carbs);
+public sealed record KeyedCarbs(string LegacyId, DateTime Timestamp, double Carbs, string? SyncIdentifier = null);
 
 /// <summary>
 /// A stored carb intake, whether the caller's history clamp hides it, the grant that wrote it, which is null for a

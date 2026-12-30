@@ -64,6 +64,7 @@ using Nocturne.Connectors.Core.Extensions;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
+using Nocturne.Connectors.Glooko.Configurations;
 using Nocturne.Connectors.Core.Services.ResponseCapture;
 using Nocturne.Connectors.Core.Utilities;
 using Nocturne.Connectors.Nightscout;
@@ -1187,6 +1188,7 @@ public static class ServiceRegistrationExtensions
         services.AddScheduledJob<RetireInvalidTreatmentsJob>();
         services.AddScheduledJob<RetireGlookoGraphCarbsJob>();
         services.AddScheduledJob<RepairBatchCorrelationIdsJob>();
+        services.AddScheduledJob<RepairDoubledMealsJob>();
         services.AddScheduledJob<AapsIcfgInsulinRepairJob>();
         services.AddScheduledJob<LegacyIdCaseBackfillJob>();
         // Stryker disable once Statement : registration is read by the Postgres integration ScheduledJobRegistrationTests, which Stryker.NET does not run
@@ -1281,6 +1283,7 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<INotificationV1Service, NotificationV1Service>();
         services.AddSingleton<LegacyAlarmSnoozeStore>();
         services.AddSingleton<HeldAlarms>();
+        services.AddSingleton<OverlayAlarmState>();
         services.AddSingleton<LegacyNotificationStore>();
         services.AddScoped<IApnsClientFactory, ApnsClientFactory>();
         services.AddHttpClient(
@@ -1504,6 +1507,8 @@ public static class ServiceRegistrationExtensions
         services.AddScoped<IConnectorCursorResetService, ConnectorCursorResetService>();
         services.AddScoped<MutationAuditHorizon>();
         services.AddScoped<TandemRedate>();
+        services.TryAddScoped<ConnectorConfigurationLoader<GlookoConnectorConfiguration>>();
+        services.AddScoped<IGlookoModeChange, GlookoModeChange>();
         services.AddScoped<TandemSnapshotDedupe>();
         // One process-wide gate shared by every connector caller, so a manual sync and the
         // scheduled poller agree on which (tenant, connector) keys are in flight.

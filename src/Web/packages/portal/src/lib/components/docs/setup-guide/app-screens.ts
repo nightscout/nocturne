@@ -1,4 +1,5 @@
 import type { ConnectorId, UploaderId } from "@nocturne/api-client/data-sources";
+import { TOKEN_APP_PARAMETER, type TokenAppId } from "@nocturne/app/constants/token-apps";
 
 /**
  * The screens of Nocturne that the guide opens, as routes of the app. A test compares each with the
@@ -6,6 +7,7 @@ import type { ConnectorId, UploaderId } from "@nocturne/api-client/data-sources"
  */
 export const APP_SCREENS = [
   "/",
+  "/setup",
   "/setup/alerts",
   "/setup/connect-data",
   "/setup/sharing",
@@ -26,7 +28,15 @@ export type AppPath =
   | Exclude<(typeof APP_SCREENS)[number], `${string}[${string}`>
   | "/settings/admin?tab=integrations"
   | `/settings/connectors/${ConnectorId}`
-  | `/settings/connectors?connect=${UploaderId}`;
+  | `/settings/connectors?connect=${UploaderId}`
+  | `/settings/connectors?${typeof TOKEN_APP_PARAMETER}=${TokenAppId | typeof NO_APP}`;
+
+/** In a link to the token box, an id that is no app. The box then opens without a choice. */
+const NO_APP = "other";
+
+/** The box "Create API token", with the access of an app that Nocturne knows. */
+export const tokenPath = (id?: TokenAppId) =>
+  `/settings/connectors?${TOKEN_APP_PARAMETER}=${id ?? NO_APP}` as const;
 
 const isParameter = (part: string) => part.startsWith("[");
 

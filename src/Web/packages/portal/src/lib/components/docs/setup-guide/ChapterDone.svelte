@@ -6,6 +6,7 @@
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
   import type { Chapter } from "./plan.js";
+  import { CHAT_APPS } from "./products.js";
   import SetupPicture from "./SetupPicture.svelte";
   import { alarmSources, chapterLimits, chapterResult, placeText } from "./steps.svelte.js";
   import { chapterTitle } from "./text.svelte.js";
@@ -23,6 +24,12 @@
   const isReading = $derived(chapter.id === "first-reading");
   const next = $derived(guide.next);
   const step = $derived(next && guide.nextStep(next));
+  const isAlerts = $derived(chapter.id === "alerts" || chapter.id === "more-alerts");
+  const canAddChat = $derived(
+    isAlerts &&
+      guide.reading.asker.chats.length > 0 &&
+      guide.reading.asker.chats.length < CHAT_APPS.length
+  );
   const device = $derived(next && step && placeText(step, next.id, guide.stepReader));
 </script>
 
@@ -78,6 +85,16 @@
         </Button>
       {/if}
     </div>
+    {#if canAddChat}
+      <Button
+        variant="subtle"
+        size="inline"
+        class="mt-3 min-h-11"
+        onclick={() => open({ kind: "question", id: "chat" })}
+      >
+        Add another chat app
+      </Button>
+    {/if}
   </div>
   <div><SetupPicture status {lit} /></div>
 </div>

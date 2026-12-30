@@ -195,7 +195,7 @@ public class SleepSessionRepository : ISleepSessionRepository
         var upserted = await ctx.ExecuteInTransactionAsync(async token =>
         {
             var entity = SleepSessionMapper.ToEntity(session, ctx.TenantId);
-            var sent = (entity.CreatedAt, session.Source, session.OriginalId);
+            var sent = (entity.CreatedAt, session.Source, session.OriginalId, session.DataSource);
             SleepSession? answer = null;
             var hidden = false;
 
@@ -259,10 +259,12 @@ public class SleepSessionRepository : ISleepSessionRepository
                 {
                     // The writer is not told what a night it cannot see holds, nor what a person kept in it.
                     answer = SleepSessionMapper.ToDomainModel(entity, includeChildren: true);
-                    (answer.CreatedAt, answer.Source, answer.OriginalId) = sent;
+                    (answer.CreatedAt, answer.Source, answer.OriginalId, answer.DataSource) = sent;
                 }
 
                 await KeepEditsAsync(ctx, existing, entity, session, hidden, token);
+                if (hidden)
+                    HistoryClampRefusalException.ThrowIfRefused(ctx, entity.EndTime);
                 ctx.SleepSessions.Remove(existing);
                 await SaveAsync(ctx, hidden, token);
             }

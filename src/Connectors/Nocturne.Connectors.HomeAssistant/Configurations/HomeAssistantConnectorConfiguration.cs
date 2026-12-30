@@ -14,7 +14,8 @@ namespace Nocturne.Connectors.HomeAssistant.Configurations;
     ConnectorCategory.Sync,
     "Connect via the Home Assistant integration (HACS)",
     "Home Assistant",
-    Manufacturer = null, Relay = false
+    Manufacturer = null, Relay = false,
+    LegacyEnvironmentPrefix = "HOMEASSISTANT"
 )]
 public class HomeAssistantConnectorConfiguration : BaseConnectorConfiguration
 {

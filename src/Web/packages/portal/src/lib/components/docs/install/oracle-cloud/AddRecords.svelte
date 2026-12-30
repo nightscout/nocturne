@@ -1,4 +1,7 @@
 <script lang="ts">
+  import More from "../More.svelte";
+  import WildcardNote from "../WildcardNote.svelte";
+  import Afterwards from "./Afterwards.svelte";
   import CodeBlock from "../../CodeBlock.svelte";
   import { requireInstallGuide } from "../guide.svelte.js";
 
@@ -24,9 +27,8 @@
     script printed:
   </p>
   <CodeBlock code={dnsRecords} class="mb-4" />
-  <p class="text-muted-foreground mb-8">
-    The second one is a wildcard. It makes every site's subdomain resolve without a record each. If
-    you use Cloudflare, leave the proxy off for both records, shown as a gray cloud. Cloudflare's
-    proxy cannot carry the certificates Nocturne issues for its own subdomains.
-  </p>
+  <WildcardNote />
+{/if}
+{#if guide.inSetupGuide}
+  <More title="Afterwards"><Afterwards /></More>
 {/if}
