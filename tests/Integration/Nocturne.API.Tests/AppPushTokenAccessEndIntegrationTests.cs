@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -108,13 +109,100 @@ public class AppPushTokenAccessEndIntegrationTests(ApiIntegrationTestFixture fix
         (await SendableAsync()).Should().Equal(other.Id);
         await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
             (await db.OAuthGrants.AsNoTracking().SingleAsync(g => g.Id == tokens[0].GrantId)).RevokedAt.Should().BeNull();
-        (await SendFormAsync(ApiClient, "token", ("grant_type", "refresh_token"), ("refresh_token", second.RefreshToken!)))
-            .Should().Be(HttpStatusCode.OK, "the other phone stays signed in");
 
-        using var phone = AuthTestHelpers.CreateBearerClient(Fixture, second.AccessToken);
+        (await PostTokenAsync(first.AccessToken, "phone-1")).Should().Be(HttpStatusCode.Unauthorized, "its access token can work for some minutes more");
+        await BeforeTheLastSecondAsync();
+        var refreshed = await RefreshAsync(second.RefreshToken!);
+        using var phone = AuthTestHelpers.CreateBearerClient(Fixture, refreshed.AccessToken);
         var again = await RegisterAsync(phone, Body(NewToken(), "phone-2"));
-        await SendFormAsync(ApiClient, "revoke", ("token", withRefreshToken ? first.RefreshToken! : first.AccessToken));
+        if (withRefreshToken)
+            await SendFormAsync(ApiClient, "revoke", ("token", first.RefreshToken!));
         (await SendableAsync()).Should().BeEquivalentTo([other.Id, again], "a sign-out sent twice takes nothing that came after it");
+    }
+
+    private async Task<HttpStatusCode> PostTokenAsync(string accessToken, string install)
+    {
+        using var app = AuthTestHelpers.CreateBearerClient(Fixture, accessToken);
+        using var response = await app.PostAsJsonAsync(Route, Body(NewToken(), install));
+        return response.StatusCode;
+    }
+
+    /// <summary>Moves the sign-outs of the site back, since an access token of the same second counts as the older one.</summary>
+    private Task BeforeTheLastSecondAsync() =>
+        ExecuteAsync("UPDATE oauth_refresh_tokens SET revoked_at = revoked_at - interval '2 seconds' WHERE revoked_at IS NOT NULL");
+
+    private async Task<(string AccessToken, string RefreshToken)> RefreshAsync(string refreshToken)
+    {
+        using var response = await ApiClient.PostAsync("/api/oauth/token", new FormUrlEncodedContent(
+            [KeyValuePair.Create("grant_type", "refresh_token"), KeyValuePair.Create("refresh_token", refreshToken)]));
+        var text = await response.Content.ReadAsStringAsync();
+        response.StatusCode.Should().Be(HttpStatusCode.OK, text);
+        var answer = JsonNode.Parse(text)!;
+        return (answer["access_token"]!.GetValue<string>(), answer["refresh_token"]!.GetValue<string>());
+    }
+
+    /// <summary>
+    /// The registration has passed its authentication and waits, and the other phone keeps the grant signed in, so only
+    /// what the registration reads after its wait can refuse it.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_registration_that_a_sign_out_overtakes_stores_no_token(bool withRefreshToken)
+    {
+        var (_, other, first, _) = await TwoPhonesAsync();
+        await using var conn = await OpenPostgresAsync();
+        await using var hold = await conn.BeginTransactionAsync();
+        await conn.ExecuteAsync("SELECT 1 FROM subjects WHERE id = @id FOR UPDATE", ("id", Person));
+        var registration = PostTokenAsync(first.AccessToken, "phone-1");
+        await PostgresLockWaits.UntilBlockedByAsync((await GetPostgresConnectionStringAsync())!, conn.ProcessID, registration);
+
+        (await SendFormAsync(ApiClient, "revoke", ("token", withRefreshToken ? first.RefreshToken! : first.AccessToken)))
+            .Should().Be(HttpStatusCode.OK);
+        await hold.CommitAsync();
+
+        (await registration).Should().Be(HttpStatusCode.Unauthorized);
+        (await RowsAsync()).Should().ContainSingle().Which.Id.Should().Be(other.Id);
+    }
+
+    [Fact]
+    public async Task A_sign_out_with_a_refresh_token_whose_replacement_was_used_takes_the_tokens()
+    {
+        var (app, _, tokens) = await SignInAsync(Person);
+        await RegisterAsync(app, Body(NewToken()));
+        var row = (await RowsAsync()).Single();
+        var used = await RefreshAsync(tokens.RefreshToken!);
+        var live = await RefreshAsync(used.RefreshToken);
+
+        await SendFormAsync(ApiClient, "revoke", ("token", tokens.RefreshToken!));
+
+        await ShouldBeRemovedAsync(row);
+        await RefreshAsync(live.RefreshToken);
+    }
+
+    [Fact]
+    public async Task A_sign_out_while_the_site_is_inactive_counts_when_it_is_active_again()
+    {
+        var (tokens, other, first, _) = await TwoPhonesAsync();
+        await SetSiteActiveAsync(false);
+        try
+        {
+            (await ApiClient.GetAsync("/api/v4/status")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+            (await SendFormAsync(ApiClient, "revoke", ("token", first.RefreshToken!))).Should().Be(HttpStatusCode.OK);
+        }
+        finally
+        {
+            await SetSiteActiveAsync(true);
+        }
+
+        await ShouldBeRemovedAsync(tokens);
+        (await SendableAsync()).Should().Equal(other.Id);
+    }
+
+    private async Task SetSiteActiveAsync(bool isActive)
+    {
+        await using var scope = Fixture.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<ITenantService>().UpdateAsync(Fixture.TenantId, "Integration", isActive);
     }
 
     [Fact]
@@ -135,15 +223,14 @@ public class AppPushTokenAccessEndIntegrationTests(ApiIntegrationTestFixture fix
         var (app, _, tokens) = await SignInAsync(Person);
         await RegisterAsync(app, Body(NewToken()));
         var row = (await RowsAsync()).Single();
-        async Task<HttpStatusCode> RefreshAsync() =>
-            await SendFormAsync(ApiClient, "token", ("grant_type", "refresh_token"), ("refresh_token", tokens.RefreshToken!));
-        (await RefreshAsync()).Should().Be(HttpStatusCode.OK);
+        await RefreshAsync(tokens.RefreshToken!);
         await ExecuteAsync("""
             UPDATE oauth_refresh_tokens SET revoked_at = now() - interval '1 hour', replaced_by_id = coalesce(replaced_by_id, id)
             WHERE grant_id IN (SELECT id FROM oauth_grants WHERE subject_id = @person)
             """);
 
-        (await RefreshAsync()).Should().Be(HttpStatusCode.BadRequest);
+        (await SendFormAsync(ApiClient, "token", ("grant_type", "refresh_token"), ("refresh_token", tokens.RefreshToken!)))
+            .Should().Be(HttpStatusCode.BadRequest);
 
         await ShouldBeRemovedAsync(row);
     }

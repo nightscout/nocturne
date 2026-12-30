@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Nocturne.Core.Contracts.AppPush;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -9,7 +10,8 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.Infrastructure.Data.Repositories;
 
 /// <inheritdoc cref="IAppPushTokenRepository"/>
-public class AppPushTokenRepository(INocturneDbContextFactory contexts, TimeProvider time) : IAppPushTokenRepository
+public class AppPushTokenRepository(
+    INocturneDbContextFactory contexts, IOAuthTokenRevocationCache signedOut, TimeProvider time) : IAppPushTokenRepository
 {
     private const int TokenLockClass = 0x4E47_5054;
 
@@ -26,7 +28,7 @@ public class AppPushTokenRepository(INocturneDbContextFactory contexts, TimeProv
 
     /// <inheritdoc />
     public async Task<(AppPushTokenOutcome Outcome, AppPushTokenRecord? Token)> RegisterAsync(
-        AppPushOwner owner, AppPushTokenWrite write, Guid? replaces, int maxPerKind, CancellationToken ct = default)
+        AppPushOwner owner, AppPushSignIn signIn, AppPushTokenWrite write, Guid? replaces, int maxPerKind, CancellationToken ct = default)
     {
         var hash = CredentialHash.PushToken(write.Token);
         await using var db = await contexts.CreateAsync(ct);
@@ -34,7 +36,7 @@ public class AppPushTokenRepository(INocturneDbContextFactory contexts, TimeProv
         {
             await db.LockSubjectRowSharedAsync(owner.SubjectId, token);
             // The grant's row orders the registrations of one grant, so the count holds, and orders them against its revocation.
-            if (!await HoldGrantAsync(db, owner, token))
+            if (!await HoldGrantAsync(db, owner, token) || await SignedOutSinceAsync(db, owner.GrantId, signIn, token))
                 return (AppPushTokenOutcome.GrantEnded, null);
 
             // Two grants can register a token that has no row to lock yet.
@@ -176,6 +178,19 @@ public class AppPushTokenRepository(INocturneDbContextFactory contexts, TimeProv
         db.OAuthGrants.AsNoTracking().Where(g =>
             g.GrantType == OAuthGrantTypes.App && g.RevokedAt == null && (g.ExpiresAt == null || g.ExpiresAt > now)
             && db.OAuthRefreshTokens.Any(r => r.GrantId == g.Id && r.RevokedAt == null && r.ExpiresAt > now));
+
+    /// <summary>
+    /// Whether <paramref name="signIn"/> can be the access token of a phone that signed out. It works on for some minutes
+    /// after a sign-out with the refresh token, and nothing says which refresh token it came with. So each one that is
+    /// older than the last sign-out of the grant is refused, and an app that is signed in refreshes and registers again.
+    /// </summary>
+    private async Task<bool> SignedOutSinceAsync(NocturneDbContext db, Guid grantId, AppPushSignIn signIn, CancellationToken ct)
+    {
+        var issuedAt = signIn.IssuedAt.UtcDateTime;
+        return await db.OAuthRefreshTokens.AnyAsync(
+                r => r.GrantId == grantId && r.ReplacedById == null && r.RevokedAt >= issuedAt, ct)
+            || (signIn.JwtId is { } jti && await signedOut.IsRevokedAsync(jti, ct));
+    }
 
     private async Task<bool> HoldGrantAsync(NocturneDbContext db, AppPushOwner owner, CancellationToken ct)
     {

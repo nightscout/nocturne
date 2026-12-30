@@ -47,6 +47,11 @@ public sealed class AppPushTarget
     public required IReadOnlyList<string> GrantScopes { get; init; }
 }
 
+/// <summary>The access token that a registration came with.</summary>
+/// <param name="JwtId">Its <c>jti</c>.</param>
+/// <param name="IssuedAt">When it was issued, in whole seconds.</param>
+public sealed record AppPushSignIn(string? JwtId, DateTimeOffset IssuedAt);
+
 /// <summary>What a registration came to.</summary>
 public enum AppPushTokenOutcome
 {
@@ -58,7 +63,10 @@ public enum AppPushTokenOutcome
     /// <summary>The grant holds the most tokens of the kind already.</summary>
     LimitReached,
 
-    /// <summary>The grant is not a connected app's of this person, or it ended, or the app is signed out everywhere.</summary>
+    /// <summary>
+    /// The grant is not a connected app's of this person, or it ended, or the app is signed out everywhere, or it signed
+    /// out on a phone after the access token was issued. An app that is still signed in gets a new one and tries again.
+    /// </summary>
     GrantEnded,
 }
 
@@ -77,12 +85,13 @@ public interface IAppPushTokenRepository
     /// <paramref name="replaces"/>, of the same kind.
     /// </summary>
     /// <param name="owner">The caller.</param>
+    /// <param name="signIn">What the caller came with.</param>
     /// <param name="write">The token.</param>
     /// <param name="replaces">The id of the registration to replace, or null.</param>
     /// <param name="maxPerKind">The most tokens of one kind the grant may hold, which also holds with registrations at once.</param>
     /// <param name="ct">Cancels the operation.</param>
     Task<(AppPushTokenOutcome Outcome, AppPushTokenRecord? Token)> RegisterAsync(
-        AppPushOwner owner, AppPushTokenWrite write, Guid? replaces, int maxPerKind, CancellationToken ct = default);
+        AppPushOwner owner, AppPushSignIn signIn, AppPushTokenWrite write, Guid? replaces, int maxPerKind, CancellationToken ct = default);
 
     /// <summary>
     /// The tokens of <paramref name="kind"/> last registered after <paramref name="registeredAfter"/> whose app is signed in
