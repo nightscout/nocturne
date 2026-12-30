@@ -786,14 +786,68 @@ describe("the id of a step", () => {
     const followers = kinds({ products: ["clock"] }, { products: ["sugarmate"] });
     expect(followers).not.toContain("check-nobody-uses-nightscout");
     expect(followers).not.toContain("check-every-app");
-    const alerts = kinds({ products: ["email"] }, { products: ["slack"] });
-    expect(alerts).not.toContain("test-rule");
-    expect(alerts).not.toContain("check-alerts");
-    expect(alerts).not.toContain("check-nobody-uses-nightscout");
+    const alerts = kinds({ products: ["telegram"] }, { products: ["slack"] });
+    expect(alerts).not.toContain("link-chat-account");
+    expect(alerts).not.toContain("add-channel");
     const senders = kinds({ system: "SmartAdjust" }, { system: "loop" });
     expect(senders).toContain("stop-nightscout");
     expect(senders).not.toContain("check-every-app");
     expect(kinds({}, { hosting: "self-hosted" })).not.toContain("open-site");
+  });
+});
+
+describe("alerts in chat apps", () => {
+  const APPS = ["telegram", "slack", "discord", "whatsapp"] as const;
+  const idsOf = (selections: Selections) =>
+    planFor(selections).chapters.flatMap(({ steps }) => steps.map(({ id }) => id));
+  const plans = [NEW, SITE, NIGHTSCOUT].flatMap((base) =>
+    (["hosted", "self-hosted"] as const).map((hosting) => ({ ...base, ...MOVED, hosting }))
+  );
+
+  it("keep each step of the plan without them, and of the plan with fewer of them", () => {
+    for (const plan of plans) {
+      APPS.forEach((_, count) => {
+        const before = idsOf({ ...plan, products: APPS.slice(0, count) });
+        const after = idsOf({ ...plan, products: APPS.slice(0, count + 1) });
+        expect(after).toEqual(expect.arrayContaining(before));
+        expect(after.length).toBeGreaterThan(before.length);
+      });
+    }
+  });
+
+  it("keep each part short, also with all of them", () => {
+    for (const plan of plans) {
+      for (const products of [APPS, [...APPS].reverse()]) {
+        for (const { id, steps } of planFor({ ...plan, products }).chapters) {
+          if (["server", "alerts", "more-alerts"].includes(id)) {
+            expect(steps.length, id).toBeLessThan(10);
+          }
+        }
+      }
+    }
+  });
+
+  it("put the first one into the part about alerts, and leave that part alone after it", () => {
+    const [one, two] = [APPS.slice(0, 1), ["telegram", "discord"] as const].map((products) =>
+      planFor({ ...NEW, hosting: "self-hosted", products })
+    );
+    expect(productsOf(one, "alerts")).toEqual(["telegram"]);
+    expect(order(one)).not.toContain("more-alerts");
+    expect(chapter(two, "alerts").steps).toEqual(chapter(one, "alerts").steps);
+    expect(stepsOf(two, "more-alerts")).toEqual([
+      "add-channel-without-relay",
+      "link-chat-account",
+      "add-channel",
+    ]);
+  });
+
+  it("add a part for the server only on a server of one's own, after the first reading", () => {
+    const G7 = { ...NEW, sensor: "dexcom-g7", products: ["telegram"] } as const;
+    expect(order(planFor({ ...G7, hosting: "hosted" }))).not.toContain("server");
+    const own = planFor({ ...G7, hosting: "self-hosted" });
+    expect(own.safeToStopAfter).toBe("first-reading");
+    expect(chapter(own, "server").optional).toBe(true);
+    expect(order(own).indexOf("server")).toBe(order(own).indexOf("alerts") - 1);
   });
 });
 

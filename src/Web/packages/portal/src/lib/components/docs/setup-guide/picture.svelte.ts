@@ -5,7 +5,7 @@ import Pen from "@lucide/svelte/icons/pen";
 import Users from "@lucide/svelte/icons/users";
 import { selectedOptions, type Reading } from "./answers.js";
 import { productOfSystem, type Plan } from "./plan.js";
-import { product } from "./products.js";
+import { CHAT_APPS, product } from "./products.js";
 import { sourcesOf, type Connection } from "./progress.js";
 import { DISPLAYS, PLACE_IDS, wayInOf } from "./questions.svelte.js";
 import type { Answers, Option, PictureNode, QuestionId, SetupPictureModel } from "./types.js";
@@ -91,6 +91,10 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
       icon: Users,
       needs: people.flatMap(({ id }) => wayInOf(id) ?? []),
     });
+  }
+  for (const app of selected("chat")) {
+    const id = CHAT_APPS.find((known) => known === app.id);
+    if (id) shows.push(node(id, app, [id], "Alerts"));
   }
   if (shows.length === 0) {
     shows.push({

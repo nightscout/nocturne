@@ -62,6 +62,7 @@ export type LimitId =
   | "store-listing-pending"
   | "service-ends"
   | "no-glucose-alerts"
+  | "message-window"
   | "not-checked";
 
 export type { StepKind };
@@ -501,6 +502,14 @@ const VIEWS = [
 
 const CHAT = ["link-chat-account", "add-channel"] as const;
 
+/** The chat apps that the guide offers for alerts. */
+export const CHAT_APPS = [
+  "discord",
+  "telegram",
+  "slack",
+  "whatsapp",
+] as const satisfies readonly PlanAlertId[];
+
 const ALERTS = [
   {
     id: "discord",
@@ -550,8 +559,9 @@ const ALERTS = [
     role: "alert",
     needs: ["server-turned-on", "chat-account"],
     steps: CHAT,
+    limits: ["message-window"],
     links: ["/docs/bots/whatsapp", "/docs/bots"],
-    support: "supported",
+    support: "limited",
     ownerSetsUp: true,
     lastChecked: CHECKED,
   },

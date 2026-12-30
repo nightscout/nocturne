@@ -23,9 +23,10 @@
 <div class="space-y-2 text-muted-foreground">
   <p>
     The Nocturne project counts visits to this site: which pages people open, how far and how long
-    they read, which links, steps and videos they use, and when they copy a command. It also counts
-    the site that a person came from, their country or region, and the kind of device and browser.
-    This shows us what to repair.
+    they read, which links, steps and videos they use, and when they copy a command. When you answer
+    “Was this helpful?” below a page, it counts the answer and the section of the page. It also
+    counts the site that a person came from, their country or region, and the kind of device and
+    browser. This shows us what to repair.
   </p>
   <p>
     In the setup guide, it counts which parts people start and finish, when a person first sees
@@ -38,7 +39,7 @@
     The count never has a name, an address that you enter, a password, the text that you copy, a
     link to your plan or the list of your answers. This site uses no cookies for it.
   </p>
-  <p>When you turn it off, this browser does not load the counting script on the next page.</p>
+  <p>When you turn it off, counting stops at once.</p>
   <div class={["flex items-center gap-3 pt-2 text-foreground", on === undefined && "invisible"]}>
     <Switch id="{uid}-count" checked={on ?? false} onCheckedChange={choose} />
     <Label for="{uid}-count">Count my visits to this site</Label>

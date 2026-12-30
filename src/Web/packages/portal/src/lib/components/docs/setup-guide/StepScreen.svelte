@@ -16,6 +16,7 @@
   import { open } from "./open.js";
   import { isExtra } from "./progress.js";
   import InstallPart from "./InstallPart.svelte";
+  import { endPart } from "./part-end.js";
   import PartNeeds from "./PartNeeds.svelte";
   import ReadingPicture from "./ReadingPicture.svelte";
   import SiteButton from "./SiteButton.svelte";
@@ -104,6 +105,10 @@
 
   function proceed() {
     guide.finish(step);
+    if (step.kind === "make-alert-rule" && guide.asksChat) {
+      open({ kind: "question", id: "chat" });
+      return;
+    }
     const following = steps.slice(place.index + 1).find((other) => !guide.isDone(other));
     if (following) {
       open({ kind: "step", id: following.id, stuck: false });
@@ -121,12 +126,7 @@
       open({ kind: "step", id: first.id, stuck: false });
       return;
     }
-    guide.light(chapter);
-    open(
-      guide.complete && chapter.id !== "first-reading"
-        ? { kind: "complete" }
-        : { kind: "done", id: chapter.id }
-    );
+    endPart(chapter);
   }
 
   function leave() {
@@ -145,7 +145,7 @@
   {#if "href" in target}
     <Button
       size="cta"
-      variant={looks || text.install ? "outline" : "default"}
+      variant={looks || text.install || (text.ways && action) ? "outline" : "default"}
       href={target.href}
       target="_blank"
       rel="external noopener noreferrer"
@@ -261,8 +261,9 @@
             </li>
           {/each}
         </ul>
-      {:else if action}
-        <div class="mt-6">{@render opener(action, true)}</div>
+      {/if}
+      {#if action}
+        <div class="mt-6">{@render opener(action, !text.ways)}</div>
         {#if text.install?.reading}
           <p class="mt-2 text-sm text-muted-foreground">{text.install.reading}</p>
         {/if}

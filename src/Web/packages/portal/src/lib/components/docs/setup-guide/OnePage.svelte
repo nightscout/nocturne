@@ -69,6 +69,9 @@
             <span class="font-normal text-muted-foreground">(optional)</span>
           {/if}
         </h2>
+        {#if guide.aside.includes(chapter.id) && !guide.finished(chapter)}
+          <p class="mt-1 text-sm print:text-xs">You left this part for later.</p>
+        {/if}
         {#if reason}<p class="mt-1 text-sm print:text-xs">{reason}</p>{/if}
         {#each chapterLimits(chapter) as limit (limit)}
           <p class="mt-1 text-sm font-medium print:text-xs">{limit}</p>

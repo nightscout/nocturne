@@ -322,12 +322,28 @@ export function counts(): boolean {
   }
 }
 
+/**
+ * Plausible's script sends the reading time of a page by itself, and looks at the choice only at
+ * the next pageview. It does not count this one, and then stays silent.
+ */
+function silence(): void {
+  const { fetch } = window;
+  // Before it looks at the choice, it sends the reading time up to now, and only when it can.
+  Reflect.set(window, "fetch", undefined);
+  try {
+    window.plausible?.("pageview");
+  } finally {
+    window.fetch = fetch;
+  }
+}
+
 export function setCounts(on: boolean): void {
   try {
     if (on) localStorage.removeItem(OFF_KEY);
     else {
       localStorage.setItem(OFF_KEY, "true");
       localStorage.removeItem(TIMES_KEY);
+      silence();
     }
   } catch {
     // See counts.
@@ -351,6 +367,10 @@ function load(): void {
   script.dataset.api = PLAUSIBLE_EVENT_API;
   script.src = PLAUSIBLE_SCRIPT_SRC;
   document.head.append(script);
+  // The person can also turn it off in another tab.
+  window.addEventListener("storage", ({ key }) => {
+    if (key === OFF_KEY && !counts()) silence();
+  });
 }
 
 export function track(event: AnalyticsEvent, props?: Record<string, string>): void {

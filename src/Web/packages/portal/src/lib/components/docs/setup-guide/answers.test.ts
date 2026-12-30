@@ -22,6 +22,7 @@ describe("the questions that apply", () => {
       "insulin",
       "places",
       "people",
+      "chat",
       "hosting",
     ]);
   });
@@ -120,7 +121,9 @@ describe("the plan of the answers", () => {
         expect(alerts.steps.map(({ kind }) => kind)).toEqual(["keep-device-alarms"]);
         expect(plan.chapters.flatMap(({ asks }) => asks)).not.toContain("sensor");
         const kinds = plan.chapters.flatMap(({ steps }) => steps.map(({ kind }) => kind));
-        expect(kinds.filter((kind) => /alert-rule|test-rule|check-alerts/.test(kind))).toEqual([]);
+        expect(kinds.filter((kind) => /alert-rule|add-channel|check-alerts/.test(kind))).toEqual(
+          []
+        );
         // The step that opens the move away from Nightscout says it too.
         for (const chapter of plan.chapters) {
           if (chapter.steps.some(({ kind }) => kind === "check-nobody-uses-nightscout")) {
@@ -280,5 +283,36 @@ describe("a site that went through its first-run setup", () => {
     const own = idsOf({ hosting: ["self-hosted"] }, [connect]);
     expect(own).toEqual(idsOf({ hosting: ["self-hosted"] }));
     expect(own).not.toContain(connect);
+  });
+});
+
+describe("the chat apps for alerts", () => {
+  const WITH = { glucose: ["dexcom-g7"], insulin: ["none"], hosting: ["self-hosted"] };
+  const products = (chat: string[], more: Answers = {}) =>
+    readAnswers({ ...WITH, chat, ...more }).selections.products;
+
+  it("are in the order in which the person selected them", () => {
+    expect(products(["whatsapp", "discord"])).toEqual(["whatsapp", "discord"]);
+    expect(products(["discord", "whatsapp", "discord"])).toEqual(["discord", "whatsapp"]);
+    expect(products(["not-now"])).toEqual([]);
+    expect(products(["sms", "email", "toString"])).toEqual([]);
+  });
+
+  it.each([
+    ["a meter, which has no alert", { glucose: ["meter"] }],
+    ["a helper, because the new owner sets up the alerts", { who: ["helper"] }],
+  ])("are not asked for %s", (_, more) => {
+    expect(readAnswers({ ...WITH, ...more }).questions).not.toContain("chat");
+    expect(products(["discord"], more)).toEqual([]);
+  });
+
+  it("need to know who runs a site that is there already, and nothing else of it", () => {
+    const site = { ...WITH, start: ["nocturne"] };
+    expect(readAnswers(site).questions).not.toContain("hosting");
+    expect(readAnswers({ ...site, chat: ["not-now"] }).questions).not.toContain("hosting");
+    const { questions, selections } = readAnswers({ ...site, chat: ["slack"] });
+    expect(questions).toContain("hosting");
+    expect(questions).not.toContain("server");
+    expect(selections).toMatchObject({ hasSite: true, hosting: "self-hosted" });
   });
 });

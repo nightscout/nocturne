@@ -20,6 +20,7 @@ export const CHAPTER_IDS = [
   "more-data",
   "followers",
   "alerts",
+  "more-alerts",
   "turn-off-nightscout",
 ] as const;
 export type ChapterId = (typeof CHAPTER_IDS)[number];
@@ -63,7 +64,6 @@ export const STEP_KINDS = [
   "make-alert-rule",
   "add-channel-without-relay",
   "add-channel",
-  "test-rule",
   "keep-device-alarms",
   "check-nobody-uses-nightscout",
   "check-every-app",

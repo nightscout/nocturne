@@ -115,7 +115,8 @@ describe("every step", () => {
     for (const { step, text } of all) {
       for (const action of actionsOf(text)) {
         if ("path" in action) expect(screenAt(action.path), step.id).toBeDefined();
-        else expect(docs(action.href), `${step.id}: ${action.href}`).toBe(true);
+        else if ("href" in action)
+          expect(docs(action.href), `${step.id}: ${action.href}`).toBe(true);
       }
     }
   });

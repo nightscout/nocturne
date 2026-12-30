@@ -1,4 +1,5 @@
 import Backpack from "@lucide/svelte/icons/backpack";
+import BellOff from "@lucide/svelte/icons/bell-off";
 import BedDouble from "@lucide/svelte/icons/bed-double";
 import CircleSlash from "@lucide/svelte/icons/circle-slash";
 import Cloud from "@lucide/svelte/icons/cloud";
@@ -25,7 +26,14 @@ import {
   type Question as Asked,
   type SystemOption,
 } from "./plan.js";
-import { PUMP_ACCOUNT, SENSOR_ACCOUNT, product, type ProductId, onlyPhone } from "./products.js";
+import {
+  CHAT_APPS,
+  PUMP_ACCOUNT,
+  SENSOR_ACCOUNT,
+  product,
+  type ProductId,
+  onlyPhone,
+} from "./products.js";
 import { QUESTION_IDS, type Option, type Question, type QuestionId } from "./types.js";
 
 /** What the wording and the options of a question depend on. */
@@ -38,6 +46,10 @@ export interface Asker {
   readonly places: readonly PlaceId[];
   /** The apps that can bring the glucose of the sensor, when the plan asks for one. */
   readonly sensorApps: readonly ProductId[];
+  /** The chat apps for alerts, the first one first. */
+  readonly chats: readonly ProductId[];
+  /** The site is there already. */
+  readonly hasSite: boolean;
 }
 
 /** One sentence for each reader, so a translator gets whole sentences. */
@@ -458,7 +470,61 @@ export function question(id: QuestionId, asker: Asker): Question {
           "Without an answer, the plan invites nobody.",
         ],
       };
+    case "chat":
+      return {
+        id,
+        title: "Do you also want alerts in a chat app?",
+        lead:
+          asker.chats.length > 0
+            ? "You can add another app, or clear one that you do not want."
+            : "Select one app. You can add another one later.",
+        // The first time, one app is sufficient to start.
+        several: asker.chats.length > 0,
+        options: [
+          ...CHAT_APPS.map((id) => ({
+            id,
+            title: product(id).name,
+            description: product(id).limits.includes("message-window")
+              ? "An alert can fail 24 hours after your last message."
+              : undefined,
+            search: wordsOf(id),
+            ...lookOf(id, "alert"),
+          })),
+          {
+            id: "not-now",
+            title: "Not now",
+            icon: BellOff,
+            alone: true,
+          },
+        ],
+        help: [
+          "Select an app that you use each day and that can make a sound at night. If you use none of them, select “Not now”.",
+          "A chat app needs a bot. A provider runs it for you. On your own server, you set it up first.",
+          "To change the answer later, open your plan and select “Change an answer”.",
+        ],
+      };
     case "hosting":
+      if (asker.hasSite) {
+        return {
+          id,
+          topic: "hosting",
+          title: "Where does your Nocturne run?",
+          lead: "The alerts in a chat app need a bot, and the answer says who sets it up.",
+          options: [
+            { id: "hosted", title: "A provider runs it", icon: Cloud, search: "managed cloud" },
+            {
+              id: "self-hosted",
+              title: "It runs on my own server",
+              icon: Server,
+              search: "self-host docker raspberry pi vps linux",
+            },
+          ],
+          help: [
+            "If you signed up on a website and installed nothing, a provider runs it.",
+            "Without an answer, the plan cannot say how the bot gets on the server.",
+          ],
+        };
+      }
       return {
         id,
         topic: "hosting",
