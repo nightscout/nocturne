@@ -27,6 +27,7 @@ import { matrix } from "./matrix.js";
 import type { Chapter, ChapterId, PlanStep } from "./plan.js";
 import {
   CHAT_APPS,
+  PHONE_ACCOUNTS,
   PRODUCTS,
   SYSTEM_PRODUCTS,
   product as productOf,
@@ -34,7 +35,7 @@ import {
   type Product,
   type StepKind,
 } from "./products.js";
-import { voice, type Asker } from "./questions.svelte.js";
+import { NO_PHONE, voice, type Asker } from "./questions.svelte.js";
 import { limitText, needText } from "./text.svelte.js";
 import type { Device, DocsPath, Fix, QuestionAction, StepText } from "./types.js";
 
@@ -46,7 +47,7 @@ import type { Device, DocsPath, Fix, QuestionAction, StepText } from "./types.js
 export interface StepReader {
   readonly asker: Pick<Asker, "self" | "name">;
   readonly who?: "self" | "caregiver" | "helper";
-  readonly phone?: "iphone" | "android" | "none";
+  readonly phone?: Asker["phone"];
   readonly server?: InstallPlaceId;
   readonly hosting?: "hosted" | "self-hosted";
   readonly pump?: string;
@@ -323,8 +324,15 @@ interface About {
   readonly reader: StepReader;
 }
 
+/** What nobody knows about an account when no app on a phone can send to it. */
+function uncheckedWithoutPhone(id: string, { phone }: StepReader): string[] {
+  return id === "carelink" && phone === NO_PHONE
+    ? ["Nobody checked yet that CareLink gets new data without an app on a phone."]
+    : [];
+}
+
 /** What to have ready before the site, outside Nocturne. */
-function prepare(need: NeedId | undefined, { product, reader }: About): StepText {
+function prepare(need: NeedId | undefined, { step, product, reader }: About): StepText {
   const { name } = product;
   const nothing = {
     problem: "I do not have it now",
@@ -342,9 +350,8 @@ function prepare(need: NeedId | undefined, { product, reader }: About): StepText
       nothing,
     ],
   });
-  // The connectors of these three read what the app on a phone sends.
   const onPhone =
-    reader.phone === "none"
+    reader.phone === NO_PHONE && step.product && PHONE_ACCOUNTS.includes(step.product)
       ? ["A receiver or a reader is not sufficient. The app must run on a phone."]
       : [];
   switch (need) {
@@ -447,6 +454,7 @@ function prepare(need: NeedId | undefined, { product, reader }: About): StepText
         ...account("The CareLink user name, the password and the region of the account."),
         body: [
           "You sign in on the page of CareLink later. Nocturne does not get the password. Do not enter it in this guide.",
+          ...uncheckedWithoutPhone("carelink", reader),
         ],
       };
     case "tandem-account":
@@ -1323,19 +1331,26 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "check-active": ({ product }) => {
+  "check-active": ({ product, reader }) => {
     const { name } = product;
+    const unchecked = uncheckedWithoutPhone(product.id, reader);
     const listed = inNocturne(product).name;
     return {
       title: `Make sure that ${name} reaches Nocturne`,
-      body: [`Find ${listed} in the list of connections. The first data can need some minutes.`],
+      body: [
+        `Find ${listed} in the list of connections. The first data can need some minutes.`,
+        ...unchecked,
+      ],
       device: "here",
       action: { label: "Open Connectors & apps", ...CONNECTORS },
       sees: `The word Active beside ${listed}.`,
       fixes: [
         {
           problem: `${name} is not Active`,
-          fix: `Open ${name} on its phone, or look at its sign-in in Nocturne. Then look again.`,
+          fix:
+            unchecked.length > 0
+              ? `Look at its sign-in in Nocturne. If that is correct, do not wait for the data. Go back to your plan and continue with another part.`
+              : `Open ${name} on its phone, or look at its sign-in in Nocturne. Then look again.`,
         },
       ],
     };

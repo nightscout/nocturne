@@ -164,6 +164,67 @@ describe("a guide from before the question about the app", () => {
   });
 });
 
+describe("a person without a phone", () => {
+  function without(sensor: string) {
+    const guide = answered();
+    guide.answer("insulin", ["none"]);
+    guide.answer("glucose", [sensor]);
+    guide.answer("phone", ["none"]);
+    return guide;
+  }
+
+  it("gets the answer without an app when they skip the question", () => {
+    const guide = without("dexcom-g7");
+    expect(guide.answered("app")).toBe(false);
+    guide.leaveOpen("app");
+    expect(guide.answers.app).toEqual(["no-app"]);
+    expect(guide.open).toEqual([]);
+  });
+
+  it.each([
+    ["dexcom-g6", "only from an app on a phone"],
+    ["libre3-plus", "only from an app on a phone"],
+    ["eversense-365", "only from an app on a phone"],
+    ["guardian-4", "Nobody checked yet that Medtronic CareLink"],
+    ["simplera-sync", "Nobody checked yet that Medtronic CareLink"],
+    ["dexcom-one-plus", "Nobody checked yet that Nocturne"],
+  ])("reads what it means for %s, and that values by hand are possible", (sensor, why) => {
+    const guide = without(sensor);
+    guide.answer("app", ["no-app"]);
+    guide.reachMap();
+    expect(guide.unreadable).toContain(why);
+    expect(guide.unreadable).toContain("Do not expect glucose");
+    expect(guide.unreadable).toContain("BG check");
+    expect(guide.products).toEqual([]);
+    // Each part that has steps can come to its end.
+    for (const { steps } of guide.plan.chapters) for (const step of steps) guide.finish(step);
+    expect(guide.complete).toBe(true);
+    expect(guide.glucoseShows).toBe(false);
+  });
+
+  it("keeps an older plan as it is, and asks", () => {
+    const old = without("dexcom-g7");
+    old.answer("app", ["maker-app"]);
+    old.reachMap();
+    const { app: _, ...answers } = old.answers;
+    const { open, name, done, aside, mapped } = old;
+    stored.set(
+      KEY,
+      JSON.stringify({ answers, open, name, done, aside, mapped, savedAt: Date.now() })
+    );
+    const guide = started();
+    const linked = started();
+    linked.adopt({ answers, open, done, aside, mapped: true });
+    for (const now of [guide, linked]) {
+      expect(now.plan).toEqual(old.plan);
+      expect(now.asksForApp).toBe(true);
+      now.answer("app", ["no-app"]);
+      expect(now.asksForApp).toBe(false);
+    }
+    expect(old.asksForApp).toBe(false);
+  });
+});
+
 it("asks again which app reads another sensor, also after a new visit", () => {
   const guide = answered();
   guide.answer("app", ["zukka"]);

@@ -12,6 +12,8 @@ import {
 import {
   DISPLAYS,
   MAKER_APP,
+  NO_APP,
+  NO_PHONE,
   PEOPLE,
   PLACE_IDS,
   question,
@@ -75,14 +77,17 @@ export function withAnswer(
   matrix: Matrix = pinnedMatrix
 ): Answers {
   const next = { ...answers, [id]: options };
-  const [before, after] = [answers.glucose?.[0], options[0]];
-  if (id !== "glucose" || !answers.app || before === after) return next;
+  const [before, after] = [answers[id]?.[0], options[0]];
+  if (!answers.app || before === after) return next;
+  // With a phone and without one, other answers fit.
+  if (id === "phone" && [before, after].includes(NO_PHONE)) return { ...next, app: [] };
+  if (id !== "glucose") return next;
   const [app] = answers.app;
   const listed = matrix.sensors
     .filter((sensor) => sensor.id === after)
     .flatMap((sensor) => matrix.sensorApps(sensor.id));
   const fits =
-    app === MAKER_APP
+    app === MAKER_APP || app === NO_APP
       ? matrix.sensors.some((sensor) => sensor.id === before)
       : listed.some((other) => other.id === app);
   return fits ? next : { ...next, app: [] };
@@ -113,7 +118,11 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
       )[0];
   const [phone] = offered(["iphone", "android"], answers.phone);
   const known = sensor ? matrix.sensorApps(sensor) : [];
-  const sensorApps = appsFor(known, phone, answers.app);
+  const hasPhone = !chose(answers, "phone", NO_PHONE);
+  // Without a phone, only an app that the person selected before stays.
+  const sensorApps = appsFor(known, phone, answers.app).filter(
+    ({ id }) => hasPhone || chose(answers, "app", id)
+  );
   const readers = onlyMeter
     ? []
     : offered(
@@ -126,6 +135,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     hosting,
     server: hosting === "self-hosted" ? offered(INSTALL_PLACE_IDS, answers.server)[0] : undefined,
     sensor: onlyMeter ? "none" : sensor,
+    noApp: !onlyMeter && !phone && chose(answers, "app", NO_APP),
     pump: answeredInsulin && !usesPump ? "none" : pump,
     handOver: chose(answers, "who", "helper"),
     caregiver: chose(answers, "who", "caregiver"),
@@ -158,6 +168,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
       pump,
       places,
       sensorApps,
+      phone: hasPhone ? phone : NO_PHONE,
       knowsApps: known.length > 0,
       chats,
       hasSite,

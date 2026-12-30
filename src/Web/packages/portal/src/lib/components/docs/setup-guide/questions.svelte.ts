@@ -56,6 +56,8 @@ export interface Asker {
   readonly makerApp: string | undefined;
   readonly pump: PumpId | undefined;
   readonly places: readonly PlaceId[];
+  /** Which phone shows the readings. Missing without an answer. */
+  readonly phone?: "iphone" | "android" | typeof NO_PHONE;
   readonly sensorApps: readonly AppChoice[];
   /** The matrix says which apps read the sensor. Else the list has each app, whatever it reads. */
   readonly knowsApps: boolean;
@@ -178,6 +180,25 @@ function runner(pump: PumpId, option: SystemOption): Option {
 
 /** The answer for the app that comes with the sensor. The plan of a person without an answer has it. */
 export const MAKER_APP = "maker-app";
+/** The answer of a person who sees the readings only on a receiver or a reader. */
+export const NO_APP = "no-app";
+/** The answer about the phone of a person who has none. */
+export const NO_PHONE = "none";
+
+const noApp = (): Option => ({
+  id: NO_APP,
+  title: "No app",
+  description: "Only a receiver or a reader shows the readings.",
+  icon: RadioReceiver,
+  search: "receiver reader",
+});
+
+/** Without a phone, "No app" is the usual answer. With one, the app on it shows the readings. */
+function sensorAppOptions(asker: Asker): Option[] {
+  const apps = [makerApp(asker), ...asker.sensorApps.map(sensorApp)];
+  if (asker.phone === NO_PHONE) return [noApp(), ...apps];
+  return asker.phone ? apps : [...apps, noApp()];
+}
 
 const unchecked = () => "Nobody checked yet that Nocturne can read it directly.";
 
@@ -372,7 +393,7 @@ export function question(id: QuestionId, asker: Asker): Question {
             search: "samsung pixel google",
           },
           {
-            id: "none",
+            id: NO_PHONE,
             title: "No phone",
             description: "A receiver or a reader shows them.",
             icon: RadioReceiver,
@@ -394,13 +415,22 @@ export function question(id: QuestionId, asker: Asker): Question {
           `Which app reads ${asker.name}'s sensor?`,
           "Which app reads their sensor?"
         ),
-        lead: asker.knowsApps
-          ? undefined
-          : "Not every app in this list can read every sensor. Select the one that shows the readings now.",
-        options: [makerApp(asker), ...asker.sensorApps.map(sensorApp)],
+        lead:
+          asker.knowsApps || asker.sensorApps.length === 0
+            ? undefined
+            : "Not every app in this list can read every sensor. Select the one that shows the readings now.",
+        options: sensorAppOptions(asker),
         help: [
-          "Look at the phone that shows the glucose. The name of the app is below its icon.",
-          "Most people use the app that comes with the sensor. Without an answer, the plan uses that app.",
+          ...(asker.phone === NO_PHONE
+            ? [
+                "If you see the glucose only on a receiver or a reader, select “No app”. Without an answer, the plan uses that.",
+                "If a phone does show the glucose, go back and select that phone.",
+              ]
+            : [
+                "Look at the phone that shows the glucose. The name of the app is below its icon.",
+                "Most people use the app that comes with the sensor. Without an answer, the plan uses that app.",
+              ]),
+          "If you use Loop, Trio or AAPS, select the app of the sensor here. A later question asks for Loop, Trio or AAPS.",
         ],
       };
     case "insulin":

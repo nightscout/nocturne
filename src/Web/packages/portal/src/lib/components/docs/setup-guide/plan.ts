@@ -49,6 +49,8 @@ export interface Selections {
   caregiver?: boolean;
   /** Missing means not answered, and "none" that only a meter measures glucose. */
   sensor?: SensorId | "none";
+  /** Only a receiver or a reader shows the readings, so nothing sends them to an account. */
+  noApp?: boolean;
   /** Missing means not answered, and "none" that there is no pump. */
   pump?: PumpId | "none";
   /** Ignored when the pump does not offer it, so that a changed pump asks again. */
@@ -253,10 +255,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const ofSensor = sensor ? SENSOR_ACCOUNT[sensor] : null;
 
   const apps = withRole("app");
+  const noApp = selections.noApp === true;
   // An app that sends the readings has the place of the account of the sensor, also for insulin.
-  const sensorAccount = apps.some((id) => product(id).carries.includes("glucose"))
-    ? null
-    : ofSensor;
+  const sensorAccount =
+    noApp || apps.some((id) => product(id).carries.includes("glucose")) ? null : ofSensor;
   const candidates = unique(
     [ofSystem, ...apps, sensorAccount, ...withRole("account")].filter((id) => id !== null)
   );
@@ -275,6 +277,8 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     candidates.filter(
       (id) =>
         !onlyMeter &&
+        // The account can still have the data of the pump.
+        !(noApp && id === ofSensor) &&
         (pumpHasGlucose || id !== ofSystem || (selected.includes(id) && product(id).late))
     )
   );

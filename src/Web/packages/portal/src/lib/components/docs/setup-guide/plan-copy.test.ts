@@ -5,7 +5,7 @@ import { matrix } from "./matrix.js";
 import { planFor, systemOptions } from "./plan.js";
 import { copyFragment, endOf, isCopy, readCopy, stepMark, type PlanCopy } from "./plan-copy.js";
 import { SENSOR_APPS } from "./products.js";
-import { DISPLAYS, MAKER_APP, PLACE_IDS } from "./questions.svelte.js";
+import { DISPLAYS, MAKER_APP, NO_APP, PLACE_IDS } from "./questions.svelte.js";
 import type { Answers } from "./types.js";
 
 const LARGE: Answers = {
@@ -52,7 +52,7 @@ describe("a copy of a plan", () => {
     for (const { id } of matrix.sensors) {
       expect(sent(copyOf({ glucose: [id] }))?.answers, id).toEqual({ glucose: [id] });
     }
-    for (const app of [MAKER_APP, ...SENSOR_APPS]) {
+    for (const app of [MAKER_APP, NO_APP, ...SENSOR_APPS]) {
       expect(sent(copyOf({ app: [app] }))?.answers, app).toEqual({ app: [app] });
     }
     for (const { id: pump } of matrix.pumps) {

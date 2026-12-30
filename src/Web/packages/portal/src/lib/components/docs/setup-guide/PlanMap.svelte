@@ -20,7 +20,7 @@
   import PartNeeds from "./PartNeeds.svelte";
   import { product, type StepKind } from "./products.js";
   import { isExtra } from "./progress.js";
-  import { QUESTION_OF, voice } from "./questions.svelte.js";
+  import { NO_PHONE, QUESTION_OF, voice } from "./questions.svelte.js";
   import SiteButton from "./SiteButton.svelte";
   import SetupPicture from "./SetupPicture.svelte";
   import {
@@ -31,7 +31,7 @@
     needsDomain,
     placeText,
   } from "./steps.svelte.js";
-  import { chapterTitle, coveredText, waitText } from "./text.svelte.js";
+  import { chapterTitle, coveredText, phoneText, waitText } from "./text.svelte.js";
 
   const asker = $derived(guide.reading.asker);
   const plan = $derived(guide.plan);
@@ -196,9 +196,24 @@
       {/if}
     </GuideHeading>
 
+    {#if guide.asksForApp}
+      <p class="mt-4 max-w-prose text-lead" data-asks-app>{phoneText()}</p>
+      <Button class="mt-3" onclick={() => open({ kind: "question", id: "app" })}>
+        {guide.question("app").title}
+      </Button>
+    {/if}
     {#if guide.unreadable && !guide.complete}
       <p class="mt-4 max-w-prose text-lead" data-unreadable>{guide.unreadable}</p>
-      {#if asker.sensorApps.length > 0}
+      {#if asker.phone === NO_PHONE}
+        <Button
+          variant="subtle"
+          size="inline"
+          class="mt-2 min-h-11"
+          onclick={() => open({ kind: "question", id: "phone" })}
+        >
+          Select a phone
+        </Button>
+      {:else if asker.sensorApps.length > 0}
         <Button
           variant="subtle"
           size="inline"

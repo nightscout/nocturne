@@ -5,7 +5,7 @@ import { matrix as today, readMatrix, type Matrix } from "./matrix.js";
 import { pictureOf } from "./picture.svelte.js";
 import { planFor } from "./plan.js";
 import { SENSOR_ACCOUNT, SENSOR_APPS, onlyPhone, type ProductId } from "./products.js";
-import { MAKER_APP, question } from "./questions.svelte.js";
+import { MAKER_APP, NO_APP, question } from "./questions.svelte.js";
 import type { Answers } from "./types.js";
 
 /** The matrix with the apps of its sensors, in the shape that its main gets later. */
@@ -163,17 +163,17 @@ describe.each(matrices)("which app reads the sensor, with %s", (_, from) => {
 
 describe("the apps to select from", () => {
   it("are the ones that the matrix has for the sensor", () => {
-    expect(offers()).toEqual([MAKER_APP, "xdrip4ios", "zukka", "xdrip", "juggluco"]);
-    expect(offers({ glucose: ["guardian-4"] })).toEqual([MAKER_APP]);
+    expect(offers()).toEqual([MAKER_APP, "xdrip4ios", "zukka", "xdrip", "juggluco", NO_APP]);
+    expect(offers({ glucose: ["guardian-4"], phone: ["iphone"] })).toEqual([MAKER_APP]);
   });
 
   it("are all that send the glucose of a sensor, while the matrix has none", () => {
-    expect(offers({}, today)).toEqual([MAKER_APP, ...SENSOR_APPS]);
+    expect(offers({}, today)).toEqual([MAKER_APP, ...SENSOR_APPS, NO_APP]);
     // The list then does not say that each of them reads this sensor.
     expect(question("app", read({}, today).asker).lead).toBeTruthy();
     expect(question("app", read({}, later).asker).lead).toBeUndefined();
-    expect(offers({ glucose: ["libre2"] })).toEqual([MAKER_APP, ...SENSOR_APPS]);
-    expect(offers({ glucose: [] })).toEqual([MAKER_APP, ...SENSOR_APPS]);
+    expect(offers({ glucose: ["libre2"] })).toEqual([MAKER_APP, ...SENSOR_APPS, NO_APP]);
+    expect(offers({ glucose: [] })).toEqual([MAKER_APP, ...SENSOR_APPS, NO_APP]);
   });
 
   it("have the name of the app of the maker, and the limits, when the matrix has them", () => {
@@ -212,8 +212,11 @@ describe("the apps to select from", () => {
         expect(offers(answers, later)).toContain(app);
       }
     }
-    const [, ...others] = question("app", read({ app: ["glucotracker"] }).asker).options;
-    expect(others.at(-1)).toMatchObject({ id: "glucotracker", facts: [expect.any(String)] });
+    const { options } = question("app", read({ app: ["glucotracker"] }).asker);
+    expect(options.find(({ id }) => id === "glucotracker")).toMatchObject({
+      id: "glucotracker",
+      facts: [expect.any(String)],
+    });
   });
 });
 
@@ -278,4 +281,85 @@ describe("another sensor", () => {
       withAnswer({ glucose: ["libre2"] }, "glucose", ["dexcom-g7"], later).app
     ).toBeUndefined();
   });
+});
+
+describe.each(matrices)("a person without a phone, with %s", (_, from) => {
+  const NONE: Answers = { phone: ["none"], app: [NO_APP] };
+  const kinds = (more: Answers) =>
+    planned(more, from).chapters.flatMap(({ steps }) => steps.map(({ kind }) => kind));
+
+  it("gets an answer for a receiver first, and no list of phone apps", () => {
+    for (const { id } of catalog.sensors) {
+      expect(offers({ glucose: [id], phone: ["none"] }, from)).toEqual([NO_APP, MAKER_APP]);
+    }
+    const { lead } = question("app", read({ phone: ["none"] }, from).asker);
+    expect(lead).toBeUndefined();
+    // With a phone, the app on it shows the readings.
+    for (const phone of ["iphone", "android"]) {
+      expect(offers({ phone: [phone] }, from)).not.toContain(NO_APP);
+      expect(read({ phone: [phone], app: [NO_APP] }, from).selections.noApp).toBe(false);
+    }
+  });
+
+  it.each(catalog.sensors.map(({ id }) => id))("waits for no reading of %s", (id) => {
+    for (const start of ["new", "nocturne"]) {
+      const plan = planned({ ...NONE, glucose: [id], start: [start] }, from);
+      const reading = plan.chapters.find((chapter) => chapter.id === "first-reading")!;
+      expect(reading).toMatchObject({ status: "not-yet", waitsFor: ["glucose"], steps: [] });
+      expect(plan.safeToStopAfter).toBeNull();
+      const products = plan.chapters.flatMap(({ steps }) => steps.map(({ product }) => product));
+      expect(products).not.toContain(SENSOR_ACCOUNT[id]);
+      expect(plan.chapters.find((chapter) => chapter.id === "alerts")!.limits).toEqual([
+        "no-glucose-alerts",
+      ]);
+    }
+    expect(kinds({ ...NONE, glucose: [id] })).toContain("skip-source-in-setup");
+    expect(kinds({ ...NONE, glucose: [id] })).not.toContain("finish-first-run");
+  });
+
+  it("keeps the readings that another source has", () => {
+    const pump = (id: string, runner: string) => ({
+      insulin: ["pump"],
+      pump: [id],
+      runner: [runner],
+    });
+    const first = (more: Answers) =>
+      planned({ ...NONE, ...more }, from)
+        .chapters.find(({ id }) => id === "first-reading")!
+        .steps.find(({ kind }) => kind === "check-glucose")?.product;
+    expect(first(pump("omnipod-dash", "loop"))).toBe("loop");
+    // The account of the pump has them late.
+    expect(first(pump("tslim-x2", "Control-IQ"))).toBe("tandem");
+    expect(first({ start: ["nightscout"] })).toBe("nightscout");
+    // Nobody checked CareLink without a phone, so only the insulin part has it.
+    const own = { glucose: ["guardian-4"], ...pump("minimed-780g", "SmartGuard") };
+    expect(first(own)).toBeUndefined();
+    const plan = planned({ ...NONE, ...own }, from);
+    const insulin = plan.chapters.find(({ id }) => id === "insulin")!;
+    expect(insulin.steps[0].product).toBe("carelink");
+  });
+
+  it("does not turn Nightscout off before another way has the glucose", () => {
+    const plan = planned({ ...NONE, start: ["nightscout"] }, from);
+    const off = plan.chapters.find(({ id }) => id === "turn-off-nightscout")!;
+    expect(off).toMatchObject({ status: "not-yet", waitsFor: ["glucose"] });
+  });
+
+  it("is asked again when there is a phone, and the other way round", () => {
+    const after = (before: string, app: string, now: string) =>
+      withAnswer({ ...G7, phone: [before], app: [app] }, "phone", [now], from).app;
+    expect(after("none", NO_APP, "iphone")).toEqual([]);
+    expect(after("iphone", MAKER_APP, "none")).toEqual([]);
+    expect(after("iphone", "zukka", "none")).toEqual([]);
+    expect(after("none", NO_APP, "none")).toEqual([NO_APP]);
+    expect(after("iphone", MAKER_APP, "android")).toEqual([MAKER_APP]);
+  });
+});
+
+it("names Loop, Trio and AAPS in the help, because a later question asks for them", () => {
+  for (const phone of ["iphone", "android", "none", ""]) {
+    const { help } = question("app", read({ phone: [phone] }).asker);
+    const line = help.find((text) => text.includes("Loop"));
+    for (const words of ["Trio", "AAPS", "later question"]) expect(line).toContain(words);
+  }
 });

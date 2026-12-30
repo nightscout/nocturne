@@ -19,7 +19,7 @@
     stepText,
     type StepReader,
   } from "./steps.svelte.js";
-  import { chapterTitle } from "./text.svelte.js";
+  import { chapterTitle, phoneText } from "./text.svelte.js";
 
   let named = $state(true);
   let sited = $state(false);
@@ -67,6 +67,10 @@
   <p class="mt-2 text-sm text-muted-foreground">
     Keep the alarms of {alarmSources(reader)} on. Do not write passwords on this page.
   </p>
+
+  {#if guide.unreadable || guide.asksForApp}
+    <p class="mt-4" data-unreadable>{guide.unreadable ?? phoneText()}</p>
+  {/if}
 
   <!-- Two columns, so that most plans are on one sheet. -->
   <ol class="mt-6 list-none space-y-6 p-0 print:mt-4 print:columns-2 print:gap-8 print:space-y-3">

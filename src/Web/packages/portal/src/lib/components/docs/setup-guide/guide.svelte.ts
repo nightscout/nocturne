@@ -13,7 +13,7 @@ import { TIMES_KEY, type ChapterId } from "./ids.js";
 import { GuidePace } from "./pace.js";
 import { pictureOf } from "./picture.svelte.js";
 import { productOfSystem, type Chapter, type PlanStep } from "./plan.js";
-import { product } from "./products.js";
+import { PHONE_ACCOUNTS, SENSOR_ACCOUNT, product } from "./products.js";
 import {
   connections,
   isDone,
@@ -23,9 +23,9 @@ import {
   waiting,
   type Connection,
 } from "./progress.js";
-import { MAKER_APP, question } from "./questions.svelte.js";
+import { MAKER_APP, NO_APP, NO_PHONE, question } from "./questions.svelte.js";
 import type { StepReader } from "./steps.svelte.js";
-import { noWayText } from "./text.svelte.js";
+import { noAppText, noWayText } from "./text.svelte.js";
 import {
   QUESTION_IDS,
   type Answers,
@@ -181,8 +181,23 @@ export class SetupGuide {
     const [sensor] = this.selected("glucose");
     const waits = chapters.some(({ id, status }) => id === "first-reading" && status === "not-yet");
     if (!waits || !sensor) return undefined;
-    return noWayText(sensor.title, !chapters.some((c) => c.id === "site" && !this.finished(c)));
+    const hasSite = !chapters.some((c) => c.id === "site" && !this.finished(c));
+    const { sensor: id, noApp } = this.reading.selections;
+    if (!noApp || !id || id === "none") return noWayText(sensor.title, hasSite);
+    const account = SENSOR_ACCOUNT[id];
+    const from = account && {
+      name: product(account).name,
+      onPhone: PHONE_ACCOUNTS.includes(account),
+    };
+    return noAppText(sensor.title, from, hasSite);
   });
+  /** The person has no phone, and did not say yet if an app reads the sensor. */
+  readonly asksForApp = $derived(
+    this.mapped &&
+      this.reading.asker.phone === NO_PHONE &&
+      this.reading.questions.includes("app") &&
+      !this.answered("app")
+  );
   /**
    * The browser prints the screen now. A page of paper can get to other people, so a step then has
    * no address in it.
@@ -250,7 +265,7 @@ export class SetupGuide {
 
   leaveOpen(id: QuestionId): void {
     if (id === "app") {
-      this.answer(id, [MAKER_APP]);
+      this.answer(id, [this.reading.asker.phone === NO_PHONE ? NO_APP : MAKER_APP]);
       return;
     }
     delete this.answers[id];
@@ -468,11 +483,14 @@ export class SetupGuide {
     this.mapped = saved.mapped;
   }
 
-  /** An older guide made a plan for the app of the sensor, and did not ask which app it is. */
+  /**
+   * An older guide made a plan for the app of the sensor, and did not ask which app it is. Without
+   * a phone, that plan can wait for readings that never come, so there the question is open.
+   */
   private keepMakerApp(mapped: boolean): void {
     if (!mapped || this.answers.app) return;
     if (!readAnswers(this.answers).questions.includes("app")) return;
-    this.answers.app = [MAKER_APP];
+    this.answers.app = this.reading.asker.phone === NO_PHONE ? [] : [MAKER_APP];
     this.open = this.open.filter((id) => id !== "app");
   }
 

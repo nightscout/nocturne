@@ -775,6 +775,12 @@ export const SENSOR_ACCOUNT = {
   "eversense-365": "eversense",
 } as const satisfies Record<SensorId, ConnectorId | null>;
 
+/**
+ * The accounts that get the readings only from an app on a phone. Nobody checked CareLink, so it is
+ * not in the list.
+ */
+export const PHONE_ACCOUNTS: readonly ProductId[] = ["dexcom", "librelinkup", "eversense"];
+
 export const AUTOMATION_ACCOUNT = {
   SmartAdjust: "glooko",
   "CamAPS FX": "glooko",
