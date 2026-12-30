@@ -33,7 +33,7 @@
   import { getOidcProviders } from "#routes/(unauthenticated)/auth/auth.remote.js";
   import { validateSession } from "#lib/components/auth/sign-in-result.js";
   import { inviteRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
-  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
+  import RetryButton from "#lib/components/shared/RetryButton.svelte";
   import SetupChrome from "#routes/(unauthenticated)/setup/SetupChrome.svelte";
   import StepArtwork, { type StepArt } from "#routes/(unauthenticated)/setup/StepArtwork.svelte";
   import RecoveryCodes from "#lib/components/auth/RecoveryCodes.svelte";
@@ -283,7 +283,7 @@
         </h1>
         <p class="text-sm text-muted-foreground">{linkError}</p>
         {#if retryReason}
-          <RetryLinkButton query={infoQuery} class="mt-4" />
+          <RetryButton query={infoQuery} class="mt-4" />
         {/if}
       </div>
     </div>

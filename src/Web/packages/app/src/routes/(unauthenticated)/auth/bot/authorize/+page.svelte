@@ -15,7 +15,7 @@
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
   import { linkRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
-  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
+  import RetryButton from "#lib/components/shared/RetryButton.svelte";
 
   // Read state token from URL
   const stateToken = $derived(page.url.searchParams.get("state") ?? "");
@@ -116,7 +116,7 @@
     </h1>
     <p class="text-destructive max-w-md">{errorMessage}</p>
     {#if retryReason}
-      <RetryLinkButton query={pendingQuery} />
+      <RetryButton query={pendingQuery} />
     {/if}
   </div>
 {:else if mode === "slug-prompt"}
