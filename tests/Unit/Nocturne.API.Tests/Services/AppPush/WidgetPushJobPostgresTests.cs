@@ -597,7 +597,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
             Scheduler = new JobScheduler(
                 [_provider.GetRequiredService<WidgetPushJob>()], ledger, _provider, clock,
                 new JobMetrics(_provider.GetRequiredService<IMeterFactory>()),
-                Options.Create(new JobSchedulerOptions()), NullLogger<JobScheduler>.Instance);
+                Options.Create(new JobSchedulerOptions()), _provider.GetRequiredService<ILogger<JobScheduler>>());
 
             var asking = new Mock<IJobLedger>();
             asking.Setup(l => l.RequestAsync(WidgetPushJob.JobName, It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
@@ -641,6 +641,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
         {
             var started = await Scheduler.PollAsync(default);
             await Scheduler.DrainAsync();
+            Logs.Logger.Described.Should().NotContain(line => line.Contains("Scheduled job"), "no run fails");
             return started;
         }
 
