@@ -19,8 +19,8 @@ public class SitePlacementMapperTests
         RemovedAt = DateTimeOffset.FromUnixTimeMilliseconds(1_788_900_000_000).UtcDateTime,
         BodySite = BodySite.Other,
         RawBodySite = "Left Earlobe",
-        Orientation = Orientation.DownLeft,
-        RawOrientation = "Sideways",
+        Arrow = SiteArrow.DownLeft,
+        RawArrow = "Sideways",
         DeviceEventId = Guid.CreateVersion7(),
         BolusId = Guid.CreateVersion7(),
         BasalInjectionId = Guid.CreateVersion7(),
@@ -41,36 +41,51 @@ public class SitePlacementMapperTests
 
         var entity = SitePlacementMapper.ToEntity(placement);
 
-        (entity.Kind, entity.BodySite, entity.Orientation).Should().Be(("Sensor", "Other", "DownLeft"));
+        (entity.Kind, entity.BodySite, entity.Arrow).Should().Be(("Sensor", "Other", "DownLeft"));
         SitePlacementMapper.ToDomainModel(entity).Should().BeEquivalentTo(placement, StoredFields);
     }
 
     [Fact]
-    public void A_placement_without_an_orientation_stores_none()
+    public void A_placement_without_an_arrow_stores_none()
     {
         var placement = Placement();
-        placement.Orientation = null;
+        placement.Arrow = null;
 
         var entity = SitePlacementMapper.ToEntity(placement);
 
-        entity.Orientation.Should().BeNull();
-        SitePlacementMapper.ToDomainModel(entity).Orientation.Should().BeNull();
+        entity.Arrow.Should().BeNull();
+        SitePlacementMapper.ToDomainModel(entity).Arrow.Should().BeNull();
     }
 
     [Fact]
-    public void A_row_no_member_names_reads_as_an_infusion_site_in_another_zone_with_no_orientation()
+    public void A_row_no_member_names_reads_as_an_infusion_site_in_another_zone_with_no_arrow()
     {
         var placement = SitePlacementMapper.ToDomainModel(
-            new SitePlacementEntity { Kind = "Patch", BodySite = "Left Earlobe", Orientation = "Sideways" });
+            new SitePlacementEntity { Kind = "Patch", BodySite = "Left Earlobe", Arrow = "Sideways" });
 
-        (placement.Kind, placement.BodySite, placement.Orientation)
-            .Should().Be((SitePlacementKind.InfusionSite, BodySite.Other, (Orientation?)null));
+        (placement.Kind, placement.BodySite, placement.Arrow)
+            .Should().Be((SitePlacementKind.InfusionSite, BodySite.Other, (SiteArrow?)null));
+    }
+
+    [Theory]
+    [InlineData("FrontRightForearm", "Front Right Forearm")]
+    [InlineData("FrontLeftForearm", "Front Left Forearm")]
+    [InlineData("BackRightCalf", "Back Right Calf")]
+    [InlineData("BackLeftCalf", "Back Left Calf")]
+    public void A_zone_the_map_dropped_reads_as_another_zone_with_the_name_it_had(string stored, string name)
+    {
+        var placement = SitePlacementMapper.ToDomainModel(new SitePlacementEntity { Kind = "Sensor", BodySite = stored });
+
+        (placement.BodySite, placement.RawBodySite).Should().Be((BodySite.Other, name));
+        SiteWire.LocationOf(SiteState.Of(placement)).Should().Be(name);
+        var written = SitePlacementMapper.ToEntity(placement);
+        (written.BodySite, written.RawBodySite).Should().Be(("Other", name));
     }
 
     [Fact]
     public void An_update_overwrites_every_field()
     {
-        var entity = new SitePlacementEntity { Kind = "InfusionSite", BodySite = "BackLeftButtock", Orientation = "Up" };
+        var entity = new SitePlacementEntity { Kind = "InfusionSite", BodySite = "BackLeftButtock", Arrow = "Up" };
         var placement = Placement();
 
         SitePlacementMapper.UpdateEntity(entity, placement);

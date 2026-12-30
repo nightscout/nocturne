@@ -206,6 +206,7 @@ public class DataPassPinTests
         alert_rules: b067a188dadb0734
         alert_tracker_state: e9125ea36bddd82e
         app_build_links: e075d8828c3b0fb3
+        app_push_tokens: b3be5d74697d7955
         aps_snapshots: 653dd9d3d3a8467d
         basal_injections: f2cb7c15a692f01a
         basal_schedules: 6480b0b2fdf17c9a
@@ -276,6 +277,7 @@ public class DataPassPinTests
         setup_hub_additions: be668e088afb937f
         setup_hub_items: 52a044da4a0fcbca
         site_placements: 28c90932e3239da8
+        site_rotation_settings: 6400ceec0ebfe3ac
         sleep_biometric_samples: acd82201f45e6186
         sleep_sessions: 71d2dc6fe3e6f1c3
         sleep_stages: 148392504cac26d8

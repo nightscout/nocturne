@@ -149,6 +149,13 @@ public interface ITreatmentService
     Task<string?> FindSameEventIdAsync(Treatment treatment, bool upload, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// <see cref="FindSameEventIdAsync"/> for each of <paramref name="treatments"/>, read together. A
+    /// treatment that matches none has no entry.
+    /// </summary>
+    Task<IReadOnlyDictionary<Treatment, string>> FindSameEventIdsAsync(
+        IReadOnlyCollection<Treatment> treatments, bool upload, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Replaces the stored meal <see cref="FindSameEventIdAsync"/> would match <paramref name="treatment"/>
     /// to, a meal <see cref="PreBolusSplit"/> changes, when the caller's history clamp hides it, so a
     /// clamped writer re-sending a meal without an id stores it once, as an unclamped one does. Answers
@@ -576,6 +583,15 @@ public interface ITreatmentService
     Task<T> AnnouncingRowsAsync<T>(
         Type recordType, Func<Task<IReadOnlyCollection<Guid>>> ids, Func<Task<T>> write, Guid? joins = null,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// <see cref="AnnouncingRowsAsync{T}"/> for a <paramref name="write"/> that changes the food of the stored carbs
+    /// <paramref name="carbIntakeIds"/> and not the carbs. A treatment whose food changed is sent again to an upstream that
+    /// accepted it before, and no other is. A write that also deletes some of the carbs has upstream told of that itself
+    /// (<see cref="DeletingByConnectorAsync"/>).
+    /// </summary>
+    Task<T> AnnouncingFoodsAsync<T>(
+        Func<Task<IReadOnlyCollection<Guid>>> carbIntakeIds, Func<Task<T>> write, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Runs <paramref name="purge"/>, a delete of every record of a source, which can cover years. v1 and v3 clients are

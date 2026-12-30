@@ -7,7 +7,8 @@ namespace Nocturne.API.Services.BackgroundServices;
 
 /// <summary>
 /// Gives a device its records and sensor sessions when the write that added or changed it could not
-/// (<see cref="IPatientDeviceHistory.ExplainOverdueAsync"/>), whoever wrote it: a connector, a person or setup.
+/// (<see cref="IPatientDeviceHistory.ExplainOverdueAsync"/>), whoever wrote it: a connector, a person or setup. Takes back
+/// the sensor sessions of a deleted one.
 /// </summary>
 /// <remarks>
 /// Rows come only from the writes. A run that leaves a device unfinished fails, so the scheduler tries again after a

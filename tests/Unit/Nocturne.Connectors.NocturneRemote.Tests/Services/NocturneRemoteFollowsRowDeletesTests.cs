@@ -981,7 +981,7 @@ public class NocturneRemoteFollowsRowDeletesTests
 
             // What the runs before this one have copied of the types that resume from their own crawl state.
             if (_stored.Count > 0 && _state.Resume.Count == 0)
-                foreach (var collection in new[] { "Sleep", Remote.ListsEverySource ? "HeartRateOfEverySource" : "HeartRate", "StepsOfEverySource" })
+                foreach (var collection in new[] { "Sleep", Remote.ListsEverySource ? "HeartRateOfEverySource" : "HeartRate", "StepsOfEverySource", "ProfileActivations" })
                     _state.Resume.TryAdd($"{collection}.Through", newest);
 
             var publisher = new Mock<IConnectorPublisher>();

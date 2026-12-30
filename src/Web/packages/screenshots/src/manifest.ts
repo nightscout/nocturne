@@ -755,7 +755,7 @@ export const definitions: ScreenshotDefinition[] = [
     scenario: "patient",
     prepare: (page) => openUploaderSetup(page),
     clip: '[data-testid="uploader-setup-dialog"]',
-    alt: "The Configure AndroidAPS box. At the top, Connect AAPSClient with a QR code has a Make QR code button for a follower phone running AAPSClient, and a switch that lets that phone send commands to the AAPS phone. Under Connection details it gives the Nocturne URL of this site with a button to copy it, a Create API token button that makes a token with read and write access to health data, and a note on where AAPS takes the two: Nightscout URL and NS access token, in the NSClient V3 settings.",
+    alt: "The Configure AndroidAPS box. At the top, Connect AAPSClient with a QR code has a Make QR code button for a follower phone running AAPSClient, and a switch that lets that phone send commands to the AAPS phone. Under Connection details it gives the Nocturne URL of this site with a button to copy it, a switch that lets the AAPS phone get commands from paired phones, and a Create API token button that makes a token with read and write access to health data.",
     anchors: {
       url: '[data-testid="uploader-setup-url"]',
       "create-token": '[data-testid="uploader-setup-create-token"]',

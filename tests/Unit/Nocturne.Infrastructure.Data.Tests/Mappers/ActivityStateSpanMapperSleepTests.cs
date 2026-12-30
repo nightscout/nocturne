@@ -28,6 +28,18 @@ public class ActivityStateSpanMapperSleepTests
         session.EndTime.Should().Be(Night.AddMinutes(45));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0d)]
+    [InlineData(-5d)]
+    public void ToSleepSession_gives_a_new_night_without_a_length_eight_hours(double? duration)
+    {
+        var session = ActivityStateSpanMapper.ToSleepSession(
+            new Activity { Type = "sleep", Mills = new DateTimeOffset(Night).ToUnixTimeMilliseconds(), Duration = duration });
+
+        (session.EndTime, session.DurationMs, session.SentWithoutLength).Should().Be((Night.AddHours(8), 8 * 3_600_000, true));
+    }
+
     [Fact]
     public void SleepMetadataKeys_are_the_keys_an_activity_with_every_field_gives_a_night()
     {
