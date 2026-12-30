@@ -19,7 +19,7 @@ namespace Nocturne.API.Services.Connectors.Glooko;
 /// (<see cref="MealCarbs"/>), so a pair of which a person changed one row stays, and foods linked to the row go to the
 /// meal. A pair whose rows no longer have the same time and carbs is not found. A second run changes nothing.
 /// </remarks>
-[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Soft-deletes, as a system delete that stays local, the carb intakes the Glooko connector stored from the graph beside the same history meal, and gives the foods linked to them to that meal. A row a person edited is left. No other field and no identity column changes.")]
+[WriteBackEffect(WriteBackEffect.ChangesSentRowsLocally, "Soft-deletes, as the system, the carb intakes the Glooko connector stored from the graph beside the same history meal, and gives the foods linked to them to that meal. A row a person edited is left. No other field and no identity column changes. As for a sync, the documents write-back sent of the deleted rows are removed upstream, and one of a recent meal is sent again with the foods.")]
 internal sealed class RetireGlookoGraphCarbsJob(ILogger<RetireGlookoGraphCarbsJob> logger) : IScheduledJob
 {
     internal const string JobName = "retire-glooko-graph-carbs";

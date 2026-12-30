@@ -99,8 +99,7 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// The ids among <paramref name="rowIds"/> of live boluses, carbs and bolus calculations that are a connector's as it stored them: no
     /// credential inserted them, no person changed them, and upstream accepted no send of them. A half that an edit adds
     /// to a connector's treatment takes that treatment's source, so the source alone does not tell. The Nightscout
-    /// connector's are not among them: upstream holds those itself. A bolus calculation keeps no
-    /// mark of a person's change, so one is among them until upstream accepts a send of it.
+    /// connector's are not among them: upstream holds those itself.
     /// </summary>
     Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 

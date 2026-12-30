@@ -55,9 +55,10 @@ public interface IPatientDeviceRepository
     Task DeleteAsync(Guid id, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>
-    /// The live devices whose history is still to be gone through, in the order they were written: each one that was
-    /// added, or changed in what decides which records it explains (its category, catalog entry, dates, manufacturer or
-    /// serial number), until <see cref="MarkExplainedAsync"/>. A rename, a note or a new rank is no such change.
+    /// The devices whose history is still to be gone through, in the order they were written: each one that was added,
+    /// or changed in what decides which records it explains (its category, catalog entry, dates, manufacturer or serial
+    /// number), until <see cref="MarkExplainedAsync"/>. A rename, a note or a new rank is no such change. A deleted
+    /// device is listed when it can still have sensor sessions inferred for it.
     /// </summary>
     Task<IReadOnlyList<UnexplainedDevice>> GetUnexplainedAsync(CancellationToken ct = default);
 
@@ -69,10 +70,9 @@ public interface IPatientDeviceRepository
     Task<bool> MarkExplainedAsync(UnexplainedDevice device, CancellationToken ct = default);
 
     /// <summary>
-    /// Lists the device in <see cref="GetUnexplainedAsync"/> again as if it was written now.
+    /// Lists the device, a deleted one too, in <see cref="GetUnexplainedAsync"/> again as if it was written now.
     /// </summary>
-    /// <returns>False when there is no live device <paramref name="id"/>.</returns>
-    Task<bool> MarkUnexplainedAsync(Guid id, CancellationToken ct = default);
+    Task MarkUnexplainedAsync(Guid id, CancellationToken ct = default);
 
     /// <summary>
     /// The id this tenant stores the device under that a connector identifies as <paramref name="sourceId"/>,
@@ -136,7 +136,8 @@ public sealed record MirroredDevices(
 /// <summary>A device of <see cref="IPatientDeviceRepository.GetUnexplainedAsync"/>.</summary>
 /// <param name="Device">The device as it is stored.</param>
 /// <param name="Since">The write whose effect on its history is still to do.</param>
-public sealed record UnexplainedDevice(PatientDevice Device, DateTime Since);
+/// <param name="IsDeleted">Whether it is deleted.</param>
+public sealed record UnexplainedDevice(PatientDevice Device, DateTime Since, bool IsDeleted);
 
 /// <summary>The device a person named the primary CGM, and whether it was deleted since.</summary>
 public sealed record NamedPrimaryCgm(PatientDevice Device, bool IsDeleted);

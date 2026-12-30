@@ -56,6 +56,12 @@ describe("getPropertyMeta", () => {
     expect(getPropertyMeta("patientId", "dexcom")).toEqual(getPropertyMeta("patientId"));
   });
 
+  it("says who can give the CareLink username of a followed person", () => {
+    expect(getPropertyMeta("patientId", "carelink").description).toMatch(
+      /enter the CareLink username.*That person can give you the username/
+    );
+  });
+
   it("says on the Nightscout form alone what an access token is for", () => {
     expect(getPropertyMeta("apiSecret", "nightscout").description).toContain("access token");
     expect(getPropertyMeta("apiSecret", "gluroo")).toEqual(getPropertyMeta("apiSecret"));

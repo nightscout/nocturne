@@ -8,6 +8,7 @@ import {
 import { isDuckDns } from "../install/guide.svelte.js";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
+import { RELEASE_READS_PLAN } from "#lib/data/nocturne-release.js";
 import { planOf, readAnswers, selectedOptions, type Reading } from "./answers.js";
 import { forgetInstallations } from "./installations.svelte.js";
 import type { PlanCopy } from "./plan-copy.js";
@@ -196,7 +197,8 @@ export class SetupGuide {
     pump: this.selected("pump")[0]?.title,
     alarms: this.alarms,
     moves: this.moves,
-    carries: this.products.length > 0,
+    forSetup: this.products.length > 0,
+    carries: this.products.length > 0 && RELEASE_READS_PLAN,
   });
   readonly begun = $derived(Object.keys(this.answers).length > 0 || this.open.length > 0);
 

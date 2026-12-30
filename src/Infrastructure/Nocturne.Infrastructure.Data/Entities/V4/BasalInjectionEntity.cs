@@ -12,13 +12,17 @@ namespace Nocturne.Infrastructure.Data.Entities.V4;
 /// Maps to Nocturne.Core.Models.V4.BasalInjection.
 /// </summary>
 [Table("basal_injections")]
-public class BasalInjectionEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IPersonEditedEntity, IPartlyMarkedEdits
+public class BasalInjectionEntity : V4TimeSeriesEntityBase, ISyncDedupable, IDeviceAttributedEntity, IPersonEditedEntity, IPartlyMarkedEdits, ISiteSource
 {
     /// <inheritdoc />
     [AuditIgnored]
     [ConcurrencyCheck]
     [Column("edited_fields")]
     public string[]? EditedFields { get; set; }
+
+    /// <inheritdoc />
+    [NotMapped]
+    public InlineSite? InlineSite { get; set; }
 
     /// <summary>
     /// Unique identifier for synchronization across platforms and devices.

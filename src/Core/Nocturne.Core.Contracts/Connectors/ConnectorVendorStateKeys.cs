@@ -16,6 +16,9 @@ public static class ConnectorVendorStateKeys
     /// </summary>
     public const string SignInHold = "sign-in-hold";
 
+    /// <summary>Since when the connector's owners are told that its sign-in needs a person (<c>ConnectorSignInNotices</c>).</summary>
+    public const string SignInNotice = "sign-in-notice";
+
     /// <summary>
     /// Whether a profile ever came from the source, for a connector whose source may serve none. Absent until the
     /// connector has asked for profiles once.
