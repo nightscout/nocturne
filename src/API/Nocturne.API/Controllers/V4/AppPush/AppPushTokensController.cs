@@ -5,6 +5,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models;
 using Nocturne.API.Services.AppPush;
+using Nocturne.Core.Contracts.AppPush;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Controllers.V4.AppPush;
@@ -23,10 +24,12 @@ namespace Nocturne.API.Controllers.V4.AppPush;
 [Route("api/v4/app-push-tokens")]
 [Authorize]
 [RequireConnectedApp]
+[DenyDemoSubject]
 [RequireScope(Scope.GlucoseRead)]
+[ErrorEnvelope]
 [Produces("application/json")]
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
-public class AppPushTokensController(AppPushTokens tokens) : ControllerBase
+public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepository tokens) : ControllerBase
 {
     /// <summary>The <see cref="ProblemCodeExtensions.CodeExtension"/> of the refusal of an app the operator did not allow.</summary>
     public const string AppNotAllowedCode = "app_not_allowed";
@@ -36,10 +39,10 @@ public class AppPushTokensController(AppPushTokens tokens) : ControllerBase
 
     /// <summary>The tokens this app registered, the last registered first. None shows the token itself.</summary>
     [HttpGet]
-    [ProducesResponseType(typeof(IReadOnlyList<AppPushTokenDto>), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(IReadOnlyList<AppPushTokenRecord>), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(typeof(ProblemDetails), StatusCodes.Status403Forbidden)]
-    public async Task<ActionResult<IReadOnlyList<AppPushTokenDto>>> GetAppPushTokens(CancellationToken ct) =>
+    public async Task<ActionResult<IReadOnlyList<AppPushTokenRecord>>> GetAppPushTokens(CancellationToken ct) =>
         Ok(await tokens.GetAsync(Owner(), ct));
 
     /// <summary>
@@ -84,7 +87,19 @@ public class AppPushTokensController(AppPushTokens tokens) : ControllerBase
     private async Task<ActionResult<AppPushTokenRegistration>> RegisterAsync(
         AppPushTokenRequest request, Guid? replaces, CancellationToken ct)
     {
-        var (outcome, token) = await tokens.RegisterAsync(Owner(), request, replaces, ct);
+        if (!rules.Allows(request.AppId))
+            return this.ProblemWithCode(
+                AppNotAllowedCode, "This server accepts no push tokens from this app.", StatusCodes.Status400BadRequest);
+
+        var write = new AppPushTokenWrite
+        {
+            Kind = request.Kind,
+            InstallId = request.InstallId,
+            Token = request.Token,
+            Environment = request.Environment,
+            AppId = request.AppId,
+        };
+        var (outcome, token) = await rules.RegisterAsync(Owner(), write, replaces, ct);
         return outcome switch
         {
             AppPushTokenOutcome.Registered => Ok(new AppPushTokenRegistration
@@ -93,8 +108,6 @@ public class AppPushTokensController(AppPushTokens tokens) : ControllerBase
                 CanSendPushes = AppPushTokens.CanSend,
             }),
             AppPushTokenOutcome.NotFound => NotFound(),
-            AppPushTokenOutcome.AppNotAllowed => this.ProblemWithCode(
-                AppNotAllowedCode, "This server accepts no push tokens from this app.", StatusCodes.Status400BadRequest),
             AppPushTokenOutcome.LimitReached => this.ProblemWithCode(
                 LimitReachedCode,
                 $"An app can register {AppPushTokens.MaxPerGrantAndKind} push tokens of one kind. Remove one that is no longer used.",

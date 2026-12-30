@@ -1,15 +1,10 @@
 using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Contracts.AppPush;
 using Nocturne.Infrastructure.Data.Security;
 
 namespace Nocturne.Infrastructure.Data.Entities;
-
-/// <summary>The kinds of <see cref="AppPushTokenEntity.Kind"/>, as stored.</summary>
-public static class AppPushTokenKinds
-{
-    public const string Widget = "widget";
-}
 
 /// <summary>
 /// An Apple push token that a phone app registered under its own grant, to refresh a part of the app such as its widgets.

@@ -9,9 +9,9 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Configuration;
-using Nocturne.API.Models;
 using Nocturne.API.Services.AppPush;
 using Nocturne.API.Tests.Integration.Infrastructure;
+using Nocturne.Core.Contracts.AppPush;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data.Entities;
@@ -117,6 +117,8 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         var id = JsonNode.Parse(answer)!["registration"]!["id"]!.GetValue<Guid>();
         (await RowsAsync()).Should().ContainSingle().Which.Token.Should().Be(first);
 
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+            await db.AppPushTokens.ExecuteUpdateAsync(t => t.SetProperty(e => e.LastPushedReadingAt, DateTime.UtcNow));
         var replaced = await app.PutAsJsonAsync($"{Route}/{id}", Body(second, environment: "sandbox"));
         replaced.StatusCode.Should().Be(HttpStatusCode.OK);
         var row = (await RowsAsync()).Should().ContainSingle().Which;
@@ -309,22 +311,22 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             {
                 (await tokens.GetAsync(mixed, default)).Should().BeEmpty();
                 (await tokens.RemoveAsync(mixed, own.Id, default)).Should().BeFalse();
-                (await tokens.RegisterAsync(mixed, Request(NewToken()), null, default)).Outcome.Should().Be(AppPushTokenOutcome.GrantEnded);
-                (await tokens.RegisterAsync(mixed, Request(NewToken()), own.Id, default)).Outcome.Should().Be(AppPushTokenOutcome.GrantEnded);
+                (await tokens.RegisterAsync(mixed, Write(NewToken()), null, AppPushTokens.MaxPerGrantAndKind)).Outcome.Should().Be(AppPushTokenOutcome.GrantEnded);
+                (await tokens.RegisterAsync(mixed, Write(NewToken()), own.Id, AppPushTokens.MaxPerGrantAndKind)).Outcome.Should().Be(AppPushTokenOutcome.GrantEnded);
             }
         });
 
         (await RowsAsync()).Should().BeEquivalentTo(rows);
     }
 
-    private static AppPushTokenRequest Request(string token) =>
+    private static AppPushTokenWrite Write(string token) =>
         new() { Kind = AppPushTokenKinds.Widget, InstallId = "install-1", Token = token, Environment = "production", AppId = AppId };
 
-    private async Task WithTokensAsync(Func<AppPushTokens, Task> act)
+    private async Task WithTokensAsync(Func<IAppPushTokenRepository, Task> act)
     {
         await using var scope = TenantJobScope.Open(
             Fixture.Services, new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false), "test:app-push");
-        await act(scope.ServiceProvider.GetRequiredService<AppPushTokens>());
+        await act(scope.ServiceProvider.GetRequiredService<IAppPushTokenRepository>());
     }
 
     [Fact]
@@ -332,12 +334,19 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     {
         await RegisterAsync(await ConnectAppAsync(_person), Body(NewToken()));
         var row = (await RowsAsync()).Single();
-        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
-            await db.OAuthGrants.Where(g => g.Id == row.GrantId).ExecuteUpdateAsync(g => g.SetProperty(e => e.RevokedAt, DateTime.UtcNow));
+        await using var conn = await OpenPostgresAsync();
+        await conn.PinTenantAsync(Fixture.TenantId);
+        await using var revocation = await conn.BeginTransactionAsync();
+        await conn.ExecuteAsync("UPDATE oauth_grants SET revoked_at = now() WHERE id = @id", ("id", row.GrantId));
 
-        await WithTokensAsync(async tokens =>
-            (await tokens.RegisterAsync(new(row.SubjectId, row.GrantId), Request(NewToken()), null, default))
+        var registration = WithTokensAsync(async tokens =>
+            (await tokens.RegisterAsync(new(row.SubjectId, row.GrantId), Write(NewToken()), null, AppPushTokens.MaxPerGrantAndKind))
                 .Outcome.Should().Be(AppPushTokenOutcome.GrantEnded));
+
+        await Task.WhenAny(registration, Task.Delay(TimeSpan.FromSeconds(1)));
+        registration.IsCompleted.Should().BeFalse("the revocation holds the grant");
+        await revocation.CommitAsync();
+        await registration;
 
         (await RowsAsync()).Should().ContainSingle();
     }
@@ -434,6 +443,39 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         }
 
         (await RowsAsync(site)).Should().BeEmpty();
+    }
+
+    /// <summary>A person's and a site's grants go with them, so a delete alone does not show that each key deletes the tokens.</summary>
+    [Fact]
+    public async Task Each_foreign_key_of_the_table_deletes_its_rows()
+    {
+        await using var conn = await OpenPostgresAsync();
+        await using var command = conn.CreateCommand();
+        command.CommandText = """
+            SELECT confrelid::regclass::text || ' ' || confdeltype::text FROM pg_constraint
+            WHERE conrelid = 'app_push_tokens'::regclass AND contype = 'f' ORDER BY 1
+            """;
+        var keys = new List<string>();
+        await using (var reader = await command.ExecuteReaderAsync())
+        {
+            while (await reader.ReadAsync())
+                keys.Add(reader.GetString(0));
+        }
+
+        keys.Should().Equal("oauth_grants c", "subjects c", "tenants c");
+    }
+
+    /// <summary>The visitors of a demo site are one account, so a token of one would be in front of the others.</summary>
+    [Fact]
+    public async Task The_shared_visitor_of_a_demo_registers_nothing()
+    {
+        var app = await ConnectAppAsync(_person);
+        await using (var conn = await OpenPostgresAsync())
+            await conn.ExecuteAsync("UPDATE subjects SET is_demo_subject = true WHERE id = @id", ("id", _person));
+
+        (await app.PostAsJsonAsync(Route, Body(NewToken()))).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+
+        (await RowsAsync()).Should().BeEmpty();
     }
 
     [Fact]

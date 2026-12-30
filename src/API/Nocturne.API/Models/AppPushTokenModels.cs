@@ -1,3 +1,5 @@
+using Nocturne.Core.Contracts.AppPush;
+
 namespace Nocturne.API.Models;
 
 /// <summary>A push token, as its app registers it.</summary>
@@ -20,22 +22,10 @@ public sealed class AppPushTokenRequest
     public string AppId { get; set; } = string.Empty;
 }
 
-/// <summary>A registered push token. It never holds the token itself.</summary>
-public sealed class AppPushTokenDto
-{
-    public Guid Id { get; init; }
-    public string Kind { get; init; } = string.Empty;
-    public string InstallId { get; init; } = string.Empty;
-    public string AppId { get; init; } = string.Empty;
-    public string Environment { get; init; } = string.Empty;
-    public DateTime CreatedAt { get; init; }
-    public DateTime LastRegisteredAt { get; init; }
-}
-
 /// <summary>The answer to a registration.</summary>
 public sealed class AppPushTokenRegistration
 {
-    public required AppPushTokenDto Registration { get; init; }
+    public required AppPushTokenRecord Registration { get; init; }
 
     /// <summary>
     /// Whether this server sends pushes to tokens of this kind. When false, the token is kept and no push comes, so the

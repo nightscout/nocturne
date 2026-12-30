@@ -19,7 +19,7 @@ internal static class ConnectedApp
     public static bool Is(
         [NotNullWhen(true)] AuthContext? auth, out Guid subjectId, [NotNullWhen(true)] out string? clientId)
     {
-        if (auth is { IsAuthenticated: true, AuthType: AuthType.OAuthAccessToken, SubjectId: { } subject, ClientId: { Length: > 0 } client })
+        if (auth is { AuthType: AuthType.OAuthAccessToken, SubjectId: { } subject, ClientId: { Length: > 0 } client })
         {
             (subjectId, clientId) = (subject, client);
             return true;

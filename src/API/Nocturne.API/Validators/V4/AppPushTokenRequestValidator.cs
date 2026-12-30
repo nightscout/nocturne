@@ -1,7 +1,7 @@
 using FluentValidation;
 using Nocturne.API.Models;
 using Nocturne.Core.Constants;
-using Nocturne.Infrastructure.Data.Entities;
+using Nocturne.Core.Contracts.AppPush;
 
 namespace Nocturne.API.Validators.V4;
 
@@ -13,6 +13,7 @@ public class AppPushTokenRequestValidator : AbstractValidator<AppPushTokenReques
     public AppPushTokenRequestValidator()
     {
         RuleFor(x => x.Kind)
+            .MaximumLength(ColumnLengths.AppPushToken.Kind)
             .Must(kind => kind == AppPushTokenKinds.Widget)
             .WithMessage($"The kind must be {AppPushTokenKinds.Widget}. This server takes no other kind.");
         RuleFor(x => x.InstallId)
@@ -28,6 +29,7 @@ public class AppPushTokenRequestValidator : AbstractValidator<AppPushTokenReques
             .WithMessage("The token must be hex, two characters for each byte.")
             .When(x => x.Token is not null, ApplyConditionTo.CurrentValidator);
         RuleFor(x => x.Environment)
+            .MaximumLength(ColumnLengths.AppPushToken.Environment)
             .Must(environment => environment is not null && Environments.Contains(environment))
             .WithMessage("The environment must be sandbox or production.");
         RuleFor(x => x.AppId).NotEmpty().MaximumLength(ColumnLengths.AppPushToken.AppId);
