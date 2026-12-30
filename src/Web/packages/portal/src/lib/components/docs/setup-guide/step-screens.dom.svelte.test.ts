@@ -138,14 +138,22 @@ describe("the map", () => {
     expect(text()).not.toContain("Turn on Share");
   });
 
-  it("asks a person without a phone about the app of an older plan, on the map", async () => {
-    plan({ ...NEW, phone: ["none"], app: [] });
+  it.each([
+    ["of an older plan", []],
+    ["that they skipped", ["not-sure"]],
+  ])("asks a person without a phone about the app %s, on the map", async (_, app) => {
+    const seen = { places: ["phone"], displays: ["phone-browser"] };
+    plan({ ...NEW, ...seen, phone: ["none"], app });
     show(PlanMap, {});
+    expect(text()).not.toContain("Do not expect glucose");
     expect(text()).toContain(phoneText());
     await press("Which app reads your sensor?");
     expect(opened().at(-1)).toBe("app");
     show(OnePage, {});
     expect(text()).toContain(phoneText());
+    expect(text()).not.toContain("Do not expect glucose");
+    expect(text()).toContain("On your phone.");
+    expect(text()).not.toContain("On the phone that shows the glucose");
   });
 
   it("leads from a sensor that Nocturne cannot read to the other apps", async () => {

@@ -599,3 +599,11 @@ it("says that nobody checked CareLink without a phone, and does not let the pers
   const { body } = stepText(step("check-active"), "insulin", SELF);
   expect(body.join(" ")).not.toContain("Nobody checked yet");
 });
+
+it("opens the site on the phone of a person, also when no phone shows the glucose", () => {
+  expect(deviceText("viewer", { ...SELF, phone: "none" })).toBe("On your phone");
+  for (const phone of ["iphone", "android", undefined] as const) {
+    expect(deviceText("viewer", { ...SELF, phone })).toBe("On the phone that shows the glucose");
+  }
+  expect(deviceText("viewer", { ...SELF, phone: "none" }, "Prelude")).toContain("Prelude");
+});

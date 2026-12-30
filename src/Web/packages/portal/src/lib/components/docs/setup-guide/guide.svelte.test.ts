@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { docsSite } from "#lib/components/docs/site/site.svelte.js";
 import { hosting } from "#lib/components/docs/hosting/hosting.svelte.js";
 import { SetupGuide } from "./guide.svelte.js";
+import { copyFragment, readCopy } from "./plan-copy.js";
 import type { QuestionId } from "./types.js";
 
 const KEY = "nocturne-docs:setup-guide";
@@ -177,8 +178,50 @@ describe("a person without a phone", () => {
     const guide = without("dexcom-g7");
     expect(guide.answered("app")).toBe(false);
     guide.leaveOpen("app");
-    expect(guide.answers.app).toEqual(["no-app"]);
+    expect(guide.answered("app")).toBe(false);
+    expect(guide.open).toEqual(["app"]);
+    const { plan } = guide;
+    guide.answer("app", ["no-app"]);
     expect(guide.open).toEqual([]);
+    expect(plan).toEqual(guide.plan);
+  });
+
+  it.each(["dexcom-g7", "guardian-4", "dexcom-one-plus"])(
+    "is not told that they said No app when they skipped it for %s, also later and elsewhere",
+    (sensor) => {
+      const guide = without(sensor);
+      guide.leaveOpen("app");
+      guide.reachMap();
+      finish(guide, "site");
+      const linked = started();
+      linked.adopt(readCopy(copyFragment(guide))!);
+      const skipped = [guide, started(), linked];
+      for (const now of skipped) {
+        expect(now.asksForApp).toBe(true);
+        expect(now.unreadable).toBeUndefined();
+        expect(now.picture.sends.some(({ detail }) => detail?.includes("not send"))).toBe(false);
+        expect(now.after("who")).toBeNull();
+        expect(now.plan).toEqual(guide.plan);
+        expect(now.done).toEqual(guide.done);
+      }
+
+      guide.answer("app", ["no-app"]);
+      linked.adopt(readCopy(copyFragment(guide))!);
+      guide.answer("app", ["no-app"]);
+      for (const now of [guide, started(), linked]) {
+        expect(now.asksForApp).toBe(false);
+        expect(now.unreadable).toContain("Do not expect glucose");
+      }
+    }
+  );
+
+  it("is asked when a phone comes after they skipped it", () => {
+    const guide = without("dexcom-g7");
+    guide.leaveOpen("app");
+    guide.reachMap();
+    guide.answer("phone", ["iphone"]);
+    expect(guide.after("phone")).toBe("app");
+    expect(guide.asksForApp).toBe(false);
   });
 
   it.each([

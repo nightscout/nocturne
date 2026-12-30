@@ -7,14 +7,14 @@ import { selectedOptions, type Reading } from "./answers.js";
 import { productOfSystem, type Plan } from "./plan.js";
 import { CHAT_APPS, product } from "./products.js";
 import { lacksGlucose, sourcesOf, type Connection } from "./progress.js";
-import { DISPLAYS, PLACE_IDS, wayInOf } from "./questions.svelte.js";
+import { DISPLAYS, NO_APP, PLACE_IDS, wayInOf } from "./questions.svelte.js";
 import type { Answers, Option, PictureNode, QuestionId, SetupPictureModel } from "./types.js";
 
 /** The picture of the setup. It has an empty place for each part that has no answer yet. */
 export function pictureOf(reading: Reading, answers: Answers, plan: Plan): SetupPictureModel {
   const selected = (id: QuestionId) => selectedOptions(reading, answers, id);
   const sources = sourcesOf(plan);
-  const { noApp } = reading.selections;
+  const saysNoApp = selected("app").some(({ id }) => id === NO_APP);
   const node = (
     id: string,
     option: Option,
@@ -43,7 +43,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
                 "sensor",
                 sensor,
                 [sources.glucose],
-                noApp && lacksGlucose(plan) ? "Does not send to Nocturne" : undefined
+                saysNoApp && lacksGlucose(plan) ? "Does not send to Nocturne" : undefined
               ),
         ]
       : []),

@@ -182,6 +182,11 @@ function runner(pump: PumpId, option: SystemOption): Option {
 export const MAKER_APP = "maker-app";
 /** The answer of a person who sees the readings only on a receiver or a reader. */
 export const NO_APP = "no-app";
+/**
+ * Kept for a person without a phone who did not answer. The plan is the one of "No app", and the
+ * guide does not say that the person said so.
+ */
+export const APP_NOT_SURE = "not-sure";
 /** The answer about the phone of a person who has none. */
 export const NO_PHONE = "none";
 

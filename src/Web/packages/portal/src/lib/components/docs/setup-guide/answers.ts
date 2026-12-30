@@ -10,6 +10,7 @@ import {
   type StepKind,
 } from "./products.js";
 import {
+  APP_NOT_SURE,
   DISPLAYS,
   MAKER_APP,
   NO_APP,
@@ -86,10 +87,9 @@ export function withAnswer(
   const listed = matrix.sensors
     .filter((sensor) => sensor.id === after)
     .flatMap((sensor) => matrix.sensorApps(sensor.id));
-  const fits =
-    app === MAKER_APP || app === NO_APP
-      ? matrix.sensors.some((sensor) => sensor.id === before)
-      : listed.some((other) => other.id === app);
+  const fits = [MAKER_APP, NO_APP, APP_NOT_SURE].includes(app)
+    ? matrix.sensors.some((sensor) => sensor.id === before)
+    : listed.some((other) => other.id === app);
   return fits ? next : { ...next, app: [] };
 }
 
@@ -135,7 +135,10 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     hosting,
     server: hosting === "self-hosted" ? offered(INSTALL_PLACE_IDS, answers.server)[0] : undefined,
     sensor: onlyMeter ? "none" : sensor,
-    noApp: !onlyMeter && !phone && chose(answers, "app", NO_APP),
+    noApp:
+      !onlyMeter &&
+      !phone &&
+      (chose(answers, "app", NO_APP) || (!hasPhone && chose(answers, "app", APP_NOT_SURE))),
     pump: answeredInsulin && !usesPump ? "none" : pump,
     handOver: chose(answers, "who", "helper"),
     caregiver: chose(answers, "who", "caregiver"),

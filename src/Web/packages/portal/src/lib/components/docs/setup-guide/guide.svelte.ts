@@ -24,7 +24,7 @@ import {
   waiting,
   type Connection,
 } from "./progress.js";
-import { MAKER_APP, NO_APP, NO_PHONE, question } from "./questions.svelte.js";
+import { APP_NOT_SURE, MAKER_APP, NO_APP, NO_PHONE, question } from "./questions.svelte.js";
 import type { StepReader } from "./steps.svelte.js";
 import { noAppText, noWayText } from "./text.svelte.js";
 import {
@@ -176,12 +176,16 @@ export class SetupGuide {
       ),
     ];
   });
+  /** The person has no phone, and does not know if an app reads the sensor. */
+  private readonly skippedApp = $derived(
+    this.reading.asker.phone === NO_PHONE && this.answers.app?.includes(APP_NOT_SURE) === true
+  );
   /** What to say about a sensor that no known way reads, so that the plan never gets to a reading. */
   readonly unreadable = $derived.by(() => {
     const { chapters } = this.plan;
     const [sensor] = this.selected("glucose");
     const { sensor: id, noApp } = this.reading.selections;
-    if (!sensor || !lacksGlucose(this.plan)) return undefined;
+    if (!sensor || this.skippedApp || !lacksGlucose(this.plan)) return undefined;
     // Nightscout brings the readings of a sensor that Nocturne cannot read.
     if (this.moves && !noApp) return undefined;
     const hasSite = !chapters.some((c) => c.id === "site" && !this.finished(c));
@@ -201,12 +205,15 @@ export class SetupGuide {
     const { asker, questions } = this.reading;
     if (!this.mapped || asker.phone !== NO_PHONE) return false;
     if (!questions.includes("app") || this.answered("app")) return false;
-    const without = planOf(this.read({ ...this.answers, app: [NO_APP] }), this.done);
+    if (this.skippedApp && lacksGlucose(this.plan)) return true;
+    const [withApp, without] = [MAKER_APP, NO_APP].map((app) =>
+      planOf(this.read({ ...this.answers, app: [app] }), this.done)
+    );
     const stepsOf = ({ chapters }: Plan) =>
       chapters.map(({ id, status, waitsFor, steps }) =>
         [id, status, ...waitsFor, ...steps.map((step) => step.id)].join()
       );
-    return stepsOf(without).join(" ") !== stepsOf(this.plan).join(" ");
+    return stepsOf(without).join(" ") !== stepsOf(withApp).join(" ");
   });
   /**
    * The browser prints the screen now. A page of paper can get to other people, so a step then has
@@ -267,6 +274,7 @@ export class SetupGuide {
     }
     this.answers = withAnswer(this.answers, id, options);
     this.open = this.open.filter((other) => other !== id);
+    this.openApp();
     // The other docs pages then show the same path.
     if (id === "hosting" && options.length > 0) {
       hosting.choose(options[0] === "self-hosted" ? "self-host" : "managed");
@@ -276,7 +284,8 @@ export class SetupGuide {
 
   leaveOpen(id: QuestionId): void {
     if (id === "app") {
-      this.answer(id, [this.reading.asker.phone === NO_PHONE ? NO_APP : MAKER_APP]);
+      const noPhone = this.reading.asker.phone === NO_PHONE;
+      this.answer(id, [noPhone ? APP_NOT_SURE : MAKER_APP]);
       return;
     }
     delete this.answers[id];
@@ -486,12 +495,20 @@ export class SetupGuide {
     this.open = QUESTION_IDS.filter((id) => saved.open.includes(id));
     this.keepInstallation(saved.done);
     this.keepMakerApp(saved.mapped);
+    this.openApp();
     this.name = saved.name;
     this.done = saved.done
       .flatMap(withEarlierSteps)
       .filter((id, index, all) => all.indexOf(id) === index);
     this.aside = [...saved.aside];
     this.mapped = saved.mapped;
+  }
+
+  /** "Not sure" is an open question. An empty answer waits, so the guide asks it. */
+  private openApp(): void {
+    const { app } = this.answers;
+    if (app?.length === 0) this.open = this.open.filter((id) => id !== "app");
+    if (this.skippedApp && !this.open.includes("app")) this.open.push("app");
   }
 
   /**
