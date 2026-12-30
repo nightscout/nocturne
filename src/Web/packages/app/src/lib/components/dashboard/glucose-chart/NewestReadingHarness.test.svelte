@@ -47,7 +47,7 @@
 </script>
 
 <main class="@container/main">
-  <div {hidden} style:width={boxWidth} data-testid="card-box">
+  <div {hidden} class="w-(--box-width)" style:--box-width={boxWidth} data-testid="card-box">
     <GlucoseChartCard
       initialChartData={chartData}
       showPredictions={false}

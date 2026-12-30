@@ -258,13 +258,15 @@ describe.each([390, 1280])("the newest reading's position, %ipx wide", (width) =
     }
   });
 
-  it("follows the plot when only what is above it changes height", async () => {
-    const { last, rerender } = await drawn();
+  it("follows the plot when only the header above it grows", async () => {
+    const { last } = await drawn();
     const { x, y } = last()!;
-    await rerender({
-      card: { title: "A title so long that it takes more than one line ".repeat(8) },
-    });
-    await vi.waitFor(() => expect(last()!.y).toBeGreaterThan(y));
+    // Of a fixed height, so that no size but the header's changes.
+    const card = cardElement() as HTMLElement;
+    card.style.height = `${card.offsetHeight}px`;
+    const header = card.querySelector<HTMLElement>("[data-slot=card-header]")!;
+    header.style.height = `${header.offsetHeight + 40}px`;
+    await vi.waitFor(() => expect(last()!.y).toBeCloseTo(y + 40, 1));
     await settled();
     onTheCurve(last());
     expect(last()!.x).toBe(x);

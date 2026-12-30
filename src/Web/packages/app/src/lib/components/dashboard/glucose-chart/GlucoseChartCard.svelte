@@ -452,7 +452,7 @@
   <CardContent
     class={[
       nightscout ? "p-0" : "p-0 @max-md/main:-mx-2 @2xl/chart-card:p-2",
-      headerBelow && "pt-9 @2xl/chart-card:pt-9",
+      headerBelow && "pt-9 @2xl/chart-card:pt-3",
     ]}
   >
     {#if !headerBelow}
@@ -539,7 +539,7 @@
       {@render chartBody()}
     </div>
   {:else}
-    <Card bareWhenNarrow size="compactPrint" class={["@container", headerBelow && "pt-0"]}>
+    <Card bareWhenNarrow size="compactPrint" class="@container">
       {@render chartBody()}
     </Card>
   {/if}
