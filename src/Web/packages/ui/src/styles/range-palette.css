@@ -1,5 +1,6 @@
 /* Glucose range palette overrides. The html type selector adds specificity over every theme's
-   own token rules, so this wins whatever the theme and whether or not .dark is set.
+   own token rules, so this wins whatever the theme and whether or not .dark is set. The
+   exception is the Nightscout theme wherever .dark is set: it sets its range colours again there.
    In-range and tight-range keep the theme's own values. */
 html:root.range-palette-clarity {
   --glucose-very-low: oklch(0.42 0.15 18);
@@ -22,16 +23,18 @@ html:root.range-palette-clarity {
   }
 
   /* The field behind the current glucose. The themes' formula turns high and very high into the same
-     brown, and very low into almost the red of low, so each pair is set apart by lightness here. High is
-     an ochre, since a darker yellow of its own hue reads as olive. The Nightscout theme keeps its range
-     colours in the dark scheme, so its fields stay with them. */
+     brown, and very low into almost the red of low, so each pair is set apart by lightness here. High
+     is an ochre, since a darker yellow of its own hue reads as olive. Low is as light as its text
+     allows, and very high no darker than this, to keep both off a green in-range field for an eye
+     without red or green cones. Where the Nightscout theme keeps its range colours, its fields stay
+     with them. */
   html:root.range-palette-clarity.dark:not(.nightscout-theme),
   html:root.range-palette-clarity.nightscout-theme:not(.dark),
   html:root.range-palette-clarity:not(.nightscout-theme) .dark {
     --glucose-field-very-low: oklch(0.35 0.12 18);
-    --glucose-field-low: oklch(0.53 0.185 27);
+    --glucose-field-low: oklch(0.55 0.185 27);
     --glucose-field-high: oklch(0.64 0.13 85);
-    --glucose-field-very-high: oklch(0.43 0.1 55);
+    --glucose-field-very-high: oklch(0.45 0.105 55);
     --glucose-field-high-foreground: var(--glucose-high-foreground);
   }
 }

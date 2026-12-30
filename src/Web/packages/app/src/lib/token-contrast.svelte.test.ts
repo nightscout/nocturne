@@ -126,10 +126,7 @@ describe("the field of the current glucose", () => {
   const isLight = ({ classes, island }: { classes: string; island: boolean }) =>
     !island && !/\b(dark|nightscout-theme)\b/.test(classes);
 
-  /**
-   * Whether the Clarity palette sets the dark fields. The Nightscout theme keeps its range colours,
-   * and so its fields, wherever .dark is set.
-   */
+  /** Whether the Clarity palette sets the dark fields. range-palette.css has the exception. */
   const hasClarityFields = (theme: { classes: string; island: boolean }) =>
     theme.classes.includes(RANGE_PALETTE_CLASS) &&
     !isLight(theme) &&
@@ -196,7 +193,7 @@ describe("the field of the current glucose", () => {
     }
   );
 
-  describe("of the Clarity palette in the dark", () => {
+  describe("of the Clarity palette", () => {
     const VISIONS = Object.entries({
       normal: [
         [1, 0, 0],
@@ -228,6 +225,9 @@ describe("the field of the current glucose", () => {
 
     const clarityThemes = themes.filter(hasClarityFields);
 
+    const distance = (a: number[], b: number[]) =>
+      Math.hypot(...a.map((channel, c) => channel - b[c]));
+
     it.each(clarityThemes)("is darker than the range's colour, in its hue: $name", (theme) => {
       const host = surfaceOf(theme);
 
@@ -251,7 +251,7 @@ describe("the field of the current glucose", () => {
 
         for (const [vision, matrix] of VISIONS) {
           const eye = fields.map((field) => seen(field, matrix));
-          const [veryLow, low, , high, veryHigh] = eye;
+          const [veryLow, low, inRange, high, veryHigh] = eye;
           const minimum = vision === "normal" ? 2 : 1.7;
 
           expect(luminance(low), vision).toBeGreaterThan(luminance(veryLow));
@@ -259,17 +259,38 @@ describe("the field of the current glucose", () => {
           expect(contrast(veryLow, low), vision).toBeGreaterThan(minimum);
           expect(contrast(high, veryHigh), vision).toBeGreaterThan(minimum);
           expect(contrast(low, veryHigh), vision).toBeGreaterThan(1.2);
-          expect(contrast(veryLow, seen(card, matrix)), vision).toBeGreaterThan(1.2);
+          expect(contrast(veryLow, seen(card, matrix)), vision).toBeGreaterThan(
+            vision === "protan" ? 1.2 : 1.4
+          );
+          // The theme sets in range, and a dark green is close to red and orange without red or green
+          // cones, so these floors are low.
+          expect(distance(low, inRange), `low, in range, ${vision}`).toBeGreaterThan(12);
+          expect(distance(inRange, high), `in range, high, ${vision}`).toBeGreaterThan(40);
+          expect(distance(inRange, veryHigh), `in range, very high, ${vision}`).toBeGreaterThan(12);
 
           const pairs = eye.flatMap((a, i) =>
             eye
               .slice(i + 1)
-              .map((b, k) => `${RANGES[i]} and ${RANGES[i + 1 + k]} ${contrast(a, b).toFixed(2)}`)
+              .map(
+                (b, k) =>
+                  `${RANGES[i]} and ${RANGES[i + 1 + k]} ${contrast(a, b).toFixed(2)} (${distance(a, b).toFixed(0)})`
+              )
           );
           await annotate(
             `${vision}: ${pairs.join(", ")}, very-low and card ${contrast(veryLow, seen(card, matrix)).toFixed(2)}`
           );
         }
+      }
+    );
+
+    it.each(themes.filter(({ classes }) => classes.includes(RANGE_PALETTE_CLASS)))(
+      "keeps ranges next to each other apart in every scheme: $name",
+      (theme) => {
+        const host = surfaceOf(theme);
+        const fields = RANGES.map((range) => painted(`--glucose-field-${range}`, host));
+        fields.slice(1).forEach((field, i) => {
+          expect(distance(field, fields[i]), `${RANGES[i]}, ${RANGES[i + 1]}`).toBeGreaterThan(50);
+        });
       }
     );
 
@@ -291,8 +312,14 @@ describe("the field of the current glucose", () => {
         const clarity = fieldsOf(theme.classes);
 
         expect(clarity.others).toEqual(plain.others);
-        if (clarity.fill.join() === plain.fill.join()) expect(clarity.ranges).toEqual(plain.ranges);
-        else expect(clarity.ranges).not.toEqual(plain.ranges);
+        const inForce = clarity.fill.join() !== plain.fill.join();
+        const own = isLight(theme)
+          ? RANGES.map((range) => painted(`--glucose-${range}`, surfaceOf(theme)))
+          : fieldsOf(`${RANGE_PALETTE_CLASS} dark`).ranges;
+        const expected = inForce ? own : plain.ranges;
+        RANGES.forEach((range, i) => {
+          if (range !== "in-range") expect(clarity.ranges[i], range).toEqual(expected[i]);
+        });
       }
     );
   });
