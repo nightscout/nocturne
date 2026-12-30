@@ -83,6 +83,19 @@ describe("access requests approval", () => {
       .not.toHaveAccessibleDescription();
   });
 
+  it("stands the roles in one column on a phone, and in two on a wide page", async () => {
+    const left = (name: string) =>
+      page.getByRole("checkbox", { name }).first().element().getBoundingClientRect().left;
+
+    await page.viewport(390, 844);
+    await render(AccessRequestsPage);
+    await expect.element(page.getByRole("checkbox", { name: "Follower" }).first()).toBeVisible();
+    expect(left("Follower")).toBe(left("Viewer"));
+
+    await page.viewport(1440, 900);
+    await expect.poll(() => left("Follower")).toBeGreaterThan(left("Viewer"));
+  });
+
   it("shows the site of a request, and only denies one of a different site", async () => {
     requests[1].canApproveHere = false;
     await render(AccessRequestsPage);

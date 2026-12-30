@@ -163,7 +163,7 @@
               </div>
             </div>
           </Card.Header>
-          <Card.Content class="space-y-4">
+          <Card.Content class="@container space-y-4">
             {#if request.canApproveHere}
               <!-- Role multi-select -->
               <div class="space-y-2">
