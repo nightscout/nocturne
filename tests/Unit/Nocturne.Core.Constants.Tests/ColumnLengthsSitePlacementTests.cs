@@ -4,7 +4,7 @@ using Xunit;
 
 namespace Nocturne.Core.Constants.Tests;
 
-/// <summary>A placement stores its kind, zone and orientation by member name, so every name fits its column.</summary>
+/// <summary>A placement stores its kind, zone and arrow by member name, so every name fits its column.</summary>
 [Trait("Category", "Unit")]
 public class ColumnLengthsSitePlacementTests
 {
@@ -17,6 +17,6 @@ public class ColumnLengthsSitePlacementTests
         Enum.GetNames<BodySite>().Should().OnlyContain(name => name.Length <= ColumnLengths.SitePlacement.BodySite);
 
     [Fact]
-    public void Every_orientation_fits_its_column() =>
-        Enum.GetNames<Orientation>().Should().OnlyContain(name => name.Length <= ColumnLengths.SitePlacement.Orientation);
+    public void Every_arrow_fits_its_column() =>
+        Enum.GetNames<SiteArrow>().Should().OnlyContain(name => name.Length <= ColumnLengths.SitePlacement.Arrow);
 }

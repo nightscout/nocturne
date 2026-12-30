@@ -64,6 +64,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     private static readonly ConnectorRegistrationAttribute Registration =
         ConnectorRegistrationAttribute.DeclaredOn(typeof(TConfig));
 
+    private static readonly ConnectorNoticeName NoticeName = new(Registration.ConnectorName, Registration.DisplayName);
+
     /// <summary>
     /// The sensor cadence the connector declares (see
     /// <see cref="ConnectorRegistrationAttribute.SensorReadingIntervalSeconds"/>), or <c>null</c> when
@@ -728,6 +730,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
         {
             var stored = await run.Services.GetRequiredService<IConnectorConfigurationService>()
                 .GetConfigurationAsync(ConnectorName, stoppingToken);
+            await UpdateNoticeOfStoppedAsync(run, config.NotSyncingReason, stored is not null, stoppingToken);
             return stored is null
                 ? JobOutcome.Done
                 : JobOutcome.Resume(null, run.StartedAt + UnconfiguredRecheckInterval);
@@ -746,6 +749,7 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             return JobOutcome.Resume(null, intervalDue);
         }
 
+        var signInNotices = run.Services.GetRequiredService<IConnectorSignInNotices>();
         var holds = run.Services.GetRequiredService<ConnectorSignInHold>();
         var hold = await holds.FindAsync(config, stoppingToken);
         if (hold is { InForce: true })
@@ -753,7 +757,9 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
             Logger.LogDebug(
                 "{ConnectorName} sync for tenant {TenantSlug} skipped: the source refused the sign-in ({Reason})",
                 ConnectorName, tenantSlug, hold.Reason);
-            await ShowHoldAsync(run.Services, hold.Reason, stoppingToken);
+            await ShowWaitAsync(run.Services, hold.Reason, stoppingToken);
+            if (hold.AwaitsPerson)
+                await signInNotices.SendAsync(run.Services, NoticeName, run.StartedAt, stoppingToken);
             return JobOutcome.Resume(null, intervalDue);
         }
 
@@ -878,6 +884,8 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                     cancellationToken: stoppingToken);
             }
 
+            await signInNotices.EndAsync(run.Services, NoticeName, stoppingToken);
+
             _failedResultsByTenant.TryRemove(tenantId, out _);
             var aligned = await AlignedSyncAtAsync(run.Services, tenantSlug, config, stoppingToken);
             return JobOutcome.Resume(null, pace.NextTurn(connection, TimeBounds.Earlier(intervalDue, aligned)));
@@ -910,6 +918,9 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
                 lastErrorAt: UtcNow,
                 cancellationToken: stoppingToken);
 
+        if (ConnectorSignInNotices.NeedsPerson(signInFailure ?? result.Reason))
+            await signInNotices.SendAsync(run.Services, NoticeName, run.StartedAt, stoppingToken);
+
         // A longer wait would only delay the readings and the alerts on them. A source that limits the
         // rate asked for the wait.
         if (signInFailure == null
@@ -935,10 +946,45 @@ public abstract class ConnectorBackgroundService<TConfig> : IScheduledJob
     }
 
     /// <summary>
-    /// Records the hold as the connector's error when its health does not name it yet: a manual sync that
+    /// Keeps the sign-in notice right for a connector that does not sync. Only a person's own choice ends it:
+    /// settings that cannot be read for a time say nothing about the sign-in.
+    /// </summary>
+    private async Task UpdateNoticeOfStoppedAsync(
+        JobRun run, ConnectorSyncReason? reason, bool isStored, CancellationToken ct)
+    {
+        var notices = run.Services.GetRequiredService<IConnectorSignInNotices>();
+        if (!isStored || reason is null or ConnectorSyncReason.TurnedOff)
+        {
+            await notices.EndAsync(run.Services, NoticeName, ct);
+            return;
+        }
+
+        // Google Health drops a grant that Google refused, or that another client was issued, so a lost grant reads
+        // as not connected. Its health still names the loss, or what became of an attempt to connect again, and a
+        // person who disconnects leaves it empty or with a revocation to do by hand.
+        if (reason == ConnectorSyncReason.GoogleHealthNotConnected)
+        {
+            reason = (await run.Services.GetRequiredService<IConnectorConfigurationService>()
+                .GetHealthStateAsync(ConnectorName, ct))?.LastErrorReason;
+            if (reason is null or ConnectorSyncReason.GoogleHealthRevokeInGoogle)
+            {
+                await notices.EndAsync(run.Services, NoticeName, ct);
+                return;
+            }
+        }
+
+        if (!ConnectorSignInNotices.NeedsPerson(reason))
+            return;
+
+        await ShowWaitAsync(run.Services, reason.Value, ct);
+        await notices.SendAsync(run.Services, NoticeName, run.StartedAt, ct);
+    }
+
+    /// <summary>
+    /// Records why the connector waits as its error when its health does not name it yet: a manual sync that
     /// was refused starts a hold and records no health.
     /// </summary>
-    private async Task ShowHoldAsync(IServiceProvider scopeProvider, ConnectorSyncReason reason, CancellationToken ct)
+    private async Task ShowWaitAsync(IServiceProvider scopeProvider, ConnectorSyncReason reason, CancellationToken ct)
     {
         var health = await scopeProvider.GetRequiredService<IConnectorConfigurationService>()
             .GetHealthStateAsync(ConnectorName, ct);
