@@ -36,10 +36,24 @@ vi.mock("#lib/api/ui-settings.remote.js", () => ({
     })),
 }));
 
+const setupHub = vi.hoisted(() => ({ showStrip: false }));
+vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
+  getSetupHub: () =>
+    remoteQuery(() => ({
+      ...setupHub,
+      revision: "r1",
+      resolvedCount: 3,
+      totalCount: 5,
+      items: [],
+    })),
+  dismissSetupStrip: vi.fn(),
+}));
+
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
   getStatus: () => remoteQuery(() => []),
 }));
 
+import { page as appPage } from "$app/state";
 import { openDocument } from "#lib/test-utils/document-pulse.js";
 import { ARRIVAL_LIMIT_MS } from "#lib/utils/served-with-document.js";
 import DashboardPageHarness from "./DashboardPageHarness.test.svelte";
@@ -173,6 +187,23 @@ describe("dashboard page", () => {
   beforeEach(() => {
     dashboardTopWidgets.hydrate(PINNED);
     uiSettings.predictionEnabled = undefined;
+    setupHub.showStrip = false;
+    appPage.data = {};
+  });
+
+  it.each([390, 1280])("puts what is still to set up above the chart at %i px", async (width) => {
+    await page.viewport(width, 900);
+    setupHub.showStrip = true;
+    appPage.data = { effectivePermissions: ["*"] };
+    await renderDashboard(features());
+    const strip = page.getByTestId("setup-strip");
+    await expect.element(strip).toBeVisible();
+    await expect.element(glucoseChart()).toBeVisible();
+
+    const top = (element: Element) => element.getBoundingClientRect().top;
+    expect(top(strip.element())).toBeLessThan(top(glucoseChart().element()));
+    await strip.getByRole("button", { name: "Dismiss setup reminder" }).click();
+    await expect.element(strip).not.toBeInTheDocument();
   });
 
   it("keeps the user's top widgets when the tenant turns the Statistics section off", async () => {

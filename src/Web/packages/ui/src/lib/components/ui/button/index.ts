@@ -55,6 +55,8 @@ export const buttonVariants = tv({
       xs: "h-7 gap-1 rounded-md px-2 text-xs has-[>svg]:px-1.5 [&_svg:not([class*='size-'])]:size-3",
       sm: "h-8 gap-1.5 rounded-md px-3 has-[>svg]:px-2.5 pointer-coarse:h-11",
       lg: "h-10 rounded-md px-6 has-[>svg]:px-4 pointer-coarse:h-11",
+      // default, for a label too long for one line of a phone: it wraps and the button grows.
+      wrap: "h-auto min-h-9 shrink px-4 py-1.75 whitespace-normal has-[>svg]:px-3 pointer-coarse:min-h-11",
       // A marketing call to action: lg, set in body-size type.
       cta: "h-10 rounded-md px-6 text-base has-[>svg]:px-4 pointer-coarse:h-11",
       // Full-screen alarm and emergency actions: a touch target read at a glance.
