@@ -426,9 +426,14 @@ public class OAuthTokenService : IOAuthTokenService
 
         if (!await _tokens.RevokeRefreshTokenAsync(refreshToken.Id, UtcNow, ct))
         {
+            var standing = await _tokens.JudgeRefreshTokenAsync(refreshToken.Id, ReuseGrace, UtcNow, ct);
+
             // The client signing out holds a retired token, so another party holds the live one.
-            if (await _tokens.JudgeRefreshTokenAsync(refreshToken.Id, ReuseGrace, UtcNow, ct) != RefreshTokenStanding.Retired)
+            if (standing != RefreshTokenStanding.Retired)
             {
+                // Its replacement was used and stays signed in, but the phone that signs out must get no more pushes.
+                if (standing != RefreshTokenStanding.SignedOut)
+                    await _tokens.RemovePushTokensAsync(refreshToken.TenantId, refreshToken.GrantId, ct);
                 return false;
             }
 
@@ -465,13 +470,13 @@ public class OAuthTokenService : IOAuthTokenService
             return false;
         }
 
-        // Before the blocklist, which makes a second call for the token stop here: a retry of a sign-out that
-        // failed half-way does both, and a token that was signed out already cannot remove what came after.
-        if (claims is { GrantId: { } grantId, TenantId: { } tenantId } && !await _revocationCache.IsRevokedAsync(claims.JwtId, ct))
-            await _tokens.RemovePushTokensAsync(tenantId, grantId, ct);
-
         var remainingLifetime = claims.ExpiresAt - _timeProvider.GetUtcNow();
         await _revocationCache.RevokeAsync(claims.JwtId, remainingLifetime, ct);
+
+        // After the blocklist, which a registration reads while it holds the grant: one that did not see it is
+        // removed here.
+        if (claims is { GrantId: { } grantId, TenantId: { } tenantId })
+            await _tokens.RemovePushTokensAsync(tenantId, grantId, ct);
 
         _logger.LogInformation(
             "OAuthAudit: {Event} jti={Jti} grant_id={GrantId}",

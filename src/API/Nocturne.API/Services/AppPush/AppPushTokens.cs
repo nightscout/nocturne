@@ -34,9 +34,9 @@ public sealed class AppPushTokens(
     /// nothing is stored.
     /// </summary>
     public async Task<(AppPushTokenOutcome Outcome, AppPushTokenRecord? Token)?> RegisterAsync(
-        AppPushOwner owner, AppPushTokenWrite write, Guid? replaces, CancellationToken ct) =>
+        AppPushOwner owner, AppPushSignIn signIn, AppPushTokenWrite write, Guid? replaces, CancellationToken ct) =>
         IsAllowed(write.AppId)
-            ? await tokens.RegisterAsync(owner, write, replaces, MaxPerGrantAndKind, ct)
+            ? await tokens.RegisterAsync(owner, signIn, write, replaces, MaxPerGrantAndKind, ct)
             : null;
 
     /// <summary>

@@ -53,7 +53,8 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
     /// <remarks>
     /// 400 with <c>app_not_allowed</c> when the operator did not allow the app. 409 with <c>too_many_tokens</c> when the
     /// app holds the most tokens of the kind it may: remove one that is no longer used. A sign-out of the app on one phone
-    /// removes its tokens on every phone, so each has to register again. A token that is not registered again for 60 days
+    /// removes its tokens on every phone, so each has to register again. 401 when the access token is older than a sign-out
+    /// of the app on any phone: refresh it, and register again. A token that is not registered again for 60 days
     /// is removed.
     /// </remarks>
     [HttpPost]
@@ -97,7 +98,7 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
             Environment = request.Environment,
             AppId = request.AppId,
         };
-        if (await rules.RegisterAsync(Owner(), write, replaces, ct) is not var (outcome, token))
+        if (await rules.RegisterAsync(Owner(), SignIn(), write, replaces, ct) is not var (outcome, token))
             return this.ProblemWithCode(
                 AppNotAllowedCode, "This server accepts no push tokens from this app.", StatusCodes.Status400BadRequest);
 
@@ -116,6 +117,8 @@ public class AppPushTokensController(AppPushTokens rules, IAppPushTokenRepositor
             _ => Unauthorized(),
         };
     }
+
+    private AppPushSignIn SignIn() => new(HttpContext.GetAuthContext()!.JwtId, HttpContext.GetAuthContext()!.IssuedAt!.Value);
 
     private AppPushOwner Owner() => new(HttpContext.GetSubjectId()!.Value, HttpContext.GetGrantId()!.Value);
 }

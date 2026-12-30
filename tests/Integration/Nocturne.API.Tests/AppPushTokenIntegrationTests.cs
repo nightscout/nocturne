@@ -211,7 +211,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     }
 
     [Fact]
-    public async Task Another_app_of_thePerson_and_anotherPerson_reach_no_token_of_the_grant()
+    public async Task Another_app_of_the_person_and_another_person_reach_no_token_of_the_grant()
     {
         var id = await RegisterAsync(await ConnectAppAsync(Person), Body(NewToken()));
         var before = await RowsAsync();
@@ -227,7 +227,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
 
     /// <summary>The service itself holds a caller to the person and the grant, whichever one of the two is another's.</summary>
     [Fact]
-    public async Task Neither_thePerson_nor_the_grant_alone_reaches_a_token()
+    public async Task Neither_the_person_nor_the_grant_alone_reaches_a_token()
     {
         await RegisterAsync(await ConnectAppAsync(Person), Body(NewToken()));
         var other = await NewPersonAsync("Other Person");
@@ -241,13 +241,15 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
             {
                 (await tokens.GetAsync(mixed, default)).Should().BeEmpty();
                 (await tokens.RemoveAsync(mixed, own.Id, default)).Should().BeFalse();
-                (await tokens.RegisterAsync(mixed, Write(NewToken()), null, AppPushTokens.MaxPerGrantAndKind)).Outcome.Should().Be(AppPushTokenOutcome.GrantEnded);
-                (await tokens.RegisterAsync(mixed, Write(NewToken()), own.Id, AppPushTokens.MaxPerGrantAndKind)).Outcome.Should().Be(AppPushTokenOutcome.GrantEnded);
+                (await tokens.RegisterAsync(mixed, SignIn, Write(NewToken()), null, AppPushTokens.MaxPerGrantAndKind)).Outcome.Should().Be(AppPushTokenOutcome.GrantEnded);
+                (await tokens.RegisterAsync(mixed, SignIn, Write(NewToken()), own.Id, AppPushTokens.MaxPerGrantAndKind)).Outcome.Should().Be(AppPushTokenOutcome.GrantEnded);
             }
         });
 
         (await RowsAsync()).Should().BeEquivalentTo(rows);
     }
+
+    private static AppPushSignIn SignIn => new(Guid.NewGuid().ToString(), DateTimeOffset.UtcNow);
 
     private static AppPushTokenWrite Write(string token) =>
         new() { Kind = AppPushTokenKinds.Widget, InstallId = "install-1", Token = token, Environment = "production", AppId = AppId };
@@ -270,7 +272,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
         await conn.ExecuteAsync("UPDATE oauth_grants SET revoked_at = now() WHERE id = @id", ("id", row.GrantId));
 
         var registration = WithTokensAsync(async tokens =>
-            (await tokens.RegisterAsync(new(row.SubjectId, row.GrantId), Write(NewToken()), null, AppPushTokens.MaxPerGrantAndKind))
+            (await tokens.RegisterAsync(new(row.SubjectId, row.GrantId), SignIn, Write(NewToken()), null, AppPushTokens.MaxPerGrantAndKind))
                 .Outcome.Should().Be(AppPushTokenOutcome.GrantEnded));
 
         await Task.WhenAny(registration, Task.Delay(TimeSpan.FromSeconds(1)));
@@ -356,7 +358,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     [InlineData("DELETE FROM oauth_grants WHERE id = @grant")]
     [InlineData("DELETE FROM subjects WHERE id = @subject")]
     [InlineData("DELETE FROM tenants WHERE id = @tenant")]
-    public async Task The_tokens_go_with_the_site_thePerson_and_the_grant(string delete)
+    public async Task The_tokens_go_with_the_site_the_person_and_the_grant(string delete)
     {
         var slug = $"widget-{Guid.NewGuid():N}"[..20];
         var site = await AuthTestHelpers.SeedTenantAsync(Fixture, slug, "Other Site");
