@@ -537,6 +537,38 @@ public class SitePlacementSettlementTests(SitePlacementSettlementTests.Database 
         (await OfAsync(id)).RemovedAt.Should().Be(Day0.AddDays(11));
     }
 
+    /// <summary>A person adds the site with no device. The starts that end it name theirs.</summary>
+    [Fact]
+    public async Task A_model_picked_later_ends_an_open_sensor_that_names_no_device()
+    {
+        await StartAsync();
+        var cgm = await DeviceAsync(null);
+        var id = await SiteAsync(Day0, SitePlacementKind.Sensor);
+        await EventAsync(Day0.AddDays(11), DeviceEventType.SensorStart, device: cgm);
+        await EventAsync(Day0.AddDays(22), DeviceEventType.SensorStart, device: cgm);
+        (await StoredAsync()).Single(p => p.Id == id).RemovedAt.Should().BeNull();
+
+        await EditAsync<PatientDeviceEntity>(cgm, d => d.CatalogId = "dexcom-g7");
+
+        (await StoredAsync()).Single(p => p.Id == id).RemovedAt.Should().Be(Day0.AddDays(11));
+    }
+
+    /// <summary>The start at 11 days was past the life of the model the device was then, and is within that of the new one.</summary>
+    [Fact]
+    public async Task A_device_changed_to_a_model_with_a_longer_life_keeps_the_ends_its_starts_gave()
+    {
+        await StartAsync();
+        var cgm = await DeviceAsync("dexcom-g6");
+        var ended = await EventAsync(Day0, DeviceEventType.SensorStart, Thigh, cgm);
+        var open = await EventAsync(Day0.AddDays(11), DeviceEventType.SensorStart, Belly, cgm);
+        (await OfAsync(ended)).RemovedAt.Should().Be(Day0.AddDays(11));
+
+        await EditAsync<PatientDeviceEntity>(cgm, d => d.CatalogId = "dexcom-g7-15-day");
+
+        (await OfAsync(ended)).RemovedAt.Should().Be(Day0.AddDays(11));
+        (await OfAsync(open)).RemovedAt.Should().BeNull();
+    }
+
     [Theory]
     [InlineData(null, true)]
     [InlineData("event", false)]

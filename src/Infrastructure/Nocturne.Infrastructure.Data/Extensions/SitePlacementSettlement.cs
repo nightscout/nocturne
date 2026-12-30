@@ -56,7 +56,10 @@ internal static class SitePlacementSettlement
 
         public HashSet<Guid> Runs { get; } = [];
 
-        /// <summary>The registered devices given another model, whose sensors may have another rated life.</summary>
+        /// <summary>
+        /// The registered devices whose sensors have a known life now and had none. One whose known life changed is not
+        /// among them: its earlier sensors ended by the life of the model it was then.
+        /// </summary>
         public HashSet<Guid> Models { get; } = [];
 
         /// <summary>From when on the ends of each kind have to be worked out again.</summary>
@@ -110,7 +113,8 @@ internal static class SitePlacementSettlement
                     changes.Runs.Add(run.Id);
                     break;
                 case PatientDeviceEntity device when entry.State is EntityState.Modified
-                    && entry.Property(nameof(PatientDeviceEntity.CatalogId)).IsModified:
+                    && SensorLifeOf(Original<string?>(entry, nameof(PatientDeviceEntity.CatalogId))) is null
+                    && SensorLifeOf(device.CatalogId) is not null:
                     changes.Models.Add(device.Id);
                     break;
                 case SitePlacementEntity placement when entry.State is EntityState.Added or EntityState.Modified:
@@ -627,8 +631,8 @@ internal static class SitePlacementSettlement
     }
 
     /// <summary>
-    /// Works out the ends again from the oldest open sensor of each device given another model. An earlier one
-    /// that has an end keeps it: the device may have had the other model then.
+    /// Works out the ends again from the oldest open sensor that a start of one of these devices can end: its own, or one
+    /// with no device, which has the life of the device of the start.
     /// </summary>
     private static async Task ReadModelsAsync(NocturneDbContext db, Changes changes, CancellationToken ct)
     {
@@ -637,7 +641,7 @@ internal static class SitePlacementSettlement
 
         var open = await db.SitePlacements
             .Where(p => p.Kind == nameof(SitePlacementKind.Sensor) && p.RemovedAt == null
-                && p.PatientDeviceId != null && changes.Models.Contains(p.PatientDeviceId.Value))
+                && (p.PatientDeviceId == null || changes.Models.Contains(p.PatientDeviceId.Value)))
             .MinAsync(p => (DateTime?)p.Timestamp, ct);
         if (open is { } from)
             changes.SettleFrom(SitePlacementKind.Sensor, from);
@@ -657,10 +661,14 @@ internal static class SitePlacementSettlement
             .Select(d => new { d.Id, d.CatalogId })
             .ToListAsync(ct);
         return catalogIds
-            .Select(d => (d.Id, DeviceCatalog.GetById(d.CatalogId!)?.Cgm))
-            .Where(d => d.Cgm is not null)
-            .ToDictionary(d => d.Id, d => TimeSpan.FromDays(d.Cgm!.SensorDurationDays) + TimeSpan.FromHours(d.Cgm.GraceHours ?? 0));
+            .Select(d => (d.Id, Life: SensorLifeOf(d.CatalogId)))
+            .Where(d => d.Life is not null)
+            .ToDictionary(d => d.Id, d => d.Life!.Value);
     }
+
+    private static TimeSpan? SensorLifeOf(string? catalogId) => catalogId is not null && DeviceCatalog.GetById(catalogId)?.Cgm is { } cgm
+        ? TimeSpan.FromDays(cgm.SensorDurationDays) + TimeSpan.FromHours(cgm.GraceHours ?? 0)
+        : null;
 
     /// <summary>Gives each placement with no run the one its event started, of <paramref name="runOf"/>.</summary>
     private static void LinkRuns(NocturneDbContext db, IReadOnlyList<SitePlacementEntity> rows, Dictionary<Guid, Guid> runOf)
