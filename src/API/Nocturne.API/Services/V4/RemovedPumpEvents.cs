@@ -180,7 +180,7 @@ internal sealed class RemovedPumpEvents(
     {
         var suspensions = await opened.AsNoTracking().ToListAsync(ct);
         if (suspensions.Count > 0)
-            await db.AuditedSoftDeleteAsync(opened, new SystemAuditContext(), scope, copies, reopened, ct);
+            await db.AuditedSoftDeleteAsync(opened, new SystemAuditContext(), scope, copies, reopened, ct: ct);
         return suspensions;
     }
 
