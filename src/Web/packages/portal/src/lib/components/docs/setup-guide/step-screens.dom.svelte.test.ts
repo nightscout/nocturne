@@ -206,7 +206,7 @@ describe("a step", () => {
   });
 
   it("opens the token box with only the id of the app, and has its picture below the button", async () => {
-    plan({ ...MOVING, displays: ["sugarmate"], people: ["nobody"] });
+    plan({ ...MOVING, places: ["phone", "home"], displays: ["sugarmate"] });
     const step = stepOf("create-read-token");
     showStep(step);
     await type("#docs-site", "sam.example.com");
