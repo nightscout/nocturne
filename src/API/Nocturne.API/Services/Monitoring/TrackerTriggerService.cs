@@ -354,7 +354,7 @@ public class TrackerTriggerService : IDeviceEventReactor
 
             await MoveEndsAsync(survivor, copies, ct);
 
-            var manual = TrackerDeviceEventWriter.RunStartedBy(survivor) is { } runId
+            var manual = TrackerStartEvent.RunStartedBy(survivor) is { } runId
                 ? await _trackerRepository.FindRunAsync(runId, ct)
                 : null;
             var runs = await _trackerRepository.GetStartedByAsync(copies, ct);
@@ -539,7 +539,7 @@ public class TrackerTriggerService : IDeviceEventReactor
                 if (running.Any(i => copies.Any(copy => i.StartTreatmentId == copy.ToString())))
                     return TrackerSuccessionOutcome.CopyRunning;
                 foreach (var manual in copies.Count == 0 ? [] : running.Where(i => i.StartTreatmentId is null))
-                    if (await tx.HasDeviceEventAsync(copies, DataSources.Tracker, TrackerDeviceEventWriter.StartKey(manual.Id), token))
+                    if (await tx.HasDeviceEventAsync(copies, DataSources.Tracker, TrackerStartEvent.KeyOf(manual.Id), token))
                         return TrackerSuccessionOutcome.AlreadyStarted;
                 return null;
             }

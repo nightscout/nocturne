@@ -79,6 +79,11 @@ public interface ITreatmentFoodRepository
         DateTime since,
         CancellationToken cancellationToken = default);
 
+    /// <summary>The carb intake the food line <paramref name="lineId"/> is of, or null when there is no such line.</summary>
+    Task<Guid?> GetCarbIntakeOfLineAsync(
+        Guid lineId,
+        CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Clear food references for a specific food (set FoodId to null), keeping the attribution entries as "Other".
     /// </summary>

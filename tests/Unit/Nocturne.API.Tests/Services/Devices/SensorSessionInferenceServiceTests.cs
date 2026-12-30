@@ -532,8 +532,12 @@ public class SensorSessionInferenceServiceTests
 
     private static PatientDevice G7Registered(DateOnly? startDate = null, DateOnly? endDate = null) => new()
     {
-        Id = G7.Id, DeviceId = G7.DeviceId, DeviceCategory = DeviceCategory.CGM, CatalogId = "dexcom-g7",
-        StartDate = startDate, EndDate = endDate,
+        Id = G7.Id,
+        DeviceId = G7.DeviceId,
+        DeviceCategory = DeviceCategory.CGM,
+        CatalogId = "dexcom-g7",
+        StartDate = startDate,
+        EndDate = endDate,
     };
 
     private void VerifyStartWritten(DateTime at, WriteOrigin origin) =>
@@ -1071,17 +1075,62 @@ public class SensorSessionInferenceServiceTests
         result.NearRecorded.Should().Be(1);
     }
 
-    [Fact]
-    public async Task ForgettingADevice_WithdrawsAStartJustOlderThanTheHistoryDepth()
+    /// <summary>A device that is gone or no longer a CGM keeps no start, and one kept for years has older ones.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ADeviceThatKeepsNoStarts_LosesThoseOlderThanTheHistoryDepth(bool deleted)
     {
-        var old = Now - SensorSessionInferenceService.HistoryDepth - TimeSpan.FromHours(1);
+        var old = Now - 3 * SensorSessionInferenceService.HistoryDepth;
         var key = $"{G7.Id:N}:{new DateTimeOffset(old.AddMinutes(30), TimeSpan.Zero).ToUnixTimeMilliseconds()}";
         _storedEvents.Add(Inferred(key, old));
 
-        await _service.ForgetDeviceAsync(G7);
+        if (deleted)
+            await _service.ForgetDeviceAsync(G7);
+        else
+            await _service.InferHistoryAsync(new PatientDevice { Id = G7.Id, DeviceCategory = DeviceCategory.GlucoseMeter });
 
         _events.Verify(e => e.WithdrawBySyncIdentifierAsync(
             DataSources.SensorSessionInference, key, WriteOrigin.Live, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    /// <summary>The next run finds only the start that is left, and the recorded change beside the first would never be offered.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AWithdrawalThatEndsEarly_IsWholeForEachStart_AndReplaysTheRecordedChangeBesideTheOnesItTook(bool canceled)
+    {
+        using var request = new CancellationTokenSource();
+        var early = Now.AddDays(-30);
+        var (first, second) = ($"{G7.Id:N}:1", $"{G7.Id:N}:2");
+        _storedEvents.AddRange([Inferred(first, early), Inferred(second, Now.AddDays(-5))]);
+        var recorded = Recorded(early.AddMinutes(-20));
+        _storedEvents.Add(recorded);
+        List<string> withdrawn = [];
+        _events
+            .Setup(e => e.WithdrawBySyncIdentifierAsync(
+                DataSources.SensorSessionInference, It.IsAny<string>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>()))
+            .Returns(async (string _, string key, WriteOrigin _, CancellationToken ct) =>
+            {
+                if (canceled)
+                    await request.CancelAsync();
+                else if (key == second)
+                    throw new InvalidOperationException("down");
+                ct.ThrowIfCancellationRequested();
+                withdrawn.Add(key);
+                return 1;
+            });
+
+        var forget = () => _service.ForgetDeviceAsync(G7, request.Token);
+
+        if (canceled)
+            await forget.Should().ThrowAsync<OperationCanceledException>();
+        else
+            await forget.Should().ThrowAsync<InvalidOperationException>();
+        withdrawn.Should().Equal(first);
+        _reactor.Verify(r => r.OnReplayedAsync(
+            It.Is<IReadOnlyList<DeviceEvent>>(l => l.Any(e => e.Id == recorded.Id)),
+            It.Is<CancellationToken>(ct => !ct.IsCancellationRequested)), Times.Once);
     }
 
     [Theory]

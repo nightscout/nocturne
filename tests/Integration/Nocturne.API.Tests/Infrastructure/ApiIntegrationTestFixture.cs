@@ -436,6 +436,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "ui_settings",
         "myfitnesspal_matching_settings",
         "exercise_adjustment_settings",
+        "site_rotation_settings",
         "glucose_processing_settings",
         "sample_data_timelines",
         "foods",
@@ -481,6 +482,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         // The insulins a test sets give a later test's insulin on board an action time it never set.
         "patient_insulins",
         "patient_records",
+        "timezone_timeline",
         // The records the legacy activity endpoint decomposes into, besides state_spans.
         "heart_rates",
         "step_counts",

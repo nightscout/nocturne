@@ -17,6 +17,7 @@ public static class CalibrationMapper
     {
         return new CalibrationEntity
         {
+            EditedFields = model.EditedFields,
             Slope = model.Slope,
             Intercept = model.Intercept,
             Scale = model.Scale,
@@ -32,6 +33,7 @@ public static class CalibrationMapper
     {
         return new Calibration
         {
+            EditedFields = entity.EditedFields,
             Slope = entity.Slope,
             Intercept = entity.Intercept,
             Scale = entity.Scale,
