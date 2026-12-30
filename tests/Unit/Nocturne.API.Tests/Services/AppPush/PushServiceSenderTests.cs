@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
@@ -115,7 +114,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
     [Fact]
     public async Task A_request_holds_the_six_fields_and_the_key_and_nothing_else()
     {
-        using var trace = new Activity("upload").Start();
+        using var trace = new System.Diagnostics.Activity("upload").Start();
         string? body = null;
         Dictionary<string, string>? headers = null;
         var sender = await ToOtherAsync(async context =>

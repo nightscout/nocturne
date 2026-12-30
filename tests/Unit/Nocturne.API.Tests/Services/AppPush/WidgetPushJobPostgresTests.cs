@@ -91,6 +91,8 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
             Token = token.Token,
             Environment = "sandbox",
             AppId = AppId,
+            Lifetime = TimeSpan.FromMinutes(10),
+            CollapseId = "widgets",
         });
     }
 
