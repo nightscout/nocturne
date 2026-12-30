@@ -31,8 +31,7 @@ const LEVEL = "([A-Z][a-z]+(?: & write| access)?)";
 const pairs = (text: string, pattern: RegExp) =>
   [...text.matchAll(pattern)].map(([, permission, level]) => ({ permission, level }));
 /** The rows that a text says are set. */
-const states = (text: string) =>
-  pairs(text, new RegExp(`([A-Z][\\w &]*) is set to ${LEVEL}`, "g"));
+const states = (text: string) => pairs(text, new RegExp(`([A-Z][\\w &]*) is set to ${LEVEL}`, "g"));
 /** The rows that a text tells the person to set. */
 const changes = (text: string) =>
   pairs(text, new RegExp(`(?:[Ss]et|, |and) ([A-Z][\\w &]*) to ${LEVEL}`, "g"));
