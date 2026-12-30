@@ -331,7 +331,8 @@ public class TenantResolutionMiddleware
         TenantlessAllowedPaths.Any(p => p.SoleTenantAtApex && p.Matches(path, method));
 
     /// <summary>
-    /// Whether a request is served even though the resolved tenant is inactive.
+    /// Whether a request is served, without a tenant, even though the resolved tenant is inactive.
+    /// <see cref="IsSignOut"/> names the one request served as the inactive tenant.
     /// </summary>
     /// <param name="path">The request path.</param>
     /// <param name="method">The request method, or null to ask about any method.</param>

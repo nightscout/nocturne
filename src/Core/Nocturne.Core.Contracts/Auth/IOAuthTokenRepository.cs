@@ -88,7 +88,7 @@ public interface IOAuthTokenRepository
     Task<bool> RevokeRefreshTokenAsync(Guid tokenId, DateTime now, CancellationToken ct);
 
     /// <summary>
-    /// Deletes the push tokens of <paramref name="grantId"/>, for a client that signs out with its access token
+    /// Deletes the push tokens of <paramref name="grantId"/>, for a sign-out that ends no refresh token
     /// (<see cref="RevokeRefreshTokenAsync"/>).
     /// </summary>
     Task RemovePushTokensAsync(Guid tenantId, Guid grantId, CancellationToken ct);
