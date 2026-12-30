@@ -29,7 +29,7 @@
     aria-hidden="true"
     data-choice-wash
     class={[
-      "pointer-events-none absolute inset-0 opacity-60 dark:opacity-30",
+      "pointer-events-none absolute inset-0 opacity-45 dark:opacity-30",
       still && "animate-in fade-in-0 duration-300 motion-reduce:animate-none",
     ]}
   >

@@ -91,6 +91,23 @@ describe("ChoiceCard", () => {
     expect(dot("Migrate Nightscout data").className).not.toContain("bg-primary");
   });
 
+  it.each([
+    { surface: "light", opacity: "0.45" },
+    { surface: "dark", opacity: "0.3" },
+  ])("draws the wash at $opacity on a $surface surface", async ({ surface, opacity }) => {
+    const root = document.documentElement;
+    const before = root.className;
+    root.classList.remove("light", "dark");
+    root.classList.add(surface);
+    try {
+      await render(ChoiceCard);
+      const wash = document.querySelector("[data-choice-wash]")!;
+      expect(getComputedStyle(wash).opacity).toBe(opacity);
+    } finally {
+      root.className = before;
+    }
+  });
+
   it("leaves how the wash is drawn to the library, and shows it at once", async () => {
     await render(ChoiceCard);
 
