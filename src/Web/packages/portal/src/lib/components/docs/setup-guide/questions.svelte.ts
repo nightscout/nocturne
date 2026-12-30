@@ -430,12 +430,12 @@ export function question(id: QuestionId, asker: Asker): Question {
             ? [
                 "If you see the glucose only on a receiver or a reader, select “No app”. Without an answer, the plan uses that.",
                 "If a phone does show the glucose, go back and select that phone.",
-                "If you use Loop, Trio or AAPS, a later question asks for it.",
+                "If you use Loop, Trio or AAPS, you select it in a later question.",
               ]
             : [
                 "Look at the phone that shows the glucose. The name of the app is below its icon.",
                 "Most people use the app that comes with the sensor. Without an answer, the plan uses that app.",
-                "If you use Loop, Trio or AAPS, select the app of the sensor here. A later question asks for Loop, Trio or AAPS.",
+                "If you use Loop, Trio or AAPS, select the app of the sensor here. You select Loop, Trio or AAPS in a later question.",
               ]),
         ],
       };

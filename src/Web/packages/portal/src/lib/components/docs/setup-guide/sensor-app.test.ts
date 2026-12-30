@@ -367,7 +367,7 @@ describe.each(matrices)("a person without a phone, with %s", (_, from) => {
   });
 });
 
-it("names Loop, Trio and AAPS in the help, because a later question asks for them", () => {
+it("names Loop, Trio and AAPS in the help, because they are in a later question", () => {
   for (const phone of ["iphone", "android", "none", ""]) {
     const { help } = question("app", read({ phone: [phone] }).asker);
     const line = help.find((text) => text.includes("Loop"));
