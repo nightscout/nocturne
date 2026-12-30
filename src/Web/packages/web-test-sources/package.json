@@ -6,6 +6,8 @@
   "description": "Re-exports files outside the app package so the app reaches them without climbing",
   "exports": {
     "./remote-codegen-config": "./remote-codegen-config.ts",
-    "./first-day-of-week": "./first-day-of-week.ts"
+    "./first-day-of-week": "./first-day-of-week.ts",
+    "./guide-question": "./guide-question.ts",
+    "./guide-question.css": "./guide-question.css"
   }
 }
