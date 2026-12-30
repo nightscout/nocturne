@@ -355,6 +355,24 @@ describe("setup closed during the import", () => {
     await expect.element(copying()).toMatchTextContent(/^Nocturne is copying/);
   });
 
+  it("still says over a reload why the import stopped, and starts none", async () => {
+    site.connectors = { nightscout: true };
+    site.runs = [{ id: "job-1", state: MigrationJobState.Failed }];
+    site.failureCause = MigrationFailureCause.ApiSecretRejected;
+    const view = await open();
+    await expect.element(page.getByText(/Check the API secret/)).toBeVisible();
+    const session = kept();
+    await view.unmount();
+
+    await open(session);
+
+    await expect.element(step(5)).toBeVisible();
+    await expect.element(page.getByText(/Check the API secret/)).toBeVisible();
+    await expect.element(copying()).not.toBeInTheDocument();
+    await expect.element(button("Try again")).toBeVisible();
+    expect(calls.start).not.toHaveBeenCalled();
+  });
+
   it("goes to the Nightscout step after a refused secret, and starts again from there", async () => {
     site.connectors = { nightscout: true };
     site.runs = [{ id: "job-1", state: MigrationJobState.Failed }];

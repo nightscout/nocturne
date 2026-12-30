@@ -309,8 +309,9 @@
       <p class="text-sm text-muted-foreground">Looking for the import...</p>
     </div>
   {:else if nothingToShow}
-    <div class="flex flex-col items-center justify-center py-16 gap-4">
-      <AlertTriangle class="h-12 w-12 text-warning" />
+    <!-- Without the space and the icon, the reason is in view above the buttons of a phone. -->
+    <div class="flex flex-col items-center justify-center gap-4 @lg:py-16">
+      <AlertTriangle class="hidden h-12 w-12 text-warning @lg:block" />
       <p class="max-w-120 text-center text-sm text-muted-foreground" role="status">{error}</p>
       {#if startReason}
         <p class="text-xs text-muted-foreground">{startReason}</p>

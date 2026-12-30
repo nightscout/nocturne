@@ -426,16 +426,18 @@
   }
 
   /**
-   * Goes on watching the import of this setup. A reload is no request to start one, so with none to
-   * watch the person is on the step before, whose Continue starts it.
+   * Goes on watching the import of this setup, or shows the one that stopped. A reload is no
+   * request to start one, so with neither the person is on the step before, whose Continue starts
+   * it.
    */
   async function restoreImport(importIndex: number) {
     stepIndex = importIndex - 1;
     navigating = true;
     try {
       migrationJobId = await resumeMigration().catch(() => undefined);
-      if (!migrationJobId) return;
-      watchImport(migrationJobId);
+      if (migrationJobId) watchImport(migrationJobId);
+      else if (resume?.step === "import" && !resume.live) migrationJobId = resume.jobId;
+      else return;
       goToStep(importIndex);
     } finally {
       navigating = false;
