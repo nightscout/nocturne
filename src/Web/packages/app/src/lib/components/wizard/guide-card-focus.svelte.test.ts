@@ -20,34 +20,48 @@ function ringWidth(element: Element): number {
   return Math.max(0, ...shadows.map((shadow) => Number(shadow.match(/(\d+)px$/)![1])));
 }
 
+// A ring grows, and a read before its end finds none.
+const still = Object.assign(document.createElement("style"), {
+  textContent: "* { transition: none !important }",
+});
+
 describe("the focus ring of a checkbox card in the setup guide", () => {
   beforeEach(async () => {
+    document.head.append(still);
     guide.clear();
     await render(QuestionScreen, { id: "people" });
     await expect.element(box(SCHOOL)).toBeVisible();
   });
-  afterEach(() => guide.clear());
+  afterEach(() => {
+    still.remove();
+    guide.clear();
+  });
 
   it("goes around the card and not around the box, selected or not", async () => {
     box(FAMILY).element().focus();
     await userEvent.keyboard("{Tab}");
     await expect.element(box(SCHOOL)).toHaveFocus();
     await expect.element(box(SCHOOL)).toHaveAttribute("aria-checked", "false");
-    await expect.poll(() => ringWidth(cardOf(SCHOOL))).toBe(3);
-    await expect.poll(() => ringWidth(box(SCHOOL).element())).toBe(0);
+    expect(ringWidth(cardOf(SCHOOL))).toBe(3);
+    expect(ringWidth(box(SCHOOL).element())).toBe(0);
     expect(ringWidth(cardOf(FAMILY))).toBe(0);
 
     await userEvent.keyboard(" ");
     await expect.element(box(SCHOOL)).toHaveAttribute("aria-checked", "true");
     expect(ringWidth(cardOf(SCHOOL))).toBe(3);
-    await expect.poll(() => ringWidth(box(SCHOOL).element())).toBe(0);
+    expect(ringWidth(box(SCHOOL).element())).toBe(0);
+    const border = () => getComputedStyle(cardOf(SCHOOL)).borderTopColor;
+    const focused = border();
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await expect.element(box(SCHOOL)).not.toHaveFocus();
+    expect(border()).toBe(focused);
   });
 
   it("does not show for a click with the mouse", async () => {
     await userEvent.click(cardOf(SCHOOL));
 
     await expect.element(box(SCHOOL)).toHaveAttribute("aria-checked", "true");
-    await expect.poll(() => ringWidth(cardOf(SCHOOL))).toBe(0);
+    expect(ringWidth(cardOf(SCHOOL))).toBe(0);
     expect(ringWidth(box(SCHOOL).element())).toBe(0);
   });
 
