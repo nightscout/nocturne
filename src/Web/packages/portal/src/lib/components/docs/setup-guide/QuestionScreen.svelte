@@ -324,7 +324,6 @@
         {/if}
       </p>
       {#if shown.length > 0 && current.several}
-        <!-- Forced colors remove a ring, so a card with the focus has an outline there. -->
         <div role="group" aria-labelledby="guide-heading" class="space-y-6">
           {#each groups as group (group)}
             <div>
@@ -335,7 +334,7 @@
                 {#each shown.filter((option) => option.group === group) as option (option.id)}
                   <label
                     for="{uid}-{option.id}"
-                    class="relative isolate block cursor-pointer overflow-hidden rounded-lg border-2 p-4 transition-colors hover:bg-accent/50 has-focus-visible:ring-[3px] has-focus-visible:ring-ring forced-colors:has-focus-visible:outline-2 {chosen.includes(
+                    class="relative isolate block cursor-pointer overflow-hidden rounded-lg border-2 p-4 transition-colors hover:bg-accent/50 has-focus-visible:ring-3 has-focus-visible:ring-ring forced-colors:has-focus-visible:outline-2 {chosen.includes(
                       option.id
                     )
                       ? 'border-primary bg-accent/30'
@@ -351,13 +350,14 @@
                       {@render content(option)}
                     </span>
                     <span class="absolute right-4 top-4">
-                      <!-- The card has the ring. -->
+                      <!-- eslint-disable shadcn/no-restyle -- the card around it has the focus ring -->
                       <Checkbox
                         id="{uid}-{option.id}"
                         class="focus-visible:ring-0"
                         checked={chosen.includes(option.id)}
                         onCheckedChange={(on) => toggle(option, on)}
                       />
+                      <!-- eslint-enable shadcn/no-restyle -->
                     </span>
                   </label>
                 {/each}
@@ -374,12 +374,14 @@
           class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
         >
           {#each shown as option (option.id)}
+            <!-- eslint-disable shadcn/no-restyle -- forced colors remove the ring; the checkbox cards have this outline too -->
             <ChoiceCard
               value={option.id}
               id="{uid}-card-{option.id}"
               stillWash
               class="forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
             >
+              <!-- eslint-enable shadcn/no-restyle -->
               {@render content(option)}
             </ChoiceCard>
           {/each}
