@@ -6,7 +6,7 @@ import Users from "@lucide/svelte/icons/users";
 import { selectedOptions, type Reading } from "./answers.js";
 import { productOfSystem, type Plan } from "./plan.js";
 import { CHAT_APPS, product } from "./products.js";
-import { sourcesOf, type Connection } from "./progress.js";
+import { lacksGlucose, sourcesOf, type Connection } from "./progress.js";
 import { DISPLAYS, PLACE_IDS, wayInOf } from "./questions.svelte.js";
 import type { Answers, Option, PictureNode, QuestionId, SetupPictureModel } from "./types.js";
 
@@ -43,7 +43,7 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
                 "sensor",
                 sensor,
                 [sources.glucose],
-                noApp && !sources.glucose ? "Does not send to Nocturne" : undefined
+                noApp && lacksGlucose(plan) ? "Does not send to Nocturne" : undefined
               ),
         ]
       : []),

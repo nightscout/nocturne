@@ -129,7 +129,8 @@ export function noAppText(
       : account.onPhone
         ? `Nocturne gets the readings of the ${sensor} only from an app on a phone. A receiver or a reader is not sufficient.`
         : `Nobody checked yet that ${account.name} gets the readings of the ${sensor} without an app on a phone.`;
-  if (fromNightscout) return `${why} Leave Nightscout on, because it has this glucose.`;
+  if (fromNightscout)
+    return `${why} Until there is another way, Nocturne can get glucose only from Nightscout.`;
   return [
     why,
     ...(hasSite ? [] : ["You can set up a site now."]),

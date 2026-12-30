@@ -208,10 +208,28 @@ describe("a person without a phone", () => {
     guide.answer("app", ["no-app"]);
     guide.reachMap();
     expect(guide.unreadable).toContain("only from an app on a phone");
-    expect(guide.unreadable).toContain("Leave Nightscout on");
+    expect(guide.unreadable).toContain("only from Nightscout");
     expect(guide.unreadable).not.toContain("Do not expect glucose");
     guide.answer("app", ["maker-app"]);
     expect(guide.unreadable).toBeUndefined();
+  });
+
+  it("reads nothing about a missing way when Loop has one, and only the new owner is missing", () => {
+    const guide = without("dexcom-g7");
+    guide.answer("who", ["helper"]);
+    guide.answer("start", ["nightscout"]);
+    guide.reachMap();
+    expect(guide.asksForApp).toBe(true);
+    guide.answer("app", ["no-app"]);
+    expect(guide.unreadable).toBeDefined();
+    expect(guide.picture.sends.find(({ id }) => id === "sensor")?.detail).toBeTruthy();
+    guide.answer("insulin", ["pump"]);
+    guide.answer("pump", ["omnipod-dash"]);
+    guide.answer("runner", ["loop"]);
+    expect(chapter(guide, "glucose").waitsFor).toEqual(["new-owner"]);
+    expect(guide.unreadable).toBeUndefined();
+    const { through, sends } = guide.picture;
+    expect([...through, ...sends].filter(({ detail }) => detail?.includes("not send"))).toEqual([]);
   });
 
   it("is not asked about the app when each answer gives the same plan", () => {

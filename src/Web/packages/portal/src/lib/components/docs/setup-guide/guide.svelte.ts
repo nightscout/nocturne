@@ -20,6 +20,7 @@ import {
   isExtra,
   isFinished,
   isLeft,
+  lacksGlucose,
   waiting,
   type Connection,
 } from "./progress.js";
@@ -180,9 +181,9 @@ export class SetupGuide {
     const { chapters } = this.plan;
     const [sensor] = this.selected("glucose");
     const { sensor: id, noApp } = this.reading.selections;
-    const waits = (part: ChapterId) =>
-      chapters.some((chapter) => chapter.id === part && chapter.status === "not-yet");
-    if (!sensor || !(waits("first-reading") || (noApp && waits("glucose")))) return undefined;
+    if (!sensor || !lacksGlucose(this.plan)) return undefined;
+    // Nightscout brings the readings of a sensor that Nocturne cannot read.
+    if (this.moves && !noApp) return undefined;
     const hasSite = !chapters.some((c) => c.id === "site" && !this.finished(c));
     if (!noApp || !id || id === "none") return noWayText(sensor.title, hasSite);
     const account = SENSOR_ACCOUNT[id];
@@ -202,7 +203,9 @@ export class SetupGuide {
     if (!questions.includes("app") || this.answered("app")) return false;
     const without = planOf(this.read({ ...this.answers, app: [NO_APP] }), this.done);
     const stepsOf = ({ chapters }: Plan) =>
-      chapters.map(({ id, status, steps }) => [id, status, ...steps.map((step) => step.id)].join());
+      chapters.map(({ id, status, waitsFor, steps }) =>
+        [id, status, ...waitsFor, ...steps.map((step) => step.id)].join()
+      );
     return stepsOf(without).join(" ") !== stepsOf(this.plan).join(" ");
   });
   /**
