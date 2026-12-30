@@ -15,10 +15,12 @@ import {
 import ChapterDone from "./ChapterDone.svelte";
 import CompleteScreen from "./CompleteScreen.svelte";
 import { guide } from "./guide.svelte.js";
+import { matrix } from "./matrix.js";
 import OnePage from "./OnePage.svelte";
 import type { ChapterId, PlanStep } from "./plan.js";
 import PlanMap from "./PlanMap.svelte";
-import { product, type StepKind } from "./products.js";
+import { product, SENSOR_ACCOUNT, type StepKind } from "./products.js";
+import QuestionScreen from "./QuestionScreen.svelte";
 import { questionText } from "./question-text.svelte.js";
 import StepScreen from "./StepScreen.svelte";
 import { chapterLimits, chapterNeeds, chapterResult, stepText } from "./steps.svelte.js";
@@ -303,7 +305,7 @@ describe("a step", () => {
   it("has each limit of a part on one step: the first one of its product, or of the part", () => {
     let parts = 0;
     for (const answers of [
-      { ...MOVING, runner: ["trio"], displays: ["sugarpixel"] },
+      { ...MOVING, runner: ["trio"], places: ["computer"], displays: ["windows-widget"] },
       { ...MOVING, runner: ["SmartAdjust"], places: ["computer"], displays: ["windows-widget"] },
       { ...NEW, glucose: ["meter"] },
     ]) {
@@ -543,4 +545,47 @@ it("prints the plan, and leaves the name out when the person wants that", async 
   flushSync();
   expect(document.querySelector("ol")!.textContent).not.toContain("Sam");
   expect(document.querySelector("h1")!.textContent).not.toContain("Sam");
+});
+
+describe("a doubt about a product", () => {
+  const DOUBT = /nobody checked|not checked|could not confirm|unconfirmed|works with limits/i;
+  /** The card of the choice, the map, the plan on paper, and each step with its help open. */
+  function screens(answers: Answers, card: QuestionId): string[] {
+    plan(answers);
+    const shown: string[] = [];
+    const see = () => shown.push(text());
+    show(QuestionScreen, { id: card });
+    see();
+    show(PlanMap, {});
+    see();
+    show(OnePage, {});
+    see();
+    for (const step of guide.plan.chapters.flatMap(({ steps }) => steps)) {
+      showStep(step, true);
+      see();
+    }
+    return shown;
+  }
+
+  it("is nowhere for an app that uses the Nightscout contract", () => {
+    const places = ["phone", "bed"];
+    for (const id of ["sugarmate", "sugarpixel", "nightwatch"] as const) {
+      guide.clear();
+      const shown = screens({ ...NEW, places, displays: [id] }, "displays");
+      expect(shown.length).toBeGreaterThan(4);
+      expect(shown.filter((said) => said.includes(product(id).name)).length, id).toBeGreaterThan(3);
+      expect(
+        shown.filter((said) => DOUBT.test(said)),
+        id
+      ).toEqual([]);
+      expect(JSON.stringify(product(id)), id).toContain('"supported"');
+    }
+  });
+
+  it("stays for a sensor that nobody checked", () => {
+    const [sensor] = matrix.sensors.filter(({ id }) => SENSOR_ACCOUNT[id] === null);
+    const shown = screens({ ...NEW, glucose: [sensor.id] }, "glucose");
+    expect(shown[0]).toContain("Nobody checked yet that Nocturne can read it directly.");
+    expect(shown.slice(1).some((said) => DOUBT.test(said))).toBe(true);
+  });
 });
