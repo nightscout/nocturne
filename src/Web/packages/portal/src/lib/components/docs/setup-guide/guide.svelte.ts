@@ -26,7 +26,7 @@ import {
   waiting,
   type Connection,
 } from "./progress.js";
-import { question } from "./questions.svelte.js";
+import { MAKER_APP, question } from "./questions.svelte.js";
 import type { StepReader } from "./steps.svelte.js";
 import { noWayText } from "./text.svelte.js";
 import {
@@ -173,10 +173,13 @@ export class SetupGuide {
     const { sensor, pump, system } = this.reading.selections;
     if (!sensor || (pump !== "none" && !system)) return undefined;
     const from = pump && pump !== "none" && system ? productOfSystem(pump, system) : null;
+    const apps = [from, ...this.reading.readers.filter((id) => id !== from)];
     return [
       ...(sensor === "none" ? [] : (["sensor"] as const)),
       ...(pump === "none" ? [] : (["pump"] as const)),
-      ...(from && product(from).role === "app" ? [{ app: product(from).name }] : []),
+      ...apps.flatMap((id) =>
+        id !== null && product(id).role === "app" ? [{ app: product(id).name }] : []
+      ),
     ];
   });
   /** What to say about a sensor that no known way reads, so that the plan never gets to a reading. */
@@ -243,6 +246,10 @@ export class SetupGuide {
   }
 
   leaveOpen(id: QuestionId): void {
+    if (id === "app") {
+      this.answer(id, [MAKER_APP]);
+      return;
+    }
     delete this.answers[id];
     if (!this.open.includes(id)) this.open.push(id);
     this.save();
@@ -443,12 +450,21 @@ export class SetupGuide {
     );
     this.open = QUESTION_IDS.filter((id) => saved.open.includes(id));
     this.keepInstallation(saved.done);
+    this.keepMakerApp(saved.mapped);
     this.name = saved.name;
     this.done = saved.done
       .flatMap(withEarlierSteps)
       .filter((id, index, all) => all.indexOf(id) === index);
     this.aside = [...saved.aside];
     this.mapped = saved.mapped;
+  }
+
+  /** An older guide made a plan for the app of the sensor, and did not ask which app it is. */
+  private keepMakerApp(mapped: boolean): void {
+    if (!mapped || this.answers.app || !this.answers.glucose) return;
+    if (!readAnswers(this.answers).questions.includes("app")) return;
+    this.answers.app = [MAKER_APP];
+    this.open = this.open.filter((id) => id !== "app");
   }
 
   /** An older guide installed on Linux without an answer about the server. Another one starts again. */

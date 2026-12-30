@@ -190,6 +190,16 @@
 
     {#if guide.unreadable && !guide.complete}
       <p class="mt-4 max-w-prose text-lead" data-unreadable>{guide.unreadable}</p>
+      {#if asker.sensorApps.length > 0}
+        <Button
+          variant="subtle"
+          size="inline"
+          class="mt-2 min-h-11"
+          onclick={() => open({ kind: "question", id: "app" })}
+        >
+          Select another app
+        </Button>
+      {/if}
     {/if}
 
     {#if next}

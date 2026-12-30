@@ -4,7 +4,8 @@ import { planOf, readAnswers } from "./answers.js";
 import { matrix } from "./matrix.js";
 import { planFor, systemOptions } from "./plan.js";
 import { copyFragment, endOf, isCopy, readCopy, stepMark, type PlanCopy } from "./plan-copy.js";
-import { DISPLAYS, PLACE_IDS } from "./questions.svelte.js";
+import { SENSOR_APPS } from "./products.js";
+import { DISPLAYS, MAKER_APP, PLACE_IDS } from "./questions.svelte.js";
 import type { Answers } from "./types.js";
 
 const LARGE: Answers = {
@@ -12,6 +13,7 @@ const LARGE: Answers = {
   start: ["nightscout"],
   glucose: ["dexcom-g7"],
   phone: ["iphone"],
+  app: ["zukka"],
   insulin: ["pump"],
   pump: ["omnipod-5"],
   runner: ["loop"],
@@ -49,6 +51,9 @@ describe("a copy of a plan", () => {
   it("keeps each kind of answer", () => {
     for (const { id } of matrix.sensors) {
       expect(sent(copyOf({ glucose: [id] }))?.answers, id).toEqual({ glucose: [id] });
+    }
+    for (const app of [MAKER_APP, ...SENSOR_APPS]) {
+      expect(sent(copyOf({ app: [app] }))?.answers, app).toEqual({ app: [app] });
     }
     for (const { id: pump } of matrix.pumps) {
       for (const { id: runner } of systemOptions(pump)) {
@@ -97,7 +102,7 @@ describe("a copy of a plan", () => {
     const all = copyFragment(copyOf(LARGE, { done: steps })).length;
     // Each finished step costs its mark and a separator, however long its id is.
     expect(all - none).toBe("&done=".length + steps.length * 7 - 1);
-    expect(none).toBeLessThan(400);
+    expect(none).toBeLessThan(420);
     const { modules } = QRCode.create(
       `https://getnocturne.dev/docs/setup-guide#${"x".repeat(all)}`,
       {

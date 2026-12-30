@@ -22,7 +22,7 @@ const later: MatrixSource = {
     sensor.id === "libre2"
       ? {
           ...sensor,
-          apps: [{ app: "libre-app" }, { app: "juggluco" }],
+          apps: [{ app: "libre-app" }, { app: "juggluco", note: "A limit." }],
           variants: [{ id: "eu", apps: [{ app: "xdrip" }, { app: "juggluco" }] }],
         }
       : sensor
@@ -43,7 +43,8 @@ const later: MatrixSource = {
       platforms: ["iOS"],
       reads: ["dexcom"],
     },
-    { id: "libre-app", name: "Libre", roles: ["sensor"], platforms: ["iOS"] },
+    { id: "libre-app", name: "Libre", maker: "Abbott", roles: ["sensor"], platforms: ["iOS"] },
+    { id: "juggluco", name: "Juggluco", maker: "Other", roles: ["sensor"], platforms: ["Android"] },
   ],
 };
 
@@ -86,13 +87,20 @@ describe("the fields that the matrix gets later", () => {
   it("are empty while the matrix does not have them", () => {
     const bare = readMatrix(today);
     expect(bare.sensorApps("libre2")).toEqual([]);
+    expect(bare.makerAppOf("libre2")).toBeUndefined();
+    expect(bare.makerOf("libre2")).toBe("Abbott");
     expect(bare.pumpAccounts("omnipod-5")).toEqual([]);
     expect(bare.followerApps()).toEqual([]);
   });
 
   it("are read when the matrix has them", () => {
     const full = readMatrix(later);
-    expect(full.sensorApps("libre2")).toEqual(["libre-app", "juggluco", "xdrip"]);
+    expect(full.sensorApps("libre2")).toEqual([
+      { id: "libre-app", note: undefined },
+      { id: "juggluco", note: "A limit." },
+      { id: "xdrip", note: undefined },
+    ]);
+    expect(full.makerAppOf("libre2")).toBe("Libre");
     expect(full.pumpAccounts("omnipod-5")).toEqual([
       { name: "Glooko", via: "Omnipod 5 Controller", note: undefined },
     ]);

@@ -111,11 +111,11 @@ export function waitText({ status, waitsFor }: Pick<Chapter, "status" | "waitsFo
   return waitsFor[0] ? texts[waitsFor[0]] : "Nocturne has no way to get this data yet.";
 }
 
-/** For a sensor that no connector and no app of the guide is known to read. */
+/** For a sensor that no connector is known to read, when no other app sends its glucose. */
 export function noWayText(sensor: string, hasSite: boolean): string {
   return hasSite
-    ? `Nobody checked yet that Nocturne can read the ${sensor} directly. Do not expect glucose from this sensor.`
-    : `Nobody checked yet that Nocturne can read the ${sensor} directly. You can set up a site now, but do not expect glucose from this sensor.`;
+    ? `Nobody checked yet that Nocturne can read the ${sensor} directly. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor.`
+    : `Nobody checked yet that Nocturne can read the ${sensor} directly. You can set up a site now. If no other app sends its glucose to Nocturne, do not expect glucose from this sensor.`;
 }
 
 /** The names of the products that have no brand. */

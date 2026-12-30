@@ -18,6 +18,7 @@ const OWN: Answers = {
   start: ["new"],
   glucose: ["dexcom-g7"],
   phone: ["iphone"],
+  app: ["maker-app"],
   insulin: ["none"],
   places: ["phone"],
   displays: ["phone-browser"],

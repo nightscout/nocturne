@@ -22,6 +22,7 @@ import {
   product as productOf,
   type NeedId,
   type Product,
+  type ProductId,
   type StepKind,
 } from "./products.js";
 import { voice, type Asker } from "./questions.svelte.js";
@@ -470,6 +471,29 @@ const testFixes = (): Fix[] => [
     fix: "Select “No” or “It did not arrive” in Nocturne. It then shows a list of things to check. Send another test after that.",
   },
 ];
+
+/**
+ * Where an app has the address and the key of a site, in the words of the app. `sender` is the app
+ * when it sends its data there, because an app that only follows has other settings.
+ */
+function whereInApp(sender: ProductId | undefined, name: string, key: string): string[] {
+  switch (sender) {
+    case "aaps":
+      return [
+        "In AAPS, open Config Builder, then Synchronization, and select NSClient V3. In its settings, enter the address as Nightscout URL and the key as NS access token.",
+      ];
+    case "xdrip4ios":
+    case "zukka":
+      return [
+        `In ${name}, open Settings, then Sharing and Services, and then Nightscout. Turn on Enable. Enter the address of your Nocturne site as the URL, and ${key} as the Token.`,
+        "Then open Data Source in the settings, and turn on Upload to Nightscout.",
+      ];
+    default:
+      return [
+        `In ${name}, open the Nightscout settings. Enter the address of your Nocturne site, and ${key} as the API secret or the token.`,
+      ];
+  }
+}
 
 const RESTART = () => "After you save the values in Nocturne, restart the Nocturne web service.";
 const isChat = (id: string) => CHAT_APPS.some((app) => app === id);
@@ -932,15 +956,13 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "A token with a button to copy it.",
     fixes: [LOST_TOKEN()],
   }),
-  "enter-site-in-app": ({ step, product: { id, name }, inSetup, reader }) => {
+  "enter-site-in-app": ({ step, product: { name }, inSetup, reader }) => {
     const sends = step.product !== undefined && productOf(step.product).role === "app";
     const key = inSetup ? "the API key" : "the token";
     return {
       title: `Enter your Nocturne site in ${name}`,
       body: [
-        id === "aaps"
-          ? "In AAPS, open Config Builder, then Synchronization, and select NSClient V3. In its settings, enter the address as Nightscout URL and the key as NS access token."
-          : `In ${name}, open the Nightscout settings. Enter the address of your Nocturne site, and ${key} as the API secret or the token.`,
+        ...whereInApp(sends ? step.product : undefined, name, key),
         ...(sends
           ? [
               `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,

@@ -713,6 +713,11 @@ export function product(id: ProductId): Product {
   return byId.get(id)!;
 }
 
+/** The apps that read a sensor and send its glucose. */
+export const SENSOR_APPS: readonly ProductId[] = UPLOADER_SOURCES.filter(
+  ({ category }) => category === "Cgm"
+).map(({ id }) => id);
+
 /** The phone that an app is for, when it is for one kind only. */
 export function onlyPhone(id: ProductId): "iphone" | "android" | undefined {
   const { platforms } = product(id);

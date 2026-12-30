@@ -508,3 +508,18 @@ it("has a label for each need and limit of a product", () => {
   }
   expect(stepProduct({ id: "x", kind: "open-site" }).name).toBe("Nocturne");
 });
+
+it("says where xDrip4iOS and Zukka have the settings, in their own words", () => {
+  const body = (step: PlanStep) => stepText(step, "glucose", SELF).body.join(" ");
+  const [zukka, xdrip4ios, loop] = (["zukka", "xdrip4ios", "loop"] as const).map((product) =>
+    body({ id: "", kind: "enter-site-in-app", product })
+  );
+  for (const words of ["Sharing and Services", "Upload to Nightscout"]) {
+    expect(zukka).toContain(words);
+    expect(xdrip4ios).toContain(words);
+    expect(loop).not.toContain(words);
+    // A follower does not send.
+    const follows = { id: "", kind: "enter-site-in-app", followerApp: "xdrip4ios" } as const;
+    expect(body(follows)).not.toContain(words);
+  }
+});

@@ -17,7 +17,7 @@ export type OwnAutomation = AidOf<CatalogPump> | AidOf<VariantOf<CatalogPump>>;
 
 /** The parts of the matrix that its main may not have yet. */
 interface LaterProfile {
-  readonly apps?: readonly { readonly app: string }[];
+  readonly apps?: readonly { readonly app: string; readonly note?: string }[];
   readonly cloudAccounts?: readonly {
     readonly account: string;
     readonly via: string;
@@ -34,6 +34,7 @@ type MatrixDevice<Id extends string> = { readonly id: Id } & Pick<Device, "name"
 export interface MatrixApp {
   readonly id: string;
   readonly name: string;
+  readonly maker?: string;
   readonly roles: readonly string[];
   readonly platforms: readonly string[];
   readonly reads?: readonly string[];
@@ -61,6 +62,13 @@ const GROUPS: Readonly<Record<AlgorithmId, string>> = {
   aaps: "AndroidAPS Users",
 };
 
+/** A phone app that shows a sensor. */
+export interface SensorApp {
+  readonly id: string;
+  /** What limits it, or the app that it gets the readings from. */
+  readonly note?: string;
+}
+
 export interface PumpAccount {
   readonly name: string;
   /** What sends the data to the account. */
@@ -85,6 +93,16 @@ export interface OpenSourceSystem {
  */
 export function readMatrix(source: MatrixSource) {
   const pump = (id: PumpId) => source.pumps.find((device) => device.id === id);
+  const sensorOf = (id: SensorId) => source.sensors.find((device) => device.id === id);
+
+  function sensorApps(id: SensorId): SensorApp[] {
+    const device = sensorOf(id);
+    const apps = [device, ...(device?.variants ?? [])].flatMap((profile) => profile?.apps ?? []);
+    return [...new Set(apps.map(({ app }) => app))].map((app) => ({
+      id: app,
+      note: apps.find((entry) => entry.app === app)?.note,
+    }));
+  }
 
   return {
     pumps: source.pumps,
@@ -118,11 +136,15 @@ export function readMatrix(source: MatrixSource) {
       return [device, ...(device?.variants ?? [])].some((p) => p?.pairsWith?.includes(sensor));
     },
 
-    /** The ids of the phone apps that show a sensor, over all its variants. */
-    sensorApps(id: SensorId): string[] {
-      const device = source.sensors.find((sensor) => sensor.id === id);
-      const profiles: Profile[] = device ? [device, ...(device.variants ?? [])] : [];
-      return [...new Set(profiles.flatMap((profile) => profile.apps ?? []).map(({ app }) => app))];
+    /** The phone apps that show a sensor, over all its variants. */
+    sensorApps,
+
+    makerOf: (id: SensorId): string | undefined => sensorOf(id)?.maker,
+
+    /** The name of the app that the maker of a sensor has for it. */
+    makerAppOf(id: SensorId): string | undefined {
+      const apps = sensorApps(id).flatMap((own) => source.apps?.find((a) => a.id === own.id) ?? []);
+      return apps.find(({ maker }) => maker === sensorOf(id)?.maker)?.name;
     },
 
     /** Where the volunteers of an open-source system answer questions. */

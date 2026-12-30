@@ -58,7 +58,7 @@ export interface Selections {
   followerApps?: readonly string[];
 }
 
-export type Question = "hosting" | "sensor" | "sensor-app" | "pump" | "system";
+export type Question = "hosting" | "sensor" | "pump" | "system";
 
 export type { ChapterId };
 
@@ -277,13 +277,6 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
   const carbs = onePath("carbs", candidates);
   const lateGlucose = glucose.by !== null && product(glucose.by).late;
 
-  // The apps that show this sensor and can send to Nocturne, for a sensor with no account to read.
-  const sensorApps = sensor
-    ? PRODUCTS.filter(
-        ({ id, role }) => role === "app" && matrix.sensorApps(sensor).includes(id)
-      ).map(({ id }) => id)
-    : [];
-
   const devices = [
     ...(sensor ? [ofDevice("sensor", sensor)] : []),
     ...(pump ? [ofDevice("pump", pump)] : []),
@@ -300,10 +293,6 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     const late = glucose.by === null ? [] : [glucose.by, ...glucose.alternatives];
     if (noLivePath && !sensor) {
       return { id, status: "needs-answer", asks: ["sensor"], alternatives: late };
-    }
-    if (noLivePath && sensorApps.length > 0) {
-      const alternatives = [...sensorApps, ...late];
-      return { id, status: "needs-answer", asks: ["sensor-app"], alternatives };
     }
     if (glucose.by === null) return { id, status: "not-yet" };
     return chapterOf(id, [glucose.by], { alternatives: glucose.alternatives });

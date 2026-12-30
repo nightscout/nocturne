@@ -35,6 +35,7 @@ function answered() {
     ["start", ["new"]],
     ["glucose", ["dexcom-g7"]],
     ["phone", ["iphone"]],
+    ["app", ["maker-app"]],
     ["insulin", ["pump"]],
     ["pump", ["omnipod-5"]],
     ["runner", ["SmartAdjust"]],
@@ -100,6 +101,62 @@ describe("the way through the questions", () => {
     expect(guide.answered("runner")).toBe(false);
     expect(guide.after("pump")).toBe("runner");
   });
+});
+
+describe("a guide from before the question about the app", () => {
+  /** What the guide of then saved: no answer about the app. */
+  function saveOld(guide: SetupGuide) {
+    const { app: _, ...answers } = guide.answers;
+    const { open, name, done, aside, mapped } = guide;
+    stored.set(
+      KEY,
+      JSON.stringify({ answers, open, name, done, aside, mapped, savedAt: Date.now() })
+    );
+  }
+
+  it("keeps its plan and its finished steps, and asks nothing more", () => {
+    const guide = answered();
+    guide.reachMap();
+    finish(guide, "get-ready");
+    finish(guide, "site");
+    saveOld(guide);
+
+    const again = started();
+
+    expect(again.plan).toEqual(guide.plan);
+    expect(again.done).toEqual(guide.done);
+    expect(again.selected("app").map(({ id }) => id)).toEqual(["maker-app"]);
+    for (const id of again.questions) expect(again.after(id)).toBeNull();
+  });
+
+  it("gets the question when it has no plan yet, or when the sensor is new", () => {
+    const guide = answered();
+    saveOld(guide);
+    expect(started().firstUnanswered()).toBe("app");
+
+    guide.answer("glucose", ["meter"]);
+    guide.reachMap();
+    saveOld(guide);
+    const again = started();
+    expect(again.answers.app).toBeUndefined();
+    again.answer("glucose", ["dexcom-g7"]);
+    expect(again.after("glucose")).toBe("app");
+  });
+
+  it("keeps the plan of its link", () => {
+    const { answers, open, done, aside, plan } = answered();
+    const { app: _, ...old } = answers;
+    const guide = started();
+    guide.adopt({ answers: old, open, done, aside, mapped: true });
+    expect(guide.plan).toEqual(plan);
+    expect(guide.answers.app).toEqual(["maker-app"]);
+  });
+});
+
+it("names each app that has alarms", () => {
+  const guide = answered();
+  guide.answer("app", ["xdrip4ios"]);
+  expect(guide.stepReader.alarms).toEqual(["sensor", "pump", { app: "xDrip4iOS" }]);
 });
 
 describe("a new place in a finished plan", () => {

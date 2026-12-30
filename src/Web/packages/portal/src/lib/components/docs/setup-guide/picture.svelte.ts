@@ -30,7 +30,8 @@ export function pictureOf(reading: Reading, answers: Answers, plan: Plan): Setup
 
   const [sensor] = selected("glucose");
   const [pump] = selected("pump");
-  const [app] = selected("app");
+  // The app of the sensor stands for the sensor itself.
+  const [app] = selected("app").filter(({ id }) => id === sources.glucose);
   const [runner] = selected("runner");
   const devices = [
     ...(sensor
