@@ -104,6 +104,6 @@ describe("the fill of a card", () => {
 });
 
 const titled = (id: QuestionId) =>
-  guide.question(id).options.filter((option) => option.description || option.facts.length > 0);
+  guide.question(id).options.filter((option) => option.description || option.facts?.length);
 const first = (id: QuestionId) => titled(id)[0].title;
 const second = (id: QuestionId) => titled(id)[1].title;
