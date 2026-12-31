@@ -127,7 +127,7 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
     [InlineData("UPDATE temp_basals SET extended_bolus_rate = 4", "it is the extended part of a bolus")]
     [InlineData("UPDATE temp_basals SET origin = 'ExtendedBolus'", "it is the extended part of a bolus")]
     [InlineData("UPDATE temp_basals SET origin = 'Suspended'", "it is a suspend")]
-    [InlineData("UPDATE temp_basals SET aps_snapshot_id = gen_random_uuid()", "a loop proposed the rate")]
+    [InlineData(Snapshot + "; UPDATE temp_basals SET aps_snapshot_id = (SELECT id FROM aps_snapshots WHERE tenant_id = @tenant)", "a loop proposed the rate")]
     [InlineData("""UPDATE temp_basals SET additional_properties = additional_properties || '{"uploadedRest": {"dose": "4/1800000", "fields": {"rawRate": 4}}}'""", "the pump's raw rate was sent")]
     [InlineData("UPDATE temp_basals SET sys_updated_at = '2026-12-29T00:00:00Z'", "the server that wrote it worked out no rate from a dose")]
     [InlineData("UPDATE temp_basals SET edited_fields = 'EndTimestamp'", "a person changed a field")]
@@ -181,17 +181,9 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
     [Fact]
     public async Task A_row_written_again_before_what_the_retention_keeps_stays()
     {
-        var tenant = await TenantAsync();
+        var tenant = await TenantAsync(retentionDays: 1);
         await WrongAsync(tenant, "a");
         await ExecuteAsync(tenant, Scoped(LogBefore + "; UPDATE temp_basals SET sys_updated_at = sys_updated_at + interval '1 minute'"));
-        await ExecuteAsync(tenant, """
-            UPDATE temp_basals SET sys_created_at = now() - interval '89 days', sys_updated_at = timestamptz '2026-12-28' WHERE tenant_id = @tenant;
-            UPDATE mutation_audit_log SET created_at = now() - interval '200 days' WHERE tenant_id = @tenant
-            """);
-        await using (var conn = await OpenPostgresAsync())
-            await conn.ExecuteAsync(
-                "INSERT INTO tenant_audit_config (id, tenant_id, mutation_audit_retention_days) VALUES (gen_random_uuid(), @tenant, 80)",
-                ("tenant", tenant.TenantId));
 
         await RunAsync(tenant);
 
@@ -328,6 +320,9 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
     private const string LogBefore =
         "INSERT INTO mutation_audit_log (id, tenant_id, entity_type, entity_id, action, created_at) SELECT gen_random_uuid(), tenant_id, 'Note', gen_random_uuid(), 'create', sys_created_at - interval '1 day' FROM temp_basals WHERE tenant_id = @tenant";
 
+    private const string Snapshot =
+        "INSERT INTO aps_snapshots (id, tenant_id, timestamp, aps_system, enacted) SELECT gen_random_uuid(), tenant_id, start_timestamp, 'Trio', false FROM temp_basals WHERE tenant_id = @tenant";
+
     private const string Entry =
         "INSERT INTO mutation_audit_log (id, tenant_id, entity_type, entity_id, created_at, action, changes, auth_type) SELECT gen_random_uuid(), tenant_id, 'TempBasal', id, now(), ";
 
@@ -339,10 +334,16 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
     private static string Scoped(string sql) => string.Join(
         ";", sql.Split("; ").Select(statement => statement.StartsWith("UPDATE") ? statement + " WHERE tenant_id = @tenant" : statement));
 
-    private async Task<TenantContext> TenantAsync()
+    /// <param name="retentionDays">How long the audit log is kept; by default from before every row, whatever the day of the test.</param>
+    private async Task<TenantContext> TenantAsync(int retentionDays = 36_500)
     {
         var slug = "rate-" + Guid.NewGuid().ToString("N")[..8];
-        return new TenantContext(await AuthTestHelpers.SeedTenantAsync(Fixture, slug, "Rate"), slug, "Rate", true, false);
+        var tenant = new TenantContext(await AuthTestHelpers.SeedTenantAsync(Fixture, slug, "Rate"), slug, "Rate", true, false);
+        await ExecuteAsync(tenant, $"""
+            INSERT INTO tenant_audit_config (id, tenant_id, read_audit_enabled, mutation_audit_retention_days, sys_created_at, sys_updated_at)
+            VALUES (gen_random_uuid(), @tenant, false, {retentionDays}, now(), now())
+            """);
+        return tenant;
     }
 
     private async Task UploadAsync(

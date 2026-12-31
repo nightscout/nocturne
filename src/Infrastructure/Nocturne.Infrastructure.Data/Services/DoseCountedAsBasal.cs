@@ -65,7 +65,7 @@ public static class DoseCountedAsBasal
                   AND a.action <> 'create'
                   AND a.auth_type IS DISTINCT FROM '{{SystemAuditContext.SystemAuthType}}'
                   AND (a.action <> 'update' OR a.changes IS NULL
-                    OR a.changes - ARRAY['{{nameof(TempBasalEntity.PatientDeviceId)}}', '{{nameof(TempBasalEntity.DeviceId)}}'] <> '{}'::jsonb)))
+                    OR a.changes - ARRAY['{{nameof(TempBasalEntity.PatientDeviceId)}}', '{{nameof(TempBasalEntity.DeviceId)}}'] <> jsonb_build_object())))
         """, "{1}", "t");
 
     private static readonly string LockSql = LiveRows.Expand(
