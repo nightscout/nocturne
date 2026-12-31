@@ -52,6 +52,7 @@
   import { toast } from "svelte-sonner";
   import { WELCOME_PARAM } from "#lib/components/members/welcome.js";
   import { page } from "$app/state";
+  import { DashboardOnPhone } from "#lib/hooks/is-mobile.svelte.js";
   import { colorTheme } from "#lib/stores/appearance-store.svelte.js";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { warmEngineWhenDue } from "#lib/engine-warm.svelte.js";
@@ -154,9 +155,13 @@
   });
   let bannerStripHeight = $state(0);
 
+  const onPhone = new DashboardOnPhone(() => page.data.wideWindow);
   // On a phone the field of the dashboard is its header, with the menu button in it (+page.svelte).
   const fieldOnTop = $derived(
-    page.route.id === "/(authenticated)" && !tenantless && colorTheme.current !== "nightscout"
+    page.route.id === "/(authenticated)" &&
+      !tenantless &&
+      colorTheme.current !== "nightscout" &&
+      onPhone.current
   );
   /** The page did not render, and neither did its field. */
   let pageFailed = $state(false);

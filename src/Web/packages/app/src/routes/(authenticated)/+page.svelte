@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from "svelte";
   import {
     CurrentBGDisplay,
     GlucoseChartCard,
@@ -16,7 +15,7 @@
   import { ChartJoin } from "#lib/components/dashboard/chart-join.svelte.js";
   import ReadingLine from "#lib/components/dashboard/ReadingLine.svelte";
   import { PrintMode } from "#lib/components/charts/print/print-mode.svelte.js";
-  import { IsMobile } from "#lib/hooks/is-mobile.svelte.js";
+  import { DashboardOnPhone } from "#lib/hooks/is-mobile.svelte.js";
   import { getUiSettings } from "#lib/api/ui-settings.remote.js";
   import {
     colorTheme,
@@ -102,25 +101,19 @@
   // no widget grid, and the header's Hours row sets the chart's window.
   const nightscoutLayout = $derived(colorTheme.current === "nightscout");
 
-  const isMobile = new IsMobile();
+  const onPhone = new DashboardOnPhone(() => data.wideWindow);
   const print = new PrintMode();
-  // Hydration has to draw what the server drew, which knows the window from this device's last visit.
-  let hydrated = $state(false);
-  onMount(() => {
-    hydrated = true;
-  });
-  const wide = $derived(hydrated ? !isMobile.current : (data.wideWindow ?? false));
   // A viewer who may not read glucose finds none, which says nothing about the instance.
   const skipsFirstReadingCheck = $derived(hasDataNow || !readsGlucose);
   let chartConfirmed = $state(false);
   let chartHidden = $state(false);
   // A phone has the field at the top, with the menu button in it, in place of the header that other
   // pages have (+layout.svelte). Paper keeps the widget.
-  const phone = $derived(!wide && !print.active && !nightscoutLayout);
+  const phone = $derived(onPhone.current && !print.active && !nightscoutLayout);
   // In the last place Current glucose is next to the chart: it becomes a field, and a line leads
   // from it to the newest reading. Paper keeps the two apart.
   const joined = $derived(
-    wide &&
+    !onPhone.current &&
       !print.active &&
       !nightscoutLayout &&
       showsChart &&
@@ -152,7 +145,9 @@
 {/snippet}
 
 {#snippet pills()}
-  <CurrentBGDisplay withoutReading />
+  <div class={pillsInChart ? "@max-md/main:px-2" : ""}>
+    <CurrentBGDisplay withoutReading />
+  </div>
 {/snippet}
 
 <!--
@@ -210,7 +205,11 @@
         : 'flex-col-reverse gap-3 @md:flex-col @md:gap-6'}"
     >
       {#if phone}
-        <DashboardGlucoseField {join} leading={menu} class="-mx-3 -mt-3 @md:-mx-6 @md:-mt-6" />
+        <DashboardGlucoseField
+          {join}
+          leading={menu}
+          class="-mx-3 -mt-3 @md/main:-mx-6 @md/main:-mt-6"
+        />
       {:else if !nightscoutLayout}
         {@render widgetGrid(topWidgets)}
       {/if}

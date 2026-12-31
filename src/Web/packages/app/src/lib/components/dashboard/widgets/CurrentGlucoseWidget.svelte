@@ -40,7 +40,7 @@
   const directionInfo = $derived(
     trendShown?.direction == null ? null : getDirectionInfo(trendShown.direction)
   );
-  // The mobile header speaks the reading below this width, so the dashboard stays silent there.
+  // The field speaks the reading below this width, which this widget can be in for a moment.
   const isMobile = new IsMobile();
   const readingText = $derived(
     glucoseReadingText(

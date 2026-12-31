@@ -105,7 +105,7 @@
   const displayBgDelta = $derived(formatGlucoseDelta(trend?.change, units));
 
   const isLoading = $derived(value === null && !realtimeStore.currentReadingLoaded);
-  // The mobile header speaks the reading below this width, so the dashboard stays silent there.
+  // Below this width the field speaks the reading, or in the Nightscout theme the mobile header.
   const isMobile = new IsMobile();
   const readingText = $derived(
     glucoseReadingText(
@@ -296,7 +296,7 @@
     </div>
   </div>
 {:else}
-  <!-- Desktop only: on mobile, MobileHeader carries the reading. -->
+  <!-- A narrow page has the rail below in place of this row. -->
   <div class="@container">
     <div class="hidden @md:flex flex-wrap items-center gap-x-6 gap-y-3">
       {#if !readingInWidget && !withoutReading}

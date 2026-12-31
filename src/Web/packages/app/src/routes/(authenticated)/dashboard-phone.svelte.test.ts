@@ -105,6 +105,10 @@ mocked.settings = settings;
 const alerts = $state<{ active: ActiveExcursionResponse[] }>({ active: [] });
 mocked.alerts = alerts;
 
+/** The route of the page, which the layout follows on a navigation. */
+const route = $state({ id: "" });
+Object.defineProperty(appPage, "route", { get: () => route });
+
 const all = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)];
 const only = (selector: string) => {
   const found = all(selector);
@@ -135,6 +139,7 @@ interface Options {
   loaded?: boolean;
   chart?: boolean;
   routeId?: string;
+  onpage?: () => void;
 }
 
 async function dashboard({
@@ -146,8 +151,9 @@ async function dashboard({
   loaded = true,
   chart = true,
   routeId = "/(authenticated)",
+  onpage,
 }: Options = {}) {
-  appPage.route = { id: routeId } as never;
+  route.id = routeId;
   appPage.data = { effectivePermissions: permissions, hasAccount: true, limitTo24Hours: true };
   settings.features.widgets = chart
     ? []
@@ -183,6 +189,7 @@ async function dashboard({
   const screen = await render(Harness, {
     layoutData: data,
     data,
+    onpage,
     onstore: (made: RealtimeStore) => {
       // The store outlives a test.
       made.heldReading = null;
@@ -215,7 +222,7 @@ beforeEach(async () => {
 afterEach(async () => {
   root.style.fontSize = "";
   colorTheme.current = "nocturne";
-  appPage.route = { id: "" } as never;
+  route.id = "";
   appPage.data = {};
   window.scrollTo(0, 0);
   await anyMotion();
@@ -401,7 +408,13 @@ describe("the field at the top of a phone", () => {
     });
   });
 
-  it("moves nothing when the reading arrives", async () => {
+  it.each([
+    [390, 100],
+    [320, 100],
+    [390, 200],
+  ])("moves nothing when the reading arrives, %i px, text at %i", async (width, size) => {
+    await page.viewport(width, 844);
+    root.style.fontSize = `${size}%`;
     await dashboard({ loaded: false, age: null });
     await expect.element(page.getByTestId("glucose-plot")).toBeVisible();
     const places = () => [plot(), pills()[0]!].map(top);
@@ -422,6 +435,16 @@ describe("the field at the top of a phone", () => {
     expect(all("[data-pill-rail]").filter((rail) => rail.closest("[hidden]"))).toHaveLength(0);
   });
 
+  it("leaves the paper to the widgets", async () => {
+    await dashboard();
+    await vi.waitFor(() => expect(getComputedStyle(bar().parentElement!).opacity).toBe("1"));
+    window.dispatchEvent(new Event("beforeprint"));
+    expect(all("[data-testid=current-glucose-tile]")).toHaveLength(1);
+    expect(all('[data-slot="glucose-field"]')).toHaveLength(0);
+    window.dispatchEvent(new Event("afterprint"));
+    await vi.waitFor(() => expect(bar().getBoundingClientRect().top).toBe(0));
+  });
+
   it("goes back to the widgets in a wide window, and to the top again in a narrow one", async () => {
     await dashboard();
     const chart = plot();
@@ -433,6 +456,25 @@ describe("the field at the top of a phone", () => {
     await vi.waitFor(() => expect(bar().getBoundingClientRect().width).toBe(390));
     await vi.waitFor(() => expect(line()?.dataset.shows).toBe("true"));
     expect(plot(), "the chart stays").toBe(chart);
+  });
+});
+
+describe("the edges of the field", () => {
+  it.each([
+    [480, 100],
+    [600, 125],
+    [390, 200],
+  ])("are the edges of the page at %i px, text at %i", async (width, size) => {
+    await page.viewport(width, 844);
+    root.style.fontSize = `${size}%`;
+    await dashboard();
+    for (const y of [0, 700]) {
+      await scrollPageTo(y);
+      const { left, right } = bar().getBoundingClientRect();
+      expect([left, right]).toEqual([0, width]);
+    }
+    await scrollPageTo(0);
+    expect(bar().getBoundingClientRect().top).toBe(0);
   });
 });
 
@@ -450,6 +492,44 @@ describe("the header of a phone", () => {
     await dashboard();
     expect(mobileHeader()).toHaveLength(1);
     expect(all('[data-slot="glucose-field"]')).toHaveLength(0);
+  });
+
+  it("comes back when the person leaves the dashboard, and goes when they return", async () => {
+    const screen = await dashboard();
+    await scrollPageTo(700);
+    route.id = "/(authenticated)/calendar";
+    await screen.rerender({ elsewhere: true });
+    await expect.element(page.getByText("Another page")).toBeVisible();
+    expect(mobileHeader()).toHaveLength(1);
+    expect(root.style.getPropertyValue("--mobile-header-offset")).toBe("3.5rem");
+    expect(root.style.getPropertyValue("--glucose-bar-height")).toBe("");
+
+    route.id = "/(authenticated)";
+    await screen.rerender({ elsewhere: false });
+    await vi.waitFor(() => expect(all('[data-slot="glucose-field"]')).toHaveLength(1));
+    expect(mobileHeader()).toHaveLength(0);
+    expect(root.style.getPropertyValue("--mobile-header-offset")).toBe("");
+  });
+
+  it("stands in for the field when the dashboard fails to render", async () => {
+    let fails = true;
+    await dashboard({
+      onpage: () => {
+        if (fails) throw new Error("no dashboard");
+      },
+    });
+    await expect.element(page.getByText("An error occurred")).toBeVisible();
+    expect(menuButtons()).toHaveLength(1);
+    menuButtons()[0]!.click();
+    await expect.element(sidebar()).toBeVisible();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await expect.element(sidebar()).not.toBeInTheDocument();
+
+    fails = false;
+    await page.getByRole("button", { name: "Retry" }).click();
+    await vi.waitFor(() => expect(bar().getBoundingClientRect().top).toBe(0));
+    expect(mobileHeader()).toHaveLength(0);
+    expect(menuButtons()).toHaveLength(1);
   });
 
   it("takes no room above the dashboard", async () => {

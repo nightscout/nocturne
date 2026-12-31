@@ -31,10 +31,16 @@ vi.mock("#lib/api/generated/setupHubs.generated.remote.js", () => ({
 vi.mock("#lib/api/generated/connectorStatus.generated.remote.js", () => ({
   getStatus: () => pendingQuery(),
 }));
+vi.mock("#lib/coach-marks/router.js", () => ({
+  createCoachRouter: () => ({ beforeNavigate: () => {} }),
+}));
 vi.mock("#lib/api/ui-settings.remote.js", () => ({ getUiSettings: () => pendingQuery() }));
 
 const { dashboardTopWidgets } = await import("#lib/stores/appearance-store.svelte.js");
 const { default: Harness } = await import("./DashboardJoinHarness.test.svelte");
+const { default: PhoneHarness } = await import("./PhoneDashboardHarness.test.svelte");
+const { dashboardPageData } = await import("#lib/test-fixtures/dashboard-page-data.js");
+const { page: appPage } = await import("$app/state");
 
 async function rendered(wideWindow: boolean, widgets: WidgetId[]) {
   dashboardTopWidgets.hydrate(widgets as never);
@@ -79,6 +85,22 @@ describe("the document of a dashboard with Current glucose last", () => {
   it("holds the field alone for a phone, whatever the order", async () => {
     for (const widgets of [last, [WidgetId.BgDelta, WidgetId.TirChart], [WidgetId.Tdd]])
       expect(await served(false, widgets)).toEqual({ field: true, tile: false });
+  });
+
+  it.each([
+    ["phone", false, 0],
+    ["wide", true, 1],
+  ])("has the menu of a phone in one place for a %s window", async (_, wideWindow, headers) => {
+    dashboardTopWidgets.hydrate(last as never);
+    const data = { ...dashboardPageData, wideWindow, streamedChartData: null };
+    appPage.route.id = "/(authenticated)";
+    appPage.data = data;
+    const { body } = await render(PhoneHarness, {
+      props: { layoutData: data, data, onstore: () => {} },
+    });
+    // The header of a phone is in the page of a wide window too, where a stylesheet hides it.
+    expect(body.split('<header class="md:hidden').length - 1).toBe(headers);
+    expect(body.split('data-part="leading"').length - 1).toBe(1 - headers);
   });
 
   it("holds the tile for a wide window in any other order", async () => {

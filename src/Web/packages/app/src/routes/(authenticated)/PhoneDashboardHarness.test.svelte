@@ -13,9 +13,13 @@
     layoutData: ComponentProps<typeof Layout>["data"];
     data: ComponentProps<typeof Page>["data"];
     onstore: (store: RealtimeStore) => void;
+    /** Called as the page renders, where it can throw. */
+    onpage?: () => void;
+    /** Another page in place of the dashboard. */
+    elsewhere?: boolean;
   }
 
-  const { layoutData, data, onstore }: Props = $props();
+  const { layoutData, data, onstore, onpage, elsewhere = false }: Props = $props();
 
   // The layout takes the store that is there. It is never started, so no socket opens.
   const store = createTestRealtimeStore();
@@ -24,5 +28,10 @@
 </script>
 
 <Layout data={layoutData}>
-  <Page {data} />
+  {#if elsewhere}
+    <p>Another page</p>
+  {:else}
+    {onpage?.() ?? ""}
+    <Page {data} />
+  {/if}
 </Layout>
