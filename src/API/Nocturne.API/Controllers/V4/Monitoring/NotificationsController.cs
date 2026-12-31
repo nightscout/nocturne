@@ -232,8 +232,7 @@ public class NotificationsController : ControllerBase
     /// <summary>
     /// Mutes a sender outside Nocturne for the caller on this site, or ends the mute. A muted sender's notices
     /// do not reach the caller, and are not sent later when the mute ends. The operator's reminders still reach an
-    /// owner of the site. A sender to mute that cannot reach
-    /// the caller is refused.
+    /// owner of the site. A sender to mute that cannot reach the caller is refused.
     /// </summary>
     [HttpPut("external-senders")]
     [DenyDemoSubject]

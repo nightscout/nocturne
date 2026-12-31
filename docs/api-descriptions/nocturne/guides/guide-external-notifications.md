@@ -92,7 +92,7 @@ The length limit applies to each text. An empty object, a code that is not a lan
 | `urgency` | Sender | What the member gets |
 | --- | --- | --- |
 | `info`, or no `urgency` | An app or the operator | The notice in the notifications only. |
-| `warn` | The operator only | A reminder. A member who muted the operator does not get it, but an owner of the site always does. It is in the notifications in the warning color, and Nocturne also sends it to the member's registered devices that are connected, as it does for each notification of the warning level. |
+| `warn` | The operator only | A reminder. A member who muted the operator does not get it, unless they are an owner of the site. It is in the notifications in the warning color, and Nocturne also sends it to the member's registered devices that are connected, as it does for each notification of the warning level. |
 
 A `warn` notice is not an alarm. Nocturne has no higher level for a notice from outside: the higher levels are for glucose and pump alarms. An app that sends `warn` gets `400 urgency_not_allowed`.
 
@@ -109,7 +109,7 @@ Each member receives a key from a sender one time only. Nocturne keeps a record 
 - `alreadySent`: the member received this key before, and the notice is no longer there (for example, the member dismissed it, or it expired). Nocturne does not send it again.
 - `muted`: the member muted this sender, so the member did not get the notice. `recipientCount` does not include this member. A repeat of the key does not send it either, also when the member ended the mute.
 
-A `warn` notice of the operator reaches each owner of the site, also an owner who muted the operator. For that owner, the status is `created` and `recipientCount` includes them. An `info` notice of the operator does not reach an owner who muted the operator. Nocturne looks at who is an owner when you send the notice, not when the member muted the sender. For other members, and for the notices of an app, a mute applies to each urgency.
+A `warn` notice of the operator with a new key reaches each owner of the site, also an owner who muted the operator. For that owner, the status is `created` and `recipientCount` includes them. An `info` notice of the operator does not reach an owner who muted the operator. Nocturne looks at who is an owner when you send the notice, not when the member muted the sender. For other members, and for the notices of an app, a mute applies to each urgency.
 
 A send that fails can leave some members without the notice. Send the same key again: the members who have the notice do not get it twice.
 
