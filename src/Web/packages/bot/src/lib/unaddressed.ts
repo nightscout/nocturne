@@ -17,7 +17,11 @@ const HIDDEN = "(destination)";
  * WhatsApp message, which holds the phone number in base64. A platform can quote one that the bot
  * was not given, such as the new number of a WhatsApp user.
  */
-const ADDRESS_SHAPES = [/[^\s@/"'<>():,;]+@[^\s@/"'<>():,;]+/g, /wamid\.[^\s"',]+/g, /\+?\d{9,}/g];
+const ADDRESS_SHAPES = [
+  /[^\s@/"'<>():,;]{1,64}@[^\s@/"'<>():,;]+/g,
+  /wamid\.[^\s"',]+/g,
+  /\+?\d{9,}/g,
+];
 
 /**
  * `text` with each `part` replaced, in whatever case it is written: an email address can come back
