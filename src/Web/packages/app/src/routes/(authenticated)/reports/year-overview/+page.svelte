@@ -3,7 +3,7 @@
   import { BAND_KEY_SUFFIX } from "#lib/constants/year-overview-keys.js";
   import { browser } from "$app/env";
   import { goto } from "$app/navigation";
-  import { resolve } from "$app/paths";
+  import { dayReport } from "#lib/components/dashboard/glucose-chart/day-in-review.js";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { scaleThreshold } from "d3-scale";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -583,8 +583,10 @@
     }
   }
 
-  function navigateToDayInReview(dateStr: string) {
-    goto(resolve(`reports/day-in-review?date=${dateStr}`));
+  function openDay(dateStr: string) {
+    const report = dayReport();
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- dayReport resolves it
+    if (report) goto(report.href(dateStr));
   }
 
   // =========================================================================
@@ -746,7 +748,7 @@
             {transformYearData}
             {getCellFill}
             {getCellHatch}
-            {navigateToDayInReview}
+            {openDay}
             {glucoseColorScale}
             {glucoseBands}
             {units}
