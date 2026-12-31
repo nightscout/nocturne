@@ -45,7 +45,7 @@ public enum PeerStatus
 
     /// <summary>
     /// The operator blocked its address, one of its keys in use, or a key that announced one of
-    /// them. A suspension underneath is kept.
+    /// them, however far back, by the lineage this server stores. A suspension underneath is kept.
     /// </summary>
     [EnumMember(Value = "blocked"), JsonStringEnumMemberName("blocked")] Blocked,
 }

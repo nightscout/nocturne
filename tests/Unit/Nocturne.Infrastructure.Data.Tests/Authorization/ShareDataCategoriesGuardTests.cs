@@ -25,7 +25,7 @@ public class ShareDataCategoriesGuardTests
         // Configuration that applies to all of history rather than to rows of it: therapy and
         // profile schedules, alert and tracker setup, devices and connector settings.
         "alert_condition_not_true", "alert_condition_timers", "alert_custom_sounds", "alert_rule_channels", "alert_tracker_state",
-        "basal_schedules", "carb_ratio_schedules", "client_devices", "clock_faces", "coach_mark_states",
+        "basal_schedules", "carb_ratio_schedules", "client_devices", "clock_faces", "coach_mark_states", "app_push_tokens",
         "connector_configurations", "data_source_metadata", "devices", "external_notice_mutes", "notification_bell_mutes", "patient_devices",
         "patient_insulins", "patient_records", "sensitivity_schedules", "settings", "target_range_schedules",
         "tenant_alert_settings", "tenant_data_retention_config", "therapy_settings", "timezone_timeline",
@@ -52,6 +52,9 @@ public class ShareDataCategoriesGuardTests
         // Which temporary target and override presets Loop Analysis counts as exercise: a definition
         // over all of history, no readings.
         "exercise_adjustment_settings",
+
+        // Which kinds of site a tenant records and how long a zone rests: no readings.
+        "site_rotation_settings",
 
         // Goals and their records: a fact, a value and who agreed to it, no readings. A history-clamped member reads
         // the goal without its progress, and without its reached entries (GoalViews.Of), so the goal stays theirs to see.

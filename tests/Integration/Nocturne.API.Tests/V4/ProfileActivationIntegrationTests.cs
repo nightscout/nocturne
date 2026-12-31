@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Nocturne.API.Tests.Integration.Infrastructure;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.V4;
 using Xunit;
@@ -88,6 +89,46 @@ public class ProfileActivationIntegrationTests : ApiIntegrationTestBase
         scope.ServiceProvider.GetRequiredService<ITenantAccessor>().SetTenant(
             new TenantContext(Fixture.TenantId, ApiIntegrationTestFixture.TenantSlug, "Integration", true, false));
         return await action(scope.ServiceProvider);
+    }
+
+    /// <summary>One read of the resolver holds 5,000 activations, and the client asks for the whole history.</summary>
+    [Fact]
+    public async Task A_history_of_more_switches_than_one_read_holds_is_served_whole()
+    {
+        const int Switches = 12_000;
+        var first = RecordTime.AtMillisecond(DateTime.UtcNow.AddMinutes(-10 * (Switches + 1)));
+        var permanent = new ProfileActivation
+        {
+            Id = Guid.CreateVersion7(),
+            StartTimestamp = first.AddHours(-1),
+            BaseProfileName = "Rhys",
+            DataSource = "long-history",
+            Phase = ProfileActivationPhase.Requested,
+            Origin = ProfileActivationOrigin.Uploader,
+        };
+        var temporary = Enumerable.Range(0, Switches).Select(i => new ProfileActivation
+        {
+            Id = Guid.CreateVersion7(),
+            StartTimestamp = first.AddMinutes(10 * i),
+            EndTimestamp = first.AddMinutes((10 * i) + 5),
+            RequestedDurationMs = 300_000,
+            BaseProfileName = "Rhys",
+            Percentage = 110,
+            DataSource = "long-history",
+            Phase = ProfileActivationPhase.Requested,
+            Origin = ProfileActivationOrigin.Uploader,
+        }).ToList();
+        await WithScopeAsync(async services =>
+        {
+            await services.GetRequiredService<IProfileActivationRepository>().ReplaceByDataSourceAsync("long-history", [permanent, .. temporary]);
+            return true;
+        });
+
+        var took = System.Diagnostics.Stopwatch.StartNew();
+        var served = (await GetAsync(CreateAuthenticatedClient(), "/api/v4/profile/activations?applied=true&from=1970-01-01T00:00:00Z")).AsArray();
+        Output.WriteLine($"{served.Count} switches in {took.Elapsed}");
+
+        served.Select(a => a!["id"]!.GetValue<Guid>()).Should().Equal([permanent.Id, .. temporary.Select(a => a.Id)]);
     }
 
     [Fact]

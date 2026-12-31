@@ -8,6 +8,7 @@ using Nocturne.API.Extensions;
 using Nocturne.API.Helpers;
 using Nocturne.API.Models.OAuth;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.RateLimiting;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Docs;
 using Nocturne.API.Services.Identity;
@@ -116,7 +117,7 @@ public class OAuthController : ControllerBase
     [HttpGet("authorize")]
     [AllowAnonymous]
     [ProducesResponseType(StatusCodes.Status302Found)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> Authorize(
         [FromQuery] string client_id,
         [FromQuery] string redirect_uri,
@@ -252,7 +253,7 @@ public class OAuthController : ControllerBase
     [HttpPost("authorize")]
     [RequireInteractiveSession]
     [ProducesResponseType(StatusCodes.Status302Found)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> ApproveConsent([FromForm] ConsentApprovalRequest request)
     {
         if (!TryGetSubject(out var subjectId, out var subjectError))
@@ -346,7 +347,8 @@ public class OAuthController : ControllerBase
     /// <returns>An <see cref="OAuthTokenResponse"/> on success, or an <see cref="OAuthError"/> on failure.</returns>
     [HttpPost("token")]
     [AllowAnonymous]
-    [EnableRateLimiting("oauth-token")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.OAuthTokenRateLimitPolicy)]
+    [LimitRefreshesByToken]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(typeof(OAuthTokenResponse), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
@@ -524,20 +526,12 @@ public class OAuthController : ControllerBase
     /// <returns>A <see cref="DeviceCodeInfo"/> with the associated client and requested scopes, or <c>404</c> / <c>400</c> if invalid or expired.</returns>
     [HttpGet("device-info")]
     [ProducesResponseType(typeof(DeviceCodeInfo), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<DeviceCodeInfo>> GetDeviceInfo(
         [FromQuery] string user_code
     )
     {
-        if (string.IsNullOrEmpty(user_code))
-        {
-            return BadRequest(new OAuthError
-            {
-                Error = OAuthErrorCode.InvalidRequest,
-                ErrorDescription = "Missing required parameter: user_code.",
-            });
-        }
-
         var info = await _deviceCodeService.GetByUserCodeAsync(user_code);
         if (info == null)
         {
@@ -572,7 +566,7 @@ public class OAuthController : ControllerBase
     [EnableRateLimiting("oauth-device-approve")]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(StatusCodes.Status200OK)]
-    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> DeviceApprove(
         [FromForm] DeviceApprovalRequest request
     )
@@ -616,7 +610,8 @@ public class OAuthController : ControllerBase
 
     /// <summary>
     /// Token revocation endpoint (RFC 7009). Per the specification, always returns <c>200 OK</c>
-    /// regardless of whether the token was found or already revoked. Requires no authentication.
+    /// regardless of whether the token was found or already revoked. Requires no authentication. The push tokens of the
+    /// app are removed too, on every phone of the person.
     /// </summary>
     /// <remarks>
     /// Anonymous, unlike the introspection endpoint below: the response carries nothing about the
@@ -629,6 +624,7 @@ public class OAuthController : ControllerBase
     [AllowAnonymous]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     public async Task<ActionResult> Revoke(
         [FromForm] string token,
         [FromForm] string? token_type_hint = null
@@ -647,6 +643,7 @@ public class OAuthController : ControllerBase
     [HttpGet("client-info")]
     [AllowAnonymous]
     [ProducesResponseType(typeof(OAuthClientInfoResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status404NotFound)]
     public async Task<ActionResult<OAuthClientInfoResponse>> GetClientInfo(
         [FromQuery] string client_id,
@@ -828,6 +825,7 @@ public class OAuthController : ControllerBase
     [HttpDelete("grants/{grantId}")]
     [RequireInteractiveSession]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status404NotFound)]
     public async Task<ActionResult> DeleteGrant(Guid grantId)
     {
@@ -916,7 +914,7 @@ public class OAuthController : ControllerBase
     /// <summary>
     /// Token introspection endpoint (RFC 7662).
     /// Returns metadata about a token including its active status, scopes, and subject.
-    /// Per RFC 7662, an authenticated caller always gets 200 OK; invalid tokens get <c>active=false</c>.
+    /// Per RFC 7662, an authenticated caller gets 200 OK for any token it sends; invalid tokens get <c>active=false</c>.
     /// A request with no identity is refused. A token issued to another subject reads as inactive.
     /// </summary>
     /// <remarks>
@@ -933,9 +931,10 @@ public class OAuthController : ControllerBase
     /// <param name="token_type_hint">Optional hint: <c>access_token</c> or <c>refresh_token</c>.</param>
     /// <returns>A <see cref="TokenIntrospectionResponse"/> with <c>active=false</c> for invalid, expired, or revoked tokens.</returns>
     [HttpPost("introspect")]
-    [EnableRateLimiting("oauth-token")]
+    [EnableRateLimiting(ServiceRegistrationExtensions.OAuthTokenRateLimitPolicy)]
     [Consumes("application/x-www-form-urlencoded")]
     [ProducesResponseType(typeof(TokenIntrospectionResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(typeof(OAuthError), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(OAuthError), StatusCodes.Status401Unauthorized)]
     public async Task<ActionResult<TokenIntrospectionResponse>> Introspect(
         [FromForm] string token,
@@ -944,11 +943,6 @@ public class OAuthController : ControllerBase
         if (!TryGetSubject(out var callerSubjectId, out var subjectError))
         {
             return subjectError;
-        }
-
-        if (string.IsNullOrEmpty(token))
-        {
-            return Ok(new TokenIntrospectionResponse { Active = false });
         }
 
         // Deliberately looser than TokenFormat.IsJwt: introspection reports on whatever it is
@@ -1025,15 +1019,6 @@ public class OAuthController : ControllerBase
         [FromServices] RedirectUriValidator redirectUriValidator,
         CancellationToken ct)
     {
-        if (request is null)
-        {
-            return BadRequest(new OAuthError
-            {
-                Error = OAuthErrorCode.InvalidClientMetadata,
-                ErrorDescription = "Request body is required.",
-            });
-        }
-
         if (request.SoftwareId == ScalarAuthProvider.ScalarSoftwareId)
         {
             return BadRequest(new OAuthError

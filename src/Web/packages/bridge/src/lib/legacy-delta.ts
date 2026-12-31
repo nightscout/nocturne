@@ -9,7 +9,7 @@ import { isRecord, stringField, type Payload } from "./payload.js";
  * LoopFollow reads a delta only for which keys it holds and refetches those collections over REST,
  * and it polls three times slower once the socket has announced itself (see `connected` in
  * `SocketIOServer`), so every live write has to put its key in a delta. A native V4 event carries
- * no v1 document: it puts its key in the delta with nothing under it.
+ * no v1 document: it puts its key in the delta with nothing under it ({@link REPLACED_WHOLE}).
  */
 
 /** A v1 collection, which names the room a delta is delivered to. */
@@ -99,7 +99,10 @@ const MERGED_BY_ID: Partial<Record<DeltaKey, true>> = { treatments: true, food: 
 
 /**
  * The keys whose documents replace all that upstream's client holds (`lib/client/receiveddata.js`),
- * so one with every document held back is left out: an empty list would clear the client's.
+ * so none is sent with an empty list, which would clear the client's. A `devicestatus` with nothing
+ * under it is null: upstream's client passes over it, LoopFollow reads the collection again for it,
+ * and AAPS 3 logs it and drops what follows in that delta, which is nothing. `cals` comes beside
+ * readings, and no client reads the collection for it, so it is left out.
  */
 const REPLACED_WHOLE: Partial<Record<DeltaKey, true>> = { devicestatus: true, cals: true };
 
@@ -400,7 +403,8 @@ export class LegacyDeltaBuffer {
     const delta: Payload = { delta: true };
     for (const [key, records] of pending.records) {
       const documents = deltaDocuments(key, records);
-      if (documents.length > 0 || records.named || !REPLACED_WHOLE[key]) delta[key] = documents;
+      if (documents.length > 0 || !REPLACED_WHOLE[key]) delta[key] = documents;
+      else if (records.named && key === "devicestatus") delta[key] = null;
     }
     if (Object.keys(delta).length === 1) return;
     this.emit(pending.tenantSlug, pending.family, delta);

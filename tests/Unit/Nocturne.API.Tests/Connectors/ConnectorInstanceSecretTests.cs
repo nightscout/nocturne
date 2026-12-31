@@ -121,7 +121,7 @@ public class ConnectorInstanceSecretTests
 
     [Theory]
     [InlineData("MyLife", "ServiceUrl", "CONNECT_MYLIFE_USERNAME")]
-    [InlineData("NocturneRemote", "Url", "CONNECT_NOCTURNEREMOTE_ACCESS_TOKEN")]
+    [InlineData("NocturneRemote", "Url", "CONNECT_NOCTURNE_REMOTE_ACCESS_TOKEN")]
     public async Task ASiteThatLacksMoreThanTheInstancesSecretIsNotSetUp(string connector, string address, string unset)
     {
         var settings = InstanceSettings();
@@ -150,7 +150,7 @@ public class ConnectorInstanceSecretTests
         var settings = new Dictionary<string, string?>();
         foreach (var registration in Registrations([]))
         {
-            var prefix = registration.ConnectorName.ToUpperInvariant();
+            var prefix = ConnectorRegistrationAttribute.DeclaredOn(registration.Defaults.GetType()).EnvironmentPrefix;
             foreach (var property in Marked(registration.Defaults.GetType()))
             {
                 var attribute = property.GetCustomAttribute<ConnectorPropertyAttribute>()!;

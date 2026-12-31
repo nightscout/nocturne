@@ -32,6 +32,8 @@ public class DataSourceServiceNamingTests
 
     [Theory]
     [InlineData("xDrip4iOS-iPhone", null, DataSources.XDrip4iOS)]
+    [InlineData("xDrip4iO5", null, DataSources.XDrip4iOS)]
+    [InlineData("Zukka", null, DataSources.Zukka)]
     [InlineData("juggluco-pixel", null, DataSources.Juggluco)]
     [InlineData("glucotracker", null, DataSources.GlucoTracker)]
     [InlineData("Omnipod DASH", null, DataSources.Omnipod)]

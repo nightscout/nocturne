@@ -1,0 +1,18 @@
+<script>
+  import YouNeed from '../YouNeed.svelte';
+</script>
+
+<YouNeed />
+
+- Proxmox VE 8.1 or newer, on a 64-bit Intel or AMD processor.
+- At least 2 GB of memory and 10 GB of disk space that the container can use. The
+  defaults are 4 GB of memory and 20 GB of disk space.
+- A domain name. Nocturne gives each site its own subdomain, so the DNS provider must
+  support wildcard records. If you do not have a domain, a free one from
+  [DuckDNS](https://www.duckdns.org) is sufficient.
+- One of these two ways to serve HTTPS:
+  - **Nocturne serves HTTPS.** Nocturne gets its own certificates. Ports 80 and 443
+    of your router must forward to the container.
+  - **Your reverse proxy serves HTTPS.** You already operate a reverse proxy, such as
+    nginx, Traefik or Caddy. The proxy sends the requests to port 8080 of the
+    container.

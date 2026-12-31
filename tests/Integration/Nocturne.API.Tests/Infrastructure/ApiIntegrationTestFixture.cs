@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
 using System.Net.Sockets;
@@ -14,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Nocturne.API.Controllers.V4.DevOnly;
 using Nocturne.API.Multitenancy;
+using Nocturne.API.Services.AppPush;
 using Nocturne.API.Services.Auth;
 using Nocturne.API.Services.Caching;
 using Nocturne.API.Services.BackgroundServices;
@@ -76,6 +78,20 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         public bool IsConfigured => Configured ?? Delivery?.IsConfigured ?? false;
     }
 
+    /// <summary>The push sender the API runs with. It keeps what it is given, and is off unless a test turns it on.</summary>
+    public sealed class ControllableAppPushSender : IAppPushSender
+    {
+        public bool CanSend { get; set; }
+
+        public ConcurrentQueue<AppPush> Sent { get; } = new();
+
+        public Task SendAsync(AppPush push, CancellationToken ct)
+        {
+            Sent.Enqueue(push);
+            return Task.CompletedTask;
+        }
+    }
+
     /// <summary>The instance key the API runs with.</summary>
     public const string InstanceKey = "test-secret-for-integration-tests";
 
@@ -94,6 +110,8 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     public ControllableDemoModeService DemoModeService { get; } = new();
 
     public ControllableAccountLinkRoute LinkRoute { get; } = new();
+
+    public ControllableAppPushSender PushSender { get; } = new();
 
     /// <summary>
     /// The clock the API issues and validates JWTs on, and nothing else. A test shifts it to age a
@@ -233,13 +251,13 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         // Kestrel binds it, and another host or a container can take it in between.
         for (var attempt = 1; _factory is null; attempt++)
         {
-            var port = FreeLoopbackPort();
+            var port = NextPort();
             var factory = CreateFactory(_database, port);
             try
             {
                 factory.StartServer();
             }
-            catch (IOException ex) when (ex.InnerException is AddressInUseException && attempt < StartAttempts)
+            catch (IOException ex) when (IsPortTaken(ex) && attempt < StartAttempts)
             {
                 await factory.DisposeAsync();
                 continue;
@@ -437,6 +455,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         "ui_settings",
         "myfitnesspal_matching_settings",
         "exercise_adjustment_settings",
+        "site_rotation_settings",
         "glucose_processing_settings",
         "sample_data_timelines",
         "foods",
@@ -482,6 +501,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
         // The insulins a test sets give a later test's insulin on board an action time it never set.
         "patient_insulins",
         "patient_records",
+        "timezone_timeline",
         // The records the legacy activity endpoint decomposes into, besides state_spans.
         "heart_rates",
         "step_counts",
@@ -527,6 +547,7 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
             builder.ConfigureTestServices(services =>
             {
                 services.AddSingleton<IDemoModeService>(DemoModeService);
+                services.AddSingleton<IAppPushSender>(PushSender);
                 services.Replace(ServiceDescriptor.Singleton<IAccountLinkRoute>(sp =>
                 {
                     LinkRoute.Delivery = sp.GetRequiredService<IAccountLinkDelivery>();
@@ -577,7 +598,21 @@ public class ApiIntegrationTestFixture : IAsyncLifetime
     internal static void RemoveConnectorRealtime(IServiceCollection services) =>
         services.Remove(services.Single(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(ConnectorRealtimeSupervisor)));
 
-    private static int FreeLoopbackPort()
+    /// <summary>
+    /// Whether the host did not start because another process holds its port.
+    /// </summary>
+    /// <remarks>
+    /// A port that is taken before Kestrel binds it gives an <see cref="AddressInUseException"/>. One taken between the
+    /// bind and the listen gives the bare <see cref="SocketException"/>, one for each loopback address.
+    /// </remarks>
+    internal static bool IsPortTaken(IOException failure) =>
+        failure.InnerException is { } inner
+        && ((inner as AggregateException)?.InnerExceptions ?? [inner]).Any(ex =>
+            ex is AddressInUseException or SocketException { SocketErrorCode: SocketError.AddressAlreadyInUse });
+
+    private protected virtual int NextPort() => FreeLoopbackPort();
+
+    private protected static int FreeLoopbackPort()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();

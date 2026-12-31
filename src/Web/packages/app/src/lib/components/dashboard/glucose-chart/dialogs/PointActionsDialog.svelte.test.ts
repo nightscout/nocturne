@@ -13,9 +13,9 @@ const bolus: EntryRecord = {
 
 function props(
   overrides: {
+    editable?: boolean;
     canLog?: boolean;
     inspectOptions?: [];
-    bgCheck?: string;
     entries?: EntryRecord[];
   } = {}
 ) {
@@ -23,11 +23,11 @@ function props(
     open: true,
     timestamp,
     inspectOptions: [{ type: "glucose" as const, label: "Glucose", preview: "120 mg/dL" }],
-    bgCheck: null,
     entries: [bolus],
+    editable: true,
     canLog: true,
     onInspect: vi.fn(),
-    onEdit: vi.fn(),
+    onPick: vi.fn(),
     onLog: vi.fn(),
     onClose: vi.fn(),
     ...overrides,
@@ -44,7 +44,7 @@ describe("PointActionsDialog", () => {
     expect(p.onInspect).toHaveBeenCalledWith("glucose");
 
     await dialog.getByRole("button", { name: /0\.2/ }).click();
-    expect(p.onEdit).toHaveBeenCalledWith(bolus);
+    expect(p.onPick).toHaveBeenCalledWith(bolus);
   });
 
   it("offers Log event to a viewer who can record entries", async () => {
@@ -69,28 +69,13 @@ describe("PointActionsDialog", () => {
     await expect.element(page.getByRole("heading", { name: "Inspect" })).not.toBeInTheDocument();
   });
 
-  it("shows the fingerstick reading beside the data to inspect, and offers nothing to open for it", async () => {
-    await render(PointActionsDialog, props({ bgCheck: "126 mg/dL" }));
+  it("does not speak of an edit when the person may not change every entry", async () => {
+    await render(PointActionsDialog, props({ editable: false }));
 
-    const reading = page.getByTestId("point-bg-check");
-    await expect.element(reading).toMatchTextContent("Fingerstick BG");
-    await expect.element(reading).toMatchTextContent("126 mg/dL");
-    expect(reading.element().querySelector("button")).toBeNull();
-    expect(reading.element().querySelector("svg.lucide-chevron-right")).toBeNull();
-  });
-
-  it("lists the reading as data to inspect when it is all there is", async () => {
-    await render(
-      PointActionsDialog,
-      props({
-        bgCheck: "126 mg/dL",
-        inspectOptions: [],
-        entries: [],
-        canLog: false,
-      })
-    );
-
-    await expect.element(page.getByText("Select data to inspect.", { exact: true })).toBeVisible();
-    await expect.element(page.getByTestId("point-bg-check")).toBeVisible();
+    await expect
+      .element(page.getByText("Select data to inspect or an entry.", { exact: true }))
+      .toBeVisible();
+    await expect.element(page.getByRole("region", { name: "Entries" })).toBeVisible();
+    expect(page.getByRole("dialog").element().textContent).not.toMatch(/edit/i);
   });
 });

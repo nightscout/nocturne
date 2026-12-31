@@ -50,4 +50,12 @@
     letter-spacing: -0.02em;
     text-wrap: balance;
   }
+  @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
+    .card {
+      padding-bottom: 5%;
+    }
+    .hour {
+      height: 100px;
+    }
+  }
 </style>

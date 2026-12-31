@@ -81,7 +81,7 @@ public sealed class RawMmolProfileDetectorPlanTests(RawMmolProfileDetectorPlanTe
         (await new RawMmolProfileDetector(new TestNocturneDbContextFactory(db)).DetectAsync()).Should().BeEmpty();
 
         var plan = explained.Plans.Should().ContainSingle().Subject;
-        RowsHandled(plan).Should().BeLessThan(100 * documents, $"{because}, and one pass per row is {documents} passes: {plan}");
+        plan.RowsHandled().Should().BeLessThan(100 * documents, $"{because}, and one pass per row is {documents} passes: {plan}");
     }
 
     /// <summary>Explains a read where it is sent, so under the settings of its transaction.</summary>
@@ -97,19 +97,6 @@ public sealed class RawMmolProfileDetectorPlanTests(RawMmolProfileDetectorPlanTe
             return result;
         }
     }
-
-    /// <summary>The rows every node of the plan returned or filtered out, over all of its loops.</summary>
-    private static double RowsHandled(JsonElement element) => element.ValueKind switch
-    {
-        JsonValueKind.Array => element.EnumerateArray().Sum(RowsHandled),
-        JsonValueKind.Object => element.EnumerateObject().Sum(p => RowsHandled(p.Value))
-            + Number(element, "Actual Loops") * (Number(element, "Actual Rows")
-                + Number(element, "Rows Removed by Filter") + Number(element, "Rows Removed by Index Recheck")),
-        _ => 0,
-    };
-
-    private static double Number(JsonElement node, string name) =>
-        node.TryGetProperty(name, out var value) ? value.GetDouble() : 0;
 
     /// <summary>A tenant with <paramref name="documents"/> uploads in mmol/L, each a store of its own.</summary>
     private static async Task<Guid> SeedAsync(

@@ -170,7 +170,7 @@ public class TenantRepository : ITenantRepository
     {
         await using var lease = await OpenAsync(ct);
         return ToRecord(await Tenants(lease.Context)
-            .FirstOrDefaultAsync(t => t.IsDemo && (t.DemoConfig == null || t.DemoConfig.Kind == DemoTenantKind.Host), ct));
+            .FirstOrDefaultAsync(t => t.IsDemo && t.DeletionStartedAt == null && (t.DemoConfig == null || t.DemoConfig.Kind == DemoTenantKind.Host), ct));
     }
 
     /// <inheritdoc/>
@@ -209,6 +209,8 @@ public class TenantRepository : ITenantRepository
             entity.SlugChangedAt = slugChanged;
         if (edit.IsActive is { } active)
             entity.IsActive = active;
+        if (edit.DeletionStartedAt is { } deletionStarted)
+            entity.DeletionStartedAt ??= deletionStarted;
         if (edit.IsDemo is { } demo)
             entity.IsDemo = demo;
         if (edit.AllowAccessRequests is { } allowRequests)
@@ -350,5 +352,6 @@ public class TenantRepository : ITenantRepository
                 tenant.DemoConfig.Kind,
                 tenant.DemoConfig.ClinicTeamId,
                 tenant.DemoConfig.NextVisitorResetAt),
-            tenant.SlugChangedAt);
+            tenant.SlugChangedAt,
+            tenant.DeletionStartedAt);
 }

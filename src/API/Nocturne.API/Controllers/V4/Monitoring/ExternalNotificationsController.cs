@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Authorization;
 using Nocturne.API.Attributes;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.Notifications.External;
@@ -102,11 +103,11 @@ public class ExternalNotificationsController(
         CancellationToken ct)
     {
         var auth = HttpContext.GetAuthContext();
-        if (auth is not { AuthType: AuthType.OAuthAccessToken, SubjectId: not null, ClientId: { Length: > 0 } clientId })
+        if (!ConnectedApp.Is(auth, out _, out var clientId))
         {
             return (null, new ExternalNotificationRefusal(
                 StatusCodes.Status403Forbidden,
-                "oauth_app_required",
+                ConnectedApp.RequiredCode,
                 "Only a connected app may send notices here, with an OAuth access token."));
         }
 
@@ -120,7 +121,7 @@ public class ExternalNotificationsController(
         {
             return (null, new ExternalNotificationRefusal(
                 StatusCodes.Status403Forbidden,
-                "oauth_app_required",
+                ConnectedApp.RequiredCode,
                 "The app this token was issued to is not registered on this site."));
         }
 

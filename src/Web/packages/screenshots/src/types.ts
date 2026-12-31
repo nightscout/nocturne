@@ -1,8 +1,11 @@
 import type { Page } from "@playwright/test";
 
 export type Theme = "light" | "dark";
-/** `desktop-tall` is for a dialog whose content is taller than 90% of the desktop height. */
-export type Viewport = "desktop" | "desktop-tall" | "mobile";
+/**
+ * `desktop-tall` is for a dialog whose content is taller than 90% of the desktop height, and
+ * `desktop-full` for one that must show its last row too.
+ */
+export type Viewport = "desktop" | "desktop-tall" | "desktop-full" | "mobile";
 export type Scenario = "patient" | "first-run";
 export type Session = "owner" | "anonymous" | "isolated";
 

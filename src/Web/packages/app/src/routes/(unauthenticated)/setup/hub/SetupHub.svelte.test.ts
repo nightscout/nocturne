@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import type { SetupHubStatus } from "#lib/api/index.js";
 
@@ -34,6 +34,21 @@ vi.mock("#lib/api/generated/tenantSettings.generated.remote.js", () => ({
     remoteQuery(() => ({ glucoseUnits: "mmol", timezone: "Pacific/Auckland" })),
   setUnitsAndTimezone: tenant.setUnits,
 }));
+const sources = vi.hoisted(() => ({
+  overview: undefined as unknown,
+  afterRefresh: undefined as unknown,
+  asked: vi.fn(),
+}));
+vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
+  getServicesOverview: () => {
+    sources.asked();
+    return remoteQuery(() => sources.overview, {
+      refresh: () => {
+        sources.overview = sources.afterRefresh ?? sources.overview;
+      },
+    });
+  },
+}));
 const members = vi.hoisted(() => ({ stepDown: vi.fn(), goto: vi.fn() }));
 vi.mock("#lib/api/generated/memberInvites.generated.remote.js", () => ({
   stepDown: members.stepDown,
@@ -65,6 +80,10 @@ import {
   SetupHubItemState,
   TherapyCalculation,
 } from "#lib/api/index.js";
+import { page as appPage } from "$app/state";
+import type { PlanProductId } from "#lib/constants/setup-plan.js";
+import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
+import { writePlan } from "#lib/setup-plan/plan-storage.js";
 import SetupHub from "./SetupHub.svelte";
 import { words } from "#lib/test-utils/words.js";
 
@@ -370,6 +389,216 @@ describe("SetupHub", () => {
 
       await vi.waitFor(() => expect(members.stepDown).toHaveBeenCalled());
       await vi.waitFor(() => expect(members.goto).toHaveBeenCalledWith("/"));
+    });
+  });
+});
+
+describe("the plan of a setup guide link", () => {
+  beforeEach(() => {
+    hub.status = hubWith(3);
+    writePlan({ ids: ["dexcom"] });
+  });
+  afterEach(() => {
+    sources.afterRefresh = undefined;
+    writePlan(null);
+    appPage.data = {};
+  });
+
+  it("is asked of the owner", async () => {
+    appPage.data = { effectivePermissions: ["*"] };
+    await render(SetupHub);
+
+    await expect.element(page.getByTestId("plan-question")).toBeVisible();
+  });
+
+  const badges = () =>
+    page
+      .getByTestId(/^hub-item-/)
+      .elements()
+      .filter((row) => row.textContent.includes("From your plan"))
+      .map((row) => row.getAttribute("data-testid"));
+
+  it("has a badge on each row of the list that it is about", async () => {
+    appPage.data = { effectivePermissions: ["*"], user: { subjectId: "subject-1" } };
+    writePlan({ ids: ["dexcom", "guest-link"], acceptedBy: "subject-1" });
+    const done = await render(SetupHub);
+    // The first of the rows are done here, and a row that is done has nothing left from the plan.
+    await expect.poll(badges).toEqual(["hub-item-sharing"]);
+    await done.unmount();
+
+    hub.status = hubWith(0);
+    sources.overview = { availableConnectors: [{ id: "dexcom" }] };
+    await render(SetupHub);
+    await expect.poll(badges).toEqual(["hub-item-connect-data", "hub-item-sharing"]);
+  });
+
+  it.each([
+    ["the source is connected", ["dexcom"], [{ id: "dexcom", isConfigured: true }]],
+    ["only the guide moves the app", ["loop"], [{ id: "nightscout", isConfigured: true }]],
+  ] as const)("puts no badge on the row for a source when %s", async (_, ids, connectors) => {
+    appPage.data = { effectivePermissions: ["*"], user: { subjectId: "subject-1" } };
+    writePlan({ ids: [...ids, "guest-link"], acceptedBy: "subject-1" });
+    hub.status = hubWith(0);
+    sources.overview = { availableConnectors: [...connectors] };
+    await render(SetupHub);
+    await expect.poll(badges).toEqual(["hub-item-sharing"]);
+  });
+
+  it("puts no badge on the list before the yes, or without a plan", async () => {
+    appPage.data = { effectivePermissions: ["*"], user: { subjectId: "subject-1" } };
+    const asked = await render(SetupHub);
+    await expect.element(page.getByTestId("plan-question")).toBeVisible();
+    expect(badges()).toEqual([]);
+    await asked.unmount();
+
+    writePlan(null);
+    await render(SetupHub);
+    await expect.element(page.getByTestId("hub-progress")).toBeVisible();
+    expect(badges()).toEqual([]);
+  });
+
+  it("is asked of nobody else", async () => {
+    appPage.data = { effectivePermissions: ["tenant.settings"] };
+    await render(SetupHub);
+
+    await expect.element(page.getByTestId("hub-progress")).toBeVisible();
+    expect(page.getByTestId("plan-question").elements()).toHaveLength(0);
+  });
+
+  describe("in use on a site whose list has no row to connect data", () => {
+    /** Every row but the one to connect data, open unless `states` says otherwise. */
+    const rows = (states: Partial<Record<SetupHubItemKey, SetupHubItemState>>): SetupHubStatus => {
+      const open = hubWith(0);
+      const items = open.items!.filter(({ key }) => key !== SetupHubItemKey.ConnectData);
+      return { ...open, items: items.map((i) => ({ ...i, state: states[i.key!] ?? i.state })) };
+    };
+    const use = (...ids: PlanProductId[]) => {
+      hub.status = rows({});
+      appPage.data = { effectivePermissions: ["*"], user: { subjectId: "subject-1" } };
+      writePlan({ ids, acceptedBy: "subject-1" });
+    };
+    const left = () => page.getByRole("group", { name: "Your plan" });
+
+    it("has a way to the second source after the first is connected, with nothing in the address", async () => {
+      use("dexcom", "glooko");
+      sources.overview = {
+        availableConnectors: [{ id: "dexcom", isConfigured: true }, { id: "glooko" }],
+      };
+      await render(SetupHub);
+
+      const link = left().getByRole("link", { name: "Connect Glooko" });
+      await expect.element(link).toHaveAttribute("href", "/setup/connect-data");
+      expect(left().getByRole("link").elements()).toHaveLength(1);
+      await link.click();
+      expect(members.goto).toHaveBeenCalledWith("/setup/connect-data", {
+        state: { connectSource: "glooko" },
+      });
+    });
+
+    it("sends an app to the guide while Nightscout is connected, and keeps another source", async () => {
+      use("nightscout", "loop", "myfitnesspal");
+      sources.overview = {
+        availableConnectors: [{ id: "nightscout", isConfigured: true }, { id: "myfitnesspal" }],
+        activeDataSources: [{ sourceType: "loop", connectorId: "nightscout" }],
+      };
+      await render(SetupHub);
+
+      await expect.element(left()).toMatchTextContent(/Move Loop with the guide\./);
+      const links = left().getByRole("link");
+      expect(links.elements().map((link) => link.textContent?.trim())).toEqual([
+        "Connect MyFitnessPal",
+      ]);
+    });
+
+    it("has a way to an app on a site without Nightscout, and none to what the app covers", async () => {
+      use("dexcom", "loop");
+      sources.overview = { availableConnectors: [{ id: "dexcom" }] };
+      await render(SetupHub);
+
+      await expect.element(left().getByRole("link", { name: "Connect Loop" })).toBeVisible();
+      expect(left().getByRole("link").elements()).toHaveLength(1);
+      expect(left().element().textContent).not.toContain("with the guide");
+    });
+
+    it.each([SetupHubItemState.Done, SetupHubItemState.NotForMe])(
+      "leaves out a row that is %s",
+      async (state) => {
+        use("guest-link", "email");
+        const status = rows({ [SetupHubItemKey.Sharing]: state });
+        hub.status = status;
+        sources.overview = {};
+        await render(SetupHub);
+
+        await expect.element(left().getByRole("link", { name: "Alerts" })).toBeVisible();
+        expect(left().getByRole("link", { name: "Sharing" }).elements()).toHaveLength(0);
+      }
+    );
+
+    it("leads to sharing and alerts, and names what the guide has", async () => {
+      use("dexcom", "guest-link", "email", "clock");
+      sources.overview = { availableConnectors: [{ id: "dexcom", isConfigured: true }] };
+      await render(SetupHub);
+
+      await expect
+        .element(left().getByRole("link", { name: "Sharing" }))
+        .toHaveAttribute("href", "/setup/sharing");
+      await expect
+        .element(left().getByRole("link", { name: "Alerts" }))
+        .toHaveAttribute("href", "/setup/alerts");
+      await expect.element(left()).toMatchTextContent(/Do these from the guide: A clock/);
+      expect(left().element().textContent).not.toContain("Still to do");
+    });
+
+    it.each([
+      ["both lines", ["dexcom", "glooko", "guest-link", "email"], /Still to do:.*Also in:/],
+      ["the sources only", ["dexcom", "glooko"], /Still to do:/],
+      ["the rows only", ["dexcom", "guest-link"], /Also in:/],
+    ] as const)("has one badge, for %s", async (_, ids, lines) => {
+      use(...ids);
+      sources.overview = {
+        availableConnectors: [{ id: "dexcom", isConfigured: true }, { id: "glooko" }],
+      };
+      await render(SetupHub);
+
+      await expect.element(left()).toMatchTextContent(lines);
+      expect(left().getByText("From your plan").elements()).toHaveLength(1);
+    });
+
+    it("says that nothing is left when it is all connected", async () => {
+      use("dexcom");
+      sources.overview = { availableConnectors: [{ id: "dexcom", isConfigured: true }] };
+      await render(SetupHub);
+
+      await expect
+        .element(left())
+        .toMatchTextContent("This setup has nothing more to do from your plan.");
+    });
+
+    it("has no link to a source that was connected after the list was last read", async () => {
+      use("glooko", "myfitnesspal");
+      sources.overview = { availableConnectors: [{ id: "glooko" }, { id: "myfitnesspal" }] };
+      sources.afterRefresh = {
+        availableConnectors: [{ id: "glooko", isConfigured: true }, { id: "myfitnesspal" }],
+      };
+      await render(SetupHub);
+
+      await expect
+        .element(left().getByRole("link", { name: "Connect MyFitnessPal" }))
+        .toBeVisible();
+      expect(left().getByRole("link", { name: "Connect Glooko" }).elements()).toHaveLength(0);
+    });
+
+    it("reads the sources only after the yes", async () => {
+      use("dexcom");
+      writePlan({ ids: ["dexcom"] });
+      guidePlan.restore();
+      sources.asked.mockClear();
+      await render(SetupHub);
+      await expect.element(page.getByTestId("plan-question")).toBeVisible();
+      expect(sources.asked).not.toHaveBeenCalled();
+
+      await page.getByRole("button", { name: "Use this plan" }).click();
+      await vi.waitFor(() => expect(sources.asked).toHaveBeenCalled());
     });
   });
 });

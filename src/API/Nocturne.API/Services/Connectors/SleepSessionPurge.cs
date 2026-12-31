@@ -25,8 +25,11 @@ internal sealed class SleepSessionPurge<TConfig>(ISleepSessionRepository sleepSe
             : [];
 
     public async Task<IReadOnlyDictionary<string, long>> PurgeAsync(
-        bool allowReimport, IAuditContext auditContext, CancellationToken ct)
+        bool allowReimport, IAuditContext auditContext, DateTime? from, CancellationToken ct)
     {
+        if (from is not null)
+            throw new NotSupportedException("This connector's records are deleted whole.");
+
         var scope = $"data_source={Registration.DataSourceId}";
         var deleted = await sleepSessions.DeleteDataSourceAsync(Registration.DataSourceId, auditContext, scope, ct);
         if (allowReimport)

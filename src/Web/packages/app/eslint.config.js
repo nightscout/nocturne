@@ -1,5 +1,7 @@
 import { svelteConfig, RAW_COLOR_ALLOW } from "@nocturne/eslint-config";
 import { countPlural } from "./tools/count-plural-rule.js";
+import { effectCommand } from "./tools/effect-command-rule.js";
+import { heldQuery } from "./tools/held-query-rule.js";
 
 // Width stays layout the caller owns; height comes only from a control's size.
 const HEIGHT_CLASSES = ["h-*", "size-*", "min-h-*", "max-h-*"];
@@ -113,7 +115,7 @@ export default [
             color:
               '"{{className}}" is not allowed on <Button>: pick a variant: subtle for muted text with no fill (a disclosure toggle), ghost-muted for a quiet action, overlay over a full-screen display such as a clock face. For a colour the theme does not own (an OIDC provider\'s brand), use variant="brand" and pass brand with its background and foreground, the foreground picked for contrast by the API.',
             layout:
-              '"{{className}}" is not allowed on <Button>: its height comes from size. Use xs (h-7), sm (h-8), default (h-9), lg (h-10), xl (h-14, full-screen alarm actions), icon-xs (size-7), icon-sm (size-8), icon (size-9), icon-2xs (size-5, a round remove pip), or inline (h-auto, no padding) for a link in running text, inline-xs beside text-xs copy. sm, default, lg, icon-sm and icon are 44px on a touch device without a class. Width stays yours.',
+              '"{{className}}" is not allowed on <Button>: its height comes from size. Use xs (h-7), sm (h-8), default (h-9), wrap (default for a label that can take two lines), lg (h-10), xl (h-14, full-screen alarm actions), icon-xs (size-7), icon-sm (size-8), icon (size-9), icon-2xs (size-5, a round remove pip), or inline (h-auto, no padding) for a link in running text, inline-xs beside text-xs copy. sm, default, lg, icon-sm and icon are 44px on a touch device without a class. Width stays yours.',
             typography:
               '"{{className}}" is not allowed on <Button>: it owns its type. size="xs" and "inline-xs" give text-xs and size="xl" text-lg; every other size is text-sm font-medium. A combobox or date-picker trigger is variant="combobox".',
             effects:
@@ -208,6 +210,17 @@ export default [
     ignores: ["src/**/*.test.ts", "src/lib/components/wrapped/**"],
     plugins: { count: countPlural },
     rules: { "count/no-count-guard": "error" },
+  },
+  {
+    files: ["src/**/*.{ts,svelte}"],
+    plugins: { effect: effectCommand },
+    rules: { "effect/no-tracked-command": "error" },
+  },
+  {
+    files: ["src/**/*.{ts,svelte}"],
+    ignores: ["src/**/*.test.ts"],
+    plugins: { query: heldQuery },
+    rules: { "query/no-unheld-query": "error" },
   },
   {
     // ApiClient constructs every generated sub-client, so one browser-reachable import ships all

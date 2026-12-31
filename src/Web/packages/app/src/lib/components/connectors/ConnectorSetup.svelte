@@ -8,6 +8,7 @@
     getSchema as getConnectorSchema,
     getEffectiveConfiguration as getConnectorEffectiveConfig,
     setActive as setConnectorActive,
+    getPeople as getConnectorPeople,
   } from "#lib/api/generated/configurations.generated.remote.js";
   import {
     normalizeConnectorJsonSchema,
@@ -23,6 +24,7 @@
     getConnectorDataSummary,
   } from "#lib/api/generated/services.generated.remote.js";
   import { getMyPermissions } from "#lib/api/generated/myPermissions.generated.remote.js";
+  import { canChangeTenantSettings } from "#lib/authorization/tenant-settings.js";
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError, errorFields } from "#lib/forms/submit-error.js";
@@ -61,6 +63,7 @@
   import ConnectorSelectionGrid from "#lib/components/connectors/ConnectorSelectionGrid.svelte";
   import { EmptyState } from "#lib/components/shared/index.js";
   import MyLifeEndingNotice from "#lib/components/connectors/MyLifeEndingNotice.svelte";
+  import GlookoModeNotice from "#lib/components/connectors/GlookoModeNotice.svelte";
   import TidepoolFingerSticksNotice from "#lib/components/connectors/TidepoolFingerSticksNotice.svelte";
   import ConnectorDangerZone from "#lib/components/connectors/ConnectorDangerZone.svelte";
   import HistoryReach from "#lib/components/connectors/HistoryReach.svelte";
@@ -132,6 +135,12 @@
   const permissionsQuery = getMyPermissions();
   const canSetUp = $derived(
     canSetUpConnectors(
+      permissionsQuery.current?.scopes,
+      permissionsQuery.current?.refusedAsDemoSubject
+    )
+  );
+  const canManage = $derived(
+    canChangeTenantSettings(
       permissionsQuery.current?.scopes,
       permissionsQuery.current?.refusedAsDemoSubject
     )
@@ -214,6 +223,8 @@
   const isCareLink = $derived(connectorInfo?.id?.toLowerCase() === "carelink");
   const isMyLife = $derived(connectorInfo?.id?.toLowerCase() === "mylife");
   const isTidepool = $derived(connectorInfo?.id?.toLowerCase() === "tidepool");
+  const isGlooko = $derived(connectorInfo?.id?.toLowerCase() === "glooko");
+  let glookoMode = $state<ReturnType<typeof GlookoModeNotice>>();
 
   /** Whether the last CareLink sign-in put another username in the form. */
   let careLinkNameReplaced = $state(false);
@@ -416,8 +427,21 @@
     message.clear();
     fieldErrors = {};
 
+    // A sync stores data without a word to this page, and the form warns whose data that is.
+    if (Object.values(schema?.properties ?? {}).some((property) => property["x-listsPeople"])) {
+      try {
+        await dataSummaryQuery?.refresh();
+      } catch {
+        // The save does not depend on the summary.
+      }
+    }
+
     try {
-      if (!(await saveWithApproval(connectorInfo.id, config))) {
+      const newMode = await glookoMode?.askBeforeSave(
+        config,
+        isActive || primaryAction === "save-and-finish"
+      );
+      if (newMode === false || !(await saveWithApproval(connectorInfo.id, config))) {
         message.error("Nocturne did not save the connector. Your changes are still in this form.");
         return false;
       }
@@ -444,6 +468,11 @@
       // Secrets are write-only — drop the entered values once they're stored.
       secrets = {};
       forgetCareLinkSignIn();
+
+      // The notice says why the mode did not change, so the page stays open for it.
+      if (newMode && !(await glookoMode?.confirm(newMode))) return true;
+      if (!newMode) glookoMode?.refresh();
+
       message.success("Configuration saved", { wash: true });
 
       if (primaryAction === "save-and-finish") onComplete?.();
@@ -562,6 +591,13 @@
         <MyLifeEndingNotice {historyCardId} />
       {:else if isTidepool}
         <TidepoolFingerSticksNotice />
+      {:else if isGlooko && canSetUp}
+        <GlookoModeNotice
+          bind:this={glookoMode}
+          connectorId={connectorInfo.id ?? ""}
+          {isActive}
+          {canManage}
+        />
       {/if}
 
       <MessageBanner message={message.current} />
@@ -676,6 +712,8 @@
             {storedConfiguration}
             {fieldErrors}
             {variant}
+            hasStoredData={dataSummary ? (dataSummary.total ?? 0) > 0 : undefined}
+            onListPeople={(request) => getConnectorPeople({ connectorName: activeId!, request })}
             needsSave={careLinkSignedIn && primaryAction === "save-and-finish"}
             onSave={handleSave}
           />
@@ -788,7 +826,7 @@
           hasData={hasData ?? false}
           {dataSummary}
           onConfigDeleted={onCancel}
-          onDataDeleted={() => {}}
+          onDataDeleted={() => glookoMode?.refresh()}
         />
       {/if}
 

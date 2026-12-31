@@ -60,7 +60,7 @@
   --subtle-tint: 12%;
   --border: oklch(0.928 0.006 264.531);
   --input: oklch(0.928 0.006 264.531);
-  --ring: oklch(0.707 0.022 261.325);
+  --ring: oklch(0.551 0.027 264.364);
   --chart-1: oklch(0.646 0.222 41.116);
   --chart-2: oklch(0.6 0.118 184.704);
   --chart-3: oklch(0.455 0.103 238.996);
@@ -76,7 +76,7 @@
   --sidebar-accent: oklch(0.967 0.003 264.542);
   --sidebar-accent-foreground: oklch(0.21 0.034 264.665);
   --sidebar-border: oklch(0.928 0.006 264.531);
-  --sidebar-ring: oklch(0.707 0.022 261.325);
+  --sidebar-ring: oklch(0.551 0.027 264.364);
 }
 
 @media not print {
@@ -173,6 +173,9 @@
   --color-info-subtle-foreground: color-mix(in oklab, var(--info) 45%, var(--foreground));
   --color-border: var(--border);
   --color-input: var(--input);
+  /* The outline of an empty checkbox or radio button, which is all that shows it. It reaches 3:1 in
+     every theme; --border and --input do not. */
+  --color-control: color-mix(in srgb, var(--foreground) 55%, var(--background));
   --color-ring: var(--ring);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);

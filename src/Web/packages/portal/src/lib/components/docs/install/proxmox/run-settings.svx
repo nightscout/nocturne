@@ -1,0 +1,11 @@
+Enter these settings when the installer shows them:
+
+1. **Domain**: the domain that Nocturne answers on, such as `nocturne.example.com`.
+2. **HTTPS**: Nocturne serves HTTPS, or your own reverse proxy serves HTTPS.
+3. **DuckDNS token**: only for a domain under `duckdns.org` when Nocturne serves
+   HTTPS. The installer then sets the DNS record to your public address. The container
+   keeps the token and changes the record when your public address changes.
+4. **Container settings**: select **Yes** to use the defaults. To change them, select
+   **No**. You can then change the container ID, the hostname, the CPU cores, the
+   memory, the disk and the storage. You can also change the network bridge, the VLAN
+   tag and the IP address.

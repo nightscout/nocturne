@@ -22,7 +22,7 @@ public class SettingsAdminScopeIntegrationTests(ApiIntegrationTestFixture fixtur
     private const string Search = "/api/v3/settings";
     private const string PairingKey = "aaps_clientcontrol_key_integration";
 
-    public static TheoryData<string> NonAdminRoles => new(RoleSeeds.Caretaker, RoleSeeds.Clinician);
+    public static TheoryData<string> NonAdminRoles => new(RoleSeeds.Caretaker, RoleSeeds.Clinician, RoleSeeds.Follower);
 
     [Theory]
     [MemberData(nameof(NonAdminRoles))]

@@ -110,6 +110,10 @@ export function notificationTypeCopy(): Record<InAppNotificationType, Notificati
       description:
         "The keys that protect secrets on this server are not encrypted in the database.",
     },
+    [InAppNotificationType.ConnectorSignInNeeded]: {
+      name: "Connector sign-in needed",
+      description: "A connector gets no data until you act on its sign-in.",
+    },
     [InAppNotificationType.SystemDatabaseDiskLow]: {
       name: "Disk almost full",
       description: "The disk that holds the database has less than 2 GB free.",
