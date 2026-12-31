@@ -293,16 +293,22 @@ mod tests {
         }
     }
 
-    /// Polls a server that answers with one summary, for a link that holds or has ended by then.
-    async fn poll(still_linked: bool) -> (Option<CurrentBg>, Option<Vec<u8>>) {
+    /// Polls a server that answers with one summary. The link holds when the poll starts, and with
+    /// `ends_meanwhile` ends once the server has the request.
+    async fn poll(ends_meanwhile: bool) -> (Option<CurrentBg>, Option<Vec<u8>>) {
         use std::io::{Read, Write};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
         const SUMMARY: &str = r#"{"current":{"sgv":120,"mills":1}}"#;
 
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
+        let linked = Arc::new(AtomicBool::new(true));
+        let server_linked = linked.clone();
         let server = std::thread::spawn(move || {
             let (mut socket, _) = listener.accept().unwrap();
             let _ = socket.read(&mut [0u8; 4096]).unwrap();
+            server_linked.store(!ends_meanwhile, Ordering::SeqCst);
             write!(
                 socket,
                 "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{SUMMARY}",
@@ -313,7 +319,7 @@ mod tests {
         let client = reqwest::Client::builder().no_proxy().build().unwrap();
         let file = crate::glucose_file::tests::unused_path();
 
-        let current = poll_once(&client, &url, "at", &file, || still_linked)
+        let current = poll_once(&client, &url, "at", &file, || linked.load(Ordering::SeqCst))
             .await
             .unwrap();
 
@@ -325,7 +331,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_poll_writes_the_summary_while_its_link_holds() {
-        let (current, written) = poll(true).await;
+        let (current, written) = poll(false).await;
 
         assert_eq!(current.unwrap().sgv_mgdl, 120.0);
         assert!(written.is_some());
@@ -333,6 +339,6 @@ mod tests {
 
     #[tokio::test]
     async fn a_poll_that_ends_after_its_link_writes_nothing() {
-        assert_eq!(poll(false).await.1, None);
+        assert_eq!(poll(true).await.1, None);
     }
 }

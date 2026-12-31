@@ -271,6 +271,10 @@ impl<S: SecretStore> Link<S> {
         self.read().ok().flatten()
     }
 
+    fn id(&self) -> Option<String> {
+        self.load().map(|c| c.client_id)
+    }
+
     /// Stores `creds` and returns the link it replaced.
     fn replace(&self, creds: &StoredCreds) -> Result<Option<EndedLink>, String> {
         let _writing = self.lock_writes();
@@ -279,7 +283,7 @@ impl<S: SecretStore> Link<S> {
         Ok(ended.map(EndedLink))
     }
 
-    /// Stores the credential of a new link, and has the grant revoked that is held no longer: the one it
+    /// Stores the credential of a new link, and has the one revoked that is held no longer: the one it
     /// replaced, or the new one when it cannot be stored.
     fn adopt(&self, client: &reqwest::Client, creds: StoredCreds) -> Result<(), String> {
         let (outcome, unwanted) = match self.replace(&creds) {
@@ -367,12 +371,13 @@ impl StoredCreds {
     }
 }
 
-/// A link this computer no longer holds, whose grant is still valid on its server.
-#[must_use = "the grant stays valid on the server until it is revoked"]
+/// A link this computer no longer holds, whose refresh token its server still accepts.
+#[must_use = "the server accepts the refresh token until it is revoked"]
 pub struct EndedLink(StoredCreds);
 
 impl EndedLink {
-    /// Asks the server to revoke the grant (RFC 7009). A failure is only logged: the credential is
+    /// Asks the server to revoke the refresh token (RFC 7009), so that nothing can renew the access. An
+    /// access token already given works until it expires. A failure is only logged: the credential is
     /// gone from this computer either way, and nothing is left to try again with.
     pub async fn revoke(self, client: &reqwest::Client) {
         let Self(creds) = self;
@@ -392,7 +397,7 @@ impl EndedLink {
             .and_then(reqwest::Response::error_for_status);
         if let Err(e) = answer {
             eprintln!(
-                "unlink: the server did not revoke the grant: {}",
+                "unlink: the server did not revoke the refresh token: {}",
                 crate::error_chain(&e)
             );
         }
@@ -545,7 +550,7 @@ pub fn server_url() -> Option<String> {
 /// Which link is stored: the client id, which every link registers anew. The access token changes
 /// with each refresh, and the server address stays the same when a link to it is made again.
 pub fn link_id() -> Option<String> {
-    LINK.load().map(|c| c.client_id)
+    LINK.id()
 }
 
 /// Removes the stored credential (unlink) and returns the link that ended, to be revoked.
@@ -1067,6 +1072,25 @@ mod tests {
     }
 
     #[test]
+    fn a_link_keeps_its_id_through_a_refresh_and_a_new_link_to_the_same_server_has_another() {
+        let link = linked(OLD_SERVER);
+        let id = link.id();
+        assert!(id.is_some());
+
+        let old = link.load().unwrap();
+        let refreshed = StoredCreds {
+            access_token: "refreshed-at".into(),
+            ..old.clone()
+        };
+        link.settle_refresh(&old, Ok(refreshed)).0.unwrap();
+        assert_eq!(link.id(), id);
+
+        let _ended = link.replace(&new_link(OLD_SERVER)).unwrap();
+        assert!(link.id().is_some());
+        assert_ne!(link.id(), id);
+    }
+
+    #[test]
     fn an_unlink_without_a_link_ends_nothing() {
         assert!(Link::new(Memory::default()).clear().unwrap().is_none());
     }
@@ -1098,10 +1122,13 @@ mod tests {
         let server = Server::start(|_| None);
         let link = linked(&server.url);
 
-        let started = std::time::Instant::now();
         link.adopt(&client(), new_link(NEW_SERVER)).unwrap();
 
-        assert!(started.elapsed() < REVOKE_TIMEOUT / 2);
+        assert_eq!(link.load().unwrap().access_token, "new-at");
+        assert!(
+            server.requests.try_recv().is_err(),
+            "the link holds before the old server is asked"
+        );
         server.expect_revocation_of("old").await;
     }
 

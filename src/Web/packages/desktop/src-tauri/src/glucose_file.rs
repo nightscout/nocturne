@@ -16,9 +16,9 @@ pub fn glucose_file_path() -> PathBuf {
     crate::app_dir::nocturne_dir().join("glucose.json")
 }
 
-/// Writes `bytes`, a summary of a link that may have ended while it was fetched, unless
-/// `still_linked` says so. The credential goes before [`remove`] runs, so a summary written just
-/// before the link ended is removed after it.
+/// Writes `bytes`, a summary, only if `still_linked` holds: its link may have ended while it was
+/// fetched. The credential goes before [`remove`] runs, so a summary written just before the link
+/// ended is removed after it.
 pub fn write_while_linked(
     target: &Path,
     bytes: &[u8],

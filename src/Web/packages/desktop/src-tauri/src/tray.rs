@@ -521,8 +521,9 @@ pub fn clear<R: Runtime>(app: &AppHandle<R>) {
     stop_all_flashes(app);
 }
 
-/// Shows a reading of a link that may have ended while it was fetched. The second check catches a link that ended during the paint: the credential is
-/// removed before [`clear`] paints, so one of the two always paints last.
+/// Shows a reading of a link that may have ended since the reading was fetched. The second check
+/// catches a link that ended during the paint: the credential is removed before [`clear`] paints, so
+/// one of the two always paints last.
 pub fn show_while_linked(
     still_linked: impl Fn() -> bool,
     show: impl FnOnce(),

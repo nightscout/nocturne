@@ -325,10 +325,10 @@ async fn companion_link_start(
         };
         match auth::await_authorization(&client, pending).await {
             Ok(()) => {
+                remove_glucose_file();
                 // Fresh credentials were just stored (this is the only path that writes them, so
                 // it also covers a relink without a prior unlink): reset the actuation loop's
                 // registration and wake it out of any backoff.
-                remove_glucose_file();
                 alert_actuation::on_link(&app);
                 announce_link_change(&app);
                 let _ = app.emit("companion-linked", ());
@@ -379,7 +379,7 @@ fn companion_unlink(app: tauri::AppHandle) -> CommandResult<()> {
         tauri::async_runtime::spawn(async move {
             match http_client() {
                 Ok(client) => ended.revoke(&client).await,
-                Err(e) => eprintln!("unlink: could not revoke the grant: {}", e.message),
+                Err(e) => eprintln!("unlink: could not revoke the refresh token: {}", e.message),
             }
         });
     }
@@ -557,6 +557,13 @@ async fn poll_glucose(client: &reqwest::Client, app: &tauri::AppHandle) {
     // Read before the token: a new link in between makes this poll a stray one, never the reverse.
     let link = auth::link_id();
     let still_linked = || link.is_some() && auth::link_id() == link;
+    let refresh_tooltip = || {
+        tray::show_while_linked(
+            still_linked,
+            || tray::refresh_tooltip(app),
+            || tray::update_tray(app, None),
+        )
+    };
     let (server, token) = match auth::get_valid_token(client).await {
         Ok(pair) => pair,
         Err(e) => {
@@ -564,7 +571,7 @@ async fn poll_glucose(client: &reqwest::Client, app: &tauri::AppHandle) {
             if matches!(e, auth::TokenError::NotLinked(_)) {
                 tray::update_tray(app, None);
             } else {
-                tray::refresh_tooltip(app);
+                refresh_tooltip();
             }
             return;
         }
@@ -584,7 +591,7 @@ async fn poll_glucose(client: &reqwest::Client, app: &tauri::AppHandle) {
         ),
         Err(e) => {
             eprintln!("glucose poller: {e}");
-            tray::refresh_tooltip(app);
+            refresh_tooltip();
         }
     }
 }
