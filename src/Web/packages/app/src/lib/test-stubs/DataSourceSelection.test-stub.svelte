@@ -5,10 +5,12 @@
   let {
     onSelectConnector,
     onSelectUploader,
+    onSkip,
     planned,
   }: {
     onSelectConnector?: (id: string) => void;
     onSelectUploader?: (app: UploaderApp) => void;
+    onSkip?: () => void;
     planned?: ReadonlySet<string>;
   } = $props();
 </script>
@@ -18,4 +20,5 @@
 <Button onclick={() => onSelectUploader?.({ id: "xdrip", name: "xDrip" })}>
   Stub: choose xdrip
 </Button>
+<Button onclick={() => onSkip?.()}>Stub: skip</Button>
 <p data-testid="stub-planned">{[...(planned ?? [])].join(" ")}</p>
