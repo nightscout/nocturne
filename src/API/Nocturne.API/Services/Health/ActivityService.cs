@@ -1,5 +1,6 @@
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.V4.Repositories;
+using Nocturne.API.Authorization;
 using Nocturne.API.Helpers;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Contracts.Health;
@@ -381,6 +382,10 @@ internal class ActivityService : IActivityService
                 created.AddRange(stored.Created);
                 if (origin == WriteOrigin.Live)
                     updated.AddRange(await AsStoredAsync(stored.Updated, LeavesOutItsLength));
+                await UnstorableText.RecordAsync(
+                    [.. stored.SpansKept.Select(kept => new BulkWriteRejection<Activity>(
+                        kept.Position, kept.Record, StateSpanWriteScopeGuard.KeptReason(kept.Stored)))],
+                    UnstorableText.Of, _rejected);
             }
 
             // An activity the history clamp refuses is left out of the answer, so what was stored beside it

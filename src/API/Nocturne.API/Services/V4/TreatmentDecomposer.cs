@@ -2301,6 +2301,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             ? []
             :
             [
+                .. await DecomposedTreatmentTables.LockSpansAsync(db, spanDrops, ct),
                 .. drop.KeptRows.GetValueOrDefault(typeof(StateSpan)) ?? [],
                 .. await SpanRowIdsAsync(db, drop.KeptSpans, ct),
             ];
@@ -2372,10 +2373,14 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// <summary>The live spans of <see cref="DecomposedTreatmentKeys.TreatmentSpanCategories"/> stored under <paramref name="legacyIds"/>.</summary>
     private static IQueryable<StateSpanEntity> StoredTreatmentSpans(NocturneDbContext db, string[] legacyIds)
     {
-        string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
         var forms = LegacyIdCase.LookupForms(legacyIds);
-        return db.StateSpans.Where(s =>
-            s.LegacyId != null && forms.Contains(s.LegacyId) && categories.Contains(s.Category));
+        return TreatmentSpans(db).Where(s => s.LegacyId != null && forms.Contains(s.LegacyId));
+    }
+
+    private static IQueryable<StateSpanEntity> TreatmentSpans(NocturneDbContext db)
+    {
+        string[] categories = [.. DecomposedTreatmentKeys.TreatmentSpanCategories];
+        return db.StateSpans.Where(s => categories.Contains(s.Category));
     }
 
     private static Dictionary<string, object>? BuildProfileMetadata(Treatment treatment)
@@ -2998,6 +3003,12 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                         result.Reject(source.Index, refusal);
                     else
                         ExceptionDispatchInfo.Capture(refusal).Throw();
+                },
+                (span, category) =>
+                {
+                    // A pump mode is folded from the treatment's event, which is stored whatever became of the span.
+                    if (span.Category != StateSpanCategory.PumpMode && sources.TryGetValue(span, out var source))
+                        result.KeepSpan(source.Index, category);
                 });
             }
             finally
@@ -3763,7 +3774,8 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     /// fingerstick or another event (<see cref="Treatment.HasDoseBeside"/>). The document of such an upload can hold one
     /// half of the dose alone, which must not be taken for one the event type has no place for, or for what a temp basal
     /// delivered. What is stored under the id says so, with what an earlier version in the batch leaves there, and so does
-    /// the part of it that a person deleted: the event beside a dose they kept, or the bolus of a temp basal.
+    /// the part of it that a person deleted: the event beside a dose they kept, or the bolus of a temp basal. So does an event
+    /// that a person made another record.
     /// </summary>
     private async Task<List<TreatmentClassification>> ClassifyAsync(
         IReadOnlyList<Treatment> treatments, StoredRows stored, IReadOnlySet<Treatment> echoes, CancellationToken ct)
@@ -3777,9 +3789,13 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         var marked = new HashSet<string>(StringComparer.Ordinal);
         foreach (var group in asked.ToLookup(t => t.Model, t => t.Treatment))
         {
-            var held = await HeldAsync(group.Key, [.. group.Select(t => t.Id!).Distinct(StringComparer.Ordinal)], ct);
+            string[] asks = [.. group.Select(t => t.Id!).Distinct(StringComparer.Ordinal)];
+            var held = await HeldAsync(group.Key, asks, ct);
             // The stored rows leave out a live span that the caller's history clamp hides.
-            var ids = stored.Clamped && group.Key == typeof(StateSpan) ? held.Held : held.DeletedByUser;
+            var ids = (stored.Clamped && group.Key == typeof(StateSpan) ? held.Held : held.DeletedByUser).ToHashSet(StringComparer.Ordinal);
+            // A person can have made the event another record, which the upload leaves as it is.
+            if (group.Key == typeof(StateSpan))
+                ids.UnionWith((await new StateSpanLegacyKeys(_contexts, NoTreatmentSpanCategories).GetHeldLegacyIdsAsync(asks, ct)).Held);
             foreach (var treatment in group.Where(t => ids.Contains(t.Id!)))
             {
                 Mark(treatment);
@@ -3832,6 +3848,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             UnreadDoseFields.MarkRateBesideDose(treatment);
         }
     }
+
+    private static readonly IReadOnlyList<string> NoTreatmentSpanCategories =
+        [.. Enum.GetNames<StateSpanCategory>().Except(DecomposedTreatmentKeys.TreatmentSpanCategories)];
 
     /// <summary>The ids among <paramref name="legacyIds"/> that <paramref name="model"/>'s table, or a treatment span, holds.</summary>
     private Task<HeldLegacyIds> HeldAsync(Type model, IReadOnlyCollection<string> legacyIds, CancellationToken ct) =>
@@ -6332,6 +6351,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
         if (delete.Spans is not null)
         {
+            await DecomposedTreatmentTables.LockSpansAsync(db, delete.LegacyIds, ct);
             removed.Add(typeof(StateSpan), await db.AuditedSoftDeleteWithIdsAsync(
                 delete.Spans, _auditContext, delete.Scope, delete.Duplicates, ct));
         }
@@ -6341,7 +6361,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Guid[] ids = [.. rows];
             removed.Add(rows.Key, rows.Key == typeof(StateSpan)
                 ? await db.AuditedSoftDeleteWithIdsAsync(
-                    db.StateSpans.Where(s => ids.Contains(s.Id)), _auditContext, delete.Scope, delete.Duplicates, ct)
+                    TreatmentSpans(db).Where(s => ids.Contains(s.Id)), _auditContext, delete.Scope, delete.Duplicates, ct)
                 : await DecomposedTreatmentTables.All.Single(table => table.Model == rows.Key)
                     .SoftDeleteRowsAsync(db, ids, _auditContext, delete.Scope, delete.Duplicates, ct));
         }
