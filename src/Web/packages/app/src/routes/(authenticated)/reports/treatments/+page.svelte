@@ -222,7 +222,7 @@
       if (value) url.searchParams.set(name, value);
       else url.searchParams.delete(name);
     }
-    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with one param changed, already resolved
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL with its filters changed, already resolved
     replaceState(url, page.state);
   }
 
