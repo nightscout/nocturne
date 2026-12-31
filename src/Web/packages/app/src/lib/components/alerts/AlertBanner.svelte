@@ -119,12 +119,12 @@
         data-lead={alert.id === lead?.id ? "" : undefined}
         class={[
           "container mx-auto flex flex-col gap-2 border-b px-4 py-2 max-w-7xl last:border-b-0 @xl:flex-row @xl:items-center @xl:gap-3 max-md:@xl:py-0.5",
-          "group-data-closed/bar:min-h-12 group-data-closed/bar:flex-row group-data-closed/bar:items-center group-data-closed/bar:gap-3 group-data-closed/bar:border-b-0 group-data-closed/bar:py-0.5 group-data-closed/bar:not-data-lead:hidden",
+          "group-data-closed/bar:min-h-12 group-data-closed/bar:flex-row group-data-closed/bar:flex-wrap group-data-closed/bar:items-center group-data-closed/bar:gap-x-3 group-data-closed/bar:gap-y-1 group-data-closed/bar:border-b-0 group-data-closed/bar:py-0.5 group-data-closed/bar:not-data-lead:hidden",
           severity(alert.severity, "strip"),
         ]}
       >
         <div
-          class="flex min-w-0 items-start gap-2 group-data-closed/bar:flex-1 group-data-closed/bar:items-center @xl:flex-1 @xl:items-center"
+          class="flex min-w-0 items-start gap-2 group-data-closed/bar:grow group-data-closed/bar:shrink group-data-closed/bar:basis-32 group-data-closed/bar:items-center @xl:flex-1 @xl:items-center"
         >
           <AlertTriangle class="mt-0.5 h-4 w-4 shrink-0 group-data-closed/bar:mt-0 @xl:mt-0" />
           <div
@@ -211,7 +211,7 @@
           </div>
         </div>
         <div
-          class="flex flex-wrap items-center gap-1 text-foreground group-data-closed/bar:shrink-0 @xl:shrink-0"
+          class="flex flex-wrap items-center gap-1 text-foreground group-data-closed/bar:ml-auto group-data-closed/bar:shrink-0 @xl:shrink-0"
         >
           {#if !alert.snoozedUntil && actions.snoozableInstance(alert)}
             <span class="contents group-data-closed/bar:hidden">
@@ -237,7 +237,7 @@
                 onclick={() => actions.seen(alert.id ?? "")}
                 disabled={actions.busyId === alert.id}
               >
-                <Check class="h-3 w-3 mr-1" />
+                <Check class="h-3 w-3" />
                 Seen
               </Button>
             {:else}
@@ -248,10 +248,10 @@
                 disabled={actions.busyId === alert.id}
               >
                 {#if alert.acknowledgesForEveryone}
-                  <Check class="h-3 w-3 mr-1" />
+                  <Check class="h-3 w-3" />
                   Acknowledge
                 {:else}
-                  <BellOff class="h-3 w-3 mr-1" />
+                  <BellOff class="h-3 w-3" />
                   Mute for me
                 {/if}
               </Button>

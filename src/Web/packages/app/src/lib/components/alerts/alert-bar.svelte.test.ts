@@ -134,6 +134,14 @@ describe("the alert bar on a phone", () => {
         expect(bottom).toBeLessThanOrEqual(below());
         expect(left).toBeGreaterThanOrEqual(0);
         expect(right).toBeLessThanOrEqual(width);
+        const name = row("a").querySelector("[data-testid=alert-name]")!.getBoundingClientRect();
+        expect(name.top).toBeGreaterThanOrEqual(0);
+        expect(name.bottom).toBeLessThanOrEqual(below());
+        expect(name.width).toBeGreaterThan(80);
+        expect(name.right <= left || name.bottom <= top, "the answer covers no words").toBe(true);
+        const [word] = row("a").querySelectorAll(".uppercase");
+        const severity = word!.getBoundingClientRect();
+        expect(severity.right <= left || severity.bottom <= top).toBe(true);
       }
       expect(closed()).toBe(true);
       expect(snoozes()).toBe(0);
@@ -321,6 +329,18 @@ describe("the page around the alert bar", () => {
     await press(at);
     await painted();
     expect(calls.acknowledged).toEqual([]);
+  });
+
+  it("has its size when the text gets larger while the page is open", async () => {
+    await mount();
+    await scrollPageTo(900);
+    root.style.fontSize = "200%";
+    await vi.waitFor(() => {
+      const { top } = row("a").getBoundingClientRect();
+      expect(answer("a").offsetHeight).toBe(64);
+      expect(top).toBeGreaterThanOrEqual(-0.5);
+    });
+    expect(row("a").getBoundingClientRect().height).toBeCloseTo(below() - 1, 0);
   });
 
   it("slides with the header, and measures where it ends", async () => {

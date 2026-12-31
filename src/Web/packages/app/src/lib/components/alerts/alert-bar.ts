@@ -174,12 +174,15 @@ export function followAlertBar({ start, bar, phone, slides }: Options) {
   /** Whether the press that is on its way began too early. It can end long after. */
   let early: boolean | undefined;
   let ended: ReturnType<typeof setTimeout> | undefined;
+  let pointer: number | undefined;
   const begin = (event: PointerEvent) => {
     clearTimeout(ended);
+    pointer = event.pointerId;
     early = settles(event);
   };
   // A press can end with no click. The click of a tap comes a little after its end.
-  const end = () => {
+  const end = ({ pointerId }: PointerEvent) => {
+    if (pointerId !== pointer) return;
     clearTimeout(ended);
     ended = setTimeout(() => (early = undefined), SETTLE_MS);
   };
@@ -200,6 +203,10 @@ export function followAlertBar({ start, bar, phone, slides }: Options) {
   if (bar.parentElement) observer.observe(bar.parentElement);
   const words = new MutationObserver(again);
   words.observe(bar, { subtree: true, childList: true, characterData: true });
+  // A scroll in the bar itself moves the rows, which is no change of them.
+  bar.addEventListener("scroll", () => (places = placesNow()), { passive: true });
+  // The size of a button is animated when the text size changes.
+  bar.addEventListener("transitionend", ({ propertyName }) => propertyName === "height" && again());
   bar.addEventListener("pointerdown", begin, true);
   bar.addEventListener("click", guard, true);
   // On its way from one control to the next the focus is nowhere, so the bar waits a frame.
