@@ -33,9 +33,11 @@
 
   /** Long enough to be spoken; after it the reading is on the page once, as the name of the field. */
   const ANNOUNCED_MS = 10_000;
+  // Derived, so that a change of another prop with the same words does not speak them again.
+  const words = $derived(announcement);
   let announced = $state("");
   $effect(() => {
-    announced = announcement;
+    announced = words;
     const timer = setTimeout(() => (announced = ""), ANNOUNCED_MS);
     return () => clearTimeout(timer);
   });
