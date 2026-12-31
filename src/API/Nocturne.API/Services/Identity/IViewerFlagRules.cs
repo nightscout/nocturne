@@ -1,4 +1,5 @@
 using Nocturne.API.Reports;
+using Nocturne.API.Services.Devices;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Goals;
@@ -76,7 +77,7 @@ public interface IViewerFlagRuleRun
         IServiceProvider personScope,
         SensorGlucose? latest,
         IReadOnlyList<TrackerInstance>? activeTrackers,
-        PumpSnapshot? pump,
+        LastPumpLevels? pump,
         OnBoardFigures? onBoard,
         CancellationToken ct,
         IReadOnlyList<Goal>? goals = null,

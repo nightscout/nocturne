@@ -78470,3 +78470,7 @@ msgstr "Nocturne restored {0}, but already shows another copy of the same data."
 #: src/lib/components/settings/DashboardWidgetConfigurator.svelte
 msgid "In the last place, Current glucose joins the chart."
 msgstr "In the last place, Current glucose joins the chart."
+
+#: src/lib/components/connectors/CareLinkConnectPanel.svelte
+msgid "If the pump battery or the reservoir is empty, Nocturne does not show 0, but the last level before it and the time of that level."
+msgstr "If the pump battery or the reservoir is empty, Nocturne does not show 0, but the last level before it and the time of that level."

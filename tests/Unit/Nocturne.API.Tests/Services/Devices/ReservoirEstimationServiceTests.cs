@@ -74,6 +74,45 @@ public class ReservoirEstimationServiceTests
         estimate.Should().Be(new ReservoirEstimate(42.5m, IsLowerBound: false, IsEstimated: false, IsUpperBound: false, Floor: null));
     }
 
+    private const string CareLink = "CareLink BLE";
+
+    /// <summary>A CareLink status with no level, or with a 0 that was stored before a 0 was no level.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0.0)]
+    public async Task ACareLinkStatusWithoutALevel_LeavesTheLastLevelAsTheAnchor(double? stored)
+    {
+        SetupSnapshots(
+            new PumpSnapshot { Reservoir = 51.8, Timestamp = Now.AddMinutes(-3), Device = CareLink },
+            new PumpSnapshot { Reservoir = stored, Timestamp = Now.AddMinutes(-1), Device = CareLink });
+        SetupSegments(new BasalSegment(Mills(Now.AddMinutes(-3)), Mills(Now), 0, 0, "Default"));
+
+        (await _sut.GetEstimateAsync(null))!.Units.Should().Be(51.8m);
+    }
+
+    /// <summary>An empty reservoir whose statuses without a level are more than the scan reads.</summary>
+    [Fact]
+    public async Task ManyCareLinkStatusesWithoutALevel_StillFindTheLastLevel()
+    {
+        SetupSnapshots([.. Enumerable.Range(0, 200).Select(i => new PumpSnapshot { Timestamp = Now.AddMinutes(-5 * i), Device = CareLink })]);
+        SetupSegments(new BasalSegment(Mills(Now.AddHours(-20)), Mills(Now), 0, 0, "Default"));
+        _pumpSnapshots.Setup(p => p.GetLastWithLevelAsync(
+                It.Is<PumpSnapshot>(s => s.Timestamp == Now), PumpLevel.Reservoir, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new PumpSnapshot { Reservoir = 4, Timestamp = Now.AddHours(-20), Device = CareLink });
+
+        (await _sut.GetEstimateAsync(null))!.Units.Should().Be(4m);
+    }
+
+    [Fact]
+    public async Task AZeroOfAnotherPump_IsALevel()
+    {
+        SetupSnapshots(
+            new PumpSnapshot { Reservoir = 20, Timestamp = Now.AddMinutes(-3), Device = "loop://phone" },
+            new PumpSnapshot { Reservoir = 0, Timestamp = Now.AddMinutes(-1), Device = "loop://phone" });
+
+        (await _sut.GetEstimateAsync(null))!.Units.Should().Be(0m);
+    }
+
     [Fact]
     public async Task OldAnchor_DepletedByBolusesAndTempBasals()
     {

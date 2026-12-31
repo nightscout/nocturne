@@ -76,7 +76,8 @@ function crowdPerson(index: number): TenantOverviewItem {
     devices: {
       reservoirUnits: 40 + (index % 160),
       pumpBatteryPercent: 20 + (index % 80),
-      snapshotAt: minutesAgo(180),
+      reservoirAt: minutesAgo(180),
+      pumpBatteryAt: minutesAgo(180),
     },
     attention: flagged
       ? [

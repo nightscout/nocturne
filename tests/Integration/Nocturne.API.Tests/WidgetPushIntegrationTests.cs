@@ -95,7 +95,7 @@ public class WidgetPushIntegrationTests(ApiIntegrationTestFixture fixture, ITest
 
         // Requests leave in order, so once this one is in the ledger an earlier one would be too.
         var later = await AuthTestHelpers.SeedTenantAsync(Fixture, $"later-{Guid.NewGuid():N}"[..20], "Later Site");
-        Fixture.Services.GetRequiredService<WidgetPushRequests>().Ask(later);
+        Fixture.Services.GetRequiredService<AppPushRequests>().Ask(later);
         await Eventually.UntilAsync("the later request",
             async () => await Ledger.FindAsync(WidgetPushJob.JobName, later, default) is not null);
 

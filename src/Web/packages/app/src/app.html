@@ -40,6 +40,8 @@
           if (plan) root.dataset.planHeld = "";
         } catch (e) {}
         if (navigator.connection && navigator.connection.saveData) root.dataset.saveData = "";
+        // The glucose field starts as its bar there (StickyGlucoseField.svelte).
+        if (matchMedia("(max-height: 479.98px)").matches) root.dataset.lowScreen = "";
         // ServedAtGuard.svelte
         var served = document.querySelector('meta[name="served-at"]');
         if (!served) return;

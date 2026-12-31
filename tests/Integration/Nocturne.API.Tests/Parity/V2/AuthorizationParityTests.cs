@@ -50,4 +50,8 @@ public class AuthorizationParityTests(ParityTestFixture fixture, ITestOutputHelp
     [InlineData(Roles)]
     public Task Delete_OfAnUnknownId_ReturnsSameShape(string path) =>
         AssertDeleteParityAsync($"{path}/{UnknownId}");
+
+    [Fact]
+    public Task RequestToken_Unknown_IsRefused() =>
+        AssertGetParityAsync("/api/v2/authorization/request/wrong-0123456789abcdef");
 }

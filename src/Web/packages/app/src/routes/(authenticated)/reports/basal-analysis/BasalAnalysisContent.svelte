@@ -151,10 +151,14 @@
 
     <FigureStrip
       figures={[
-        { label: "Avg rate", value: basalStats.avgRate.toFixed(2), unit: "U/hr" },
+        {
+          label: "Avg rate",
+          value: basalStats.count > 0 ? basalStats.avgRate.toFixed(2) : "--",
+          unit: "U/hr",
+        },
         {
           label: "Total basal",
-          value: basalStats.totalDelivered.toFixed(1),
+          value: basalStats.count > 0 ? basalStats.totalDelivered.toFixed(1) : "--",
           // @wc-include
           unit: "units delivered",
         },
@@ -173,7 +177,11 @@
       ]}
     />
 
-    <BasalScheduleNote hours={analysisQuery.current?.basalScheduleMissingHours} class="text-sm" />
+    <BasalScheduleNote
+      hours={analysisQuery.current?.basalScheduleMissingHours}
+      withheldHours={analysisQuery.current?.basalScheduleWithheldHours}
+      class="text-sm"
+    />
 
     {#if timeZoneReason}
       <p class="text-sm text-muted-foreground">

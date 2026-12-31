@@ -93,7 +93,7 @@
   const allMembers = $derived(membersQuery?.current ?? []);
   const invites = $derived(invitesQuery?.current ?? []);
   const activeInvites = $derived(invites.filter((i) => i.isValid || i.makerMayNotGive));
-  const allRoles = $derived(rolesQuery?.current ?? []);
+  const allRoles = $derived(rolesQuery?.current);
   const teamsWithAccess = $derived(teamAccessQuery?.current ?? []);
   const pendingRequests = $derived(pendingRequestsQuery?.current ?? []);
   const share = $derived(shareQuery?.current ?? null);
@@ -303,6 +303,7 @@
           <PendingRequestsList
             requests={pendingRequests}
             roles={allRoles}
+            {rolesQuery}
             {callerAccessEndsAt}
             onApprove={handleApproveRequest}
             onDeny={handleDenyRequest}
@@ -326,6 +327,7 @@
               <MemberCard
                 {member}
                 roles={allRoles}
+                {rolesQuery}
                 canEditRoles={canEditMemberRoles}
                 canManage={canEditMemberRoles}
                 canViewHistory={canViewMemberHistory}
@@ -373,6 +375,7 @@
         {#if showCreateInvite}
           <CreateInviteCard
             roles={allRoles}
+            {rolesQuery}
             {callerAccessEndsAt}
             onCancel={() => (showCreateInvite = false)}
           />
@@ -430,9 +433,8 @@
       teams={teamsWithAccess}
       canStop={canEditMemberRoles}
       canDecide={canEditMemberRoles && callerIsOwner}
-      roles={rolesQuery?.current}
-      rolesFailed={rolesQuery?.current == null && !!rolesQuery?.error}
-      onRetryRoles={() => void rolesQuery?.refresh()}
+      roles={allRoles}
+      {rolesQuery}
       limitForced={page.data.limitTo24Hours === true}
       callerAccessEndsAt={callerDirectEndsAt}
       currentSubjectId={page.data.user?.subjectId}

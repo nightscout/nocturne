@@ -22,6 +22,8 @@ Each tenant has its own host name: `https://<tenant>.<base-domain>`. An instance
 | Token | The `token` query parameter. |
 | Nocturne API token | In the `api-secret` header, in the `token` query parameter, or as `Authorization: Bearer`. |
 
+Nocturne does not read a credential from a request body. A script that sends its API secret or token only in the body gets a `401` answer. Send it in the `api-secret` header. Nocturne removes the top-level fields `secret` and `token` of an uploaded record before it stores the record.
+
 A Nocturne API token has scopes, so it can give an app less than full access. A person creates one in the web app, under **Settings**, then **Connectors & apps**, with **Add a connection**.
 
 ## Quick start

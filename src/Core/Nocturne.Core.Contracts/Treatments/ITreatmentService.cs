@@ -335,12 +335,13 @@ public interface ITreatmentService
     /// Runs <paramref name="change"/>, in which a connector changes stored records in place, and sends what it changed onto
     /// the documents Nightscout holds of them, each half of a meal onto its own. A record that was never sent is left
     /// alone, but for one whose app took its own report back: the record takes the place of the document that stayed for
-    /// it. A failed send is logged and not thrown.
+    /// it. What <paramref name="change"/> committed before it failed is sent too (<see cref="CommittedWrite"/>): the next
+    /// sync finds nothing changed. A failed send is logged and not thrown.
     /// </summary>
     /// <param name="rows">Reads the ids of the records it may change.</param>
     /// <param name="change">Changes them, and returns those it changed.</param>
-    Task<IReadOnlyList<T>> ChangingByConnectorAsync<T>(
-        Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<IReadOnlyList<T>>> change) where T : class, IV4Record;
+    Task<BulkWrite<T>> ChangingByConnectorAsync<T>(
+        Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<BulkWrite<T>>> change) where T : class, IV4Record;
 
     /// <summary>
     /// Sends what a connector changed in place onto the documents Nightscout holds of it, as

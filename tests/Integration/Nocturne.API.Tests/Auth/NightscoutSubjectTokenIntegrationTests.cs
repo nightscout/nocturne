@@ -267,17 +267,17 @@ public class NightscoutSubjectTokenIntegrationTests(ApiIntegrationTestFixture fi
 
     /// <summary>
     /// LoopFollow 9.1.0 tests an address and a token with this request, and shows its page for a token only on a 401.
-    /// The answer is 200 on a site that refuses its data, so there it says that it is connected without a token.
+    /// Without a token the answer is 200 also on a site that refuses its data, so there it says that it is connected.
     /// </summary>
     [Theory]
-    [InlineData("?token=")]
-    [InlineData("?token=noc_wrong")]
-    public async Task TheStatusThatLoopFollowAsksFirstIsNotRefusedWithoutAToken(string query)
+    [InlineData("?token=", HttpStatusCode.OK)]
+    [InlineData("?token=noc_wrong", HttpStatusCode.Unauthorized)]
+    public async Task TheStatusThatLoopFollowAsksFirstIsRefusedForAWrongTokenOnly(string query, HttpStatusCode status)
     {
         using var anonymous = CreateHttpClient(ServiceNames.NocturneApi);
 
         (await anonymous.GetAsync("/api/v1/entries.json?count=1")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
-        (await anonymous.GetAsync($"/api/v1/status.json{query}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await anonymous.GetAsync($"/api/v1/status.json{query}")).StatusCode.Should().Be(status);
     }
 
     /// <summary>What the box "Create API token" and the setup guide preselect for LoopFollow.</summary>

@@ -12,6 +12,7 @@ export interface YearCalendarDatum {
   totalBolusUnits: number | null;
   totalBasalUnits: number | null;
   basalScheduleMissingHours: number;
+  basalScheduleWithheldHours: number;
   totalDailyDose: number | null;
   totalCarbs: number | null;
   timeInRangePercent: number | null;

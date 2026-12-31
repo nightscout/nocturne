@@ -9,17 +9,12 @@ internal sealed class FoodEntityConfiguration : IEntityTypeConfiguration<FoodEnt
 {
     public void Configure(EntityTypeBuilder<FoodEntity> entity)
     {
-        entity.HasIndex(f => f.Name).HasDatabaseName("ix_foods_name");
-
-        entity.HasIndex(f => f.Type).HasDatabaseName("ix_foods_type");
-
+        // The food list pages by name. A read by type takes the tenant's foods off this or another index and filters
+        // them: nearly every food has the one type.
         entity
-            .HasIndex(f => f.Category)
-            .HasDatabaseName("ix_foods_category");
-
-        entity
-            .HasIndex(f => new { f.Type, f.Name })
-            .HasDatabaseName("ix_foods_type_name");
+            .HasIndex(f => new { f.TenantId, f.Name })
+            .HasDatabaseName("ix_foods_tenant_name")
+            .HasFilter("deleted_at IS NULL");
 
         // The v3 food history page; see the V4HistoryPagedEntities index.
         entity
@@ -55,25 +50,13 @@ internal sealed class ConnectorFoodEntryEntityConfiguration : IEntityTypeConfigu
     public void Configure(EntityTypeBuilder<ConnectorFoodEntryEntity> entity)
     {
         entity
-            .HasIndex(e => e.ConnectorSource)
-            .HasDatabaseName("ix_connector_food_entries_source");
-
-        entity
-            .HasIndex(e => e.ExternalEntryId)
-            .HasDatabaseName("ix_connector_food_entries_external_entry_id");
-
-        entity
             .HasIndex(e => new { e.TenantId, e.ConnectorSource, e.ExternalEntryId })
             .HasDatabaseName("ix_connector_food_entries_tenant_source_id")
             .IsUnique();
 
         entity
-            .HasIndex(e => e.Status)
-            .HasDatabaseName("ix_connector_food_entries_status");
-
-        entity
-            .HasIndex(e => e.ConsumedAt)
-            .HasDatabaseName("ix_connector_food_entries_consumed_at");
+            .HasIndex(e => new { e.TenantId, e.ConsumedAt })
+            .HasDatabaseName("ix_connector_food_entries_tenant_consumed_at");
 
         entity
             .HasOne(e => e.Food)

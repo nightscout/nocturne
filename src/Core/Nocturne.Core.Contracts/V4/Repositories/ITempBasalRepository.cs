@@ -105,8 +105,11 @@ public interface ITempBasalRepository
     /// suspended and has no rate, scheduled rate or percent. The conditions are part of the write, so an end, a rate
     /// or a delete that landed since the row was read stands.
     /// </summary>
-    /// <returns>The rows written.</returns>
-    Task<int> CompleteAsync(
+    /// <returns>
+    /// The rows written, all of them <see cref="BulkWrite{TRecord}.Updated"/>. An exception thrown after the commit carries
+    /// them (<see cref="CommittedWrite"/>).
+    /// </returns>
+    Task<BulkWrite<TempBasal>> CompleteAsync(
         IReadOnlyCollection<TempBasal> completed, WriteOrigin origin, CancellationToken ct = default);
 
     /// <summary>

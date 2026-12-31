@@ -18,4 +18,7 @@ public static class OAuthGrantTypes
 
     /// <summary>Guest grant: temporary read-only access link.</summary>
     public const string Guest = "guest";
+
+    /// <summary>The kinds whose grants name a connection: the records one inserts belong to it.</summary>
+    public static readonly IReadOnlyList<string> Connections = [App, Direct];
 }

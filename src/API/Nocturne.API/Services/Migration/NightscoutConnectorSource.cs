@@ -16,6 +16,14 @@ public record NightscoutConnectorSource(string? Url, string? ApiSecret, int Hist
     /// <summary>The oldest instant an import started at <paramref name="now"/> reads, or null for the whole history.</summary>
     public DateTime? HistoryStart(DateTime now) => NightscoutConnectorConfiguration.HistoryStart(HistoryDays, now);
 
+    /// <summary>The Nightscout URL in <paramref name="config"/>, or null when it has none.</summary>
+    public static string? SavedUrl(ConnectorConfigurationResponse? config) =>
+        config?.Configuration?.RootElement is { ValueKind: JsonValueKind.Object } saved
+        && saved.TryGetProperty("url", out var url)
+        && url.ValueKind == JsonValueKind.String
+            ? url.GetString()
+            : null;
+
     /// <summary>The saved source for <paramref name="connectorName"/>, or null when it has no saved configuration.</summary>
     public static async Task<NightscoutConnectorSource?> ReadAsync(
         IConnectorConfigurationService configurations, string connectorName, CancellationToken ct)
@@ -26,14 +34,11 @@ public record NightscoutConnectorSource(string? Url, string? ApiSecret, int Hist
 
         var secrets = await configurations.GetSecretsAsync(connectorName, ct);
         var root = config.Configuration?.RootElement is { ValueKind: JsonValueKind.Object } saved ? saved : (JsonElement?)null;
-        var url = root?.TryGetProperty("url", out var value) == true && value.ValueKind == JsonValueKind.String
-            ? value.GetString()
-            : null;
         var historyDays = root?.TryGetProperty("historyDays", out var days) == true && days.TryGetInt32(out var limit)
             ? limit
             : 0;
 
-        return new NightscoutConnectorSource(url, secrets.GetValueOrDefault("apiSecret"), historyDays)
+        return new NightscoutConnectorSource(SavedUrl(config), secrets.GetValueOrDefault("apiSecret"), historyDays)
         {
             ApprovedOrigins = config.ApprovedOrigins,
         };

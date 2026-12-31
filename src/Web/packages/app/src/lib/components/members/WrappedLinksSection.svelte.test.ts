@@ -13,12 +13,16 @@ const state = vi.hoisted(() => ({
   copied: [] as string[],
   /** How many times the section read the list. */
   reads: 0,
+  error: undefined as unknown,
 }));
 
 vi.mock("#lib/api/generated/wrappedLinks.generated.remote.js", () => ({
   getLinks: () => {
     state.reads++;
-    return remoteQuery(() => ({ links: state.links }));
+    return remoteQuery(() => (state.error ? undefined : { links: state.links }), {
+      error: () => state.error,
+      refresh: () => void (state.error = undefined),
+    });
   },
   deleteLink: remoteCommand((id) => {
     state.deleted.push(id);
@@ -64,6 +68,7 @@ beforeEach(() => {
   state.links = [story, card, gone];
   state.deleted = [];
   state.reads = 0;
+  state.error = undefined;
   pageState.data = { effectivePermissions: ["sharing.manage"] };
   Object.defineProperty(navigator, "clipboard", {
     value: { writeText: async (text: string) => void state.copied.push(text) },
@@ -84,6 +89,18 @@ describe("WrappedLinksSection", () => {
     await expect.element(row("Your 2026 in review")).toMatchTextContent(/Stops working on/);
     await expect.element(row("Your readings, 2026").first()).toMatchTextContent("Image");
     expect(section().getByRole("listitem").elements()).toHaveLength(3);
+  });
+
+  it("offers to read the links again after a failure", async () => {
+    state.error = new Error("no answer");
+    await render(WrappedLinksSection);
+    const note = section().getByText("Could not load the year in review links.");
+    await expect.element(note).toBeVisible();
+
+    await section().getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(row("Your 2026 in review")).toBeVisible();
+    expect(note.elements()).toHaveLength(0);
   });
 
   it("copies a link that works", async () => {

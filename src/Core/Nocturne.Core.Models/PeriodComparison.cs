@@ -46,6 +46,12 @@ public class ComparedPeriod
 
     /// <inheritdoc cref="TimeInRangeMetrics.OutsideSensorRange"/>
     public SensorRangeShare? OutsideSensorRange { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleMissingHours"/>, for the period's insulin metrics.</summary>
+    public double BasalScheduleMissingHours { get; set; }
+
+    /// <summary>As <see cref="InsulinDeliveryStatistics.BasalScheduleWithheldHours"/>, for the period's insulin metrics.</summary>
+    public double BasalScheduleWithheldHours { get; set; }
 }
 
 /// <summary>One metric across the two periods of a <see cref="PeriodComparison"/>.</summary>

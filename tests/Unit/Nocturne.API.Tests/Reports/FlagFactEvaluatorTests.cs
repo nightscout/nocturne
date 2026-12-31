@@ -1,3 +1,4 @@
+using Nocturne.API.Services.Devices;
 using System.Diagnostics;
 using System.Text.Json;
 using FluentAssertions;
@@ -539,10 +540,10 @@ public partial class FlagFactEvaluatorTests(ITestOutputHelper output)
             return result;
         }
 
-        /// <summary>The newest pump snapshot, read as the overview reads it for a caller who may read devices.</summary>
-        public static async Task<PumpSnapshot?> NewestPumpAsync(GlucoseReadTenant person, IServiceProvider scope, CancellationToken cancellationToken) =>
+        /// <summary>The last pump levels, read as the overview reads it for a caller who may read devices.</summary>
+        public static async Task<LastPumpLevels?> NewestPumpAsync(GlucoseReadTenant person, IServiceProvider scope, CancellationToken cancellationToken) =>
             Scope.Satisfies(person.AllowedScopes, Scope.DevicesRead)
-                ? await scope.GetRequiredService<IPumpSnapshotRepository>().GetLatestAsync(null, cancellationToken)
+                ? await LastPumpLevels.ReadAsync(scope.GetRequiredService<IPumpSnapshotRepository>(), null, cancellationToken)
                 : null;
 
         private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<FlagFactEvaluator, Harness> Owners = new();

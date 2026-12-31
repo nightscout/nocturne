@@ -313,9 +313,7 @@ public sealed class WrappedDataReader(
     }
 
     /// <summary>A date, not a statistic, so a reading under a data exclusion span still counts.</summary>
-    private async Task<DateTime?> ReadFirstReadingAsync(CancellationToken ct) =>
-        (await glucose.GetTrustedAsync(null, null, 1, 0, descending: false, ct, streams: GlucoseStreams.Canonical))
-        .FirstOrDefault()?.Timestamp;
+    private Task<DateTime?> ReadFirstReadingAsync(CancellationToken ct) => glucose.GetFirstUsableTimeAsync(ct);
 
     /// <summary>
     /// Every stream with a record in the window, named and classed as the connections list names its streams

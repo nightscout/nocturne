@@ -50,26 +50,25 @@ const team: TenantTeamAccess = {
 
 async function show(
   canDecide = true,
-  roles: { roles?: TenantRoleDto[]; rolesFailed?: boolean } = { roles: [viewer] },
+  roles: { roles?: TenantRoleDto[]; error?: unknown } = { roles: [viewer] },
   shown: TenantTeamAccess = team
 ) {
   const onStale = vi.fn();
   const onSuccess = vi.fn();
-  const onRetryRoles = vi.fn();
+  const readRolesAgain = vi.fn(async () => {});
   await render(TeamAccessCard, {
     team: shown,
     canStop: true,
     canDecide,
     roles: roles.roles,
-    rolesFailed: roles.rolesFailed ?? false,
-    onRetryRoles,
+    rolesQuery: { error: roles.error, refresh: readRolesAgain },
     limitForced: false,
     stoppingId: null,
     onStop: () => {},
     onStale,
     onSuccess,
   });
-  return { onStale, onSuccess, onRetryRoles };
+  return { onStale, onSuccess, readRolesAgain };
 }
 
 const refusal = (status: number, code: string) => ({
@@ -95,25 +94,30 @@ describe("TeamAccessCard roles of the site", () => {
     expect(
       page.getByRole("button", { name: "Change the access of Clinic" }).elements()
     ).toHaveLength(0);
-    expect(page.getByRole("alert").elements()).toHaveLength(0);
+    expect(page.getByText("did not load", { exact: false }).elements()).toHaveLength(0);
     expect(page.getByText("You cannot give a team", { exact: false }).elements()).toHaveLength(0);
   });
 
   it("says the roles did not load when their query failed, and loads them again on Try again", async () => {
-    const { onRetryRoles } = await show(true, { roles: undefined, rolesFailed: true });
+    const { readRolesAgain } = await show(true, {
+      roles: undefined,
+      error: new Error("no answer"),
+    });
 
     await expect
-      .element(page.getByRole("alert"))
-      .toMatchTextContent(
-        "The roles of this site did not load, so you cannot change the access of this team."
-      );
+      .element(
+        page.getByText(
+          "The roles of this site did not load, so you cannot change the access of this team."
+        )
+      )
+      .toBeVisible();
     expect(
       page.getByRole("button", { name: "Change the access of Clinic" }).elements()
     ).toHaveLength(0);
 
     await page.getByRole("button", { name: "Try again" }).click();
 
-    expect(onRetryRoles).toHaveBeenCalled();
+    expect(readRolesAgain).toHaveBeenCalledOnce();
   });
 
   it("offers Change access once the roles have loaded", async () => {

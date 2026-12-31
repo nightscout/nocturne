@@ -60,9 +60,8 @@ public class NocturneRemoteConnectorBackgroundService
     public async Task StartRealtimeListenersAsync(CancellationToken cancellationToken)
     {
         var tenants = await _activeTenants.GetAsync(cancellationToken);
-        await StopInactiveListenersAsync(_hubConnections, tenants, StopAndDisposeAsync);
-
-        await StartListenersAsync(tenants, StartListenerForTenantAsync, cancellationToken);
+        await SuperviseListenersAsync(
+            _hubConnections, tenants, StartListenerForTenantAsync, StopAndDisposeAsync, cancellationToken);
     }
 
     private async Task StartListenerForTenantAsync(ActiveTenant tenant, CancellationToken cancellationToken)
@@ -460,22 +459,7 @@ public class NocturneRemoteConnectorBackgroundService
     /// <inheritdoc />
     public async Task StopRealtimeListenersAsync()
     {
-        foreach (var (tenantId, connection) in _hubConnections)
-        {
-            try
-            {
-                await StopAndDisposeAsync(connection);
-            }
-            catch (Exception ex) when (ex is TimeoutException || IsFailedConnect(ex, CancellationToken.None))
-            {
-                Logger.LogWarning(
-                    ex,
-                    "Error disconnecting SignalR client for tenant {TenantId}",
-                    tenantId);
-            }
-        }
-
-        _hubConnections.Clear();
+        await StopListenersAsync(_hubConnections, StopAndDisposeAsync);
 
         Logger.LogInformation("Stopped all NocturneRemote real-time listeners");
     }

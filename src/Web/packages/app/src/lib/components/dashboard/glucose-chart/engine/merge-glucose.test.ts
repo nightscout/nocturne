@@ -156,6 +156,68 @@ describe("mergeRealtimeGlucose", () => {
     });
   });
 
+  describe("with live readings that have no value", () => {
+    const minute = 60_000;
+    const live = (values: Record<number, number>): Entry[] =>
+      Object.entries(values).map(([at, sgv]) => ({
+        _id: `r-${at}`,
+        type: "sgv",
+        mills: Number(at) * minute,
+        sgv,
+      }));
+    const shown = (points: ReturnType<typeof mergeRealtimeGlucose>) =>
+      points.map((p) => [p.time.getTime() / minute, p.sgv, p.startsRun === true]);
+    const values = { 0: 100, 5: 100, 10: 0, 15: 0, 20: 0, 25: 100, 30: 100 };
+
+    it("leaves them out and breaks the line where they were", () => {
+      expect(shown(mergeRealtimeGlucose(null, live(values), 0, 60 * minute, thresholds))).toEqual([
+        [0, 100, false],
+        [5, 100, false],
+        [25, 100, true],
+        [30, 100, false],
+      ]);
+    });
+
+    it("keeps the line over one of them", () => {
+      const points = mergeRealtimeGlucose(
+        null,
+        live({ 0: 100, 5: 0, 10: 100, 15: 100 }),
+        0,
+        60 * minute,
+        thresholds
+      );
+
+      expect(shown(points)).toEqual([
+        [0, 100, false],
+        [10, 100, false],
+        [15, 100, false],
+      ]);
+    });
+
+    it("does not put back those that the server's series leaves out", () => {
+      const chartData = transformChartData({
+        maxBasalRate: 0,
+        maxIob: 0,
+        minIob: 0,
+        maxCob: 0,
+        thresholds,
+        glucoseGapLimitMinutes: 15,
+        glucoseData: [
+          { time: 0, sgv: 100 },
+          { time: 5 * minute, sgv: 100 },
+          { time: 25 * minute, sgv: 100, startsRun: true },
+        ],
+      } as Parameters<typeof transformChartData>[0]);
+
+      expect(shown(mergeRealtimeGlucose(chartData, live(values), 0, 60 * minute))).toEqual([
+        [0, 100, false],
+        [5, 100, false],
+        [25, 100, true],
+        [30, 100, false],
+      ]);
+    });
+  });
+
   it("keeps the side of the sensor's range a live reading was past", () => {
     const live: Entry[] = [
       { _id: "h", type: "sgv", mills: 1_000, sgv: 401, outsideSensorRange: "Above" },

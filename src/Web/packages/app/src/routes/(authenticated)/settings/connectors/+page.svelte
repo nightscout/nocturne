@@ -696,9 +696,8 @@
                 {#each
                   otherSources as stream (`${stream.key}|${stream.dataSource ?? ""}|${stream.device ?? ""}`)
                 }
-                  {@const canDelete = canManage && stream.canDelete === true}
                   <li>
-                    <Item variant="row" onclick={canDelete ? () => openStream(stream) : undefined}>
+                    <Item variant="row" onclick={() => openStream(stream)}>
                       <span
                         class="flex size-8 shrink-0 items-center justify-center"
                         aria-hidden="true"
@@ -724,12 +723,10 @@
                           </span>
                         {/if}
                       </span>
-                      {#if canDelete}
-                        <ChevronRight
-                          class="size-4 shrink-0 text-muted-foreground"
-                          aria-hidden="true"
-                        />
-                      {/if}
+                      <ChevronRight
+                        class="size-4 shrink-0 text-muted-foreground"
+                        aria-hidden="true"
+                      />
                     </Item>
                   </li>
                 {/each}

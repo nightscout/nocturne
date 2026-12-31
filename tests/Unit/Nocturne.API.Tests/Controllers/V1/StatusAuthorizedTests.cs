@@ -4,9 +4,11 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Moq;
 using Nocturne.API.Controllers.V1;
+using Nocturne.API.Extensions;
 using Nocturne.Core.Contracts.Identity;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Authorization;
 using Xunit;
 
 namespace Nocturne.API.Tests.Controllers.V1;
@@ -65,17 +67,6 @@ public class StatusAuthorizedTests
     }
 
     [Fact]
-    public async Task AnInvalidToken_AnswersTheNormalStatusWithAuthorizedNull()
-    {
-        var (status, controller) = await GetJsonAsync("?token=not-a-token");
-
-        status.Should().BeSameAs(_cached);
-        status.Authorized.Should().BeNull();
-        controller.Response.StatusCode.Should().Be(StatusCodes.Status200OK);
-        controller.Response.Headers.CacheControl.ToString().Should().Be("no-store");
-    }
-
-    [Fact]
     public async Task NoToken_RunsNoExchange()
     {
         var (status, _) = await GetJsonAsync("");
@@ -127,6 +118,7 @@ public class StatusAuthorizedTests
         var http = new DefaultHttpContext();
         http.Request.QueryString = new QueryString(query);
         http.Request.Headers.Accept = accept;
+        http.SetAuthContext(new AuthContext { IsAuthenticated = true, AuthType = AuthType.DirectGrant });
 
         return new StatusController(statusService.Object, _exchange.Object)
         {
