@@ -46,7 +46,7 @@ public class GlookoProfileMapperDiaTests
     public void AProfileWithNoActiveInsulinTime_HasNoDia(double? hours)
     {
         var profiles = _mapper.TransformDeviceSettingsToProfiles(
-            Settings(hours is { } sent ? new GlookoV3GeneralSettings { ActiveInsulinTime = sent } : null));
+            Settings(hours is { } sent ? new GlookoV3GeneralSettings { ActiveInsulinTime = sent } : null), GlucoseUnit.MgDl);
 
         profiles.Single().Store["A"].Dia.Should().BeNull();
     }
@@ -55,7 +55,7 @@ public class GlookoProfileMapperDiaTests
     public void AProfileWithAnActiveInsulinTime_TakesIt()
     {
         var profiles = _mapper.TransformDeviceSettingsToProfiles(
-            Settings(new GlookoV3GeneralSettings { ActiveInsulinTime = 4.5 }));
+            Settings(new GlookoV3GeneralSettings { ActiveInsulinTime = 4.5 }), GlucoseUnit.MgDl);
 
         profiles.Single().Store["A"].Dia.Should().Be(4.5);
         profiles.Single().IsExternallyManaged.Should().BeTrue("else the primary insulin of the person sets the DIA");

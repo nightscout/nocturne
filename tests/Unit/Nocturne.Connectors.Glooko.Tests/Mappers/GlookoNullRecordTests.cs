@@ -101,7 +101,7 @@ public class GlookoNullRecordTests
             """);
         var mapper = new GlookoProfileMapper(Source, NullLogger.Instance);
 
-        var profiles = mapper.TransformDeviceSettingsToProfiles(settings);
+        var profiles = mapper.TransformDeviceSettingsToProfiles(settings, GlucoseUnit.MgDl);
 
         profiles.Should().ContainSingle().Which.Store["Default"].Basal.Should().ContainSingle();
         mapper.TransformDeviceSettingsToProfileActivations(settings).Should().ContainSingle()
@@ -120,7 +120,7 @@ public class GlookoNullRecordTests
             """);
         var mapper = new GlookoProfileMapper(Source, NullLogger.Instance);
 
-        mapper.TransformDeviceSettingsToProfiles(settings).Should().ContainSingle();
+        mapper.TransformDeviceSettingsToProfiles(settings, GlucoseUnit.MgDl).Should().ContainSingle();
         mapper.TransformDeviceSettingsToProfileActivations(settings).Should().ContainSingle();
     }
 

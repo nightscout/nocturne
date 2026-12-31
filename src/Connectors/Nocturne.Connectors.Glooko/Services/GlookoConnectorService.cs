@@ -771,9 +771,12 @@ public class GlookoConnectorService
                     if (!ownerKnown)
                         RecordFetchFailure(
                             result, SyncDataType.Profiles, activeTypes, failure: ConnectorSyncReason.PublishFailed);
-                    else
-                        await PublishProfilesAsync(
-                            context.ProfileMapper.TransformDeviceSettingsToProfiles(deviceSettings, bareKeyOwner));
+                    else if (await StorableProfilesAsync(
+                                 result, activeTypes,
+                                 context.ProfileMapper.TransformDeviceSettingsToProfiles(
+                                     deviceSettings, await GlucoseUnitAsync(context), bareKeyOwner),
+                                 cancellationToken) is { } profiles)
+                        await PublishProfilesAsync(profiles);
 
                     await PublishRecordTypeAsync(result, activeTypes,
                         context.ProfileMapper.TransformDeviceSettingsToProfileActivations(deviceSettings),
@@ -3010,9 +3013,11 @@ public class GlookoConnectorService
             else
             {
                 var profile = context.SettingsProfileMapper.TransformSettingsToProfile(settings, bareKeyOwner);
-                profileLanded = await PublishFeedAsync(
-                    result, SyncDataType.Profiles, profile is null ? [] : new List<Profile> { profile }, config,
-                    cancellationToken, detail: "from SSV2 pump settings");
+                profileLanded = await StorableProfilesAsync(
+                        result, activeTypes, profile is null ? [] : [profile], cancellationToken) is { } profiles
+                    && await PublishFeedAsync(
+                        result, SyncDataType.Profiles, profiles, config,
+                        cancellationToken, detail: "from SSV2 pump settings");
             }
             await CommitSsv2CursorsAsync(context, result, profileLanded, GlookoConstants.Ssv2PumpSettingsPath);
         }
@@ -3143,6 +3148,65 @@ public class GlookoConnectorService
                 ConnectorSource);
             return (false, null);
         }
+    }
+
+    /// <summary>
+    ///     The glucose unit of the account, or null when Glooko does not give it. A request that can work at the next sync
+    ///     throws, so that the settings wait for it.
+    /// </summary>
+    private async Task<GlucoseUnit?> GlucoseUnitAsync(GlookoSyncContext context)
+    {
+        if (string.IsNullOrEmpty(context.MeterUnits)
+            && await FetchV3UserProfileAsync(context) is { } failure && !IsLastingRefusal(failure.SourceException))
+            failure.Throw();
+        return GlucoseUnits.Parse(context.MeterUnits);
+    }
+
+    /// <summary>
+    ///     The profiles of <paramref name="mapped"/> to publish, without the sensitivities and targets whose unit is not
+    ///     known (<see cref="GlookoProfileGlucose"/>), or null when the store cannot say which it holds. The run names the
+    ///     missing unit while the newest settings lack them.
+    /// </summary>
+    /// <remarks>
+    ///     A publish replaces the stored document, so one that lost them is published only when it is not stored: a unit
+    ///     that Glooko leaves out once must not empty settings that were read with one.
+    /// </remarks>
+    private async Task<List<Profile>?> StorableProfilesAsync(
+        SyncResult result, HashSet<SyncDataType> activeTypes, List<Profile> mapped, CancellationToken cancellationToken)
+    {
+        var newest = mapped.MaxBy(profile => profile.Mills)?.Id;
+        var (profiles, withoutGlucose) = GlookoProfileGlucose.KeepKnown(mapped);
+        if (withoutGlucose.Count == 0)
+            return profiles;
+
+        var stored = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            if (Publisher is { IsAvailable: true } publisher)
+                stored.UnionWith((await publisher.Metadata.GetStoredBasalSchedulesAsync(
+                        ConnectorSource, [.. profiles.SelectMany(profile => profile.Store.Keys)], cancellationToken))
+                    .Select(schedule => schedule.LegacyId!));
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex,
+                "[{ConnectorSource}] Could not read which pump settings are stored; publishing no profiles this run",
+                ConnectorSource);
+            RecordFetchFailure(result, SyncDataType.Profiles, activeTypes, failure: ConnectorSyncReason.PublishFailed);
+            return null;
+        }
+
+        if (newest is not null && withoutGlucose.Contains(newest))
+            RecordNamedFailure(result, ConnectorSyncReason.GlookoSettingsUnitUnknown,
+                "The glucose unit of the pump settings is not known, so Nocturne did not store the insulin sensitivities "
+                + "and the glucose targets.");
+        else
+            _logger.LogInformation(
+                "[{ConnectorSource}] Left the insulin sensitivities and glucose targets out of {Count} older pump settings whose unit is not known",
+                ConnectorSource, withoutGlucose.Count);
+
+        return [.. profiles.Where(profile => !withoutGlucose.Contains(profile.Id!)
+            || !profile.Store.Keys.Any(store => stored.Contains(LegacyIdCase.DocumentKey(profile.Id!, store))))];
     }
 
     /// <summary>
@@ -3354,13 +3418,14 @@ public class GlookoConnectorService
             if (!result.HasValue) return null;
 
             var profile = JsonSerializer.Deserialize<GlookoV3UsersResponse>(result.Value.GetRawText());
-            if (profile?.PatientIsAnotherPerson == true)
+            if (context.Config.UseV3Api && profile?.PatientIsAnotherPerson == true)
                 throw new GlookoOtherPatientException();
 
             if (profile?.Account is { } account)
             {
                 context.MeterUnits = account.MeterUnits ?? account.Preference?.MeterUnits;
-                context.Timezone = account.Timezone;
+                if (context.Config.UseV3Api)
+                    context.Timezone = account.Timezone;
                 _logger.LogInformation("[{ConnectorSource}] User profile loaded. MeterUnits: {Units}, Timezone: {Timezone}",
                     ConnectorSource, context.MeterUnits ?? "(none)", context.Timezone ?? "(none)");
             }
