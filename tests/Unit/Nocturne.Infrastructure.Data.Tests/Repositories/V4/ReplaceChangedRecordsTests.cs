@@ -514,7 +514,7 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
         (await ReplaceAsync(changes)).Should().BeEmpty();
     }
 
-    /// <summary>The API can stop between the commit and the relink, which is the one step that a cancellation ends.</summary>
+    /// <summary>The API can stop between the commit and the relink, which a cancellation ends.</summary>
     [Fact]
     public async Task A_change_that_is_cancelled_once_it_has_committed_says_which_rows_it_committed()
     {
