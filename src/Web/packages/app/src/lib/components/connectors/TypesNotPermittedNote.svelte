@@ -37,7 +37,7 @@
       {#if aapsSettings === AapsSettingsNotPermitted.NoToken}
         Open Admin Tools on your Nightscout site. Add a new subject with the role "readable" and
         copy its access token. In the settings of this connector, enter the full URL of the site
-        again, with ?token= and the access token at the end. Do not change the API secret.
+        again. Put ?token= and the access token at the end. Do not change the API secret.
       {:else if aapsSettings === AapsSettingsNotPermitted.TokenRefused}
         Open Admin Tools on your Nightscout site and copy the access token of the subject for
         Nocturne. In the settings of this connector, replace the old access token.

@@ -328,6 +328,7 @@ public class NightscoutAapsSettingsTests
     [InlineData(HttpStatusCode.Forbidden, "<html>")]
     [InlineData(HttpStatusCode.Forbidden, """{"error":"blocked"}""")]
     [InlineData(HttpStatusCode.Forbidden, """{"status":"blocked"}""")]
+    [InlineData(HttpStatusCode.Forbidden, """{"status":1020}""")]
     [InlineData(HttpStatusCode.Forbidden, "")]
     public async Task A_refusal_that_is_not_of_Nightscout_blames_no_token(HttpStatusCode status, string body)
     {
