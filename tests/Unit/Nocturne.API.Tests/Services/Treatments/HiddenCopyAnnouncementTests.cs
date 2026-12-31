@@ -1269,6 +1269,29 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         (await after.Boluses.AsNoTracking().CountAsync()).Should().Be(1);
     }
 
+    [Fact]
+    public async Task An_edit_of_a_calculation_apart_leaves_it_to_its_source()
+    {
+        var upload = Dose("Bolus Wizard", Relay);
+        await UploadAsync(upload);
+        Guid group = Guid.CreateVersion7(), row;
+        await using (var db = await _contexts.CreateAsync())
+        {
+            await db.Boluses.ExecuteUpdateAsync(s => s.SetProperty(b => b.CorrelationId, group));
+            await db.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.CorrelationId, group));
+            db.ChangeTracker.Clear();
+            row = await db.BolusCalculations.Select(c => c.Id).SingleAsync();
+        }
+
+        var sent = Dose("Bolus Wizard", OtherPump);
+        (sent.Insulin, sent.BloodGlucoseInput) = (null, 190);
+        await Service.UpdateTreatmentAsync(MongoObjectId.FromGuid(row), sent);
+
+        await using var after = await _contexts.CreateAsync();
+        var stored = await after.BolusCalculations.AsNoTracking().SingleAsync();
+        (stored.DataSource, stored.BloodGlucoseInput, stored.LegacyId).Should().Be((Relay, 190, upload.Id));
+    }
+
     /// <param name="carbs">The carbs of the upload, which are then of another group than its bolus.</param>
     /// <param name="pumpReports">Whether reads show a pump's copy of the bolus.</param>
     [Theory]
