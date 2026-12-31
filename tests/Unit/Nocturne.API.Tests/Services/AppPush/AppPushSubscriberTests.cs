@@ -13,21 +13,21 @@ using Nocturne.Tests.Shared.Logging;
 namespace Nocturne.API.Tests.Services.AppPush;
 
 /// <summary>What a committed write asks of the widget pushes, and that nothing behind it reaches the upload.</summary>
-public sealed class WidgetPushSubscriberTests : IAsyncDisposable
+public sealed class AppPushSubscriberTests : IAsyncDisposable
 {
     private readonly FakeTimeProvider _clock = new(new DateTimeOffset(2026, 10, 1, 8, 0, 0, TimeSpan.Zero));
     private readonly Mock<IJobLedger> _ledger = new();
     private readonly Mock<IAppPushSender> _sender = new();
     private readonly TenantContext _site = new(Guid.CreateVersion7(), "site", "Site", IsActive: true, IsDemo: false);
     private readonly System.Threading.Channels.Channel<Guid> _requested = System.Threading.Channels.Channel.CreateUnbounded<Guid>();
-    private readonly ListLogger<WidgetPushSubscriber> _log = new();
-    private readonly WidgetPushRequests _requests;
+    private readonly ListLogger<AppPushSubscriber> _log = new();
+    private readonly AppPushRequests _requests;
 
-    public WidgetPushSubscriberTests()
+    public AppPushSubscriberTests()
     {
         _sender.Setup(s => s.CanSend).Returns(true);
         OnRequest(_ => Task.CompletedTask);
-        _requests = new WidgetPushRequests(_ledger.Object, _clock, NullLogger<WidgetPushRequests>.Instance);
+        _requests = new AppPushRequests(_ledger.Object, _clock, NullLogger<AppPushRequests>.Instance);
     }
 
     public async ValueTask DisposeAsync()
@@ -113,7 +113,7 @@ public sealed class WidgetPushSubscriberTests : IAsyncDisposable
         Announced().IsCompletedSuccessfully.Should().BeTrue();
         _requested.Reader.TryRead(out _).Should().BeFalse("the first request still hangs");
 
-        _clock.Advance(WidgetPushRequests.RequestTimeout);
+        _clock.Advance(AppPushRequests.RequestTimeout);
         await NextAsync();
         Announced().IsCompletedSuccessfully.Should().BeTrue();
         (await NextAsync()).Should().Be(_site.TenantId);
@@ -146,11 +146,11 @@ public sealed class WidgetPushSubscriberTests : IAsyncDisposable
 
     private Task AnnounceAsync(RecordsChanged batch) => Subscriber().OnChangedAsync(batch, default);
 
-    private WidgetPushSubscriber Subscriber()
+    private AppPushSubscriber Subscriber()
     {
         var tenant = new HttpContextTenantAccessor();
         tenant.SetTenant(_site);
-        return new WidgetPushSubscriber(tenant, _sender.Object, _requests, _clock, _log);
+        return new AppPushSubscriber(tenant, _sender.Object, _requests, _clock, _log);
     }
 
     private void OnRequest(Func<Guid, Task> respond) =>

@@ -874,7 +874,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
     {
         private readonly ServiceProvider _provider;
         private readonly TimeProvider _clock;
-        private readonly WidgetPushRequests _requests;
+        private readonly AppPushRequests _requests;
         private readonly IAppPushSender _sender;
 
         public Server(string connectionString, TimeProvider clock, TimeSpan gap, bool canSend, IAppPushSender? sender)
@@ -922,7 +922,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
                     await ledger.RequestAsync(job, site, ct);
                     Asked.Enqueue(site!.Value);
                 });
-            _requests = new WidgetPushRequests(asking.Object, clock, NullLogger<WidgetPushRequests>.Instance);
+            _requests = new AppPushRequests(asking.Object, clock, NullLogger<AppPushRequests>.Instance);
             _requests.StartAsync(default).GetAwaiter().GetResult();
         }
 
@@ -941,7 +941,7 @@ public sealed class WidgetPushJobPostgresTests(WidgetPushJobPostgresTests.Databa
             var tenant = new HttpContextTenantAccessor();
             tenant.SetTenant(Site(site));
             _announced = Asked.Count;
-            await new WidgetPushSubscriber(tenant, _sender, _requests, _clock, NullLogger<WidgetPushSubscriber>.Instance)
+            await new AppPushSubscriber(tenant, _sender, _requests, _clock, NullLogger<AppPushSubscriber>.Instance)
                 .OnChangedAsync(RecordsChanged.Of(WriteOrigin.Live, created: [reading]), default);
         }
 

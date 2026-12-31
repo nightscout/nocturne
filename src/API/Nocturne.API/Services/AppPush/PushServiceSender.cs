@@ -92,6 +92,7 @@ internal sealed class PushServiceSender : IAppPushSender
                     Token = push.Token,
                     LifetimeSeconds = (int)push.Lifetime.TotalSeconds,
                     CollapseId = push.CollapseId,
+                    LiveActivity = push.LiveActivity,
                 }),
             };
             request.Headers.Authorization = _key;
@@ -124,8 +125,8 @@ internal sealed class PushServiceSender : IAppPushSender
             // about this push, also the 429 for too many pushes to one phone.
             { Outcome: PushOutcomes.Refused, Status: 403 or >= 500 }
                 or { Outcome: PushOutcomes.Refused, Reason: "TooManyProviderTokenUpdates" } =>
-                Fault(detail, Seconds(answer.RetryAfterSeconds), environment),
-            { Outcome: PushOutcomes.Refused } => new(AppPushOutcome.Failed, Detail: detail),
+                Fault(detail, Seconds(answer.RetryAfterSeconds), environment) with { Outcome = AppPushOutcome.Refused },
+            { Outcome: PushOutcomes.Refused } => new(AppPushOutcome.Refused, Detail: detail),
             { Outcome: PushOutcomes.NoAnswer } => Fault("Apple: no answer", environment: environment),
             _ => Fault("an answer that is not one of a push service"),
         };
@@ -144,7 +145,7 @@ internal sealed class PushServiceSender : IAppPushSender
                 Hold(wait);
                 return new(AppPushOutcome.TooMany, Detail: detail);
             case PushRefusals.InvalidRequest or PushRefusals.UnknownKind or PushRefusals.UnknownApp or PushRefusals.TooLarge:
-                return new(AppPushOutcome.Failed, Detail: detail);
+                return new(AppPushOutcome.Refused, Detail: detail);
             default:
                 return Fault(detail, wait);
         }
