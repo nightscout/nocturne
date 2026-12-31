@@ -9,7 +9,7 @@ public sealed class AppPushOptions
     public List<string> AllowedAppIds { get; set; } = [];
 
     /// <summary>
-    /// The shortest time between two pushes to one token. Apple gives each widget a number of refreshes a day and drops
+    /// The shortest time between two pushes to one widget token. Apple gives each widget a number of refreshes a day and drops
     /// the pushes above it.
     /// </summary>
     public TimeSpan MinimumGap { get; set; } = TimeSpan.FromMinutes(25);
@@ -22,8 +22,8 @@ public sealed class AppPushOptions
 public sealed class PushServiceOptions
 {
     /// <summary>
-    /// The address of the service, without the path of its endpoint. The key and the push tokens go there, so it has
-    /// https unless the two are on one private network.
+    /// The address of the service, without the path of its endpoint. The key, the push tokens and the readings of Live
+    /// Activities go there, so it has https unless the two are on one private network.
     /// </summary>
     public string? Url { get; set; }
 

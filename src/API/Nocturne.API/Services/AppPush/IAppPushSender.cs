@@ -1,11 +1,14 @@
+using Nocturne.Services.Push.Contracts;
+
 namespace Nocturne.API.Services.AppPush;
 
 /// <summary>
-/// One push, which only asks an app to refresh a part of itself. It names no reading, site or person, so a sender has
-/// none to pass on. A class and not a record, whose text would hold the token.
+/// One push. It names no site or person, so a sender has none to pass on. A class and not a record, whose text would hold
+/// the token.
 /// </summary>
 public sealed class AppPush
 {
+    /// <summary>One of <see cref="PushKinds"/>.</summary>
     public required string Kind { get; init; }
     public required string Token { get; init; }
     public required string Environment { get; init; }
@@ -14,8 +17,11 @@ public sealed class AppPush
     /// <summary>How long Apple keeps the push for a phone that it cannot reach.</summary>
     public required TimeSpan Lifetime { get; init; }
 
-    /// <summary>A push replaces an undelivered one with the same id. The same for each push of a kind, so it says nothing.</summary>
-    public required string CollapseId { get; init; }
+    /// <summary>For widgets: a push replaces an undelivered one with the same id. The same for each push, so it says nothing.</summary>
+    public string? CollapseId { get; init; }
+
+    /// <summary>For <see cref="PushKinds.LiveActivity"/>: the reading to show. No log line may hold any of it.</summary>
+    public LiveActivityPush? LiveActivity { get; init; }
 }
 
 /// <summary>Carries pushes to Apple.</summary>
@@ -47,6 +53,9 @@ public enum AppPushOutcome
 
     /// <summary>It was not sent, or nobody knows whether it was.</summary>
     Failed,
+
+    /// <summary>Apple or the push service answered that it does not take the push.</summary>
+    Refused,
 
     /// <summary>The push service took no request for now, and nothing went to Apple.</summary>
     TooMany,

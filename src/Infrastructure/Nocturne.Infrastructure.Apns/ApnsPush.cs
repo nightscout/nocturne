@@ -37,6 +37,9 @@ public sealed record ApnsPush
     /// </summary>
     public string? CollapseId { get; init; }
 
+    /// <summary>Whether a push without an answer is not sent a second time, for one that must not come twice.</summary>
+    public bool SendsOnce { get; init; }
+
     /// <summary>Leaves out the push token, the key and the body, since a log line writes this text.</summary>
     public override string ToString() => $"APNs {PushType} push, {Environment}, topic {Topic}, {Key}";
 }

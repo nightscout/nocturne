@@ -163,7 +163,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
 
         var result = await sender.SendAsync(_push, default);
 
-        result.Outcome.Should().Be(dead ? AppPushOutcome.DeadToken : AppPushOutcome.Failed);
+        result.Outcome.Should().Be(dead ? AppPushOutcome.DeadToken : AppPushOutcome.Refused);
         result.DeadSince.Should().Be(reason == "Unregistered" ? since : null);
         result.Detail.Should().Be($"Apple: {status} {reason}");
         Held(sender).Should().BeNull();
@@ -185,7 +185,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
 
         var result = await sender.SendAsync(_push, default);
 
-        result.Outcome.Should().Be(AppPushOutcome.Failed);
+        result.Outcome.Should().Be(AppPushOutcome.Refused);
         Held(sender).Should().Be(TimeSpan.FromSeconds(seconds));
         Held(sender, PushEnvironments.Sandbox).Should().BeNull("Apple's two services are apart");
         _service.Apple.Received.Should().ContainSingle();
@@ -249,7 +249,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
 
         var result = await sender.SendAsync(_push, default);
 
-        result.Should().Be(new AppPushResult(AppPushOutcome.Failed, Detail: detail));
+        result.Should().Be(new AppPushResult(holds ? AppPushOutcome.Failed : AppPushOutcome.Refused, Detail: detail));
         Held(sender).Should().Be(holds ? Minute : null);
         Held(sender, PushEnvironments.Sandbox).Should().Be(Held(sender));
         _service.Apple.Received.Should().BeEmpty();
@@ -273,7 +273,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
             },
             default);
 
-        result.Should().Be(new AppPushResult(AppPushOutcome.Failed, Detail: "400 unknownKind"));
+        result.Should().Be(new AppPushResult(AppPushOutcome.Refused, Detail: "400 unknownKind"));
         Held(sender).Should().BeNull();
     }
 
@@ -312,7 +312,7 @@ public sealed class PushServiceSenderTests : IAsyncLifetime
         (await sending.WaitAsync(Eventually.DefaultPatience))
             .Should().Be(new AppPushResult(AppPushOutcome.Failed, Detail: "no answer in time"));
         Held(sender).Should().Be(Minute);
-        PushServiceSender.Timeout.Should().BeLessThan(WidgetPushJob.SendTimeout);
+        PushServiceSender.Timeout.Should().BeLessThan(AppPushDelivery.SendTimeout);
     }
 
     [Fact]
