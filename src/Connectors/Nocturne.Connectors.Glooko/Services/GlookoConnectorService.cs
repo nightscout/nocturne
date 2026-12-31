@@ -40,7 +40,7 @@ public class GlookoConnectorService
     private readonly ILogger<GlookoConnectorService> _glookoLogger;
     private readonly TimeSpan _endpointPause;
 
-    /// <summary>What Glooko answers a request for data when it limits the rate. A sign-in gets it for another reason.</summary>
+    /// <summary>What Glooko answers a request for data when it limits the rate. A sign-in gets it for right credentials too.</summary>
     private const HttpStatusCode RateLimitStatus = HttpStatusCode.UnprocessableEntity;
 
     // Glooko limits a burst of v2 requests, so each request after the first in a window waits this long.
