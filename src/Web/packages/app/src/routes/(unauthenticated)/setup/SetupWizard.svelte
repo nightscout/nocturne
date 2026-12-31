@@ -214,10 +214,11 @@
   const PATH_STEP = 1;
   const steps = $derived(STEPS[path]);
   const currentStep = $derived(steps[stepIndex]);
+  const onUnits = $derived(currentStep?.id === "units");
 
   // Read on the step itself, so a Nightscout saved just before it is asked for its settings.
   const unitsQuery = $derived(
-    !setupRequired && currentStep?.id === "units"
+    !setupRequired && onUnits
       ? getUnitsAndTimezone({
           locale: browser ? navigator.language : undefined,
           fromNightscout: path === "migration" && nightscoutConnected,
@@ -225,7 +226,24 @@
       : null
   );
   retainQuery(() => unitsQuery);
-  const unitsAnswer = $derived(unitsQuery?.current);
+
+  // Kit can still hold what a Nightscout answered that was replaced since, so each visit to the
+  // step waits for an answer of its own. It asks after the visit before has its answer, because Kit
+  // takes the answers in the order in which they come.
+  let readUnitsQuery = $state.raw<typeof unitsQuery>(null);
+  let lastUnitsRead = Promise.resolve();
+  $effect.pre(() => {
+    const query = unitsQuery;
+    if (query) lastUnitsRead = lastUnitsRead.then(() => readUnits(query)).catch(() => {});
+  });
+
+  async function readUnits(query: NonNullable<typeof unitsQuery>) {
+    if (unitsQuery !== query) return;
+    await query.refresh();
+    if (unitsQuery === query) readUnitsQuery = query;
+  }
+
+  const unitsAnswer = $derived(readUnitsQuery === unitsQuery ? unitsQuery?.current : undefined);
   const browserTimezone = browser ? Intl.DateTimeFormat().resolvedOptions().timeZone : "";
   let chosenUnits = $state<GlucoseUnits | undefined>(undefined);
   let chosenTimezone = $state<string | undefined>(undefined);
