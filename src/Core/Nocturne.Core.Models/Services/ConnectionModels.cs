@@ -280,6 +280,13 @@ public class Connection
     [JsonPropertyName("typesNotPermitted")]
     public List<string> TypesNotPermitted { get; set; } = [];
 
+    /// <summary>
+    /// Why the site a connector follows does not give it the settings of AAPS 4.0 or later that it holds. Null when it
+    /// does, when no such AAPS uploads to the site, or while the sync fails.
+    /// </summary>
+    [JsonPropertyName("aapsSettingsNotPermitted")]
+    public AapsSettingsNotPermitted? AapsSettingsNotPermitted { get; set; }
+
     /// <summary>When the connector last completed a sync.</summary>
     [JsonPropertyName("lastSyncAt")]
     public DateTimeOffset? LastSyncAt { get; set; }
