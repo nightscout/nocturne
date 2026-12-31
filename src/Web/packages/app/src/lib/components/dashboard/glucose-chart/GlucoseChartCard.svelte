@@ -602,12 +602,7 @@
       bareWhenNarrow
       size="compactPrint"
       joins={headerBelow ? "previous" : undefined}
-      class={[
-        "@container",
-        // Under the field of a phone, which goes from edge to edge.
-        headerBelow &&
-          "max-md:rounded-none max-md:border-0 max-md:bg-transparent max-md:shadow-none",
-      ]}
+      class="@container"
     >
       {@render chartBody()}
     </Card>

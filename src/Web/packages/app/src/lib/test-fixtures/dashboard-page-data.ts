@@ -48,7 +48,7 @@ export const dashboardPageData = {
   tenantPreferences: null,
   user: {
     subjectId: "subject-1",
-    name: "Test User",
+    name: "member",
     roles: [],
     permissions: [],
   },

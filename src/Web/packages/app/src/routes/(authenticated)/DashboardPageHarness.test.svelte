@@ -15,7 +15,6 @@
     glucoseFailed?: boolean;
   } = $props();
 
-  // svelte-ignore state_referenced_locally
   const realtimeStore = createTestRealtimeStore();
   realtimeStore.readsLiveData = () => data.canViewRealtimeData;
   // svelte-ignore state_referenced_locally

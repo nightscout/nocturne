@@ -47,9 +47,8 @@
 
   // The chart is rendered once, here, so it is never destroyed and remounted as
   // the empty state comes and goes; it is only hidden behind the empty state.
-  const hidden = $derived(!bypass && emptyStateShown);
   $effect.pre(() => {
-    chartHidden = hidden;
+    chartHidden = !bypass && emptyStateShown;
   });
   const chartStays = $derived(bypass || chartConfirmed);
 
@@ -71,7 +70,7 @@
   });
 </script>
 
-<div class="relative" {hidden} aria-hidden={hidden}>
+<div class="relative" hidden={chartHidden} aria-hidden={chartHidden}>
   {@render chart(chartStays)}
 
   {#if firstReadingArrived && arrivalShown && arrivalArtwork.component && !artworkMotionReduced()}

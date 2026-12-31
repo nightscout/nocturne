@@ -141,7 +141,7 @@
 {/snippet}
 
 {#snippet menu()}
-  <Sidebar.Trigger class="size-11 hover:bg-current/10 hover:text-current" />
+  <Sidebar.Trigger variant="on-color" class="size-11" />
 {/snippet}
 
 {#snippet pills()}

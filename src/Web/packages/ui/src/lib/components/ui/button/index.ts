@@ -42,6 +42,8 @@ export const buttonVariants = tv({
       menu: "hover:bg-accent hover:text-accent-foreground data-highlighted:bg-accent data-highlighted:text-accent-foreground [&_svg:not([class*='text-'])]:text-muted-foreground",
       // Over a full-screen display whose background the theme does not own, e.g. a clock face.
       overlay: "text-white/80 hover:bg-white/10 hover:text-white",
+      // On a coloured surface, in its text colour, e.g. the menu button on the glucose field.
+      "on-color": "hover:bg-current/10",
       // A colour the theme does not own, e.g. an admin-configured sign-in provider. Pass
       // it as `brand`; the foreground has to be chosen for contrast by whoever owns the colour.
       brand:
