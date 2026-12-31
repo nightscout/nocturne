@@ -22,10 +22,6 @@ internal sealed class SettingsEntityConfiguration : IEntityTypeConfiguration<Set
             .HasIndex(s => s.IsActive)
             .HasDatabaseName("ix_settings_is_active");
 
-        entity
-            .HasIndex(s => s.SysCreatedAt)
-            .HasDatabaseName("ix_settings_sys_created_at");
-
         NocturneDbContext.ScopeKeyToTenant(entity);
 
         entity.Property(s => s.IsActive).HasDefaultValue(true);

@@ -28,7 +28,7 @@ const {
       demoMode: false,
       currentReservoir: 45.5 as number | null,
       currentLinkBatteryVoltage: null,
-      pumpValuesMills: Date.now() as number | null,
+      reservoirMills: Date.now() as number | null,
       trackerInstances: [] as unknown[],
       trackerDefinitions: [] as unknown[],
       legacyFallbacks: [] as unknown[],
@@ -103,7 +103,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
   afterEach(() => {
     store.lastUpdated = now - 2 * 60 * 1000;
     store.currentReservoir = 45.5;
-    store.pumpValuesMills = Date.now();
+    store.reservoirMills = Date.now();
   });
 
   it("lays out the clock, reading, trend arrow and Hours row", async () => {
@@ -182,7 +182,7 @@ describe("CurrentBGDisplay layout=nightscout", () => {
   });
 
   it("dates the pump pill when the pump went silent", async () => {
-    store.pumpValuesMills = Date.now() - 3 * 60 * 60 * 1000;
+    store.reservoirMills = Date.now() - 3 * 60 * 60 * 1000;
     await render(CurrentBGDisplay, { layout: "nightscout" });
 
     await vi.waitFor(() =>

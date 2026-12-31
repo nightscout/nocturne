@@ -205,6 +205,13 @@ describe("GlucoseField", () => {
     expect(page.getByRole("status").element().textContent).toBe("");
   });
 
+  it("does not speak the reading it is opened with", async () => {
+    const announcement = "112 mg/dL, trend rising slowly, In range";
+    await render(Harness, { text: STATES["in range"]!, width: 380, announcement });
+    for (let frame = 0; frame < 5; frame++) await nextFrame();
+    expect(page.getByRole("status").element().textContent).toBe("");
+  });
+
   it("speaks a new reading once, and not again when only its age changes", async () => {
     const { rerender } = await render(Harness, { text: STATES["in range"]!, width: 380 });
     const status = page.getByRole("status").element();

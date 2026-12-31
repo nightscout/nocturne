@@ -333,11 +333,12 @@
       tenantless={data.tenantless}
       tenantTargets={data.tenantTargets}
     />
-    <!-- --app-sticky-top is the top of the usable viewport below the app chrome (the visible
-         MobileHeader on a phone, where the banner strip scrolls away; the banner strip from md);
-         page-level sticky bars pin to it with the header's 300ms transition. -->
+    <!-- --app-chrome-top is the lower edge of the app chrome (the visible MobileHeader on a phone,
+         where the banner strip scrolls away; the banner strip from md). The glucose bar of the
+         dashboard pins to it (followScroll). --app-sticky-top is the top of the usable viewport
+         below both; page-level sticky bars pin to it with the header's 300ms transition. -->
     <Sidebar.Inset
-      class="min-w-0 [--app-sticky-top:var(--mobile-header-offset,0px)] md:[--app-sticky-top:var(--app-banner-height)]"
+      class="min-w-0 [--app-chrome-top:var(--mobile-header-offset,0px)] [--app-sticky-top:calc(var(--app-chrome-top)+var(--glucose-bar-height,0px))] md:[--app-chrome-top:var(--app-banner-height)]"
       style="--app-banner-height: {bannerStripHeight}px"
     >
       <MobileHeader />

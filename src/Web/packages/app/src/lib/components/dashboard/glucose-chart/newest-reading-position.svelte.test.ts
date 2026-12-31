@@ -380,6 +380,19 @@ describe.each([390, 1280])("the newest reading's position, %ipx wide", (width) =
     onTheCurve(last());
   });
 
+  it("is that of the first current reading that the chart draws, else the newest", async () => {
+    const readings = readingsTo(3);
+    const third = readings.at(-3)!;
+    const { last, rerender } = await drawn({ readings });
+
+    await rerender({ card: { currentReadings: [third.time + 90_000, third.time + 400] } });
+    await vi.waitFor(() => expect(last()!.time.getTime()).toBe(third.time));
+    expect(last()!.mgdl).toBe(third.sgv);
+
+    await rerender({ card: { currentReadings: [third.time + 40_000] } });
+    await vi.waitFor(() => onTheCurve(last()));
+  });
+
   it("follows the plot of the Nightscout theme and back", async () => {
     const { last } = await drawn();
     const nocturne = last()!;

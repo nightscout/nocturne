@@ -100,7 +100,7 @@ public class GlookoV3SegmentData
     public double Duration { get; set; }
 
     /// <summary>
-    ///     Value (U/hr for basal, mg/dL per U for ISF, g per U for ICR)
+    ///     Value (U/hr for basal, g per U for ICR, and for ISF the glucose unit of the account per U)
     /// </summary>
     [JsonPropertyName("value")]
     public double Value { get; set; }
@@ -113,7 +113,7 @@ public class GlookoV3TargetBgSegmentData
     [JsonPropertyName("duration")] public double Duration { get; set; }
 
     /// <summary>
-    ///     Target BG value in mg/dL (single target, used when valueLow/valueHigh are 0)
+    ///     Target BG value in the glucose unit of the account (single target, used when valueLow/valueHigh are 0)
     /// </summary>
     [JsonPropertyName("value")]
     public double Value { get; set; }

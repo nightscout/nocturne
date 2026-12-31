@@ -68,7 +68,7 @@ internal sealed class DevicePublisher : ConnectorPublisherBase, IDevicePublisher
         ILogger<DevicePublisher> logger,
         IRejectedUploadRecorder? rejected = null,
         TreatmentTelling? telling = null)
-        : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling)
+        : base(auditContext, skips, tenantAccessor, processing, logger, rejected, telling, treatments)
     {
         _deviceStatuses = deviceStatuses ?? throw new ArgumentNullException(nameof(deviceStatuses));
         _deviceEventRepository = deviceEventRepository ?? throw new ArgumentNullException(nameof(deviceEventRepository));

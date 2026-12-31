@@ -342,6 +342,7 @@ public class DataOverviewService : IDataOverviewService
             "Failed to collect algorithm bolus totals for GRI year {Year}", year, cancellationToken, reads, YearMetricSource.AlgorithmBolus);
 
         var basal = await TryReadYearBasalAsync(wholeYear, reads, year, cancellationToken);
+        var bolusDays = insulinByDay.Keys.ToHashSet();
         if (basal is not null)
         {
             foreach (var (day, delivered) in BasalByDay(basal, wholeYear.EndUtc, tz))
@@ -368,8 +369,13 @@ public class DataOverviewService : IDataOverviewService
             var end = first.AddMonths(1) < today ? first.AddMonths(1) : today;
             var (fromMills, toMills) = (LocalSlotBinning.DayStartMills(first, tz), LocalSlotBinning.DayStartMills(end, tz));
             period.IsBasalEstimated = basal?.IsEstimatedWithin(fromMills, toMills) ?? true;
+            if (basal?.RecordedWithin(fromMills, toMills) != true && !bolusDays.Concat(carbsByDay.Keys).Any(d => d >= first && d < end))
+                period.TotalDailyDose = null;
             if (period.TotalDailyDose is not null)
+            {
                 period.BasalScheduleMissingHours = basal?.ScheduleMissingHoursWithin(fromMills, toMills) ?? 0;
+                period.BasalScheduleWithheldHours = basal?.ScheduleWithheldHoursWithin(fromMills, toMills) ?? 0;
+            }
             periods.Add(period);
         }
 
@@ -966,7 +972,7 @@ public class DataOverviewService : IDataOverviewService
 
     /// <summary>
     /// Adds each day's basal, and the extended boluses recorded as temp basals, to <paramref name="dayMap"/>, and says for
-    /// every day whether its basal is exact. A day that holds only schedule, and nothing recorded, gets no row.
+    /// every day whether its basal is exact. A day that holds only schedule, and nothing recorded, gets no basal.
     /// </summary>
     private async Task CollectBasalTotals(
         DataOverviewPeriod period,
@@ -982,7 +988,7 @@ public class DataOverviewService : IDataOverviewService
         {
             foreach (var (date, delivered) in BasalByDay(basal, period.EndUtc, tz))
             {
-                if (!delivered.Recorded && !dayMap.ContainsKey(DayKey(date)))
+                if (!Recorded(dayMap.GetValueOrDefault(DayKey(date)), date))
                     continue;
 
                 var day = DayOf(dayMap, date);
@@ -998,8 +1004,17 @@ public class DataOverviewService : IDataOverviewService
             var date = DateOnly.ParseExact(day.Date, "yyyy-MM-dd", CultureInfo.InvariantCulture);
             var (start, end) = (LocalSlotBinning.DayStartMills(date, tz), LocalSlotBinning.DayStartMills(date.AddDays(1), tz));
             day.IsBasalEstimated = basal?.IsEstimatedWithin(start, end) ?? true;
+            if (!Recorded(day, date))
+                continue;
             day.BasalScheduleMissingHours = basal?.ScheduleMissingHoursWithin(start, end) ?? 0;
+            day.BasalScheduleWithheldHours = basal?.ScheduleWithheldHoursWithin(start, end) ?? 0;
         }
+
+        // As InsulinDeliveryReader.RecordedWithin, which takes the records; here their day totals are at hand.
+        bool Recorded(DailySummaryDay? day, DateOnly date) =>
+            day is { TotalBolusUnits: not null } or { TotalCarbs: not null }
+            || basal?.RecordedWithin(
+                LocalSlotBinning.DayStartMills(date, tz), LocalSlotBinning.DayStartMills(date.AddDays(1), tz)) == true;
     }
 
     /// <summary>
@@ -1033,24 +1048,24 @@ public class DataOverviewService : IDataOverviewService
         }
     }
 
-    /// <summary>One local day's basal and extended bolus units, and whether any of it was recorded rather than scheduled.</summary>
-    private readonly record struct BasalDay(double Basal, double Bolus, bool Recorded);
+    /// <summary>One local day's basal and extended bolus units.</summary>
+    private readonly record struct BasalDay(double Basal, double Bolus);
 
     private static Dictionary<DateOnly, BasalDay> BasalByDay(DeliveredBasal basal, DateTime endUtc, TimeZoneInfo tz)
     {
         var days = new Dictionary<DateOnly, BasalDay>();
 
-        void Add(long mills, double basalUnits, double bolusUnits, bool recorded)
+        void Add(long mills, double basalUnits, double bolusUnits)
         {
             var date = LocalSlotBinning.LocalDay(mills, tz);
             var day = days.GetValueOrDefault(date);
-            days[date] = new BasalDay(day.Basal + basalUnits, day.Bolus + bolusUnits, day.Recorded || recorded);
+            days[date] = new BasalDay(day.Basal + basalUnits, day.Bolus + bolusUnits);
         }
 
         foreach (var part in StatisticsService.ByLocalDay(basal.Pieces, tz))
-            Add(part.StartMills, part.Basal, part.Bolus, !part.FromSchedule);
+            Add(part.StartMills, part.Basal, part.Bolus);
         foreach (var dose in basal.InjectionsGiven.Where(i => i.Units > 0 && i.Timestamp < endUtc))
-            Add(dose.Mills, dose.Units, 0, recorded: true);
+            Add(dose.Mills, dose.Units, 0);
         return days;
     }
 

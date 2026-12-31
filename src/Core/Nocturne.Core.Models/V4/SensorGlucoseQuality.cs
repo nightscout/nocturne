@@ -45,7 +45,7 @@ public static class SensorGlucoseQualityRules
         reading.Quality != SensorGlucoseQuality.Invalid;
 
     /// <summary>
-    /// Whether statistics use the reading. Leaving an untrusted one out turns an error episode into
+    /// Whether statistics and reports use the reading. Leaving one without a value out turns the time into
     /// missing data, so time in range treats it as uncovered time rather than time out of range.
     /// </summary>
     /// <remarks>
@@ -53,12 +53,12 @@ public static class SensorGlucoseQualityRules
     /// (<see cref="StateSpanCategory.DataExclusion"/>) is left out by the readers, which hold the
     /// spans (<c>StatisticsExclusions</c>, in Infrastructure).
     /// </remarks>
-    public static bool CountsInStatistics(this SensorGlucose reading) => reading.IsTrusted();
+    public static bool CountsInStatistics(this SensorGlucose reading) => reading.HasUsableValue();
 
     /// <summary>
-    /// Whether an alert reads the reading's value: above zero and no more than glucose can be
+    /// Whether the reading has a value to show or to count: above zero and no more than glucose can be
     /// (<see cref="ValueLimits.GlucoseMgdl"/>). A reading without one is the sensor's no-value
-    /// state, which signal loss and staleness measure from the last reading that has one.
+    /// state, stored as 0: signal loss and staleness measure from the last reading that has one.
     /// </summary>
     public static bool HasUsableValue(this SensorGlucose reading) =>
         reading.Mgdl is > 0 and <= ValueLimits.GlucoseMgdl && reading.IsTrusted();

@@ -88,7 +88,7 @@ public class LegacyIdHashLookupPlanTests() : MigratedDatabase("legacy_id_hash_pl
             foreach (var plan in new[] { await QueryPlans.ExplainAsync(conn, command), await QueryPlans.ExplainGenericAsync(conn, command) })
             {
                 // Without statistics the planner may also narrow the deleted rows by their own index.
-                var allowed = command == tombstone ? new[] { HashIndex, "ix_temp_basals_deleted_at" } : [HashIndex];
+                var allowed = command == tombstone ? new[] { HashIndex, "ix_temp_basals_tenant_deleted_at" } : [HashIndex];
                 plan.Descendants("Index Name").Should().Contain(HashIndex, plan.ToString()).And.BeSubsetOf(allowed, plan.ToString());
                 plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());
             }

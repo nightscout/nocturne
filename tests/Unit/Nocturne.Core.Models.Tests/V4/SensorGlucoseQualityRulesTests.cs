@@ -8,13 +8,13 @@ namespace Nocturne.Core.Models.Tests.V4;
 public class SensorGlucoseQualityRulesTests
 {
     [Theory]
-    [InlineData(null, true)]
-    [InlineData(SensorGlucoseQuality.Valid, true)]
-    [InlineData(SensorGlucoseQuality.Uncertain, true)]
-    [InlineData(SensorGlucoseQuality.Invalid, false)]
-    public void CountsInStatistics_LeavesOutOnlyInvalid(SensorGlucoseQuality? quality, bool counts)
+    [InlineData(76, null, true)]
+    [InlineData(76, SensorGlucoseQuality.Uncertain, true)]
+    [InlineData(76, SensorGlucoseQuality.Invalid, false)]
+    [InlineData(0, null, false)]
+    public void CountsInStatistics_NeedsAValueTheSensorTrusts(double mgdl, SensorGlucoseQuality? quality, bool counts)
     {
-        new SensorGlucose { Mgdl = 76, Quality = quality }.CountsInStatistics().Should().Be(counts);
+        new SensorGlucose { Mgdl = mgdl, Quality = quality }.CountsInStatistics().Should().Be(counts);
     }
 
     [Theory]

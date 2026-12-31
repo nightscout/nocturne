@@ -25,7 +25,8 @@ public interface IDocumentProcessingService
 
     /// <summary>
     /// Sanitizes every string of <paramref name="document"/>, nested objects, dictionaries, lists and JSON
-    /// values included, as Nightscout purifies each document it stores.
+    /// values included, as Nightscout purifies each document it stores, and removes the credentials it was sent
+    /// with (<see cref="UploadedCredentials"/>).
     /// </summary>
     void PurifyDocument(object document);
 
@@ -36,7 +37,8 @@ public interface IDocumentProcessingService
     /// Sanitizes the strings of the members of <paramref name="document"/> that <paramref name="named"/>
     /// names by wire name: a change sanitizes only the fields it sets, as Nightscout purifies only the
     /// body of an update. A create controller also sanitizes the members it reads before the record
-    /// service purifies the whole document, so it decides on the values that are stored.
+    /// service purifies the whole document, so it decides on the values that are stored. The credentials of the
+    /// document (<see cref="UploadedCredentials"/>) are removed whatever is named, those it was stored with too.
     /// </summary>
     void SanitizeNamed(object document, IReadOnlyCollection<string> named);
 

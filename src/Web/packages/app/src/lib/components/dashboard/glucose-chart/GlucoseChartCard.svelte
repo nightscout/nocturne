@@ -50,6 +50,8 @@
   import { chartTimeHref } from "./day-in-review";
   import { basalMayBeHidden, glucoseChartLabels } from "./chart-labels.svelte";
   import ChartEntryActions from "./ChartEntryActions.svelte";
+  import { omittedTracks } from "./omitted-tracks";
+  import ChartAccessNote from "./ChartAccessNote.svelte";
   import { canLogEvents, canWriteEntryKind } from "#lib/components/entries/can-log-events.js";
   import { afterNextPaint } from "#lib/utils/after-next-paint.js";
   import { chartFormat } from "#lib/utils/formatting.js";
@@ -90,12 +92,16 @@
     /** Heads the card in place of "Blood glucose". */
     title?: string;
     /**
-     * Puts the title, the forecast controls and Reset zoom below the plot, and leaves 36px free
-     * above it for what the page joins to the chart. The Nightscout theme has no header to move.
+     * Puts the title, the forecast controls and Reset zoom below the plot, leaves the overview
+     * without a Reset zoom of its own, and leaves 36px free above the plot for what the page joins
+     * to the chart, on which the card has no rounded corners. The Nightscout theme has no header to
+     * move.
      */
     headerBelowPlot?: boolean;
     /** See {@link trackNewestReading}. */
     onNewestReading?: (position: NewestReadingPosition | null) => void;
+    /** The times of the readings to report first, for {@link trackNewestReading}. */
+    currentReadings?: readonly number[];
   }
 
   let {
@@ -117,6 +123,7 @@
     title,
     headerBelowPlot = false,
     onNewestReading,
+    currentReadings,
   }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
@@ -180,7 +187,7 @@
   $effect(() => {
     if (!recordsPlotSize || print.active || plotWidth === 0 || plotHeight === 0 || cardWidth === 0)
       return;
-    writePlotSize({ width: plotWidth, height: plotHeight, compact });
+    writePlotSize({ width: plotWidth, height: plotHeight, compact, wide: !isMobile.current });
   });
 
   // ===== ENGINE =====
@@ -244,11 +251,45 @@
     plot: () => plotElement,
     above: () => headerElement,
     report: () => onNewestReading,
+    current: () => currentReadings,
   });
+
+  let titleElement = $state<HTMLElement | null>(null);
+  let resetButton = $state<HTMLElement | null>(null);
 
   function resetZoom() {
     brushDomain = null;
+    // The button goes with the zoom, and it is the only one while the header is below the plot.
+    if (headerBelow) titleElement?.focus({ preventScroll: true });
   }
+
+  /** The Reset zoom that has the keyboard focus, also once it is gone with the focus. */
+  let focusedReset: HTMLElement | null = null;
+
+  function handleFocusIn({ target }: FocusEvent) {
+    const button = target instanceof HTMLElement ? target : null;
+    const resets = button === resetButton || button?.closest(".mini-overview-chart");
+    focusedReset = resets ? button : null;
+  }
+
+  function handleFocusOut({ target }: FocusEvent) {
+    // A button that is taken out of the page is only gone after this event. One in a window that
+    // is left keeps the focus, and paper hides it for a moment.
+    queueMicrotask(() => {
+      if (focusedReset !== target || !focusedReset?.isConnected) return;
+      if (document.activeElement !== target && !print.active) focusedReset = null;
+    });
+  }
+
+  // The header and its Reset zoom are drawn anew on the other side of the plot, and the overview's
+  // goes, so the one that is left takes the focus from either. An $effect.pre runs after they went.
+  $effect(() => {
+    void headerBelow;
+    if (!isZoomed) focusedReset = null;
+    if (!resetButton || !focusedReset || focusedReset.isConnected) return;
+    focusedReset = null;
+    if (document.activeElement === document.body) resetButton.focus({ preventScroll: true });
+  });
 
   function handleMiniChartBrush(domain: [Date, Date] | null) {
     if (domain) {
@@ -401,7 +442,11 @@
       }
     >
       <div class="flex items-center justify-between flex-wrap gap-2">
-        <CardTitle class="flex items-center gap-2">
+        <CardTitle
+          bind:ref={titleElement}
+          tabindex={headerBelow ? -1 : undefined}
+          class="flex items-center gap-2"
+        >
           {#if title}{title}{:else}Blood glucose{/if}
           {#if displayDemoMode}
             <Badge variant="demo">Demo</Badge>
@@ -438,7 +483,7 @@
 {/snippet}
 
 {#snippet zoomIndicator()}
-  <ZoomIndicator {isZoomed} brushXDomain={brushDomain} onResetZoom={resetZoom} />
+  <ZoomIndicator {isZoomed} brushXDomain={brushDomain} onResetZoom={resetZoom} bind:resetButton />
 {/snippet}
 
 {#snippet chartBody()}
@@ -492,6 +537,7 @@
       predictions={predictionOptions}
       onMarkerClick={handleMarkerClick}
       timeHref={chartTimeHref()}
+      omittedTracks={omittedTracks(engine.withheldCategories, !!page.data.isShareHost)}
     >
       {#snippet belowPlot()}
         {#if headerBelow}
@@ -509,6 +555,7 @@
             onSelectionChange={(domain) => handleMiniChartBrush(domain)}
             forecast={miniForecast}
             {isZoomed}
+            withoutReset={headerBelow}
             thresholds={engine.thresholds}
             lineColorMode={chartLineColorMode.current}
             lineColor={chartLineColor.current}
@@ -524,10 +571,17 @@
         {/if}
       {/snippet}
     </GlucoseChartView>
+    <ChartAccessNote view={engine} />
   </CardContent>
 {/snippet}
 
-<div class="@container/chart-card" bind:this={cardElement} bind:clientWidth={cardWidth}>
+<div
+  class="@container/chart-card"
+  bind:this={cardElement}
+  bind:clientWidth={cardWidth}
+  onfocusin={handleFocusIn}
+  onfocusout={handleFocusOut}
+>
   {#if nightscout}
     <div
       bind:this={nightscoutFrame}
@@ -539,7 +593,12 @@
       {@render chartBody()}
     </div>
   {:else}
-    <Card bareWhenNarrow size="compactPrint" class="@container">
+    <Card
+      bareWhenNarrow
+      size="compactPrint"
+      joins={headerBelow ? "previous" : undefined}
+      class="@container"
+    >
       {@render chartBody()}
     </Card>
   {/if}

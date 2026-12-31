@@ -1166,7 +1166,9 @@ in §3 plus:
   Guarded leaves are listed in §3; a guard that is false makes its leaf unknown.
   `UploaderBatteryPercent` is the newest level each device reported in the last 30 minutes, and the
   lowest of those; with none that recent the backend sends no level and a false guard, so the leaf
-  is unknown and never reads an old level. Facts whose
+  is unknown and never reads an old level. `PumpBatteryPercent` is the level of the newest pump
+  status. A CareLink status can leave its level out between two that have one; the backend then sends
+  the last level of that pump from the 14 days before (`CareLinkLevels`). Facts whose
   absence is naturally meaningful
   (`ActiveTempBasal`, `ActiveOverride`, `ActiveDoNotDisturb`, `ActivePumpModes`,
   state spans) have **no** flag.
