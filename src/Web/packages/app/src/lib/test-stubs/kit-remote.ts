@@ -16,8 +16,8 @@ export const answers: Record<string, unknown> = {};
 /** The name of each request sent, in order. */
 export const sent: string[] = [];
 /**
- * The queries each command refreshes on the server, by name. Its answer carries what
- * {@link answers} then holds for each argument they were asked with.
+ * The queries each command refreshes on the server, by name. Its answer carries what {@link answers}
+ * then holds for each argument they were asked with.
  */
 export const refreshedBy: Record<string, string[]> = {};
 /** The keys each query was asked for, by name. */

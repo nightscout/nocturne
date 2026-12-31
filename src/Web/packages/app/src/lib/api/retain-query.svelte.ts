@@ -8,8 +8,8 @@
  * query is asked again, but only if the garbage collector ran in between: a page that needs a new
  * answer refreshes the query.
  *
- * A query that is only hidden does not need this. Its `$derived` holds it, and the refresh a command
- * brings reaches it.
+ * A query that is only hidden does not need this. Its `$derived` holds it, and the refresh a
+ * command brings reaches it.
  */
 export function retainQuery(query: () => unknown): void {
   $effect(() => {
