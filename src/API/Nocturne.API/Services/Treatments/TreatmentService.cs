@@ -966,10 +966,12 @@ internal class TreatmentService : ITreatmentService
     /// <summary>The halves an edit or a delete took out of the meal it left as <paramref name="written"/>, where they had, or may have had, a document of their own.</summary>
     private static List<V4TreatmentChanges.Row> TakenOutOf(Treatment written, LinkedCopies? copies) =>
     [
-        .. (copies?.DeletedRows ?? []).Where(half => HiddenTreatmentCopies.IsDose(half.Record) && !copies!.DeletedCopies.Contains(half.Id)
-            && (half.Key != (written.LegacyId ?? written.RecordId?.ToString())
-                || V4TreatmentChanges.IsOfAConnector(half.DataSource) || V4TreatmentChanges.IsOfAConnector(written.DataSource))),
+        .. DeletedHalves(copies).Where(half => half.Key != (written.LegacyId ?? written.RecordId?.ToString())
+            || V4TreatmentChanges.IsOfAConnector(half.DataSource) || V4TreatmentChanges.IsOfAConnector(written.DataSource)),
     ];
+
+    private static IEnumerable<V4TreatmentChanges.Row> DeletedHalves(LinkedCopies? copies) =>
+        (copies?.DeletedRows ?? []).Where(half => HiddenTreatmentCopies.IsDose(half.Record) && !copies!.DeletedCopies.Contains(half.Id));
 
     /// <summary>Forgets what earlier writes of the scope did, so <see cref="WrittenCopies"/> answers for the write that follows.</summary>
     /// <returns><see cref="OverlappingWrites.Begin"/>.</returns>
@@ -1873,7 +1875,8 @@ internal class TreatmentService : ITreatmentService
             && (deletion.LeftHidden
                 ?? await ReadingForUpstreamAsync(store => store.GetByIdAsync(leftId, CancellationToken.None))) is { } left)
             await SendUpdatedUpstreamAsync(
-                left, copies, TakenOutOf(left, copies), NoGroups, began, byRow: V4TreatmentChanges.IsOfAConnector(left.DataSource));
+                left, copies, deletion.LeftHidden is null ? TakenOutOf(left, copies) : [.. DeletedHalves(copies)], NoGroups, began,
+                byRow: deletion.LeftHidden is not null || V4TreatmentChanges.IsOfAConnector(left.DataSource));
 
         return true;
     }

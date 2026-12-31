@@ -934,8 +934,24 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
         await DeleteAsync(deleted, byPerson: false);
         await LinkAsync("bolus", own, carried);
 
-        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsWithADocumentAsync([own.Id, carried.Id, unsent.Id, deleted.Id]))
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsInTheirDocumentAsync([own.Id, carried.Id, unsent.Id, deleted.Id]))
             .Should().Equal(own.Id);
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData(Sent, true)]
+    [InlineData(Sent + " " + WriteBackFingerprint.UnsentHalf, false)]
+    public async Task A_dose_is_not_in_its_document_once_the_other_half_went_alone(string? ofCarbs, bool isIn)
+    {
+        var bolus = BolusFrom("app", "app-1");
+        var carbs = new CarbIntakeEntity
+        {
+            Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, LegacyId = "app-1", DataSource = "app", WriteBackSentFingerprint = ofCarbs,
+        };
+        await StoreAsync(bolus, carbs);
+
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsInTheirDocumentAsync([bolus.Id])).Contains(bolus.Id).Should().Be(isIn);
     }
 
     [Fact]
@@ -966,20 +982,11 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
             await LinkAsync("bolus", row, other);
         if (beside == "a pulled dose")
         {
-            await using var linked = Context();
-            await linked.LinkedRecords.Where(l => l.RecordId == other.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.DataSource, DataSources.NightscoutConnector));
+            await using var db = Context();
+            await db.LinkedRecords.Where(l => l.RecordId == other.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.DataSource, DataSources.NightscoutConnector));
         }
 
-        var carbs = new CarbIntakeEntity
-        {
-            Id = Guid.CreateVersion7(), Timestamp = Now.UtcDateTime, Carbs = 30, LegacyId = "app-1", DataSource = "app",
-            WriteBackSentFingerprint = $"{Sent} {WriteBackFingerprint.UnsentHalf}",
-        };
-        await StoreAsync(carbs);
-        await using (var db = Context())
-            await db.CarbIntakes.Where(c => c.Id == carbs.Id).ExecuteUpdateAsync(u => u.SetProperty(c => c.DeletedAt, Now.UtcDateTime));
-
-        (await DeletedAsync(carbs)).Should().ContainSingle().Which.LiveHalfHasNoOther.Should().Be(alone);
+        (await new DecomposedTreatmentKeys(Contexts(), _time).GetRowsOnlyTheirDocumentHoldsAsync([row.Id])).Contains(row.Id).Should().Be(alone);
     }
 
     [Fact]

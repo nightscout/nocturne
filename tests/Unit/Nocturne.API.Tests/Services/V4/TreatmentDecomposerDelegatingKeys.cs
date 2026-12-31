@@ -26,11 +26,14 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
         => keys.GetConnectorsOwnRowsAsync(rowIds, ct);
 
-    public virtual Task<IReadOnlySet<Guid>> GetRowsWithADocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
-        => keys.GetRowsWithADocumentAsync(rowIds, ct);
+    public virtual Task<IReadOnlySet<Guid>> GetRowsInTheirDocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetRowsInTheirDocumentAsync(rowIds, ct);
 
     public virtual Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
         => keys.GetSentDeletedRowsAsync(rowIds, ct);
+
+    public virtual Task<IReadOnlySet<Guid>> GetRowsOnlyTheirDocumentHoldsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetRowsOnlyTheirDocumentHoldsAsync(rowIds, ct);
 
     public virtual Task<IReadOnlySet<Guid>> GetDeletedRowsWithADocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
         => keys.GetDeletedRowsWithADocumentAsync(rowIds, ct);

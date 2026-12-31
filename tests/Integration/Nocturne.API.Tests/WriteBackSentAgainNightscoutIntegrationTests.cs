@@ -318,52 +318,70 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((behind == "pump" ? 2 : 4, grams));
     }
 
-    /// <summary>Somebody deletes the meal's document in Nightscout, and an edit in Nocturne still gets there.</summary>
+    /// <summary>
+    /// Somebody deletes the meal's document in Nightscout, and what is changed in Nocturne still gets there. The insulin
+    /// comes back with it only when no other document has it.
+    /// </summary>
     [Theory]
-    [InlineData("pump")]
-    [InlineData("app")]
-    [InlineData("pulled and pump")]
-    public async Task AnEditOfAHiddenMeal_ArrivesWhenItsDocumentIsGone(string behind)
+    [MemberData(nameof(ChangesOfAMealWhoseDocumentIsGone))]
+    public async Task AChangeOfAHiddenMeal_ArrivesWithoutASecondDose_WhenItsDocumentIsGone(string behind, string change)
     {
         await HideTheNextMealAsync(behind);
         var others = (await TreatmentsUpstreamAsync()).Select(d => d["_id"]!.ToString()).ToHashSet();
-        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+        await UploadAsync("v1 POST", And(MealOfALoop(MongoObjectId.NewObjectId()), d => d["notes"] = "lunch"));
         var own = (await TreatmentsUpstreamAsync()).Select(d => d["_id"]!.ToString()).Single(id => !others.Contains(id));
         (await Nightscout.Client.DeleteAsync($"/api/v1/treatments/{own}")).EnsureSuccessStatusCode();
+
+        if (change == "edit")
+        {
+            await EditCarbsAsync(await OneV4Async(Carbs), 40);
+            await AssertHeldAsync(40);
+            await SyncAsync();
+            await EditCarbsAsync(await OneV4Async(Carbs), 50);
+            await AssertHeldAsync(50);
+        }
+        else if (change == "note")
+        {
+            await EditNoteAsync("late lunch");
+            await AssertHeldAsync(30);
+        }
+        else
+        {
+            await DeleteAsync(change == "v4 delete"
+                ? $"/api/v4/{Carbs}/{(string)(await OneV4Async(Carbs))["id"]!}"
+                : $"/api/v1/treatments/{(string)(await StoredAsync(Treatments)).Single(d => DoseOf(d).Carbs > 0)["_id"]!}");
+            await AssertHeldAsync(0);
+        }
+
+        async Task AssertHeldAsync(double carbs)
+        {
+            var held = await HeldAsync();
+            (held.Sum(d => d.Insulin), held.Sum(d => d.Carbs)).Should().Be((2, carbs));
+        }
+    }
+
+    public static IEnumerable<object[]> ChangesOfAMealWhoseDocumentIsGone() =>
+        Cross(["pump", "app", "pulled and pump"], ["edit", "note", "v1 delete", "v4 delete"]);
+
+    /// <summary>The carbs have a pulled copy and the dose has none, so the carbs would be left to that copy.</summary>
+    [Fact]
+    public async Task AnEditOfTheCarbsOfAHiddenMeal_BesideAPulledCopyOfThoseCarbs_GoesToTheDocumentOfTheMeal()
+    {
+        await WriteUpstreamAsync(Treatments, And(Uploaded(2, 30), d =>
+        {
+            d["eventType"] = "Carb Correction";
+            d.Remove("insulin");
+        }));
+        await SyncAsync();
+        await ReportFromPumpAsync(2);
+        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
+        (await HeldAsync()).Should().BeEquivalentTo([(0d, 30d), (2d, 30d)]);
 
         foreach (var grams in new[] { 40, 50 })
         {
             await EditCarbsAsync(await OneV4Async(Carbs), grams);
-            (await HeldAsync()).Sum(d => d.Carbs).Should().Be(grams);
-            await SyncAsync();
+            (await HeldAsync()).Should().BeEquivalentTo([(0d, 30d), (2d, (double)grams)]);
         }
-
-        (await HeldAsync()).Should().Contain((2, 50));
-    }
-
-    /// <summary>Nightscout has a document of each app's, and an edit goes to that of the meal, also when no pump hides it.</summary>
-    [Theory]
-    [InlineData("v1")]
-    [InlineData("v4")]
-    public async Task AnEditOfAMealBesideAPulledCopyOfItsDose_GoesToTheDocumentOfTheMeal(string over)
-    {
-        await WriteUpstreamAsync(Treatments, Uploaded(2));
-        await SyncAsync();
-        await UploadAsync("v1 POST", MealOfALoop(MongoObjectId.NewObjectId()));
-        (await HeldAsync()).Should().BeEquivalentTo([(2d, 0d), (2d, 30d)]);
-
-        if (over == "v4")
-        {
-            await EditCarbsAsync(await OneV4Async(Carbs), 40);
-        }
-        else
-        {
-            var served = (await StoredAsync(Treatments)).Single(d => DoseOf(d).Carbs > 0);
-            served["carbs"] = 40;
-            await SendAsync(AuthenticatedClient, HttpMethod.Put, "/api/v1/treatments", served);
-        }
-
-        (await HeldAsync()).Should().BeEquivalentTo([(2d, 0d), (2d, 40d)]);
     }
 
     /// <summary>The meal goes whole, as Nightscout got it, also when another app's document has the same dose.</summary>

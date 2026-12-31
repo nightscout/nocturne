@@ -96,7 +96,9 @@ public class V4TreatmentWritesTests
         _store.Setup(s => s.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyList<StoredTreatment> rows, CancellationToken _) =>
                 new TreatmentReadBack([.. rows.Select(row => Guid.Parse(row.Created.Id!)).Select(id => _hidden.Contains(id) ? null : _servedOtherwise.GetValueOrDefault(id) ?? ServedAs(id))], new HashSet<Guid>()));
-        _sent.Setup(s => s.GetRowsWithADocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+        _sent.Setup(s => s.GetRowsOnlyTheirDocumentHoldsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid>());
+        _sent.Setup(s => s.GetRowsInTheirDocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.Intersect(_withADocument).ToHashSet());
         _sent.Setup(s => s.GetDeletedRowsWithADocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((IReadOnlyCollection<Guid> ids, CancellationToken _) => ids.ToHashSet());
@@ -467,11 +469,14 @@ public class V4TreatmentWritesTests
 
     /// <summary>Reads serve another copy of the bolus, and the document of the meal holds it, or never did.</summary>
     [Theory]
-    [InlineData(true, null, 4d)]
-    [InlineData(false, DataSources.NightscoutConnector, 4d)]
-    [InlineData(false, null, null)]
-    public async Task AnEditOfTheCarbsOfAHiddenBolus_SendsTheMealWhole_WhenItsDocumentHoldsIt(bool sent, string? source, double? insulin)
+    [InlineData(true, null, true, 4d)]
+    [InlineData(true, null, null, 4d)]
+    [InlineData(true, null, false, null)]
+    [InlineData(false, DataSources.NightscoutConnector, true, 4d)]
+    [InlineData(false, null, true, null)]
+    public async Task AnEditOfTheCarbsOfAHiddenBolus_SendsTheMealWhole_WhenItsDocumentHoldsIt(bool sent, string? source, bool? isThere, double? insulin)
     {
+        _upstream.Setup(u => u.HoldsAsync("meal", It.IsAny<CancellationToken>())).ReturnsAsync(isThere);
         var carbs = Carbs(source);
         (_bolus.LegacyId, carbs.LegacyId, _bolus.DataSource) = ("meal", "meal", source);
         _servedOtherwise[carbs.Id] = LegacyTreatmentTables.AssembleWritten([carbs])[0];

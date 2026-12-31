@@ -237,11 +237,11 @@ internal sealed class V4TreatmentWrites(
         KeepTouched(rows, changes);
         var connectors = (await sentRecords.GetConnectorsOwnRowsAsync([.. rows.Select(r => r.Id)], ct))
             .Where(id => !changes.Written.ContainsKey(id)).Union(changes.HeldElsewhere.Keys).ToHashSet();
-        var served = await WithHiddenMealsAsync(rows, await ServedAsync(rows, ct), changes, ct);
+        var served = await WithHiddenMealsAsync(to, rows, await ServedAsync(rows, ct), changes, ct);
         var hidden = rows.Where((row, at) => served[at] is null && row.Model == typeof(Bolus)).Select(row => row.Id).ToHashSet();
         var whole = Parts(rows, served);
         var (parts, unsure) = await ApartAsync(to, WithoutConnectorsHalves(whole, changes, connectors), changes, ct);
-        var outgoing = await WithBesideAsync(await OnePerDocumentAsync(await ToWriteAsync(OnePerKey(parts), rows, changes, ct), ct), ct);
+        var outgoing = await WithBesideAsync(await OnePerDocumentAsync(await ToWriteAsync(OnePerKey(parts), rows, changes, ct), changes, ct), ct);
         var partsTakenAway = changes.Deleted.Values.Where(IsExtended).ToList();
         List<Row> takenBack = changes.AreTakenBack ? [.. changes.Deleted.Values] : [];
         var kept = changes.AreTakenBack ? await KeepReportedAsync(rows, changes, ct) : [];
@@ -255,6 +255,7 @@ internal sealed class V4TreatmentWrites(
             // later send of its dose take the place of that document.
             document.Treatment.CarriedRows =
                 [.. document.Rows.Where(r => r.Model != typeof(BolusCalculation) || r.Key == document.Key).Select(r => r.Id)];
+            document.Treatment.StaysUnderItsId = document.Rows.Any(r => changes.OnItsOwnDocument.ContainsKey(r.Id));
             document.Treatment.IsHalfOfItsId =
                 rows.Any(r => (connectors.Contains(r.Id) || hidden.Contains(r.Id)) && r.Key == document.Key && document.Rows.All(carried => carried.Id != r.Id));
         }
@@ -574,7 +575,7 @@ internal sealed class V4TreatmentWrites(
     /// (<see cref="IWriteBackSentRecords.GetHeldCopyKeyAsync"/>) in place of what else would be written there: that
     /// document is of the same dose, and the second write would take out what only the first holds.
     /// </summary>
-    private async Task<List<Outgoing>> OnePerDocumentAsync(List<Outgoing> outgoing, CancellationToken ct)
+    private async Task<List<Outgoing>> OnePerDocumentAsync(List<Outgoing> outgoing, V4TreatmentChanges changes, CancellationToken ct)
     {
         if (outgoing.Count < 2)
             return outgoing;
@@ -585,7 +586,7 @@ internal sealed class V4TreatmentWrites(
             if (dose.Rows.FirstOrDefault(row => row.Model == typeof(Bolus) && row.LegacyId == dose.Key) is not { } bolus
                 || await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is not { } held
                 || one.Find(other => other != dose && other.Key == held) is not { } same || !one.Contains(dose)
-                || await HasItsOwnDocumentAsync(bolus.Id, ct))
+                || changes.OnItsOwnDocument.ContainsKey(bolus.Id))
                 continue;
 
             one.Remove(same);
@@ -596,9 +597,6 @@ internal sealed class V4TreatmentWrites(
 
         return one;
     }
-
-    private async Task<bool> HasItsOwnDocumentAsync(Guid row, CancellationToken ct) =>
-        (await sentRecords.GetRowsWithADocumentAsync([row], ct)).Contains(row);
 
     /// <summary>
     /// <paramref name="outgoing"/> with each document of a dose that was sent as a temp basal, an exercise or another event
@@ -943,7 +941,7 @@ internal sealed class V4TreatmentWrites(
     /// Without its bolus the rest of it would go to a document of its own, and count twice.
     /// </summary>
     private async Task<IReadOnlyList<Treatment?>> WithHiddenMealsAsync(
-        IReadOnlyList<Row> rows, IReadOnlyList<Treatment?> served, V4TreatmentChanges changes, CancellationToken ct)
+        ITreatmentUpstream to, IReadOnlyList<Row> rows, IReadOnlyList<Treatment?> served, V4TreatmentChanges changes, CancellationToken ct)
     {
         var whole = served.ToArray();
         for (var i = 0; i < rows.Count; i++)
@@ -969,6 +967,7 @@ internal sealed class V4TreatmentWrites(
                 if (meal.Count < 2 && !hasLostAHalf && !rows.Any(row => row.Id != bolus.Id && row.Key == bolus.Key))
                     continue;
 
+                changes.OnItsOwnDocument.TryRemove(bolus.Id, out _);
                 if (!await sentRecords.IsWrittenOntoAsync(bolus.Key, ct)
                     && (await sentRecords.GetSentRowsAsync([bolus.Id], ct)).Contains(bolus.Id)
                     && await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct) is not null)
@@ -1005,15 +1004,27 @@ internal sealed class V4TreatmentWrites(
 
         async Task<bool> IsInTheDocumentOfItsMealAsync(Row bolus, Guid? carbs)
         {
-            if (DataSources.IsNightscoutConnector(bolus.DataSource))
-                return true;
-
-            // An app sent the meal to both sites, and the edit goes onto the document it sent to the other.
             var held = await sentRecords.GetHeldCopyKeyAsync(bolus.Id, ct);
-            if (held is not null && carbs is { } ofIt && await sentRecords.GetHeldCopyKeyAsync(ofIt, ct) == held)
-                return true;
+            var isNowhereElse = (await sentRecords.GetRowsOnlyTheirDocumentHoldsAsync([bolus.Id], ct)).Contains(bolus.Id);
+            var ofCarbs = carbs is { } half ? await sentRecords.GetHeldCopyKeyAsync(half, ct) : null;
+            if (!DataSources.IsNightscoutConnector(bolus.DataSource))
+            {
+                // An app sent the meal to both sites, and the edit goes onto the document it sent to the other.
+                if (held is not null && ofCarbs == held)
+                    return true;
+                if (!isNowhereElse && !(await sentRecords.GetRowsInTheirDocumentAsync([bolus.Id], ct)).Contains(bolus.Id))
+                    return false;
+            }
 
-            return await HasItsOwnDocumentAsync(bolus.Id, ct);
+            var isBesideACopy = held is not null || ofCarbs is not null;
+            if (isNowhereElse && !isBesideACopy)
+                return true;
+            // Somebody can have deleted it there, to leave the dose once.
+            if (await to.HoldsAsync(bolus.Key, ct) == false)
+                return isNowhereElse;
+            if (isBesideACopy)
+                changes.OnItsOwnDocument[bolus.Id] = 0;
+            return true;
         }
 
         static bool Carries(Treatment treatment, Row row) =>

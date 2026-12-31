@@ -668,16 +668,25 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
 
     /// <inheritdoc />
     /// <remarks>Read past the history clamp of the writer, who names the rows.</remarks>
-    public async Task<IReadOnlySet<Guid>> GetRowsWithADocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    public async Task<IReadOnlySet<Guid>> GetRowsInTheirDocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
     {
         if (rowIds.Count == 0)
             return new HashSet<Guid>();
 
         await using var db = await contexts.CreateAsync(ct);
-        return await db.WriteWithHistoryClampLiftedAsync(
-            async token => (await KeptSendsAsync(db, [.. rowIds], deleted: false, byPerson: null, token))
-                .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).Select(send => send.Id).ToHashSet(),
-            ct);
+        return await db.WriteWithHistoryClampLiftedAsync(InTheirDocumentAsync, ct);
+
+        async Task<IReadOnlySet<Guid>> InTheirDocumentAsync(CancellationToken token)
+        {
+            var own = (await KeptSendsAsync(db, [.. rowIds], deleted: false, byPerson: null, token))
+                .Where(send => WriteBackFingerprint.OwnSendAccepted(send.Kept)).ToList();
+            var forms = LegacyIdCase.LookupForms(own.Select(send => send.LegacyId).OfType<string>());
+            var withoutThem = new HashSet<string?>();
+            foreach (var table in DecomposedTreatmentTables.All)
+                withoutThem.UnionWith((await table.KeptSendsUnderAsync(db, forms, token)).Where(send => send.IsOfThisHalfAlone).Select(send => LegacyIdCase.Stored(send.LegacyId)));
+            return own.Where(send => send.IsOfThisHalfAlone || send.LegacyId is null || !withoutThem.Contains(LegacyIdCase.Stored(send.LegacyId)))
+                .Select(send => send.Id).ToHashSet();
+        }
     }
 
     /// <inheritdoc />
@@ -984,9 +993,17 @@ public sealed class DecomposedTreatmentKeys(INocturneDbContextFactory contexts, 
             .ToHashSet();
     }
 
-    /// <summary>
-    /// Those of <paramref name="ids"/> upstream accepted a document of, and whose dose no other live copy has a document of.
-    /// </summary>
+    /// <inheritdoc />
+    /// <remarks>Read past the history clamp of the writer, who is told nothing of the copies.</remarks>
+    public async Task<IReadOnlySet<Guid>> GetRowsOnlyTheirDocumentHoldsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        if (rowIds.Count == 0)
+            return new HashSet<Guid>();
+
+        await using var db = await contexts.CreateAsync(ct);
+        return await db.WriteWithHistoryClampLiftedAsync(token => OnlyTheirDocumentHoldsAsync(db, [.. rowIds], token), ct);
+    }
+
     private static async Task<HashSet<Guid>> OnlyTheirDocumentHoldsAsync(NocturneDbContext db, Guid[] ids, CancellationToken ct)
     {
         var links = await DuplicateGroupPrimaries.GroupLinksAsync(db, LinkedTypes, ids, ct);
