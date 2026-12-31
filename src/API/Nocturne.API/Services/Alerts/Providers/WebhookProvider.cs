@@ -58,7 +58,7 @@ internal sealed class WebhookProvider(
     {
         var urls = UrlsOf(destination);
 
-        var failures = await webhookSender.SendAsync(urls, payloadJson, Decrypt(encryptedSecret), ct);
+        var failures = await webhookSender.SendAsync(urls, payloadJson, Decrypt(encryptedSecret), what, ct);
 
         if (failures.Count > 0)
         {

@@ -395,10 +395,14 @@ export class RealtimeStore {
 
   /**
    * True when the server says the reader may not see this list, so that it is empty whether or not
-   * there are rows. The server's answer decides it, never the reader's scopes.
+   * there are rows. The server's answer decides it, never the reader's scopes: its refusal of the
+   * list, or for glucose what it told the layout, as this store then does not run ({@link
+   * readsLiveData}).
    */
   readRefused(list: RowList | "trackers"): boolean {
-    return list === "trackers" ? this.trackerAccess === "withheld" : this.lists[list].refused;
+    if (list === "trackers") return this.trackerAccess === "withheld";
+    if (list === "glucose" && !this.readsLiveData()) return true;
+    return this.lists[list].refused;
   }
 
   /**
@@ -492,6 +496,7 @@ export class RealtimeStore {
       if (answer === null) return this.markFailed("therapyState");
       this.currentReservoir = answer.state?.reservoir ?? null;
       this.currentLinkBatteryVoltage = answer.state?.linkBatteryVoltage ?? null;
+      this.reservoirMills = answer.state?.reservoirMills ?? null;
       this.pumpValuesMills = answer.state?.pumpValuesMills ?? null;
       this.sensorReadings = {
         transmitterBatteryPercent: answer.state?.transmitterBatteryPercent ?? null,
@@ -684,9 +689,12 @@ export class RealtimeStore {
   currentLinkBatteryVoltage = $state<number | null>(null);
 
   /**
-   * When the reservoir and the link battery were true, null when that is not known. They stay held
-   * while the pump is silent.
+   * When the reservoir was true, null when that is not known. It stays held while the pump is
+   * silent.
    */
+  reservoirMills = $state<number | null>(null);
+
+  /** When the link battery was true, as {@link reservoirMills}. */
   pumpValuesMills = $state<number | null>(null);
 
   /**

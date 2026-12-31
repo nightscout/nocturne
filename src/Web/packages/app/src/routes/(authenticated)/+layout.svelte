@@ -52,6 +52,8 @@
   import { toast } from "svelte-sonner";
   import { WELCOME_PARAM } from "#lib/components/members/welcome.js";
   import { page } from "$app/state";
+  import { DashboardOnPhone } from "#lib/hooks/is-mobile.svelte.js";
+  import { colorTheme } from "#lib/stores/appearance-store.svelte.js";
   import { lazyComponent } from "#lib/utils/lazy-component.svelte.js";
   import { warmEngineWhenDue } from "#lib/engine-warm.svelte.js";
   import { CoachMarkProvider, coachmark } from "@nocturne/coach";
@@ -152,6 +154,17 @@
     if (!tenantless && page.url.searchParams.has(WELCOME_PARAM)) joinWelcome.open = true;
   });
   let bannerStripHeight = $state(0);
+
+  const onPhone = new DashboardOnPhone(() => page.data.wideWindow);
+  // On a phone the field of the dashboard is its header, with the menu button in it (+page.svelte).
+  const fieldOnTop = $derived(
+    page.route.id === "/(authenticated)" &&
+      !tenantless &&
+      colorTheme.current !== "nightscout" &&
+      onPhone.current
+  );
+  /** The page did not render, and neither did its field. */
+  let pageFailed = $state(false);
 
   const importWatcher = createImportWatcher({
     ended: (state, status) => {
@@ -333,14 +346,17 @@
       tenantless={data.tenantless}
       tenantTargets={data.tenantTargets}
     />
-    <!-- --app-sticky-top is the top of the usable viewport below the app chrome (the visible
-         MobileHeader on a phone, where the banner strip scrolls away; the banner strip from md);
-         page-level sticky bars pin to it with the header's 300ms transition. -->
+    <!-- --app-chrome-top is the lower edge of the app chrome (the visible MobileHeader on a phone,
+         where the banner strip scrolls away; the banner strip from md). The glucose bar of the
+         dashboard pins to it (followScroll). --app-sticky-top is the top of the usable viewport
+         below both; page-level sticky bars pin to it with the header's 300ms transition. -->
     <Sidebar.Inset
-      class="min-w-0 [--app-sticky-top:var(--mobile-header-offset,0px)] md:[--app-sticky-top:var(--app-banner-height)]"
+      class="min-w-0 [--app-chrome-top:var(--mobile-header-offset,0px)] [--app-sticky-top:calc(var(--app-chrome-top)+var(--glucose-bar-height,0px))] md:[--app-chrome-top:var(--app-banner-height)]"
       style="--app-banner-height: {bannerStripHeight}px"
     >
-      <MobileHeader />
+      {#if !fieldOnTop || pageFailed}
+        <MobileHeader />
+      {/if}
       <div class="@container z-40 md:sticky md:top-0" bind:offsetHeight={bannerStripHeight}>
         {#if data.isDemo}
           <DemoBanner
@@ -390,7 +406,7 @@
         {#if joinWelcome.component}
           <joinWelcome.component />
         {/if}
-        <svelte:boundary>
+        <svelte:boundary onerror={() => (pageFailed = true)}>
           {@render children()}
 
           {#snippet failed(e, reset)}
@@ -413,7 +429,15 @@
                     >{stack}</pre>
                 {/if}
                 <div class="flex gap-2">
-                  <Button variant="outline" onclick={reset}>Retry</Button>
+                  <Button
+                    variant="outline"
+                    onclick={() => {
+                      pageFailed = false;
+                      reset();
+                    }}
+                  >
+                    Retry
+                  </Button>
                   <Button variant="ghost" href="/">Go home</Button>
                 </div>
               </Card.Content>

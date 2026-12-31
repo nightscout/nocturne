@@ -532,8 +532,8 @@ public class CarbIntakeRepository : SyncUpsertRepositoryBase<CarbIntake, CarbInt
             return retiredAt;
         }
 
-        public override Task AnnounceAsync(NocturneDbContext ctx, WriteOrigin origin, CancellationToken ct) =>
-            row.AnnounceAsync(ctx, origin, ct);
+        public override Task AnnounceAsync(WriteOrigin origin, CancellationToken ct) =>
+            row.AnnounceAsync(origin, ct);
     }
 
     public async Task RecordRemovalAsync(int count, string scope, CancellationToken ct = default)

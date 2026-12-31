@@ -36,6 +36,9 @@ const histogram = (from: number, to: number) => ({
   counts: Array.from({ length: Math.round((to - from) * 10) + 1 }, (_, i) => 90 - Math.abs(40 - i)),
 });
 
+/** A first device whose name takes three lines of a phone at its full size. */
+const LONG_NAME = "FreeStyle Libre 3 Plus";
+
 /** The payloads, with the most words and the largest numbers a full year gives. */
 const FULLEST: Partial<Record<WrappedSlideKind, Partial<WrappedSlide>>> = {
   [K.Readings]: { readings: { count: 105_120 } },
@@ -89,14 +92,14 @@ const FULLEST: Partial<Record<WrappedSlideKind, Partial<WrappedSlide>>> = {
   [K.Lineup]: {
     lineup: {
       devices: [
-        "Dexcom G7",
-        "Omnipod DASH",
+        LONG_NAME,
+        "Omnipod 5 Controller",
+        "Medtronic MiniMed 780G",
+        "Contour Next One Meter",
+        "Dexcom G7 Receiver",
+        "Garmin Venu 3 Music",
+        "Apple Watch Ultra 2",
         "Trio",
-        "Contour Next One",
-        "Garmin Venu 3",
-        "FreeStyle Libre 3",
-        "Medtronic 780G",
-        "Apple Health",
       ].map((name) => ({ name })),
       since: "2024-02-04",
     },
@@ -267,8 +270,6 @@ function misfits(slide: Element): string[] {
   return out;
 }
 
-const LONG_NAME = "FreeStyle Libre 3 Plus";
-
 /** What else the dawn chapters can hold, with their words further down. */
 const MORE_AT_DAWN = [
   { chapter: "Growth", growth: { figure: WrappedGrowthFigure.Gmi, from: 7.4, to: 6.8 } },
@@ -317,8 +318,6 @@ async function hardToRead(chapters: string[], width: number, height: number, lon
   await page.viewport(width, height);
   const slides = [...story.slides!, ...MORE_AT_DAWN]
     .filter((slide) => chapters.includes(slide.chapter!))
-    // Eight devices under a name of three lines do not fit a screen this low.
-    .filter((slide) => height > 650 || slide.lineup?.devices?.[0]?.name !== LONG_NAME)
     .sort((a, b) => chapters.indexOf(a.chapter!) - chapters.indexOf(b.chapter!));
   await render(PublicStory, {
     // The cover names the chapters of the whole story.
@@ -399,6 +398,7 @@ const SCREENS = [
   ["held sideways, large", 932, 430],
   ["split, nearly as tall as wide", 667, 500],
   ["in a low window", 1280, 540],
+  ["in a laptop's window", 1280, 580],
   ["upright", 375, 667],
   ["upright, small", 360, 640],
   ["upright, small, with the browser's bars", 375, 553],

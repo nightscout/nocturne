@@ -26,8 +26,8 @@
 
   const glucose = displayedGlucose(realtimeStore);
 
-  // This header is the glucose surface on a phone unless the Current Glucose widget is showing —
-  // CurrentBGDisplay hides itself below @md — so it carries the same stale/disconnected states.
+  // This header is the glucose surface of a phone, so it carries the same stale and disconnected
+  // states. The dashboard has its field in place of it.
   const value = $derived(glucose.value);
   const lastUpdated = $derived(realtimeStore?.lastUpdated ?? null);
   const tileVariant = $derived(getGlucoseTileVariant(glucose.status));

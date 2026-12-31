@@ -176,6 +176,12 @@ public interface IPumpSnapshotRepository : ILegacyKeyedRepository<PumpSnapshot>,
     Task<PumpSnapshot?> GetLatestFromPumpAsync(DateTime? asOf, CancellationToken ct = default);
 
     /// <summary>
+    /// The newest snapshot that <see cref="CareLinkLevels.MayStandFor"/> <paramref name="snapshot"/>, which leaves
+    /// <paramref name="level"/> out, or <c>null</c> when none does.
+    /// </summary>
+    Task<PumpSnapshot?> GetLastWithLevelAsync(PumpSnapshot snapshot, PumpLevel level, CancellationToken ct = default);
+
+    /// <summary>
     /// Returns the timestamp of the most recent <see cref="PumpSnapshot"/> for the current tenant,
     /// optionally scoped to a single connector data source, or <c>null</c> if none is at or before
     /// <paramref name="notAfter"/>. When <paramref name="source"/> is non-null, only snapshots with a matching

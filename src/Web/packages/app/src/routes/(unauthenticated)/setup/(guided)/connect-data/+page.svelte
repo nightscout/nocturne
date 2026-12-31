@@ -164,5 +164,6 @@
     {setupResponse}
     onBack={backToSelection}
     onConnected={backToHub}
+    continueLabel="Back to setup"
   />
 {/if}

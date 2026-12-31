@@ -105,6 +105,21 @@ public class MigrationControllerUrlTests
             });
 
     [Theory]
+    [InlineData("https://ns.example")]
+    [InlineData(null)]
+    public async Task GetHistory_compares_the_runs_with_the_saved_address(string? saved)
+    {
+        if (saved is not null)
+            ConnectorUrl(saved);
+        MigrationJobInfo[] runs = [new() { Id = Guid.CreateVersion7(), Mode = MigrationMode.Api, CreatedAt = DateTime.UtcNow }];
+        _migrations.Setup(m => m.GetHistoryAsync(It.IsAny<Guid>(), saved, It.IsAny<CancellationToken>())).ReturnsAsync(runs);
+
+        var history = await Controller().GetHistory(CancellationToken.None);
+
+        history.Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeSameAs(runs);
+    }
+
+    [Theory]
     [InlineData(30, true)]
     [InlineData(0, false)]
     public async Task StartFromConnector_imports_the_history_the_connector_is_set_to(int historyDays, bool bounded)

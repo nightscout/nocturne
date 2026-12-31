@@ -62,7 +62,10 @@ public sealed class LegacyAlarmSnoozeStore(TimeProvider timeProvider)
     }
 
     private static (Guid TenantId, int Level, string Group) Key(Guid tenantId, int level, string group) =>
-        (tenantId, level, ColumnText.Fit(group, MaxGroupLength));
+        (tenantId, level, GroupKey(group));
+
+    /// <summary>A group as the stores of v2 alarms compare it.</summary>
+    internal static string GroupKey(string group) => ColumnText.Fit(group, MaxGroupLength);
 
     private void MakeRoom(Guid tenantId, DateTimeOffset now)
     {

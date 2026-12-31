@@ -2,7 +2,7 @@ import { render } from "vitest-browser-svelte";
 import type { ComponentProps } from "svelte";
 import { page } from "vitest/browser";
 import { flushSync } from "svelte";
-import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi, onTestFinished } from "vitest";
 import { GlucoseStatus } from "@nocturne/api-client";
 import { remoteCommand, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
@@ -289,6 +289,19 @@ describe("authenticated layout", () => {
       expect(stripOf().getBoundingClientRect().top).toBe(0);
       expect(barTop()).toBeCloseTo(stripOf().getBoundingClientRect().height, 0);
     });
+
+    it.each([360, 1024])("keeps a sticky bar below the glucose bar, %i px wide", async (width) => {
+      await page.viewport(width, 700);
+      await renderWithBackupPrompt();
+      window.scrollTo(0, 1000);
+      await vi.waitFor(() => expect(window.scrollY).toBeGreaterThan(500));
+      const without = barTop();
+      document.documentElement.style.setProperty("--glucose-bar-height", "44px");
+      onTestFinished(() => {
+        document.documentElement.style.removeProperty("--glucose-bar-height");
+      });
+      expect(barTop()).toBeCloseTo(without + 44, 0);
+    });
   });
 
   describe("sidebar", () => {
@@ -367,6 +380,7 @@ describe("authenticated layout", () => {
     unmount();
 
     appState.page.url = new URL("http://localhost/?welcome=1") as typeof appState.page.url;
+    appState.page.shallow = null;
     Object.assign(appState.page.data, { effectivePermissions: ["glucose.read"] });
     await render(AuthenticatedLayoutHarness, {
       props: { data: layoutData({ tenantless: false }) },

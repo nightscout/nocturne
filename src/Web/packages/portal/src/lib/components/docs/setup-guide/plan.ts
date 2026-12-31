@@ -82,6 +82,8 @@ export interface PlanStep {
   readonly id: string;
   readonly kind: StepKind;
   readonly product?: ProductId;
+  /** Whose accounts the step makes, when the answers say it. */
+  readonly accounts?: readonly ProductId[];
   readonly followerApp?: string;
   /** What to prepare, for a `prepare` step. */
   readonly need?: NeedId;
@@ -206,6 +208,13 @@ function step(
 // A device and a follower app can have the id of a product.
 const ofApp = (id: string) => `app.${id}`;
 const ofDevice = (kind: "sensor" | "pump", id: string) => `${kind}.${id}`;
+
+/** One step invites all of these people. */
+const ACCOUNTS: readonly ProductId[] = ["member-account", "school-account"];
+
+/** The products of the answers that a step sets up. */
+export const setUpBy = ({ product: id, accounts }: PlanStep): readonly ProductId[] =>
+  accounts ?? (id ? [id] : []);
 
 const stepsOf = (id: ProductId): PlanStep[] =>
   product(id).steps.map((kind) => step(kind, [id], { product: id }));
@@ -337,7 +346,10 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
     });
   }
 
-  const views = withRole("view");
+  const accounts = inUse.filter((id) => ACCOUNTS.includes(id));
+  const views = unique(
+    withRole("view").map((id) => (accounts.includes(id) ? "member-account" : id))
+  );
   const listedApps = matrix.followerApps().map(({ id }) => id);
   const followerApps = (selections.followerApps ?? []).filter(
     (id) =>
@@ -354,7 +366,13 @@ export function planFor(selections: Selections, matrix: Matrix = pinnedMatrix): 
       )
     );
     if (handOver) steps.push(step("hand-over"));
-    if (views.length + steps.length > 0) return chapterOf("followers", views, { steps });
+    if (views.length + steps.length > 0) {
+      const draft = chapterOf("followers", views, { steps });
+      return {
+        ...draft,
+        steps: draft.steps?.map((s) => (s.product === "member-account" ? { ...s, accounts } : s)),
+      };
+    }
     // Nobody named a follower, and a Nightscout site can still have some.
     return fromNightscout ? chapterOf("followers", ["member-account"]) : null;
   }

@@ -100,7 +100,7 @@ export const DISPLAYS: Readonly<Record<PlaceId, readonly ProductId[]>> = {
 /** The way in that fits each kind of person, as the docs about sharing pair them. */
 export const PEOPLE = {
   family: "member-account",
-  school: "member-account",
+  school: "school-account",
   clinic: "guest-link",
 } as const satisfies Record<string, ProductId>;
 

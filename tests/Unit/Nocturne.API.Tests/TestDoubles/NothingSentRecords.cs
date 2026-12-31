@@ -18,6 +18,12 @@ internal sealed class NothingSentRecords : IWriteBackSentRecords
     public Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         GetSentRowsAsync(rowIds, ct);
 
+    public Task<IReadOnlySet<Guid>> GetRowsOnlyTheirDocumentHoldsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        GetSentRowsAsync(rowIds, ct);
+
+    public Task<IReadOnlySet<Guid>> GetDeletedRowsWithADocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
+        GetSentRowsAsync(rowIds, ct);
+
     public Task<IReadOnlySet<Guid>> GetConnectorsOwnRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         GetSentRowsAsync(rowIds, ct);
 
@@ -33,6 +39,9 @@ internal sealed class NothingSentRecords : IWriteBackSentRecords
 
     public Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         GetSentRowsAsync(rowIds, ct);
+
+    public Task<IReadOnlyList<TakenBackCopy>> GetCopiesOfTakenBackAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default) =>
+        Task.FromResult<IReadOnlyList<TakenBackCopy>>([]);
 
     public Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default) =>
         Task.FromResult<string?>(null);

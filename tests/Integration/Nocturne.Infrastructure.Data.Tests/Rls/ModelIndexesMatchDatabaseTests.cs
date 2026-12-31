@@ -76,7 +76,7 @@ public class ModelIndexesMatchDatabaseTests
               AND pg_get_indexdef(i.indexrelid, 1, true) IN ('"timestamp"', 'start_timestamp', 'placed_at', 'mills')
             """;
         var tables = TimeOrderedTables();
-        tables.Should().HaveCount(27, "the check covers every record table");
+        tables.Should().HaveCount(28, "the check covers every record table");
         command.Parameters.AddWithValue("tables", tables);
 
         var found = new List<string>();

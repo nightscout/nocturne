@@ -318,7 +318,7 @@ public class WidgetSummaryServiceStatusTests
 
     [Fact]
     public async Task TheCurrentReadingAlone_isNullWhenTheNewestHasNoValue() =>
-        (await NewService(Reading(0, minutesAgo: 1)).GetCurrentReadingAsync()).Should().BeNull();
+        (await NewService(Reading(0, minutesAgo: 1), Reading(110, minutesAgo: 6)).GetCurrentReadingAsync()).Should().BeNull();
 
     [Fact]
     public async Task TheHistoryBeforeThePrimaryReading_leavesOutReadingsWithoutAValue()

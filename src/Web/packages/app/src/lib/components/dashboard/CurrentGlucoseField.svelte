@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { ComponentProps } from "svelte";
+  import { onDestroy, type ComponentProps } from "svelte";
   import { getCurrentBatteryStatus } from "#lib/api/generated/batteries.generated.remote.js";
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import {
@@ -11,9 +11,15 @@
   import { glucoseFieldText } from "#lib/utils/glucose-field-text.svelte.js";
   import { glucoseReadingText } from "#lib/utils/glucose-reading-text.svelte.js";
   import GlucoseField from "./GlucoseField.svelte";
+  import type { ChartJoin } from "./chart-join.svelte.js";
   import { uploaderBattery } from "./uploader-battery.js";
 
-  const rest: Pick<ComponentProps<typeof GlucoseField>, "leading" | "class"> = $props();
+  interface Props extends Pick<ComponentProps<typeof GlucoseField>, "leading" | "class"> {
+    /** Told what the field shows, for the line that leaves it. */
+    join?: ChartJoin;
+  }
+
+  const { join, ...rest }: Props = $props();
 
   const realtimeStore = getRealtimeStore();
   const glucose = displayedGlucose(realtimeStore);
@@ -26,13 +32,21 @@
     glucoseFieldText({
       glucose,
       units,
-      loading: !realtimeStore.currentReadingLoaded,
+      loading: !realtimeStore.currentReadingLoaded && !glucose.readRefused,
       stale,
       disconnected,
       now: serverTime(realtimeStore.now),
       battery: uploaderBattery(battery.current),
     })
   );
+  const tone = $derived(text.tone);
+  const mills = $derived(glucose.mills);
+  const owner = {};
+  $effect.pre(() => {
+    join?.show({ tone, mills }, owner);
+  });
+  onDestroy(() => join?.leave(owner));
+
   const announcement = $derived(
     glucoseReadingText(
       glucose,

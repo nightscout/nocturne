@@ -915,6 +915,26 @@ public partial class CareLinkConnectorServiceTests
         publisher.Published.Should().ContainSingle().Which.Change.Mills.Should().Be(lastOldLevel);
     }
 
+    /// <summary>The captured reservoir change above, beside a battery that read 0 % in one upload between two full ones.</summary>
+    [Fact]
+    public async Task SyncDataAsync_ThroughUploadsThatReportZero_PublishesEachStatusWithoutThatLevel()
+    {
+        var store = new StoringConnectorPublisher();
+        var first = new DateTimeOffset(2026, 11, 30, 13, 47, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+        foreach (var (units, percent, minutes) in new[] { (51.8, 100, 0), (0, 0, 2), (280.1, 100, 6) })
+        {
+            var fixture = new ServiceFixture(
+                LevelsHandler(units, percent, first + minutes * 60_000L, "NG1234567H"), DeviceEventsOnlyConfiguration(), store: store);
+            fixture.Config.SyncDeviceStatus = true;
+            (await fixture.Service.SyncDataAsync(new SyncRequest(), fixture.Config, CancellationToken.None)).Success.Should().BeTrue();
+        }
+
+        store.Stored.Values.OfType<DeviceStatus>().OrderBy(s => s.Mills)
+            .Select(s => (s.Pump!.Reservoir, s.Pump.Battery!.Percent))
+            .Should().Equal((51.8, 100), (null, null), (280.1, 100));
+        store.Stored.Values.OfType<DeviceEvent>().Should().ContainSingle().Which.EventType.Should().Be(DeviceEventType.ReservoirChange);
+    }
+
     [Fact]
     public async Task SyncDataAsync_WithDeviceEventsSwitchedOff_PublishesNoReservoirChangeAndRemembersNoLevel()
     {
@@ -1081,6 +1101,7 @@ public partial class CareLinkConnectorServiceTests
     [InlineData("reservoir:level", 180, 178, null, null)]
     [InlineData("reservoir:level", 12, 300, null, DeviceEventType.ReservoirChange)]
     [InlineData("pump-battery:level", 50, null, 100, DeviceEventType.PumpBatteryChange)]
+    [InlineData("pump-battery:level", 0, null, 100, null)]
     public async Task SyncDataAsync_ComparesTheLevelWithTheOneAnEarlierReleaseStored(
         string key, int stored, int? units, int? batteryPercent, DeviceEventType? expected)
     {
@@ -1092,6 +1113,20 @@ public partial class CareLinkConnectorServiceTests
 
         (DeviceEventType, long)[] changes = expected is { } type ? [(type, FirstUpload)] : [];
         publisher.Published.Select(p => (p.Change.EventType, p.Change.Mills)).Should().Equal(changes);
+    }
+
+    [Theory]
+    [InlineData(25, true)]
+    [InlineData(100, false)]
+    public async Task SyncDataAsync_MeasuresTheRiseFromTheLevelStoredWithAZero(int levelBeforeZero, bool changed)
+    {
+        var publisher = new LevelRisePublisher();
+        await publisher.Store.SetVendorAsync("CareLink", "pump-battery:level", System.Text.Json.Nodes.JsonNode.Parse(
+            $$"""{"level": 0, "observedAt": {{FirstUpload}}, "pump": "NG1234567H", "levelBeforeZero": {{levelBeforeZero}}}"""));
+
+        await SyncAsync(publisher, 150, FirstUpload + FiveMinutes, batteryPercent: 100);
+
+        publisher.Published.Should().HaveCount(changed ? 1 : 0);
     }
 
     /// <summary>The captured swap of <see cref="CareLinkLevelRise.MinimumRisePercent"/>.</summary>
@@ -1133,6 +1168,98 @@ public partial class CareLinkConnectorServiceTests
         var (change, _) = publisher.Published.Should().ContainSingle().Subject;
         change.EventType.Should().Be(DeviceEventType.PumpBatteryChange);
         change.Mills.Should().Be(lastZero);
+    }
+
+    private static async Task<List<long>> BatteryChangeMinutesAsync(params (int Minute, int Percent)[] uploads)
+    {
+        var publisher = new LevelRisePublisher();
+        foreach (var (minute, percent) in uploads)
+            await SyncAsync(publisher, 150, FirstUpload + minute * 60_000L, batteryPercent: percent);
+
+        publisher.Published.Should().OnlyContain(p => p.Change.EventType == DeviceEventType.PumpBatteryChange);
+        return publisher.Published.Select(p => (p.Change.Mills - FirstUpload) / 60_000).ToList();
+    }
+
+    /// <summary>A zero between two readings of one high level is a gap in the uploads, however long it lasts.</summary>
+    [Theory]
+    [InlineData(100, 1, 100)]
+    [InlineData(100, 30, 100)]
+    [InlineData(75, 1, 100)]
+    [InlineData(55, 1, 92)]
+    public async Task SyncDataAsync_WhenTheBatteryReadsZeroBetweenTwoHighLevels_PublishesNothing(
+        int before, int zeros, int after)
+    {
+        (int, int)[] uploads =
+            [(0, before), .. Enumerable.Range(1, zeros).Select(i => (i * 5, 0)), (zeros * 5 + 5, after), (zeros * 5 + 10, after)];
+
+        (await BatteryChangeMinutesAsync(uploads)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheBatteryReadsZeroAgainAndAgain_PublishesNothing() =>
+        (await BatteryChangeMinutesAsync((0, 100), (5, 0), (10, 100), (15, 0), (20, 0), (25, 100))).Should().BeEmpty();
+
+    [Fact]
+    public async Task SyncDataAsync_WhenALowBatteryIsReplaced_PublishesTheChangeWithTheFirstHighReading() =>
+        (await BatteryChangeMinutesAsync((0, 25), (5, 25), (35, 25), (40, 100))).Should().Equal(35);
+
+    [Fact]
+    public async Task SyncDataAsync_WhenALowBatteryReadsZeroDuringItsSwap_PublishesTheChange() =>
+        (await BatteryChangeMinutesAsync((0, 50), (5, 0), (10, 100))).Should().Equal(5);
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheBatteryIsReplacedAfterAGapThatReadZero_PublishesOnlyTheRealChange() =>
+        (await BatteryChangeMinutesAsync((0, 75), (5, 0), (10, 75), (15, 50), (20, 100))).Should().Equal(15);
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheFirstReadingsAreZero_PublishesNothing() =>
+        (await BatteryChangeMinutesAsync((0, 0), (5, 0), (10, 100), (15, 100))).Should().BeEmpty();
+
+    /// <summary>
+    /// Uploads that stop for hours before the zeros or among them: the level before says whether the cell was
+    /// replaced, and the last zero says when.
+    /// </summary>
+    [Theory]
+    [InlineData(25, true)]
+    [InlineData(100, false)]
+    public async Task SyncDataAsync_WhenTheUploadsStopAroundTheZeros_StillComparesWithTheLevelBeforeThem(int before, bool changed)
+    {
+        long[] expected = changed ? [300] : [];
+
+        (await BatteryChangeMinutesAsync((0, before), (300, 0), (305, 100))).Should().Equal(expected);
+        (await BatteryChangeMinutesAsync((0, before), (5, 0), (300, 0), (305, 100))).Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheUploadsStopBetweenTheLastZeroAndTheHighReading_PublishesNothing() =>
+        (await BatteryChangeMinutesAsync((0, 25), (5, 0), (66, 100), (70, 100))).Should().BeEmpty();
+
+    /// <summary>The state is written only after the change, so a change that failed is offered again as itself.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenAChangeAfterAZeroIsRejected_OffersTheSameChangeNextSync()
+    {
+        var publisher = new LevelRisePublisher();
+        await SyncAsync(publisher, 150, FirstUpload, batteryPercent: 25);
+        await SyncAsync(publisher, 150, FirstUpload + FiveMinutes, batteryPercent: 0);
+        publisher.Accepts = false;
+        await SyncAsync(publisher, 150, FirstUpload + 2 * FiveMinutes, batteryPercent: 100);
+        publisher.Accepts = true;
+        await SyncAsync(publisher, 150, FirstUpload + 3 * FiveMinutes, batteryPercent: 100);
+
+        publisher.Published.Should().HaveCount(2);
+        publisher.Published.Select(p => p.Change.SyncIdentifier).Distinct().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenAnotherPumpReadsZeroFirst_PublishesNothing()
+    {
+        var publisher = new LevelRisePublisher();
+
+        await SyncAsync(publisher, 150, FirstUpload, batteryPercent: 25, serial: "PUMP-A");
+        await SyncAsync(publisher, 150, FirstUpload + FiveMinutes, batteryPercent: 0, serial: "PUMP-B");
+        await SyncAsync(publisher, 150, FirstUpload + 2 * FiveMinutes, batteryPercent: 100, serial: "PUMP-B");
+
+        publisher.Published.Should().BeEmpty();
     }
 
     /// <summary>The steps of one poll are independent: a reservoir change that fails stops neither.</summary>
@@ -1418,8 +1545,10 @@ public partial class CareLinkConnectorServiceTests
         await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
         var renamed = fixture.Secrets.ReadInto(new CareLinkConnectorConfiguration
         {
-            Username = "other@example.com", Server = "EU",
-            RefreshToken = "rotated-refresh-token", RefreshTokenUsername = "user@example.com",
+            Username = "other@example.com",
+            Server = "EU",
+            RefreshToken = "rotated-refresh-token",
+            RefreshTokenUsername = "user@example.com",
         });
 
         var result = await fixture.Service.SyncDataAsync(request, renamed, CancellationToken.None);

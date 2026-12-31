@@ -77,7 +77,8 @@ public class V4WriteScopeGatingTests
 
         /// <summary>
         /// The push tokens a connected app keeps for itself, held to its person and its grant in every query. They are no
-        /// record, and an app that only reads glucose needs them, so <c>glucose.read</c> and [RequireConnectedApp] admit it.
+        /// record, and an app that only reads glucose needs them, so <c>glucose.read</c> and [RequireConnectedApp] admit it. Turning a Live
+        /// Activity off needs no scope.
         /// </summary>
         public const string OwnPushToken = "the app's own push token, held to its person and grant";
 
@@ -311,6 +312,7 @@ public class V4WriteScopeGatingTests
             ["AppPushTokensController.RegisterAppPushToken"] = NotDataCategory.OwnPushToken,
             ["AppPushTokensController.UpdateAppPushToken"] = NotDataCategory.OwnPushToken,
             ["AppPushTokensController.RemoveAppPushToken"] = NotDataCategory.OwnPushToken,
+            ["AppPushTokensController.TurnOffLiveActivity"] = NotDataCategory.OwnPushToken,
 
             ["AlertsController.MarkSeen"] = NotDataCategory.AlertReceipt,
 

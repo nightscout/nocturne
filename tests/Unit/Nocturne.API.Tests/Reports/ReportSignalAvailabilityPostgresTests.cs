@@ -67,6 +67,24 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
     }
 
     [Fact]
+    public async Task Glucose_is_data_for_a_signal_only_with_a_value()
+    {
+        async Task<List<string>> SignalsOfAsync(Guid tenant)
+        {
+            await using var context = new NocturneDbContext(database.Options) { TenantId = tenant };
+            var factory = context.AsFactory();
+            var presence = await new ReportSignalAvailability(
+                    ReportSpecValidatorTests.Registry, factory, Repositories(factory), TimeProvider.System, Clock(TimeZoneInfo.Utc),
+                    Mock.Of<Nocturne.Core.Contracts.Analytics.IDataOverviewService>())
+                .ForRangeAsync(24, new HashSet<string>(Everything), false, CancellationToken.None);
+            return [.. presence.Signals.Where(s => s.State == ReportSignalAvailability.Data).Select(s => s.Signal)];
+        }
+
+        (await SignalsOfAsync(database.Valued)).Should().Contain(["glucose", "bgChecks", "meterGlucose"]);
+        (await SignalsOfAsync(database.Valueless)).Should().BeEmpty();
+    }
+
+    [Fact]
     public async Task A_lookback_estimate_is_available_without_recent_source_rows_but_not_with_clamped_history()
     {
         await using var context = new NocturneDbContext(database.Options) { TenantId = database.Tenant };
@@ -105,6 +123,12 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
         /// <summary>One reading at <see cref="At"/>, under a data exclusion span.</summary>
         public Guid Excluded { get; private set; }
 
+        /// <summary>A reading, a BG check and a finger stick at <see cref="At"/>, each without a value.</summary>
+        public Guid Valueless { get; private set; }
+
+        /// <summary>The same three, each with a value.</summary>
+        public Guid Valued { get; private set; }
+
         /// <summary>The time of the edge readings, two hours ago at a whole second.</summary>
         public DateTime At { get; } = DateTime.UnixEpoch.AddSeconds(DateTimeOffset.UtcNow.AddHours(-2).ToUnixTimeSeconds());
 
@@ -123,6 +147,10 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
             Edges = await TenantAsync();
             Bare = await TenantAsync();
             Excluded = await TenantAsync();
+            Valueless = await TenantAsync();
+            Valued = await TenantAsync();
+            await GlucoseAtAsync(Valueless, 0);
+            await GlucoseAtAsync(Valued, 110);
             await ReadingAtAsync(Edges, trendRate: 1.5, noise: 1);
             await ReadingAtAsync(Bare, trendRate: null, noise: null);
             await ReadingAtAsync(Excluded, trendRate: 1.5, noise: 1);
@@ -147,25 +175,41 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
                 modules.StepCounts.Add(new StepCountEntity { Id = Guid.CreateVersion7(), Timestamp = hourAgo, Metric = 100 });
                 modules.BodyWeights.Add(new BodyWeightEntity
                 {
-                    Id = Guid.CreateVersion7(), Mills = new DateTimeOffset(hourAgo).ToUnixTimeMilliseconds(), WeightKg = 70,
+                    Id = Guid.CreateVersion7(),
+                    Mills = new DateTimeOffset(hourAgo).ToUnixTimeMilliseconds(),
+                    WeightKg = 70,
                 });
                 var session = new SleepSessionEntity
                 {
-                    Id = Guid.CreateVersion7(), StartTime = hourAgo.AddHours(-1), EndTime = hourAgo,
-                    Type = "Overnight", DetectionMethod = "Auto", Source = "Fitbit",
+                    Id = Guid.CreateVersion7(),
+                    StartTime = hourAgo.AddHours(-1),
+                    EndTime = hourAgo,
+                    Type = "Overnight",
+                    DetectionMethod = "Auto",
+                    Source = "Fitbit",
                 };
                 modules.SleepSessions.Add(session);
                 modules.SleepStages.Add(new SleepStageEntity
                 {
-                    Id = Guid.CreateVersion7(), SleepSessionId = session.Id, StartTime = session.StartTime, EndTime = session.EndTime, Stage = "Deep",
+                    Id = Guid.CreateVersion7(),
+                    SleepSessionId = session.Id,
+                    StartTime = session.StartTime,
+                    EndTime = session.EndTime,
+                    Stage = "Deep",
                 });
                 modules.SleepBiometricSamples.Add(new SleepBiometricSampleEntity
                 {
-                    Id = Guid.CreateVersion7(), SleepSessionId = session.Id, Timestamp = hourAgo.AddMinutes(-5), HeartRate = 55,
+                    Id = Guid.CreateVersion7(),
+                    SleepSessionId = session.Id,
+                    Timestamp = hourAgo.AddMinutes(-5),
+                    HeartRate = 55,
                 });
                 modules.DndWindows.Add(new DndWindowEntity
                 {
-                    Id = Guid.CreateVersion7(), Scope = Nocturne.Core.Models.Alerts.DndScope.All, StartedAt = hourAgo, CreatedAt = hourAgo,
+                    Id = Guid.CreateVersion7(),
+                    Scope = Nocturne.Core.Models.Alerts.DndScope.All,
+                    StartedAt = hourAgo,
+                    CreatedAt = hourAgo,
                 });
                 await modules.SaveChangesAsync();
             }
@@ -173,7 +217,11 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
             seed.ApsSnapshots.Add(new ApsSnapshotEntity { Id = Guid.CreateVersion7(), Timestamp = now.AddHours(-2), AidAlgorithm = "OpenAps" });
             seed.ProfileActivations.Add(new ProfileActivationEntity
             {
-                Id = Guid.CreateVersion7(), Timestamp = now.AddHours(-1), Phase = "Requested", Origin = "Uploader", BaseProfileName = "Weekend",
+                Id = Guid.CreateVersion7(),
+                Timestamp = now.AddHours(-1),
+                Phase = "Requested",
+                Origin = "Uploader",
+                BaseProfileName = "Weekend",
             });
             seed.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = now.AddDays(-3), Mgdl = 120 });
             await seed.SaveChangesAsync();
@@ -181,6 +229,15 @@ public class ReportSignalAvailabilityPostgresTests(ReportSignalAvailabilityPostg
 
         public DbContextOptions<NocturneDbContext> Options =>
             TestContexts.Options(AppConnectionString);
+
+        private async Task GlucoseAtAsync(Guid tenant, double mgdl)
+        {
+            await using var context = new NocturneDbContext(Options) { TenantId = tenant };
+            context.SensorGlucose.Add(new SensorGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = At, Mgdl = mgdl, TrendRate = 1, Noise = 1 });
+            context.BGChecks.Add(new BGCheckEntity { Id = Guid.CreateVersion7(), Timestamp = At, Glucose = mgdl });
+            context.MeterGlucose.Add(new MeterGlucoseEntity { Id = Guid.CreateVersion7(), Timestamp = At, Mgdl = mgdl });
+            await context.SaveChangesAsync();
+        }
 
         private async Task ReadingAtAsync(Guid tenant, double? trendRate, int? noise)
         {

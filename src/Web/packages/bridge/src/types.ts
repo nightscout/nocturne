@@ -98,6 +98,14 @@ export interface AlarmData {
   [key: string]: unknown;
 }
 
+/** What the API says of a tenant's v2 alarms. */
+export interface OverlayAlarms {
+  /** Whether an all-clear is the last thing the API sent the web app's overlay; false if unknown. */
+  cleared: boolean;
+  /** The alarms still sounding, the most severe last. */
+  sounding: { event: AlarmEvent; alarm: AlarmData }[];
+}
+
 export interface ServerStats {
   connectedClients: number;
   clients: ClientInfo[];

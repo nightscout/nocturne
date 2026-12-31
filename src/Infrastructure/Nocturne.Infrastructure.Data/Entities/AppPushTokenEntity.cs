@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using System.ComponentModel.DataAnnotations.Schema;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.AppPush;
+using Nocturne.Core.Models.LiveActivities;
 using Nocturne.Infrastructure.Data.Security;
 
 namespace Nocturne.Infrastructure.Data.Entities;
@@ -89,4 +90,29 @@ public class AppPushTokenEntity : ITenantScoped, IAuditable
     [AuditIgnored]
     [Column("last_push_at")]
     public DateTime? LastPushAt { get; set; }
+
+    /// <summary>What became of the last push. Written for the kinds of a Live Activity only.</summary>
+    [AuditIgnored]
+    [Column("last_push_answer")]
+    public LiveActivityAnswer LastPushAnswer { get; set; }
+
+    /// <summary>For an update token of a Live Activity: when that activity started. Null for every other kind.</summary>
+    [AuditIgnored]
+    [Column("activity_started_at")]
+    public DateTime? ActivityStartedAt { get; set; }
+
+    /// <summary>For a start token of a Live Activity: <see cref="AppPushTarget.UnansweredStarts"/>. Zero for every other kind.</summary>
+    [AuditIgnored]
+    [Column("unanswered_starts")]
+    public int UnansweredStarts { get; set; }
+
+    /// <summary>For a start token of a Live Activity: <see cref="AppPushTarget.DismissedAt"/>.</summary>
+    [AuditIgnored]
+    [Column("dismissed_at")]
+    public DateTime? DismissedAt { get; set; }
+
+    /// <summary>For a start token of a Live Activity: <see cref="AppPushTarget.TurnedOnAt"/>.</summary>
+    [AuditIgnored]
+    [Column("turned_on_at")]
+    public DateTime? TurnedOnAt { get; set; }
 }

@@ -237,6 +237,22 @@
   .since {
     margin-top: 30px;
   }
+  /* The page does not scroll, and eight devices under a name of three lines are higher than a low
+     screen. A lineup of up to three devices has the room. */
+  @media (max-height: 666px) {
+    .headliner:where(:has(~ .acts > :nth-child(3))) {
+      font-size: 40px;
+    }
+    .kind:where(:has(~ .acts > :nth-child(3))) {
+      margin-bottom: 8px;
+    }
+    .acts.many li {
+      font-size: 16px;
+    }
+    :where(.acts:has(> :nth-child(3))) ~ .since {
+      margin-top: 14px;
+    }
+  }
   @media (max-height: 560px) and (min-aspect-ratio: 4 / 3) {
     .people,
     .acts {

@@ -61,6 +61,7 @@
       direction?: string;
       outsideSensorRange?: string;
     }[];
+    withheldCategories?: string[];
     /** The readings the sensor marked invalid. */
     invalidGlucoseData?: { time: number; sgv: number }[];
     plotSnapshot?: string;
@@ -90,6 +91,7 @@
       { time: Date.now() - 10 * 60 * 1000, sgv: 110 },
       { time: Date.now() - 5 * 60 * 1000, sgv: 120 },
     ],
+    withheldCategories,
     invalidGlucoseData = [],
     plotSnapshot,
     onready,
@@ -124,6 +126,7 @@
       cobSeries,
       lastPumpSyncMills,
       thresholds,
+      withheldCategories,
     }),
   };
 

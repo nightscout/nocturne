@@ -3,6 +3,7 @@ import { page } from "vitest/browser";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import { error } from "@sveltejs/kit";
 import {
+  AapsSettingsNotPermitted,
   ConnectionDirection,
   ConnectionKind,
   ConnectionStatus,
@@ -344,6 +345,23 @@ describe("ConnectionDetailDialog", () => {
     await expect.element(page.getByText(/The token has no right to read devices/)).toBeVisible();
   });
 
+  it.each([
+    [SETTINGS, 1],
+    [CARETAKER, 0],
+    [VIEWER, 0],
+  ])(
+    "tells how to add an access token to a person who may change the address: %o",
+    async (access, steps) => {
+      await renderDialog(
+        { ...dexcom, aapsSettingsNotPermitted: AapsSettingsNotPermitted.NoToken },
+        access
+      );
+
+      await expect.element(page.getByText(/this connector has none/)).toBeVisible();
+      expect(page.getByText(/Open Admin Tools/).elements()).toHaveLength(steps);
+    }
+  );
+
   it("shows no time zone for a connector that records none", async () => {
     await renderDialog(dexcom, SETTINGS);
 
@@ -572,5 +590,15 @@ describe("ConnectionDetailDialog", () => {
       await expect.poll(() => prompt.mock.calls.length).toBe(1);
       expect(toastSuccess).not.toHaveBeenCalled();
     });
+  });
+});
+
+describe("latest records", () => {
+  it("links any viewer to the page of this connection", async () => {
+    await renderDialog(token, VIEWER);
+
+    await expect
+      .element(page.getByRole("link", { name: "Latest records" }))
+      .toHaveAttribute("href", `/settings/connectors/latest-records?source=token%3A${ownGrant}`);
   });
 });

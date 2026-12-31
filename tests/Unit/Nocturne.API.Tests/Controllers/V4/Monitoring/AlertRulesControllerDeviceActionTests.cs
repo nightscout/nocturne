@@ -144,7 +144,7 @@ public class AlertRulesControllerDeviceActionTests
     }
 
     [Fact]
-    public async Task CreateRule_invalid_kind_rejection_names_the_kind()
+    public async Task CreateRule_invalid_kind_rejection_names_the_known_kinds_and_not_the_text_sent()
     {
         var controller = CreateController();
         var request = new CreateAlertRuleRequest
@@ -164,7 +164,7 @@ public class AlertRulesControllerDeviceActionTests
         var result = await controller.CreateRule(request, CancellationToken.None);
 
         var bad = result.Result.ShouldBeProblem(StatusCodes.Status400BadRequest);
-        bad.Detail.Should().Contain("smartfridge");
+        bad.Detail.Should().ContainAll(DeviceKinds.All).And.NotContain("smartfridge");
     }
 
     [Fact]

@@ -11,7 +11,8 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// statement by uuid, or by the uuid prefix a served id carries, probes
 /// <c>ix_meter_glucose_tenant_legacy_id_deleted</c> by legacy id in every form of
 /// <see cref="LegacyIdCase.LookupForms(string)"/>. The statement by a hashed id can be answered by no index,
-/// so it walks the tenant's entries of that index rather than every tenant's deleted rows.
+/// so it walks the tenant's entries of that index, or of the smaller one that pages the tenant's deleted rows, rather
+/// than every tenant's deleted rows.
 /// <c>meter_glucose</c> carries no sync identifier, so no other arm of the lookup reaches an index of its own. One row in ten is deleted,
 /// scattered through the table and through time as a tenant's deletions are.
 /// </summary>
@@ -75,21 +76,23 @@ public class LegacyIdCaseTombstonePlanTests() : MigratedDatabase("legacy_id_case
     {
         await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
+        string[] indexes = byLegacyId ? [DeletedIndex] : [DeletedIndex, DeletedPageIndex];
 
         foreach (var plan in new[] { await QueryPlans.ExplainAsync(conn, command), await QueryPlans.ExplainGenericAsync(conn, command) })
         {
             plan.Descendants("Node Type").Should().NotContain("Seq Scan", plan.ToString());
             var conditions = PlanNodes(plan)
-                .Where(n => n.TryGetProperty("Index Name", out var name) && name.GetString() == DeletedIndex)
+                .Where(n => n.TryGetProperty("Index Name", out var name) && indexes.Contains(name.GetString()))
                 .Select(n => n.TryGetProperty("Index Cond", out var condition) ? condition.GetString()! : "")
                 .ToList();
-            conditions.Should().NotBeEmpty($"the tenant's deleted rows are read through {DeletedIndex}; plan: {plan}");
+            conditions.Should().NotBeEmpty($"the tenant's deleted rows are read through {string.Join(" or ", indexes)}; plan: {plan}");
             if (byLegacyId)
                 conditions.Should().OnlyContain(c => c.Contains("legacy_id"), $"each legacy id form is probed, not walked; plan: {plan}");
         }
     }
 
     private const string DeletedIndex = "ix_meter_glucose_tenant_legacy_id_deleted";
+    private const string DeletedPageIndex = "ix_meter_glucose_tenant_deleted_at";
 
     private static IEnumerable<JsonElement> PlanNodes(JsonElement element)
     {
