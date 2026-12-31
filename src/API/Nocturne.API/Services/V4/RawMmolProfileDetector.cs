@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -29,6 +30,11 @@ namespace Nocturne.API.Services.V4;
 /// but a hand edit of the targets keeps the store's <c>timestamp</c>, and would otherwise unlist an ISF
 /// the owner has not corrected.
 /// </para>
+/// <para>
+/// The Glooko connector once stored mmol/L values labelled mg/dL, and a person could copy such a profile. So a target
+/// of either source from 0.5 to 22.2 is listed whatever its label, and an ISF in that band when a target of its own
+/// store is listed so. An ISF without such a target can be a real mg/dL one.
+/// </para>
 /// </remarks>
 public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) : IRawMmolProfileDetector
 {
@@ -44,6 +50,10 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
 
     private const string IsfUnder9 =
         "CASE WHEN jsonb_typeof(e->'Value') = 'number' THEN (e->'Value')::numeric < 9 ELSE false END";
+
+    private const string MmolTarget =
+        "(CASE WHEN jsonb_typeof(e->'Low') = 'number' THEN (e->'Low')::numeric BETWEEN 0.5 AND 22.2 ELSE false END "
+        + "OR CASE WHEN jsonb_typeof(e->'High') = 'number' THEN (e->'High')::numeric BETWEEN 0.5 AND 22.2 ELSE false END)";
 
     private static string AsArray(string json) =>
         $"CASE WHEN jsonb_typeof({json}) = 'array' THEN {json} ELSE '[]'::jsonb END";
@@ -100,6 +110,17 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
                OR store.targets_written > store.isf_written + interval '1 minute' OR store.raw)
         """;
 
+    /// <summary>Whether <paramref name="target"/> is one the import of Glooko stored in mmol/L with the label mg/dL, or a copy of it.</summary>
+    private static string MislabelledTarget(string target) =>
+        $"({target}.data_source IN ('{DataSources.GlookoConnector}', '{DataSources.ManualEntry}') "
+        + $"AND {AnyRaw($"{target}.entries_json", MmolTarget)})";
+
+    private static readonly string MislabelledIsf = $"""
+        (si.data_source IN ('{DataSources.GlookoConnector}', '{DataSources.ManualEntry}')
+         AND {AnyRaw("si.entries_json", RawIsf)}
+         AND {InStoreOf("si", "x", $"FROM target_range_schedules x WHERE LIVE_ROWS(x) AND {MislabelledTarget("x")}")})
+        """;
+
     private static readonly string MaybeRawIsf = $"""
         ({AnyRaw("si.entries_json", RawIsf)}
          AND NOT ({MgdlOwner("si")} AND NOT {MmolOwner("si")})
@@ -120,16 +141,17 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
                COALESCE(tr.entries_json, '[]'::jsonb)::text AS "EntriesJson"
         FROM target_range_schedules tr
         WHERE LIVE_ROWS(tr)
-          AND NOT ({MgdlOwner("tr")} AND NOT {MmolOwner("tr")})
-          AND {AnyRaw("tr.entries_json", AnyRawTarget)}
+          AND ({MislabelledTarget("tr")}
+               OR (NOT ({MgdlOwner("tr")} AND NOT {MmolOwner("tr")}) AND {AnyRaw("tr.entries_json", AnyRawTarget)}))
         UNION ALL
         SELECT 'Sensitivity', si.id, si.profile_name, si.timestamp, si.legacy_id, si.correlation_id,
-               {Owner("si", "true")},
+               {Owner("si", "true")} AND NOT {MislabelledIsf},
                COALESCE(si.entries_json, '[]'::jsonb)::text
         FROM sensitivity_schedules si
         WHERE LIVE_ROWS(si)
-          AND ({MaybeRawIsf} OR ({MmolOwner("si")} AND {AnyRaw("si.entries_json", IsfUnder9)}))
-          AND NOT {Owner("si", $"ts.additional_properties->>'{IsfIsMgdlKey}' = 'true'")}
+          AND ({MislabelledIsf}
+               OR (({MaybeRawIsf} OR ({MmolOwner("si")} AND {AnyRaw("si.entries_json", IsfUnder9)}))
+                   AND NOT {Owner("si", $"ts.additional_properties->>'{IsfIsMgdlKey}' = 'true'")}))
         ORDER BY "Kind" DESC, "ProfileName", "Timestamp", "Id"
         """, "@tenant", "ts", "x", "tr", "si", "i");
 
