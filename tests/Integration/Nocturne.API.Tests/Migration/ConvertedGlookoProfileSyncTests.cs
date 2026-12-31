@@ -37,7 +37,8 @@ public class ConvertedGlookoProfileSyncTests(ApiIntegrationTestFixture fixture, 
         await SyncAsync(Answer(Band), GlucoseUnit.MgDl);
         await ConvertAsync();
         var converted = await RowsAsync();
-        Entries(converted["target_range_schedules"], "Low").Should().Contain(400).And.NotContain(5.5);
+        foreach (var bound in new[] { "Low", "High" })
+            Entries(converted["target_range_schedules"], bound).Should().Contain(400).And.NotContain(5.5);
 
         await SyncAsync(Answer(Band), GlucoseUnit.Mmol);
 
