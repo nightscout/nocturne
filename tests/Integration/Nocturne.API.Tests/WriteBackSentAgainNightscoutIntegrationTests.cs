@@ -406,26 +406,33 @@ public abstract partial class WriteBackTreatmentsNightscoutIntegrationTests<TNig
         (await HeldAsync()).Should().Equal((2, 40));
     }
 
-    /// <summary>The app sends the meal to both sites, so Nocturne has it from the app and from Nightscout.</summary>
+    /// <summary>
+    /// The app sends the meal to both sites. The edit goes onto the document it sent to Nightscout, beside which Nightscout
+    /// has the one Nocturne sent, if it did.
+    /// </summary>
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task AnEditOfTheCarbsOfAMealSentToBothSites_LeavesItsInsulinInItsDocument(bool pulledFirst)
+    public async Task AnEditOfTheCarbsOfAMealSentToBothSites_LeavesItsInsulinInItsDocument(bool sentByNocturne)
     {
+        // Up to 15.0.6 Nightscout refuses a second document of that time and type under another _id.
+        if (IsOldest && sentByNocturne)
+            return;
+
         await ReportFromPumpAsync(2);
         var meal = MealOfALoop(MongoObjectId.NewObjectId());
-        var relayed = And(meal.DeepClone().AsObject(), d => d["_id"] = MongoObjectId.NewObjectId());
-        relayed.Remove("identifier");
-        await WriteUpstreamAsync(Treatments, relayed);
-        if (pulledFirst)
-            await SyncAsync();
+        await SetWriteBackAsync(sentByNocturne);
         await UploadAsync("v1 POST", meal);
+        await SetWriteBackAsync(true);
+        var id = MongoObjectId.NewObjectId();
+        await WriteUpstreamAsync(Treatments, And(Without(meal, "identifier"), d => d["_id"] = id));
         await SyncAsync();
-        (await HeldAsync()).Should().Equal((2, 30));
+        var held = await HeldAsync();
+        held.Distinct().Should().Equal((2, 30));
 
         await EditCarbsAsync(await OneV4Async(Carbs), 40);
 
-        (await HeldAsync()).Should().Equal((2, 40));
+        (await HeldAsync()).Should().BeEquivalentTo([.. held.Skip(1), (2d, 40d)]);
     }
 
     private Task HideTheNextMealAsync(bool behindAPump) => behindAPump ? ReportFromPumpAsync(2) : UploadAsync("v1 POST", Uploaded(2));
