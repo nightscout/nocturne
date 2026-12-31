@@ -464,6 +464,19 @@ describe("a tenant's relay that is lost and comes back", () => {
       await hear(clients, ["in the gap"]);
     });
 
+    it("knows an alarm it sent by a group that the API keeps cut", async () => {
+      const clients = await connected();
+      const alarm = { level: 2, title: "long group", group: "g".repeat(500), raiseId: "long" };
+      relay.handleAlarm("urgent_alarm", alarm);
+      api.sounding = [
+        { event: "urgent_alarm", alarm: { ...alarm, group: alarm.group.slice(0, 100) } },
+      ];
+
+      await relay.handleAlarmRelay();
+
+      await hear(clients, ["long group"]);
+    });
+
     it("knows an alarm it sent however many others came after it", async () => {
       const clients = await connected();
       raise("sounds on", true);

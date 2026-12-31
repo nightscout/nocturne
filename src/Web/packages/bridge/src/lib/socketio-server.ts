@@ -521,6 +521,9 @@ const CLIENTS_RETURN_WITHIN_MS = 10 * 60_000;
 /** How many alarm groups and levels an {@link AlarmLog} remembers, more than the API holds. */
 const REMEMBERED_ALARMS = 500;
 
+/** How much of a group it keeps, which the caller of the API can make as long as it likes. */
+const REMEMBERED_GROUP_LENGTH = 128;
+
 /** How many raises of one group and level it remembers, so that a late answer names a known one. */
 const REMEMBERED_RAISES = 5;
 
@@ -540,9 +543,11 @@ class AlarmLog {
   send(alarm: AlarmData): boolean {
     const raiseId = stringField(alarm, RAISE_ID_FIELD);
     if (raiseId !== undefined) {
-      const key = JSON.stringify([alarm.level, alarm.group]);
+      // The API keeps a long group cut, so the group does not decide whether the raise is known.
+      if (this.raisesSent().includes(raiseId)) return false;
+      const group = stringField(alarm, "group")?.slice(0, REMEMBERED_GROUP_LENGTH);
+      const key = JSON.stringify([alarm.level, group]);
       const raises = this.sent.get(key) ?? [];
-      if (raises.includes(raiseId)) return false;
       this.sent.delete(key);
       this.sent.set(key, [...raises, raiseId].slice(-REMEMBERED_RAISES));
       for (const oldest of this.sent.keys()) {
@@ -565,7 +570,11 @@ class AlarmLog {
    */
   missedByNewClient(): ReadonlySet<string> {
     const clientsReturn = Date.now() < (this.clientsReturnUntil ?? Infinity);
-    return new Set(clientsReturn ? [...this.sent.values()].flat() : []);
+    return new Set(clientsReturn ? this.raisesSent() : []);
+  }
+
+  private raisesSent(): string[] {
+    return [...this.sent.values()].flat();
   }
 }
 
