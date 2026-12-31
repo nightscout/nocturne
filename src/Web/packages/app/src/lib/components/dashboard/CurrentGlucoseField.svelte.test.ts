@@ -109,6 +109,33 @@ describe("CurrentGlucoseField", () => {
     await expect.element(part("arrow")).not.toBeInTheDocument();
   });
 
+  it("takes the server's word that a reading is old, and does not speak it", async () => {
+    holds(112, 2, GlucoseStatus.Stale);
+    await render(CurrentGlucoseField);
+
+    await expect.element(part("word")).toHaveTextContent("Old reading");
+    await expect.element(part("arrow")).not.toBeInTheDocument();
+    await expect.element(page.getByRole("status")).toMatchTextContent(/^$/);
+  });
+
+  it("keeps an old reading old while it is held for a newer one without a status", async () => {
+    holds(112, 14, GlucoseStatus.InRange);
+    await render(CurrentGlucoseField);
+    await expect.element(part("word")).toHaveTextContent("Old reading");
+
+    const mills = now - 5 * MINUTE;
+    store.currentBG = 130;
+    store.currentEntry = { mills, sgv: 130 };
+    store.lastUpdated = mills;
+    await expect.element(part("value")).toHaveTextContent("112");
+    expect(field().dataset.tone).toBe("old");
+    await expect.element(part("arrow")).not.toBeInTheDocument();
+
+    summary.current = { mills, sgv: 130, status: GlucoseStatus.InRange, delta: 3 };
+    await expect.element(part("value")).toHaveTextContent("130");
+    expect(field().dataset.tone).toBe("in-range");
+  });
+
   it("holds a placeholder until the page has read a reading, then says there is none", async () => {
     store.currentReadingLoaded = false;
     await render(CurrentGlucoseField);

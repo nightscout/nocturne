@@ -4,7 +4,7 @@
   import { glucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import {
     displayedGlucose,
-    isCurrentReadingStale,
+    isShownReadingStale,
   } from "#lib/stores/current-glucose-status.svelte.js";
   import { getRealtimeStore } from "#lib/stores/realtime-store.svelte.js";
   import { serverTime } from "#lib/stores/server-clock.svelte.js";
@@ -18,7 +18,7 @@
   const realtimeStore = getRealtimeStore();
   const glucose = displayedGlucose(realtimeStore);
   const units = $derived(glucoseUnits.current);
-  const stale = $derived(isCurrentReadingStale(realtimeStore));
+  const stale = $derived(isShownReadingStale(realtimeStore, glucose));
   const disconnected = $derived(realtimeStore.connectionUnavailable);
   const battery = getCurrentBatteryStatus({ recentMinutes: 30 });
 

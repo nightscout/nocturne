@@ -68,12 +68,9 @@ describe("glucoseFieldText", () => {
     }
   );
 
-  it.each([
-    ["the page's limit", {}, { stale: true }],
-    ["the server's status", { status: GlucoseStatus.Stale }, {}],
-  ])("drops the trend of a reading that is old by %s", (_, glucose, rest) => {
+  it("drops the trend of an old reading", () => {
     const mills = now - 26 * MINUTE;
-    const text = glucoseFieldText(state({ mills, ...glucose }, rest));
+    const text = glucoseFieldText(state({ mills }, { stale: true }));
 
     expect(text).toMatchObject({
       tone: "old",
@@ -143,7 +140,7 @@ describe("glucoseFieldText", () => {
         direction: "FortyFiveUp",
       });
       expect(text.name).toContain(`${spoken}, In range`);
-      expect(text.name).not.toContain(String(value));
+      expect(text.name).not.toMatch(new RegExp(`${value}|\\+7`));
     }
   );
 
@@ -208,5 +205,6 @@ describe("uploaderBattery", () => {
     expect(uploaderBattery(undefined)).toBeNull();
     expect(uploaderBattery({ devices: {}, min: { battery: 50 } })).toBeNull();
     expect(uploaderBattery({ devices: { uploader: {} } })).toBeNull();
+    expect(uploaderBattery({ devices: { uploader: {} }, min: {} })).toBeNull();
   });
 });

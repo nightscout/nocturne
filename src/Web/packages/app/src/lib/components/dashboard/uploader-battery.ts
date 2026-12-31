@@ -17,8 +17,10 @@ export function batteryIcon(level: number | undefined) {
 /** The uploader battery as a surface shows it, or null when no uploader reports one. */
 export function uploaderBattery(status: CurrentBatteryStatus | null | undefined) {
   if (!status?.min || Object.keys(status.devices ?? {}).length === 0) return null;
+  const text = status.min.battery != null ? typedPercent(status.min.battery) : status.display;
+  if (!text) return null;
   return {
-    text: status.min.battery != null ? typedPercent(status.min.battery) : (status.display ?? ""),
+    text,
     icon: status.min.isCharging ? BatteryCharging : batteryIcon(status.level),
     /** The server's word for it, never judged from the percentage here. */
     low: status.status === "warn" || status.status === "urgent",

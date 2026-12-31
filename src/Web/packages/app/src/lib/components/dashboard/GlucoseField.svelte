@@ -65,8 +65,10 @@
   data-slot="glucose-field"
   data-tone={text.tone}
   class="field {tones[text.tone]} {className}"
+  class:many={arrows > 1}
+  class:unitless={text.unit === null}
   style:--value-width={valueWidth}
-  style:--arrows={Math.max(arrows, 1)}
+  style:--arrows={arrows}
   style:--ring="var(--glucose-field-{text.tone}-foreground)"
 >
   <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">{announced}</span>
@@ -102,7 +104,7 @@
             <span class="unit" data-testid="field-unit">{text.unit}</span>
           {/if}
           {#if text.direction !== null}
-            <span class="arrow" class:many={arrows > 1} data-testid="field-arrow">
+            <span class="arrow" data-testid="field-arrow">
               <TrendArrow direction={text.direction} size="var(--field-arrow)" strokeWidth={4.25} />
             </span>
           {/if}
@@ -112,14 +114,14 @@
 
     <p class="word" data-testid="field-word">
       {#if text.loading}
-        <span class="placeholder w-24"></span>
+        <span class="placeholder w-24">&nbsp;</span>
       {:else}
         {text.word}
       {/if}
     </p>
     <div class="line">
       {#if text.loading}
-        <span class="placeholder w-32"></span>
+        <span class="placeholder w-32">&nbsp;</span>
       {:else}
         {#if text.detail}
           <span class="detail" class:full={text.shortDetail} data-testid="field-detail">
@@ -136,6 +138,10 @@
             {/if}{text.age}
           </span>
         {/if}
+        {#if !text.detail && !text.age}
+          <!-- Holds the height of the line. -->
+          <span>&nbsp;</span>
+        {/if}
       {/if}
     </div>
   </div>
@@ -150,11 +156,20 @@
     --value-max: 148px;
     --arrow-one: 66px;
     --arrow-many: 44px;
-    --beside: max(var(--unit-room), calc(0.875rem + var(--arrow-many) * 0.85 * var(--arrows)));
+    --arrow-width: calc(var(--arrow-one) * 0.85);
+    --beside: max(var(--unit-room), calc(0.875rem + var(--arrow-width)));
     container-type: inline-size;
     position: relative;
     height: 100%;
     overflow: hidden;
+  }
+
+  .field.many {
+    --arrow-width: calc(var(--arrow-many) * 0.85 * var(--arrows));
+  }
+
+  .field.unitless {
+    --unit-room: 0px;
   }
 
   .face {
@@ -202,9 +217,10 @@
     display: flex;
     gap: 0.875rem;
     height: 0.71em;
-    font-size: min(
-      var(--value-max),
-      calc((100cqw - 2 * var(--pad) - var(--beside)) / var(--value-width))
+    font-size: clamp(
+      1.5rem,
+      calc((100cqw - 2 * var(--pad) - var(--beside)) / var(--value-width)),
+      var(--value-max)
     );
   }
 
@@ -246,7 +262,7 @@
     font-weight: 600;
   }
 
-  .arrow.many {
+  .many .arrow {
     --field-arrow: var(--arrow-many);
   }
 
@@ -277,7 +293,6 @@
     justify-content: space-between;
     gap: 0.625rem 1rem;
     margin-top: 0.9375rem;
-    min-height: 0.71rem;
     font-size: 1rem;
     line-height: 1.25;
   }
@@ -306,8 +321,8 @@
   }
 
   .placeholder {
-    display: inline-block;
-    height: 0.71em;
+    display: block;
+    text-box: trim-both cap alphabetic;
     border-radius: 0.375rem;
     background: color-mix(in oklab, currentColor 16%, transparent);
   }
@@ -366,7 +381,6 @@
 
     .line {
       margin-top: 0.75rem;
-      min-height: 0.62rem;
       font-size: 0.875rem;
     }
   }

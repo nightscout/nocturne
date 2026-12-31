@@ -1,7 +1,7 @@
 import { untrack } from "svelte";
 import { getSummary } from "#lib/api/generated/summaries.generated.remote.js";
 import { readSummary } from "#lib/api/summary-read.remote.js";
-import type { GlucoseStatus, SensorRangeSide, V4SummaryResponse } from "@nocturne/api-client";
+import { GlucoseStatus, type SensorRangeSide, type V4SummaryResponse } from "@nocturne/api-client";
 import { isReadingStale, staleAfterMs } from "@nocturne/ui/glucose";
 import { refreshOnVisible } from "#lib/utils/refresh-on-return.svelte.js";
 import { singleFlightWithRerun } from "#lib/utils/single-flight.js";
@@ -364,6 +364,23 @@ export function isCurrentReadingStale(store: ReadingAgeSource | null | undefined
     ? (summaryQuery().current?.staleAfterMills ?? store.currentEntry.served?.staleAfterMills)
     : undefined;
   return isReadingStale(store.lastUpdated, serverTime(store.now), served);
+}
+
+/**
+ * Whether the reading {@link displayedGlucose} shows is old. While it holds the reading before the
+ * newest one, that is an older reading than {@link isCurrentReadingStale} judges.
+ */
+export function isShownReadingStale(
+  store: ReadingAgeSource | null | undefined,
+  shown: Pick<DisplayedGlucose, "mills" | "status">
+): boolean {
+  if (shown.status === GlucoseStatus.Stale) return true;
+  if (!store) return true;
+  return isCurrentReadingStale({
+    currentEntry: store.currentEntry,
+    now: store.now,
+    lastUpdated: shown.mills ?? store.lastUpdated,
+  });
 }
 
 export interface DisplayedGlucose {

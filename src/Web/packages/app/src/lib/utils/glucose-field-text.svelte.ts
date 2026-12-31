@@ -1,7 +1,7 @@
-import { GlucoseStatus } from "@nocturne/api-client";
+import { SensorRangeSide } from "@nocturne/api-client";
 import {
-  canonicalDirection,
   getUnitLabel,
+  isTrendUnknown,
   type GlucoseTileVariant,
   type GlucoseUnits,
 } from "@nocturne/ui/glucose";
@@ -44,8 +44,9 @@ export interface GlucoseFieldText {
 export interface GlucoseFieldState {
   glucose: Omit<DisplayedGlucose, "currentBG">;
   units: GlucoseUnits;
-  /** No reading yet, and the page has not read one itself. */
+  /** The page has not read a reading itself yet. */
   loading: boolean;
+  /** Whether the reading in `glucose` is old: {@link isShownReadingStale}. */
   stale: boolean;
   disconnected: boolean;
   /** By the server's clock. */
@@ -78,8 +79,15 @@ function oldReadingAge(mills: number, now: number): string {
 function trendWords(direction: string | null): string | null {
   if (direction === null) return null;
   // @wc-include
-  if (["", "None", "NotComputable"].includes(canonicalDirection(direction))) return "trend unknown";
+  if (isTrendUnknown(direction)) return "trend unknown";
   return getDirectionInfo(direction).label;
+}
+
+function sideWords(side: SensorRangeSide): string {
+  // @wc-include
+  if (side === SensorRangeSide.Below) return "Below the sensor range";
+  // @wc-include
+  return "Above the sensor range";
 }
 
 type Shown = Omit<GlucoseFieldText, "disconnected" | "battery" | "name" | "loading">;
@@ -114,7 +122,7 @@ function withoutValue({ glucose, loading }: GlucoseFieldState): Shown {
 export function glucoseFieldText(state: GlucoseFieldState): GlucoseFieldText {
   const { glucose, units, now, disconnected } = state;
   const { value, outsideSensorRange: side, mills } = glucose;
-  const old = state.stale || glucose.status === GlucoseStatus.Stale;
+  const old = state.stale;
   // Beside no reading the battery would be the only figure on the field, and read as one.
   const battery = value === null ? null : state.battery;
   const spoken: string[] = [];
@@ -128,10 +136,13 @@ export function glucoseFieldText(state: GlucoseFieldState): GlucoseFieldText {
     const trend = shownTrend(glucose, old);
     const direction = trend?.direction ?? null;
     const words = trendWords(direction);
-    const change = formatGlucoseDelta(trend?.change, units);
-    const trendText = [words, change].filter(Boolean).join(", ");
-    // @wc-include
-    const past = side && (side === "Below" ? "Below the sensor range" : "Above the sensor range");
+    const past = side ? sideWords(side) : null;
+    // The number of a reading past the sensor's range is a stand-in, and so is a change from it.
+    const change = side ? "" : formatGlucoseDelta(trend?.change, units);
+    const trendText = formatList(
+      [words, change].filter((it): it is string => !!it),
+      "unit"
+    );
     shown = {
       tone: old ? "old" : variant === "neutral" ? "unset" : variant,
       value: shownGlucose(value, side, units),
@@ -139,9 +150,9 @@ export function glucoseFieldText(state: GlucoseFieldState): GlucoseFieldText {
       direction,
       // @wc-include
       word: old ? "Old reading" : (rangeWord(glucose.status) ?? "Range not known"),
-      detail: old ? "" : past || trendText,
+      detail: old ? "" : (past ?? trendText),
       // @wc-include
-      shortDetail: past && !old ? "Sensor limit" : null,
+      shortDetail: side && !old ? "Sensor limit" : null,
       age: mills ? (old ? oldReadingAge(mills, now) : readingAge(mills, now)) : "",
     };
     spoken.push(spokenValue(value, side, units), shown.word, trendText, shown.age);

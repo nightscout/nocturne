@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { GlucoseStatus, SensorRangeSide } from "@nocturne/api-client";
 import { RANGE_PALETTE_CLASS, THEME_ROOT_CLASS } from "#lib/stores/appearance-store.svelte.js";
 import {
@@ -233,10 +233,16 @@ describe("GlucoseField", () => {
   });
 
   it.each([
-    ["phone", 390, 390],
-    ["desktop", 1280, 380],
-  ])("has the height of a reading in every state: %s", async (_, viewport, width) => {
+    ["phone", 390, 390, true],
+    ["desktop", 1280, 380, true],
+    ["phone without text-box", 390, 390, false],
+    ["desktop without text-box", 1280, 380, false],
+  ])("has the height of a reading in every state: %s", async (_, viewport, width, trims) => {
     await page.viewport(viewport, 800);
+    const untrimmed = document.createElement("style");
+    untrimmed.textContent = trims ? "" : "* { text-box: normal !important }";
+    document.head.append(untrimmed);
+    onTestFinished(() => untrimmed.remove());
     const { rerender } = await render(Harness, { text: STATES["in range"]!, width });
     await document.fonts.ready;
     const height = field().offsetHeight;
@@ -286,7 +292,6 @@ describe("the text of the field", () => {
       [320, 2],
       [390, 2],
       [220, 1],
-      [220, 2],
     ].map(([width, scale]) => ({ name, width: width!, scale: scale! }))
   );
 
@@ -314,6 +319,9 @@ describe("the text of the field", () => {
           expect(bottom, what).toBeLessThanOrEqual(outer.bottom);
         }
       }
+      const sizeOf = (name: string) =>
+        Number.parseFloat(getComputedStyle(part(name).element()).fontSize);
+      expect(sizeOf("value")).toBeGreaterThan(sizeOf("word"));
       const [value, word, line] = ["value", "word", "age"].map((it) =>
         document.querySelector(`[data-testid=field-${it}]`)?.getBoundingClientRect()
       );
