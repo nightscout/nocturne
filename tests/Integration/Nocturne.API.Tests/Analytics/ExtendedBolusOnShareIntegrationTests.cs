@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 using FluentAssertions;
 using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
@@ -90,9 +91,6 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             .Concat(new[] { "/api/v1/treatments.json", "/api/v3/treatments" }.SelectMany(list => new[] { $"{list}?find[_id]={temp}", $"{list}?identifier$eq={temp}" }))
             .ToList();
 
-        // Where the v3 history without a time in its path starts
-        share.DefaultRequestHeaders.TryAddWithoutValidation("Last-Modified", _start.AddDays(-1).ToString("R", CultureInfo.InvariantCulture));
-
         var (answered, leaks, failed) = (new List<string>(), new List<string>(), new List<string>());
         ClearCaches();
         foreach (var url in urls)
@@ -173,7 +171,7 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
                 break;
             case JsonValue value when value.TryGetValue<string>(out var text):
                 if (text.Contains(ProfileName, StringComparison.OrdinalIgnoreCase)
-                    || new[] { Elsewhere, OnTheRecord }.Any(rate => text.Contains(rate.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)))
+                    || RateInText.IsMatch(text))
                     yield return $"{path} = {text}";
                 break;
             case JsonValue value when value.TryGetValue<double>(out var number):
@@ -183,9 +181,21 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         }
     }
 
+    /// <summary>A rate of the schedule as a number of its own, and not as digits of a time.</summary>
+    private static readonly Regex RateInText = new(
+        string.Create(CultureInfo.InvariantCulture, $@"(?<![\d.])({Elsewhere}|{OnTheRecord})0*(?!\d)").Replace("1.", @"1\.", StringComparison.Ordinal));
+
     private static async Task<JsonNode?> JsonAsync(HttpClient client, string url, List<string> failed)
     {
-        using var response = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead);
+        using var request = new HttpRequestMessage(HttpMethod.Get, url);
+        if (url.Contains("/history?", StringComparison.Ordinal))
+        {
+            // The v3 history reads its start from this header, which .NET sends only with a content
+            request.Content = new ByteArrayContent([]);
+            request.Content.Headers.LastModified = DateTimeOffset.UtcNow.AddDays(-2);
+        }
+
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead);
         if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.TooManyRequests || (int)response.StatusCode >= 500)
             failed.Add($"{url}: {(int)response.StatusCode}");
         return response.IsSuccessStatusCode && response.Content.Headers.ContentType?.MediaType?.EndsWith("json", StringComparison.Ordinal) == true
