@@ -18,10 +18,23 @@ export function errorChain(error: unknown): unknown[] {
   return [...chain];
 }
 
-/** An error with its stack, and each error that it wraps. */
+const LONGEST_DETAIL = 500;
+
+/** What the server answered, which the message of a failed request does not say. */
+function answerIn(error: unknown): string {
+  const details = ["status", "statusCode", "code", "response"].flatMap((name) => {
+    const value = field(error, name);
+    return typeof value === "string" || typeof value === "number"
+      ? [`${name}: ${String(value).slice(0, LONGEST_DETAIL)}`]
+      : [];
+  });
+  return details.length > 0 ? `\n(${details.join(", ")})` : "";
+}
+
+/** An error with its stack and the server's answer, and each error that it wraps. */
 export function errorText(error: unknown): string {
   return errorChain(error)
-    .map((e) => (e instanceof Error && e.stack) || errorMessage(e))
+    .map((e) => ((e instanceof Error && e.stack) || errorMessage(e)) + answerIn(e))
     .join("\ncaused by ");
 }
 

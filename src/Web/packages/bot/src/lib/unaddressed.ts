@@ -15,11 +15,12 @@ const HIDDEN = "(destination)";
  * What is an address in any chat: a thread id, an email address, a phone number or a chat id, and
  * the id of a WhatsApp message, which holds the phone number in base64. A platform can quote one
  * that the bot was not given, such as the new number of a WhatsApp user. An id of Nocturne's own
- * can hold as many digits in a row, so it is matched too, and kept.
+ * can hold as many digits in a row, so it is matched too, and kept. What follows an `@` in the path
+ * of a package is its version.
  */
 const ADDRESS_SHAPES = [
   /\b(?:discord|slack|telegram|whatsapp|resend):[^\s"',)]+/g,
-  /[^\s@/"'<>():,;]{1,64}@[^\s@/"'<>():,;]+/g,
+  /[^\s@/"'<>():,;]{1,64}@(?!\d+\.\d+)[^\s@/"'<>():,;]+/g,
   /wamid\.[^\s"',]+/g,
   /([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})|\+?\d{9,}/gi,
 ];

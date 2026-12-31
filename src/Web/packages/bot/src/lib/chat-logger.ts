@@ -3,7 +3,7 @@ import { createLogger } from "./logger.js";
 
 /**
  * The bot's log for the chat library and its adapters, which write to the console themselves when
- * they get none. Their debug lines stay out at every level: they hold what people write.
+ * they get none. Their debug lines stay out at every level: many hold what people write.
  */
 export function createChatLogger(prefix: string): Logger {
   const write =
@@ -17,7 +17,7 @@ export function createChatLogger(prefix: string): Logger {
       createLogger()[level](`[${prefix}] ${message}`, { ...fields });
     };
   return {
-    child: (name) => createChatLogger(`${prefix}:${name}`),
+    child: (name) => createChatLogger(`${prefix} ${name}`),
     debug: () => {},
     info: write("info"),
     warn: write("warn"),

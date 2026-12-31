@@ -1,11 +1,13 @@
 import { Writable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import pg from "pg";
 import winston from "winston";
 import type { Adapter } from "chat";
 import { createBot } from "../bot.js";
 import { RelayDiscordAdapter } from "../adapters/relay-discord.js";
 import { PLATFORMS } from "../platforms/registry.js";
 import type { PlatformCredentials } from "../platforms/platform.js";
+import { createBotState } from "./bot-state.js";
 import { createChatLogger } from "./chat-logger.js";
 import { createLogger } from "./logger.js";
 
@@ -145,6 +147,27 @@ describe("a chat adapter's own log", () => {
     }
   );
 
+  it("of Slack's client goes to the bot's log", () => {
+    const client: unknown = Reflect.get(adapterOf("slack"), "_client");
+    const logger = Reflect.get(Object(client), "logger");
+
+    logger.warn("http request failed", "s3cret@mail.example");
+
+    expect(written).toContain("[slack client] http request failed");
+    expect(written).not.toContain("s3cret");
+    expect(consoleLines).toEqual([]);
+  });
+
+  it.each(["postgres://s3cret@localhost/none", new pg.Pool()])(
+    "of the state store goes to the bot's log",
+    (source) => {
+      Reflect.get(createBotState(source), "logger").error("Postgres connect failed");
+
+      expect(written).toContain("[state] Postgres connect failed");
+      expect(consoleLines).toEqual([]);
+    }
+  );
+
   it("of Discord through the relay goes to the bot's log", () => {
     const discord = PLATFORMS.find((p) => p.name === "discord")!;
     const adapter = discord.createRelayAdapter({ applicationId: "app", send: vi.fn() });
@@ -166,7 +189,7 @@ describe("a chat adapter's own log", () => {
       threadId: "telegram:7654321",
     });
 
-    expect(written).toContain("[chat:sub] Message processing error");
+    expect(written).toContain("[chat sub] Message processing error");
     expect(written).toContain("no thread (destination)");
     expect(written).not.toContain("7654321");
     expect(consoleLines).toEqual([]);
@@ -219,12 +242,73 @@ describe("the bot's log", () => {
     expect(written).not.toMatch(/1555|s3cret|4242424/);
   });
 
+  it("keeps what the server answered, but not an address in it", () => {
+    const refused = Object.assign(new Error("An unexpected server error occurred."), {
+      status: 503,
+      response: '{"title":"Paused for s3cret@mail.example"}',
+      headers: { authorization: "s3cret" },
+    });
+
+    createLogger().error("m", { error: refused });
+
+    expect(written).toContain("status: 503");
+    expect(written).toContain("Paused for (destination)");
+    expect(written).not.toContain("s3cret");
+  });
+
+  it.each([
+    "authorId",
+    "authorUserId",
+    "channel",
+    "channelId",
+    "conversationId",
+    "droppedId",
+    "installationId",
+    "lockKey",
+    "messageId",
+    "threadId",
+    "userId",
+  ])("does not name the short id under %s, also where an error quotes it", (key) => {
+    createLogger().error("m", { [key]: "7654321", error: new Error("no chat 7654321") });
+
+    expect(written).toContain("no chat (destination)");
+    expect(written).not.toContain("7654321");
+  });
+
+  it("does not name the chat in the id of a Telegram message", () => {
+    createLogger().error("m", { messageId: "7654321:12", error: new Error("no chat 7654321") });
+
+    expect(written).not.toContain("7654321");
+  });
+
+  it("keeps a date and the version in the path of a package", () => {
+    createLogger().info("m", {
+      at: new Date("2026-01-02T03:04:05Z"),
+      path: ".pnpm/winston@3.18.3/node_modules",
+    });
+
+    expect(written).toContain("2026-01-02T03:04:05.000Z");
+    expect(written).toContain(".pnpm/winston@3.18.3/node_modules");
+  });
+
+  it("does not throw on a line it cannot read, and does not write it", () => {
+    const line = {
+      get broken() {
+        throw new Error("s3cret");
+      },
+    };
+
+    expect(() => createChatLogger("x").error("m s3cret", { nested: line })).not.toThrow();
+    expect(written).toContain("A log line could not be read");
+    expect(written).not.toContain("s3cret");
+  });
+
   it("writes a line that holds itself", () => {
     const held: Record<string, unknown> = { status: 400 };
     held["again"] = held;
 
     createLogger().warn("m", held);
 
-    expect(written).toContain("(more)");
+    expect(written).toContain("(again)");
   });
 });
