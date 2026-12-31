@@ -211,8 +211,8 @@
     <Alert.Title>Some older records are from another sync mode</Alert.Title>
     <Alert.Description>
       <p>
-        These types were off when the sync mode changed: {typeNames(status.turnedOn)}. Nocturne adds only
-        their newer records until a person confirms the import of the older ones.
+        These types were off when the sync mode changed: {typeNames(status.turnedOn)}. Nocturne adds
+        only their newer records until a person confirms the import of the older ones.
       </p>
       {@render reviewAction("Review the import")}
     </Alert.Description>
