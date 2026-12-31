@@ -78506,3 +78506,12 @@ msgstr ""
 #: src/routes/(unauthenticated)/setup/(guided)/connect-data/+page.svelte
 msgid "Back to setup"
 msgstr ""
+
+#. 0: names
+#: src/lib/components/entries/entry-deletion.svelte.ts
+msgid "Nocturne restored {0}, but already shows another copy of the same data."
+msgstr ""
+
+#: src/lib/components/settings/DashboardWidgetConfigurator.svelte
+msgid "In the last place, Current glucose joins the chart."
+msgstr ""
