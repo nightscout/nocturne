@@ -156,9 +156,9 @@ internal static class ModelConventions
         // was deleted (GetDeletedLegacyIdsAsync, DecomposedTreatmentTable.DeletedAsync). Without it
         // the lookup walks the deleted rows, off an index that does not hold their legacy id: 133 ms and
         // 49k buffers for 200 ids on a tenant of 1.5M sensor_glucose rows, 4% deleted, on an instance
-        // twice that, measured while that index held every tenant's rows. The tombstone index above cannot be widened to serve it: EF folds the
-        // tombstone arm of WhereBlocksRecreation to a bare deleted_by_user, which only the
-        // user-tombstone index's filter implies.
+        // twice that, measured while that index held every tenant's rows. The tombstone index above
+        // cannot be widened to serve it: EF folds the tombstone arm of WhereBlocksRecreation to a bare
+        // deleted_by_user, which only the user-tombstone index's filter implies.
         foreach (var entity in DeletedLegacyIdLookupEntities.Select(t => modelBuilder.Entity(t)))
         {
             var name = $"ix_{entity.Metadata.GetTableName()}_tenant_legacy_id_deleted";
