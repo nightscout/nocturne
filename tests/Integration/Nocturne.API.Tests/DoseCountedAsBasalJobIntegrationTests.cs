@@ -329,10 +329,12 @@ public class DoseCountedAsBasalJobIntegrationTests(ApiIntegrationTestFixture fix
     [InlineData("UPDATE temp_basals SET device = 'x' WHERE tenant_id = @tenant; " + Edit + """ '{"Device": {}}', 'SessionCookie' FROM temp_basals WHERE tenant_id = @tenant""", 4d)]
     [InlineData("UPDATE temp_basals SET percent = 20, scheduled_rate = 4 * 100 / 120.0 WHERE tenant_id = @tenant", 4d)]
     [InlineData("UPDATE temp_basals SET deleted_at = now() WHERE tenant_id = @tenant", 4d)]
-    public async Task An_edit_at_the_same_time_wins(string edit, double rate)
+    [InlineData("UPDATE temp_basals SET percent = -20, scheduled_rate = 4 * 100 / 80.0 WHERE tenant_id = @tenant", 4d, -50d)]
+    [InlineData("UPDATE temp_basals SET start_timestamp = start_timestamp + interval '1 hour', end_timestamp = end_timestamp + interval '1 hour' WHERE tenant_id = @tenant", 4d, -50d)]
+    public async Task An_edit_at_the_same_time_wins(string edit, double rate, double? percent = null)
     {
         var tenant = await TenantAsync();
-        await WrongAsync(tenant, "a");
+        await WrongAsync(tenant, "a", percent);
         await using var person = await OpenPostgresAsync();
         await using var transaction = await person.BeginTransactionAsync();
         await using (var command = new NpgsqlCommand(edit, person, transaction))
