@@ -698,10 +698,10 @@ public sealed class DuplicateReconciler(
             {
                 if (!info.TryGetValue(primaries[j].RecordId, out var infoJ))
                     continue;
-                // The pass above judged the copies that must agree exactly, and only among live records.
+                // The pass above judged the copies that must agree in time, and only among live records.
                 if (CriteriaMatch(recordType, infoI.Criteria, infoJ.Criteria)
-                    && !(AgreesExactly(recordType) && IsRepeat(recordType, infoI.Criteria, infoJ.Criteria)
-                        && !(infoI.Criteria.RepeatableWhileDelivered && infoI.IsWrittenAgainAs(infoJ))))
+                    && !(AgreesExactly(recordType) && !infoI.Criteria.RepeatableWhileDelivered
+                        && IsRepeat(recordType, infoI.Criteria, infoJ.Criteria)))
                     TightUnion(primaries[i].CanonicalId, primaries[j].CanonicalId);
             }
         }

@@ -23,6 +23,20 @@ public class DuplicateMatchingTests
     public void OnlyASourceThatNamesOneUploaderEstablishesCrossSourceProvenance(string? source, bool expected) =>
         DuplicateMatching.CanEstablishCrossSource(source).Should().Be(expected);
 
+    [Theory]
+    [InlineData("loop", "LOOP", true)]
+    [InlineData("loop", "nightscout-connector", false)]
+    [InlineData("loop", null, false)]
+    public void OnlyARecordOfTheSameSourceRepeatsADose(string source, string? other, bool expected)
+    {
+        MatchCriteria Dose(string? dataSource) => MatchCriteriaMapper.From(new BolusEntity
+        {
+            Timestamp = DateTime.UnixEpoch, Insulin = 5, DataSource = dataSource, Device = "loop://iPhone",
+        });
+
+        DuplicateMatching.IsRepeat(RecordType.Bolus, Dose(source), Dose(other)).Should().Be(expected);
+    }
+
     /// <summary>Every amount from 0.05 to 15 in steps of 0.05, each as the nearest double to its decimal text.</summary>
     private static double Amount(int steps) => (double)(steps * 0.05m);
 

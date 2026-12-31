@@ -1418,37 +1418,19 @@ public class DeduplicationTests : IDisposable
     public async Task ALoopDoseAPersonRestoredBesideItsCopy_StaysADoseOfItsOwn()
     {
         await using var context = NewContext();
-        var (restored, between, beside) = (LoopBolus(0, 5), LoopBolus(1_000, 0.1), LoopBolus(3_000, 5));
-        context.Boluses.AddRange(restored, between, beside);
+        var (beside, between, restored) = (LoopBolus(0, 5), LoopBolus(1_000, 0.1), LoopBolus(3_000, 5));
+        context.Boluses.AddRange(beside, between, restored);
         await context.SaveChangesAsync();
         var before = DateTime.UtcNow.AddDays(-2);
         await context.Boluses.ExecuteUpdateAsync(s => s.SetProperty(b => b.SysCreatedAt, before));
-        context.MutationAuditLog.Add(PersonsAct(beside.Id, "restore"));
+        context.MutationAuditLog.Add(PersonsAct(restored.Id, "restore"));
         await context.SaveChangesAsync();
 
-        var links = await LinkAsync(context, [restored, between, beside]);
+        var links = await LinkAsync(context, [beside, between, restored]);
 
         links.Values.Count(l => l.Primary).Should().Be(3);
     }
 
-    [Theory]
-    [InlineData(60_000, 5, 2)]
-    [InlineData(3_000, 4, 2)]
-    [InlineData(4_000, 5, 1)]
-    public async Task AHiddenLoopCopyItsSourceCorrects_CountsOnlyOnceItIsAnotherDose(long millisLater, double insulin, int doses)
-    {
-        await using var context = NewContext();
-        var copy = LoopBolus(3_000, 5);
-        await LinkAsync(context, [LoopBolus(0, 5)], [LoopBolus(0, 5, DataSources.MyLifeConnector, null)], [copy]);
-        (copy.Timestamp, copy.Insulin) = (ToUtc(WideBase + millisLater), insulin);
-        await context.SaveChangesAsync();
-
-        await DeduplicationModules.Linker(context.AsFactory()).RelinkAsync(RecordType.Bolus, [ToInput(copy)]);
-
-        (await context.LinkedRecords.CountAsync(l => l.IsPrimary)).Should().Be(doses);
-    }
-
-    /// <summary>The pump's dose is gone from its source, and the copy Loop wrote again is the only one left.</summary>
     [Fact]
     public async Task ADeletedLoopDose_HidesNoCopyOfIt()
     {

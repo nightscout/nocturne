@@ -52,8 +52,8 @@ public static class MatchCriteriaMapper
 
     /// <summary>
     /// Whether Loop uploaded a dose its pump gave at once. Old versions of Loop uploaded one dose again under a time a few
-    /// seconds later. Of another app or a person's entry it is not known that a pump gave the dose, and a pen can give two
-    /// equal ones that are entered together; Loop gives such an entry a sync identifier.
+    /// seconds later. Of another app or a person's entry it is not known that a pump gave the dose, and two equal
+    /// pen injections can be entered together.
     /// </summary>
     private static bool IsGivenAtOnceByLoop(BolusEntity entity) =>
         !RepeatsEvents(entity.DataSource)

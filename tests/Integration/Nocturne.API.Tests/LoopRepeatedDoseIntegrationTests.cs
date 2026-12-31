@@ -64,6 +64,19 @@ public class LoopRepeatedDoseIntegrationTests(ApiIntegrationTestFixture fixture,
             .Select(row => row!["insulin"]!.GetValue<double>()).Should().Equal(Enumerable.Repeat(insulin, doses));
     }
 
+    [Fact]
+    public async Task AHiddenCopyLoopCorrectsToAnotherDose_Counts()
+    {
+        var sent = Doses(5, 3, withSyncIds: false, "loop://iPhone");
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", sent)).EnsureSuccessStatusCode();
+        sent[1]!["insulin"] = 3;
+
+        (await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", sent)).EnsureSuccessStatusCode();
+
+        (await ReadAsync("/api/v4/insulin/boluses"))["data"]!.AsArray()
+            .Select(row => row!["insulin"]!.GetValue<double>()).Should().BeEquivalentTo([5.0, 3.0]);
+    }
+
     private async Task<JsonNode> ReadAsync(string path) => JsonNode.Parse(await AuthenticatedClient.GetStringAsync(path))!;
 
     private async Task ImportAsync(JsonArray treatments)
