@@ -13,11 +13,11 @@ internal static class BasalAxis
         Math.Max(Highest(series.Select(b => (b.Drawn?.Rate ?? b.Rate, b.IsMomentary))) ?? 0, series.Max(b => b.ScheduledRate) ?? 0);
 
     /// <summary>
-    /// The highest delivered rate, a momentary one (<see cref="TempBasal.IsMomentary"/>) only when no other is above
+    /// The highest rate of basal alone (<see cref="BasalPoint.BasalRate"/>), a momentary one (<see cref="TempBasal.IsMomentary"/>) only when no other is above
     /// zero; null when no rate is known.
     /// </summary>
     public static double? HighestDelivered(IReadOnlyCollection<BasalPoint> series) =>
-        Highest(series.Select(b => (b.Rate, b.IsMomentary)));
+        Highest(series.Select(b => (b.BasalRate, b.IsMomentary)));
 
     /// <summary>
     /// <see cref="HighestDelivered"/> of <paramref name="rates"/> when a momentary one is above it; null when every

@@ -1679,6 +1679,13 @@ internal class V4ToLegacyProjectionService : IV4ToLegacyProjectionService
             return TimeBounds.Earlier(stamp, historyCursor);
         }
 
+        // Only therapy settings hold a scheduled rate, and no share is given those
+        if (db.IsShareContext)
+        {
+            foreach (var temp in rows.Select(r => r.Record).OfType<TempBasal>())
+                temp.ScheduledRate = null;
+        }
+
         var foods = await LoadCarbFoodsAsync(rows, ct);
         var sites = await LoadSitesAsync(rows, ct);
         var treatments = pairedWithin is null

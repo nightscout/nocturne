@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.API.Services.Analytics;
 using Nocturne.Core.Clinical.Statistics;
@@ -57,7 +58,7 @@ public class PunchCardReaderTests
                 _injections.Object,
                 MockStateSpans.Empty().Object,
                 Mock.Of<IPumpSnapshotRepository>(),
-                schedule.Object,
+                schedule.Object, ExtendedBolusSchedules.Of(schedule.Object),
                 _statistics,
                 new CategoryReadContext(),
                 time ?? TimeProvider.System),

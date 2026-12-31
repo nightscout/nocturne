@@ -15,8 +15,8 @@ internal sealed record BasalDeliveryParameters : ReportDatasetParameters
 
 /// <summary>
 /// The basal of the dashboard's basal track, without what a bolus counts (<see cref="IChartDataService.GetBasalSeriesAsync"/>,
-/// <c>GET /api/v4/chartdata/basal-series</c>): the delivered rate at each change and the rate the
-/// schedule called for there. The scheduled rate is the profile's, so it needs therapy.read; the
+/// <c>GET /api/v4/chartdata/basal-series</c>): the delivered rate at each change, the rate of an extended bolus
+/// delivered as a temp basal apart from it, and the rate the schedule called for there. The scheduled rate is the profile's, so it needs therapy.read; the
 /// service reads the profile for every caller, and the audit says so.
 /// </summary>
 internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParameters>
@@ -34,6 +34,9 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
         new("time", "Time", ReportFieldKind.Time, null, "When the rate starts, Unix milliseconds."),
         new("delivered", "Delivered basal", ReportFieldKind.Number, "U/h", "The basal rate delivered, empty from where it is not known.",
             Color: ChartColor.InsulinBasal, Step: true, Aggregate: ReportAggregate.Last) { NullEnds = true },
+        new("extended_bolus", "Extended bolus", ReportFieldKind.Number, "U/h",
+            "The rate of an extended bolus that the pump gave as a temp basal, which the delivered basal leaves out. Empty where none ran.",
+            Color: ChartColor.InsulinExtendedBolus, Step: true, Aggregate: ReportAggregate.Last) { NullEnds = true },
         new("scheduled", "Scheduled basal", ReportFieldKind.Number, "U/h", "The rate the basal schedule called for, an override's scale included.",
             Scope.TherapyRead, ChartColor.InsulinScheduledBasal, Step: true, Aggregate: ReportAggregate.Last, Setting: ReportSetting.Profile) { NullEnds = true },
         new("origin", "Origin", ReportFieldKind.Category, null, "Where the delivered rate came from: Algorithm, Scheduled, Manual, ExtendedBolus, Suspended, Inferred or Unknown."),
@@ -88,8 +91,9 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
         var rows = kept.Select(p => (IReadOnlyDictionary<string, object?>)new Dictionary<string, object?>
         {
             ["time"] = p.Timestamp,
-            ["delivered"] = p.Rate is { } rate ? ScaledRounding.Round(rate, 3) : null,
-            ["scheduled"] = therapy && p.ScheduledRate is { } s ? ScaledRounding.Round(s, 3) : null,
+            ["delivered"] = p.BasalRate,
+            ["extended_bolus"] = p.ExtendedBolusRate is { } extended ? ScaledRounding.Round(extended, 3) : null,
+            ["scheduled"] = therapy ? ScheduledOf(p) : null,
             ["origin"] = p.Origin.ToString(),
         }).ToList();
 
@@ -105,7 +109,7 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
             SentenceAbout = series.Count == 0 ? null : ["delivered"],
             Context = $"{ReportFacts.Window(request.From, request.To, request.Clock)}. {ReportFacts.Plural(series.Count(p => p.Rate is not null), "rate change")}.",
             Omitted = omitted,
-            AxisMaxima = ReportDatasetOutput.BasalAxisMaxima("delivered", series.Select(p => (p.Rate, p.IsMomentary))),
+            AxisMaxima = ReportDatasetOutput.BasalAxisMaxima("delivered", series.Select(p => (p.BasalRate, p.IsMomentary))),
             Resolution = new ReportResolution(1, interval, series.Count, rows.Count, rows.Count < series.Count),
         };
     }
@@ -127,13 +131,16 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
     /// <summary>The slots a thinned series may have: a series with gaps can keep two changes of one (<see cref="Thin"/>).</summary>
     private static int SlotBudget(IReadOnlyList<BasalPoint> series) => series.Any(p => p.Rate is null) ? Budget / 2 : Budget;
 
+    /// <summary>The scheduled rate, rounded as <see cref="BasalPoint.BasalRate"/> is, so that an equal rate compares equal.</summary>
+    private static double? ScheduledOf(BasalPoint point) => point.ScheduledRate is { } rate ? ScaledRounding.Round(rate, 3) : null;
+
     /// <summary>The delivered and scheduled rates' extremes, and the changes above and below the schedule.</summary>
     internal static IReadOnlyList<ReportFact> FactsOf(IReadOnlyList<BasalPoint> series, bool therapy)
     {
         if (series.Count == 0)
             return [];
         static ReportNumber N(double value) => new(value, "0.##");
-        var rates = series.Select(p => p.Rate).OfType<double>().ToList();
+        var rates = series.Select(p => p.BasalRate).OfType<double>().ToList();
         var facts = new List<ReportFact>
         {
             ReportFacts.Figure("Lowest delivered", rates.Min(), "U/h", "0.##").Of("delivered"),
@@ -147,8 +154,8 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
                     : ReportText.Of($"{N(scheduled.Min())}-{N(scheduled.Max())}"),
                 "U/h",
                 About: ["scheduled"]));
-            facts.Add(ReportFacts.Count("Above schedule", series.Count(p => p.ScheduledRate is { } s && p.Rate > s), "changes").Of("delivered", "scheduled").AgainstSettings());
-            facts.Add(ReportFacts.Count("Below schedule", series.Count(p => p.ScheduledRate is { } s && p.Rate < s), "changes").Of("delivered", "scheduled").AgainstSettings());
+            facts.Add(ReportFacts.Count("Above schedule", series.Count(p => p.BasalRate > ScheduledOf(p)), "changes").Of("delivered", "scheduled").AgainstSettings());
+            facts.Add(ReportFacts.Count("Below schedule", series.Count(p => p.BasalRate < ScheduledOf(p)), "changes").Of("delivered", "scheduled").AgainstSettings());
         }
         return facts;
     }
@@ -168,14 +175,14 @@ internal sealed class BasalDeliveryDataset : ReportDataset<BasalDeliveryParamete
         }
         else
         {
-            var rates = series.Select(p => p.Rate).OfType<double>().ToList();
+            var rates = series.Select(p => p.BasalRate).OfType<double>().ToList();
             lines.Add($"Rate changes: {rates.Count}. Delivered rate from {N(rates.Min())} to {N(BasalAxis.HighestDelivered(series)!.Value)} U/h.");
             var scheduled = series.Where(p => p.ScheduledRate is not null).Select(p => p.ScheduledRate!.Value).ToList();
             if (therapy && scheduled.Count > 0)
             {
                 lines.Add($"Scheduled rate from {N(scheduled.Min())} to {N(scheduled.Max())} U/h.");
-                var above = series.Count(p => p.ScheduledRate is { } s && p.Rate > s);
-                var below = series.Count(p => p.ScheduledRate is { } s && p.Rate < s);
+                var above = series.Count(p => p.BasalRate > ScheduledOf(p));
+                var below = series.Count(p => p.BasalRate < ScheduledOf(p));
                 lines.Add($"Changes to a rate above the schedule: {above}. Below it: {below}.");
             }
             lines.Add("Changes by origin: " + string.Join(", ", series.GroupBy(p => p.Origin).OrderByDescending(g => g.Count())

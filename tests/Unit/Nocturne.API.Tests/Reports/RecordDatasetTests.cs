@@ -192,7 +192,7 @@ public class RecordDatasetTests
                 new TenantClockResolver(Therapy.Object, new CategoryReadContext(), new ShareClockDouble(Therapy.Object), NullLogger<TenantClockResolver>.Instance),
                 TargetRangeResolvers.Over(Profiles.Object, TargetRanges.Object),
                 new InsulinDeliveryReader(Boluses.Object, Carbs.Object, Temps.Object, Injections.Object, MockStateSpans.Empty().Object,
-                    Mock.Of<IPumpSnapshotRepository>(), MockBasalSegments.None().Object, statistics, new CategoryReadContext(), time),
+                    Mock.Of<IPumpSnapshotRepository>(), MockBasalSegments.None().Object, ExtendedBolusSchedules.Of(MockBasalSegments.None().Object), statistics, new CategoryReadContext(), time),
                 NullLogger<RangeAnalyticsReader>.Instance);
         }
 
@@ -525,6 +525,28 @@ public class RecordDatasetTests
             .Contain("Delivered rate from 0 to 2 U/h.")
             .And.Contain("Scheduled rate from 0.8 to 1.2 U/h.")
             .And.Contain("above the schedule: 2. Below it: 1.");
+    }
+
+    /// <summary>1.7 U/h of an extended bolus over a schedule of 0.8 U/h, whose sum a binary fraction does not hold.</summary>
+    [Fact]
+    public async Task Basal_delivery_gives_an_extended_bolus_apart_from_the_basal_it_ran_over()
+    {
+        var from = Now.AddHours(-6).ToUnixTimeMilliseconds();
+        List<BasalPoint> series =
+        [
+            new() { Timestamp = from, Rate = 0.8, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Scheduled },
+            new() { Timestamp = from + 1_800_000, Rate = 0.8 + 1.7, ScheduledRate = 0.8, ExtendedBolusRate = 1.7, Origin = BasalDeliveryOrigin.ExtendedBolus },
+            new() { Timestamp = from + 3_600_000, Rate = 1.1, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Algorithm },
+            new() { Timestamp = from + 4_000_000, Rate = 1080, ScheduledRate = 0.8, Origin = BasalDeliveryOrigin.Algorithm, IsMomentary = true },
+        ];
+
+        var layer = await BasalLayer(new Harness(), series);
+
+        layer.Rows.Select(r => (r["delivered"], r["extended_bolus"])).Should().Equal((0.8, null), (0.8, 1.7), (1.1, null), (1080d, null));
+        layer.Facts.Select(f => (f.Label, f.Value)).Should().Equal(
+            ("Lowest delivered", "0.8"), ("Highest delivered", "1.1"), ("Scheduled", "0.8"), ("Above schedule", "2"), ("Below schedule", "0"));
+        layer.Summary.Should().Contain("Delivered rate from 0.8 to 1.1 U/h.").And.Contain("above the schedule: 2. Below it: 0.");
+        layer.Fields.Single(f => f.Name == "delivered").AxisMax.Should().Be(1.1);
     }
 
     [Fact]

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Caching;
 using Nocturne.Core.Contracts.Devices;
@@ -59,6 +60,21 @@ public class TempBasalController(
 
     /// <inheritdoc/>
     protected override V4BulkNaming BulkNaming => new("Temp basal", "temp basals");
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// A share is served no scheduled rate, which only therapy settings hold and no share is given.
+    /// </remarks>
+    protected override Task OnBeforeReturnAsync(IReadOnlyCollection<TempBasal> records, CancellationToken ct)
+    {
+        if (HttpContext.IsShareAccess())
+        {
+            foreach (var record in records)
+                record.ScheduledRate = null;
+        }
+
+        return base.OnBeforeReturnAsync(records, ct);
+    }
 
     /// <inheritdoc/>
     /// <remarks>

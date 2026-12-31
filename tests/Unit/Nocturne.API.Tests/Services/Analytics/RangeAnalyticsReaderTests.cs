@@ -53,7 +53,7 @@ public class RangeAnalyticsReaderTests
             _injections.Object,
             _stateSpans.Object,
             _pumpSnapshots.Object,
-            _schedule.Object,
+            _schedule.Object, ExtendedBolusSchedules.Of(_schedule.Object),
             statistics,
             new CategoryReadContext(),
             TimeProvider.System);
