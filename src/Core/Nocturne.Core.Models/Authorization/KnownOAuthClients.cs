@@ -241,7 +241,7 @@ public static class KnownOAuthClients
         new()
         {
             // The TV app signs in with the device flow, so it registers with no redirect URIs. It asks for
-            // alerts.readwrite instead of alerts.read when the person pairing it lets the TV acknowledge.
+            // alerts.readwrite as well when the person pairing it lets the TV acknowledge.
             SoftwareId = "com.nocturne.tv",
             DisplayName = "Nocturne for TV",
             Homepage = "https://getnocturne.dev",
