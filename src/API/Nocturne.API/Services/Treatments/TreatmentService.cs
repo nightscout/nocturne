@@ -304,14 +304,22 @@ internal class TreatmentService : ITreatmentService
         if (uploads.Count == 0)
             return null;
 
-        var ofTheApp = TreatmentFallbackKey.OfTheApp(typed, uploads);
+        IReadOnlyList<Treatment> ofTheApp = [.. TreatmentFallbackKey.OfTheApp(typed, uploads).OrderBy(DoseDistance)];
         var own = await FindUploadBesideDoseAsync(ofTheApp)
             ?? ofTheApp.FirstOrDefault(IsRepeated)
-            ?? await FindUploadBesideDoseAsync(uploads.OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored)));
-        return own ?? (await store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken))
-            .Where(IsRepeated)
-            .OrderByDescending(stored => TreatmentFallbackKey.IsSameUploader(typed, stored))
-            .FirstOrDefault();
+            ?? await FindUploadBesideDoseAsync(uploads.OrderByDescending(IsOfTheUploader).ThenBy(DoseDistance));
+        if (own is not null && DoseDistance(own) == 0)
+            return own;
+
+        var served = (await store.GetByRangeAsync(treatment.Mills, treatment.Mills, cancellationToken)).Where(IsRepeated);
+        // A part of the upload that reads show apart from its dose is sent again as they show it.
+        return own is null
+            ? served.OrderByDescending(IsOfTheUploader).ThenBy(DoseDistance).FirstOrDefault()
+            : served.FirstOrDefault(part => own.LegacyId is { Length: > 0 } && part.LegacyId == own.LegacyId && DoseDistance(part) == 0) ?? own;
+
+        bool IsOfTheUploader(Treatment stored) => TreatmentFallbackKey.IsSameUploader(typed, stored);
+
+        int DoseDistance(Treatment stored) => TreatmentFallbackKey.DoseDistance(typed, stored);
 
         bool IsRepeated(Treatment stored) =>
             EffectiveProfileSwitch.AreAlike(typed, stored) && TreatmentFallbackKey.IsSameV3Document(typed, stored);
