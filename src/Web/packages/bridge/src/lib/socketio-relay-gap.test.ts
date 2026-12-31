@@ -413,24 +413,28 @@ describe("a tenant's relay that is lost and comes back", () => {
       await hear(clients, ["warning", "urgent"]);
     });
 
-    it("asks again when an all-clear comes while the API is asked", async () => {
-      const clients = await connected();
-      const answers: ((answer: OverlayAlarms) => void)[] = [];
-      server.overlayAlarms = () => new Promise((resolve) => answers.push(resolve));
-      raise("in the gap", false);
-      const stale = structuredClone(api);
+    it.each(["everyone", "the overlay"])(
+      "asks again when an all-clear for %s comes while the API is asked",
+      async (reach) => {
+        const clients = await connected();
+        const answers: ((answer: OverlayAlarms) => void)[] = [];
+        server.overlayAlarms = () => new Promise((resolve) => answers.push(resolve));
+        raise("in the gap", false);
+        const stale = structuredClone(api);
 
-      relay.handleAlarmRelay();
-      clear(true);
-      answers[0](stale);
-      await vi.waitFor(() => expect(answers).toHaveLength(2));
-      answers[1](structuredClone(api));
+        relay.handleAlarmRelay();
+        clear(reach === "everyone");
+        if (reach === "the overlay") relay.handleOverlayClearAlarm({ clear: true });
+        answers[0](stale);
+        await vi.waitFor(() => expect(answers).toHaveLength(2));
+        answers[1](structuredClone(api));
 
-      for (const { heard, probe } of clients) {
-        await probe();
-        expect(heard).not.toContain("in the gap");
+        for (const { heard, probe } of clients) {
+          await probe();
+          expect(heard).not.toContain("in the gap");
+        }
       }
-    });
+    );
 
     it.each(["it does not know", "it cannot be asked"])("sends nothing when %s", async (when) => {
       const clients = await connected();
