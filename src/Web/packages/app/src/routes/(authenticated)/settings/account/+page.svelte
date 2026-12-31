@@ -147,7 +147,7 @@
       message.success("This account was already linked.", { wash: false });
     }
     if (!recovered && linked === null) return;
-    const rest = new URL(withoutRecoveredMethod(shownAddress()), page.url);
+    const rest = new URL(withoutRecoveredMethod(shownAddress()), page.url.href);
     rest.searchParams.delete("linked");
     // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current path without the parameters read above
     replaceState(rest.pathname + rest.search + rest.hash, page.state);
