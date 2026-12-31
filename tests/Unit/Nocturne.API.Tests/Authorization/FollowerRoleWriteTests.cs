@@ -25,7 +25,7 @@ public class FollowerRoleWriteTests
         // The caller's own phones.
         "ClientDevicesController.Register", "ClientDevicesController.Rename", "ClientDevicesController.Revoke",
         "AppPushTokensController.RegisterAppPushToken", "AppPushTokensController.UpdateAppPushToken",
-        "AppPushTokensController.RemoveAppPushToken",
+        "AppPushTokensController.RemoveAppPushToken", "AppPushTokensController.TurnOffLiveActivity",
     ];
 
     [Fact]

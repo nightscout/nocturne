@@ -130,6 +130,18 @@ public sealed class AppPushSubscriberTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task A_reading_asks_for_the_runs_of_both_jobs()
+    {
+        await _requests.StartAsync(default);
+
+        await Announced();
+        await NextAsync();
+
+        foreach (var job in new[] { WidgetPushJob.JobName, LiveActivityPushJob.JobName })
+            _ledger.Verify(l => l.RequestAsync(job, _site.TenantId, It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task A_burst_that_waits_is_one_request()
     {
         for (var i = 0; i < 100; i++)

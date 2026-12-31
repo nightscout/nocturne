@@ -538,7 +538,7 @@ public class AppPushTokenIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     {
         { "app_not_allowed", Body("ab", appId: "org.example.other") },
         { "app_not_allowed", Body("ab", appId: AppId.ToUpperInvariant()) },
-        { "must be widget", Body("ab", kind: "live-activity") },
+        { "must be widget", Body("ab", kind: "liveactivityupdate") },
         { "must be widget", Body("ab", kind: "Widget") },
         { "must be widget", Body("ab", kind: "") },
         { "environment", Body("ab", environment: "Production") },

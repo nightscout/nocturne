@@ -310,6 +310,7 @@ public class V4WriteScopeGatingTests
             ["AppPushTokensController.RegisterAppPushToken"] = NotDataCategory.OwnPushToken,
             ["AppPushTokensController.UpdateAppPushToken"] = NotDataCategory.OwnPushToken,
             ["AppPushTokensController.RemoveAppPushToken"] = NotDataCategory.OwnPushToken,
+            ["AppPushTokensController.TurnOffLiveActivity"] = NotDataCategory.OwnPushToken,
 
             ["AlertsController.MarkSeen"] = NotDataCategory.AlertReceipt,
 

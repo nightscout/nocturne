@@ -86,7 +86,7 @@ public static class LiveActivityWords
 
     public static readonly IReadOnlySet<string> Arrows = Set(
         "NONE", "TripleUp", "DoubleUp", "SingleUp", "FortyFiveUp", "Flat", "FortyFiveDown", "SingleDown", "DoubleDown",
-        "TripleDown", "NotComputable", "RateOutOfRange");
+        "TripleDown", "NotComputable", "RateOutOfRange", "CgmError");
 
     public static readonly IReadOnlySet<string> SensorSides = Set("Below", "Above");
 
