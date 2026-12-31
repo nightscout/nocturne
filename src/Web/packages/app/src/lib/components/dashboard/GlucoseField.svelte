@@ -77,16 +77,16 @@
 >
   <span role="status" aria-live="polite" aria-atomic="true" class="sr-only">{announced}</span>
   {#if leading}
-    <div class="absolute top-1.5 left-1.5 z-10 md:hidden">{@render leading()}</div>
+    <div class="leading md:hidden" data-part="leading">{@render leading()}</div>
   {/if}
   <div role="img" aria-label={text.name} aria-busy={text.loading} class="face">
     <div class="top" class:inset={leading}>
-      <span class="title">Current glucose</span>
+      <span class="title" data-part="title">Current glucose</span>
       {#if text.disconnected}
-        <span class="status" data-testid="field-connection">No connection</span>
+        <span class="status" data-part="status" data-testid="field-connection">No connection</span>
       {:else if text.battery}
         {@const BatteryIcon = text.battery.icon}
-        <span class="status battery" data-testid="field-battery">
+        <span class="status battery" data-part="status" data-testid="field-battery">
           {#if text.battery.low}
             <TriangleAlert class="size-[1em] shrink-0" data-testid="field-battery-low" />
           {/if}
@@ -100,15 +100,20 @@
       {#if text.loading}
         <span class="placeholder value-placeholder"></span>
       {:else}
-        <span class="value" class:dash={text.tone === "none"} data-testid="field-value">
+        <span
+          class="value"
+          class:dash={text.tone === "none"}
+          data-part="value"
+          data-testid="field-value"
+        >
           {text.value}
         </span>
         <span class="beside">
           {#if text.unit}
-            <span class="unit" data-testid="field-unit">{text.unit}</span>
+            <span class="unit" data-part="unit" data-testid="field-unit">{text.unit}</span>
           {/if}
           {#if text.direction !== null}
-            <span class="arrow" data-testid="field-arrow">
+            <span class="arrow" data-part="arrow" data-testid="field-arrow">
               <TrendArrow direction={text.direction} size="var(--field-arrow)" strokeWidth={4.25} />
             </span>
           {/if}
@@ -116,7 +121,7 @@
       {/if}
     </div>
 
-    <p class="word" data-testid="field-word">
+    <p class="word" data-part="word" data-testid="field-word">
       {#if text.loading}
         <span class="placeholder w-24">&nbsp;</span>
       {:else}
@@ -128,18 +133,25 @@
         <span class="placeholder w-32">&nbsp;</span>
       {:else}
         {#if text.detail}
-          <span class="detail" class:full={text.shortDetail} data-testid="field-detail">
+          <span
+            class="detail"
+            class:full={text.shortDetail}
+            data-part="detail"
+            data-testid="field-detail"
+          >
             {text.detail}
           </span>
         {/if}
         {#if text.shortDetail}
-          <span class="detail short">{text.shortDetail}</span>
+          <span class="detail short" data-part="detail">{text.shortDetail}</span>
         {/if}
         {#if text.age}
-          <span class="age" data-testid="field-age">
+          <span class="age" data-part="age" data-testid="field-age">
             {#if text.disconnected}
               <WifiOff class="mr-1 inline size-[1em] align-[-0.12em]" />
-            {/if}{text.age}
+            {/if}<span class:whole={text.barAge}>{text.age}</span>{#if text.barAge}
+              <span class="in-bar">{text.barAge}</span>
+            {/if}
           </span>
         {/if}
         {#if !text.detail && !text.age}
@@ -165,8 +177,33 @@
     --beside: max(var(--unit-room), calc(0.875rem + var(--arrow-width)));
     container-type: inline-size;
     position: relative;
+    isolation: isolate;
     height: 100%;
-    overflow: hidden;
+  }
+
+  /* The colour is on its own box, which can be wider than the field when that is the bar. */
+  .field::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 0 calc(-1 * var(--grow, 0px));
+    z-index: -1;
+    border-radius: inherit;
+    background: inherit;
+  }
+
+  .field [data-part] {
+    transform-origin: 0 0;
+  }
+
+  .leading {
+    position: absolute;
+    top: 0.375rem;
+    left: 0.375rem;
+    z-index: 10;
+  }
+
+  .in-bar {
+    display: none;
   }
 
   .field.many {
@@ -395,6 +432,108 @@
     .line {
       margin-top: 0.75rem;
       font-size: 0.875rem;
+    }
+  }
+
+  /* The bar. The attributes are set by followScroll. */
+  .field:global(:is([data-moving], [data-bar])) .whole {
+    display: none;
+  }
+
+  .field:global(:is([data-moving], [data-bar])) .in-bar {
+    display: inline;
+  }
+
+  .field:global([data-bar]) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: flex-end;
+
+    .face {
+      flex-flow: row wrap;
+      align-items: center;
+      align-content: center;
+      gap: 0.25rem 0.625rem;
+      box-sizing: border-box;
+      width: 100%;
+      min-height: 3.5rem;
+      padding: 0.375rem 1rem;
+    }
+
+    .face:has(.inset) {
+      padding-left: 3.25rem;
+    }
+
+    .leading {
+      top: auto;
+      bottom: 0.375rem;
+    }
+
+    .top,
+    .detail {
+      display: none;
+    }
+
+    .reading {
+      align-items: center;
+      gap: 0.375rem;
+      height: auto;
+      margin: 0;
+      font-size: min(1.9375rem, 39px);
+    }
+
+    .beside {
+      flex-direction: row;
+      align-items: center;
+      gap: 0.5rem;
+    }
+
+    .unit {
+      font-size: min(0.75rem, 18px);
+    }
+
+    .arrow {
+      --field-arrow: min(1.125rem, 24px);
+      margin: 0;
+    }
+
+    .word {
+      margin: 0;
+      font-size: min(0.9375rem, 24px);
+    }
+
+    .line {
+      display: contents;
+    }
+
+    .age {
+      margin-left: auto;
+      font-size: min(0.8125rem, 21px);
+    }
+  }
+
+  @media (min-width: 768px) {
+    .field:global([data-bar]) {
+      .face {
+        min-height: 2.75rem;
+      }
+
+      .reading {
+        font-size: min(1.75rem, 35px);
+      }
+    }
+
+    /* A third of a narrow dashboard does not hold the bar on one line. */
+    .field:global([data-bar][data-grows]) .face {
+      width: max(100%, min(19.75rem, 420px));
+    }
+  }
+
+  /* A phone on its side has the room for the change. */
+  @media (min-width: 560px) and (max-width: 767.98px) and (max-height: 479.98px) {
+    .field:global([data-bar]) .detail:not(.short) {
+      display: block;
     }
   }
 </style>

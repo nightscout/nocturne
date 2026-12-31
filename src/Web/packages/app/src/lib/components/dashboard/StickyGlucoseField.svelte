@@ -1,0 +1,93 @@
+<!--
+  The field of the current glucose, which becomes a bar at the top of the screen as the page scrolls.
+  Put it where the field has its place in the page. The bar stays to the end of <main>.
+-->
+<script lang="ts">
+  import { prefersReducedMotion } from "svelte/motion";
+  import { fade } from "svelte/transition";
+  import { MediaQuery } from "svelte/reactivity";
+  import { untrack, type ComponentProps } from "svelte";
+  import type { HTMLAttributes } from "svelte/elements";
+  import CurrentGlucoseField from "./CurrentGlucoseField.svelte";
+  import { followScroll } from "./glucose-bar.js";
+
+  type FieldProps = Pick<ComponentProps<typeof CurrentGlucoseField>, "join" | "leading">;
+
+  interface Props extends FieldProps, Omit<HTMLAttributes<HTMLElement>, "class"> {
+    /** Of the place in the page. The other attributes go to the box that sticks. */
+    class?: string;
+  }
+
+  const { join, leading, class: className, ...rest }: Props = $props();
+
+  const short = new MediaQuery("max-height: 479.98px");
+  let lane = $state<HTMLElement>();
+  let stick = $state<HTMLElement>();
+
+  $effect(() => {
+    if (!lane || !stick) return;
+    const bar = followScroll({
+      lane,
+      stick,
+      join: () => join,
+      short: () => short.current,
+      reducedMotion: () => prefersReducedMotion.current,
+    });
+    $effect(() => {
+      void short.current;
+      void prefersReducedMotion.current;
+      untrack(bar.again);
+    });
+    return bar.stop;
+  });
+</script>
+
+<div bind:this={lane} class="lane {className}" in:fade={{ duration: 200 }}>
+  <div bind:this={stick} class="stick" {...rest}>
+    <div class="band"></div>
+    <CurrentGlucoseField {join} {leading} />
+  </div>
+</div>
+
+<style>
+  /* The box reaches to the end of the page, for the field to stick in, and takes no more room in it
+     than the field. */
+  .lane {
+    display: flex;
+    flex-direction: column;
+    margin-bottom: calc(-1 * var(--below, 0px));
+    pointer-events: none;
+  }
+
+  .lane::after {
+    content: "";
+    flex: none;
+    height: var(--below, 0px);
+  }
+
+  .stick {
+    position: sticky;
+    flex: 1 0 auto;
+    display: grid;
+    z-index: 30;
+  }
+
+  .stick > :global([data-slot="glucose-field"]) {
+    pointer-events: auto;
+  }
+
+  /* Across the page behind the bar, whose sides <main> cuts off. */
+  .band {
+    position: absolute;
+    inset: auto -100vw 0;
+    height: var(--glucose-bar-height, 0px);
+    border-bottom: 1px solid var(--border);
+    background: var(--background);
+    opacity: 0;
+    transition: opacity 140ms;
+  }
+
+  .stick:global([data-stuck]) .band {
+    opacity: 1;
+  }
+</style>
