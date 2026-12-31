@@ -55,6 +55,7 @@ new RuleTester({ languageOptions }).run("query/no-unheld-query (script)", rule, 
       "const a = $derived.by(() => { const q = load(id); return keep(q) && q.current; });"
     ),
     safe("a query taken apart for its methods", "const { refresh } = load(id);"),
+    safe("an empty pattern", "function use() { const [] = load(id); }"),
     // The limits the rule documents.
     safe("a query of a helper", "const get = () => load(id);\nconst a = $derived(get().current);"),
     safe(
@@ -109,6 +110,11 @@ new RuleTester({ languageOptions }).run("query/no-unheld-query (script)", rule, 
       "const a = $derived.by(() => { const q = load(id); return ids.map((id) => q.current?.[id]); });"
     ),
     flagged("a query taken apart", "const { current: a, loading } = load(id);"),
+    flagged(
+      "a local of a callback that runs at once",
+      "const a = $derived(ids.map((id) => { const q = load(id); return q.current; }));"
+    ),
+    flagged("a query taken apart by a quoted name", 'const { "current": a } = load(id);'),
     flagged("a read by a literal name", 'const a = $derived(load(id)["current"]);'),
     flagged("a callback", "const a = $derived(ids.map((id) => load(id).current));"),
     {

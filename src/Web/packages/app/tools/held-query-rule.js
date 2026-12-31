@@ -31,7 +31,13 @@ const isFunction = ({ type }) =>
 const runsNow = ({ parent }) =>
   parent.type === "CallExpression" && RUNS_NOW.has(parent.callee.property?.name);
 
-/** The function whose run a node is part of. */
+const isInFunction = (node) => {
+  let at = node.parent;
+  while (at && !isFunction(at)) at = at.parent;
+  return at != null;
+};
+
+/** The function whose run a node is part of; none for a callback that runs at once outside one. */
 const functionOf = (node) => {
   let at = node.parent;
   while (at && !(isFunction(at) && !runsNow(at))) at = at.parent;
@@ -45,7 +51,8 @@ const valueOf = (node) => {
   return at;
 };
 
-const nameOf = ({ computed, key, property = key }) => (computed ? property.value : property.name);
+const nameOf = ({ computed, key, property = key }) =>
+  computed ? property.value : (property.name ?? property.value);
 
 const isRead = (node) =>
   node.parent.type === "MemberExpression" &&
@@ -107,7 +114,9 @@ export const heldQuery = {
               (it) => it.type === "Property" && READS.has(nameOf(it))
             );
           return (
-            home != null && isDropped(context.sourceCode.getDeclaredVariables(parent)[0], home)
+            isInFunction(value) &&
+            parent.id.type === "Identifier" &&
+            isDropped(context.sourceCode.getDeclaredVariables(parent)[0], home)
           );
         };
 
