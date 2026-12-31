@@ -528,6 +528,7 @@ describe("the line from the current glucose field to the newest reading", () => 
 
     await drag("left", 0.8);
     await expect.element(page.getByText("Zoomed view")).toBeVisible();
+    expect(page.getByRole("button", { name: "Reset zoom" }).elements()).toHaveLength(1);
     await settled();
     onTheReading();
 
@@ -536,7 +537,7 @@ describe("the line from the current glucose field to the newest reading", () => 
     await vi.waitFor(() => expect(getComputedStyle(layer()!).opacity).toBe("0"));
     expect(fieldCell()).not.toBeNull();
 
-    await page.getByRole("button", { name: "Reset zoom" }).first().click();
+    await page.getByRole("button", { name: "Reset zoom" }).click();
     await vi.waitFor(() => onTheReading());
   });
 

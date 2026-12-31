@@ -251,9 +251,39 @@
     current: () => currentReadings,
   });
 
+  let titleElement = $state<HTMLElement | null>(null);
+  let resetButton = $state<HTMLElement | null>(null);
+
   function resetZoom() {
     brushDomain = null;
+    // The button goes with the zoom, and it is the only one while the header is below the plot.
+    if (headerBelow) titleElement?.focus({ preventScroll: true });
   }
+
+  /** The Reset zoom that has the keyboard focus, also once it is gone with the focus. */
+  let focusedReset: HTMLElement | null = null;
+
+  function handleFocusIn({ target }: FocusEvent) {
+    const button = target instanceof HTMLElement ? target : null;
+    const resets = button === resetButton || button?.closest(".mini-overview-chart");
+    focusedReset = resets ? button : null;
+  }
+
+  function handleFocusOut({ target }: FocusEvent) {
+    // A button that is taken out of the page is only gone after this event.
+    queueMicrotask(() => {
+      if (focusedReset === target && focusedReset?.isConnected) focusedReset = null;
+    });
+  }
+
+  // The header and its Reset zoom are drawn anew on the other side of the plot, and the overview's
+  // goes, so the one that is left takes the focus from either.
+  $effect(() => {
+    void headerBelow;
+    if (!resetButton || !focusedReset || focusedReset.isConnected) return;
+    focusedReset = null;
+    resetButton.focus({ preventScroll: true });
+  });
 
   function handleMiniChartBrush(domain: [Date, Date] | null) {
     if (domain) {
@@ -406,7 +436,11 @@
       }
     >
       <div class="flex items-center justify-between flex-wrap gap-2">
-        <CardTitle class="flex items-center gap-2">
+        <CardTitle
+          bind:ref={titleElement}
+          tabindex={headerBelow ? -1 : undefined}
+          class="flex items-center gap-2"
+        >
           {#if title}{title}{:else}Blood glucose{/if}
           {#if displayDemoMode}
             <Badge variant="demo">Demo</Badge>
@@ -443,7 +477,7 @@
 {/snippet}
 
 {#snippet zoomIndicator()}
-  <ZoomIndicator {isZoomed} brushXDomain={brushDomain} onResetZoom={resetZoom} />
+  <ZoomIndicator {isZoomed} brushXDomain={brushDomain} onResetZoom={resetZoom} bind:resetButton />
 {/snippet}
 
 {#snippet chartBody()}
@@ -514,6 +548,7 @@
             onSelectionChange={(domain) => handleMiniChartBrush(domain)}
             forecast={miniForecast}
             {isZoomed}
+            withoutReset={headerBelow}
             thresholds={engine.thresholds}
             lineColorMode={chartLineColorMode.current}
             lineColor={chartLineColor.current}
@@ -532,7 +567,13 @@
   </CardContent>
 {/snippet}
 
-<div class="@container/chart-card" bind:this={cardElement} bind:clientWidth={cardWidth}>
+<div
+  class="@container/chart-card"
+  bind:this={cardElement}
+  bind:clientWidth={cardWidth}
+  onfocusin={handleFocusIn}
+  onfocusout={handleFocusOut}
+>
   {#if nightscout}
     <div
       bind:this={nightscoutFrame}
