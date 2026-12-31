@@ -398,7 +398,7 @@ const SCREENS = [
   ["held sideways, large", 932, 430],
   ["split, nearly as tall as wide", 667, 500],
   ["in a low window", 1280, 540],
-  ["in a laptop's window", 1366, 625],
+  ["in a laptop's window", 1280, 580],
   ["upright", 375, 667],
   ["upright, small", 360, 640],
   ["upright, small, with the browser's bars", 375, 553],
