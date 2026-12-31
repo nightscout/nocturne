@@ -71,8 +71,8 @@
     /** The forecast's lines, as `drawnForecast` gives them. */
     forecast?: readonly ForecastLinePoint[][];
     /**
-     * Whether the main chart is zoomed by a brush. Governs the reset button; when omitted, any
-     * selection narrower than the full domain counts.
+     * Whether the main chart is zoomed by a brush. Governs the reset button, if there is one; when
+     * omitted, any selection narrower than the full domain counts.
      */
     isZoomed?: boolean;
     /** Leave the reset button out, where one beside it does the same. */

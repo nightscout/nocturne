@@ -90,9 +90,10 @@
     /** Heads the card in place of "Blood glucose". */
     title?: string;
     /**
-     * Puts the title, the forecast controls and Reset zoom below the plot, and leaves 36px free
-     * above it for what the page joins to the chart, on which the card has no rounded corners. The
-     * Nightscout theme has no header to move.
+     * Puts the title, the forecast controls and Reset zoom below the plot, leaves the overview
+     * without a Reset zoom of its own, and leaves 36px free above the plot for what the page joins
+     * to the chart, on which the card has no rounded corners. The Nightscout theme has no header to
+     * move.
      */
     headerBelowPlot?: boolean;
     /** See {@link trackNewestReading}. */
@@ -270,19 +271,22 @@
   }
 
   function handleFocusOut({ target }: FocusEvent) {
-    // A button that is taken out of the page is only gone after this event.
+    // A button that is taken out of the page is only gone after this event. One in a window that
+    // is left keeps the focus, and paper hides it for a moment.
     queueMicrotask(() => {
-      if (focusedReset === target && focusedReset?.isConnected) focusedReset = null;
+      if (focusedReset !== target || !focusedReset?.isConnected) return;
+      if (document.activeElement !== target && !print.active) focusedReset = null;
     });
   }
 
   // The header and its Reset zoom are drawn anew on the other side of the plot, and the overview's
-  // goes, so the one that is left takes the focus from either.
+  // goes, so the one that is left takes the focus from either. An $effect.pre runs after they went.
   $effect(() => {
     void headerBelow;
+    if (!isZoomed) focusedReset = null;
     if (!resetButton || !focusedReset || focusedReset.isConnected) return;
     focusedReset = null;
-    resetButton.focus({ preventScroll: true });
+    if (document.activeElement === document.body) resetButton.focus({ preventScroll: true });
   });
 
   function handleMiniChartBrush(domain: [Date, Date] | null) {

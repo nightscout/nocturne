@@ -1,7 +1,7 @@
 import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { render } from "vitest-browser-svelte";
 import { page, userEvent } from "vitest/browser";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 
 vi.mock("#lib/api/chart-data.remote.js", async () => {
   const { emptyChartDataQuery } = await import("#lib/test-stubs/empty-chart-data.js");
@@ -180,10 +180,38 @@ describe.each([390, 1280])("the header below the plot, %ipx wide", (width) => {
       await zoom();
       expect(resets().elements()).toHaveLength(2);
       expect(inOverview()).toHaveLength(1);
-      await resets().nth(which).click();
+      expect(document.activeElement, "a new zoom takes no focus").toBe(document.body);
+      const button = resets().nth(which).element() as HTMLElement;
+      button.focus();
+      button.click();
       await expect.element(page.getByText("Zoomed view")).not.toBeInTheDocument();
+      expect(document.activeElement).toBe(document.body);
       expect(viewing()).toContain(wholeView());
     }
+  });
+
+  it("keeps the focus on Reset zoom when the page changes in a window that was left", async () => {
+    const { rerender } = await mount();
+    await zoom();
+    const held = resets().nth(1).element() as HTMLElement;
+    held.focus();
+    held.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    await new Promise((resolve) => setTimeout(resolve));
+    await rerender({ card: { showPredictions: true, headerBelowPlot: true } });
+    await vi.waitFor(() => expect(document.activeElement).toBe(resets().element()));
+  });
+
+  it("takes the focus from no other control", async () => {
+    const { rerender } = await mount();
+    await zoom();
+    (resets().nth(1).element() as HTMLElement).focus();
+    const other = document.createElement("button");
+    document.body.append(other);
+    onTestFinished(() => other.remove());
+    other.focus();
+    await rerender({ card: { showPredictions: true, headerBelowPlot: true } });
+    await vi.waitFor(() => expect(resets().elements()).toHaveLength(1));
+    expect(document.activeElement).toBe(other);
   });
 
   it.each([
