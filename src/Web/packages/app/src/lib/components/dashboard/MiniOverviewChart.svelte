@@ -71,10 +71,12 @@
     /** The forecast's lines, as `drawnForecast` gives them. */
     forecast?: readonly ForecastLinePoint[][];
     /**
-     * Whether the main chart is zoomed by a brush. Governs the reset button; when omitted, any
-     * selection narrower than the full domain counts.
+     * Whether the main chart is zoomed by a brush. Governs the reset button, if there is one; when
+     * omitted, any selection narrower than the full domain counts.
      */
     isZoomed?: boolean;
+    /** Leave the reset button out, where one beside it does the same. */
+    withoutReset?: boolean;
     /**
      * Plot gutters. Keep `left`/`right` equal to the main chart's so the brush lines up with it.
      * `top` must hold the range label: 18px plus a gap.
@@ -104,6 +106,7 @@
     onSelectionChange,
     forecast = [],
     isZoomed,
+    withoutReset = false,
     padding = { left: 48, right: 48, top: 20, bottom: 20 },
     thresholds,
     lineColorMode = DEFAULT_CHART_COLOR_MODE,
@@ -179,7 +182,7 @@
   );
   // The dashboard always hands us a selection (its viewing window), so left to
   // hasSelection the reset button would never go away.
-  const showReset = $derived(isZoomed ?? hasSelection);
+  const showReset = $derived(!withoutReset && (isZoomed ?? hasSelection));
 
   // Format date for longer displays
   function formatDateTime(date: Date): string {
