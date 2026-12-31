@@ -159,6 +159,8 @@ public partial class DuplicateFlagWriterGuardTests
         [$"{Tv}/Look.cs: Look.Words"] = TizenReason,
         [$"{Tv}/SetupWindow.cs: SetupWindow.SetupWindow"] = TizenReason,
         [$"{Tv}/SetupWindow.cs: SetupWindow.Rebuild"] = TizenReason,
+        [$"{Tv}/SetupWindow.cs: SetupWindow.AddLogIn"] = TizenReason,
+        [$"{Tv}/SetupWindow.cs: SetupWindow.Square"] = TizenReason,
         [$"{Tv}/SetupWindow.cs: SetupWindow.Row"] = TizenReason,
     };
 
