@@ -91,6 +91,8 @@ public class EndOnlyMembershipReadGuardTests
             "the direct reason's own end, which decides what the member may give, not whether the row is a member",
         [$"{Repositories}/TeamRepository.Access.cs: TeamRepository.ListAccessOfTenantAsync"] =
             "a team's access to a site, not a membership",
+        [$"{Repositories}/TeamRepository.Access.cs: TeamRepository.LockAccessEditAsync"] =
+            "the end of a team's access that its editor saw, not a membership",
         [$"{Repositories}/TeamRepository.Access.cs: TeamRepository.SitesOfAsync"] =
             "a team's access to a site, not a membership",
         [$"{Repositories}/TeamRepository.Access.cs: TeamRepository.WithStaffWaitingLockedAsync"] =

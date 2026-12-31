@@ -1,0 +1,40 @@
+Traefik sets `X-Forwarded-*` automatically and preserves the original `Host`, so
+a plain router works. Labels on the `gateway` service:
+
+```yaml
+labels:
+  traefik.enable: "true"
+  traefik.http.routers.nocturne.rule: "Host(`nocturne.example.com`) || HostRegexp(`^.+[.]nocturne[.]example[.]com$`)"
+  traefik.http.routers.nocturne.entrypoints: "websecure"
+  traefik.http.routers.nocturne.tls.certresolver: "dns"
+  traefik.http.routers.nocturne.tls.domains[0].main: "nocturne.example.com"
+  traefik.http.routers.nocturne.tls.domains[0].sans: "*.nocturne.example.com,*.share.nocturne.example.com"
+  traefik.http.services.nocturne.loadbalancer.server.port: "5000"
+```
+
+The dots use the character class `[.]`, which matches a literal dot without
+needing a backslash escape.
+
+`HostRegexp` takes a standard Go regular expression on Traefik v3. Traefik v2's
+named-group form is not an *error* on v3: the router loads and reports no
+error, it just silently matches nothing, so every site subdomain 404s while the
+apex keeps working:
+
+```yaml
+# Traefik v2 syntax. On v3 this matches the apex and nothing else.
+traefik.http.routers.nocturne.rule: "Host(`nocturne.example.com`) || HostRegexp(`{sub:.+}.nocturne.example.com`)"
+```
+
+Use that older form only on Traefik v2. If you are on v3 and want to keep it, add
+`traefik.http.routers.nocturne.rulesyntax: "v2"` so v3 parses the rule the old
+way.
+
+The v3 pattern matches at any depth, so it covers share hosts. The certificate is
+what needs the second SAN. The resolver must be configured for DNS-01, or neither
+wildcard will issue.
+
+Traefik reads these labels over the Docker socket but connects to the container
+itself, so it has to be attached to the bundle's `aspire` network to reach the
+gateway on port 5000. Once it is, it no longer needs the override's published
+port at all, and dropping `ports` from the override, rather than binding it to
+loopback, is the safest version of the warning below.

@@ -9,7 +9,9 @@
  * Tracking is off unless VITE_PLAUSIBLE_DOMAIN is set at build time, so a self-hosted or local
  * build of the portal makes no request to anything.
  */
+import { PLAN_PRODUCT_IDS } from "@nocturne/app/constants/setup-plan";
 import videos from "@nocturne/video/manifest.json";
+import { CHAPTER_IDS, STEP_KINDS, TIMES_KEY } from "#lib/components/docs/setup-guide/ids.js";
 import { PLAUSIBLE_DOMAIN, PLAUSIBLE_HOST } from "#lib/config.js";
 import { DOCS_NAV_SECTIONS } from "#lib/data/docs-nav.js";
 
@@ -37,6 +39,7 @@ export const DOCS_SECTION_IDS = [
   "observability",
   "windows-widget",
   "browser-extension",
+  "pebble",
   "connecting-apps",
   "sdks",
   "ai-skills",
@@ -55,6 +58,7 @@ export const INSTALL_PLATFORM_IDS = [
   "oracle-cloud",
   "proxmox",
   "home-assistant",
+  "kubernetes",
   "byo-postgres",
   "reverse-proxy",
   "lost-env-file",
@@ -98,6 +102,31 @@ export const OUTBOUND_DESTINATIONS = [
   "demo-clinic",
   "docs-issue",
 ] as const;
+
+/** The way through the setup guide: what the person has now, and who runs the new site. */
+export const GUIDE_ROUTES = [
+  "new-hosted",
+  "new-self-hosted",
+  "new-open",
+  "nightscout-hosted",
+  "nightscout-self-hosted",
+  "nightscout-open",
+  "nocturne",
+  "both",
+] as const;
+export type GuideRoute = (typeof GUIDE_ROUTES)[number];
+
+/** A time is only ever one of these, and never a number of minutes. */
+export const TIME_RANGES = [
+  "under-5-minutes",
+  "5-to-15-minutes",
+  "15-to-60-minutes",
+  "1-to-4-hours",
+  "4-to-24-hours",
+  "1-to-7-days",
+  "over-7-days",
+] as const;
+export type TimeRange = (typeof TIME_RANGES)[number];
 
 /**
  * The complete set of event names and, for each, every property key with the closed set of values
@@ -150,6 +179,28 @@ const ALLOWED_PROPS = {
   /** A step of an installation guide scrolled into view. Once per step per pageview. */
   "Install Step": { step: INSTALL_STEP_IDS },
 
+  // --- Setup guide -----------------------------------------------------------------
+  // No event has more than one product, so no event has the list of what a person uses.
+  /** A person reached their plan for the first time. */
+  "Guide Plan": { route: GUIDE_ROUTES },
+  "Guide Chapter Start": { chapter: CHAPTER_IDS, route: GUIDE_ROUTES },
+  /** `active` is the time on the steps of the part, `total` the time since it started. */
+  "Guide Chapter Finish": {
+    chapter: CHAPTER_IDS,
+    route: GUIDE_ROUTES,
+    active: TIME_RANGES,
+    total: TIME_RANGES,
+  },
+  /** A person says that glucose shows in Nocturne. The times are since the plan. */
+  "Guide Glucose": { route: GUIDE_ROUTES, active: TIME_RANGES, total: TIME_RANGES },
+  /** A step did not look like the guide says. `product` is the one that the step is about. */
+  "Guide Stuck": {
+    chapter: CHAPTER_IDS,
+    step: STEP_KINDS,
+    product: PLAN_PRODUCT_IDS,
+    route: GUIDE_ROUTES,
+  },
+
   // --- Everything else -------------------------------------------------------------
   /** A click off the site. Not fired by anything that already reports its own event. */
   "Outbound Click": { destination: OUTBOUND_DESTINATIONS },
@@ -175,7 +226,10 @@ const KEPT_QUERY_PARAMS = [
 
 declare global {
   interface Window {
-    plausible?: (event: string, options?: { u?: string; props?: Record<string, string> }) => void;
+    plausible?: {
+      (event: string, options?: { u?: string; props?: Record<string, string> }): void;
+      q?: unknown[];
+    };
   }
 }
 
@@ -255,7 +309,73 @@ export function campaignUrl(href: string, placement: string): string {
   return url.toString();
 }
 
+/** Plausible's own script reads this key too, and then sends nothing. */
+const OFF_KEY = "plausible_ignore";
+
+/** Whether this browser takes part. A person can turn it off for the whole site. */
+export function counts(): boolean {
+  try {
+    return localStorage.getItem(OFF_KEY) !== "true";
+  } catch {
+    // Nobody can turn it off where the storage is blocked, so it is off.
+    return false;
+  }
+}
+
+/**
+ * Plausible's script sends the reading time of a page by itself, and looks at the choice only at
+ * the next pageview. It does not count this one, and then stays silent.
+ */
+function silence(): void {
+  const { fetch } = window;
+  // Before it looks at the choice, it sends the reading time up to now, and only when it can.
+  Reflect.set(window, "fetch", undefined);
+  try {
+    window.plausible?.("pageview");
+  } finally {
+    window.fetch = fetch;
+  }
+}
+
+export function setCounts(on: boolean): void {
+  try {
+    if (on) localStorage.removeItem(OFF_KEY);
+    else {
+      localStorage.setItem(OFF_KEY, "true");
+      localStorage.removeItem(TIMES_KEY);
+      silence();
+    }
+  } catch {
+    // See counts.
+  }
+}
+
+/**
+ * Adds the script of Plausible with the first thing to count, and not with the page: also a request
+ * for the script tells its host that this person visits.
+ */
+function load(): void {
+  if (!PLAUSIBLE_ENABLED || document.querySelector(`script[src="${PLAUSIBLE_SCRIPT_SRC}"]`)) return;
+  // Keeps the calls until the script runs, which then sends them.
+  if (!window.plausible) {
+    const calls: unknown[] = [];
+    window.plausible = Object.assign((...call: unknown[]) => void calls.push(call), { q: calls });
+  }
+  const script = document.createElement("script");
+  script.defer = true;
+  script.dataset.domain = PLAUSIBLE_DOMAIN;
+  script.dataset.api = PLAUSIBLE_EVENT_API;
+  script.src = PLAUSIBLE_SCRIPT_SRC;
+  document.head.append(script);
+  // The person can also turn it off in another tab.
+  window.addEventListener("storage", ({ key }) => {
+    if (key === OFF_KEY && !counts()) silence();
+  });
+}
+
 export function track(event: AnalyticsEvent, props?: Record<string, string>): void {
+  if (typeof window === "undefined" || !counts()) return;
+  load();
   const url = new URL(window.location.href);
   window.plausible?.(event, {
     u: pageviewUrl(url),
@@ -263,7 +383,10 @@ export function track(event: AnalyticsEvent, props?: Record<string, string>): vo
   });
 }
 
-export function trackPageview(url: URL): void {
+/** The setup guide has its screens in the hash, and all of them are one page. */
+export function trackPageview(from: URL | undefined, url: URL): void {
+  if (from?.pathname === url.pathname || !counts()) return;
+  load();
   window.plausible?.("pageview", {
     u: pageviewUrl(url),
     props: allowedProps("pageview", pageProps(url)),

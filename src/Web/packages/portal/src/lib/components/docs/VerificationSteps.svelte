@@ -19,7 +19,9 @@
   // @wc-ignore
   const logsCommand = $derived(`${compose} logs -f`);
   // @wc-ignore
-  const curlCommand = $derived(`curl https://${docsSite.host ?? "your-domain"}/api/v1/status.json`);
+  const curlCommand = $derived(
+    `curl https://${docsSite.address ?? "your-domain"}/api/v1/status.json`
+  );
 </script>
 
 <div class="space-y-4 mb-8">

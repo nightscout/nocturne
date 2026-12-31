@@ -49,7 +49,8 @@ public class MigrationStartupService : IHostedService
 
         _logger.LogInformation("MIGRATION_MODE is set to {Mode}, checking for pending migration", configured.Mode);
 
-        if (GetSource(configured) is not { } source)
+        var instanceKey = MigrationJob.ResolveInstanceKey(_configuration);
+        if (string.IsNullOrEmpty(instanceKey) || GetSource(configured, instanceKey) is not { } source)
         {
             _logger.LogWarning("Could not determine source identifier for migration mode {Mode}", configured.Mode);
             return;
@@ -132,19 +133,21 @@ public class MigrationStartupService : IHostedService
     /// The configured source's identifier, byte-identical to the one
     /// <c>MigrationJob.UpsertSourceAsync</c> stores, and a label that may be logged.
     /// </summary>
-    private static (string Identifier, string Label)? GetSource(ConfiguredMigrationSource configured)
+    private static (string Identifier, string Label)? GetSource(
+        ConfiguredMigrationSource configured,
+        string instanceKey)
     {
         if (configured.Mode == MigrationMode.MongoDb)
         {
             if (configured.MongoConnectionString is not { } connectionString)
                 return null;
 
-            var digest = MigrationJob.MongoSourceIdentifier(connectionString);
-            return (digest, digest);
+            var digest = MigrationJob.MongoSourceIdentifier(connectionString, instanceKey);
+            return (digest, configured.MongoDatabaseName is { Length: > 0 } dbName ? $"MongoDB ({dbName})" : "MongoDB");
         }
 
         return configured.NightscoutUrl is { } url
-            ? (MigrationJob.ApiSourceIdentifier(url), ConnectorAddress.Shown(url))
+            ? (MigrationJob.ApiSourceIdentifier(url, instanceKey), ConnectorAddress.Shown(url))
             : null;
     }
 }

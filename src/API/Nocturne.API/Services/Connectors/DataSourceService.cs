@@ -331,9 +331,14 @@ public class DataSourceService : IDataSourceService
             ApplyStatus(info, now, activeMinutes, staleMinutes);
         }
 
-        foreach (var device in entryDevices)
+        var described = entryDevices
+            .Select(device => (device, info: CreateDataSourceInfo(device.Device, device.DataSource, SourceHandle.Device)))
+            .ToList();
+        await NameByTokenAsync(
+            [.. described.Where(d => NamesNoApp(d.device)).Select(d => d.info)], windowStart, cancellationToken);
+
+        foreach (var (device, info) in described)
         {
-            var info = CreateDataSourceInfo(device.Device, device.DataSource, SourceHandle.Device);
             info.LastSeen = new DateTimeOffset(device.Latest, TimeSpan.Zero);
             info.FirstSeen = new DateTimeOffset(device.Oldest, TimeSpan.Zero);
             info.TotalEntries = device.Count;
@@ -492,7 +497,6 @@ public class DataSourceService : IDataSourceService
     [
         Uploader(DataSources.XDrip, UploaderPlatform.Android, UploaderCategory.Cgm, "xdrip",
             "https://github.com/NightscoutFoundation/xDrip"),
-        Uploader(DataSources.Spike, UploaderPlatform.iOS, UploaderCategory.Cgm, "spike", "https://spike-app.com"),
         Uploader(DataSources.Loop, UploaderPlatform.iOS, UploaderCategory.AidSystem, "loop",
             "https://loopkit.github.io/loopdocs/"),
         Uploader(DataSources.AndroidAps, UploaderPlatform.Android, UploaderCategory.AidSystem, "aaps",
@@ -504,9 +508,12 @@ public class DataSourceService : IDataSourceService
         Uploader(DataSources.NightscoutUploader, UploaderPlatform.Android, UploaderCategory.Uploader, "nightscout",
             "https://github.com/nightscout/android-uploader"),
         Uploader(DataSources.XDrip4iOS, UploaderPlatform.iOS, UploaderCategory.Cgm, "xdrip4ios",
-            "https://github.com/JohanDegraworksve/xdripswift"),
+            "https://github.com/JohanDegraeve/xdripswift"),
+        Uploader(DataSources.Zukka, UploaderPlatform.iOS, UploaderCategory.Cgm, "zukka",
+            "https://apps.apple.com/app/zukka/id6743448282"),
         Uploader(DataSources.Juggluco, UploaderPlatform.Android, UploaderCategory.Cgm, "juggluco",
             "https://juggluco.nl"),
+        Uploader(DataSources.Spike, UploaderPlatform.iOS, UploaderCategory.Cgm, "spike", "https://spike-app.com"),
         Uploader(DataSources.GlucoTracker, UploaderPlatform.Android, UploaderCategory.Cgm, "glucotracker",
             "https://glucotracker.app"),
         Uploader(DataSources.Prelude, UploaderPlatform.Android, UploaderCategory.Uploader, "prelude"),
@@ -576,8 +583,11 @@ public class DataSourceService : IDataSourceService
     internal static readonly IReadOnlyList<RecognizedSource> RecognizedSources =
     [
         new(DataSources.XDrip4iOS, "xdrip4ios", "cgm", "xdrip4ios",
-            (device, _) => device.Contains("xdrip4ios") || device.Contains("xdripswift"),
+            (device, _) => DataSourceNames.AppSignatures[DataSources.XDrip4iOS].Any(device.Contains),
             id => ExtractDeviceDescription(id, "xDrip4iOS on")),
+        new(DataSources.Zukka, "zukka", "cgm", "zukka",
+            (device, _) => device.Contains("zukka"),
+            id => ExtractDeviceDescription(id, "Zukka on")),
         new(DataSources.XDrip, "xdrip", "cgm", "xdrip",
             (device, _) => device.Contains("xdrip"),
             id => ExtractDeviceDescription(id, "xDrip+ on")),
@@ -679,6 +689,41 @@ public class DataSourceService : IDataSourceService
         }
 
         return info;
+    }
+
+    /// <summary>
+    /// Whether neither the device string nor the data source of the readings says what sent them. The name
+    /// of a transmitter can have the name of its maker in it, as "DEXCOM1A" has.
+    /// </summary>
+    private static bool NamesNoApp(GlucoseDeviceStats device)
+    {
+        if (ConnectorMetadataService.GetByDataSourceId(device.DataSource) is not null) return false;
+        var name = device.Device.ToLowerInvariant();
+        return RecognizedSources.FirstOrDefault(s => s.Matches(name, device.DataSource)) is not { } source
+            || !DataSourceNames.Brands.ContainsKey(source.SourceId);
+    }
+
+    /// <summary>
+    /// Names each source whose device string says only which transmitter or sensor it is, as xDrip4iOS, Zukka,
+    /// Spike and Juggluco send it, by the app its token is for. A token made in the setup of an app has the
+    /// brand of the app as its label; any other label names nothing here.
+    /// </summary>
+    private async Task NameByTokenAsync(
+        IReadOnlyCollection<DataSourceInfo> unnamed, DateTime windowStart, CancellationToken ct)
+    {
+        if (unnamed.Count == 0) return;
+
+        var labels = await _sourceData.GlucoseTokenLabelsAsync([.. unnamed.Select(i => i.DeviceId)], windowStart, ct);
+        foreach (var info in unnamed)
+        {
+            if (labels.FirstOrDefault(l => l.Device == info.DeviceId)?.Label.Trim() is not { } label) continue;
+            if (RecognizedSources.FirstOrDefault(s => string.Equals(
+                    DataSourceNames.Brands.GetValueOrDefault(s.SourceId), label, StringComparison.OrdinalIgnoreCase))
+                is not { } app) continue;
+
+            Describe(info, app);
+            info.Description = info.DeviceId;
+        }
     }
 
     private static void Describe(DataSourceInfo info, RecognizedSource source)
@@ -788,11 +833,31 @@ public class DataSourceService : IDataSourceService
     }
 
     /// <inheritdoc />
-    public async Task<DataSourceDeleteResult> DeleteConnectorDataAsync(
+    public Task<DataSourceDeleteResult> DeleteConnectorDataAsync(
         string connectorId,
         bool allowReimport = false,
         CancellationToken cancellationToken = default
-    )
+    ) => DeleteConnectorDataAsync(connectorId, allowReimport, part: null, cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<DataSourceDeleteResult> DeleteConnectorPartAsync(
+        string connectorId, SourcePart part, ConnectorStateSlots clears, Func<Task> starting, Func<Task> releasing,
+        Func<Task> deleted, CancellationToken cancellationToken = default)
+    {
+        using var sync = _runGuard.TryAcquire(_tenant.TenantId, connectorId);
+        return sync is null
+            ? DataSourceDeleteResult.Failed(
+                connectorId, DataSourceDeleteError.SyncRunning, $"A sync of connector {connectorId} is running")
+            : await DeleteConnectorDataAsync(
+                connectorId, allowReimport: true, new PartDelete(part, clears, starting, releasing, deleted), cancellationToken);
+    }
+
+    /// <summary>A delete of a part of a connector's records (<see cref="DeleteConnectorPartAsync"/>).</summary>
+    private sealed record PartDelete(
+        SourcePart Part, ConnectorStateSlots Clears, Func<Task> Starting, Func<Task> Releasing, Func<Task> Deleted);
+
+    private async Task<DataSourceDeleteResult> DeleteConnectorDataAsync(
+        string connectorId, bool allowReimport, PartDelete? part, CancellationToken cancellationToken)
     {
         _logger.LogInformation("Deleting data for connector: {ConnectorId}", connectorId);
 
@@ -814,7 +879,7 @@ public class DataSourceService : IDataSourceService
                 metadata.DataSourceId
             );
 
-            return await PurgeConnectorDataAsync(metadata, connectorId, allowReimport, cancellationToken);
+            return await PurgeConnectorDataAsync(metadata, connectorId, allowReimport, cancellationToken, part);
         }
         catch (Exception ex) when (ConnectorStoreFailure.IsRawOrTranslated(ex))
         {
@@ -835,7 +900,8 @@ public class DataSourceService : IDataSourceService
         ConnectorMetadataService.ConnectorDisplayInfo metadata,
         string configurationName,
         bool allowReimport,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        PartDelete? part = null
     )
     {
         // One at a time: the first of two would enable the connector while the second still deletes.
@@ -863,7 +929,7 @@ public class DataSourceService : IDataSourceService
                     $"A sync of connector {configurationName} is running");
             }
 
-            deletedCounts = await DeleteConnectorSourceDataAsync(metadata, allowReimport);
+            deletedCounts = await DeleteConnectorSourceDataAsync(metadata, allowReimport, part);
         }
         else
         {
@@ -875,7 +941,28 @@ public class DataSourceService : IDataSourceService
             await _connectorConfiguration.SetActiveAsync(
                 configurationName, isActive: false, _auditContext.SubjectName, cancellationToken);
 
-            deletedCounts = await DeleteConnectorSourceDataAsync(metadata, allowReimport);
+            try
+            {
+                deletedCounts = await DeleteConnectorSourceDataAsync(metadata, allowReimport, part);
+            }
+            catch when (part is not null && reEnable)
+            {
+                // The connector still reads its source as it did, so its data goes on, and what is deleted comes again.
+                try
+                {
+                    await part.Releasing();
+                    await _sourcePurge.AllowReimportAsync(
+                        RecordSelector.ForSource(metadata.DataSourceId, part.Part), CancellationToken.None);
+                }
+                catch (Exception ex) when (ConnectorStoreFailure.IsRawOrTranslated(ex))
+                {
+                    _logger.LogWarning(ex, "Deleted records of connector {ConnectorId} stay out until the delete runs again", metadata.ConnectorName);
+                }
+
+                await _connectorConfiguration.SetActiveAsync(
+                    configurationName, isActive: true, _auditContext.SubjectName, CancellationToken.None);
+                throw;
+            }
 
             // With nothing of the source left stored, the connector's next sync imports its history
             // from the start. After a purge that failed partway it would resume at the newest record
@@ -908,31 +995,43 @@ public class DataSourceService : IDataSourceService
     /// or a fingerprint of what was published (Glooko's SSV2 positions, Tandem's profiles) would
     /// answer the re-import with only what changed since. A purge that keeps the data out clears
     /// what the connector's registration declares
-    /// (<see cref="ConnectorRegistrationAttribute.KeptOutPurgeClears"/>).
+    /// (<see cref="ConnectorRegistrationAttribute.KeptOutPurgeClears"/>). A purge that allows re-import forgets last how the
+    /// connector reads its source (<see cref="ConnectorVendorStateKeys.ReadMode"/>), since records of that way may be left
+    /// until then; one of a part clears what it names.
     /// <para>
     /// It takes no cancellation token, so that a request that ends does not leave the data half deleted.
     /// </para>
     /// </remarks>
     private async Task<Dictionary<string, long>> DeleteConnectorSourceDataAsync(
         ConnectorMetadataService.ConnectorDisplayInfo metadata,
-        bool allowReimport
+        bool allowReimport,
+        PartDelete? part
     )
     {
+        if (part is not null)
+            await part.Starting();
         var stamps = (await _configurations.GetResumeStateAsync(metadata.ConnectorName, CancellationToken.None))
             .Where(stamp => stamp.Key is ConnectorReimport.FromStamp or ConnectorReimport.KeptOutFromStamp)
             .ToDictionary(stamp => stamp.Key, stamp => (DateTime?)stamp.Value);
         await _configurations.ClearStateAsync(
-            metadata.ConnectorName, PurgeClears(metadata, allowReimport), CancellationToken.None);
+            metadata.ConnectorName, part?.Clears ?? PurgeClears(metadata, allowReimport), CancellationToken.None);
         if (stamps.Count > 0)
             await _configurations.SetResumeStateAsync(metadata.ConnectorName, stamps, CancellationToken.None);
 
         var deletedCounts = await DeleteAllAsync(
-            RecordSelector.ForSource(metadata.DataSourceId), allowReimport, CancellationToken.None);
-        foreach (var purge in PurgesOf(metadata))
+            RecordSelector.ForSource(metadata.DataSourceId, part?.Part), allowReimport, CancellationToken.None, part?.Releasing);
+        foreach (var purge in PurgesOf(metadata).Where(_ => part?.Part.Kinds.ContainsKey(typeof(ConnectorFoodEntry)) ?? true))
         {
-            foreach (var (type, count) in await purge.PurgeAsync(allowReimport, _auditContext, CancellationToken.None))
+            foreach (var (type, count) in await purge.PurgeAsync(allowReimport, _auditContext, part?.Part.From, CancellationToken.None))
                 deletedCounts[type] = deletedCounts.GetValueOrDefault(type) + count;
         }
+
+        if (part is not null)
+            await part.Deleted();
+        else if (allowReimport && await _configurations.GetVendorStateAsync(
+            metadata.ConnectorName, ConnectorVendorStateKeys.ReadMode, CancellationToken.None) is not null)
+            await _configurations.RemoveVendorStateAsync(
+                metadata.ConnectorName, ConnectorVendorStateKeys.ReadMode, CancellationToken.None);
 
         return deletedCounts;
     }
@@ -960,7 +1059,8 @@ public class DataSourceService : IDataSourceService
     private async Task<Dictionary<string, long>> DeleteAllAsync(
         RecordSelector selector,
         bool allowReimport,
-        CancellationToken cancellationToken
+        CancellationToken cancellationToken,
+        Func<Task>? releasing = null
     )
     {
         var sensorGlucoseDeleted = await _sensorGlucose.DeleteAsync(selector, WriteOrigin.Live, cancellationToken);
@@ -984,9 +1084,12 @@ public class DataSourceService : IDataSourceService
             cancellationToken);
         foreach (var (type, deleted) in purged.DeletedCounts)
             Add(type, deleted);
-        await _remoteControl.PurgeAsync(selector, cancellationToken);
+        if (selector is not RecordSelector.BySource { Part: not null })
+            await _remoteControl.PurgeAsync(selector, cancellationToken);
         await _profileActivationWriter.AfterBulkRemovalAsync(cancellationToken);
 
+        if (releasing is not null)
+            await releasing();
         if (allowReimport)
             await _sourcePurge.AllowReimportAsync(selector, cancellationToken);
 

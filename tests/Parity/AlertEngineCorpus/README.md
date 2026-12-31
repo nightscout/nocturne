@@ -33,7 +33,8 @@ which the consumer threads from the previous response. An `evaluate` step also g
 and `not_true`, threaded from the `evaluate` step before it, and its `rule.id` is the tracker's.
 `<name>.expected.json` is, per step, the transition (the `result` for an `evaluate` step),
 `malformed_policy` when the response carries it, and the tracker's `state` and lifecycle fields
-(`acknowledged_at`, `snoozed_until`, `snooze_count`, `silenced_since`, `watched_until`) after it. A host sends
+(`acknowledged_at`, `snoozed_until`, `snooze_count`, `silenced_since`, `watched_until`) after it. The
+tracker's `through_doubt` (§6.6) is threaded and not in the snapshot, since what it does is. A host sends
 `client_configuration` as stored text where a step has an object; the engine reads both the same.
 A scenario that reads a supersession names the tracker's `rule_id` on every step. A step may
 carry `renotify`, the rule's repeat policy (engine-semantics.md §6.5.7), which `tracker_process`

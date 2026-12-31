@@ -1,3 +1,5 @@
+using Nocturne.Core.Models.Authorization;
+
 namespace Nocturne.Core.Models.Identity;
 
 /// <summary>What a member of a team is there as.</summary>
@@ -69,7 +71,17 @@ public sealed record TeamManager(Guid SubjectId, string DisplayName);
 /// is a <see cref="TeamSuggestableRoles"/> slug, null for everything the team holds at a site;
 /// <paramref name="EndsAt"/> is in UTC, null for no end.
 /// </summary>
-public sealed record TeamStaffNarrowing(string? RoleCeilingSlug, bool LimitTo24Hours, DateTime? EndsAt);
+public sealed record TeamStaffNarrowing(string? RoleCeilingSlug, bool LimitTo24Hours, DateTime? EndsAt)
+{
+    /// <summary>
+    /// What a change from <paramref name="read"/>, which the manager saw, to this leaves when <paramref name="current"/>
+    /// is stored: each value they did not change stays as it is stored.
+    /// </summary>
+    public TeamStaffNarrowing Onto(TeamStaffNarrowing current, TeamStaffNarrowing read) => new(
+        RoleCeilingSlug == read.RoleCeilingSlug ? current.RoleCeilingSlug : RoleCeilingSlug,
+        LimitTo24Hours == read.LimitTo24Hours ? current.LimitTo24Hours : LimitTo24Hours,
+        EndsAt == read.EndsAt ? current.EndsAt : EndsAt);
+}
 
 /// <summary>
 /// A staff member of a team, as a manager of the team reads them.
@@ -225,7 +237,10 @@ public sealed record TeamDetail(
     int AccessesOutsideGroups);
 
 /// <summary>A seed role an access link may suggest, with its permissions as every new site is seeded with it.</summary>
-public sealed record TeamSuggestableRole(string Slug, string Name, IReadOnlyList<string> Permissions);
+public sealed record TeamSuggestableRole(string Slug, string Name, IReadOnlyList<string> Permissions)
+{
+    public Authorization.RoleAccessLevel? AccessLevel => Authorization.RoleAccessLevels.Of(Permissions);
+}
 
 /// <summary>
 /// The roles an access link may suggest and a staff member's role ceiling may name: the seed roles that
@@ -483,7 +498,28 @@ public sealed record TeamAccessApproval(Guid? AccessId, TeamAccessRefusal? Refus
 
 /// <summary>Everything a team's access to a site gives, as an owner sets it in place of what it gave.</summary>
 /// <param name="AccessEndsAt">When the access ends, in UTC; null for no end.</param>
-public sealed record TeamAccessTerms(IReadOnlyList<Guid> RoleIds, bool LimitTo24Hours, DateTime? AccessEndsAt);
+public sealed record TeamAccessTerms(IReadOnlyList<Guid> RoleIds, bool LimitTo24Hours, DateTime? AccessEndsAt)
+{
+    /// <summary>The terms the owner saw and changed into these. Null to set these whole.</summary>
+    public TeamAccessTerms? Read { get; init; }
+
+    /// <summary>
+    /// What the owner's change leaves when <paramref name="current"/> is stored: a limit or an end they did not change
+    /// stays as it is stored, and so does each role they neither added nor removed
+    /// (<see cref="PermissionEdit.RolesOnto"/>). To save no end takes away the end they saw. When that one had passed
+    /// (<paramref name="readHadEnded"/>) the editor shows none, so another end set since stays.
+    /// </summary>
+    public TeamAccessTerms Onto(TeamAccessTerms current, bool readHadEnded) =>
+        Read is not { } read
+            ? this
+            : new TeamAccessTerms(
+                PermissionEdit.RolesOnto(current.RoleIds, read.RoleIds, RoleIds),
+                LimitTo24Hours == read.LimitTo24Hours ? current.LimitTo24Hours : LimitTo24Hours,
+                AccessEndsAt == read.AccessEndsAt
+                || (readHadEnded && AccessEndsAt is null && current.AccessEndsAt != read.AccessEndsAt)
+                    ? current.AccessEndsAt
+                    : AccessEndsAt);
+}
 
 /// <summary>
 /// What an owner's edit of a team's access to their site found: <paramref name="Refusal"/> says why the new

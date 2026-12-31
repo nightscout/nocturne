@@ -31,8 +31,10 @@
 
   interface Props {
     result: AlertReplayResult;
-    /** The rules the replay ran, for the sidebar. */
+    /** The rules the replay ran or left out by a switch, for the sidebar. */
     rules: AlertRuleResponse[];
+    /** Every rule that a condition of `rules` can name, when there are more than `rules`. */
+    namedRules?: AlertRuleResponse[];
     /** Pinned to the top of the sidebar with an "(editing)" marker. */
     editingRuleId?: string;
     /** Stands in for the saved tree of `editingRuleId`, so unsaved rows show in the sidebar. */
@@ -59,6 +61,7 @@
   let {
     result,
     rules,
+    namedRules = rules,
     editingRuleId,
     editingTree,
     chartEngine,
@@ -407,7 +410,7 @@
           expanded={fixedRules}
           toggleable={!fixedRules}
           bind:disabledRuleIds
-          availableRules={rules
+          availableRules={namedRules
             .filter((r): r is AlertRuleResponse & { id: string } => !!r.id)
             .map((r) => ({ id: r.id, name: r.name ?? "" }))}
         />

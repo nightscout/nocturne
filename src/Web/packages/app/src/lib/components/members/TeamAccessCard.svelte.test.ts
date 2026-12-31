@@ -227,7 +227,12 @@ describe("TeamAccessCard commands", () => {
     await vi.waitFor(() => expect(onSuccess).toHaveBeenCalledWith("Access of the team changed."));
     expect(mocks.editTeamAccess).toHaveBeenCalledWith({
       teamId,
-      request: { roleIds: [viewer.id], limitTo24Hours: false, accessEndsAt: null },
+      request: {
+        roleIds: [viewer.id],
+        limitTo24Hours: false,
+        accessEndsAt: null,
+        seen: { roleIds: [viewer.id], limitTo24Hours: false, accessEndsAt: undefined },
+      },
     });
     await expect.element(page.getByRole("button", { name: "Save" })).not.toBeInTheDocument();
   });

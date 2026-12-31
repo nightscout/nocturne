@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "name": "doubt-gap-then-worse-under-a-snooze",
+  "description": "a gap of 31 minutes leaves the snooze of the open excursion as it is, and the low that then got worse still sounds",
+  "steps": [
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:00:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:00:00Z",
+        "last_reading_at": "2026-01-05T12:00:00Z",
+        "active_temp_basal_unknown": true
+      }
+    },
+    {
+      "call": "tracker_act",
+      "now": "2026-01-05T12:01:00Z",
+      "action": {
+        "type": "snooze",
+        "minutes": 120
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:31:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:31:00Z",
+        "last_reading_at": "2026-01-05T12:31:00Z",
+        "active_temp_basal_unknown": true
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:36:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 62,
+        "latest_timestamp": "2026-01-05T12:36:00Z",
+        "last_reading_at": "2026-01-05T12:36:00Z",
+        "active_temp_basal_unknown": true
+      }
+    },
+    {
+      "call": "evaluate",
+      "now": "2026-01-05T12:41:00Z",
+      "rule": {
+        "id": "00000000-0000-0000-0000-000000000000",
+        "condition_type": "composite",
+        "condition_params": {
+          "schema_version": 2,
+          "operator": "and",
+          "conditions": [
+            {
+              "type": "threshold",
+              "threshold": {
+                "operator": "<",
+                "value": 70
+              }
+            },
+            {
+              "type": "not",
+              "not": {
+                "child": {
+                  "type": "temp_basal",
+                  "temp_basal": {
+                    "metric": "rate",
+                    "operator": ">",
+                    "value": 1
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "temp_basal_unknown": "not_met"
+      },
+      "context": {
+        "latest_value": 45,
+        "latest_timestamp": "2026-01-05T12:41:00Z",
+        "last_reading_at": "2026-01-05T12:41:00Z",
+        "active_temp_basal_unknown": true
+      }
+    }
+  ]
+}

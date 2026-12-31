@@ -1,9 +1,11 @@
+using System.Text.RegularExpressions;
+
 namespace Nocturne.Core.Models.V4;
 
 /// <summary>
 /// Static catalog of known CGM and insulin pump device models.
 /// </summary>
-public static class DeviceCatalog
+public static partial class DeviceCatalog
 {
     /// <summary>Not <see cref="DeviceRenewals.Site"/>: a pod has its cannula built in, so a cannula change is another pump's.</summary>
     private static readonly DeviceEventType[] PodResets =
@@ -199,4 +201,37 @@ public static class DeviceCatalog
     /// <returns>A read-only list of <see cref="DeviceCatalogEntry"/> records in the given category.</returns>
     public static IReadOnlyList<DeviceCatalogEntry> GetByCategory(DeviceCategory category) =>
         _entries.Where(e => e.Category == category).ToList();
+
+    /// <summary>The words before a model name that a source can leave out: "Dexcom G6" is also "G6".</summary>
+    [GeneratedRegex("^(dexcom|abbott|freestyle|medtronic|senseonics)")]
+    private static partial Regex LeadingBrand();
+
+    [GeneratedRegex("[^a-z0-9]")]
+    private static partial Regex NonAlphanumeric();
+
+    /// <summary>
+    /// <paramref name="text"/> with only its letters and digits, in lower case, and a plus sign as a word, so that
+    /// the spellings of one model compare as equal.
+    /// </summary>
+    public static string NormaliseName(string text) =>
+        NonAlphanumeric().Replace(text.ToLowerInvariant().Replace("+", "plus"), "");
+
+    /// <summary>
+    /// The CGM that <paramref name="model"/> names in full, or null. A name that only holds the one of an entry does not
+    /// match: "Dexcom G7 15 Day" is not the G7, whose sensor lasts 10 days. "FreeStyle Libre" matches none, since it is the
+    /// name of the first Libre and of the whole family.
+    /// </summary>
+    public static DeviceCatalogEntry? FindCgm(string? model)
+    {
+        var name = ModelName(model ?? "");
+        return name.Length == 0 ? null : _entries.FirstOrDefault(entry => entry.Cgm is not null && entry.Id != "libre-1" && ModelName(entry.Name) == name);
+
+        static string ModelName(string text)
+        {
+            var name = NormaliseName(text);
+            while (LeadingBrand().Match(name) is { Success: true } brand && brand.Length < name.Length)
+                name = name[brand.Length..];
+            return name;
+        }
+    }
 }

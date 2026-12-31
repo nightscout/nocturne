@@ -16,6 +16,9 @@ export function createDocsSite(menu: DocsMenu): ReaderSite {
   return new ReaderSite({
     placeholder: SITE_PLACEHOLDER,
     storageKey: STORAGE_KEY,
+    // The help for DuckDNS has it.
+    // @wc-ignore
+    examples: ["yourname.duckdns.org"],
     reveal: () => {
       menu.open = true;
     },

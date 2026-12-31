@@ -157,6 +157,15 @@ describe("resolveNotificationLabel", () => {
       expect(text(member, {})).toContain("The API key of a member was in");
     });
 
+    it("names the connector that needs a person to sign in", () => {
+      expect(
+        text(NotificationLabel.ConnectorSignInNeeded, { connectorName: "MiniMed CareLink" })
+      ).toBe("MiniMed CareLink needs your action to sign in");
+      expect(text(NotificationLabel.ConnectorSignInNeeded, {})).toBe(
+        "A connector needs your action to sign in"
+      );
+    });
+
     it("says how many doses of which connector, and what the basal rate is now", () => {
       expect(text(NotificationLabel.DosesUnread, { connectorName: "Glooko", unreadCount: 2 })).toBe(
         "Doses from Glooko that Nocturne could not read: 2"

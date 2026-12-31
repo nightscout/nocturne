@@ -341,12 +341,9 @@ public partial class CredentialPathRedactionTests
     [InlineData("/")]
     public async Task A_long_query_costs_one_pass(string part)
     {
-        var query = "?" + string.Concat(Enumerable.Repeat(part, 400_000 / part.Length));
         var redactor = _factory.Services.GetRequiredService<CredentialPathRedactor>();
 
-        var scan = () => Task.Run(() => redactor.TryRedact(query, out _)).WaitAsync(TimeSpan.FromSeconds(5));
-
-        await scan.Should().NotThrowAsync("the time does not grow with the square of the length");
+        await RelativeCost.OfOnePassAsync(query => redactor.TryRedact(query, out _), part, length: 200_000, start: "?");
     }
 
     /// <summary>

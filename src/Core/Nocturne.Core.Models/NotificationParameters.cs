@@ -29,7 +29,8 @@ public static class NotificationParameters
     /// <summary>The label of the API key, for <see cref="NotificationLabel.ApiKeyInRecordsSubtitle"/> and <see cref="NotificationLabel.ApiKeyInRecordsMemberSubtitle"/>.</summary>
     public const string KeyName = "keyName";
 
-    /// <summary>The brand name of the connector, for a <see cref="InAppNotificationType.ConnectorInsulinUnread"/> notice.</summary>
+    /// <summary>The brand name of the connector, for a <see cref="InAppNotificationType.ConnectorInsulinUnread"/> or a
+    /// <see cref="InAppNotificationType.ConnectorSignInNeeded"/> notice.</summary>
     public const string ConnectorName = "connectorName";
 
     /// <summary>The number of doses left out, for <see cref="NotificationLabel.DosesUnread"/>.</summary>

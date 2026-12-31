@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Text.Json.Serialization;
 using NJsonSchema.Annotations;
 
@@ -27,8 +28,12 @@ namespace Nocturne.Core.Models.V4;
 /// <seealso cref="ApsSnapshot"/>
 /// <seealso cref="TempBasal"/>
 [JsonSchemaFlatten]
-public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISyncIdentified, IPersonEditable
+public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISyncIdentified, IPersonEditable, ISiteSource, IStandsForCopies
 {
+    /// <inheritdoc />
+    [JsonIgnore]
+    public InlineSite? InlineSite { get; set; }
+
     /// <inheritdoc />
     [JsonIgnore]
     public string[]? EditedFields { get; set; }
@@ -193,4 +198,16 @@ public class Bolus : V4RecordBase, IDeviceAttributed, IInsulinContextHolder, ISy
     /// FK to the <see cref="ApsSnapshot"/> whose algorithm decision triggered this bolus (for SMBs/auto-boluses).
     /// </summary>
     public Guid? ApsSnapshotId { get; set; }
+
+    /// <inheritdoc />
+    [Description("The records hidden behind this one, oldest first. Nocturne took these for the same dose. "
+        + "That is a guess from the time and the amount. Present only when asked for with includeCopies.")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public List<HiddenCopy>? HiddenCopies { get; set; }
+
+    /// <inheritdoc />
+    [Description("The ID of the bolus listed in place of this one, when this one is a hidden copy. "
+        + "Present only when asked for with includeCopies.")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Guid? ShownAsId { get; set; }
 }

@@ -41,7 +41,7 @@ const reactAliases = {
 import { wuchale } from "wuchale/vite";
 import { privateDevCatalogue, WUCHALE_CONFIG_PATH } from "./wuchale.dev.js";
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
   // Load env file based on `mode` in the current working directory.
   const env = loadEnv(mode, process.cwd(), "");
 
@@ -123,7 +123,7 @@ export default defineConfig(({ mode }) => {
         // Turns off SvelteKit's form origin check; csrfHandle in hooks.server.ts runs it instead.
         csrf: { trustedOrigins: ["*"] },
         // The dev server's HMR client needs inline scripts, eval and its own socket.
-        ...(mode === "development" ? {} : { csp: KIT_CSP }),
+        ...(command === "serve" ? {} : { csp: KIT_CSP }),
         // Inlines the components' own small stylesheets, each otherwise a request that blocks painting.
         inlineStyleThreshold: 5120,
         experimental: { remoteFunctions: true },

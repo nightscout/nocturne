@@ -54,6 +54,7 @@ public class NotificationTypeGuardTests
         "connector.deviceClockDeviation",
         "connector.fingerSticksOnly",
         "connector.insulin_unread",
+        "connector.sign_in_needed",
         "connector.sourceEnding",
         "data.rejected_uploads",
         "external.app",

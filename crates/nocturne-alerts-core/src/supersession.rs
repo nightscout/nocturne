@@ -20,6 +20,16 @@ pub enum Severity {
     Critical,
 }
 
+impl Severity {
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Severity::Info => "info",
+            Severity::Warning => "warning",
+            Severity::Critical => "critical",
+        }
+    }
+}
+
 /// The rule set's `supersedes` relation and the rules with an excursion open,
 /// as the host stores them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]

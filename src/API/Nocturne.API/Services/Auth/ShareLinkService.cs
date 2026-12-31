@@ -95,6 +95,16 @@ public interface IShareLinkService : ITenantAppearanceReader
     Task<ShareLinkDto?> SetScopesAsync(
         Guid tenantId, IReadOnlyList<string> scopes, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
         CancellationToken ct = default);
+
+    /// <summary>
+    /// Share <paramref name="scope"/>, or stop sharing it, and leave every other category as the link is read under the
+    /// locks (<see cref="ShareLinkService.Switched"/>). <paramref name="scope"/> is one of
+    /// <see cref="Scope.PublicShareScopes"/>.
+    /// </summary>
+    /// <inheritdoc cref="SetScopesAsync"/>
+    Task<ShareLinkDto?> SwitchScopeAsync(
+        Guid tenantId, string scope, bool shared, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default);
 }
 
 /// <inheritdoc />
@@ -210,19 +220,42 @@ public sealed class ShareLinkService : IShareLinkService
         }, ct);
 
     /// <inheritdoc />
-    public async Task<ShareLinkDto?> SetScopesAsync(
+    public Task<ShareLinkDto?> SetScopesAsync(
         Guid tenantId, IReadOnlyList<string> scopes, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
-        CancellationToken ct = default)
+        CancellationToken ct = default) =>
+        ReplaceScopesAsync(tenantId, scopes, _ => scopes, allows, caller, ct);
+
+    /// <inheritdoc />
+    public Task<ShareLinkDto?> SwitchScopeAsync(
+        Guid tenantId, string scope, bool shared, Func<ShareLinkDto, bool>? allows, CallerStanding? caller,
+        CancellationToken ct = default) =>
+        ReplaceScopesAsync(tenantId, [scope], stored => Switched(stored, scope, shared), allows, caller, ct);
+
+    /// <summary>What a link that shares <paramref name="scopes"/> shares once <paramref name="scope"/> is switched.</summary>
+    internal static IReadOnlyList<string> Switched(IEnumerable<string> scopes, string scope, bool shared) =>
+        shared ? [.. scopes.Union([scope])] : [.. scopes.Except([scope])];
+
+    /// <summary>
+    /// Stores what <paramref name="chosen"/> makes of the categories the link shares under the locks. The caller asked
+    /// for <paramref name="named"/>.
+    /// </summary>
+    private async Task<ShareLinkDto?> ReplaceScopesAsync(
+        Guid tenantId,
+        IReadOnlyList<string> named,
+        Func<IReadOnlyList<string>, IReadOnlyList<string>> chosen,
+        Func<ShareLinkDto, bool>? allows,
+        CallerStanding? caller,
+        CancellationToken ct)
     {
-        var invalid = scopes.Where(s => !Scope.PublicShareScopes.Contains(s)).ToList();
+        var invalid = named.Where(s => !Scope.PublicShareScopes.Contains(s)).ToList();
         if (invalid.Count > 0)
-            throw new ArgumentException($"Invalid public share scopes: {LogText.QuoteList(invalid)}", nameof(scopes));
+            throw new ArgumentException($"Invalid public share scopes: {LogText.QuoteList(invalid)}", nameof(named));
 
         return await ChangeAsync(tenantId, allows, caller, async (share, token) =>
         {
             // Drop any role grant so the chosen scopes are authoritative. This also migrates legacy
             // links (which carried the Viewer role) onto the direct-permission model on first edit.
-            await ReplaceAccessAsync(share, scopes.Distinct().ToList(), token);
+            await ReplaceAccessAsync(share, chosen(ComputeScopes(share.Member)).Distinct().ToList(), token);
             return null;
         }, ct);
     }

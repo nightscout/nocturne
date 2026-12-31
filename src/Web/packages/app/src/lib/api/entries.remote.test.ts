@@ -13,14 +13,14 @@ vi.mock("$app/server", () => ({
   query: (_schema: unknown, fn: unknown) => fn,
 }));
 
-const { getEntryByTreatmentId } = await import("./entries.remote");
+const { getEntries, getEntryById } = await import("./entries.remote");
 
-const find = (treatmentId = "t1") =>
-  (getEntryByTreatmentId as unknown as (args: { treatmentId: string }) => Promise<unknown>)({
-    treatmentId,
+const find = (id = "t1") =>
+  (getEntryById as unknown as (args: { id: string }) => Promise<unknown>)({
+    id,
   });
 
-describe("getEntryByTreatmentId", () => {
+describe("getEntryById", () => {
   beforeEach(() => {
     isShareHost = false;
     for (const { getById, getAll } of Object.values(apiClient)) {
@@ -130,5 +130,54 @@ describe("getEntryByTreatmentId", () => {
 
     expect(rejection).toMatchObject({ status: 401 });
     expect(rejection).not.toHaveProperty("location");
+  });
+});
+
+describe("getEntries", () => {
+  const refs = [
+    { kind: "carbs", id: "c1" },
+    { kind: "bolus", id: "b1" },
+    { kind: "bolus", id: "b2" },
+  ];
+  const read = () =>
+    (getEntries as unknown as (args: { refs: typeof refs }) => Promise<unknown>)({ refs });
+  const boluses = (answers: Record<string, () => Promise<unknown>>) =>
+    apiClient.bolus.getById.mockImplementation((id: string) => answers[id]());
+
+  beforeEach(() => {
+    isShareHost = false;
+    for (const { getById } of Object.values(apiClient)) {
+      getById.mockReset().mockImplementation(missing);
+    }
+    apiClient.carbIntake.getById.mockResolvedValue({ id: "c1" });
+  });
+
+  it("reads each from its own kind, in the order asked for", async () => {
+    boluses({ b1: async () => ({ id: "b1" }), b2: async () => ({ id: "b2" }) });
+
+    await expect(read()).resolves.toEqual([
+      { kind: "carbs", data: { id: "c1" } },
+      { kind: "bolus", data: { id: "b1" } },
+      { kind: "bolus", data: { id: "b2" } },
+    ]);
+    expect(apiClient.note.getById).not.toHaveBeenCalled();
+  });
+
+  it("leaves out what the caller may not read and what is gone", async () => {
+    boluses({ b1: () => Promise.reject({ status: 403 }), b2: missing });
+
+    await expect(read()).resolves.toEqual([{ kind: "carbs", data: { id: "c1" } }]);
+  });
+
+  it("fails when one cannot be read, rather than leaving it out", async () => {
+    boluses({ b1: async () => ({ id: "b1" }), b2: () => Promise.reject({ status: 500 }) });
+
+    await expect(read()).rejects.toMatchObject({ status: 500 });
+  });
+
+  it("sends an expired session to sign in", async () => {
+    boluses({ b1: () => Promise.reject({ status: 401 }), b2: missing });
+
+    await expect(read()).rejects.toMatchObject({ status: 302 });
   });
 });

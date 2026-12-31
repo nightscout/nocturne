@@ -1,4 +1,5 @@
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Contracts.Repositories;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -10,6 +11,7 @@ namespace Nocturne.API.Services.Treatments;
 internal class MealMatchLinker(
     IConnectorFoodEntryRepository foodEntryRepository,
     ICarbIntakeRepository carbIntakeRepository,
+    ITreatmentFoodRepository lines,
     ILogger<MealMatchLinker> logger,
     V4TreatmentChanges? changes = null,
     ServedRowChanges? rows = null
@@ -55,14 +57,18 @@ internal class MealMatchLinker(
             CarbsPerPortion = portions > 0 ? assigned / portions : null,
         };
 
-        Task<AcceptMatchOutcome> AcceptAsync() => foodEntryRepository.AcceptMatchAsync(foodEntryId, treatmentFood, ct);
-        var outcome = rows is null
-            ? await AcceptAsync()
-            : await rows.AnnounceAsync(
-                () => Task.FromResult<IReadOnlyCollection<StoredTreatmentRow>>([new(typeof(CarbIntake), carbIntakeId)]), AcceptAsync, ct);
+        async Task<AcceptMatchOutcome> AcceptAsync()
+        {
+            var accepted = await foodEntryRepository.AcceptMatchAsync(foodEntryId, treatmentFood, ct);
+            if (accepted == AcceptMatchOutcome.Linked)
+                changes?.FoodsWritten(carbIntakeId);
+            return accepted;
+        }
 
-        if (outcome == AcceptMatchOutcome.Linked)
-            changes?.FoodsWritten(carbIntakeId);
+        // The line has the id of the entry, so the carbs of an earlier match lose it.
+        async Task<IReadOnlyCollection<Guid>> CarbsAsync() =>
+            await lines.GetCarbIntakeOfLineAsync(foodEntryId, ct) is { } had ? [carbIntakeId, had] : [carbIntakeId];
+        var outcome = rows is null ? await AcceptAsync() : await rows.AnnounceFoodsAsync(CarbsAsync, AcceptAsync, changes, ct);
 
         logger.LogInformation(
             "Accepted meal match for food entry {FoodEntryId} and carb intake {CarbIntakeId}: {Outcome}",

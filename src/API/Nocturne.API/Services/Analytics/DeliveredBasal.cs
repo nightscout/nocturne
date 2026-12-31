@@ -76,6 +76,9 @@ public sealed class BasalRecords
 
     public PumpSuspensions Suspensions { get; }
 
+    /// <summary>Whether the profile's basal schedule was read to divide an extended bolus among <see cref="TempBasals"/>.</summary>
+    public bool ScheduleRead { get; init; }
+
     /// <summary>The doses given in the window, for a total of units.</summary>
     public List<BasalInjection> InjectionsGiven { get; }
 
@@ -86,7 +89,7 @@ public sealed class BasalRecords
 
     /// <summary>The records a read of <c>[from, to]</c>, inside this window, holds.</summary>
     public BasalRecords Within(DateTime from, DateTime to) =>
-        from == From && to == To ? this : new(from, to, _temps, _algorithmBoluses, Suspensions, _injections);
+        from == From && to == To ? this : new(from, to, _temps, _algorithmBoluses, Suspensions, _injections) { ScheduleRead = ScheduleRead };
 
     /// <summary>The basal delivered from the window's start to <paramref name="untilMills"/>.</summary>
     internal async Task<DeliveredBasal> DeliverAsync(BasalScheduleAccess schedule, long untilMills, CancellationToken ct)
@@ -116,7 +119,7 @@ public sealed class BasalRecords
             withoutSchedule,
             [.. _algorithmBoluses.Select(at => at.ToMills()).Order()],
             [.. Doses().Order()],
-            scheduleRead: profile is not null);
+            scheduleRead: ScheduleRead || profile is not null);
     }
 
     /// <summary>
@@ -295,7 +298,7 @@ public sealed class DeliveredBasal
     private static double HoursOf(IntervalSet time) =>
         ScaledRounding.Round(TimeSpan.FromMilliseconds(time.TotalMs).TotalHours, 1);
 
-    /// <summary>Whether the profile's basal schedule was read.</summary>
+    /// <summary>Whether the profile's basal schedule was read, for the time left to it or for <see cref="BasalRecords.ScheduleRead"/>.</summary>
     public bool ScheduleRead { get; }
 
     /// <summary>Whether a basal total over the window is not exact (<see cref="IsEstimatedWithin"/>).</summary>

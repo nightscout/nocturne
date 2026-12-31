@@ -137,6 +137,10 @@
         {:else}
           {memberFirst}'s membership ended. The detail is no longer stored.
         {/if}
+      {:else if entry.kind === MemberHistoryKind.Paused}
+        {actor} paused {member}'s access.
+      {:else if entry.kind === MemberHistoryKind.Resumed}
+        {actor} resumed {member}'s access.
       {:else if joined && entry.kind === MemberHistoryKind.RoleGiven}
         {actor} joined with the role {role}.
       {:else if joined && entry.kind === MemberHistoryKind.PermissionGiven}

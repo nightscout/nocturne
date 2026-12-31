@@ -80,13 +80,12 @@ public class ProfileActivationsController : ControllerBase
 
         if (applied)
         {
-            var segments = await _resolver.GetRangeAsync(start.ToMills(), end.ToMills(), ct);
-            return Ok(segments
-                .Select(s => s.Active.Activation)
+            // Each as its DTO at once: the schedules an activation carries are most of its size.
+            return Ok(await _resolver.GetRangeAsync(start.ToMills(), end.ToMills(), ct)
+                .Select(s => ProfileActivationDto.From(s.Active.Activation))
                 .DistinctBy(a => a.Id)
-                .OrderBy(a => a.Mills)
-                .Select(ProfileActivationDto.From)
-                .ToList());
+                .OrderBy(a => a.StartMills)
+                .ToListAsync(ct));
         }
 
         var activations = await _activations.GetOverlappingAsync(start, end, MaxActivations, ct);
@@ -148,9 +147,11 @@ public class ProfileActivationsController : ControllerBase
     /// </summary>
     /// <remarks>
     /// Answers <c>201 Created</c> for a new switch and <c>200 OK</c> for one updated, or stored as sent
-    /// already. A key held by a switch the owner deleted is refused with <c>409 Conflict</c>, since deleting
-    /// a record stops its source from uploading it again, as is a key that names a treatment's,
-    /// connector's or person's activation.
+    /// already. A credential limited to the last 24 hours changes no switch that ended before them: it gets
+    /// <c>200 OK</c> with the switch as sent, or <c>409 Conflict</c> when it changed the switch and the
+    /// changed one would run into those hours. A key held by a switch the owner deleted is refused with
+    /// <c>409 Conflict</c>, since deleting a record stops its source from uploading it again, as is a key
+    /// that names a treatment's, connector's or person's activation.
     /// </remarks>
     [HttpPost("uploads")]
     [RequireScope(Scope.TherapyReadWrite)]
