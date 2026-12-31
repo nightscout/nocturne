@@ -29,6 +29,6 @@ public enum SyncDataType
     PatientInsulins,
     PatientDevices,
 
-    /// <summary>Counted apart, and turned on and off with <see cref="DeviceEvents"/>.</summary>
+    /// <summary>Names the stored alarms in counts. A sync reads and writes them as <see cref="DeviceEvents"/>.</summary>
     DeviceAlarms
 }

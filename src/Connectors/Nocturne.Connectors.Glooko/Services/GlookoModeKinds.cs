@@ -125,7 +125,7 @@ public static class GlookoModeKinds
         return (
             new SourcePart(from, gone),
             new GlookoReadState(
-                mode, from, notBefore, notReadAgain, [.. (before?.DaysOfTwoModes ?? []).Union(split)], Importing: true));
+                mode, from, notBefore, notReadAgain, [.. (before?.SplitDays ?? []).Union(split)], Importing: true));
     }
 
     /// <summary>The kinds that the mode of <paramref name="settings"/> reads and that are turned off in them.</summary>
@@ -183,7 +183,7 @@ public static class GlookoModeKinds
     ///     The kinds whose ids show the mode they were stored in, each with what the ids of each mode start with. Records of
     ///     two modes on one day are the same records stored twice.
     /// </summary>
-    private static readonly IReadOnlyList<(Type Kind, IReadOnlyList<IReadOnlyList<string>> Modes)> WithShownMode =
+    public static readonly IReadOnlyList<(Type Kind, IReadOnlyList<IReadOnlyList<string>> Modes)> WithShownMode =
     [
         (typeof(CarbIntake), [PrefixesOf("food"), PrefixesOf("v3meal")]),
         (typeof(BGCheck), [PrefixesOf("meter", "meter_raw"), PrefixesOf("v3_bg")]),
@@ -193,18 +193,14 @@ public static class GlookoModeKinds
             PrefixesOf("v2_scheduledbasal", "v2_tempbasal", "v2_suspend_basal"),
             PrefixesOf("scheduledbasal", "tempbasal", "suspend_basal"),
         ]),
-        (typeof(SystemEvent), [PrefixesOf("ssv2_alarm", "ssv2_alarm_raw"), PrefixesOf("alarm")]),
     ];
 
     /// <summary>
-    ///     Of <see cref="WithShownMode"/>, the kinds that <paramref name="mode"/> reads. A change to it deletes none of the
-    ///     others, so it cannot repair what is stored twice of them.
+    ///     As <see cref="WithShownMode"/>, for alarms. They are apart from it because the repair of the days that are stored
+    ///     twice deletes every kind, doses included: a doubled alarm goes with it, and does not ask for it.
     /// </summary>
-    public static IEnumerable<(Type Kind, IReadOnlyList<IReadOnlyList<string>> Modes)> ShownModesOf(GlookoReadMode mode)
-    {
-        var read = ReadBy(mode);
-        return WithShownMode.Where(shown => read.ContainsKey(shown.Kind));
-    }
+    private static readonly (Type Kind, IReadOnlyList<IReadOnlyList<string>> Modes) AlarmsWithShownMode =
+        (typeof(SystemEvent), [PrefixesOf("ssv2_alarm", "ssv2_alarm_raw"), PrefixesOf("alarm")]);
 
     /// <summary>What the ids start with that only SSV2 gives.</summary>
     private static readonly IReadOnlyList<(Type Kind, string Prefix)> OfGranularOnly =
@@ -238,7 +234,8 @@ public static class GlookoModeKinds
         }
 
         var asked = settings.ReadMode();
-        var kinds = ShownModesOf(asked).Where(shown => IsRead(settings, shown.Kind)).ToList();
+        var kinds = WithShownMode.Append(AlarmsWithShownMode)
+            .Where(shown => ReadBy(asked).ContainsKey(shown.Kind) && IsRead(settings, shown.Kind)).ToList();
         // The second of the modes of each kind is V3, and V2 and SSV2 share the ids of the others.
         var v3 = await DaysAsync(kinds.SelectMany(shown => shown.Modes[1].Select(prefix => (shown.Kind, prefix))));
         var granular = await DaysAsync(OfGranularOnly);

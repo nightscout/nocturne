@@ -68,27 +68,8 @@ public class GlookoModeKindsTests
         var (part, state) = GlookoModeKinds.Change(Settings(mode), Day, [], before: null, new HashSet<Type>());
 
         part.Kinds.ContainsKey(typeof(SystemEvent)).Should().Be(deleted);
-        GlookoModeKinds.ShownModesOf(mode).Any(shown => shown.Kind == typeof(SystemEvent)).Should().Be(deleted);
         if (deleted && part.From is { } from)
             state.NotBefore.Should().Contain(nameof(SystemEvent), from);
-    }
-
-    /// <summary>
-    /// An earlier release let the alarms of another mode stay and started the new ones after them, at a time of day. That day
-    /// has records of both modes and none twice, also after the change that follows.
-    /// </summary>
-    [Fact]
-    public void The_day_on_which_the_alarms_of_another_mode_ended_is_not_one_that_is_stored_twice()
-    {
-        var state = new GlookoReadState(
-            GlookoReadMode.V3, Day.AddDays(-90),
-            new Dictionary<string, DateTime> { ["Bolus"] = Day.AddDays(-90), [nameof(SystemEvent)] = Day.AddHours(15) },
-            SplitDays: [Day.AddDays(-3)]);
-
-        state.DaysOfTwoModes.Should().BeEquivalentTo([Day.AddDays(-3), Day]);
-        GlookoReadState.Read(state.ToJson())!.DaysOfTwoModes.Should().BeEquivalentTo([Day.AddDays(-3), Day]);
-        GlookoModeKinds.Change(Settings(GlookoReadMode.V2), Day.AddDays(5), [], state, new HashSet<Type>())
-            .State.SplitDays.Should().BeEquivalentTo([Day.AddDays(-3), Day]);
     }
 
     /// <summary>A meal without a guid is stored under a hash as carbs of the app are, and only its time and carbs tell it apart.</summary>

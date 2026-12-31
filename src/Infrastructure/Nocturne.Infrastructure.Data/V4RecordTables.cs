@@ -749,7 +749,7 @@ internal abstract class V4RecordTable(Type entity, string name, string dataType,
     /// <summary>Whether <paramref name="selector"/> names any live row.</summary>
     public abstract Task<bool> HoldsAsync(NocturneDbContext db, RecordSelector selector, CancellationToken ct);
 
-    /// <summary>The UTC days on which the source has a live row whose legacy id starts with <paramref name="idPrefix"/>.</summary>
+    /// <summary>The UTC days on which the source has a live row stored under an id that starts with <paramref name="idPrefix"/>.</summary>
     public abstract Task<List<DateTime>> DaysOfIdsAsync(NocturneDbContext db, string source, string idPrefix, CancellationToken ct);
 
     /// <summary>Releases the user tombstones of the rows <paramref name="selector"/> names.</summary>

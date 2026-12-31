@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Connectors;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Interceptors;
@@ -163,6 +164,11 @@ public class SystemEventRepositoryPostgresTests(SystemEventRepositoryPostgresTes
             await alone.Should().NotThrowAsync();
         else
             await alone.Should().ThrowAsync<RecreationBlockedException>();
+
+        await using (var db = Context(tenant))
+            await V4RecordTables.All.Single(t => t.Entity == typeof(SystemEventEntity))
+                .AllowReimportAsync(db, RecordSelector.ForSource("connector"), new TestAuditActor(), CancellationToken.None);
+        await alone.Should().NotThrowAsync("the re-import was allowed");
     }
 
     /// <summary>Puts the block without data in place of the row, as the nightly clean-up does.</summary>

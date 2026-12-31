@@ -736,6 +736,23 @@ public class GlookoModeChangeIntegrationTests(ApiIntegrationTestFixture fixture,
         (await DescribeAsync()).StoredTwice.Should().Be(!repairsAll);
     }
 
+    /// <summary>The repair deletes the doses too, which is more than a doubled marker asks for.</summary>
+    [Fact]
+    public async Task An_alarm_that_two_modes_stored_alone_asks_for_no_repair()
+    {
+        await ConfigureAsync(GlookoReadMode.Ssv2);
+        await SyncAsync();
+        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
+        {
+            var alarm = await db.SystemEvents.AsNoTracking().FirstAsync();
+            (alarm.Id, alarm.OriginalId) = (Guid.CreateVersion7(), "glooko_alarm_other");
+            db.SystemEvents.Add(alarm);
+            await db.SaveChangesAsync();
+        }
+
+        (await DescribeAsync()).Should().BeEquivalentTo(new { NeedsConfirmation = false, StoredTwice = false });
+    }
+
     /// <summary>A delete of everything leaves no record of the other mode, so the next sync may read from the start again.</summary>
     [Fact]
     public async Task A_delete_of_all_the_synced_data_ends_the_limit_a_change_left()
