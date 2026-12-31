@@ -510,8 +510,8 @@
     }
 
     .arrow {
-      --field-arrow: min(1.125rem, 24px);
-      margin: 0;
+      --field-arrow: min(1.5625rem, 34px);
+      margin: 0 -0.125rem;
     }
 
     .word {
