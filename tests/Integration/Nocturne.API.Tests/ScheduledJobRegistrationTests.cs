@@ -70,6 +70,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("mylife-ending-notice", JobEnrolment.Platform),
         ("finger-sticks-only-notice", JobEnrolment.Platform),
         ("repair-batch-correlation-ids", JobEnrolment.OnRequest),
+        ("repair-doubled-meals", JobEnrolment.PerTenant),
         ("restore-cut-treatment-overrides", JobEnrolment.PerTenant),
         ("retire-glooko-graph-carbs", JobEnrolment.PerTenant),
         ("retire-invalid-treatments", JobEnrolment.OnRequest),
@@ -84,6 +85,7 @@ public class ScheduledJobRegistrationTests(ApiIntegrationTestFixture fixture, IT
         ("trio-target-backfill", JobEnrolment.PerTenant),
         ("trusted-device-cleanup", JobEnrolment.Platform),
         ("usage-report", JobEnrolment.Platform),
+        ("widget-push", JobEnrolment.OnRequest),
         ("wrapped-link-purge", JobEnrolment.PerTenant),
     ];
 

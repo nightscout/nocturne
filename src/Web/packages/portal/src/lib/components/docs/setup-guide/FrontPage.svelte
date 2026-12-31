@@ -1,18 +1,27 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import { Button } from "@nocturne/ui/ui/button";
+  import { PLAUSIBLE_ENABLED } from "#lib/analytics.js";
+  import CountNote from "./CountNote.svelte";
   import GuideHeading from "./GuideHeading.svelte";
   import SetupPicture from "./SetupPicture.svelte";
   import { open } from "./open.js";
+  import { productGuides } from "./product-guides.js";
 
   const GUIDES = [
     { href: resolve("/docs/getting-started"), title: "Quick start" },
     { href: resolve("docs/migrating-from-nightscout"), title: "Migrating from Nightscout" },
     { href: resolve("/docs/managed-service"), title: "Managed service providers" },
     { href: resolve("/docs/installation"), title: "Installation guide" },
-    { href: resolve("docs/connecting-apps/aid-app-keys"), title: "Connect Loop, Trio or AAPS" },
     { href: resolve("docs/sharing"), title: "Share your data" },
   ];
+
+  const products = $derived(productGuides());
+  const GROUPS = $derived([
+    { title: "Apps and accounts that send data", guides: products.sources },
+    { title: "Places to see your data", guides: products.views },
+    { title: "Places to get alerts", guides: products.alerts },
+  ]);
 </script>
 
 {#snippet guides()}
@@ -24,6 +33,20 @@
       </li>
     {/each}
   </ul>
+  <!-- Two names can be the same words in a translation, so the keys are not text. -->
+  {#each GROUPS as { title, guides } (guides)}
+    <h2 class="mt-6 text-sm font-semibold text-foreground">{title}</h2>
+    <ul class="mt-1 flex max-w-prose list-none flex-wrap gap-x-5 p-0">
+      {#each guides as guide (guide)}
+        <li>
+          <!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- the products hold resolved addresses -->
+          <a href={guide.href} class="inline-block py-1 underline underline-offset-4">
+            {guide.name}
+          </a>
+        </li>
+      {/each}
+    </ul>
+  {/each}
 {/snippet}
 
 <div
@@ -39,7 +62,10 @@
     </div>
     <ul class="mt-10 max-w-prose list-none space-y-3 p-0 text-sm text-muted-foreground">
       <li>You can stop at any time. This browser keeps your place.</li>
-      <li>Your answers stay in this browser. The guide does not send them.</li>
+      <li>
+        Your answers stay in this browser.
+        {#if PLAUSIBLE_ENABLED}Below, you can read what this site counts.{/if}
+      </li>
       <li>Your sensor, pump and their alarms stay on. Nothing changes until you do a step.</li>
     </ul>
     <!-- Without JavaScript the list is open, because the guide itself cannot start. -->
@@ -55,6 +81,7 @@
       </summary>
       {@render guides()}
     </details>
+    <div class="mt-4"><CountNote /></div>
   </div>
   <div class="hidden lg:block">
     <SetupPicture />

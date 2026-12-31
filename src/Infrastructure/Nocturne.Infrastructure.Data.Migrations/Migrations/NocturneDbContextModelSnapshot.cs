@@ -1094,6 +1094,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("character varying(32)")
                         .HasColumnName("kind");
 
+                    b.Property<DateTime?>("LastPushAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_push_at");
+
                     b.Property<DateTime?>("LastPushedReadingAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_pushed_reading_at");
@@ -4666,13 +4670,6 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(50)
                         .HasColumnType("character varying(50)")
                         .HasColumnName("button_color");
-
-                    b.Property<string>("ClaimMappingsJson")
-                        .IsRequired()
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("jsonb")
-                        .HasDefaultValue("{}")
-                        .HasColumnName("claim_mappings");
 
                     b.Property<string>("ClientId")
                         .IsRequired()
@@ -12365,6 +12362,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(16)
                         .HasColumnType("character varying(16)")
                         .HasColumnName("phase");
+
+                    b.Property<bool>("ReopenedIntoWindow")
+                        .HasColumnType("boolean")
+                        .HasColumnName("reopened_into_window");
 
                     b.Property<Guid?>("RequestedActivationId")
                         .HasColumnType("uuid")

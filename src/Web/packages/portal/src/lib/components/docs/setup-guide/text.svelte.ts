@@ -1,3 +1,4 @@
+import { HOME_ASSISTANT } from "@nocturne/app/constants/home-assistant";
 import type { Chapter, ChapterId } from "./plan.js";
 import type { LimitId, NeedId, OwnProductId, Support } from "./products.js";
 
@@ -6,7 +7,11 @@ import type { LimitId, NeedId, OwnProductId, Support } from "./products.js";
  */
 
 /** `product` is the name of the product that needs it. */
-export function needText(need: NeedId, product: string): string {
+export function needText(
+  need: NeedId,
+  product: string,
+  hosting?: "hosted" | "self-hosted"
+): string {
   const texts: Record<NeedId, string> = {
     "dexcom-share":
       "A phone with the Dexcom app, and the user name and password of its Dexcom account",
@@ -25,17 +30,15 @@ export function needText(need: NeedId, product: string): string {
     "myfitnesspal-account": "The MyFitnessPal account",
     "google-account": "The Google account that has the Google Health data",
     "oura-export": "A data export from Oura",
-    "home-assistant-hacs": "Home Assistant with HACS",
+    "home-assistant": `Home Assistant ${HOME_ASSISTANT.marketplaceFrom} or later, an administrator account in it, and a GitHub account. Or an older version with HACS`,
     "amazon-developer": "An Amazon developer account, which is free",
     "webhook-receiver": "A tool with a public address that accepts webhooks",
-    "chat-account": "An account with the chat service",
-    "server-turned-on":
-      "The server must have this turned on. On your own server, you set it up first. With a managed service, ask your provider",
-    "own-server":
-      "A server where you can install software. For a server at home, also access to your router",
-    "new-server":
-      "A payment card for the free server at Oracle Cloud. Oracle uses the card to verify your identity",
-    "domain-name": "A domain name, or a free one from DuckDNS",
+    "chat-account": `A ${product} account`,
+    "server-turned-on": {
+      hosted: `${product} on the server of your provider. Ask if they have it`,
+      "self-hosted": `${product} on your server. You set it up first`,
+      open: `${product} on the server. On your own server, you set it up first. With a provider, ask if they have it`,
+    }[hosting ?? "open"],
     "provider-account":
       "The data for a new account with the provider, such as an email address. If the provider charges, also a way to pay",
     "own-device": "Your own phone or computer, for your own sign-in",
@@ -55,7 +58,8 @@ export function limitText(limit: LimitId): string {
       "Until the widget is in the Microsoft Store, you must build it yourself.",
     "no-glucose-alerts":
       "Nocturne cannot alert you about a low or a high glucose here. Its glucose alerts need the readings of a sensor.",
-    "not-checked": "Nobody checked yet that this works with Nocturne.",
+    "message-window":
+      "An alert can fail when you sent the bot no message in the last 24 hours. The server can prevent this with an alert template.",
     "service-ends": "This service ends, and you cannot get its history after the end.",
   };
   return texts[limit];
@@ -85,6 +89,7 @@ export function chapterTitle(chapter: ChapterId, moves = false): string {
     "more-data": "Add more data",
     followers: "Share with other people and screens",
     alerts: "Set up alerts",
+    "more-alerts": "Get alerts in more chat apps",
     "turn-off-nightscout": "Turn Nightscout off",
   };
   return texts[chapter];

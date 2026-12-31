@@ -72,10 +72,8 @@ public class OidcProvider
     public List<string> Scopes { get; set; } = new() { "openid", "profile", "email" };
 
     /// <summary>
-    /// Claim mappings (OIDC claim name -> Nocturne claim name)
+    /// Whether this provider is enabled and available for authentication
     /// </summary>
-    public Dictionary<string, string> ClaimMappings { get; set; } = new();
-
     public bool IsEnabled { get; set; } = true;
 
     /// <summary>

@@ -33,12 +33,12 @@ internal class ConnectorFoodEntryDataPurge<TConfig>(
             : [];
 
     public async Task<IReadOnlyDictionary<string, long>> PurgeAsync(
-        bool allowReimport, IAuditContext auditContext, CancellationToken ct)
+        bool allowReimport, IAuditContext auditContext, DateTime? from, CancellationToken ct)
     {
         await BeforePurgeAsync(allowReimport, ct);
 
         var deleted = await entryService.PurgeSourceAsync(
-            await owners.GetOwnerSubjectIdAsync(tenant.TenantId, ct), Registration.DataSourceId, keepOut: !allowReimport, ct);
+            await owners.GetOwnerSubjectIdAsync(tenant.TenantId, ct), Registration.DataSourceId, keepOut: !allowReimport, from, ct);
         return deleted > 0
             ? new Dictionary<string, long> { [nameof(SyncDataType.Food)] = deleted }
             : new Dictionary<string, long>();

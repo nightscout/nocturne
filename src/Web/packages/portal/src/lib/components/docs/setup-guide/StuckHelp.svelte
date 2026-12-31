@@ -10,7 +10,9 @@
   import { untrack } from "svelte";
   import { guide } from "./guide.svelte.js";
   import type { Chapter, PlanStep } from "./plan.js";
+  import { open } from "./open.js";
   import { questionText } from "./question-text.svelte.js";
+  import SiteAddress from "./SiteAddress.svelte";
   import SiteButton from "./SiteButton.svelte";
   import { communityOf, stepText } from "./steps.svelte.js";
   import type { Fix } from "./types.js";
@@ -30,8 +32,11 @@
   // Read one time: a part of an address can be a valid one, and the field must not go away then.
   const asksAddress = untrack(
     () =>
+      !text.site &&
       docsSite.host === null &&
-      [...text.fixes, ...stops.flatMap((stop) => stop.fixes)].some((fix) => fix.action)
+      [...text.fixes, ...stops.flatMap((stop) => stop.fixes)].some(
+        (fix) => fix.action && "path" in fix.action
+      )
   );
 
   /** The help that the person opened, so that the text does not claim more than they did. */
@@ -51,7 +56,15 @@
 
 {#snippet remedy({ fix, action }: Fix)}
   <p class="text-sm text-muted-foreground">{fix}</p>
-  {#if action}
+  {#if action && "question" in action}
+    <Button
+      class="mt-3"
+      variant="outline"
+      onclick={() => open({ kind: "question", id: action.question })}
+    >
+      {action.label}
+    </Button>
+  {:else if action}
     <div class="mt-3">
       <SiteButton label={action.label} path={action.path} variant="outline" field={false} />
     </div>
@@ -84,6 +97,7 @@
       </details>
     {/each}
   </div>
+  {#if text.site}<SiteAddress help />{/if}
   {#if asksAddress}
     <div class="max-w-sm py-2">
       <p class="mb-3 text-sm text-muted-foreground">

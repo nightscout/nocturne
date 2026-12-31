@@ -33,3 +33,33 @@ it("calls a part of an address wrong only after the person leaves the field", ()
   leave();
   expect(isWrong()).toBe(false);
 });
+
+it.each([
+  [
+    "192.168.1.5",
+    "Nocturne needs a domain name, because a passkey does not work at an IP address.",
+  ],
+  [
+    "http://sam.example.com:8080",
+    "Enter the address that starts with https, because a passkey works only there.",
+  ],
+  ["sam", "Enter only the domain, for example nocturne.example.com."],
+])("says why it refuses %s", (value, reason) => {
+  field = mount(DocsSiteField, { target: document.body });
+  flushSync();
+  docsSite.set(value);
+  flushSync();
+  expect(document.querySelector("#docs-site")!.getAttribute("aria-invalid")).toBe("true");
+  expect(document.querySelector("#docs-site-hint")!.textContent!.replace(/\s+/g, " ").trim()).toBe(
+    reason
+  );
+});
+
+it("takes an address with a port", () => {
+  field = mount(DocsSiteField, { target: document.body });
+  flushSync();
+  docsSite.set("https://sam.example.com:8443/");
+  flushSync();
+  expect(document.querySelector("#docs-site")!.getAttribute("aria-invalid")).not.toBe("true");
+  expect(docsSite.address).toBe("sam.example.com:8443");
+});

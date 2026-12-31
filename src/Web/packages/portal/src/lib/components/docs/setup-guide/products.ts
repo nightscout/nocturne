@@ -1,4 +1,3 @@
-import type { InstallStepKind } from "../install/guide-ids.js";
 import type { ResolvedPathname } from "$app/types";
 import {
   CONNECTOR_SOURCES,
@@ -8,6 +7,7 @@ import {
 } from "@nocturne/api-client/data-sources";
 import { sourceFacts, type DataKind, type SourceRole } from "@nocturne/app/constants/setup-sources";
 import type { PlanAlertId, PlanProductId, PlanViewId } from "@nocturne/app/constants/setup-plan";
+import type { StepKind } from "./ids.js";
 import { ownName } from "./text.svelte.js";
 import type { AlgorithmId, OwnAutomation, PumpId, SensorId } from "./matrix.js";
 
@@ -43,14 +43,11 @@ export type NeedId =
   | "myfitnesspal-account"
   | "google-account"
   | "oura-export"
-  | "home-assistant-hacs"
+  | "home-assistant"
   | "amazon-developer"
   | "webhook-receiver"
   | "chat-account"
   | "server-turned-on"
-  | "own-server"
-  | "new-server"
-  | "domain-name"
   | "provider-account"
   | "own-device";
 
@@ -62,55 +59,9 @@ export type LimitId =
   | "store-listing-pending"
   | "service-ends"
   | "no-glucose-alerts"
-  | "not-checked";
+  | "message-window";
 
-export type StepKind =
-  | "prepare"
-  | "sign-up-provider"
-  | InstallStepKind
-  | "open-site"
-  | "finish-first-run"
-  | "connect-in-setup"
-  | "connect-nightscout-in-setup"
-  | "import-history"
-  | "compare-days"
-  | "connect-nightscout"
-  | "add-connector"
-  | "enter-account"
-  | "turn-on-connector"
-  | "turn-on-cgm-backfill"
-  | "copy-mylife-history"
-  | "import-file"
-  | "connect-google"
-  | "create-app-token"
-  | "enter-site-in-app"
-  | "scan-code"
-  | "check-active"
-  | "check-glucose"
-  | "skip-source-in-setup"
-  | "enter-meter-value"
-  | "set-up-on-server"
-  | "create-read-token"
-  | "invite-member"
-  | "hand-over"
-  | "create-guest-link"
-  | "turn-on-public-link"
-  | "make-clock"
-  | "open-clock"
-  | "open-on-phone"
-  | "open-guide"
-  | "link-chat-account"
-  | "make-alert-rule"
-  | "add-channel-without-relay"
-  | "add-channel"
-  | "test-rule"
-  | "keep-device-alarms"
-  | "check-nobody-uses-nightscout"
-  | "check-every-app"
-  | "check-alerts"
-  | "turn-off-nightscout-connector"
-  | "export-nightscout"
-  | "stop-nightscout";
+export type { StepKind };
 
 export type CheckedOn = `${number}-${number}-${number}`;
 
@@ -286,9 +237,14 @@ const CONNECTORS = {
     lastChecked: CHECKED,
   },
   homeassistant: {
-    searchTerms: ["HA", "HACS", "smart home"],
-    needs: ["home-assistant-hacs"],
-    steps: ["add-connector"],
+    searchTerms: ["HA", "HACS", "Marketplace", "smart home"],
+    needs: ["home-assistant"],
+    steps: [
+      "add-home-assistant-repository",
+      "install-in-home-assistant",
+      "connect-home-assistant",
+      "check-home-assistant",
+    ],
     links: [START],
     support: "supported",
     direction: "both",
@@ -515,10 +471,8 @@ const VIEWS = [
     platforms: [],
     role: "view",
     steps: READ,
-    // The docs say what a display of its kind needs. The device itself was not tried.
-    limits: ["not-checked"],
     links: ["/docs/migrating-from-nightscout"],
-    support: "limited",
+    support: "supported",
     lastChecked: CHECKED,
   },
   {
@@ -538,7 +492,7 @@ const VIEWS = [
     searchTerms: ["Loop Follow"],
     platforms: [],
     role: "view",
-    steps: ["create-app-token", "enter-site-in-app"],
+    steps: READ,
     links: [KEYS],
     support: "supported",
     lastChecked: CHECKED,
@@ -546,6 +500,14 @@ const VIEWS = [
 ] as const satisfies readonly (NamedFacts & { readonly id: PlanViewId })[];
 
 const CHAT = ["link-chat-account", "add-channel"] as const;
+
+/** The chat apps that the guide offers for alerts. */
+export const CHAT_APPS = [
+  "discord",
+  "telegram",
+  "slack",
+  "whatsapp",
+] as const satisfies readonly PlanAlertId[];
 
 const ALERTS = [
   {
@@ -596,8 +558,9 @@ const ALERTS = [
     role: "alert",
     needs: ["server-turned-on", "chat-account"],
     steps: CHAT,
+    limits: ["message-window"],
     links: ["/docs/bots/whatsapp", "/docs/bots"],
-    support: "supported",
+    support: "limited",
     ownerSetsUp: true,
     lastChecked: CHECKED,
   },

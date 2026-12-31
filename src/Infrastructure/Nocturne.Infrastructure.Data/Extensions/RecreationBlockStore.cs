@@ -137,6 +137,12 @@ public static class RecreationBlockStore
         this NocturneDbContext db, RecordSelector selector, CancellationToken ct = default)
         where TEntity : class
     {
+        // A block holds no time of its record. One released beyond the part's start lets its sender send the record again,
+        // and the sender knows where the part starts.
+        if (selector is RecordSelector.BySource { Part: { } part }
+            && (V4RecordTables.ModelOf(typeof(TEntity)) is not { } model || !part.Kinds.ContainsKey(model)))
+            return;
+
         var table = TableOf<TEntity>(db);
         var blocks = db.RecreationBlocks.Where(b => b.RecordTable == table);
         var released = selector switch

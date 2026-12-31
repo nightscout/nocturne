@@ -116,6 +116,45 @@ public class ShippedBundleTests
         Text(((YamlMappingNode)watchtower["environment"])["WATCHTOWER_DISABLE_MEMORY_SWAPPINESS"]).Should().Be("true");
     }
 
+    /// <summary>The reason is on <c>PushHost</c> in <c>src/Services/Nocturne.Services.Push</c>.</summary>
+    [Fact]
+    public void NothingSelfHostedNamesThePushService()
+    {
+        string[] selfHosted =
+        [
+            "deploy", "e2e", Path.Combine("src", "Aspire"), Path.Combine("docs", "postgres"),
+            // The portal shows a self-hoster these files and commands.
+            Path.Combine("src", "Web", "packages", "portal", "src"),
+        ];
+        string[] names = ["nocturne-push", "Nocturne.Services.Push", "Push__", "Push:Apple"];
+
+        var files = selfHosted.SelectMany(directory => RepoTree.EnumerateFiles(Path.Combine(RepoTree.Root, directory)))
+            .Append(Path.Combine(RepoTree.Root, "scripts", "publish-release.cs"))
+            .ToList();
+
+        files.Select(file => Path.GetRelativePath(RepoTree.Root, file)).Should().Contain(BundlePaths)
+            .And.Contain(Path.Combine("deploy", "helm", "nocturne", "values.yaml"));
+        files.Where(file => names.Any(name => File.ReadAllText(file).Contains(name, StringComparison.OrdinalIgnoreCase)))
+            .Select(file => Path.GetRelativePath(RepoTree.Root, file))
+            .Should().BeEmpty();
+    }
+
+    /// <summary>An image that misses one of these places is pushed under its build tag and never promoted, or promoted unchecked.</summary>
+    [Fact]
+    public void ThePushServiceImageIsPublishedAsTheGatewayIs()
+    {
+        var workflow = File.ReadAllLines(Path.Combine(RepoTree.Root, ".github", "workflows", "docker-publish.yml"));
+
+        var gateway = Uses("nocturne-gateway");
+
+        gateway.Should().HaveCountGreaterThan(3);
+        Uses("nocturne-push").Should().BeEquivalentTo(gateway);
+
+        IEnumerable<string> Uses(string image) => workflow
+            .Where(line => !line.TrimStart().StartsWith('#') && line.Contains(image, StringComparison.Ordinal))
+            .Select(line => line.Replace("nocturne-gateway", "*").Replace("nocturne-push", "*"));
+    }
+
     /// <summary>The reason is on <c>GatewayHost</c> in <c>src/Gateway</c>.</summary>
     [Fact]
     public void NoBundleGivesTheGatewayATraceExporter()

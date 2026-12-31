@@ -6,7 +6,10 @@ import type { Connection } from "./progress.js";
 
 type ScreenshotId = keyof typeof manifest;
 
-/** The questions, in the order the guide shows them. */
+/**
+ * The questions, in the order the guide shows them. "Set up alerts" asks `chat`, after a test
+ * alert.
+ */
 export const QUESTION_IDS = [
   "who",
   "start",
@@ -19,6 +22,7 @@ export const QUESTION_IDS = [
   "places",
   "displays",
   "people",
+  "chat",
   "hosting",
   "server",
 ] as const;
@@ -53,7 +57,8 @@ export interface Option extends Look {
 
 export interface Question {
   readonly id: QuestionId;
-  readonly topic: TopicId;
+  /** Missing for a question that a part of the plan asks. */
+  readonly topic?: TopicId;
   readonly title: string;
   readonly lead?: string;
   readonly several?: boolean;
@@ -94,16 +99,26 @@ export type Device = "here" | "wearer" | "viewer" | "bedside" | "computer" | "se
 export const STEP_SCREENSHOTS = [
   "connections-add-cloud",
   "connector-dexcom-credentials",
-  "connector-dexcom-enable",
+  "connector-dexcom-enabled",
+  "api-token-sugarmate",
+  "api-token-sugarpixel",
+  "api-token-nightwatch",
+  "api-token-loopfollow",
   "alert-rule-channels",
   "sharing-invite-card",
   "sharing-guest-links",
+  "sharing-public-link-new",
 ] as const satisfies readonly ScreenshotId[];
 type StepScreenshot = (typeof STEP_SCREENSHOTS)[number];
 
 /** A picture of the screen, or a drawing of a reading. The drawing has no digits. */
 export type Picture =
-  | { readonly kind: "screenshot"; readonly id: StepScreenshot }
+  | {
+      readonly kind: "screenshot";
+      readonly id: StepScreenshot;
+      /** It shows what comes after the button of the step, so it stands below that button. */
+      readonly opened?: boolean;
+    }
   | { readonly kind: "reading" };
 
 export type DocsPath = `/docs/${string}`;
@@ -122,13 +137,19 @@ export type StepAction =
 export interface Way {
   readonly title: string;
   readonly body: readonly string[];
-  readonly action: StepAction;
+  readonly action?: StepAction;
+}
+
+/** A question of the guide whose answer adds what the step needs. */
+export interface QuestionAction {
+  readonly label: string;
+  readonly question: QuestionId;
 }
 
 export interface Fix {
   readonly problem: string;
   readonly fix: string;
-  readonly action?: { readonly label: string; readonly path: AppPath };
+  readonly action?: { readonly label: string; readonly path: AppPath } | QuestionAction;
 }
 
 /** What the screen of a step says. The plan decides which steps there are, and in what order. */
@@ -137,8 +158,20 @@ export interface StepText {
   readonly title: string;
   /** What a person must know to do it. */
   readonly body: readonly string[];
+  /** The access of the token that the step makes, as a list between two parts of the text. */
+  readonly access?: {
+    readonly lead: string;
+    readonly rows: readonly { readonly permission: string; readonly level: string }[];
+    readonly then: readonly string[];
+  };
   readonly device: Device;
   readonly picture?: Picture;
+  /** The step uses the address of the person's site, so the screen shows it, or asks for it. */
+  readonly site?: true;
+  /** What to paste in another app. */
+  readonly copies?: { readonly label: string; readonly text: string };
+  /** Who asks what is in `asked`. Missing for Nocturne. */
+  readonly askedBy?: string;
   /** For a setup in another app: what it asks, in order, with the answer to give there. */
   readonly asked?: readonly {
     readonly asks: string;
@@ -147,6 +180,7 @@ export interface StepText {
     readonly permanent?: string;
   }[];
   readonly action?: StepAction;
+  readonly needs?: QuestionAction;
   /** In place of one action. */
   readonly ways?: readonly Way[];
   /** The section of an installation guide that the screen shows. */
@@ -155,8 +189,6 @@ export interface StepText {
     readonly section: string;
     /** The screen has the field for the domain, or needs the domain that a person entered. */
     readonly domain?: "asks" | "needs";
-    /** Where the page of the guide has the same text, and where to stop reading. */
-    readonly reading?: string;
   };
   /** Follows "When it works, you see". */
   readonly sees: string;

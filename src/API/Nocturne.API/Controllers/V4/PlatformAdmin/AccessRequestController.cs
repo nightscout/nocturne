@@ -82,7 +82,7 @@ public class AccessRequestController(
         var approver = await SiteApprover.OnAsync(HttpContext, siteId, ct);
         var roles = await tenantRoles.GetRolesAsync(siteId, approver.Ceiling.Scopes, ct);
         return Ok(new AccessRequestGrantOptions(
-            roles.Select(r => new AccessRequestRole(r.Id, r.Name, r.Description, r.CanGrant)).ToList(),
+            roles.Select(r => new AccessRequestRole(r.Id, r.Name, r.Slug, r.Description, r.Permissions, r.CanGrant)).ToList(),
             Scope.AtomsAbove(approver.Ceiling.Scopes),
             approver.DataOnly,
             approver.Ceiling.HistoryClamped));
@@ -239,9 +239,16 @@ public sealed record AccessRequestGrantOptions(
 
 /// <param name="Id">The role.</param>
 /// <param name="Name">Its name on the site.</param>
+/// <param name="Slug">Its slug, which a built-in role keeps when it is renamed.</param>
 /// <param name="Description">What the site says it is for.</param>
+/// <param name="Permissions">The permission atoms it gives.</param>
 /// <param name="CanGrant">Whether the caller may give it.</param>
-public sealed record AccessRequestRole(Guid Id, string Name, string? Description, bool CanGrant);
+public sealed record AccessRequestRole(
+    Guid Id, string Name, string Slug, string? Description, IReadOnlyList<string> Permissions, bool CanGrant)
+{
+    /// <inheritdoc cref="TenantRoleDto.AccessLevel"/>
+    public RoleAccessLevel? AccessLevel => RoleAccessLevels.Of(Permissions);
+}
 
 public class ApproveAccessRequestRequest
 {

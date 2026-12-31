@@ -26,6 +26,32 @@ public sealed class AppPushTokenWrite
 public sealed record AppPushTokenRecord(
     Guid Id, string Kind, string InstallId, string AppId, string Environment, DateTime CreatedAt, DateTime LastRegisteredAt);
 
+/// <summary>
+/// A push token with where it goes and what access it stands on. A class and not a record, whose text would hold the token.
+/// </summary>
+public sealed class AppPushTarget
+{
+    public required Guid Id { get; init; }
+    public required AppPushOwner Owner { get; init; }
+    public required string Token { get; init; }
+    public required string Environment { get; init; }
+    public required string AppId { get; init; }
+
+    /// <summary>The time of the newest reading a push was sent for, or null when none was.</summary>
+    public required DateTime? LastPushedReadingAt { get; init; }
+
+    /// <summary>When the last push was claimed, or null when none was.</summary>
+    public required DateTime? LastPushAt { get; init; }
+
+    /// <summary>What the person let the app do, which their membership can bound further.</summary>
+    public required IReadOnlyList<string> GrantScopes { get; init; }
+}
+
+/// <summary>The access token that a registration came with.</summary>
+/// <param name="JwtId">Its <c>jti</c>.</param>
+/// <param name="IssuedAt">When it was issued, in whole seconds.</param>
+public sealed record AppPushSignIn(string? JwtId, DateTimeOffset IssuedAt);
+
 /// <summary>What a registration came to.</summary>
 public enum AppPushTokenOutcome
 {
@@ -37,7 +63,10 @@ public enum AppPushTokenOutcome
     /// <summary>The grant holds the most tokens of the kind already.</summary>
     LimitReached,
 
-    /// <summary>The grant is not a connected app's of this person, or it ended.</summary>
+    /// <summary>
+    /// The grant is not a connected app's of this person, or it ended, or the app is signed out everywhere, or it signed
+    /// out on a phone after the access token was issued. An app that is still signed in gets a new one and tries again.
+    /// </summary>
     GrantEnded,
 }
 
@@ -56,12 +85,32 @@ public interface IAppPushTokenRepository
     /// <paramref name="replaces"/>, of the same kind.
     /// </summary>
     /// <param name="owner">The caller.</param>
+    /// <param name="signIn">What the caller came with.</param>
     /// <param name="write">The token.</param>
     /// <param name="replaces">The id of the registration to replace, or null.</param>
     /// <param name="maxPerKind">The most tokens of one kind the grant may hold, which also holds with registrations at once.</param>
     /// <param name="ct">Cancels the operation.</param>
     Task<(AppPushTokenOutcome Outcome, AppPushTokenRecord? Token)> RegisterAsync(
-        AppPushOwner owner, AppPushTokenWrite write, Guid? replaces, int maxPerKind, CancellationToken ct = default);
+        AppPushOwner owner, AppPushSignIn signIn, AppPushTokenWrite write, Guid? replaces, int maxPerKind, CancellationToken ct = default);
+
+    /// <summary>
+    /// The tokens of <paramref name="kind"/> last registered after <paramref name="registeredAfter"/> whose app is signed in
+    /// at <paramref name="now"/>, on a site that is active. Empty on any other site. It does not ask whether the person may
+    /// still read, which their membership says.
+    /// </summary>
+    Task<IReadOnlyList<AppPushTarget>> GetOfSignedInAppsAsync(
+        string kind, DateTime registeredAfter, DateTime now, CancellationToken ct = default);
+
+    /// <summary>
+    /// Claims a push to <paramref name="target"/> for the reading of <paramref name="readingAt"/>, in one statement, so that
+    /// of any number of callers at once one gets it. False when the last push was less than <paramref name="minimumGap"/>
+    /// before <paramref name="now"/>, or was for this reading or a later one, or the row now holds another token or is gone.
+    /// </summary>
+    Task<bool> ClaimPushAsync(
+        AppPushTarget target, DateTime readingAt, DateTime now, TimeSpan minimumGap, CancellationToken ct = default);
+
+    /// <summary>Deletes the tokens that were last registered at or before <paramref name="cutoff"/>, and returns how many.</summary>
+    Task<int> RemoveUnusedAsync(DateTime cutoff, CancellationToken ct = default);
 
     /// <summary>Deletes the owner's registration <paramref name="id"/>. False when it has none of that id.</summary>
     Task<bool> RemoveAsync(AppPushOwner owner, Guid id, CancellationToken ct = default);

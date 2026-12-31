@@ -3,8 +3,16 @@ import {
   type ConnectorId,
   type UploaderId,
 } from "@nocturne/api-client/data-sources";
+import {
+  isTokenAppId,
+  TOKEN_APPS,
+  VIEWER_SCOPES,
+  type TokenAppId,
+} from "@nocturne/app/constants/token-apps";
+import { HOME_ASSISTANT } from "@nocturne/app/constants/home-assistant";
 import { formatList } from "@nocturne/app/utils/formatting";
 import { LINKS } from "#lib/data/links.js";
+import { RELEASE_KNOWS_GUIDE } from "#lib/data/nocturne-release.js";
 import {
   isInstallStep,
   suggestedGuide,
@@ -12,10 +20,13 @@ import {
   type InstallStepKind,
 } from "../install/guide-ids.js";
 import { installPlaces } from "../install/install-places.svelte.js";
+import { permissionRows } from "../known-client-rows.js";
+import { tokenPath } from "./app-screens.js";
 import { installStepText } from "./install-steps.svelte.js";
 import { matrix } from "./matrix.js";
 import type { Chapter, ChapterId, PlanStep } from "./plan.js";
 import {
+  CHAT_APPS,
   PRODUCTS,
   SYSTEM_PRODUCTS,
   product as productOf,
@@ -25,7 +36,7 @@ import {
 } from "./products.js";
 import { voice, type Asker } from "./questions.svelte.js";
 import { limitText, needText } from "./text.svelte.js";
-import type { Device, DocsPath, Fix, StepText } from "./types.js";
+import type { Device, DocsPath, Fix, QuestionAction, StepText } from "./types.js";
 
 /*
  * What each step says, for every product. A menu path, a time or a price stands here only when a
@@ -47,9 +58,36 @@ export interface StepReader {
   readonly forSetup?: boolean;
   /** The plan goes to that setup with the button, and the setup knows it. */
   readonly carries?: boolean;
+  /**
+   * The address of the person's site, when the guide knows it. It is only for what the screen
+   * shows: a title goes to the history of the browser, and a title and `sees` go into a question
+   * for other people, so neither has it.
+   */
+  readonly site?: string;
+}
+
+const siteWords = ({ site }: StepReader) => site ?? "the address of your Nocturne site";
+
+/**
+ * What a bot calls the site. A provider puts it at the start of the address. On an own server the
+ * address has only the domain, and the owner selected the name in the setup.
+ */
+function botName({ site, hosting }: StepReader): {
+  readonly name?: string;
+  readonly words: string;
+} {
+  if (hosting === "self-hosted") {
+    return { words: "the slug that you selected in the setup of your site" };
+  }
+  const name = hosting === "hosted" && site ? new URL(site).hostname.split(".")[0] : undefined;
+  return {
+    name,
+    words: name ?? "the name of your site. For myfamily.example.com, that is myfamily",
+  };
 }
 
 const CONNECTORS = { path: "/settings/connectors" } as const;
+const OPEN_CONNECTORS = () => ({ label: "Open Connectors & apps", ...CONNECTORS });
 
 const isUploader = (id: string): id is UploaderId =>
   PRODUCTS.some((known) => known.id === id && known.platforms.length > 0 && known.role === "app") ||
@@ -137,11 +175,87 @@ const NO_CONNECTION = (): Fix => ({
   problem: "The page does not open",
   fix: "Make sure that this device is online. Then open the page again.",
 });
-const LOST_TOKEN = (): Fix => ({
+const KEEP_OPEN = () => "Nocturne shows a token one time, so keep the page open.";
+const LOST_TOKEN = (action: Fix["action"] = OPEN_CONNECTORS()): Fix => ({
   problem: "I closed the page before I copied the token",
   fix: "Nocturne shows a token one time. Create a new one, and revoke the old one.",
-  action: { label: "Open Connectors & apps", ...CONNECTORS },
+  action,
 });
+
+/**
+ * The step that makes a token in the box that the link opens. TOKEN_APPS gives the label and the
+ * access to the box, to these words and to the picture.
+ */
+function tokenStep(id: TokenAppId | undefined, name: string): Omit<StepText, "title"> {
+  const app = id && TOKEN_APPS[id];
+  const rows = permissionRows(app?.scopes ?? VIEWER_SCOPES);
+  // A release that does not know the parameter opens the page without the box. A site can also be
+  // newer than the release, so the words for that case fit both.
+  const action = {
+    label: RELEASE_KNOWS_GUIDE ? "Create the token in Nocturne" : "Open Connectors & apps",
+    path: tokenPath(id),
+  };
+  const label = app?.label ?? name;
+  return {
+    body: RELEASE_KNOWS_GUIDE
+      ? [
+          app
+            ? `The button opens “Create API token”. The label is ${label}.`
+            : `The button opens “Create API token”. Enter ${label} as the label.`,
+        ]
+      : [
+          "Open Connectors & apps. If “Create API token” does not open there, select “Add a connection”, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
+          `Enter ${label} as the label. Set All health data to No access. The other rows of health data open after that. Until then, they are locked.`,
+        ],
+    access: {
+      lead: RELEASE_KNOWS_GUIDE && app ? "The permissions are:" : "Then set the permissions:",
+      rows,
+      then: [
+        RELEASE_KNOWS_GUIDE && app
+          ? "No other permission is set. Make sure that this is correct, and then select “Create token”."
+          : "Leave all other permissions at No access. Then select “Create token”.",
+        ...(app
+          ? []
+          : [
+              `We could not confirm all that ${name} reads, so this token gives only a small access. If data is missing in ${name}, create a new token and set only that data to Read.`,
+            ]),
+        KEEP_OPEN(),
+      ],
+    },
+    device: "here",
+    picture: id && { kind: "screenshot", id: `api-token-${id}`, opened: true },
+    action,
+    sees: "A token with a button to copy it.",
+    fixes: [
+      LOST_TOKEN(action),
+      ...(app && rows.length === 1
+        ? [
+            {
+              problem: `Data is missing in ${name}`,
+              fix: "Create a new token and set that data to Read too. Enter the new token in the app, and revoke the old one.",
+            },
+          ]
+        : []),
+      ...(RELEASE_KNOWS_GUIDE
+        ? [
+            {
+              problem: "The box “Create API token” does not open",
+              fix: "Your Nocturne can be older than this guide. Update it, and then open the page again.",
+            },
+          ]
+        : [
+            {
+              problem: "“Create API token” is not in the list",
+              fix: "Nocturne can ask you to sign in again first. Select “Sign in”, and then do this step again.",
+            },
+          ]),
+      {
+        problem: "Nocturne says that a permission is above my own access",
+        fix: "Ask the owner of the site to create this token.",
+      },
+    ],
+  };
+}
 
 /** The device in words, for the line above the title. `app` is what a viewer uses. */
 export function deviceText(device: Device, { asker, phone }: StepReader, app?: string): string {
@@ -176,10 +290,12 @@ export function deviceText(device: Device, { asker, phone }: StepReader, app?: s
   }
 }
 
+type AboutProduct = Pick<Product, "id" | "name" | "role" | "links" | "limits" | "relay">;
+
 interface About {
   readonly step: PlanStep;
   /** The product or the follower app of the step. */
-  readonly product: Pick<Product, "id" | "name" | "links" | "relay">;
+  readonly product: AboutProduct;
   /** The step is a part of Nocturne's own first-run setup, which is open already. */
   readonly inSetup: boolean;
   readonly reader: StepReader;
@@ -388,6 +504,7 @@ const setupBody = ({ carries, forSetup }: StepReader) => [
 /** The help for the long step in Nocturne: it asks first where the person stopped. */
 function setupStops(
   product: Pick<Product, "id" | "name"> | undefined,
+  { carries, site }: StepReader,
   moves: boolean
 ): StepText["stops"] {
   return [
@@ -397,7 +514,7 @@ function setupStops(
         SIGN_IN_AGAIN(),
         {
           problem: "I closed the page before the questions",
-          fix: "Open the address of your site again.",
+          fix: site ? `Open ${site} again.` : "Open the address of your site again.",
         },
       ],
     },
@@ -415,7 +532,9 @@ function setupStops(
               : [
                   {
                     problem: `I cannot find ${product.name}`,
-                    fix: "Nocturne has two lists: “Cloud services” and “Phone apps”. Look in both.",
+                    fix: carries
+                      ? "Nocturne has the lists “From your plan”, “Cloud services” and “Phone apps”. Look in each of them."
+                      : "Nocturne has two lists: “Cloud services” and “Phone apps”. Look in both.",
                   },
                   {
                     problem: "Nocturne does not accept the sign-in",
@@ -472,6 +591,15 @@ const testFixes = (): Fix[] => [
   },
 ];
 
+const RESTART = () => "After you save the values in Nocturne, restart the Nocturne web service.";
+const isChat = (id: string) => CHAT_APPS.some((app) => app === id);
+
+const OPEN_INTEGRATIONS = () =>
+  ({ label: "Open the integrations", path: "/settings/admin?tab=integrations" }) as const;
+const SELECT_CHAT = (): QuestionAction => ({ label: "Select a chat app", question: "chat" });
+const OPEN_CHAT_ACCOUNTS = () =>
+  ({ label: "Open the chat accounts", path: "/settings/integrations/chat" }) as const;
+
 const inviteFixes = (): Fix[] => [
   {
     problem: "The link does not work for them",
@@ -491,7 +619,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
     device: "here",
     action: { label: "See the providers", href: "/docs/managed-service" },
-    sees: "The address of your own Nocturne site.",
+    sees: "Your own Nocturne site, with an address that you can open.",
     fixes: [
       {
         problem: "I do not want to use a provider",
@@ -505,10 +633,14 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       ...(reader.hosting === "self-hosted"
         ? [
             "Do this now. The first person who opens a new site can create the owner account.",
-            "The address is the domain that you selected for your server.",
+            reader.site
+              ? `Your site is at ${reader.site}, the domain that you selected for your server.`
+              : "The address is the domain that you selected for your server.",
           ]
         : [
-            "The provider gives you the address of your site when you sign up.",
+            reader.site
+              ? `Your site is at ${reader.site}.`
+              : "The provider gives you the address of your site when you sign up.",
             "The first account is the owner of the site.",
           ]),
       ...(reader.asker.self
@@ -543,6 +675,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
             },
           ]
         : undefined,
+    site: true,
     action: { label: "Open my site", path: "/setup", setup: "start" },
     sees: reader.carries
       ? "Your new site, with the question “Use the plan from your link?” or “Who is Nocturne for?”"
@@ -556,8 +689,8 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         problem: "The site does not open",
         fix:
           reader.hosting === "self-hosted"
-            ? "Make sure that the address is correct, that the domain points to your server, and that ports 80 and 443 are open. A new site can need some minutes."
-            : "Make sure that the address is correct. A new site can need some minutes.",
+            ? `Make sure that ${reader.site ?? "the address"} is correct, that the domain points to your server, and that ports 80 and 443 are open. A new site can need some minutes.`
+            : `Make sure that ${reader.site ?? "the address"} is correct. A new site can need some minutes.`,
       },
       ...(reader.hosting === "self-hosted"
         ? [
@@ -582,7 +715,11 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         units(reader),
         {
           asks: "Connect a data source",
-          answer: isApp ? `${name}, below “Phone apps”` : `${name}, below “Cloud services”`,
+          answer: reader.carries
+            ? `${name}, below “From your plan”`
+            : isApp
+              ? `${name}, below “Phone apps”`
+              : `${name}, below “Cloud services”`,
         },
         ...(isApp
           ? []
@@ -607,7 +744,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
         : "The words “You are in.” Select “Continue setting up”, and then come back here.",
       calm: calmSetup(),
       fixes: [],
-      stops: setupStops(product, false),
+      stops: setupStops(product, reader, false),
     };
   },
   "connect-nightscout-in-setup": ({ product, reader }) => ({
@@ -640,7 +777,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "The dashboard of Nocturne, or a last screen with “Continue setting up”. Then come back here.",
     calm: "Nightscout works as before.",
     fixes: [],
-    stops: setupStops(product, true),
+    stops: setupStops(product, { ...reader, carries: false }, true),
   }),
   "skip-source-in-setup": ({ reader }) => ({
     title: "Go through the setup in Nocturne",
@@ -656,7 +793,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     sees: "The words “You are in.” Select “Continue setting up”, and then come back here.",
     calm: calmSetup(),
     fixes: [],
-    stops: setupStops(undefined, false),
+    stops: setupStops(undefined, reader, false),
   }),
   "finish-first-run": ({ product: { name } }) => ({
     title: "Finish the setup in Nocturne",
@@ -773,29 +910,17 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
   }),
 
-  "add-connector": ({ product: known }) =>
-    // Home Assistant shows the glucose, so the end of its step is there and not in Nocturne.
-    known.id === "homeassistant"
-      ? {
-          title: "Connect Home Assistant",
-          body: ["The page of Home Assistant in Nocturne has the steps."],
-          device: "here",
-          action: {
-            label: "Open Home Assistant in Nocturne",
-            path: "/settings/connectors/homeassistant",
-          },
-          sees: "The glucose in Home Assistant.",
-          fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
-        }
-      : {
-          title: `Find ${known.name} in Nocturne`,
-          body: ["The page lists what Nocturne can connect. Select Add a connection."],
-          device: "here",
-          picture: { kind: "screenshot", id: "connections-add-cloud" },
-          action: { label: "Open Connectors & apps", ...CONNECTORS },
-          sees: `The page of ${known.name}.`,
-          fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
-        },
+  "add-connector": ({ product: known }) => ({
+    title: `Find ${known.name} in Nocturne`,
+    body: [
+      "The page lists what Nocturne can connect. Select Add a connection, and then “A cloud account”.",
+    ],
+    device: "here",
+    picture: { kind: "screenshot", id: "connections-add-cloud" },
+    action: { label: "Open Connectors & apps", ...CONNECTORS },
+    sees: `The page of ${known.name}.`,
+    fixes: [NO_CONNECTION(), SIGN_IN_AGAIN()],
+  }),
   "enter-account": ({ product }) => {
     const { id, name } = product;
     const signsInThere = id === "carelink";
@@ -829,7 +954,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     body: ["The switch is on the same page."],
     device: "here",
     picture:
-      product.id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-enable" } : undefined,
+      product.id === "dexcom" ? { kind: "screenshot", id: "connector-dexcom-enabled" } : undefined,
     action: connectorAction(product),
     sees: "The switch is on.",
     fixes: [
@@ -887,69 +1012,228 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     ],
   }),
 
-  "create-app-token": ({ product: known }) =>
-    known.id === "loopfollow"
-      ? {
-          title: "Create a token for LoopFollow",
-          body: [
-            "Select Add a connection, and then “An app on your phone or computer”. Below “Set up manually”, select “Create API token”.",
-            "Enter LoopFollow as the label, and set All permissions to Full access.",
-            "LoopFollow uses this token one time, to make a token of its own. A token with All permissions can do everything, so use it only for LoopFollow and keep it secret.",
-            "Nocturne shows a token one time, so keep the page open.",
-          ],
-          device: "here",
-          action: { label: "Open Connectors & apps", ...CONNECTORS },
-          sees: "A token with a button to copy it.",
-          fixes: [LOST_TOKEN()],
-        }
-      : {
-          title: `Create a token for ${known.name}`,
-          body: [
-            "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
-            "Use one token for each app and phone. Then you can stop one and keep the others.",
-          ],
-          device: "here",
-          action: setupAction(known),
-          sees: "The address of your site and the token, each with a button to copy it.",
-          fixes: [LOST_TOKEN()],
-        },
-  "create-read-token": ({ product: { name } }) => ({
-    title: `Create a token for ${name} that can only read`,
+  "add-home-assistant-repository": () => ({
+    title: "Add the Nocturne repository to Home Assistant",
     body: [
-      `Enter ${name} as the label. Set All health data to No access, and then set only what ${name} needs to Read.`,
-      "Nocturne shows a token one time, so keep the page open.",
+      "Home Assistant gets Nocturne from this address on GitHub. The version of Home Assistant decides where you add it.",
+      "To see the version, open Settings, and then About, in Home Assistant.",
     ],
     device: "here",
-    action: { label: "Open Connectors & apps", ...CONNECTORS },
-    sees: "A token with a button to copy it.",
+    copies: { label: "The Nocturne repository", text: HOME_ASSISTANT.repository },
+    ways: [
+      {
+        title: `Version ${HOME_ASSISTANT.marketplaceFrom} or later`,
+        body: [
+          "This needs a GitHub account. If it is not connected, the Marketplace tells you to connect it. You can make a free account at github.com.",
+          "In Home Assistant, open Settings, and then Marketplace. The first time, it shows a warning. Read it and accept it.",
+          `In the upper-right corner, select “${HOME_ASSISTANT.marketplace.add}”. Paste the address in “${HOME_ASSISTANT.marketplace.field}”, and select “Add”.`,
+        ],
+      },
+      {
+        title: `Version ${HOME_ASSISTANT.hacsUntil} or older`,
+        body: [
+          `In HACS, select the three dots in the top right corner, and then “${HOME_ASSISTANT.hacs.add}”. Paste the address, select the type “Integration”, and select “ADD”.`,
+          "If you do not have HACS, install it first.",
+        ],
+        action: { label: "Open hacs.xyz", href: "https://hacs.xyz" },
+      },
+    ],
+    sees: "Nocturne in the list of the Marketplace or of HACS.",
+    fixes: [
+      {
+        problem: "Settings has no Marketplace",
+        fix: `Only an administrator of Home Assistant sees it, so sign in as one. A version before ${HOME_ASSISTANT.marketplaceFrom} does not have it. Then use HACS, or update Home Assistant.`,
+      },
+      {
+        problem: "I had HACS before, and it is gone",
+        fix: `HACS moved into the Marketplace when Home Assistant got version ${HOME_ASSISTANT.marketplaceFrom}, with the repositories that you added. You cannot install HACS on this version, and you do not need it.`,
+      },
+      {
+        problem: "The Marketplace wants a connection to GitHub",
+        fix: "It needs a GitHub account to add Nocturne and to find its updates. A free account is sufficient. The connection cannot see private repositories, and it cannot change anything.",
+      },
+      {
+        problem: "It says that the repository is there already",
+        fix: "Then this step is done. Continue with the next one.",
+      },
+      {
+        problem: "It wants to know the type",
+        fix: "Select “Integration” as the type, and then select “Add” again.",
+      },
+    ],
+  }),
+  "install-in-home-assistant": () => ({
+    title: "Install Nocturne in Home Assistant",
+    body: ["Do this in the same place where you added the repository."],
+    device: "here",
+    ways: [
+      {
+        title: "In the Marketplace",
+        body: [
+          `Open the page of Nocturne. Select “${HOME_ASSISTANT.marketplace.install}”, and then “${HOME_ASSISTANT.marketplace.install}” again in the box that opens.`,
+          "The setup of Nocturne then opens by itself. Keep it open, and continue here.",
+        ],
+      },
+      {
+        title: "In HACS",
+        body: [
+          "Find Nocturne and download it. Then restart Home Assistant.",
+          "Automations do not run until Home Assistant is on again.",
+        ],
+      },
+    ],
+    sees: "The setup “Connect to Nocturne”. With HACS, Home Assistant works again after the restart.",
+    fixes: [
+      {
+        problem: "I cannot find Nocturne",
+        fix: "Go back one step, and add the repository again.",
+      },
+      {
+        problem: "The Marketplace does not install it",
+        fix: "Accept the warning that the Marketplace shows the first time. Before that, it installs nothing.",
+      },
+      {
+        problem: "The setup does not open",
+        fix: "Look in Settings, then System, then Repairs. If a restart is necessary, a repair there says so and can do it. Automations do not run during the restart. If there is no repair, continue with the next step.",
+      },
+      {
+        problem: "Home Assistant does not come back after a restart",
+        fix: "A restart can need some minutes. Then load the page again.",
+      },
+    ],
+  }),
+  "connect-home-assistant": ({ reader }) => ({
+    title: "Connect Home Assistant to Nocturne",
+    body: [
+      "Home Assistant asks two questions, and then opens a page of Nocturne.",
+      "If the setup of Nocturne is open, use it. If not, go to Settings, then Devices & services, and add an integration. Search for Nocturne and select it.",
+    ],
+    device: "here",
+    site: true,
+    askedBy: "Home Assistant",
+    asked: [
+      { asks: "Instance URL", answer: reader.site ?? "The address of your Nocturne site." },
+      {
+        asks: "Glucose units",
+        answer: "“Same as Nocturne”. You can also select “mg/dL” or “mmol/L”.",
+      },
+      { asks: "The page of Nocturne that opens", answer: "Sign in, and select “Approve”." },
+    ],
+    sees: "Nocturne in the list of integrations in Home Assistant.",
+    fixes: [
+      {
+        problem: "I closed the setup",
+        fix: "Go to Settings, then Devices & services, and add an integration. Search for Nocturne and select it.",
+      },
+      {
+        problem: "Nocturne is not in the search",
+        fix: "Look in Settings, then System, then Repairs. If a restart is necessary, a repair there can do it. With HACS, restart Home Assistant. Then search again.",
+      },
+      {
+        problem: "Home Assistant cannot connect to Nocturne",
+        fix: `Open ${reader.site ?? "your Nocturne site"} in the browser. If it opens, copy the address again.`,
+      },
+      {
+        problem: "A message is about an external URL",
+        fix: "Nocturne must know the way back to Home Assistant. Set an external URL in Home Assistant, or turn on My Home Assistant. Then try again.",
+      },
+      {
+        problem: "The unit of Nocturne could not be read",
+        fix: "Continue with the setup. When Home Assistant can read the unit and it is different, a message appears in its repairs, and you decide.",
+      },
+    ],
+  }),
+  "check-home-assistant": () => ({
+    title: "Look at the glucose in Home Assistant",
+    body: [
+      "Open Nocturne in the list of integrations. “Current Glucose” has the number and its unit.",
+      "“Active Basal Rate” and “Pump Reservoir” can be unavailable, also when the other values work. Look at the pump or its app for them.",
+      "Home Assistant does not replace the alarms of the devices.",
+    ],
+    device: "here",
+    sees: "The same glucose number and unit as in Nocturne, or a number that is a few minutes apart.",
+    fixes: [
+      {
+        problem: "All values are unavailable",
+        fix: "Make sure that Nocturne shows a glucose number now. Then look at Nocturne in Home Assistant. It can ask you to sign in again.",
+        action: { label: "Open my Nocturne", path: "/" },
+      },
+      {
+        problem: "I want a different unit, or the unit is not the one of my site",
+        fix: "An older Nocturne can report the wrong unit. Go to Settings, then Devices & services, then Nocturne, then Configure. Set “Glucose units” to “mg/dL” or “mmol/L”. Check the automations first. A limit such as 70 means something else in mmol/L.",
+      },
+      {
+        problem: "Home Assistant says that Nocturne shows a different unit",
+        fix: "Nocturne and Home Assistant use different units. Home Assistant keeps its unit until you decide, so that the automations keep working. In Configure, select “Same as Nocturne” to change it, or select the unit that you have now to keep it. Check the automations first.",
+      },
+      {
+        problem: "The graph has wrong numbers after a change of the unit",
+        fix: "The history graph shows older points with their old numbers for up to 10 days, or longer if Home Assistant keeps more history. Do not use those points.",
+      },
+      {
+        problem: "Home Assistant refuses a glucose value that I log",
+        fix: "The action nocturne.log_glucose takes 20 to 600 mg/dL, or 1.1 to 33.3 mmol/L. Without a unit, it reads the value as mg/dL.",
+      },
+    ],
+  }),
+
+  "create-app-token": ({ product: known }) => ({
+    title: `Create a token for ${known.name}`,
+    body: [
+      "Select “Create API token”. A token is a password for one app. Nocturne shows it one time, so keep the page open.",
+      "Use one token for each app and phone. Then you can stop one and keep the others.",
+    ],
+    device: "here",
+    action: setupAction(known),
+    sees: "“Nocturne URL” and the token, each with a button to copy it.",
     fixes: [LOST_TOKEN()],
+  }),
+  "create-read-token": ({ product: { id, name } }) => ({
+    ...tokenStep(isTokenAppId(id) ? id : undefined, name),
+    title: `Create a token for ${name} that can only read`,
   }),
   "enter-site-in-app": ({ step, product: { id, name }, inSetup, reader }) => {
     const sends = step.product !== undefined && productOf(step.product).role === "app";
     const key = inSetup ? "the API key" : "the token";
+    // LoopFollow tests a token with /api/v1/status.json, which answers 200 whatever the token is.
+    const untested = id === "loopfollow";
     return {
       title: `Enter your Nocturne site in ${name}`,
       body: [
         id === "aaps"
-          ? "In AAPS, open Config Builder, then Synchronization, and select NSClient V3. In its settings, enter the address as Nightscout URL and the key as NS access token."
-          : `In ${name}, open the Nightscout settings. Enter the address of your Nocturne site, and ${key} as the API secret or the token.`,
+          ? `Enter ${siteWords(reader)} and the key in NSClient V3 of AAPS. Open Config Builder, then Synchronization, and select NSClient V3. In its settings, the address is the Nightscout URL, and the key is the NS access token.`
+          : untested
+            ? `After the first setup of LoopFollow, open Menu, then Settings, and select Nightscout. Enter ${siteWords(reader)} as URL, and the token as Access Token.`
+            : `Enter ${siteWords(reader)} and ${key} in the Nightscout settings of ${name}. Use ${key} as the API secret or the token.`,
         ...(sends
           ? [
               `This changes only the address and the key in the Nightscout settings of ${name}. Do not change a therapy setting.`,
             ]
           : []),
+        ...(untested
+          ? [
+              "The first setup asks only for the address, and not for the token.",
+              "LoopFollow says “OK” or “Connected” also when the token is wrong or missing. So open Home, and make sure that it shows a glucose number.",
+            ]
+          : []),
       ],
       device: sends ? "wearer" : "viewer",
+      site: true,
       sees: sends ? `${name} accepts both, and shows no error.` : `A glucose number in ${name}.`,
       calm:
         sends && reader.moves
           ? "The therapy settings did not change. You can enter the old address and secret again at any time."
           : undefined,
       fixes: [
-        {
-          problem: `${name} says that the secret or the token is wrong`,
-          fix: "Copy it again. Make sure that there is no space before or after it.",
-        },
+        untested
+          ? {
+              problem: "LoopFollow shows no glucose",
+              fix: "Open Menu, then Settings, and select Nightscout. Copy the token to Access Token again. Make sure that there is no space before or after it.",
+            }
+          : {
+              problem: `${name} says that the secret or the token is wrong`,
+              fix: "Copy it again. Make sure that there is no space before or after it.",
+            },
         {
           problem: "I cannot find the Nightscout settings",
           fix: `They can have a different place in some versions. The documentation of ${name} shows it.`,
@@ -1007,18 +1291,30 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "make-alert-rule": () => ({
+  "make-alert-rule": ({ reader: { who } }) => ({
     title: "Set up the alerts and test them",
     body: [
       "Nocturne suggests some alerts. Set them to what you agreed with the care team.",
-      "An alert in the browser shows only while Nocturne is open. To get alerts at night, select “Send somewhere else”.",
+      who === "caregiver"
+        ? "An alert in the browser shows only while Nocturne is open. That is not sufficient for a caregiver, so select “Send somewhere else” and add email or a chat app."
+        : "An alert in the browser shows only while Nocturne is open. To get alerts at night, select “Send somewhere else”.",
       "Then select “Send a test alert”. The first test also saves the alerts. When it arrives, select “Yes”, or select where it arrived and then “Confirm”.",
     ],
     device: "here",
     action: { label: "Open the alert setup", path: "/setup/alerts" },
+    ...(who === "caregiver" ? { needs: SELECT_CHAT() } : {}),
     sees: TESTED(),
     fixes: [
       ...testFixes(),
+      ...(who === "caregiver"
+        ? [
+            {
+              problem: "I have no channel that works while Nocturne is closed",
+              fix: "Email is one, and the page “Email alerts” of the docs says how to set it up. A chat app is one too. Select an app, and the plan shows how to set it up before this step.",
+              action: SELECT_CHAT(),
+            },
+          ]
+        : []),
       {
         problem: "The page does not open",
         fix: "Only the owner of the site can open this setup. You can make a rule in Alerts.",
@@ -1026,65 +1322,128 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "add-channel-without-relay": ({ product: { name } }) => ({
+  "add-channel-without-relay": ({ product: { name }, reader: { who } }) => ({
     title: "Add a second way to get urgent alerts",
     body: [
-      `Add a second channel to the rule for the urgent low, before ${name}. It still works when ${name} or Nocturne Relay stops.`,
-      "Select Email if it is set up on your server, or your own bot in a different chat app. In-app does not wake anyone: it shows only while Nocturne is open.",
-      "With Nocturne Relay, an urgent low alert must have such a channel.",
+      `${name}, its bot or Nocturne Relay can stop. An urgent low must then reach you in another way, so add that way first.`,
+      who === "caregiver"
+        ? `Set up one of the two below on your server. When you set up the alerts, add it before ${name}.`
+        : "In Alerts, open the alert for the urgent low. Select “Add channel”, add one of the two below, and save. Then select “Send a test alert”.",
+      "In-app is not such a way, because it wakes nobody. It shows only while Nocturne is open.",
+      ...(who === "caregiver"
+        ? []
+        : ["Nocturne does not warn you when In-app is the only channel beside Nocturne Relay."]),
     ],
     device: "here",
-    action: { label: "Open Alerts", path: "/alerts" },
-    sees: `Email, or a chat app that is not ${name}, in the rule for the urgent low.`,
-    fixes: [
+    ways: [
       {
-        problem: "I cannot select Email",
-        fix: "The owner of the server must set up email first. The page “Email alerts” of the docs says how. Until then, keep the alarms on the devices on.",
+        title: "Email",
+        body: [
+          "The server sends email through Resend. You make an account there, and enter its key and the address of the sender in the integrations of Nocturne.",
+          "If email is set up already, you do not need the guide.",
+        ],
+        action: { label: "Open the email guide", href: "/docs/alerts/email" },
       },
       {
-        problem: `Nocturne does not let me add ${name}`,
-        fix: "An urgent low rule takes a channel on Nocturne Relay only after it has one without the relay. Add the other channel first.",
+        title: "Your own bot in another chat app",
+        body: [`This is a bot that your server runs itself, in an app that is not ${name}.`],
+        action: { label: "Open the guide for bots", href: "/docs/bots" },
+      },
+    ],
+    // A caregiver has no alert yet, because its test needs this channel.
+    ...(who === "caregiver"
+      ? {
+          action: { label: "Open the alert setup", path: "/setup/alerts" } as const,
+          sees: `Email, or a chat app that is not ${name}, below “Send somewhere else” and “Add channel”, without the word “Unavailable”.`,
+        }
+      : {
+          action: { label: "Open Alerts", path: "/alerts" } as const,
+          sees: `Email, or a chat app that is not ${name}, with the test alert in it.`,
+        }),
+    fixes: [
+      {
+        problem: "Email says “Unavailable”",
+        fix: "Email is not set up on the server, or Nocturne did not restart after that. Look at the card “Resend (email)” in the integrations. Then restart the Nocturne web service.",
+        action: OPEN_INTEGRATIONS(),
+      },
+      {
+        problem: "I cannot set up email or another bot now",
+        fix: `Leave this part for later. An alert that you tested continues to work. Keep the alarms on the devices on.`,
       },
     ],
   }),
-  "add-channel": ({ product: { name } }) => ({
+  "add-channel": ({ product: { id, name, limits } }) => ({
     title: `Add ${name} to the alerts`,
-    body: [`In the rule of the alert, add ${name} as a channel.`],
+    body: [
+      `In Alerts, open the alert for the urgent low. Select “Add channel”, then “${isChat(id) ? `${name} DM` : name}”, and save.`,
+      "Then select “Send a test alert” on the same page.",
+      `Do the same for each other alert that you want in ${name}.`,
+      ...limits.map(limitText),
+    ],
     device: "here",
-    picture: { kind: "screenshot", id: "alert-rule-channels" },
+    picture: id === "webhook" ? { kind: "screenshot", id: "alert-rule-channels" } : undefined,
     action: { label: "Open Alerts", path: "/alerts" },
-    sees: `${name} in the list of channels.`,
+    sees: `The test alert in ${name}.`,
     fixes: [
       {
-        problem: `I cannot select ${name}`,
-        fix: "The server must have it turned on. Ask your provider, or set it up on your own server.",
+        problem: `${name} says “Unavailable”`,
+        fix: `${name} is not set up on the server. Ask your provider, or set it up on your own server.`,
+      },
+      ...(isChat(id)
+        ? [
+            {
+              problem: `${name} says “Not linked”`,
+              fix: `Nocturne does not know your ${name} account yet. Link it first, and then add the channel.`,
+              action: OPEN_CHAT_ACCOUNTS(),
+            },
+          ]
+        : []),
+      ...(id === "discord"
+        ? [
+            {
+              problem: "Nocturne tells me to add a channel without the relay first",
+              fix: "An urgent low needs that channel. Add email or your own bot in another chat app, because In-app wakes nobody. Then add Discord.",
+            },
+          ]
+        : []),
+      {
+        problem: "The test alert did not arrive",
+        fix: `Make sure that ${name} can show notifications on the phone that you use for it. If Nocturne names a channel that did not get the test, repair that channel. Then send another test.`,
       },
     ],
   }),
-  "test-rule": () => ({
-    title: "Send a test alert again",
-    body: [
-      "Select “Send a test alert”, and look for it in each place that you use. Then tell Nocturne where it arrived.",
-    ],
-    device: "here",
-    action: { label: "Open the alert setup", path: "/setup/alerts" },
-    sees: TESTED(),
-    fixes: testFixes(),
-  }),
-  "link-chat-account": ({ product: { name } }) => ({
+  "link-chat-account": ({ product: { id, name }, reader }) => ({
     title: `Link your ${name} account`,
-    body: ["The page tells you what to write to the bot in the chat."],
+    body: [
+      id === "discord"
+        ? "On the page, select “Link my Discord account”. If that button is not there, send /connect to the bot in Discord, and open the link that it sends."
+        : `In ${name}, send /connect to the Nocturne bot. Open the link that it sends.`,
+      `If the page shows “Which Nocturne instance?”, enter ${botName(reader).words}. Then select “Connect”.`,
+      reader.hosting === undefined
+        ? "The person or the provider that runs the server can tell you the name of the bot."
+        : reader.hosting === "hosted"
+          ? "Your provider can tell you the name of the bot."
+          : "The bot is the one that is set up on your server.",
+    ],
+    site: reader.hosting === "hosted" ? true : undefined,
     device: "here",
-    action: { label: "Open the chat accounts", path: "/settings/integrations/chat" },
-    sees: `Your ${name} account in the list.`,
+    action: OPEN_CHAT_ACCOUNTS(),
+    sees: `Your ${name} account in the list “Linked accounts”.`,
     fixes: [
       {
         problem: "The bot does not answer",
-        fix: "The server must have it turned on. Ask your provider, or set it up on your own server.",
+        fix: `${name} is possibly not set up on the server. Ask your provider, or look at the guide for ${name} on your own server.`,
+      },
+      {
+        problem: "The link does not work, or it opens another site",
+        fix: botName(reader).name
+          ? `The link works for 10 minutes. Send this command: /connect ${botName(reader).name}`
+          : `The link works for 10 minutes. Send the command again with a name after it, for example /connect myfamily. Use ${botName(reader).words}.`,
       },
     ],
   }),
-  "set-up-on-server": ({ product: { name, links, relay } }) => {
+  "set-up-on-server": ({ product: { id, name, role, links, relay } }) => {
+    const isAlert = role === "alert";
     const own = {
       label: `Open the ${name} guide`,
       href: pages(links)[0] ?? "/docs/configuration",
@@ -1093,7 +1452,15 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       title: `Set up ${name} on your server`,
       body: [
         "You do this one time for all the people on the server.",
-        ...(relay ? ["There are two ways. Select one."] : []),
+        ...(relay
+          ? ["There are two ways. Select one."]
+          : isAlert
+            ? ["The guide says where to get each value and where to enter it in Nocturne."]
+            : []),
+        ...(id === "whatsapp"
+          ? ["Also set up the alert template of the guide. Without it, an alert can fail at night."]
+          : []),
+        ...(isAlert && !relay ? [RESTART()] : []),
       ],
       device: "server",
       ...(relay
@@ -1103,6 +1470,7 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
                 title: "Your own bot",
                 body: [
                   `You make an app at ${name} and enter its details in Nocturne.`,
+                  RESTART(),
                   "Your server sends the alerts itself.",
                 ],
                 action: own,
@@ -1113,27 +1481,44 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
                   "You make no app. You connect your server to your Nocturne account, which needs a paid plan with the relay.",
                   "Each alert goes through the relay. If the relay stops, the alert goes to your fallback channels and the app. Set those channels in Alerts.",
                 ],
-                action: {
-                  label: "Open the integrations",
-                  path: "/settings/admin?tab=integrations",
-                } as const,
+                action: OPEN_INTEGRATIONS(),
               },
             ],
           }
         : { action: own }),
-      sees: relay
-        ? `${name} on the page “Alerts” of Nocturne, in the list of channels of a rule.`
+      sees: isAlert
+        ? `On the page “Alerts”, open an alert and select “Add channel”. ${name} is in the list, without the word “Unavailable”.`
         : `${name} in Nocturne, where you can select it.`,
       fixes: [
-        NO_CONNECTION(),
-        ...(relay
+        ...(isAlert
           ? [
               {
-                problem: `${name} is not in the list, or Nocturne says that it is not available`,
-                fix: "With your own bot, make sure that each value from its guide is in Nocturne. With Nocturne Relay, the integrations page must say “Connected”.",
+                problem: `${name} says “Unavailable”`,
+                fix: `Look at ${name} in the integrations. Each value from its guide must be there, and the switch must be on. Then restart the Nocturne web service.${relay ? " With Nocturne Relay in place of your own bot, the page must say “Connected”." : ""}`,
+                action: OPEN_INTEGRATIONS(),
+              },
+              {
+                problem: `${name} says “Not linked”`,
+                fix: "The server is ready. You link your account in a later step.",
               },
             ]
           : []),
+        ...(id === "telegram"
+          ? [
+              {
+                problem: "The bot does not answer",
+                fix: "Telegram must know the address of your server. The last part of the guide registers it. Use the same secret token there and in Nocturne.",
+              },
+            ]
+          : isChat(id)
+            ? [
+                {
+                  problem: `${name} does not accept the address of the server`,
+                  fix: `${name} checks the address when you save it. Save the values in Nocturne and restart it first. The server must also have an address that the internet can open.`,
+                },
+              ]
+            : []),
+        NO_CONNECTION(),
       ],
     };
   },
@@ -1171,8 +1556,10 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
     title: "Turn on the public link",
     body: [
       "Anyone who has the link can open it without an account. Send it only to people that you trust.",
+      "A new link shows only the blood glucose of the last 24 hours. You can change that on the same page.",
     ],
     device: "here",
+    picture: { kind: "screenshot", id: "sharing-public-link-new" },
     action: { label: "Open Sharing & privacy", path: "/settings/members" },
     sees: "The link, with the list of what it shows.",
     fixes: [NO_CONNECTION()],
@@ -1212,12 +1599,14 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
       },
     ],
   }),
-  "open-on-phone": () => ({
+  "open-on-phone": ({ reader }) => ({
     title: "Open your site on the phone and sign in",
     body: [
+      ...(reader.site ? [`Open ${reader.site} in the browser of the phone.`] : []),
       "If you read this on a computer, show the code and scan it with the camera of the phone.",
     ],
     device: "viewer",
+    site: true,
     action: { label: "Open my Nocturne", path: "/" },
     sees: "Your Nocturne site on the phone, after you sign in.",
     fixes: [
@@ -1327,13 +1716,16 @@ const TEXTS: Readonly<Record<Exclude<StepKind, InstallStepKind>, (about: About) 
 };
 
 /** The name of what a step is about, for its device and its texts. */
-export function stepProduct({
-  product,
-  followerApp,
-}: PlanStep): Pick<Product, "id" | "name" | "links" | "relay"> {
+export function stepProduct({ product, followerApp }: PlanStep): AboutProduct {
   if (product) return productOf(product);
   const app = matrix.followerApps().find(({ id }) => id === followerApp);
-  return { id: app?.id ?? "nocturne", name: app?.name ?? "Nocturne", links: [] };
+  return {
+    id: app?.id ?? "nocturne",
+    name: app?.name ?? "Nocturne",
+    role: "view",
+    links: [],
+    limits: [],
+  };
 }
 
 export function stepText(step: PlanStep, chapter: ChapterId, reader: StepReader): StepText {
@@ -1345,26 +1737,79 @@ export function stepText(step: PlanStep, chapter: ChapterId, reader: StepReader)
 }
 
 /**
- * The limits of a chapter, each with the product that has it when the chapter is about more than
- * one. A limit of the plan has none.
+ * The first step that sets up a product in its part. Nightscout is only looked at in the parts that
+ * move an app away from it, and the channel without the relay is not about the chat app.
  */
-export function chapterLimits({ limits, steps }: Pick<Chapter, "limits" | "steps">): string[] {
+export const startsProduct = (step: PlanStep, steps: readonly PlanStep[]) =>
+  step.product !== undefined &&
+  step.product !== "nightscout" &&
+  steps.find(
+    ({ kind, product }) => product === step.product && kind !== "add-channel-without-relay"
+  )?.id === step.id;
+
+type Has = Pick<Chapter, "needs" | "limits" | "steps">;
+
+const productsOf = (steps: readonly PlanStep[]) =>
+  steps
+    .flatMap(({ product }) => product ?? [])
+    .filter((id, index, all) => all.indexOf(id) === index)
+    .map((id) => productOf(id));
+
+/** The limits of a chapter, each with the products that have it. A limit of the plan has none. */
+export function chapterLimits({ limits, steps }: Omit<Has, "needs">): string[] {
   // A move from Nightscout has steps about Nightscout too.
   const about = steps.map((step) => stepProduct(step).id).filter((id) => id !== "nightscout");
   if (about.length > 0 && about.every((id) => id === about[0])) return limits.map(limitText);
   return limits.map((limit) => {
-    const by = steps.find((step) => step.product && productOf(step.product).limits.includes(limit));
-    return by ? `${stepProduct(by).name}: ${limitText(limit)}` : limitText(limit);
+    const by = productsOf(steps).filter((known) => known.limits.includes(limit));
+    const names = formatList(by.map(({ name }) => name));
+    return names ? `${names}: ${limitText(limit)}` : limitText(limit);
   });
 }
 
-/** What a person needs for a chapter. */
-export function chapterNeeds({ needs, steps }: Pick<Chapter, "needs" | "steps">): string[] {
-  return needs.map((need) => {
-    const by = steps.find((step) => step.product && productOf(step.product).needs.includes(need));
-    return needText(need, by ? stepProduct(by).name : "Nocturne");
-  });
+/** The limits to say on a step: those of the product that it starts, and first those of the plan. */
+export function stepLimits(step: PlanStep, { limits, steps }: Omit<Has, "needs">): string[] {
+  const ofProducts = productsOf(steps).flatMap((known) => known.limits);
+  const own =
+    step.product && startsProduct(step, steps) ? productOf(step.product).limits : undefined;
+  const isFirst = steps[0]?.id === step.id;
+  return limits
+    .filter((limit) => (ofProducts.includes(limit) ? own?.includes(limit) : isFirst))
+    .map(limitText);
 }
+
+export interface Needs {
+  /** Missing for what the part needs itself, and when the part is about one product only. */
+  readonly of?: string;
+  readonly needs: readonly string[];
+}
+
+/** What a person needs for a chapter, by the product that needs it. */
+export function chapterNeeds(
+  { needs, steps }: Omit<Has, "limits">,
+  hosting?: StepReader["hosting"]
+): Needs[] {
+  const products = productsOf(steps);
+  const ofPart = needs.filter((need) => !products.some((known) => known.needs.includes(need)));
+  return [
+    { needs: ofPart.map((need) => needText(need, "Nocturne", hosting)) },
+    ...products.map(({ name, needs: own }) => ({
+      of: products.length > 1 ? name : undefined,
+      needs: own.filter((n) => needs.includes(n)).map((need) => needText(need, name, hosting)),
+    })),
+  ].filter((group) => group.needs.length > 0);
+}
+
+/** What a person needs for the product that this step starts, and nothing of another one. */
+export const stepNeeds = (
+  step: PlanStep,
+  { needs, steps }: Omit<Has, "limits">,
+  hosting?: StepReader["hosting"]
+): Needs[] => {
+  if (!step.product || !startsProduct(step, steps)) return [];
+  const own = productOf(step.product).needs.filter((need) => needs.includes(need));
+  return chapterNeeds({ needs: own, steps: [step] }, hosting);
+};
 
 /** The cost, the time and the delays of an own server, on the part that installs it. */
 export function chapterFacts({ steps }: Pick<Chapter, "steps">): readonly string[] | undefined {
@@ -1372,15 +1817,25 @@ export function chapterFacts({ steps }: Pick<Chapter, "steps">): readonly string
   return guide && installPlaces().find(({ id }) => suggestedGuide(id) === guide)?.facts;
 }
 
+/** Whether a part installs a server that does not have its domain name yet. */
+export const needsDomain = (
+  { steps }: Pick<Chapter, "steps">,
+  isDone: (step: PlanStep) => boolean
+): boolean => steps.some((step) => step.kind === "get-domain" && !isDone(step));
+
 /** Why the insulin comes from an account that the person did not select. */
 export function chapterReason(
   { id, steps }: Pick<Chapter, "id" | "steps">,
   { pump }: StepReader
 ): string | undefined {
-  const from = steps.find((step) => step.product && step.product !== "nightscout")?.product;
+  const from = reasonStep({ steps })?.product;
   if (id !== "insulin" || !pump || !from || productOf(from).role !== "account") return undefined;
   return `The data of the ${pump} goes to ${productOf(from).name}. Nocturne reads it there.`;
 }
+
+/** The step that the reason is about. */
+export const reasonStep = ({ steps }: Pick<Chapter, "steps">): PlanStep | undefined =>
+  steps.find((step) => startsProduct(step, steps));
 
 /** What is true after the preparation of one need. */
 function preparedText({ need, product }: PlanStep): string {
@@ -1444,6 +1899,8 @@ export function chapterResult(
       return "The other people and screens get glucose from Nocturne.";
     case "alerts":
       return has("make-alert-rule") ? "A test alert arrived." : alarmsOn(reader);
+    case "more-alerts":
+      return "A test alert arrived in each chat app.";
     case "turn-off-nightscout":
       return "You use only Nocturne.";
   }

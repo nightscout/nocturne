@@ -30,4 +30,10 @@ public static class ConnectorVendorStateKeys
     /// vendor state keeps it: it belongs to the configuration, not to a run.
     /// </summary>
     public const string ApprovedAddresses = "approved-addresses";
+
+    /// <summary>
+    /// How the connector reads its source, for a connector whose settings offer ways that store the same records under
+    /// other ids. Clearing the vendor state keeps it: the stored records are still of that way.
+    /// </summary>
+    public const string ReadMode = "read-mode";
 }

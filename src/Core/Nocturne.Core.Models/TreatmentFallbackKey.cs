@@ -65,6 +65,13 @@ public static class TreatmentFallbackKey
     public static bool LeavesCarbs(Treatment write) =>
         HoldsOnlyInsulin(write) && ClientIds(write).All(id => id is null);
 
+    /// <summary>
+    /// <see cref="LeavesCarbs"/> for a match by <see cref="IsSameV3Document"/>, which does not compare the amounts of one
+    /// uploader's documents.
+    /// </summary>
+    public static bool LeavesCarbsOf(Treatment write, Treatment stored) =>
+        LeavesCarbs(write) && stored.Insulin == write.Insulin;
+
     private static bool AreHalvesOfAMeal(Treatment one, Treatment other) =>
         (HoldsOnlyInsulin(one) && HoldsOnlyCarbs(other)) || (HoldsOnlyCarbs(one) && HoldsOnlyInsulin(other));
 

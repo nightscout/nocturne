@@ -42,7 +42,7 @@ public class PerOperationContextGuardTests
         // A clamped writer cannot give a device its older records, so the device stays listed for the job, which can.
         "src/API/Nocturne.API/Services/Devices/PatientDeviceHistory.cs: PatientDeviceHistory.IsToBeDoneAgain",
         // Only a clamped caller can have sent a meal the clamp hides from them, so only theirs is looked up again.
-        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReplaceHiddenSameEventAsync",
+        "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.CanBeHidden",
         // What the clamp hides of a treatment another write overlapped goes into the document upstream holds, and never into
         // the answer.
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReadingForUpstreamAsync",
@@ -56,6 +56,11 @@ public class PerOperationContextGuardTests
         "src/Core/Nocturne.Core.Contracts/Multitenancy/ICategoryReadContext.cs: CategoryReadContextExtensions.HistoryVisibleFrom",
         // A write reaches a profile switch the clamp hides, so a clamped caller's is looked for past it.
         "src/API/Nocturne.API/Services/Treatments/TreatmentService.cs: TreatmentService.ReachesAProfileSwitchAsync",
+        // The activations a clamped caller's change had ended are settled again as no one, since the clamp hides some of them.
+        "src/API/Nocturne.API/Services/ProfileActivations/ProfileActivationWriter.cs: ProfileActivationWriter.WriteBatchAsync",
+        "src/API/Nocturne.API/Services/ProfileActivations/ProfileActivationWriter.cs: ProfileActivationWriter.SettleAsNoOneAsync",
+        // An activation keeps its source in memory, so whether to serve it is decided for the reader.
+        "src/Infrastructure/Nocturne.Infrastructure.Data/Repositories/V4/ProfileActivationRepository.cs: ProfileActivationRepository.ToDomain",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/ReaderCachePartition.cs: ReaderCachePartition.Current",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReadContext.cs: TenantReadContext.HistoryClamped",
         "src/Infrastructure/Nocturne.Infrastructure.Data/Services/TenantReader.cs: TenantReader.Of",

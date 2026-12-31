@@ -5,8 +5,9 @@
   import Printer from "@lucide/svelte/icons/printer";
   import Server from "@lucide/svelte/icons/server";
   import Smartphone from "@lucide/svelte/icons/smartphone";
-  import { untrack } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { Button } from "@nocturne/ui/ui/button";
+  import { watchEngaged } from "#lib/components/docs/engaged.js";
   import DocsSiteField from "#lib/components/docs/site/DocsSiteField.svelte";
   import Screenshot from "#lib/components/docs/Screenshot.svelte";
   import { docsSite } from "#lib/components/docs/site/site.svelte.js";
@@ -14,11 +15,21 @@
   import GuideHeading from "./GuideHeading.svelte";
   import { open } from "./open.js";
   import { isExtra } from "./progress.js";
+  import CopyLine from "./CopyLine.svelte";
   import InstallPart from "./InstallPart.svelte";
+  import { endPart } from "./part-end.js";
   import PartNeeds from "./PartNeeds.svelte";
   import ReadingPicture from "./ReadingPicture.svelte";
+  import SiteAddress from "./SiteAddress.svelte";
   import SiteButton from "./SiteButton.svelte";
-  import { chapterLimits, chapterReason, placeText, stepText } from "./steps.svelte.js";
+  import {
+    chapterReason,
+    placeText,
+    reasonStep,
+    stepLimits,
+    stepNeeds,
+    stepText,
+  } from "./steps.svelte.js";
   import StuckHelp from "./StuckHelp.svelte";
   import { chapterTitle } from "./text.svelte.js";
   import type { StepAction } from "./types.js";
@@ -36,12 +47,16 @@
   const steps = $derived(chapter.steps);
   const text = $derived(stepText(step, chapter.id, guide.stepReader));
   const device = $derived(placeText(step, chapter.id, guide.stepReader));
+  const hasChat = $derived(guide.reading.asker.chats.length > 0);
   const DeviceIcon = $derived(
     text.device === "here" || text.device === "computer"
       ? Laptop
       : text.device === "server"
         ? Server
         : Smartphone
+  );
+  const instead = $derived(
+    text.needs && guide.questions.includes(text.needs.question) && !hasChat ? text.needs : undefined
   );
   /** The steps in a row on this device, said one time, when the person must fetch it. */
   const run = $derived.by(() => {
@@ -60,33 +75,52 @@
   const action = $derived(setup === "go-on" && docsSite.host === null ? undefined : text.action);
   // Read one time: a part of an address can be a valid one, and the field must not go away then.
   const asksAddress = untrack(() => docsSite.host === null);
+  const waysNeedAddress = $derived(
+    [action, ...(text.ways ?? []).map((way) => way.action)].some((to) => to && "path" in to)
+  );
   let opened = $state(false);
   /** After the main button, "I see this" is the main thing to do. */
   const looks = $derived(
     text.install
       ? text.install.domain === undefined || docsSite.host !== null
-      : (!action && !text.ways) || opened
+      : (!action && !text.ways?.every((way) => way.action)) || opened
   );
-  /**
-   * "Continue" after another part jumps over the plan, which says the same. A channel without the
-   * relay is not the product that the needs are about.
-   */
-  const isStart = $derived(
-    chapter.optional &&
-      place.index ===
-        steps.findIndex(
-          ({ kind, product }) =>
-            product && product !== "nightscout" && kind !== "add-channel-without-relay"
-        )
+  /** "Continue" after another part jumps over the plan, which says the same. */
+  const needs = $derived(
+    chapter.optional ? stepNeeds(step, chapter, guide.reading.selections.hosting) : []
   );
-  const reason = $derived(isStart ? chapterReason(chapter, guide.stepReader) : undefined);
+  const reason = $derived(
+    chapter.optional && reasonStep(chapter)?.id === step.id
+      ? chapterReason(chapter, guide.stepReader)
+      : undefined
+  );
   /** A part after the first glucose can wait, also when it is not finished. */
   const canWait = $derived(
     chapter.optional && !isExtra(chapter) && !guide.finished(chapter) && !asksViewers
   );
 
+  // Each step and its help are a screen of their own, so this runs one time for each.
+  onMount(() => {
+    guide.opened(place, stuck && !asksViewers);
+    const timer = watchEngaged(() => guide.used(place.chapter));
+    const keep = () => guide.keepTimes();
+    window.addEventListener("pagehide", keep);
+    // A phone can close a tab in the background without another event.
+    document.addEventListener("visibilitychange", keep);
+    return () => {
+      timer.stop();
+      keep();
+      window.removeEventListener("pagehide", keep);
+      document.removeEventListener("visibilitychange", keep);
+    };
+  });
+
   function proceed() {
     guide.finish(step);
+    if (step.kind === "make-alert-rule" && guide.asksChat) {
+      open({ kind: "question", id: "chat" });
+      return;
+    }
     const following = steps.slice(place.index + 1).find((other) => !guide.isDone(other));
     if (following) {
       open({ kind: "step", id: following.id, stuck: false });
@@ -104,12 +138,7 @@
       open({ kind: "step", id: first.id, stuck: false });
       return;
     }
-    guide.light(chapter);
-    open(
-      guide.complete && chapter.id !== "first-reading"
-        ? { kind: "complete" }
-        : { kind: "done", id: chapter.id }
-    );
+    endPart(chapter);
   }
 
   function leave() {
@@ -128,7 +157,7 @@
   {#if "href" in target}
     <Button
       size="cta"
-      variant={looks || text.install ? "outline" : "default"}
+      variant={looks || (text.ways && action) ? "outline" : "default"}
       href={target.href}
       target="_blank"
       rel="external noopener noreferrer"
@@ -190,16 +219,31 @@
         {#each text.body as line (line)}
           <p>{line}</p>
         {/each}
-        {#if place.index === 0}
-          {#each chapterLimits(chapter) as limit (limit)}
-            <p class="text-foreground">{limit}</p>
+        {#if text.access}
+          <p id="step-access">{text.access.lead}</p>
+          <ul class="list-disc space-y-1 pl-5 text-foreground" aria-labelledby="step-access">
+            {#each text.access.rows as { permission, level } (permission)}
+              <li>{permission}: {level}</li>
+            {/each}
+          </ul>
+          {#each text.access.then as line (line)}
+            <p>{line}</p>
           {/each}
         {/if}
+        {#each stepLimits(step, chapter) as limit (limit)}
+          <p class="text-foreground">{limit}</p>
+        {/each}
       </div>
-      {#if isStart}<PartNeeds {chapter} />{/if}
+      <PartNeeds groups={needs} />
+      {#if text.site}<SiteAddress />{/if}
+      {#if text.copies}
+        <div class="mt-6 max-w-prose"><CopyLine {...text.copies} /></div>
+      {/if}
 
       {#if text.asked}
-        <h2 class="mt-8 text-sm font-medium">What Nocturne asks, and what to answer</h2>
+        <h2 class="mt-8 text-sm font-medium">
+          What {text.askedBy ?? "Nocturne"} asks, and what to answer
+        </h2>
         <ol class="mt-3 list-none border-t border-border p-0">
           {#each text.asked as { asks, answer, permanent } (asks)}
             <li
@@ -224,7 +268,7 @@
         </Button>
       {/if}
 
-      {#if text.picture?.kind === "screenshot"}
+      {#if text.picture?.kind === "screenshot" && !text.picture.opened}
         <Screenshot id={text.picture.id} class="my-6" />
       {/if}
 
@@ -232,23 +276,41 @@
 
       {#if text.ways}
         <!-- One field for both ways, because a page can have only one. -->
-        {#if asksAddress}<DocsSiteField class="mt-6 max-w-sm" />{/if}
+        {#if asksAddress && waysNeedAddress}
+          <DocsSiteField class="mt-6 max-w-sm" />
+        {/if}
         <ul class="mt-6 grid list-none gap-4 p-0 sm:grid-cols-2">
           {#each text.ways as way (way.title)}
-            <li class="flex flex-col items-start rounded-lg border border-border p-4">
+            <!-- The buttons share a line of the grid, so a code that opens below one moves none of them. -->
+            <li
+              class="row-span-3 grid grid-rows-subgrid justify-items-start gap-y-0 rounded-lg border border-border p-4"
+            >
               <h2 class="font-medium">{way.title}</h2>
               <div class="mt-2 mb-4 space-y-2 text-sm text-muted-foreground">
                 {#each way.body as line (line)}<p>{line}</p>{/each}
               </div>
-              <div class="mt-auto">{@render opener(way.action, false)}</div>
+              <div class="min-w-0">
+                {#if way.action}{@render opener(way.action, false)}{/if}
+              </div>
             </li>
           {/each}
         </ul>
-      {:else if action}
-        <div class="mt-6">{@render opener(action, true)}</div>
-        {#if text.install?.reading}
-          <p class="mt-2 text-sm text-muted-foreground">{text.install.reading}</p>
-        {/if}
+      {/if}
+      {#if action}
+        <div class="mt-6">{@render opener(action, !text.ways && !text.site)}</div>
+      {/if}
+      {#if text.picture?.kind === "screenshot" && text.picture.opened}
+        <Screenshot id={text.picture.id} class="my-6" />
+      {/if}
+      {#if instead}
+        <Button
+          class="mt-4"
+          size="cta"
+          variant="outline"
+          onclick={() => open({ kind: "question", id: instead.question })}
+        >
+          {instead.label}
+        </Button>
       {/if}
 
       <section class="mt-8 border-t border-border pt-6" aria-labelledby="step-sees">

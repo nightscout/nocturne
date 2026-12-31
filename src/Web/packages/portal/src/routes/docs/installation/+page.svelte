@@ -1,6 +1,7 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
+  import SetupGuideRow from "#lib/components/docs/SetupGuideRow.svelte";
   import SystemRequirements from "#lib/components/docs/SystemRequirements.svelte";
   import { track } from "#lib/analytics.js";
   import InstallGuideFinder from "#lib/components/docs/install/InstallGuideFinder.svelte";
@@ -87,6 +88,8 @@
     the install script. The other guides are for a server that you do not have yet, or for a setup
     that you manage yourself. All methods use the same Docker images and configuration.
   </p>
+
+  <SetupGuideRow class="mb-8 border-b" />
 
   <HostingPicker current="self-host" />
 

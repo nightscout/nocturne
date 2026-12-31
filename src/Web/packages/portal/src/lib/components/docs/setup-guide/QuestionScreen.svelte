@@ -10,9 +10,11 @@
   import { RadioGroup } from "@nocturne/ui/ui/radio-group";
   import { formatList } from "@nocturne/app/utils/formatting";
   import ChoiceCard from "@nocturne/app/components/wizard/ChoiceCard.svelte";
+  import ChoiceWash from "@nocturne/app/components/wizard/ChoiceWash.svelte";
   import { guide, NAME_LENGTH } from "./guide.svelte.js";
   import GuideHeading from "./GuideHeading.svelte";
   import NodeTile from "./NodeTile.svelte";
+  import { endPart } from "./part-end.js";
   import PictureStrip from "./PictureStrip.svelte";
   import { open } from "./open.js";
   import { answerElsewhere, noAnswerText, searched } from "./questions.svelte.js";
@@ -37,23 +39,33 @@
   let draftName = $state(untrack(() => guide.name));
 
   const current = $derived(guide.question(id));
+  /** A part of the plan asks this, so it has no place in the row of questions before the plan. */
+  const inPart = $derived(current.topic === undefined);
   const chosen = $derived(
     (editing ? draft : (guide.answers[id] ?? [])).filter((answer) =>
       current.options.some((option) => option.id === answer)
     )
   );
-  const undone = $derived(editing ? guide.undoneBy(id, chosen) : []);
+  /** The part asks it now, and nobody changes an old answer. */
+  const asked = untrack(
+    () =>
+      (id === "chat" && (guide.asksChat || guide.asksHosting)) ||
+      (id === "hosting" && guide.reading.asker.hasSite && !guide.answered(id))
+  );
+  const undone = $derived(editing && !asked ? guide.undoneBy(id, chosen) : []);
   const forOther = $derived(
     editing
       ? id === "who" && (chosen.includes("caregiver") || chosen.includes("helper"))
       : id === "who" && !guide.reading.asker.self
   );
-  const topic = $derived(guide.topics.indexOf(current.topic) + 1);
+  const topic = $derived(guide.topics.findIndex((topic) => topic === current.topic) + 1);
   /** How much of this part's bar is full: a follow-up question fills the next piece of it. */
   const share = $derived.by(() => {
-    const inPart = QUESTION_IDS.filter((other) => guide.question(other).topic === current.topic);
-    return ((inPart.indexOf(id) + 1) / inPart.length) * 100;
+    const together = QUESTION_IDS.filter((other) => guide.question(other).topic === current.topic);
+    return ((together.indexOf(id) + 1) / together.length) * 100;
   });
+
+  let addsSteps = false;
 
   let query = $state("");
   let searching = $state(false);
@@ -62,7 +74,7 @@
   let nameField = $state<HTMLElement | null>(null);
   let help = $state<HTMLElement | null>(null);
 
-  const isLong = $derived(current.options.length >= LONG);
+  const isLong = $derived(!inPart && current.options.length >= LONG);
   const showsSearch = $derived(searching || isLong);
   const shown = $derived(searched(current.options, query));
   const groups = $derived([...new Set(shown.map((option) => option.group))]);
@@ -109,11 +121,23 @@
       open({ kind: "question", id: next });
       return;
     }
-    guide.reachMap();
-    open({ kind: "map" });
+    // A person with a site says who runs it only for the bot.
+    const step =
+      id === "chat" || (id === "hosting" && guide.reading.asker.hasSite)
+        ? guide.chatStep()
+        : undefined;
+    const alerts = guide.plan.chapters.find((chapter) => chapter.id === "alerts");
+    if (step && addsSteps) open({ kind: "step", id: step.id, stuck: false });
+    else if (asked && alerts && guide.finished(alerts)) endPart(alerts);
+    else {
+      guide.reachMap();
+      open({ kind: "map" });
+    }
   }
 
   function save() {
+    const before = guide.answers[id] ?? [];
+    addsSteps = chosen.some((answer) => !before.includes(answer));
     guide.answer(id, chosen);
     if (id === "who") guide.call(draftName);
     proceed();
@@ -125,6 +149,16 @@
   }
 
   function back() {
+    if (asked && id === "hosting") {
+      open(guide.asksHosting ? { kind: "question", id: "chat" } : { kind: "map" });
+      return;
+    }
+    const rule = asked && guide.plan.chapters.flatMap(({ steps }) => steps);
+    const step = rule && rule.find(({ kind }) => kind === "make-alert-rule");
+    if (step) {
+      open({ kind: "step", id: step.id, stuck: false });
+      return;
+    }
     const previous = guide.before(id);
     if (previous) open({ kind: "question", id: previous });
     else open({ kind: "front" });
@@ -132,6 +166,8 @@
 
   function leaveOpen() {
     guide.leaveOpen(id);
+    // The bot has steps that need no answer.
+    addsSteps = asked;
     proceed();
   }
 
@@ -175,6 +211,13 @@
   </span>
 {/snippet}
 
+{#snippet backButton()}
+  <Button size="lg" variant="ghost-muted" class="ml-auto" onclick={back}>
+    <ArrowLeft aria-hidden="true" />
+    Back
+  </Button>
+{/snippet}
+
 {#snippet unsure()}
   <div class="mt-3 flex flex-wrap gap-x-6 gap-y-2">
     <Button
@@ -187,7 +230,7 @@
     >
       I'm not sure
     </Button>
-    {#if !showsSearch}
+    {#if !showsSearch && !inPart && !asked}
       <Button variant="subtle" size="inline" class="min-h-11" onclick={startSearch}>
         <Search aria-hidden="true" />
         Search
@@ -211,7 +254,7 @@
               Make a free server
             </Button>
           </div>
-        {:else if !editing}
+        {:else if !editing || (asked && !inPart)}
           <Button class="mt-4" variant="outline" onclick={leaveOpen}>
             Continue without an answer
           </Button>
@@ -225,7 +268,13 @@
   <div class="min-w-0">
     <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
       <p class="shrink-0 text-sm text-muted-foreground">
-        {#if editing}Change your plan{:else}Part {topic} of {guide.topics.length}{/if}
+        {#if asked}
+          {chapterTitle("alerts")}
+        {:else if editing}
+          Change your plan
+        {:else}
+          Part {topic} of {guide.topics.length}
+        {/if}
       </p>
       <div class="lg:hidden"><PictureStrip /></div>
     </div>
@@ -285,19 +334,30 @@
                 {#each shown.filter((option) => option.group === group) as option (option.id)}
                   <label
                     for="{uid}-{option.id}"
-                    class="relative block cursor-pointer rounded-lg border-2 p-4 transition-colors hover:bg-accent/50 {chosen.includes(
+                    class="relative isolate block cursor-pointer overflow-hidden rounded-lg border-2 p-4 transition-colors hover:bg-accent/50 has-focus-visible:ring-3 has-focus-visible:ring-ring forced-colors:has-focus-visible:outline-2 {chosen.includes(
                       option.id
                     )
                       ? 'border-primary bg-accent/30'
-                      : 'border-border'}"
+                      : 'border-border has-focus-visible:border-ring'}"
                   >
-                    {@render content(option)}
+                    <ChoiceWash name={option.id} selected={chosen.includes(option.id)} still />
+                    <!-- See ChoiceCard for the color. -->
+                    <span
+                      class="relative block {chosen.includes(option.id)
+                        ? '[--muted-foreground:var(--foreground)]'
+                        : ''}"
+                    >
+                      {@render content(option)}
+                    </span>
                     <span class="absolute right-4 top-4">
+                      <!-- eslint-disable shadcn/no-restyle -- the card around it has the focus ring -->
                       <Checkbox
                         id="{uid}-{option.id}"
+                        class="focus-visible:ring-0"
                         checked={chosen.includes(option.id)}
                         onCheckedChange={(on) => toggle(option, on)}
                       />
+                      <!-- eslint-enable shadcn/no-restyle -->
                     </span>
                   </label>
                 {/each}
@@ -314,7 +374,14 @@
           class={shown.length >= LONG ? "sm:grid-cols-2" : ""}
         >
           {#each shown as option (option.id)}
-            <ChoiceCard value={option.id} id="{uid}-card-{option.id}">
+            <!-- eslint-disable shadcn/no-restyle -- forced colors remove the ring; the checkbox cards have this outline too -->
+            <ChoiceCard
+              value={option.id}
+              id="{uid}-card-{option.id}"
+              stillWash
+              class="forced-colors:focus-visible:outline-2 forced-colors:focus-visible:outline-solid"
+            >
+              <!-- eslint-enable shadcn/no-restyle -->
               {@render content(option)}
             </ChoiceCard>
           {/each}
@@ -346,9 +413,12 @@
 
     <!-- With very large text the buttons need several rows, and would cover the answers. -->
     <div
-      class="sticky bottom-0 -mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 @max-[18rem]:static sm:mx-0 sm:px-0 {isLong
-        ? ''
-        : 'sm:static sm:border-0 sm:bg-transparent'}"
+      class={[
+        "-mx-4 mt-8 border-t border-border/40 bg-background px-4 py-3 sm:mx-0 sm:px-0",
+        // Over the answers, it would hide "Not now", which must be as easy to select as an app.
+        !inPart && "sticky bottom-0 @max-[18rem]:static",
+        !isLong && "sm:static sm:border-0 sm:bg-transparent",
+      ]}
     >
       <!-- The region is there before its text, so that a screen reader says the text. -->
       <div aria-live="polite">
@@ -360,7 +430,12 @@
           </p>
         {/if}
       </div>
-      {#if editing}
+      {#if asked}
+        <div class="flex flex-wrap items-center gap-2">
+          <Button size="lg" disabled={chosen.length === 0} onclick={save}>Continue</Button>
+          {@render backButton()}
+        </div>
+      {:else if editing}
         <div class="flex flex-wrap items-center gap-2">
           <Button size="lg" disabled={chosen.length === 0} onclick={save}>Save this answer</Button>
           <Button size="lg" variant="ghost-muted" onclick={keep}>
@@ -371,10 +446,7 @@
         <div class="flex flex-wrap items-center gap-2">
           <Button size="lg" disabled={chosen.length === 0} onclick={proceed}>Continue</Button>
           <Button size="lg" variant="ghost-muted" onclick={leaveOpen}>Skip</Button>
-          <Button size="lg" variant="ghost-muted" class="ml-auto" onclick={back}>
-            <ArrowLeft aria-hidden="true" />
-            Back
-          </Button>
+          {@render backButton()}
         </div>
       {/if}
     </div>

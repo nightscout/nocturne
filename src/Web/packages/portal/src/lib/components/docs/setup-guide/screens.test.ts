@@ -9,7 +9,7 @@ const SCREENS: Screen[] = [
   { kind: "complete" },
   { kind: "device" },
   { kind: "step", id: "dexcom+sensor.dexcom-g7/prepare/dexcom-share", stuck: false },
-  { kind: "step", id: "nocturne/test-rule", stuck: true },
+  { kind: "step", id: "nocturne/make-alert-rule", stuck: true },
   { kind: "done", id: "get-ready" },
   ...QUESTION_IDS.map((id) => ({ kind: "question" as const, id })),
 ];

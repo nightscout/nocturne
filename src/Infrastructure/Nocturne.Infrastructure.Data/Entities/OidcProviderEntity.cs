@@ -93,13 +93,6 @@ public class OidcProviderEntity : IEntityTimestamped
     public List<string> Scopes { get; set; } = new() { "openid", "profile", "email" };
 
     /// <summary>
-    /// Claim mappings JSON (map OIDC claims to Nocturne claims)
-    /// Example: {"email": "email", "name": "preferred_username"}
-    /// </summary>
-    [Column("claim_mappings", TypeName = "jsonb")]
-    public string ClaimMappingsJson { get; set; } = "{}";
-
-    /// <summary>
     /// Read by nothing here. An older version that serves beside this one reads it as the global roles of a new
     /// account, so the column stays until a later release drops it, with a default an insert can leave it to.
     /// </summary>

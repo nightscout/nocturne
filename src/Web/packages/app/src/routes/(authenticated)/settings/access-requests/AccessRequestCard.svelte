@@ -8,6 +8,8 @@
   import { Checkbox } from "#lib/components/ui/checkbox/index.js";
   import { Label } from "#lib/components/ui/label/index.js";
   import { ReadFailed, ReadPending } from "#lib/components/shared/index.js";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
+  import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import PermissionCategorySelector from "#lib/components/rbac/PermissionCategorySelector.svelte";
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import CheckCircle2 from "@lucide/svelte/icons/circle-check";
@@ -125,7 +127,7 @@
       </div>
     </div>
   </Card.Header>
-  <Card.Content class="space-y-4">
+  <Card.Content class="@container space-y-4">
     {#if !request.siteId}
       <div class="space-y-2">
         <p class="text-sm text-muted-foreground">
@@ -169,18 +171,27 @@
           <Label>Roles</Label>
           <div class="grid gap-2 @sm:grid-cols-2">
             {#each grantableRoles as role (role.id)}
-              <div class="flex items-center gap-2">
-                <Checkbox
-                  id="ar-role-{subjectId}-{role.id}"
-                  checked={roleIds.includes(role.id ?? "")}
-                  onCheckedChange={() => toggleRole(role.id ?? "")}
-                />
-                <label
-                  for="ar-role-{subjectId}-{role.id}"
-                  class="text-sm text-foreground cursor-pointer select-none"
-                >
-                  {role.name}
-                </label>
+              {@const summary = roleSummary(role)}
+              <div>
+                <div class="flex items-center gap-2">
+                  <Checkbox
+                    id="ar-role-{subjectId}-{role.id}"
+                    checked={roleIds.includes(role.id ?? "")}
+                    aria-describedby={
+                      summary ? `ar-role-summary-${subjectId}-${role.id}` : undefined
+                    }
+                    onCheckedChange={() => toggleRole(role.id ?? "")}
+                  />
+                  <label
+                    for="ar-role-{subjectId}-{role.id}"
+                    class="text-sm text-foreground cursor-pointer select-none"
+                  >
+                    {role.name}
+                  </label>
+                </div>
+                {#if summary}
+                  <RoleSummary {summary} id="ar-role-summary-{subjectId}-{role.id}" class="pl-6" />
+                {/if}
               </div>
             {/each}
           </div>

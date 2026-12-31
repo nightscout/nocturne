@@ -74,10 +74,14 @@ describe("remarkCodeBlocks", () => {
     });
     const expression = /<FencedCodeBlock code=\{(.*)\} \/>/.exec(page?.code ?? "")?.[1];
     const evaluate = new Function("__readerSite", `return ${expression}`);
-    const site = { shown: "anna.test", shownPattern: "anna[.]test" };
+    const site = {
+      shown: "anna.test",
+      shownAddress: "anna.test:8443",
+      shownPattern: "anna[.]test",
+    };
     expect(evaluate(site)).toBe(
       text
-        .replace("nocturne.example.com", site.shown)
+        .replace("nocturne.example.com", site.shownAddress)
         .replace("nocturne[.]example[.]com", site.shownPattern)
     );
   });

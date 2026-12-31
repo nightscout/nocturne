@@ -1,4 +1,5 @@
 import { planOf, readAnswers, selectedOptions, setupEnds } from "./answers.js";
+import { earlierIds } from "./earlier-steps.js";
 import { planFor } from "./plan.js";
 import { QUESTION_IDS, type Answers, type QuestionId } from "./types.js";
 
@@ -41,9 +42,11 @@ export function endOf(parameters: URLSearchParams): string {
 /** Only what the guide offers, so no text that somebody put into the storage or a link gets out. */
 function known(answers: Answers, open: readonly string[]): Pick<PlanCopy, "answers" | "open"> {
   const reading = readAnswers(answers);
-  const chosen = reading.questions.map(
-    (id) => [id, selectedOptions(reading, answers, id).map((option) => option.id)] as const
-  );
+  const chosen = reading.questions.map((id) => {
+    const ids = selectedOptions(reading, answers, id).map((option) => option.id);
+    // The order of the person says which chat app is the first one.
+    return [id, [...new Set(answers[id])].filter((answer) => ids.includes(answer))] as const;
+  });
   return {
     answers: Object.fromEntries(chosen.filter(([, ids]) => ids.length > 0)),
     open: chosen.filter(([id, ids]) => ids.length === 0 && open.includes(id)).map(([id]) => id),
@@ -102,7 +105,9 @@ export function readCopy(hash: string): PlanCopy | null {
   );
   if (Object.keys(answers).length + open.length === 0) return null;
   const marks = list("done");
-  const done = [...new Set(stepsFor(answers))].filter((id) => marks.includes(stepMark(id)));
+  const done = [...new Set(stepsFor(answers))].filter((id) =>
+    [id, ...earlierIds(id)].some((known) => marks.includes(stepMark(known)))
+  );
   const later = list("later");
   return {
     answers,

@@ -38,6 +38,8 @@
   import KeyRound from "@lucide/svelte/icons/key-round";
   import Users from "@lucide/svelte/icons/users";
   import { formatList, formatMediumDateTime, formatShortDate } from "#lib/utils/formatting.js";
+  import RoleSummary from "#lib/components/members/RoleSummary.svelte";
+  import { roleSummary } from "#lib/components/members/role-summary.svelte.js";
   import AccessEndField from "#lib/components/members/AccessEndField.svelte";
   import {
     accessEndDate,
@@ -491,24 +493,36 @@
             </div>
           {/each}
           {#each grantableRoles as role (role.id)}
-            <div class="flex items-center gap-2">
-              <Checkbox
-                id="member-role-{member.subjectId}-{role.id}"
-                checked={editingRoleIds.includes(role.id ?? "")}
-                disabled={isOwnerRole(role.id) && ownerBlockedByEnd}
-                aria-describedby={
-                  isOwnerRole(role.id) && ownerBlockedByEnd
-                    ? `member-owner-reason-${member.subjectId}`
-                    : undefined
-                }
-                onCheckedChange={() => toggleRole(role.id ?? "")}
-              />
-              <label
-                for="member-role-{member.subjectId}-{role.id}"
-                class="cursor-pointer text-sm text-foreground select-none"
-              >
-                {role.name}
-              </label>
+            {@const summary = roleSummary(role)}
+            <div>
+              <div class="flex items-center gap-2">
+                <Checkbox
+                  id="member-role-{member.subjectId}-{role.id}"
+                  checked={editingRoleIds.includes(role.id ?? "")}
+                  disabled={isOwnerRole(role.id) && ownerBlockedByEnd}
+                  aria-describedby={
+                    isOwnerRole(role.id) && ownerBlockedByEnd
+                      ? `member-owner-reason-${member.subjectId}`
+                      : summary
+                        ? `member-role-summary-${member.subjectId}-${role.id}`
+                        : undefined
+                  }
+                  onCheckedChange={() => toggleRole(role.id ?? "")}
+                />
+                <label
+                  for="member-role-{member.subjectId}-{role.id}"
+                  class="cursor-pointer text-sm text-foreground select-none"
+                >
+                  {role.name}
+                </label>
+              </div>
+              {#if summary}
+                <RoleSummary
+                  {summary}
+                  id="member-role-summary-{member.subjectId}-{role.id}"
+                  class="pl-6"
+                />
+              {/if}
             </div>
           {/each}
         </div>

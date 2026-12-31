@@ -55,6 +55,13 @@ async function choose(row: string, option: string) {
 }
 
 describe("TokenScopeSelector", () => {
+  it("has All permissions as the last row, where the setup guide says it is", async () => {
+    await render(TokenScopeSelector, { selected: [], options: owner });
+
+    await expect.element(level("All permissions")).toBeVisible();
+    expect(page.getByRole("button").elements().at(-1)).toBe(level("All permissions").element());
+  });
+
   it("offers the shared category labels, data sources among them", async () => {
     await render(TokenScopeSelector, { selected: [], options: owner });
 

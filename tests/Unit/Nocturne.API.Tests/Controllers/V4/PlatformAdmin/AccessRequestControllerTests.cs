@@ -304,12 +304,20 @@ public sealed class AccessRequestControllerTests : IDisposable
             .ReturnsAsync((Guid _, IReadOnlyCollection<string> scopes, CancellationToken _) =>
             [
                 Role("Viewer", [Scope.GlucoseRead], scopes), Role("Admin", [Scope.GlucoseRead, Scope.MembersManage], scopes),
+                Role(RoleSeeds.Follower, [.. RoleSeeds.Permissions[RoleSeeds.Follower]], scopes),
             ]);
 
         var options = (await _controller.GetGrantOptions(Guid.CreateVersion7(), null, CancellationToken.None))
             .Result.Should().BeOfType<OkObjectResult>().Which.Value.Should().BeOfType<AccessRequestGrantOptions>().Subject;
 
-        options.Roles.Select(r => (r.Name, r.CanGrant)).Should().Equal(("Viewer", true), ("Admin", false));
+        options.Roles.Select(r => (r.Name, r.CanGrant)).Should().Equal(
+            ("Viewer", true), ("Admin", false), (RoleSeeds.Follower, true));
+        options.Roles[^1].Should().BeEquivalentTo(new
+        {
+            Slug = RoleSeeds.Follower,
+            Permissions = RoleSeeds.Permissions[RoleSeeds.Follower],
+            AccessLevel = RoleAccessLevel.ReadOnly,
+        }, "the page says from these what a Follower sees");
         options.DataOnly.Should().BeTrue();
         options.LimitedTo24Hours.Should().BeFalse();
         options.RefusedPermissions.Should().BeEquivalentTo(Scope.AdministrativePermissions.Except([Scope.FullAccess]));

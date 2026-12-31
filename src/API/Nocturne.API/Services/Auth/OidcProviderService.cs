@@ -184,7 +184,6 @@ public class OidcProviderService : IOidcProviderService
                 AppleSettingsJson: SerializeApple(provider.Apple),
                 ClientSecretEncrypted: !string.IsNullOrEmpty(provider.ClientSecret) ? _clientSecrets.Protect(provider.ClientSecret) : null,
                 Scopes: NormalizeScopes(provider.ProviderType, provider.Scopes),
-                ClaimMappingsJson: JsonSerializer.Serialize(provider.ClaimMappings),
                 IsEnabled: provider.IsEnabled,
                 DisplayOrder: provider.DisplayOrder,
                 Icon: provider.Icon,
@@ -210,7 +209,6 @@ public class OidcProviderService : IOidcProviderService
                 provider.ClientId,
                 !string.IsNullOrEmpty(provider.ClientSecret) ? _clientSecrets.Protect(provider.ClientSecret) : null,
                 NormalizeScopes(provider.ProviderType, provider.Scopes),
-                JsonSerializer.Serialize(provider.ClaimMappings),
                 provider.IsEnabled,
                 provider.DisplayOrder,
                 provider.Icon,
@@ -578,21 +576,6 @@ public class OidcProviderService : IOidcProviderService
 
     private OidcProvider MapToModel(OidcProviderRecord entity)
     {
-        Dictionary<string, string>? claimMappings = null;
-        if (!string.IsNullOrEmpty(entity.ClaimMappingsJson))
-        {
-            try
-            {
-                claimMappings = JsonSerializer.Deserialize<Dictionary<string, string>>(
-                    entity.ClaimMappingsJson
-                );
-            }
-            catch
-            {
-                claimMappings = new Dictionary<string, string>();
-            }
-        }
-
         var clientSecret = entity.ClientSecretEncrypted is { } stored ? _clientSecrets.Read(stored) : null;
 
         OidcDiscoveryDocument? discoveryDoc = null;
@@ -621,7 +604,6 @@ public class OidcProviderService : IOidcProviderService
             ClientSecret = clientSecret,
             ClientSecretUnreadable = entity.ClientSecretEncrypted is not null && clientSecret is null,
             Scopes = [.. entity.Scopes],
-            ClaimMappings = claimMappings ?? new Dictionary<string, string>(),
             IsEnabled = entity.IsEnabled,
             IsNocturneRelay = IsRelayRow(entity),
             DisplayOrder = entity.DisplayOrder,

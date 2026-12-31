@@ -142,11 +142,6 @@ account is refused.
 A provider gives an account no access to a site. Access comes from the invite that the person
 accepts, or from the site: a person who manages its members approves a request or changes a role.
 
-Providers configured through the admin UI also support **claim mappings**, pairs of
-*(OIDC claim name → Nocturne claim name)*, for providers that emit non-standard claim
-names. Most providers need no mapping when they return the standard `email`, `name`, and
-`sub` claims.
-
 ## See also
 
 - [Sign in with Google](/docs/authentication/google)

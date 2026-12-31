@@ -24,8 +24,10 @@
 
   let warning: Props = $props();
 
+  // Kept outside the derived for the reason `heldQuery` in current-glucose-status gives.
+  const status = getPredictionStatus({});
   // The server says which setting the forecast lacks; null while it runs or is not set up.
-  const missing = $derived(getPredictionStatus({}).current?.missingSetting ?? null);
+  const missing = $derived(status.current?.missingSetting ?? null);
 
   const tree = $derived(warning.inline ? null : JSON.stringify(stripEditorFields(warning.node)));
   // One question once the person stops editing, not one per keystroke.

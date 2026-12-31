@@ -167,6 +167,25 @@ describe("sharing guided page", () => {
     await vi.waitFor(() => expect(refreshHub).toHaveBeenCalled());
   });
 
+  it("does not offer the Follower role", async () => {
+    state.roles = [
+      ...SEEDED_ROLES,
+      {
+        id: "role-follower",
+        slug: "follower",
+        name: "Follower",
+        accessLevel: "ReadOnly",
+        canGrant: true,
+      },
+    ];
+    await render(SharingPage);
+    await card("family").click();
+
+    const invite = flow("family");
+    await expect.element(invite.getByText("Can see everything")).toBeVisible();
+    expect(invite.getByText(/follow/i).elements()).toHaveLength(0);
+  });
+
   it("drops an access level whose role was edited past what its words promise", async () => {
     state.roles = SEEDED_ROLES.map((r) =>
       r.slug === "clinician" || r.slug === "caretaker" ? { ...r, accessLevel: "Manage" } : r
@@ -393,6 +412,9 @@ describe("the plan of a setup guide link", () => {
     ])
       expect(send).not.toHaveBeenCalled();
 
+    await expect.element(card("family")).toMatchTextContent(/From your plan/);
+    await expect.element(card("temporary")).not.toMatchTextContent(/From your plan/);
+
     await card("family").click();
     await card("public").click();
     await expect.element(card("family")).toHaveAttribute("aria-pressed", "false");
@@ -405,5 +427,6 @@ describe("the plan of a setup guide link", () => {
 
     await expect.element(card("family")).toHaveAttribute("aria-pressed", "false");
     await expect.element(card("public")).toHaveAttribute("aria-pressed", "false");
+    expect(page.getByText("From your plan").elements()).toHaveLength(0);
   });
 });

@@ -610,7 +610,8 @@ public class OAuthController : ControllerBase
 
     /// <summary>
     /// Token revocation endpoint (RFC 7009). Per the specification, always returns <c>200 OK</c>
-    /// regardless of whether the token was found or already revoked. Requires no authentication.
+    /// regardless of whether the token was found or already revoked. Requires no authentication. The push tokens of the
+    /// app are removed too, on every phone of the person.
     /// </summary>
     /// <remarks>
     /// Anonymous, unlike the introspection endpoint below: the response carries nothing about the

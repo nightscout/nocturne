@@ -124,9 +124,18 @@ describe("InstallGuide", () => {
     guide.setDomain("https://Example.com/setup");
     expect(guide.host).toBe("example.com");
 
-    guide.setDomain("example.com:8080");
+    guide.setDomain("192.168.1.5");
     expect(guide.domainValid).toBe(false);
     expect(guide.host).toBeNull();
+  });
+
+  it("leaves the port of the site out of the commands and the file, which take only a name", () => {
+    const guide = guideFor({ id: "test", envTemplate: TEMPLATE });
+    guide.start();
+    guide.setDomain("example.com:8443");
+    expect(guide.domainValid).toBe(true);
+    expect(guide.commandHost).toBe("example.com");
+    expect(guide.envFile).toMatch(/^BASE_DOMAIN=example\.com$/m);
   });
 
   it("puts the domain and the keys in the file", () => {

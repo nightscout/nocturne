@@ -622,6 +622,45 @@ public class TeamStaffAccessIntegrationTests(ApiIntegrationTestFixture fixture, 
         var listed = (await managerClient.GetFromJsonAsync<JsonElement>($"/api/v4/me/teams/{teamId}"))
             .GetProperty("staff").EnumerateArray().Should().ContainSingle().Subject;
         listed.GetRawText().Should().Contain(RoleSeeds.Viewer);
+
+        // The page that was open showed neither the ceiling, the limit nor the end
+        (await managerClient.PutAsJsonAsync(
+                $"/api/v4/me/teams/{teamId}/staff/{staff}",
+                new { roleCeilingSlug = RoleSeeds.Caretaker, limitTo24Hours = false, seen = new { limitTo24Hours = false } }))
+            .StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var narrowing = (await managerClient.GetFromJsonAsync<JsonElement>($"/api/v4/me/teams/{teamId}"))
+            .GetProperty("staff").EnumerateArray().Single().GetProperty("narrowing");
+        narrowing.GetProperty("roleCeilingSlug").GetString().Should().Be(RoleSeeds.Caretaker);
+        narrowing.GetProperty("limitTo24Hours").GetBoolean().Should().BeTrue();
+        narrowing.GetProperty("endsAt").GetDateTimeOffset().Should().Be(end);
+    }
+
+    [Fact]
+    public async Task An_edit_from_an_old_page_leaves_the_ceiling_and_the_end_that_changed_since()
+    {
+        var (manager, _) = await SeedSubjectAsync("Two Tab Manager");
+        var staff = await SeedBareSubjectAsync("Two Tab Nurse");
+        using var managerClient = await SessionAtApexAsync(manager);
+        var teamId = await TeamWithStaffAsync(managerClient, staff);
+        var moved = new DateTimeOffset(2099, 2, 1, 0, 0, 0, TimeSpan.Zero);
+        async Task SaveAsync(object request) =>
+            (await managerClient.PutAsJsonAsync($"/api/v4/me/teams/{teamId}/staff/{staff}", request)).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await SaveAsync(new { roleCeilingSlug = RoleSeeds.Viewer, limitTo24Hours = false, endsAt = moved });
+
+        // One instant, written in two ways that differ below what is stored
+        await SaveAsync(new
+        {
+            roleCeilingSlug = RoleSeeds.Caretaker,
+            limitTo24Hours = true,
+            endsAt = "2099-01-01T02:00:00+02:00",
+            seen = new { roleCeilingSlug = RoleSeeds.Caretaker, limitTo24Hours = false, endsAt = "2099-01-01T00:00:00.0000001Z" },
+        });
+
+        var narrowing = (await managerClient.GetFromJsonAsync<JsonElement>($"/api/v4/me/teams/{teamId}"))
+            .GetProperty("staff").EnumerateArray().Single().GetProperty("narrowing");
+        narrowing.GetProperty("roleCeilingSlug").GetString().Should().Be(RoleSeeds.Viewer);
+        narrowing.GetProperty("limitTo24Hours").GetBoolean().Should().BeTrue();
+        narrowing.GetProperty("endsAt").GetDateTimeOffset().Should().Be(moved);
     }
 
     [Fact]
