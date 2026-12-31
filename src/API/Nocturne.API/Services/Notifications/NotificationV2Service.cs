@@ -116,6 +116,7 @@ public class NotificationV2Service : INotificationV2Service
             }
 
             // Set default values
+            notification.RaiseId = null;
             notification.Title = notification.Title ?? "Notification";
             notification.Message = notification.Message ?? "";
             notification.Group = string.IsNullOrEmpty(notification.Group) ? "default" : notification.Group;

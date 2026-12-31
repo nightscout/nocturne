@@ -34,7 +34,7 @@ public sealed class HeldAlarms(
     /// </summary>
     public DateTimeOffset? TryHold(TenantContext tenant, NotificationBase alarm)
     {
-        var key = (tenant.TenantId, Group(alarm.Group), alarm.Level);
+        var key = (tenant.TenantId, LegacyAlarmSnoozeStore.GroupKey(alarm.Group), alarm.Level);
         DateTimeOffset until;
         lock (_gate)
         {
@@ -55,20 +55,18 @@ public sealed class HeldAlarms(
     }
 
     /// <summary>
-    /// Drops what is held of <paramref name="group"/> at <paramref name="level"/> and below, or at every level for
-    /// an all-clear that names none.
+    /// Drops what an all-clear of <paramref name="group"/> and <paramref name="level"/> ends
+    /// (<see cref="OverlayAlarmState.Covers"/>).
     /// </summary>
     public void Drop(Guid tenantId, string group, int level)
     {
         lock (_gate)
         {
             foreach (var key in _held.Keys.Where(k =>
-                         k.TenantId == tenantId && k.Group == Group(group) && (level <= 0 || k.Level <= level)).ToList())
+                         k.TenantId == tenantId && OverlayAlarmState.Covers(group, level, k.Group, k.Level)).ToList())
                 _held.Remove(key);
         }
     }
-
-    private static string Group(string group) => ColumnText.Fit(group, LegacyAlarmSnoozeStore.MaxGroupLength);
 
     private async Task SendAtEndAsync(TenantContext tenant, (Guid TenantId, string Group, int Level) key, DateTimeOffset until)
     {
