@@ -47,6 +47,7 @@ public class ConnectorOtherPersonTests : IDisposable
             Mock.Of<ISecretEncryptionService>(),
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
+            SettableTenantAccessor.Resolved(tenantId),
             new ConfigurationBuilder().Build(),
             FixedOnlySite.Yes,
             NoPrivateOrigins.Instance,
