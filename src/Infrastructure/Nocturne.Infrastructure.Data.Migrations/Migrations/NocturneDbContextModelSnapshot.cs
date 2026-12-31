@@ -1062,6 +1062,10 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTime?>("ActivityStartedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("activity_started_at");
+
                     b.Property<string>("AppId")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -1093,6 +1097,12 @@ namespace Nocturne.Infrastructure.Data.Migrations
                         .HasMaxLength(32)
                         .HasColumnType("character varying(32)")
                         .HasColumnName("kind");
+
+                    b.Property<int>("LastPushAnswer")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("last_push_answer");
 
                     b.Property<DateTime?>("LastPushAt")
                         .HasColumnType("timestamp with time zone")

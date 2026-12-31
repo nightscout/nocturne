@@ -48,4 +48,12 @@ public class StatusParityTests : ParityTestBase
 
         await AssertGetParityAsync("/api/v1/status");
     }
+
+    [Fact]
+    public Task GetStatus_WrongSecret_ReturnsSameShape() =>
+        AssertParityAsync(HttpMethod.Get, "/api/v1/status.json", headers: new() { ["api-secret"] = new string('0', 40) });
+
+    [Fact]
+    public Task GetStatus_WrongToken_IsRefused() =>
+        AssertParityAsync(HttpMethod.Get, "/api/v1/status.json?token=wrong-0123456789abcdef", headers: new() { ["api-secret"] = "" });
 }
