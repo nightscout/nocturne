@@ -372,6 +372,56 @@ public class SetupTests : IDisposable
         new TvStorage(_directory).Links.Should().Equal(alex, sam);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_site_connected_again_before_the_storage_can_be_read_has_one_link(bool disconnected)
+    {
+        var (old, sam) = (LinkTo("alex"), LinkTo("sam"));
+        var again = LinkTo("alex");
+        var before = new TvStorage(_directory);
+        before.Save(old);
+        before.Save(sam);
+        var storage = ReadLater(late =>
+        {
+            late.Save(again);
+            if (disconnected)
+                late.Remove(again.Person);
+        });
+
+        storage.Links.Should().Equal(disconnected ? [sam] : [sam, again]);
+        storage.Replaced.Should().Equal(old);
+        var next = new TvStorage(_directory);
+        next.Links.Should().Equal(storage.Links);
+        next.Replaced.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Settings_that_are_read_later_keep_all_but_what_was_changed_meanwhile()
+    {
+        new TvStorage(_directory).Settings = new AlertScreenSettings(AlertSeverity.Critical, Sound: false);
+
+        ReadLater(_ => { }).Settings.Should().Be(new AlertScreenSettings(AlertSeverity.Critical, Sound: false));
+        ReadLater(late => late.Settings = late.Settings with { From = AlertSeverity.Info })
+            .Settings.Should().Be(new AlertScreenSettings(AlertSeverity.Info, Sound: false));
+    }
+
+    /// <summary>Starts with a file that cannot be read, makes the change, and reads the file after it.</summary>
+    private TvStorage ReadLater(Action<TvStorage> change)
+    {
+        var file = Path.Combine(_directory, "tv.json");
+        File.Move(file, file + ".kept");
+        Directory.CreateDirectory(file);
+        var storage = new TvStorage(_directory);
+        change(storage);
+        storage.WasRead.Should().BeFalse();
+        Directory.Delete(file);
+        File.Move(file + ".kept", file);
+        storage.SaveAgain();
+        storage.WasRead.Should().BeTrue();
+        return storage;
+    }
+
     [Fact]
     public void Hidden_alerts_are_kept_with_the_link_and_go_with_it()
     {

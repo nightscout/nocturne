@@ -36,13 +36,23 @@ public sealed class TvStorage : ISiteLinkStore
         }
     }
 
-    public IReadOnlyList<SiteLink> Links =>
-        [.. _stored.Links.Select(l => new SiteLink(l.Person, l.Name, new Uri(l.Address), l.ClientId, l.RefreshToken, l.InstallId, l.MayAcknowledge))];
+    public IReadOnlyList<SiteLink> Links => ToLinks(_stored.Links);
+
+    /// <summary>
+    /// The links in the file whose site was connected again before the file could be read. They are not kept, but
+    /// their sites still list them.
+    /// </summary>
+    public IReadOnlyList<SiteLink> Replaced { get; private set; } = [];
 
     public AlertScreenSettings Settings
     {
         get => new(_stored.From, _stored.Sound);
-        set => Change(s => s with { From = value.From, Sound = value.Sound });
+        set
+        {
+            // Only what changes, so that the other one in a file that is read later stays.
+            var (from, sound) = (value.From != _stored.From, value.Sound != _stored.Sound);
+            Change(s => s with { From = from ? value.From : s.From, Sound = sound ? value.Sound : s.Sound });
+        }
     }
 
     /// <summary>
@@ -65,6 +75,7 @@ public sealed class TvStorage : ISiteLinkStore
             Change(s => s);
     }
 
+    /// <summary>Keeps the link in place of any other to the same site.</summary>
     public void Save(SiteLink link)
     {
         var stored = new StoredLink
@@ -82,7 +93,7 @@ public sealed class TvStorage : ISiteLinkStore
         {
             Links = s.Links.Any(l => l.Person == link.Person)
                 ? [.. s.Links.Select(l => l.Person == link.Person ? stored with { Hidden = l.Hidden } : l)]
-                : [.. s.Links, stored],
+                : [.. s.Links.Where(l => l.Address != stored.Address), stored],
         });
     }
 
@@ -148,7 +159,9 @@ public sealed class TvStorage : ISiteLinkStore
     {
         try
         {
-            _stored = _beforeRead.Aggregate(Read(_file) ?? new Stored(), (stored, change) => change(stored));
+            var inFile = Read(_file) ?? new Stored();
+            _stored = _beforeRead.Aggregate(inFile, (stored, change) => change(stored));
+            Replaced = ToLinks(inFile.Links.Where(l => _stored.Links.All(kept => kept.Person != l.Person)));
             _beforeRead.Clear();
             _wasRead = true;
         }
@@ -159,6 +172,9 @@ public sealed class TvStorage : ISiteLinkStore
 
         return _wasRead;
     }
+
+    private static IReadOnlyList<SiteLink> ToLinks(IEnumerable<StoredLink> links) =>
+        [.. links.Select(l => new SiteLink(l.Person, l.Name, new Uri(l.Address), l.ClientId, l.RefreshToken, l.InstallId, l.MayAcknowledge))];
 
     private static Stored? Read(string file)
     {

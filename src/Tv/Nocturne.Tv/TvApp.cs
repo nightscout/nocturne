@@ -54,9 +54,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         _follower = new AlertFollower(_alerts, _storage, () => Now, _posted.Enqueue);
         _overlay = new AlertOverlay(key => _alerts.Press(key, Now), key => _alerts.Release(key, Now), _alerts.Drawn);
         _setup = new SetupWindow(GetDefaultWindow(), new SetupScreen(this, _posted.Enqueue));
-        _followsStored = _storage.WasRead;
-        foreach (var link in _storage.Links)
-            StartFollowing(link);
+        FollowStored();
         _setup.Open();
 
         _tick = new Timer(TickMilliseconds);
@@ -99,9 +97,18 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private void SaveAgain()
     {
         _storage.SaveAgain();
+        FollowStored();
+    }
+
+    /// <summary>Takes over what is stored, once it could be read.</summary>
+    private void FollowStored()
+    {
         if (_followsStored || !_storage.WasRead)
             return;
         _followsStored = true;
+        _alerts.Settings = _storage.Settings;
+        foreach (var link in _storage.Replaced)
+            _ = new SiteClient(_http, link, _storage, () => Now).ForgetAsync();
         foreach (var link in _storage.Links.Where(l => !_follower.Addresses.Contains(l.Address)))
             StartFollowing(link);
     }
