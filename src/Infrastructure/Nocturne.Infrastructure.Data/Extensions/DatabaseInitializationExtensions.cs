@@ -853,14 +853,18 @@ public static class DatabaseInitializationExtensions
     }
 
     /// <summary>
-    /// True for connection-level failures meaning the database is not yet
-    /// reachable (refused/timeout/reset) — worth retrying on startup. A
-    /// <see cref="PostgresException"/> means the server responded and rejected
-    /// the request (bad auth, missing role/db): not transient, so the caller's
-    /// diagnostic handlers can surface the real cause instead of looping.
+    /// True for failures worth retrying on startup: connection-level ones
+    /// (refused/timeout/reset) mean the database is not yet reachable, and the
+    /// 57P0x class means the server is up but not ready to serve — still
+    /// starting up (crash recovery after an unclean shutdown) or shutting down;
+    /// both clear within seconds. Every other <see cref="PostgresException"/>
+    /// is the server answering and rejecting the request (bad auth, missing
+    /// role/db): retrying cannot fix it, so it propagates for the caller's
+    /// diagnostic handlers instead of looping.
     /// </summary>
     internal static bool IsTransientConnectionFailure(Exception ex) => ex switch
     {
+        PostgresException { SqlState: PostgresErrorCodes.AdminShutdown or PostgresErrorCodes.CrashShutdown or PostgresErrorCodes.CannotConnectNow } => true,
         PostgresException => false,
         NpgsqlException => true,
         System.Net.Sockets.SocketException => true,
