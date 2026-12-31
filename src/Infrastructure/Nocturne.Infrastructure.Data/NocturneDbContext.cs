@@ -836,6 +836,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     internal static readonly Type[] DeletedListedEntities =
         [.. V4RecordTables.OfKind(V4RecordKind.Glucose, V4RecordKind.Treatment).Select(t => t.Entity)];
 
+    /// <summary>
+    /// The other tables that no purge reaches and whose deleted rows are read whole: the device status and profile
+    /// tables, whose deletes of a source a person releases
+    /// (<see cref="Extensions.AuditedBulkDeleteExtensions.AuditedAllowReimportAsync{T}"/>), and among them the therapy
+    /// settings, whose deleted documents <c>GetServedDeletedDocumentIdsAsync</c> looks through.
+    /// </summary>
+    internal static readonly Type[] DeletedRowsReadEntities =
+        [.. V3CollectionTables.Collections[V3Collection.DeviceStatus].Entities, .. V3CollectionTables.Collections[V3Collection.Profile].Entities];
+
     /// <summary>The tables <see cref="Repositories.DeletedTreatmentsReader"/> lists the user's deletes of.</summary>
     internal static readonly Type[] UserDeletedListedEntities =
     [
