@@ -31,7 +31,10 @@ public class DuplicateMatchingTests
     {
         MatchCriteria Dose(string? dataSource) => MatchCriteriaMapper.From(new BolusEntity
         {
-            Timestamp = DateTime.UnixEpoch, Insulin = 5, DataSource = dataSource, Device = "loop://iPhone",
+            Timestamp = DateTime.UnixEpoch,
+            Insulin = 5,
+            DataSource = dataSource,
+            Device = "loop://iPhone",
         });
 
         DuplicateMatching.IsRepeat(RecordType.Bolus, Dose(source), Dose(other)).Should().Be(expected);

@@ -69,12 +69,20 @@ public class CrossSourceIngestDedupTests : IDisposable
 
     private static Bolus Bolus(double insulin, DateTime at, string? source, string? legacyId = null) => new()
     {
-        Timestamp = at, Insulin = insulin, DataSource = source, LegacyId = legacyId, Device = source is null ? "Trio" : null,
+        Timestamp = at,
+        Insulin = insulin,
+        DataSource = source,
+        LegacyId = legacyId,
+        Device = source is null ? "Trio" : null,
     };
 
     private static CarbIntake Carb(double carbs, DateTime at, string? source, string? legacyId = null) => new()
     {
-        Timestamp = at, Carbs = carbs, DataSource = source, LegacyId = legacyId, Device = source is null ? "Trio" : null,
+        Timestamp = at,
+        Carbs = carbs,
+        DataSource = source,
+        LegacyId = legacyId,
+        Device = source is null ? "Trio" : null,
     };
 
     private Task<IEnumerable<Bolus>> VisibleBolusesAsync() =>
@@ -144,7 +152,10 @@ public class CrossSourceIngestDedupTests : IDisposable
     {
         await _tempBasals.CreateAsync(new TempBasal
         {
-            StartTimestamp = EventTime, EndTimestamp = EventTime.AddMinutes(30), Rate = 0.8, LegacyId = "syn-direct-tb",
+            StartTimestamp = EventTime,
+            EndTimestamp = EventTime.AddMinutes(30),
+            Rate = 0.8,
+            LegacyId = "syn-direct-tb",
         }, WriteOrigin.Live);
         await _tempBasals.BulkCreateAsync([new TempBasal
         {
@@ -489,7 +500,9 @@ public class CrossSourceIngestDedupTests : IDisposable
     {
         await _tempBasals.CreateAsync(new TempBasal
         {
-            StartTimestamp = EventTime, Rate = 0, LegacyId = "syn-cancel",
+            StartTimestamp = EventTime,
+            Rate = 0,
+            LegacyId = "syn-cancel",
         }, WriteOrigin.Live);
         await _tempBasals.BulkCreateAsync([new TempBasal
         {
