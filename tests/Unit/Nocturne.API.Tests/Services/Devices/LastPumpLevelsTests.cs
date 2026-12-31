@@ -79,6 +79,11 @@ public class LastPumpLevelsTests
     public async Task AZeroOfAnotherPump_StaysALevel() =>
         (await LevelsAsync(At(0, 0, 0, "loop://phone"))).Should().Match<LastPumpLevels>(l => l.Reservoir == 0 && l.BatteryPercent == 0);
 
+    /// <summary>A person who reports an empty reservoir under the name of the pump means it.</summary>
+    [Fact]
+    public async Task AZeroAPersonTypedIn_IsALevel() =>
+        (await LevelsAsync(At(60, 12, 80), At(30, 0, null, source: DataSources.ManualEntry), At(0, null, null))).Reservoir.Should().Be(0);
+
     [Theory]
     [InlineData(14 * 24 * 60, 9)]
     [InlineData(14 * 24 * 60 + 1, null)]

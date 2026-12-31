@@ -536,15 +536,19 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
     /// <inheritdoc />
     public async Task<PumpSnapshot?> GetLastWithLevelAsync(PumpSnapshot snapshot, PumpLevel level, CancellationToken ct = default)
     {
-        await using var ctx = await ContextFactory.CreateAsync(ct);
-        var rows = ctx.PumpSnapshots.AsNoTracking()
-            .InWindow(snapshot.Timestamp - CareLinkLevels.LastLevelReach, snapshot.Timestamp);
-        rows = level == PumpLevel.Reservoir
-            ? rows.Where(e => (e.Device == snapshot.Device && e.DeviceId == snapshot.DeviceId && e.Reservoir > 0)
-                || (e.DataSource == DataSources.ManualEntry && e.Reservoir != null))
-            : rows.Where(e => e.Device == snapshot.Device && e.DeviceId == snapshot.DeviceId && e.BatteryPercent > 0);
-        return await rows.InObservationOrder(descending: true).FirstOrDefaultAsync(ct) is { } entity
+        var (device, deviceId, from) = (snapshot.Device, snapshot.DeviceId, snapshot.Timestamp - CareLinkLevels.LastLevelReach);
+        // The steps of an open window share what it holds, so there the reach of each is only checked on the answer.
+        var shared = HistoryReadWindow.Current is not null;
+        return await NewestAsync(
+            $"last {level} of {device} {deviceId}", snapshot.Timestamp, rows => WithLevel(shared ? rows : rows.InWindow(from, null)),
+            e => e, e => e.Timestamp, ct) is { } entity && entity.Timestamp >= from
             ? PumpSnapshotMapper.ToDomainModel(entity)
             : null;
+
+        IQueryable<PumpSnapshotEntity> WithLevel(IQueryable<PumpSnapshotEntity> rows) =>
+            level == PumpLevel.Reservoir
+                ? rows.Where(e => (e.Device == device && e.DeviceId == deviceId && e.Reservoir > 0)
+                    || (e.DataSource == DataSources.ManualEntry && e.Reservoir != null))
+                : rows.Where(e => e.Device == device && e.DeviceId == deviceId && e.BatteryPercent > 0);
     }
 }

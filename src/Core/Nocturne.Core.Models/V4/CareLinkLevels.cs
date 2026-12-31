@@ -28,10 +28,14 @@ public static class CareLinkLevels
     /// <summary>How long before a status without a level the last level can be and still stand.</summary>
     public static readonly TimeSpan LastLevelReach = TimeSpan.FromDays(14);
 
-    private const string DeviceNamePrefix = "CareLink ";
+    private const string DeviceNamePrefix = "CareLink";
 
     /// <summary>The name a CareLink status is stored under, which a copy of it on another instance keeps.</summary>
-    public static string DeviceName(string? family) => DeviceNamePrefix + (family ?? "Unknown");
+    public static string DeviceName(string? family) => $"{DeviceNamePrefix} {family ?? "Unknown"}";
+
+    /// <summary>Whether <paramref name="device"/> is the name of a device CareLink sent (<see cref="DeviceName"/>).</summary>
+    public static bool IsFrom(string? device) =>
+        device?.StartsWith(DeviceNamePrefix, StringComparison.OrdinalIgnoreCase) == true;
 
     /// <summary>Whether a value CareLink sent is a level.</summary>
     public static bool IsLevel(double value) => value > 0;
@@ -69,5 +73,5 @@ public static class CareLinkLevels
         level == PumpLevel.Reservoir ? ReservoirOf(snapshot) is not null : BatteryOf(snapshot) is not null;
 
     private static bool IsFromCareLink(PumpSnapshot snapshot) =>
-        snapshot.Device?.StartsWith(DeviceNamePrefix, StringComparison.Ordinal) == true;
+        snapshot.DataSource != DataSources.ManualEntry && IsFrom(snapshot.Device);
 }

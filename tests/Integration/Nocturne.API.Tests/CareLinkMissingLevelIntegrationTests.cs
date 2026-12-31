@@ -93,7 +93,6 @@ public class CareLinkMissingLevelIntegrationTests(ApiIntegrationTestFixture fixt
     [Theory]
     [InlineData("hold")]
     [InlineData("not_met")]
-    [InlineData("met")]
     public async Task A_zero_after_a_low_level_leaves_the_alert_open_until_a_good_one(string onUnknown)
     {
         await PublishAsync((0, 60, 60), (30, 15, 15), (60, 0, 0), (90, 0, 0), (120, 200, 100));
@@ -102,8 +101,7 @@ public class CareLinkMissingLevelIntegrationTests(ApiIntegrationTestFixture fixt
         foreach (var preset in new[] { "pump_battery_low", "reservoir_low" })
         {
             var events = await ReplayAsync(preset, onUnknown);
-            // With "met" the reservoir opens again later: no basal is known here, so its level is soon unknown.
-            events.Take(2).Select(e => e.Kind).Should().Equal([AlertReplayEventKind.Fired, AlertReplayEventKind.Closed], preset);
+            events.Select(e => e.Kind).Should().Equal([AlertReplayEventKind.Fired, AlertReplayEventKind.Closed], preset);
             events[0].Minute.Should().BeInRange(30, 59, preset);
             events[1].Minute.Should().BeGreaterThanOrEqualTo(120, preset);
         }

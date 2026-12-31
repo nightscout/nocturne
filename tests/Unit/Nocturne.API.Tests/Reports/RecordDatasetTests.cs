@@ -10,6 +10,7 @@ using Nocturne.API.Reports.Goals;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Tests.Services.Profiles.Resolvers;
 using Nocturne.API.Tests.TestDoubles;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Clinical.Statistics;
 using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Devices;
@@ -952,6 +953,31 @@ public class RecordDatasetTests
         tiles["pumpBattery"].Should().Be(69);
         DeviceStatusDataset.PumpRowOf(LastPumpLevels.Among(stored, stored[^1]), Now.AddHours(-hours), Now, new ReportReadLog())
             .Should().BeEquivalentTo(new Dictionary<string, object?> { ["reservoir"] = reservoir, ["pumpBattery"] = 69 }, "the overview judges the same tiles");
+    }
+
+    /// <summary>A person types in a new reservoir, and the next CareLink status has neither level.</summary>
+    [Fact]
+    public async Task Device_status_tiles_after_a_typed_reservoir_keep_the_battery_of_the_pump()
+    {
+        var harness = new Harness();
+        PumpSnapshot[] stored =
+        [
+            new() { Device = "CareLink BLE", Timestamp = Now.AddHours(-1).UtcDateTime, Reservoir = 12, BatteryPercent = 80 },
+            new() { DataSource = DataSources.ManualEntry, Timestamp = Now.AddMinutes(-10).UtcDateTime, Reservoir = 200 },
+            new() { Device = "CareLink BLE", Timestamp = Now.AddMinutes(-1).UtcDateTime },
+        ];
+        harness.Pump.Setup(p => p.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(stored);
+        harness.Uploader.Setup(u => u.GetAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null, It.IsAny<int>(), 0, false, It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        harness.Age.Setup(a => a.GetSensorAgeAsync(It.IsAny<DeviceAgePreferences>(), null, It.IsAny<CancellationToken>())).ReturnsAsync(new SensorAgeInfo());
+        var (runner, context, _) = harness.Arrange(Scope.DevicesRead);
+
+        var tiles = (await runner.RunAsync(Spec("""
+            { "version": 1, "range": { "hours": 6 }, "panels": [ { "dataset": { "name": "device_status" }, "kind": "stat_tiles" } ] }
+            """), context, CancellationToken.None)).Panels.Single().Rows.Single();
+
+        (tiles["reservoir"], tiles["pumpBattery"]).Should().Be((200.0, 80));
     }
 
     [Fact]

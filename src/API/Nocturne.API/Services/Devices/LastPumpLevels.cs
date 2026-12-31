@@ -29,11 +29,14 @@ public sealed record LastPumpLevels(PumpSnapshot Newest, PumpSnapshot ReservoirF
         if (await pumps.GetLatestAsync(asOf, ct) is not { } newest)
             return null;
 
-        return new LastPumpLevels(newest, await FromAsync(PumpLevel.Reservoir), await FromAsync(PumpLevel.Battery));
-
-        async Task<PumpSnapshot> FromAsync(PumpLevel level) =>
-            CareLinkLevels.LeavesOut(newest, level) && await pumps.GetLastWithLevelAsync(newest, level, ct) is { } last ? last : newest;
+        return new LastPumpLevels(
+            newest, await FromAsync(pumps, newest, PumpLevel.Reservoir, ct), await FromAsync(pumps, newest, PumpLevel.Battery, ct));
     }
+
+    /// <summary>The status the <paramref name="level"/> of <paramref name="newest"/> is of.</summary>
+    public static async Task<PumpSnapshot> FromAsync(
+        IPumpSnapshotRepository pumps, PumpSnapshot newest, PumpLevel level, CancellationToken ct) =>
+        CareLinkLevels.LeavesOut(newest, level) && await pumps.GetLastWithLevelAsync(newest, level, ct) is { } last ? last : newest;
 
     /// <summary>The levels of <paramref name="newest"/> among <paramref name="snapshots"/>, which are oldest first.</summary>
     public static LastPumpLevels? Among(IReadOnlyList<PumpSnapshot> snapshots, PumpSnapshot? newest)

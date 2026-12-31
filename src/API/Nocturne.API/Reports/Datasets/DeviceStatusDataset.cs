@@ -89,7 +89,10 @@ internal sealed class DeviceStatusDataset : ReportDataset<DeviceStatusParameters
         if (pump.Count + uploader.Count > 0)
             request.ReadLog.Record(ReportReadCategory.DeviceStatus, pump.Count + uploader.Count);
 
-        var latestPump = pump.LastOrDefault(p => p.Reservoir is not null || p.BatteryPercent is not null);
+        // The newest status where it has a level or an earlier one stands for it, as PumpRowOf judges it.
+        var latestPump = LastPumpLevels.Among(pump, pump.LastOrDefault());
+        if (latestPump is { Reservoir: null, BatteryPercent: null })
+            latestPump = LastPumpLevels.Among(pump, pump.LastOrDefault(p => p.Reservoir is not null || p.BatteryPercent is not null));
         var latestUploader = uploader.LastOrDefault(u => u.Battery is not null);
         DeviceAgeInfo? sensor = null;
         if (request.Kind == ReportPanelKind.StatTiles)
@@ -106,7 +109,7 @@ internal sealed class DeviceStatusDataset : ReportDataset<DeviceStatusParameters
         {
             rows =
             [
-                new Dictionary<string, object?>(PumpTiles(LastPumpLevels.Among(pump, latestPump), from))
+                new Dictionary<string, object?>(PumpTiles(latestPump, from))
                 {
                     ["uploaderBattery"] = latestUploader?.Battery,
                     ["sensorAgeHours"] = sensor?.Age,
