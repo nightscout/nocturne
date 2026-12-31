@@ -241,7 +241,7 @@ internal sealed class TreatmentsDataset : ReportDataset<TreatmentsParameters>
                 DurationMinutes: Minutes(s.StartTimestamp, s.EndTimestamp), Detail: Cut(s.State))),
             .. records.BasalInjections.Select(i => new Record(i.Mills, ReportTreatmentType.BasalInjection, Insulin: i.Units,
                 Detail: Cut(i.InsulinContext?.InsulinName))),
-            .. records.BgChecks.Select(b => new Record(b.Mills, ReportTreatmentType.BgCheck, GlucoseMgdl: b.Mgdl, Detail: b.GlucoseType?.ToString())),
+            .. records.BgChecks.Where(b => GlucoseStatistics.IsReading(b.Mgdl)).Select(b => new Record(b.Mills, ReportTreatmentType.BgCheck, GlucoseMgdl: b.Mgdl, Detail: b.GlucoseType?.ToString())),
         ];
         return (rows,
             kinds.Where(k => records.Read.Contains(KindOf(k))).ToHashSet(),

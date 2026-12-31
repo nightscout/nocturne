@@ -156,7 +156,7 @@ public partial class StatisticsControllerTests
             Category = StateSpanCategory.DataExclusion, StartTimestamp = noon.AddHours(-1), EndTimestamp = noon.AddHours(1),
         });
         _glucoseRepoMock
-            .Setup(r => r.GetTrustedTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .Setup(r => r.GetUsableTimesAsync(It.IsAny<DateTime>(), It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([noon]);
         var controller = CreateController(statisticsService: new StatisticsService(TimeProvider.System));
         controller.HttpContext.Items["GrantedScopes"] = new HashSet<string> { scope };

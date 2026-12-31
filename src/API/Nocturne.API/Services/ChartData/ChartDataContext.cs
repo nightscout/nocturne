@@ -55,7 +55,7 @@ public sealed record ChartDataContext
 
     // === Raw fetched data (set by DataFetchStage) ===
 
-    /// <summary>The canonical readings the pipeline computes from (<see cref="SensorGlucoseQualityRules.IsTrusted"/>).</summary>
+    /// <summary>The canonical readings the pipeline computes from (<see cref="SensorGlucoseQualityRules.HasUsableValue"/>).</summary>
     public IReadOnlyList<SensorGlucose> SensorGlucoseList { get; init; } = [];
 
     /// <summary>The canonical readings the sensor marked invalid: drawn, marked, and used for nothing else.</summary>

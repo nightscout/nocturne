@@ -551,7 +551,7 @@ public class AlexaService : IAlexaService
             request.CancellationToken
         );
         var latest = entries.FirstOrDefault();
-        if (latest == null)
+        if (latest is null || latest.GlucoseMgdl() <= 0)
         {
             return null;
         }

@@ -145,7 +145,7 @@
       case "carbs":
         return formatNumber(record.data.carbs, "g");
       case "bgCheck":
-        return record.data.mgdl != null ? `${bgText(record.data.mgdl)} ${bgLabel()}` : "\u2014";
+        return record.data.mgdl ? `${bgText(record.data.mgdl)} ${bgLabel()}` : "\u2014";
       case "note":
         return record.data.text
           ? record.data.text.length > 40

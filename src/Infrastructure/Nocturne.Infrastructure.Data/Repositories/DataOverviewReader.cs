@@ -144,7 +144,7 @@ public sealed class DataOverviewReader(INocturneDbContextFactory contexts, ILogg
 
         private async Task<IQueryable<GlucoseRow>> SensorAsync(DataOverviewPeriod period, CancellationToken ct)
         {
-            var readings = Within(db.SensorGlucose, period).Where(e => e.Mgdl > 0 && e.Mgdl <= ValueLimits.GlucoseMgdl);
+            var readings = Within(db.SensorGlucose, period);
             if (period.DataSources is not { Length: > 0 })
                 readings = readings.Where(e => !e.IsSecondaryStream);
 

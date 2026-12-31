@@ -32,7 +32,7 @@
       case "carbs":
         return r.data.carbs != null ? `${formatCarbDisplay(r.data.carbs)}g` : "\u2014";
       case "bgCheck":
-        return r.data.mgdl != null ? `${bgText(r.data.mgdl)} ${bgLabel()}` : "\u2014";
+        return r.data.mgdl ? `${bgText(r.data.mgdl)} ${bgLabel()}` : "\u2014";
       case "note":
         return r.data.text || "\u2014";
       case "deviceEvent":

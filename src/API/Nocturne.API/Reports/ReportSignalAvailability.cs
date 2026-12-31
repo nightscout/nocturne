@@ -58,7 +58,7 @@ internal static class ReportDataSources
         (db, _, from, to, _, ct) => Canonical(db).AnyAsync(e => e.Timestamp >= from && e.Timestamp < to, ct));
 
     public static readonly ReportDataSource BgChecks = new("bgChecks", [Scope.GlucoseRead],
-        (db, _, from, to, _, ct) => db.BGChecks.AnyAsync(e => e.Timestamp >= from && e.Timestamp < to, ct));
+        (db, _, from, to, _, ct) => db.BGChecks.AnyAsync(e => e.Mgdl > 0 && e.Timestamp >= from && e.Timestamp < to, ct));
 
     public static readonly ReportDataSource Boluses = new("boluses", [Scope.TreatmentsRead],
         (db, _, from, to, _, ct) => db.Boluses.AnyAsync(e => e.Timestamp >= from && e.Timestamp < to, ct));
@@ -167,7 +167,7 @@ internal static class ReportDataSources
         (db, _, from, to, _, ct) => Canonical(db).AnyAsync(e => e.Timestamp >= from && e.Timestamp < to && e.Noise != null, ct));
 
     public static readonly ReportDataSource MeterGlucose = new("meterGlucose", [Scope.GlucoseRead],
-        (db, _, from, to, _, ct) => db.MeterGlucose.AnyAsync(e => e.Timestamp >= from && e.Timestamp < to, ct));
+        (db, _, from, to, _, ct) => db.MeterGlucose.AnyAsync(e => e.Mgdl > 0 && e.Timestamp >= from && e.Timestamp < to, ct));
 
     public static readonly ReportDataSource CompressionLows = new("compressionLows", [Scope.GlucoseRead],
         (db, _, from, to, _, ct) =>
@@ -179,11 +179,11 @@ internal static class ReportDataSources
         });
 
     /// <summary>
-    /// The trusted readings of the canonical stream. Time under a data exclusion span still counts:
+    /// The readings of the canonical stream with a usable value. Time under a data exclusion span still counts:
     /// the chart draws those readings, so a signal over them has data.
     /// </summary>
     private static IQueryable<SensorGlucoseEntity> Canonical(NocturneDbContext db) =>
-        db.SensorGlucose.ExcludeDuplicates().Where(e => !e.IsSecondaryStream).Trusted();
+        db.SensorGlucose.ExcludeDuplicates().Where(e => !e.IsSecondaryStream).WithUsableValue();
 
     private static ReportDataSource DeviceEventsOf(string id, ReportDeviceEventGroup group)
     {

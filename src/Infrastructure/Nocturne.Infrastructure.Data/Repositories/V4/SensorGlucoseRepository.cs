@@ -463,14 +463,14 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
     public async Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await TrustedCanonical(ctx, from, to).CountAsync(ct);
+        return await Canonical(ctx, from, to, query => query.Trusted()).CountAsync(ct);
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<DateTime>> GetTrustedTimesAsync(DateTime from, DateTime to, CancellationToken ct = default)
+    public async Task<IReadOnlyList<DateTime>> GetUsableTimesAsync(DateTime from, DateTime to, CancellationToken ct = default)
     {
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        return await TrustedCanonical(ctx, from, to).Select(e => e.Timestamp).ToListAsync(ct);
+        return await Canonical(ctx, from, to, query => query.WithUsableValue()).Select(e => e.Timestamp).ToListAsync(ct);
     }
 
     /// <inheritdoc />
@@ -486,9 +486,10 @@ public class SensorGlucoseRepository : SyncUpsertRepositoryBase<SensorGlucose, S
             .ToListAsync(ct);
     }
 
-    private IQueryable<SensorGlucoseEntity> TrustedCanonical(NocturneDbContext ctx, DateTime? from, DateTime? to) =>
+    private IQueryable<SensorGlucoseEntity> Canonical(
+        NocturneDbContext ctx, DateTime? from, DateTime? to, Func<IQueryable<SensorGlucoseEntity>, IQueryable<SensorGlucoseEntity>> narrow) =>
         Matching(ctx.SensorGlucose.AsNoTracking(), from, to, device: null, source: null,
-            query => WithAttribution(query, patientDeviceId: null, GlucoseStreams.Canonical).Trusted());
+            query => narrow(WithAttribution(query, patientDeviceId: null, GlucoseStreams.Canonical)));
 
     /// <inheritdoc />
     public async Task<int> CountAsync(
