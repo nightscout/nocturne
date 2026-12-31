@@ -36,7 +36,7 @@ const histogram = (from: number, to: number) => ({
   counts: Array.from({ length: Math.round((to - from) * 10) + 1 }, (_, i) => 90 - Math.abs(40 - i)),
 });
 
-/** The first of a lineup in the largest letters, on three lines of a phone. */
+/** A first device whose name takes three lines of a phone at its full size. */
 const LONG_NAME = "FreeStyle Libre 3 Plus";
 
 /** The payloads, with the most words and the largest numbers a full year gives. */
@@ -398,6 +398,7 @@ const SCREENS = [
   ["held sideways, large", 932, 430],
   ["split, nearly as tall as wide", 667, 500],
   ["in a low window", 1280, 540],
+  ["in a laptop's window", 1366, 625],
   ["upright", 375, 667],
   ["upright, small", 360, 640],
   ["upright, small, with the browser's bars", 375, 553],

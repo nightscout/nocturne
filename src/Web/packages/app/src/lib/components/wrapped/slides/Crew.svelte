@@ -237,19 +237,19 @@
   .since {
     margin-top: 30px;
   }
-  /* The page does not scroll. On a small upright phone, a name of three lines over eight devices
-     pushed the last line off it. */
-  @media (max-height: 666px) and (max-aspect-ratio: 4 / 3) {
-    .headliner {
+  /* The page does not scroll, and eight devices under a name of three lines are higher than a low
+     screen. A lineup of up to three devices has the room. */
+  @media (max-height: 666px) {
+    .headliner:where(:has(~ .acts > :nth-child(3))) {
       font-size: 40px;
     }
-    .kind {
+    .kind:where(:has(~ .acts > :nth-child(3))) {
       margin-bottom: 8px;
     }
     .acts.many li {
       font-size: 16px;
     }
-    .since {
+    :where(.acts:has(> :nth-child(3))) ~ .since {
       margin-top: 14px;
     }
   }
