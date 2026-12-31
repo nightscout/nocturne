@@ -460,7 +460,7 @@ public class GlookoConnectorService
                 }
             }
 
-            if ((result.Success || context.OnlyPumpModesUnread) && request.To is null)
+            if ((ReadEverything(result) || context.OnlyPumpModesUnread) && request.To is null)
             {
                 var fullWalk = start <= FullWalkStart(now);
                 if (fullWalk && activeTypes.Contains(SyncDataType.Glucose))
@@ -496,6 +496,13 @@ public class GlookoConnectorService
                 $"record the time zones of the walk ({key})",
                 () => SetVendorStateAsync(key, zones, cancellationToken),
                 cancellationToken);
+
+    /// <summary>
+    ///     Whether the run read all it asked for. A glucose unit that Glooko does not give for the pump settings can stay
+    ///     missing for good, and reading the history again at every run would not find it.
+    /// </summary>
+    private static bool ReadEverything(SyncResult result) =>
+        result.Success || result is { Reason: ConnectorSyncReason.GlookoSettingsUnitUnknown, Errors.Count: 1 };
 
     /// <summary>Whether <paramref name="request"/> syncs every type the tenant has switched on.</summary>
     private bool CoversEveryType(SyncRequest request, GlookoConnectorConfiguration config) =>
@@ -560,7 +567,7 @@ public class GlookoConnectorService
         if (config.UseSsv2Sync)
         {
             var read = await run(resume);
-            if (read.Success && CoversEveryType(request, config))
+            if (ReadEverything(read) && CoversEveryType(request, config))
                 await RecordImportedAsync(config, cancellationToken);
             return read;
         }
@@ -580,7 +587,7 @@ public class GlookoConnectorService
 
         var result = await run(resume.StartingAt(from));
 
-        if (result.Success && coversEveryType)
+        if (ReadEverything(result) && coversEveryType)
         {
             await RecordReadAsync(RunSchedule, tier, now, cancellationToken);
             if (tier == GlookoWindowTier.FullWalk)
@@ -771,9 +778,12 @@ public class GlookoConnectorService
                     if (!ownerKnown)
                         RecordFetchFailure(
                             result, SyncDataType.Profiles, activeTypes, failure: ConnectorSyncReason.PublishFailed);
-                    else
-                        await PublishProfilesAsync(
-                            context.ProfileMapper.TransformDeviceSettingsToProfiles(deviceSettings, bareKeyOwner));
+                    else if (await StorableProfilesAsync(
+                                 result, activeTypes,
+                                 context.ProfileMapper.TransformDeviceSettingsToProfiles(
+                                     deviceSettings, await GlucoseUnitAsync(context), bareKeyOwner),
+                                 cancellationToken) is { Profiles: { } profiles })
+                        await PublishProfilesAsync(profiles);
 
                     await PublishRecordTypeAsync(result, activeTypes,
                         context.ProfileMapper.TransformDeviceSettingsToProfileActivations(deviceSettings),
@@ -3010,9 +3020,14 @@ public class GlookoConnectorService
             else
             {
                 var profile = context.SettingsProfileMapper.TransformSettingsToProfile(settings, bareKeyOwner);
-                profileLanded = await PublishFeedAsync(
-                    result, SyncDataType.Profiles, profile is null ? [] : new List<Profile> { profile }, config,
-                    cancellationToken, detail: "from SSV2 pump settings");
+                var (profiles, unitKnown) = await StorableProfilesAsync(
+                    result, activeTypes, profile is null ? [] : [profile], cancellationToken);
+                // Settings in doubt are read again by the next run, or it would not say what is missing.
+                profileLanded = profiles is not null
+                    && await PublishFeedAsync(
+                        result, SyncDataType.Profiles, profiles, config,
+                        cancellationToken, detail: "from SSV2 pump settings")
+                    && unitKnown;
             }
             await CommitSsv2CursorsAsync(context, result, profileLanded, GlookoConstants.Ssv2PumpSettingsPath);
         }
@@ -3055,7 +3070,7 @@ public class GlookoConnectorService
             var modes = await FetchV3PumpModeGraphAsync(context, chunkFrom, chunkTo);
             if (modes is null)
             {
-                context.OnlyPumpModesUnread = result.Success;
+                context.OnlyPumpModesUnread = ReadEverything(result);
                 RecordFetchFailure(result, SyncDataType.StateSpans, activeTypes);
                 return;
             }
@@ -3143,6 +3158,66 @@ public class GlookoConnectorService
                 ConnectorSource);
             return (false, null);
         }
+    }
+
+    /// <summary>
+    ///     The glucose unit of the account, or null when Glooko does not give it. A request that can work at the next sync
+    ///     throws, so that the settings wait for it.
+    /// </summary>
+    private async Task<GlucoseUnit?> GlucoseUnitAsync(GlookoSyncContext context)
+    {
+        if (string.IsNullOrEmpty(context.MeterUnits)
+            && await FetchV3UserProfileAsync(context) is { } failure && !IsLastingRefusal(failure.SourceException))
+            failure.Throw();
+        return GlucoseUnits.Parse(context.MeterUnits);
+    }
+
+    /// <summary>
+    ///     The profiles of <paramref name="mapped"/> to publish, without the sensitivities and targets whose unit is not
+    ///     known (<see cref="GlookoProfileGlucose"/>), or null when the store cannot say which it holds, and whether the
+    ///     unit of the newest is known. The run names the missing unit while it is not.
+    /// </summary>
+    /// <remarks>
+    ///     A publish replaces the stored document, so one that lost them is published only when it is not stored: a unit
+    ///     that Glooko leaves out once must not empty settings that were read with one.
+    /// </remarks>
+    private async Task<(List<Profile>? Profiles, bool UnitKnown)> StorableProfilesAsync(
+        SyncResult result, HashSet<SyncDataType> activeTypes, List<Profile> mapped, CancellationToken cancellationToken)
+    {
+        var newest = mapped.MaxBy(profile => profile.Mills)?.Id;
+        var (profiles, withoutGlucose) = GlookoProfileGlucose.KeepKnown(mapped);
+        if (withoutGlucose.Count == 0)
+            return (profiles, true);
+
+        var stored = new HashSet<string>(StringComparer.Ordinal);
+        try
+        {
+            if (Publisher is { IsAvailable: true } publisher)
+                stored.UnionWith((await publisher.Metadata.GetStoredBasalSchedulesAsync(
+                        ConnectorSource, [.. profiles.SelectMany(profile => profile.Store.Keys)], cancellationToken))
+                    .Select(schedule => schedule.LegacyId!));
+        }
+        catch (Exception ex) when (ConnectorFaults.IsStoreFailure(ex, cancellationToken))
+        {
+            _logger.LogWarning(ex,
+                "[{ConnectorSource}] Could not read which pump settings are stored; publishing no profiles this run",
+                ConnectorSource);
+            RecordFetchFailure(result, SyncDataType.Profiles, activeTypes, failure: ConnectorSyncReason.PublishFailed);
+            return (null, false);
+        }
+
+        var unitKnown = newest is null || !withoutGlucose.Contains(newest);
+        if (!unitKnown)
+            RecordNamedFailure(result, ConnectorSyncReason.GlookoSettingsUnitUnknown,
+                "The glucose unit of the pump settings is not known, so Nocturne did not store the insulin sensitivities "
+                + "and the glucose targets.");
+        else
+            _logger.LogInformation(
+                "[{ConnectorSource}] Left the insulin sensitivities and glucose targets out of {Count} older pump settings whose unit is not known",
+                ConnectorSource, withoutGlucose.Count);
+
+        return ([.. profiles.Where(profile => !withoutGlucose.Contains(profile.Id!)
+            || !profile.Store.Keys.Any(store => stored.Contains(LegacyIdCase.DocumentKey(profile.Id!, store))))], unitKnown);
     }
 
     /// <summary>
@@ -3354,7 +3429,7 @@ public class GlookoConnectorService
             if (!result.HasValue) return null;
 
             var profile = JsonSerializer.Deserialize<GlookoV3UsersResponse>(result.Value.GetRawText());
-            if (profile?.PatientIsAnotherPerson == true)
+            if (context.Config.UseV3Api && profile?.PatientIsAnotherPerson == true)
                 throw new GlookoOtherPatientException();
 
             if (profile?.Account is { } account)

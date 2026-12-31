@@ -6,14 +6,14 @@ using Nocturne.Core.Models;
 namespace Nocturne.API.Services.AppPush;
 
 /// <summary>
-/// Asks the job ledger for runs of <see cref="WidgetPushJob"/> off the upload that brought a reading, so a ledger that is
+/// Asks the job ledger for runs of <see cref="WidgetPushJob"/> and <see cref="LiveActivityPushJob"/> off the upload that brought a reading, so a ledger that is
 /// slow or down does not hold the upload. A site that waits already is not added again.
 /// </summary>
 /// <remarks>
-/// What waits is in memory only. A server that stops, or a request that fails, loses the widgets a refresh that the next
-/// reading asks for again.
+/// What waits is in memory only. A server that stops, or a request that fails, loses a push that the next reading asks for
+/// again.
 /// </remarks>
-internal sealed class WidgetPushRequests(IJobLedger ledger, TimeProvider time, ILogger<WidgetPushRequests> logger)
+internal sealed class AppPushRequests(IJobLedger ledger, TimeProvider time, ILogger<AppPushRequests> logger)
     : BackgroundService
 {
     internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(10);
@@ -37,11 +37,13 @@ internal sealed class WidgetPushRequests(IJobLedger ledger, TimeProvider time, I
             {
                 using var timeout = new CancellationTokenSource(RequestTimeout, time);
                 using var bound = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken, timeout.Token);
-                await ledger.RequestAsync(WidgetPushJob.JobName, tenantId, bound.Token).WaitAsync(bound.Token);
+                // First the one that shows the reading itself.
+                foreach (var job in (string[])[LiveActivityPushJob.JobName, WidgetPushJob.JobName])
+                    await ledger.RequestAsync(job, tenantId, bound.Token).WaitAsync(bound.Token);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
             {
-                logger.LogWarning(ex, "Could not request the widget pushes of tenant {TenantId}; its next reading asks again", tenantId);
+                logger.LogWarning(ex, "Could not request the pushes of tenant {TenantId}; its next reading asks again", tenantId);
             }
         }
     }

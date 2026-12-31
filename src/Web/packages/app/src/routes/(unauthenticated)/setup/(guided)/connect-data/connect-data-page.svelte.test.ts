@@ -6,17 +6,27 @@ import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
 
 const site = vi.hoisted(() => ({
   connectors: [] as { id: string; name: string; isConfigured?: boolean }[],
+  sources: [] as { sourceType: string }[],
+  uploaderSetup: null as { baseUrl: string } | null,
+}));
+vi.mock("$app/navigation", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  goto: vi.fn(() => Promise.resolve()),
+}));
+vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
+  create: vi.fn().mockResolvedValue({ token: "noc_created" }),
 }));
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   getUploaderApps: () => remoteQuery(() => [{ id: "loop", name: "Loop" }]),
-  getUploaderSetup: () => remoteQuery(() => null),
-  getActiveDataSources: () => remoteQuery(() => []),
+  getUploaderSetup: () => remoteQuery(() => site.uploaderSetup),
+  getActiveDataSources: () => remoteQuery(() => site.sources),
   getServicesOverview: () => remoteQuery(() => ({ availableConnectors: site.connectors })),
 }));
 vi.mock("#lib/components/connectors/ConnectorSetup.svelte", async () => ({
   default: (await import("#lib/test-stubs/ConnectorSetupComplete.test-stub.svelte")).default,
 }));
 
+import { goto } from "$app/navigation";
 import { guidePlan } from "#lib/setup-plan/guide-plan.svelte.js";
 import { writePlan } from "#lib/setup-plan/plan-storage.js";
 import ConnectData from "./+page.svelte";
@@ -29,6 +39,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   site.connectors = [];
+  site.sources = [];
+  site.uploaderSetup = null;
   writePlan(null);
   guidePlan.restore();
   appPage.state = {};
@@ -52,6 +64,15 @@ describe("connect data", () => {
     await render(ConnectData);
     await expect.element(page.getByRole("button", { name: "Back to data sources" })).toBeVisible();
     await expect.element(list()).not.toBeInTheDocument();
+  });
+
+  it("goes back to setup from an app that sends data, and says so", async () => {
+    site.sources = [{ sourceType: "loop" }];
+    site.uploaderSetup = { baseUrl: "https://demo.example" };
+    appPage.state = { connectSource: "loop" };
+    await render(ConnectData);
+    await page.getByRole("button", { name: "Back to setup" }).click();
+    expect(goto).toHaveBeenCalledExactlyOnceWith("/setup");
   });
 
   it("shows the list for a source that it does not know", async () => {

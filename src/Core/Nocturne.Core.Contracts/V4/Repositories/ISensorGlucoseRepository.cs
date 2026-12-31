@@ -93,8 +93,14 @@ public interface ISensorGlucoseRepository
     /// </summary>
     Task<int> CountTrustedAsync(DateTime? from, DateTime? to, CancellationToken ct = default);
 
-    /// <summary>When each reading <see cref="CountTrustedAsync"/> counts was taken, in no order.</summary>
-    Task<IReadOnlyList<DateTime>> GetTrustedTimesAsync(DateTime from, DateTime to, CancellationToken ct = default);
+    /// <summary>
+    /// When each reading of the canonical stream with a usable value (<see cref="SensorGlucoseQualityRules.HasUsableValue"/>)
+    /// was taken, in no order.
+    /// </summary>
+    Task<IReadOnlyList<DateTime>> GetUsableTimesAsync(DateTime from, DateTime to, CancellationToken ct = default);
+
+    /// <summary>When the oldest reading <see cref="GetUsableTimesAsync"/> would give was taken, or null without one.</summary>
+    Task<DateTime?> GetFirstUsableTimeAsync(CancellationToken ct = default);
 
     /// <summary>
     /// When each reading of <paramref name="source"/> in [<paramref name="from"/>, <paramref name="to"/>] was taken, in

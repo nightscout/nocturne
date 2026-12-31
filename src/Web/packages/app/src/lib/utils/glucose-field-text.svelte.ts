@@ -35,6 +35,8 @@ export interface GlucoseFieldText {
   /** Stands in for `detail` where the field is too narrow for it. */
   shortDetail: string | null;
   age: string;
+  /** Stands in for `age` in the bar, where a time beside the age has no room. */
+  barAge: string | null;
   disconnected: boolean;
   battery: UploaderBattery | null;
   /** All of the above as one accessible name. */
@@ -101,6 +103,7 @@ const nothing = (word: string, detail = ""): Shown => ({
   detail,
   shortDetail: null,
   age: "",
+  barAge: null,
 });
 
 function withoutValue({ glucose, loading }: GlucoseFieldState): Shown {
@@ -154,6 +157,7 @@ export function glucoseFieldText(state: GlucoseFieldState): GlucoseFieldText {
       // @wc-include
       shortDetail: side && !old ? "Sensor limit" : null,
       age: mills ? (old ? oldReadingAge(mills, now) : readingAge(mills, now)) : "",
+      barAge: old && mills && ageMinutes(mills, now) < DAY_MINUTES ? readingAge(mills, now) : null,
     };
     spoken.push(spokenValue(value, side, units), shown.word, trendText, shown.age);
   }

@@ -43,6 +43,12 @@ export const cardVariants = tv({
       true: "@max-2xl:gap-0 @max-2xl:rounded-none @max-2xl:border-0 @max-2xl:bg-transparent @max-2xl:py-0 @max-2xl:shadow-none",
       false: "",
     },
+    // One of two cards that read as one, with a single line between them, e.g. the dashboard's
+    // widgets and its chart.
+    joins: {
+      next: "overflow-visible rounded-b-none border-b-0 shadow-none",
+      previous: "rounded-t-none",
+    },
   },
   defaultVariants: {
     variant: "default",
@@ -52,6 +58,7 @@ export const cardVariants = tv({
   },
 });
 
+export type CardJoins = VariantProps<typeof cardVariants>["joins"];
 export type CardVariant = VariantProps<typeof cardVariants>["variant"];
 export type CardSize = VariantProps<typeof cardVariants>["size"];
 

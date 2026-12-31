@@ -185,7 +185,7 @@
           class="flex flex-col gap-3 pt-6 @lg:flex-row @lg:items-center @lg:justify-between"
         >
           <div class="flex items-center gap-3">
-            <Clock class="h-5 w-5 text-warning" />
+            <Clock class="h-5 w-5 shrink-0 text-warning" />
             <div>
               <p class="font-medium">
                 {plural(pendingCount, [

@@ -1064,6 +1064,8 @@ public partial class AnalyticsReadScopeGuardTests
         data.PumpLastReportedMills.Should().BeNull();
         data.Reservoir.Should().BeNull();
         data.PumpBatteryPercent.Should().BeNull();
+        data.ReservoirMills.Should().BeNull();
+        data.PumpBatteryPercentMills.Should().BeNull();
         data.PumpBatteryVoltage.Should().BeNull();
         data.LinkBatteryVoltage.Should().BeNull();
         data.TransmitterBatteryPercent.Should().BeNull();
@@ -1097,6 +1099,8 @@ public partial class AnalyticsReadScopeGuardTests
         data.CurrentPumpMode.Should().BeNull();
         data.Reservoir.Should().BeNull();
         data.PumpBatteryPercent.Should().BeNull();
+        data.ReservoirMills.Should().BeNull();
+        data.PumpBatteryPercentMills.Should().BeNull();
         data.PumpBatteryVoltage.Should().BeNull();
         data.SensitivityPercent.Should().BeNull();
     }
@@ -1213,7 +1217,7 @@ public partial class AnalyticsReadScopeGuardTests
 
         var pumps = new Mock<IPumpSnapshotRepository>();
         pumps.Setup(r => r.GetLatestAsync(It.IsAny<DateTime?>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new PumpSnapshot { Reservoir = 42, BatteryPercent = 80, BatteryVoltage = 1.4 });
+            .ReturnsAsync(new PumpSnapshot { Reservoir = 42, BatteryPercent = 80, BatteryVoltage = 1.4, Timestamp = DateTime.UtcNow });
 
         var sensorReports = new Mock<ISensorStateReportRepository>(MockBehavior.Strict);
 
@@ -1233,6 +1237,8 @@ public partial class AnalyticsReadScopeGuardTests
         data.SensitivityPercent.Should().BeNull();
         data.Reservoir.Should().BeNull();
         data.PumpBatteryPercent.Should().BeNull();
+        data.ReservoirMills.Should().BeNull();
+        data.PumpBatteryPercentMills.Should().BeNull();
         data.PumpBatteryVoltage.Should().BeNull();
     }
 

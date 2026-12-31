@@ -139,4 +139,21 @@ describe("DashboardWidgetConfigurator", () => {
     await expect.element(page.getByRole("button", { name: WidgetId.TirChart })).toBeVisible();
     await expect.element(page.getByText("Time in Range", { exact: true })).not.toBeInTheDocument();
   });
+
+  it.each([
+    [[WidgetId.Tdd, WidgetId.BgDelta], true],
+    [[WidgetId.BgDelta, WidgetId.Tdd], false],
+    [[WidgetId.Tdd], false],
+    [[], false],
+  ] as [TopWidgetId[], boolean][])(
+    "says of %j that it joins the chart: %s",
+    async (value, says) => {
+      await render(DashboardWidgetConfigurator, { props: { value } });
+
+      await expect.element(page.getByText("Dashboard widgets")).toBeVisible();
+      expect(
+        page.getByText("In the last place, Current glucose joins the chart.").elements()
+      ).toHaveLength(says ? 1 : 0);
+    }
+  );
 });

@@ -8,6 +8,7 @@
   import * as Card from "#lib/components/ui/card/index.js";
   import { Skeleton } from "#lib/components/ui/skeleton/index.js";
   import { getSetupHub } from "#lib/api/generated/setupHubs.generated.remote.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import { getServicesOverview } from "#lib/api/generated/services.generated.remote.js";
   import { getPatientRelationship } from "#lib/api/generated/tenantSettings.generated.remote.js";
   import { PatientRelationship, SetupHubItemKey, SetupHubItemState } from "#lib/api/index.js";
@@ -42,7 +43,7 @@
   });
   // Only a person with a plan needs to know what is connected.
   const overview = $derived(
-    guidePlan.accepted.size > 0 ? getServicesOverview().current : undefined
+    guidePlan.accepted.size > 0 ? held(getServicesOverview()).current : undefined
   );
   const plannedRows = $derived.by(() => {
     const { marked } = planParts(guidePlan.accepted, {

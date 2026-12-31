@@ -96,6 +96,12 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
+    /// Those of <see cref="GetSentDeletedRowsAsync"/> upstream accepted a document of, and not only one of another record
+    /// that carried the row.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetDeletedRowsWithADocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
     /// The ids among <paramref name="rowIds"/> of live boluses, carbs and bolus calculations that are a connector's as it stored them: no
     /// credential inserted them, no person changed them, and upstream accepted no send of them. A half that an edit adds
     /// to a connector's treatment takes that treatment's source, so the source alone does not tell. The Nightscout
@@ -144,6 +150,20 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
     /// <summary>
+    /// The live rows among <paramref name="rowIds"/> that upstream accepted a document of, and whose dose no other live copy
+    /// has a document of.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetRowsOnlyTheirDocumentHoldsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
+    /// <summary>
+    /// The live copies of each record under <paramref name="keys"/> that was taken back, but for those under a key
+    /// themselves and those beside a copy that the Nightscout connector pulled. The document of the key, if it had one, had
+    /// stayed for them, also for one that left the duplicate group since. It answers for copies a caller's history clamp
+    /// hides too.
+    /// </summary>
+    Task<IReadOnlyList<TakenBackCopy>> GetCopiesOfTakenBackAsync(IReadOnlyCollection<string> keys, CancellationToken ct = default);
+
+    /// <summary>
     /// The key of the document upstream already holds for the stored record <paramref name="recordId"/> under another
     /// name: the legacy id of a live copy the Nightscout connector pulled into its duplicate group, or else, for a record
     /// whose own document upstream accepted no send of, the key of a copy that was taken back while this one still reported it, whose
@@ -152,8 +172,9 @@ public interface IWriteBackSentRecords : IWriteBackSends
     Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default);
 
     /// <summary>
-    /// Whether a live record under <paramref name="key"/> says that a send of Nocturne's under that key was accepted, so
-    /// upstream has a document of its own for it. A record that went in the document of another key does not count.
+    /// Whether a live record under <paramref name="key"/>, its legacy id or else its uuid, says that a send of Nocturne's under
+    /// that key was accepted, so upstream has a document of its own for it. A record that went in the document of another
+    /// key does not count.
     /// </summary>
     Task<bool> IsWrittenOntoAsync(string key, CancellationToken ct = default);
 }
@@ -163,7 +184,36 @@ public interface IWriteBackSentRecords : IWriteBackSends
 /// <param name="HeldLive">
 /// Whether a live treatment row holds that key, so the document is that row's now and is written, not removed.
 /// </param>
-public sealed record DeletedDocument(Guid Row, SentDocument Document, bool HeldLive);
+/// <param name="IsBesideALiveHalf">
+/// Whether a live row holds that key but was never in the document, which went with the deleted half alone.
+/// </param>
+/// <param name="LiveHalfHasNoOther">
+/// Whether that live row had been in the document before, and no other holds its dose
+/// (<see cref="IWriteBackSentRecords.GetRowsOnlyTheirDocumentHoldsAsync"/>).
+/// </param>
+public sealed record DeletedDocument(
+    Guid Row, SentDocument Document, bool HeldLive, bool IsBesideALiveHalf = false, bool LiveHalfHasNoOther = false);
+
+/// <param name="Of">The row under the key.</param>
+/// <param name="Key">The key.</param>
+/// <param name="IsSentAgain">Whether that row is live, so its record was sent again since.</param>
+/// <param name="Row">The live copy of it.</param>
+/// <param name="HadDocument">Whether upstream accepted the document of the row that was taken back.</param>
+/// <param name="HeldIn">What else holds the dose of the copy upstream, once that document is another dose's.</param>
+public sealed record TakenBackCopy(Guid Of, string Key, bool IsSentAgain, Guid Row, bool HadDocument, CopyHeldIn HeldIn);
+
+/// <summary>Where upstream holds a copy of a dose.</summary>
+public enum CopyHeldIn
+{
+    /// <summary>In no document but one that had stayed for it.</summary>
+    NoOther,
+
+    /// <summary>In that of another live copy of it, which need not hold the rest of its meal.</summary>
+    AnotherCopys,
+
+    /// <summary>In its own.</summary>
+    ItsOwn,
+}
 
 /// <summary>A stored record and the documents it goes upstream as.</summary>
 /// <param name="LegacyId">The record's legacy id, which names its rows.</param>

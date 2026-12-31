@@ -242,7 +242,7 @@
   {:else if uiSettingsQuery?.error}
     <Card variant="destructive">
       <CardContent class="flex items-center gap-3 py-6">
-        <AlertCircle class="h-5 w-5 text-destructive" />
+        <AlertCircle class="h-5 w-5 shrink-0 text-destructive" />
         <p class="font-medium">{remoteErrorMessage(uiSettingsQuery.error, settingsLoadFailed())}</p>
       </CardContent>
     </Card>
