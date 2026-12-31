@@ -157,7 +157,7 @@ public class NotificationsControllerTests
             },
         };
         _mockNotificationService
-            .Setup(s => s.GetAdminNotifiesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+            .Setup(s => s.GetAdminNotifiesAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(expectedResponse);
 
         // Act
@@ -170,7 +170,7 @@ public class NotificationsControllerTests
         Assert.Equal(1, response.Message.NotifyCount);
         Assert.Single(response.Message.Notifies);
         _mockNotificationService.Verify(
-            s => s.GetAdminNotifiesAsync(It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+            s => s.GetAdminNotifiesAsync(It.IsAny<bool>(), It.IsAny<CancellationToken>()),
             Times.Once
         );
     }
