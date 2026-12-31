@@ -146,6 +146,31 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
         return [.. intents.Select(ToAlert)];
     }
 
+    /// <summary>The glucose now, in the unit that the person who approved this TV reads, or null when there is none.</summary>
+    public async Task<Glucose?> GlucoseAsync(CancellationToken ct)
+    {
+        using var preferred = await SendAsync(HttpMethod.Get, "/api/v4/user/preferences", null, ct).ConfigureAwait(false);
+        preferred.EnsureSuccessStatusCode();
+        // Someone who never chose a unit sees mg/dL on the site too.
+        var mmol = (await SiteJson.ReadAsync<PreferencesAnswer>(preferred).ConfigureAwait(false)).Preferences?.GlucoseUnits == "mmol";
+
+        using var answer = await SendAsync(HttpMethod.Get, "/api/v4/summary", null, ct).ConfigureAwait(false);
+        answer.EnsureSuccessStatusCode();
+        var summary = await SiteJson.ReadAsync<SummaryAnswer>(answer).ConfigureAwait(false);
+        if (summary.Current is not { } current)
+            return null;
+        var value = current.OutsideSensorRange switch
+        {
+            "Below" => "LOW",
+            "Above" => "HIGH",
+            _ => Glucose.Format(current.Sgv, mmol, current.Direction),
+        };
+        // Its age is told by the clock of the site alone: the one of a TV can be wrong.
+        return new Glucose(
+            value, clock() - TimeSpan.FromMilliseconds(summary.ServerMills - current.Mills),
+            TimeSpan.FromMilliseconds(summary.StaleAfterMills));
+    }
+
     public Task ReportShownAsync(Guid alert, bool soundPlayed, CancellationToken ct) =>
         ReportAsync(alert, "shown", new { soundPlayed }, ct);
 

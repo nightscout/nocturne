@@ -26,8 +26,9 @@
     </ItemGroup>
 
     <ItemGroup>
-        <!-- The repository's one rule for this. Its own project is for a .NET the TV does not have. -->
+        <!-- The repository's one rule for each. Their own projects are for a .NET the TV does not have. -->
         <Compile Include="../../Core/Nocturne.Core.Models/CallerCancellation.cs" Link="CallerCancellation.cs" />
+        <Compile Include="../../Core/Nocturne.Core.Constants/GlucoseConstants.cs" Link="GlucoseConstants.cs" />
     </ItemGroup>
 
 </Project>

@@ -45,6 +45,17 @@ public class SetupTests : IDisposable
         }
     }
 
+    [Theory]
+    [InlineData(true, "6.7 mmol/L, just now", "6.7 mmol/L, just now")]
+    [InlineData(true, null, "Connected")]
+    [InlineData(false, "6.7 mmol/L, just now", "No contact")]
+    public void A_person_shows_their_glucose_only_while_their_site_answers(bool inContact, string? glucose, string shown)
+    {
+        _actions.Followed.Add(new FollowedPerson(Guid.NewGuid(), "Alex", inContact, glucose));
+
+        _setup.View.Rows.Should().Contain(r => r.Label == "Alex" && r.Value == shown);
+    }
+
     private sealed class Actions : ISetupActions
     {
         public List<FollowedPerson> Followed { get; } = [];

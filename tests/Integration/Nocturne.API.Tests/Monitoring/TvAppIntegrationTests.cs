@@ -211,6 +211,25 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
             .Should().ContainSingle().Which.RevokedAt.Should().NotBeNull();
     }
 
+    [Fact]
+    public async Task A_TV_shows_the_glucose_in_the_unit_of_the_member_who_approved_it()
+    {
+        var client = await ConnectAsync(mayAcknowledge: false);
+        (await client.GlucoseAsync(CancellationToken.None)).Should().BeNull();
+        using var owner = AuthTestHelpers.CreateBearerClient(Fixture, _session);
+        var at = DateTimeOffset.UtcNow.AddMinutes(-3);
+        (await owner.PostAsJsonAsync("/api/v1/entries", new[]
+        {
+            new { type = "sgv", sgv = 121, direction = "FortyFiveUp", date = at.ToUnixTimeMilliseconds(), dateString = at.UtcDateTime.ToString("o") },
+        })).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        async Task<string?> Shown() => (await client.GlucoseAsync(CancellationToken.None))?.Text(DateTimeOffset.UtcNow);
+        (await Shown()).Should().Be("121 mg/dL \u279A, 3 min ago");
+        (await owner.PatchAsJsonAsync("/api/v4/user/preferences", new { preferences = new { glucoseUnits = "mmol" } }))
+            .StatusCode.Should().Be(HttpStatusCode.OK);
+        (await Shown()).Should().Be("6.7 mmol/L \u279A, 3 min ago");
+    }
+
     /// <summary>Connects a TV with the code flow, approved by the owner.</summary>
     private async Task<SiteClient> ConnectAsync(bool mayAcknowledge)
     {

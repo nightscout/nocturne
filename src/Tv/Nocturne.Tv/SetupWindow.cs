@@ -27,6 +27,8 @@ internal sealed class SetupWindow
         };
     }
 
+    public bool IsOpen => _open;
+
     /// <summary>Brings the app's screen to the front.</summary>
     public void Open()
     {
@@ -135,10 +137,10 @@ internal sealed class SetupWindow
     {
         var view = Look.Box(160, y, 1100, 88, selected ? Look.Selected : Look.Row, 20);
         var color = selected ? Look.OnSelected : Look.Text;
-        view.Add(Look.Line(row.Label, 32, 0, row.Value is null ? 1036 : 600, 88, 38, color, selected));
+        view.Add(Look.Line(row.Label, 32, 0, row.Value is null ? 1036 : 430, 88, 38, color, selected));
         if (row.Value is { } value)
         {
-            var label = Look.Line(value, 640, 0, 428, 88, 34, selected ? Look.OnSelected : Look.Muted);
+            var label = Look.Line(value, 480, 0, 588, 88, 34, selected ? Look.OnSelected : Look.Muted);
             label.HorizontalAlignment = HorizontalAlignment.End;
             view.Add(label);
         }

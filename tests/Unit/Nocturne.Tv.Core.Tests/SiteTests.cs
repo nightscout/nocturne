@@ -400,6 +400,43 @@ public class SiteTests
         tries.Keys.Should().BeEquivalentTo("POST /hubs/data/negotiate", "POST /hubs/alerts/negotiate");
     }
 
+    private void Site_glucose(object? current, string? units = null)
+    {
+        _site.Answers["/api/v4/user/preferences"] = _ => (HttpStatusCode.OK, new { preferences = new { glucoseUnits = units } });
+        _site.Answers["/api/v4/summary"] = _ => (HttpStatusCode.OK, new { current, staleAfterMills = 720_000, serverMills = 10_000_000 });
+    }
+
+    [Theory]
+    [InlineData("mmol", "FortyFiveUp", null, "6.7 mmol/L \u279A")]
+    [InlineData("mg/dl", "DoubleDown", null, "121 mg/dL \u2193\u2193")]
+    [InlineData(null, "NotComputable", null, "121 mg/dL")]
+    [InlineData("mmol", "Flat", "Below", "LOW")]
+    [InlineData("mg/dl", "Flat", "Above", "HIGH")]
+    public async Task The_glucose_is_in_the_unit_of_the_person_who_approved_the_TV(string? units, string direction, string? outside, string shown)
+    {
+        Site_glucose(new { sgv = 121.0, direction, mills = 9_820_000, outsideSensorRange = outside }, units);
+
+        // The clock of this TV is years from the one of the site.
+        (await Client().GlucoseAsync(default))!.Text(_now).Should().Be($"{shown}, 3 min ago");
+    }
+
+    [Fact]
+    public async Task A_site_without_a_reading_has_no_glucose()
+    {
+        Site_glucose(current: null);
+
+        (await Client().GlucoseAsync(default)).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_glucose_whose_unit_is_not_known_is_not_shown_in_another_one()
+    {
+        Site_glucose(new { sgv = 121.0, direction = "Flat", mills = 9_820_000 });
+        _site.Answers["/api/v4/user/preferences"] = _ => (HttpStatusCode.InternalServerError, null);
+
+        await Client().Invoking(c => c.GlucoseAsync(default)).Should().ThrowAsync<HttpRequestException>();
+    }
+
     [Fact]
     public void A_link_does_not_print_its_token()
     {

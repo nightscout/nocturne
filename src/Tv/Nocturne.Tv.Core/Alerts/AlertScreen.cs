@@ -84,7 +84,15 @@ public sealed class AlertScreen(AlertScreenSettings settings)
 
     /// <summary>The people the TV follows, and whether it has contact with the site of each.</summary>
     public IReadOnlyList<FollowedPerson> People(DateTimeOffset now) =>
-        [.. _people.Select(p => new FollowedPerson(p.Key, p.Value.Name, p.Value.Heard && !IsStale(p.Value, now)))];
+        [.. _people.Select(p => new FollowedPerson(
+            p.Key, p.Value.Name, p.Value.Heard && !IsStale(p.Value, now), p.Value.Glucose?.Text(now)))];
+
+    /// <summary>Takes over the glucose of a person, null when their site has none.</summary>
+    public void UpdateGlucose(Guid person, Glucose? glucose)
+    {
+        if (_people.TryGetValue(person, out var known))
+            known.Glucose = glucose;
+    }
 
     /// <summary>Stops following a person and takes their alerts off the screen.</summary>
     public void Unfollow(Guid person) => _people.Remove(person);
@@ -380,6 +388,7 @@ public sealed class AlertScreen(AlertScreenSettings settings)
         public required DateTimeOffset LastContact { get; set; }
         public DateTimeOffset AskedAt { get; set; } = DateTimeOffset.MinValue;
         public bool Heard { get; set; }
+        public Glucose? Glucose { get; set; }
         public Dictionary<Guid, Tracked> Alerts { get; } = [];
 
         /// <summary>What was hidden before the app started, until the site first says which alerts are still active.</summary>

@@ -20,6 +20,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private const uint TickMilliseconds = 50;
 
     private static readonly TimeSpan SaveAgainEvery = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan ReadGlucoseEvery = TimeSpan.FromMinutes(1);
 
     private readonly ConcurrentQueue<Action> _posted = new();
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
@@ -31,6 +32,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     private SetupWindow _setup = null!;
     private Timer _tick = null!;
     private DateTimeOffset _saveAgainAt;
+    private DateTimeOffset _readGlucoseAt;
     private bool _displayOn = true;
 
     /// <summary>Whether the stored links are followed. They are not yet when the storage failed as the app started.</summary>
@@ -70,6 +72,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     {
         base.OnAppControlReceived(e);
         _setup.Open();
+        _readGlucoseAt = Now;
     }
 
     protected override void OnTerminate()
@@ -91,6 +94,13 @@ internal sealed class TvApp : NUIApplication, ISetupActions
         {
             _saveAgainAt = Now + SaveAgainEvery;
             Guard("Storage", SaveAgain);
+        }
+
+        // Only the app's own screen shows it.
+        if (_setup.IsOpen && Now >= _readGlucoseAt)
+        {
+            _readGlucoseAt = Now + ReadGlucoseEvery;
+            Guard("Glucose", _follower.ReadGlucose);
         }
     }
 
@@ -214,6 +224,7 @@ internal sealed class TvApp : NUIApplication, ISetupActions
     {
         _storage.Save(link);
         StartFollowing(link);
+        _readGlucoseAt = Now;
     }
 
     void ISetupActions.Abandon(SiteLink link) => _ = SitePairing.EndAsync(_http, link);

@@ -135,7 +135,7 @@ public sealed class SetupScreen
         var settings = _actions.Settings;
         List<(SetupRow, Action)> rows =
         [
-            .. people.Select(p => (new SetupRow(p.Name, p.InContact ? "Connected" : "No contact"), (Action)(() => Go(() => PersonPage(p.Person))))),
+            .. people.Select(p => (new SetupRow(p.Name, p.InContact ? p.Glucose ?? "Connected" : "No contact"), (Action)(() => Go(() => PersonPage(p.Person))))),
         ];
         if (people.Count < MostPeople)
             rows.Add((new SetupRow(people.Count == 0 ? "Connect to Nocturne" : "Add a person"), () => Go(() => AddressPage(null, ""))));
@@ -161,7 +161,10 @@ public sealed class SetupScreen
     {
         if (_actions.People.FirstOrDefault(p => p.Person == person) is not { } followed)
             return Message("Disconnected", "The TV no longer shows alerts for this person.");
-        return new Page(followed.Name, followed.InContact ? "Connected" : "No contact with Nocturne. The TV keeps trying.",
+        return new Page(followed.Name, 
+            !followed.InContact ? "No contact with Nocturne. The TV keeps trying."
+                : followed.Glucose is { } glucose ? $"Connected. Glucose: {glucose}."
+                : "Connected. There is no recent glucose to show.",
         [
             (new SetupRow("Change name"), () => Go(() => NamePage(followed))),
             (new SetupRow("Disconnect"), () => Go(() => DisconnectPage(followed))),

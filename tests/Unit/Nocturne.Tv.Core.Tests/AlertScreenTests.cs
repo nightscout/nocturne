@@ -40,6 +40,22 @@ public class AlertScreenTests
     private static IEnumerable<AlertKey> CardsOf(ScreenView view) => view.Cards.Select(c => c.Alert.Key);
 
     [Fact]
+    public void A_glucose_shows_its_age_and_goes_when_it_is_too_old_to_be_current()
+    {
+        string? Shown() => _screen.People(_now).Single().Glucose;
+        Shown().Should().BeNull();
+
+        _screen.UpdateGlucose(Alex, new Glucose("6.7 mmol/L", Start, TimeSpan.FromMinutes(12)));
+        _screen.UpdateGlucose(Sam, new Glucose("5.0 mmol/L", Start, TimeSpan.FromMinutes(12)));
+
+        Shown().Should().Be("6.7 mmol/L, just now");
+        _now = Start.AddMinutes(12);
+        Shown().Should().Be("6.7 mmol/L, 12 min ago");
+        _now = _now.AddSeconds(1);
+        Shown().Should().BeNull();
+    }
+
+    [Fact]
     public void A_critical_alert_takes_the_remote_for_a_minute_and_then_stays_as_a_pill_until_it_ends()
     {
         var alert = Alert();

@@ -122,6 +122,31 @@ internal sealed record AcknowledgementAnswer : IReadFromJson
     public string? Outcome { get; init; }
 }
 
+internal sealed record PreferencesAnswer : IReadFromJson
+{
+    public DisplayPreferences? Preferences { get; init; }
+}
+
+internal sealed record DisplayPreferences : IReadFromJson
+{
+    public string? GlucoseUnits { get; init; }
+}
+
+internal sealed record SummaryAnswer : IReadFromJson
+{
+    public GlucoseNow? Current { get; init; }
+    public long StaleAfterMills { get; init; }
+    public long ServerMills { get; init; }
+}
+
+internal sealed record GlucoseNow : IReadFromJson
+{
+    public double Sgv { get; init; }
+    public string? Direction { get; init; }
+    public long Mills { get; init; }
+    public string? OutsideSensorRange { get; init; }
+}
+
 internal sealed record DeviceIntent : IReadFromJson
 {
     public string Intent { get; init; } = "";

@@ -54,6 +54,30 @@ public sealed class AlertFollower(
             followed.Signal.Change();
     }
 
+    /// <summary>Reads the glucose of everyone. One that fails leaves the last one, which goes when it is too old.</summary>
+    public void ReadGlucose()
+    {
+        foreach (var (person, followed) in _followed.Select(f => (f.Key, f.Value)))
+            _ = ReadGlucoseAsync(person, followed.Client, followed.Stop.Token);
+    }
+
+    private async Task ReadGlucoseAsync(Guid person, SiteClient client, CancellationToken ct)
+    {
+        try
+        {
+            var glucose = await client.GlucoseAsync(ct).ConfigureAwait(false);
+            post(() =>
+            {
+                if (!ct.IsCancellationRequested)
+                    screen.UpdateGlucose(person, glucose);
+            });
+        }
+        catch (Exception)
+        {
+            // Whether the site answers at all, and whether the link ended, is for the read of the alerts to say.
+        }
+    }
+
     /// <summary>Stops following a person and removes everything the TV keeps about them.</summary>
     public async Task DisconnectAsync(Guid person)
     {
