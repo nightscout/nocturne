@@ -37,7 +37,8 @@ public sealed record CareLinkLevelReading(
 /// A real change happened somewhere between the two readings and is dated at the first: that time
 /// does not move when the same change is offered again, and it can only make the new consumable
 /// read older than it is. A rise seen across a longer gap (<see cref="MaxGap"/>) records nothing,
-/// and the tracker then runs over and asks for the change to be entered. How large a rise must be
+/// and the tracker then runs over and asks for the change to be entered. After zeros the first reading
+/// is the last zero, and a change made during them reads younger than it is. How large a rise must be
 /// to rule out one that is not a change is each spec's own assumption.
 /// </remarks>
 public sealed class CareLinkLevelRise
@@ -89,7 +90,7 @@ public sealed class CareLinkLevelRise
 
     /// <summary>A reservoir fitted or refilled.</summary>
     /// <remarks>
-    /// Zero is no reading, also because a pump reports it while it rewinds in the middle of a change.
+    /// Zero is no reading: it can be a gap, and a pump reports it while it rewinds in the middle of a change.
     /// The level before the reservoir ran out stays remembered, so its refill is still a rise.
     /// </remarks>
     public static readonly CareLinkLevelRise Reservoir = new(
@@ -196,15 +197,14 @@ public sealed class CareLinkLevelRise
 
     /// <summary>
     /// The reading to remember in place of <paramref name="previous"/>, or null to keep that one. A zero is
-    /// kept only with the level it fell from: after a gap longer than <see cref="MaxGap"/> it cannot say
-    /// when a change happened.
+    /// remembered only with the level it fell from, since no rise can be measured without it.
     /// </summary>
     public CareLinkLevelReading? Next(CareLinkLevelReading? previous, CareLinkLevelReading current)
     {
         var samePump = previous is not null && SamePump(previous, current);
         if (current.Level == 0)
         {
-            if (!samePump || previous!.LastLevelAboveZero is not { } before || !IsCloseEnough(previous, current))
+            if (!samePump || previous!.LastLevelAboveZero is not { } before)
                 return null;
 
             current = current with { LevelBeforeZero = before };
@@ -229,8 +229,11 @@ public sealed class CareLinkLevelRise
             || !SamePump(previous, current)
             || previous.LastLevelAboveZero is not { } before
             || current.Level - before < _minimumRise
-            || current.Level < _minimumLevelAfterRise
-            || !IsCloseEnough(previous, current))
+            || current.Level < _minimumLevelAfterRise)
+            return null;
+
+        var gapMs = current.ObservedAtMills - previous.ObservedAtMills;
+        if (gapMs <= 0 || gapMs > MaxGap.TotalMilliseconds)
             return null;
 
         var key = LegacyIds.Of(_legacyIdKind, previous.ObservedAtMills);
@@ -244,12 +247,6 @@ public sealed class CareLinkLevelRise
             IsInferred = true,
             LatestPossibleMills = current.ObservedAtMills,
         };
-    }
-
-    private static bool IsCloseEnough(CareLinkLevelReading previous, CareLinkLevelReading current)
-    {
-        var gapMs = current.ObservedAtMills - previous.ObservedAtMills;
-        return gapMs > 0 && gapMs <= MaxGap.TotalMilliseconds;
     }
 
     private static bool SamePump(CareLinkLevelReading a, CareLinkLevelReading b) =>

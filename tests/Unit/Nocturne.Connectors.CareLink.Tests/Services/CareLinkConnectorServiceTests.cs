@@ -1191,18 +1191,28 @@ public partial class CareLinkConnectorServiceTests
     public async Task SyncDataAsync_WhenTheBatteryIsReplacedAfterAGapThatReadZero_PublishesOnlyTheRealChange() =>
         (await BatteryChangeMinutesAsync((0, 75), (5, 0), (10, 75), (15, 50), (20, 100))).Should().Equal(15);
 
+    [Fact]
+    public async Task SyncDataAsync_WhenTheFirstReadingsAreZero_PublishesNothing() =>
+        (await BatteryChangeMinutesAsync((0, 0), (5, 0), (10, 100), (15, 100))).Should().BeEmpty();
+
     /// <summary>
-    /// The zero says nothing of when, or whether, the cell was replaced when no level was seen shortly before it.
+    /// Uploads that stop for hours before the zeros or among them: the level before says whether the cell was
+    /// replaced, and the last zero says when.
     /// </summary>
     [Theory]
-    [InlineData(null, 0)]
-    [InlineData(25, 61)]
-    public async Task SyncDataAsync_WhenNoLevelWasSeenShortlyBeforeTheZero_PublishesNothing(int? before, int zeroAt)
+    [InlineData(25, true)]
+    [InlineData(100, false)]
+    public async Task SyncDataAsync_WhenTheUploadsStopAroundTheZeros_StillComparesWithTheLevelBeforeThem(int before, bool changed)
     {
-        (int, int)[] uploads = [(zeroAt, 0), (zeroAt + 5, 0), (zeroAt + 10, 100), (zeroAt + 15, 100)];
+        long[] expected = changed ? [300] : [];
 
-        (await BatteryChangeMinutesAsync(before is { } level ? [(0, level), .. uploads] : uploads)).Should().BeEmpty();
+        (await BatteryChangeMinutesAsync((0, before), (300, 0), (305, 100))).Should().Equal(expected);
+        (await BatteryChangeMinutesAsync((0, before), (5, 0), (300, 0), (305, 100))).Should().Equal(expected);
     }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheUploadsStopBetweenTheLastZeroAndTheHighReading_PublishesNothing() =>
+        (await BatteryChangeMinutesAsync((0, 25), (5, 0), (66, 100), (70, 100))).Should().BeEmpty();
 
     /// <summary>The state is written only after the change, so a change that failed is offered again as itself.</summary>
     [Fact]
