@@ -966,8 +966,8 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
             await LinkAsync("bolus", row, other);
         if (beside == "a pulled dose")
         {
-            await using var db = Context();
-            await db.LinkedRecords.Where(l => l.RecordId == other.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.DataSource, DataSources.NightscoutConnector));
+            await using var linked = Context();
+            await linked.LinkedRecords.Where(l => l.RecordId == other.Id).ExecuteUpdateAsync(u => u.SetProperty(l => l.DataSource, DataSources.NightscoutConnector));
         }
 
         var carbs = new CarbIntakeEntity
@@ -976,7 +976,8 @@ public class WriteBackSentStampPostgresTests(WriteBackSentStampPostgresTests.Dat
             WriteBackSentFingerprint = $"{Sent} {WriteBackFingerprint.UnsentHalf}",
         };
         await StoreAsync(carbs);
-        await DeleteAsync(carbs, byPerson: true);
+        await using (var db = Context())
+            await db.CarbIntakes.Where(c => c.Id == carbs.Id).ExecuteUpdateAsync(u => u.SetProperty(c => c.DeletedAt, Now.UtcDateTime));
 
         (await DeletedAsync(carbs)).Should().ContainSingle().Which.LiveHalfHasNoOther.Should().Be(alone);
     }

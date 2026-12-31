@@ -214,6 +214,24 @@ public class TreatmentWriteBackSentRecordTests
         edited.LegacyId.Should().Be(Key, "the announced treatment is not changed");
     }
 
+    /// <summary>The document of the meal's own holds its old carbs, so the edit goes there while Nightscout has it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnEditOfARecordWithADocumentOfItsOwn_LeavesAPulledCopyAlone_WhileUpstreamHasThatDocument(bool isThere)
+    {
+        const string pulled = "5f00000000000000000000a1";
+        var upstream = new PreBolusSplittingNightscout();
+        if (isThere)
+            upstream.Post(JsonNode.Parse($$"""[{"_id":"{{Key}}","eventType":"Meal Bolus","created_at":"{{At}}","insulin":2,"carbs":20}]""")!.AsArray());
+
+        await Sink(upstream, pulled, records => records
+            .Setup(r => r.GetRowsWithADocumentAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HashSet<Guid> { RecordId })).OnUpdatedAsync(Meal(preBolus: null));
+
+        _recorded.Should().ContainSingle().Which.LegacyId.Should().Be(isThere ? Key : pulled);
+    }
+
     private static string FingerprintOfServed(PreBolusSplittingNightscout upstream) =>
         FingerprintOf(JsonNode.Parse(upstream.Served())!.AsArray().Single()!.AsObject());
 
