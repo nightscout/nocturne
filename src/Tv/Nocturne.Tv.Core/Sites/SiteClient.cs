@@ -23,6 +23,13 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
     private (string Token, DateTimeOffset ExpiresAt)? _access;
     private (Guid Id, DateTimeOffset RegisterAgainAt)? _device;
     private bool _forgotten;
+    private int _refusals;
+
+    /// <summary>
+    /// How many reads in a row the site refuses with a new token before the link counts as ended. It is about a
+    /// minute of them.
+    /// </summary>
+    public const int RefusalsThatEndIt = 5;
 
     public SiteLink Link => _link;
 
@@ -191,10 +198,14 @@ public sealed class SiteClient(HttpClient http, SiteLink link, ISiteLinkStore st
 
     /// <summary>
     /// The person who approved this TV can lose the right to see the alerts while the site still renews its
-    /// access. The code tells that refusal from one of a proxy on the way.
+    /// access. The code tells that refusal from one of a proxy on the way. Once a membership is over the site
+    /// refuses even the tokens it just issued, without a code, so there only refusals in a row count.
     /// </summary>
-    private static async Task EnsureMayShowAsync(HttpResponseMessage answer)
+    private async Task EnsureMayShowAsync(HttpResponseMessage answer)
     {
+        _refusals = answer.StatusCode == HttpStatusCode.Unauthorized ? _refusals + 1 : 0;
+        if (_refusals >= RefusalsThatEndIt)
+            throw new SiteLinkEndedException();
         if (answer.StatusCode == HttpStatusCode.Forbidden && await SiteJson.ProblemCodeOf(answer).ConfigureAwait(false) == "missing_scope")
             throw new SiteLinkEndedException();
         answer.EnsureSuccessStatusCode();

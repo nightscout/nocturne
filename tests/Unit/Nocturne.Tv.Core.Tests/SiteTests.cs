@@ -178,6 +178,28 @@ public class SiteTests
     }
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_site_that_keeps_refusing_new_tokens_ends_the_link_unless_it_answers_in_between(bool answersOnce)
+    {
+        var refuses = true;
+        _site.Answers[IntentsPath] = _ => refuses ? (HttpStatusCode.Unauthorized, null) : (HttpStatusCode.OK, Array.Empty<object>());
+        var client = Client();
+        for (var i = 1; i < SiteClient.RefusalsThatEndIt; i++)
+            await client.Awaiting(c => c.ActiveAsync(CancellationToken.None)).Should().ThrowAsync<HttpRequestException>();
+        if (answersOnce)
+        {
+            refuses = false;
+            await client.ActiveAsync(CancellationToken.None);
+            refuses = true;
+        }
+
+        var next = await Record.ExceptionAsync(() => client.ActiveAsync(CancellationToken.None));
+
+        next.Should().BeOfType(answersOnce ? typeof(HttpRequestException) : typeof(SiteLinkEndedException));
+    }
+
+    [Theory]
     [InlineData("before it asked for anything")]
     [InlineData("after its access ran out")]
     [InlineData("while the site does not answer")]

@@ -160,6 +160,27 @@ public class TvAppIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutpu
     }
 
     [Fact]
+    public async Task A_TV_whose_member_had_access_until_a_date_ends_its_link_after_it()
+    {
+        await using var conn = await OpenPostgresAsync();
+        var (member, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(
+            conn, _tenantId, "TV Sitter", [Scope.GlucoseRead, Scope.AlertsRead, Scope.DeviceNotify]);
+        var (_, link) = await PairAsync(await AuthTestHelpers.IssueSessionTokenAsync(Fixture, member), mayAcknowledge: false);
+        var client = new SiteClient(_http, link!, _links, () => DateTimeOffset.UtcNow);
+        await client.ActiveAsync(CancellationToken.None);
+
+        await using (var db = Fixture.CreateDbContext(_tenantId))
+        {
+            (await db.TenantMembers.IgnoreQueryFilters().Where(m => m.TenantId == _tenantId && m.SubjectId == member)
+                .ExecuteUpdateAsync(set => set.SetProperty(m => m.AccessEndsAt, DateTime.UtcNow.AddMinutes(-1)))).Should().Be(1);
+        }
+
+        for (var i = 1; i < SiteClient.RefusalsThatEndIt; i++)
+            await client.Invoking(c => c.ActiveAsync(CancellationToken.None)).Should().ThrowAsync<HttpRequestException>();
+        await client.Invoking(c => c.ActiveAsync(CancellationToken.None)).Should().ThrowAsync<SiteLinkEndedException>();
+    }
+
+    [Fact]
     public async Task A_TV_asked_to_acknowledge_connects_without_it_when_its_member_may_only_see_alerts()
     {
         await using var conn = await OpenPostgresAsync();
