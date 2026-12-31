@@ -105,6 +105,18 @@ public class AlertRuleChannelWriterTests
     private static CreateAlertRuleChannelRequest Webhook(string destination) =>
         new() { ChannelType = ChannelType.Webhook, Destination = destination };
 
+    [Theory]
+    [InlineData(ChannelType.TelegramDm)]
+    [InlineData(ChannelType.InApp)]
+    [InlineData(ChannelType.DeviceAction)]
+    [InlineData(ChannelType.WhatsAppDm)]
+    public async Task A_refused_destination_is_not_quoted_in_the_refusal(ChannelType type)
+    {
+        var refusal = await RefusalOf(new CreateAlertRuleChannelRequest { ChannelType = type, Destination = "s3cret\ntopic" });
+
+        refusal.Should().Contain("destination must be").And.EndWith(".").And.NotContain("s3cret").And.NotContain("topic");
+    }
+
     [Fact]
     public async Task A_rule_holds_its_most_channels_and_no_more()
     {

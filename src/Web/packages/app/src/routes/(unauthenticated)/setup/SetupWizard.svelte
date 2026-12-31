@@ -748,8 +748,8 @@
   // deliberate action after the user connects their source) rather than auto-firing inside the
   // progress view, so it runs in the onboarding tenant's own request context.
 
-  // startOrResumeMigration reuses an import that is running or that finished, so a failed one is
-  // replaced rather than watched again.
+  // startOrResumeMigration reuses an import that is running or that copied something, so any other
+  // is replaced rather than watched again.
   async function startImport() {
     if (path !== "migration" || !nightscoutConnected) return;
     try {

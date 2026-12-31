@@ -53,7 +53,7 @@ public class AlertDeliveryTimeoutTests
     {
         var sender = WebhookTestHarness.Sender(new AnswersWithABodyThatFails());
 
-        var failures = await sender.SendAsync([WebhookTestHarness.Url], "{}", null, CancellationToken.None);
+        var failures = await sender.SendAsync([WebhookTestHarness.Url], "{}", null, "a test", CancellationToken.None);
 
         failures.Should().BeEmpty();
     }
@@ -81,7 +81,7 @@ public class AlertDeliveryTimeoutTests
     {
         var sender = WebhookTestHarness.Sender(new NeverAnswers(), ShortLimit);
 
-        var failures = await sender.SendAsync([WebhookTestHarness.Url], "{}", null, CancellationToken.None);
+        var failures = await sender.SendAsync([WebhookTestHarness.Url], "{}", null, "a test", CancellationToken.None);
 
         failures.Should().Equal(WebhookTestHarness.Url);
     }
@@ -93,7 +93,7 @@ public class AlertDeliveryTimeoutTests
         var sender = WebhookTestHarness.Sender(handler);
         using var cts = new CancellationTokenSource();
 
-        var send = sender.SendAsync([WebhookTestHarness.Url], "{}", null, cts.Token);
+        var send = sender.SendAsync([WebhookTestHarness.Url], "{}", null, "a test", cts.Token);
         await handler.Started;
         await cts.CancelAsync();
 
@@ -108,7 +108,7 @@ public class AlertDeliveryTimeoutTests
         var handler = new Scripted(refuse: Refused);
         var sender = WebhookTestHarness.Sender(handler);
 
-        var failures = await sender.SendAsync([Refused, Answers], "{}", null, CancellationToken.None);
+        var failures = await sender.SendAsync([Refused, Answers], "{}", null, "a test", CancellationToken.None);
 
         failures.Should().Equal(Refused);
         handler.Requested.Should().BeEquivalentTo([Refused, Answers]);
@@ -122,7 +122,7 @@ public class AlertDeliveryTimeoutTests
         var handler = new Scripted(hang: urls);
         var sender = WebhookTestHarness.Sender(handler, timeProvider: clock);
 
-        var send = sender.SendAsync(urls, "{}", null, CancellationToken.None);
+        var send = sender.SendAsync(urls, "{}", null, "a test", CancellationToken.None);
         await handler.AllHanging.WaitAsync(Eventually.DefaultPatience);
         clock.Advance(AlertDeliveryClient.Timeout);
 
@@ -139,7 +139,7 @@ public class AlertDeliveryTimeoutTests
         var handler = new Scripted(refuse: Refused, hang: [Silent]);
         var sender = WebhookTestHarness.Sender(handler, timeProvider: clock);
 
-        var send = sender.SendAsync([Silent, Answers, Refused], "{}", null, CancellationToken.None);
+        var send = sender.SendAsync([Silent, Answers, Refused], "{}", null, "a test", CancellationToken.None);
         await handler.AllHanging.WaitAsync(Eventually.DefaultPatience);
         clock.Advance(AlertDeliveryClient.Timeout);
 
@@ -165,7 +165,7 @@ public class AlertDeliveryTimeoutTests
                 return [];
             });
 
-        var send = sender.SendAsync([Unresolvable, Answers], "{}", null, CancellationToken.None);
+        var send = sender.SendAsync([Unresolvable, Answers], "{}", null, "a test", CancellationToken.None);
         await resolverStarted.Task;
         send.IsCompleted.Should().BeFalse("the resolver has not answered and the limit has not passed");
         clock.Advance(AlertDeliveryClient.Timeout);

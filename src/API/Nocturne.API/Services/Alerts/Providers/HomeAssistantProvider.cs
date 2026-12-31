@@ -43,8 +43,8 @@ internal sealed class HomeAssistantProvider(
             .SendEventAsync(HubEvent.AlertDispatch, new object[] { payload }, ct);
 
         logger.LogDebug(
-            "HA alert dispatched to instance {Destination} for alert instance {InstanceId}, connected: {Connected}",
-            destination, payload.InstanceId, connected);
+            "HA alert dispatched for alert instance {InstanceId}, connected: {Connected}",
+            payload.InstanceId, connected);
 
         return connected;
     }
