@@ -19,12 +19,6 @@ public partial class NightscoutConnectorServiceBase<TConfig>
     private const string AapsSettingsPath = "/api/v3/settings/aaps?fields=app,signed,srvModified,isValid";
 
     /// <summary>
-    ///     Whether the source makes access tokens. One that does not cannot be asked for these settings, so the person is
-    ///     not told to get a token there.
-    /// </summary>
-    protected virtual bool GivesAccessTokens => true;
-
-    /// <summary>
     ///     Adds the configuration AAPS 4.0 wrote to the site to the history, and keeps why the site gives none
     ///     (<see cref="ConnectorAapsSettings"/>). AAPS 3.4 sends it in its device statuses.
     /// </summary>
@@ -43,8 +37,7 @@ public partial class NightscoutConnectorServiceBase<TConfig>
 
         if (NightscoutAccessToken.Of(address, config.ApiSecret) is not { } accessToken)
         {
-            await RememberAapsSettingsAsync(
-                uploaded, GivesAccessTokens ? AapsSettingsNotPermitted.NoToken : null, cancellationToken);
+            await RememberAapsSettingsAsync(uploaded, AapsSettingsNotPermitted.NoToken, cancellationToken);
             return;
         }
 

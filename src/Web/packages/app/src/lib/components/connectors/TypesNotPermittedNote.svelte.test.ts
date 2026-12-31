@@ -23,20 +23,35 @@ describe("TypesNotPermittedNote", () => {
   });
 
   it.each([
-    [AapsSettingsNotPermitted.NoToken, /this connector has none/, /Add a new subject with the role "readable"/],
-    [AapsSettingsNotPermitted.TokenRefused, /does not accept the access token/, /replace the old access token/],
-    [AapsSettingsNotPermitted.TokenLacksRight, /has no right to read the settings of AAPS 4/, /add the role "readable" to the subject/],
-  ])("says what is missing for %s, and the steps where they fit", async (aapsSettings, cause, steps) => {
-    const { rerender } = await render(TypesNotPermittedNote, { types: [], aapsSettings });
+    [
+      AapsSettingsNotPermitted.NoToken,
+      /this connector has none/,
+      /Add a new subject with the role "readable"/,
+    ],
+    [
+      AapsSettingsNotPermitted.TokenRefused,
+      /does not accept the access token/,
+      /replace the old access token/,
+    ],
+    [
+      AapsSettingsNotPermitted.TokenLacksRight,
+      /has no right to read the settings of AAPS 4/,
+      /add the role "readable" to the subject/,
+    ],
+  ])(
+    "says what is missing for %s, and the steps where they fit",
+    async (aapsSettings, cause, steps) => {
+      const { rerender } = await render(TypesNotPermittedNote, { types: [], aapsSettings });
 
-    await expect.element(page.getByText(cause)).toBeVisible();
-    await expect.element(page.getByText(/cannot show the AAPS setup/)).toBeVisible();
-    expect(page.getByText(/Admin Tools/).elements()).toHaveLength(0);
+      await expect.element(page.getByText(cause)).toBeVisible();
+      await expect.element(page.getByText(/cannot show the AAPS setup/)).toBeVisible();
+      expect(page.getByText(/Admin Tools/).elements()).toHaveLength(0);
 
-    await rerender({ types: [], aapsSettings, showSteps: true });
+      await rerender({ types: [], aapsSettings, showSteps: true });
 
-    await expect.element(page.getByText(steps)).toBeVisible();
-  });
+      await expect.element(page.getByText(steps)).toBeVisible();
+    }
+  );
 
   it("shows nothing for a connection that reads every type", async () => {
     const { container } = await render(TypesNotPermittedNote, { types: undefined });

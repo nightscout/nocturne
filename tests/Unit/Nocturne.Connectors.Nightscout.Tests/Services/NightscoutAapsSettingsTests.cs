@@ -8,8 +8,6 @@ using Moq;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Connectors.Core.Services;
-using Nocturne.Connectors.Gluroo.Configurations;
-using Nocturne.Connectors.Gluroo.Services;
 using Nocturne.Connectors.Nightscout.Configurations;
 using Nocturne.Connectors.Nightscout.Services;
 using Nocturne.Connectors.Nightscout.Tests.TestSupport;
@@ -348,26 +346,6 @@ public class NightscoutAapsSettingsTests
         await SyncAsync("the-secret-of-the-site", types: SyncDataType.Glucose, deviceStatus: false);
 
         (await NotPermittedAsync()).Should().BeNull();
-    }
-
-    [Fact]
-    public async Task Gluroo_makes_no_access_token_so_nobody_is_told_to_get_one()
-    {
-        _records = () => Json(Status("4.0.1"));
-        var registration = new Mock<IConnectorRegistration<GlurooConnectorConfiguration>>();
-        registration.Setup(r => r.Defaults).Returns(new GlurooConnectorConfiguration());
-        var gluroo = new GlurooConnectorService(
-            new HttpClient(_site), Mock.Of<IConnectorServerResolver<GlurooConnectorConfiguration>>(), NullLogger<GlurooConnectorService>.Instance,
-            Mock.Of<IRetryDelayStrategy>(), registration.Object, _lookups, SettableTenantAccessor.Resolved(), _clock, _store);
-
-        var result = await gluroo.SyncDataAsync(
-            new SyncRequest { DataTypes = [SyncDataType.DeviceStatus] },
-            new GlurooConnectorConfiguration { Url = Site, ApiSecret = "the-secret-of-the-site" }, CancellationToken.None);
-
-        result.Success.Should().BeTrue();
-        var stored = await _store.State.VendorAsync(DataSources.GlurooConnector, ConnectorAapsSettings.VendorStateKey);
-        ConnectorAapsSettings.FromStored(stored).Should().NotBeNull("the sync read a status of AAPS 4")
-            .And.Subject.As<ConnectorAapsSettings>().NotPermitted.Should().BeNull();
     }
 
     [Fact]
