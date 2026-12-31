@@ -320,7 +320,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
 
     /// <summary>
     /// The treatments <see cref="SettleIdentitiesAsync"/> settled onto a content id that only user
-    /// tombstones of their own record hold, and those <see cref="LeaveTheBolusOfDeletedCarbsAsync"/> pointed at carbs a
+    /// tombstones of their own record hold, and those <see cref="LeaveTheDoseOfDeletedPartsAsync"/> pointed at a part a
     /// person deleted, with the number of those tombstones.
     /// </summary>
     private readonly ConditionalWeakTable<Treatment, DeletedByUser> _deletedByUser = new();
@@ -684,7 +684,7 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
                 plans[treatment] = new PlannedIdentity(planned.DocumentId, Adopt: false, Echo: false) { DocumentId = planned.DocumentId };
         }
 
-        await LeaveTheBolusOfDeletedCarbsAsync(plans, ct);
+        await LeaveTheDoseOfDeletedPartsAsync(plans, ct);
         return plans;
 
         // With no source to ask, as in an import, nothing tells an old dose from an edit, and the stored one stays.
@@ -702,17 +702,17 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
     }
 
     /// <summary>
-    /// Points each upload of <paramref name="plans"/> that names deleted carbs by the id of their record at that id, when
-    /// they hold the legacy id of a bolus that is still stored, or none. The client knows only the carbs by it, as with
-    /// live ones (<see cref="PartsApartScope"/>). Under the legacy id, or one its whole group is given, the upload
-    /// would drop the bolus. Carbs a person deleted stay deleted.
+    /// Points each upload of <paramref name="plans"/> that names deleted carbs, or a deleted calculation, by the id of
+    /// their record at that id, when they hold the legacy id of a bolus that is still stored, or none. The client knows
+    /// only that part by it, as with live ones (<see cref="PartsApartScope"/>). Under the legacy id, or one its whole group
+    /// is given, the upload would drop the bolus. A part a person deleted stays deleted.
     /// </summary>
     /// <remarks>
     /// An upload with insulin replaces the bolus. Carbs that were changed into a dose leave the same rows as a meal that
     /// lost its carbs, and that dose, sent again by the id of the carbs, would count twice. A document read from
     /// Nightscout is told from an edit by what write-back sent, under the legacy id.
     /// </remarks>
-    private async Task LeaveTheBolusOfDeletedCarbsAsync(Dictionary<Treatment, PlannedIdentity> plans, CancellationToken ct)
+    private async Task LeaveTheDoseOfDeletedPartsAsync(Dictionary<Treatment, PlannedIdentity> plans, CancellationToken ct)
     {
         if (ReadFromNightscout)
             return;
@@ -732,24 +732,30 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
         if (ranges.Count == 0)
             return;
 
-        var stayDeleted = (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(keys, ct)).DeletedByUser;
         await using var db = await _contexts.CreateAsync(ct);
-        foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
+        await LeaveAsync(db.CarbIntakes, (await _repositories.CarbIntakes.GetHeldLegacyIdsAsync(keys, ct)).DeletedByUser);
+        await LeaveAsync(db.BolusCalculations, (await _repositories.BolusCalculations.GetHeldLegacyIdsAsync(keys, ct)).DeletedByUser);
+
+        async Task LeaveAsync<TEntity>(IQueryable<TEntity> parts, IReadOnlySet<string> stayDeleted)
+            where TEntity : class, ILegacyIdentified, ISoftDeletable, ITenantScoped
         {
-            var deleted = await db.CarbIntakes.IncludingDeleted().AsNoTracking()
-                .Where(e => e.DeletedAt != null)
-                .Where(LegacyWireIdLookups.IdInAnyRange<CarbIntakeEntity>(chunk))
-                .Select(e => new { e.Id, e.LegacyId, ByUser = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) })
-                .ToListAsync(ct);
-            foreach (var row in deleted)
+            foreach (var chunk in ranges.Chunk(LegacyWireIdLookups.OwnIdRangesPerQuery))
             {
-                var id = MongoObjectId.FromGuid(row.Id);
-                var names = LegacyWireIdLookups.NamesOf(row.Id, chunk).ToHashSet(StringComparer.Ordinal);
-                foreach (var (treatment, _, name) in named.Where(n => n.Key == row.LegacyId && names.Contains(n.Name)))
+                var deleted = await parts.IncludingDeleted().AsNoTracking()
+                    .Where(e => e.DeletedAt != null)
+                    .Where(LegacyWireIdLookups.IdInAnyRange<TEntity>(chunk))
+                    .Select(e => new { e.Id, e.LegacyId, ByUser = EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty) })
+                    .ToListAsync(ct);
+                foreach (var row in deleted)
                 {
-                    plans[treatment] = new PlannedIdentity(id, Adopt: false, Echo: false) { DocumentId = name };
-                    if (row.LegacyId is { } key ? stayDeleted.Contains(key) : row.ByUser)
-                        _deletedByUser.AddOrUpdate(treatment, new DeletedByUser(id, Tombstones: 1));
+                    var id = MongoObjectId.FromGuid(row.Id);
+                    var names = LegacyWireIdLookups.NamesOf(row.Id, chunk).ToHashSet(StringComparer.Ordinal);
+                    foreach (var (treatment, _, name) in named.Where(n => n.Key == row.LegacyId && names.Contains(n.Name)))
+                    {
+                        plans[treatment] = new PlannedIdentity(id, Adopt: false, Echo: false) { DocumentId = name };
+                        if (row.LegacyId is { } key ? stayDeleted.Contains(key) : row.ByUser)
+                            _deletedByUser.AddOrUpdate(treatment, new DeletedByUser(id, Tombstones: 1));
+                    }
                 }
             }
         }

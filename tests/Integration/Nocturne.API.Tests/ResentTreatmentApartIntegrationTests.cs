@@ -2,156 +2,337 @@ using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Nocturne.API.Tests.Integration.Infrastructure;
-using Nocturne.Tests.Shared.Infrastructure;
 using Xunit;
 using Xunit.Abstractions;
 
 namespace Nocturne.API.Tests.Integration;
 
+/// <summary>
+/// A treatment sent again writes over itself, and not over another dose of the same upload or the same moment. A v4 edit
+/// of the group of a bolus, or of its carbs, leaves the calculation they were sent with apart from them.
+/// </summary>
 [Collection(ApiIntegrationShards.Two)]
 [Trait("Category", "Integration")]
 public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
 {
+    private const string Wizard = "Bolus Wizard";
+
+    private static readonly string[] Ways = ["v1 post", "v1 put", "v3 post", "v3 bulk"];
+
     private readonly string _at = DateTime.UtcNow.AddHours(-1).ToString("yyyy-MM-ddTHH:mm:ss.fffZ");
 
-    [Theory]
-    [InlineData("post", true, 0, false)]
-    [InlineData("post", true, 0, true)]
-    [InlineData("post", true, 10, false)]
-    [InlineData("post", true, 10, true)]
-    [InlineData("post", true, -1, false)]
-    [InlineData("post", true, -1, true)]
-    [InlineData("post", false, 0, false)]
-    [InlineData("post", false, 0, true)]
-    [InlineData("post", false, 10, false)]
-    [InlineData("post", false, 10, true)]
-    [InlineData("post", false, -1, false)]
-    [InlineData("post", false, -1, true)]
-    [InlineData("put", true, 0, false)]
-    [InlineData("put", true, 0, true)]
-    [InlineData("put", true, 10, false)]
-    [InlineData("put", true, 10, true)]
-    [InlineData("put", true, -1, false)]
-    [InlineData("put", true, -1, true)]
-    [InlineData("put", false, 0, false)]
-    [InlineData("put", false, 0, true)]
-    [InlineData("put", false, 10, false)]
-    [InlineData("put", false, 10, true)]
-    [InlineData("put", false, -1, false)]
-    [InlineData("put", false, -1, true)]
-    [InlineData("v3", true, 0, false)]
-    [InlineData("v3", true, 0, true)]
-    [InlineData("v3", true, 10, false)]
-    [InlineData("v3", true, 10, true)]
-    [InlineData("v3", true, -1, false)]
-    [InlineData("v3", true, -1, true)]
-    [InlineData("v3", false, 0, false)]
-    [InlineData("v3", false, 0, true)]
-    [InlineData("v3", false, 10, false)]
-    [InlineData("v3", false, 10, true)]
-    [InlineData("v3", false, -1, false)]
-    [InlineData("v3", false, -1, true)]
-    [InlineData("bulk", true, 0, false)]
-    [InlineData("bulk", true, 0, true)]
-    [InlineData("bulk", true, 10, false)]
-    [InlineData("bulk", true, 10, true)]
-    [InlineData("bulk", true, -1, false)]
-    [InlineData("bulk", true, -1, true)]
-    [InlineData("bulk", false, 0, false)]
-    [InlineData("bulk", false, 0, true)]
-    [InlineData("bulk", false, 10, false)]
-    [InlineData("bulk", false, 10, true)]
-    [InlineData("bulk", false, -1, false)]
-    [InlineData("bulk", false, -1, true)]
-    public async Task Calc(string way, bool both, double carbs, bool named)
+    public static TheoryData<string, bool, bool> Resends()
     {
-        await PostAsync("v1", Wizard(1, 10));
-        await RowsAsync("sent");
+        var cases = new TheoryData<string, bool, bool>();
+        foreach (var way in Ways)
+        {
+            foreach (var carbsMoved in new[] { true, false })
+            {
+                cases.Add(way, carbsMoved, true);
+                // A bulk create matches no treatment by its time.
+                if (way != "v3 bulk")
+                    cases.Add(way, carbsMoved, false);
+            }
+        }
+        return cases;
+    }
+
+    [Theory]
+    [MemberData(nameof(Resends))]
+    public async Task A_calculation_apart_from_its_dose_is_sent_again_as_served_and_changes_nothing(string way, bool carbsMoved, bool named)
+    {
+        var calculation = await StoreApartAsync(carbsMoved);
+        var before = await StoredAsync();
+        if (!named)
+            calculation.Remove("_id");
+
+        await SendAsync(way, calculation);
+
+        (await StoredAsync()).Should().BeEquivalentTo(before);
+        (await ServedAsync()).Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData("v1 post")]
+    [InlineData("v1 put")]
+    [InlineData("v3 post")]
+    [InlineData("v3 bulk")]
+    public async Task A_calculation_apart_is_named_by_its_whole_uuid_too(string way)
+    {
+        var calculation = await StoreApartAsync(carbsMoved: true);
+        var before = await StoredAsync();
+        calculation["_id"] = before.Calculations.Single().Id.ToString();
+
+        await SendAsync(way, calculation);
+
+        (await StoredAsync()).Should().BeEquivalentTo(before);
+    }
+
+    [Theory]
+    [InlineData("v1 post")]
+    [InlineData("v1 put")]
+    [InlineData("v3 post")]
+    [InlineData("v3 bulk")]
+    public async Task An_edit_of_a_calculation_apart_changes_the_calculation_alone(string way)
+    {
+        var calculation = await StoreApartAsync(carbsMoved: true);
+        var before = await StoredAsync();
+        calculation["carbs"] = 25;
+
+        await SendAsync(way, calculation);
+
+        var after = await StoredAsync();
+        after.Boluses.Should().Equal(before.Boluses);
+        after.Carbs.Should().Equal(before.Carbs);
+        after.Calculations.Should().Equal((before.Calculations.Single().Id, 25));
+    }
+
+    [Theory]
+    [InlineData("v3 patch")]
+    [InlineData("socket")]
+    public async Task A_partial_edit_of_a_calculation_apart_leaves_the_dose(string way)
+    {
+        var calculation = await StoreApartAsync(carbsMoved: true);
+        var before = await StoredAsync();
+        var id = calculation["_id"]!.GetValue<string>();
+        var change = new JsonObject { ["enteredBy"] = "someone" };
+
+        var response = way == "socket"
+            ? await AuthenticatedClient.PostAsJsonAsync("/api/v4/legacy-socket", new JsonObject
+            {
+                ["event"] = "dbUpdate",
+                ["message"] = new JsonObject { ["collection"] = "treatments", ["_id"] = id, ["data"] = change },
+                ["authorized"] = true,
+            })
+            : await AuthenticatedClient.PatchAsJsonAsync($"/api/v3/treatments/{id}", change);
+
+        response.IsSuccessStatusCode.Should().BeTrue(await response.Content.ReadAsStringAsync());
+        (await StoredAsync()).Should().BeEquivalentTo(before);
+        (await ServedAsync()).Single(IsWizard)["enteredBy"]!.GetValue<string>().Should().Be("someone");
+    }
+
+    [Theory]
+    [InlineData("v1 delete", true)]
+    [InlineData("v1 delete", false)]
+    [InlineData("v3 delete", true)]
+    [InlineData("v1 post", true)]
+    [InlineData("v1 post", false)]
+    [InlineData("v3 post", true)]
+    public async Task A_calculation_apart_goes_without_the_dose(string way, bool carbsMoved)
+    {
+        var calculation = await StoreApartAsync(carbsMoved);
+        var before = await StoredAsync();
+        var id = calculation["_id"]!.GetValue<string>();
+
+        if (way.EndsWith("delete", StringComparison.Ordinal))
+            (await AuthenticatedClient.DeleteAsync($"/api/{way[..2]}/treatments/{id}")).IsSuccessStatusCode.Should().BeTrue();
+        else
+        {
+            calculation["isValid"] = false;
+            await SendAsync(way, calculation);
+        }
+
+        var after = await StoredAsync();
+        after.Boluses.Should().Equal(before.Boluses);
+        after.Carbs.Should().Equal(carbsMoved ? before.Carbs : []);
+        after.Calculations.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("v1 post", true)]
+    [InlineData("v1 post", false)]
+    [InlineData("v3 bulk", true)]
+    public async Task A_deleted_calculation_sent_again_leaves_the_dose(string way, bool carbsMoved)
+    {
+        var calculation = await StoreApartAsync(carbsMoved);
+        await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{calculation["_id"]}");
+        var before = await StoredAsync();
+
+        await SendAsync(way, calculation);
+
+        (await StoredAsync()).Should().BeEquivalentTo(before, "a person deleted it");
+    }
+
+    [Fact]
+    public async Task A_calculation_apart_changed_into_a_note_is_stored_once_and_leaves_the_dose()
+    {
+        var calculation = await StoreApartAsync(carbsMoved: true);
+        var before = await StoredAsync();
+        calculation["eventType"] = "Note";
+        calculation["notes"] = "no wizard";
+        calculation.Remove("carbs");
+
+        await SendAsync("v1 put", calculation);
+
+        var after = await StoredAsync();
+        after.Boluses.Should().Equal(before.Boluses);
+        after.Carbs.Should().Equal(before.Carbs);
+        after.Calculations.Should().BeEmpty();
+        (await ServedAsync()).Should().HaveCount(2);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_batch_with_the_dose_and_its_former_calculation_stores_both(bool doseFirst)
+    {
+        var calculation = await StoreApartAsync(carbsMoved: true);
+        var before = await StoredAsync();
+        var dose = (await ServedAsync()).Single(t => !IsWizard(t)).DeepClone();
+
+        (await AuthenticatedClient.PostAsJsonAsync(
+            "/api/v1/treatments", doseFirst ? new JsonArray(dose, calculation) : new JsonArray(calculation, dose))).IsSuccessStatusCode.Should().BeTrue();
+
+        (await StoredAsync()).Should().BeEquivalentTo(before);
+    }
+
+    /// <summary>The whole upload sent again has its insulin, which counts once.</summary>
+    [Theory]
+    [InlineData("v1 post", true)]
+    [InlineData("v1 post", false)]
+    [InlineData("v1 put", true)]
+    [InlineData("v3 post", true)]
+    [InlineData("v3 post", false)]
+    public async Task The_upload_sent_again_counts_its_dose_once(string way, bool carbsMoved)
+    {
+        await StoreApartAsync(carbsMoved);
+
+        await SendAsync(way, Upload(insulin: 1, carbs: 10));
+
+        var after = await StoredAsync();
+        after.Boluses.Select(b => b.Amount).Should().Equal(1);
+        after.Carbs.Select(c => c.Amount).Should().Equal(10);
+        after.Calculations.Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task Carbs_a_person_deletes_after_the_calculation_was_sent_again_go_from_the_calculation_too()
+    {
+        var calculation = await StoreApartAsync(carbsMoved: true);
+        await SendAsync("v1 put", calculation);
+        await RegroupAsync("nutrition/carbs", Guid.Parse((await V4Async("insulin/calculations")).Single()!["correlationId"]!.GetValue<string>()));
+
+        await AuthenticatedClient.DeleteAsync($"/api/v4/nutrition/carbs/{(await StoredAsync()).Carbs.Single().Id}");
+
+        AmountOf((await ServedAsync()).Single(IsWizard)["carbs"]).Should().BeNull();
+    }
+
+    /// <summary>Two doses of one moment that name no uploader, of which v1 keeps both.</summary>
+    [Theory]
+    [InlineData(1, null)]
+    [InlineData(2, 10.0)]
+    [InlineData(2, null)]
+    public async Task One_of_two_doses_of_one_moment_sent_again_leaves_the_other(double insulin, double? carbs)
+    {
+        await SendAsync("v1 post", Dose(1, null));
+        await SendAsync("v1 post", Dose(2, 10));
+        var before = await StoredAsync();
+        before.Boluses.Select(b => b.Amount).Should().BeEquivalentTo([1.0, 2.0]);
+
+        await SendAsync("v3 post", Dose(insulin, carbs));
+
+        (await StoredAsync()).Should().BeEquivalentTo(before);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task One_of_two_doses_of_one_group_sent_again_as_served_leaves_the_other(double insulin)
+    {
+        var group = Guid.CreateVersion7();
+        foreach (var amount in new[] { 1, 2 })
+            await StoreV4Async("insulin/boluses", new JsonObject { ["timestamp"] = _at, ["insulin"] = amount, ["correlationId"] = group.ToString() });
+        var before = await StoredAsync();
+        var served = (await ServedAsync()).Single(t => AmountOf(t["insulin"]) == insulin);
+
+        await SendAsync("v3 post", new JsonObject { ["eventType"] = served["eventType"]!.DeepClone(), ["insulin"] = insulin, ["created_at"] = _at });
+
+        (await StoredAsync()).Should().BeEquivalentTo(before);
+    }
+
+    private JsonObject Dose(double insulin, double? carbs)
+    {
+        var dose = new JsonObject { ["eventType"] = "Meal Bolus", ["insulin"] = insulin, ["created_at"] = _at };
+        if (carbs is not null)
+            dose["carbs"] = carbs;
+        return dose;
+    }
+
+    private JsonObject Upload(double insulin, double carbs) => new()
+    {
+        ["eventType"] = Wizard,
+        ["insulin"] = insulin,
+        ["carbs"] = carbs,
+        ["created_at"] = _at,
+        ["boluscalc"] = new JsonObject { ["carbs"] = carbs, ["insulin"] = insulin },
+    };
+
+    /// <summary>Uploads 1 U and 10 g with their calculation, and gives the bolus, or the bolus and the carbs, another group.</summary>
+    /// <returns>The calculation as it is served.</returns>
+    private async Task<JsonObject> StoreApartAsync(bool carbsMoved)
+    {
+        await SendAsync("v1 post", Upload(insulin: 1, carbs: 10));
         var group = Guid.CreateVersion7();
         await RegroupAsync("insulin/boluses", group);
-        if (both) await RegroupAsync("nutrition/carbs", group);
-        var moved = await ServedAsync();
-        Dump("moved", moved);
-        await RowsAsync("moved");
-        var doc = carbs < 0 ? Wizard(1, 10) : Wizard(null, carbs == 0 ? null : carbs);
-        if (named) doc[way is "v3" ? "identifier" : "_id"] = moved.Single(t => t!["eventType"]!.GetValue<string>() == "Bolus Wizard")!["_id"]!.GetValue<string>();
-        await PostAsync(way, doc);
-        Dump("resent", await ServedAsync());
-        await RowsAsync("resent");
-        true.Should().BeFalse();
-    }
+        if (carbsMoved)
+            await RegroupAsync("nutrition/carbs", group);
 
-    private async Task RowsAsync(string name)
-    {
-        await using var conn = await OpenPostgresAsync();
-        await conn.PinTenantAsync(Fixture.TenantId);
-        foreach (var (t, v) in new[] { ("boluses", "insulin"), ("carb_intakes", "carbs"), ("bolus_calculations", "carb_input") })
-        {
-            await using var cmd = conn.CreateCommand();
-            cmd.CommandText = $"SELECT id::text, right(correlation_id::text,6), right(legacy_id,8), {v}::text, deleted_at IS NOT NULL FROM {t} ORDER BY id";
-            await using var r = await cmd.ExecuteReaderAsync();
-            while (await r.ReadAsync()) Output.WriteLine($"   ROW {name} {t} {r[0].ToString()![..18]} g={r[1]} k={r[2]} v={r[3]} del={r[4]}");
-        }
-    }
-
-    [Theory]
-    [InlineData("v3", 2)]
-    [InlineData("v3", 1)]
-    [InlineData("post", 2)]
-    [InlineData("v3", 5)]
-    public async Task Two(string way, double resent)
-    {
-        var group = Guid.CreateVersion7();
-        foreach (var insulin in new[] { 1, 2 })
-            (await AuthenticatedClient.PostAsJsonAsync("/api/v4/insulin/boluses", new JsonObject { ["timestamp"] = _at, ["insulin"] = insulin, ["correlationId"] = group.ToString() })).IsSuccessStatusCode.Should().BeTrue();
-        (await AuthenticatedClient.PostAsJsonAsync("/api/v4/nutrition/carbs", new JsonObject { ["timestamp"] = _at, ["carbs"] = 10, ["correlationId"] = group.ToString() })).IsSuccessStatusCode.Should().BeTrue();
         var served = await ServedAsync();
-        Dump("sent", served);
-        foreach (var type in served.Select(t => t!["eventType"]!.GetValue<string>()).Distinct().ToList())
-        {
-            var response = await PostAsync(way, new JsonObject { ["eventType"] = type, ["created_at"] = _at, ["date"] = DateTimeOffset.Parse(_at).ToUnixTimeMilliseconds(), ["insulin"] = resent });
-            Dump("resent " + type, await ServedAsync());
-        }
-        true.Should().BeFalse();
-    }
-
-    private void Dump(string name, JsonArray a) => Output.WriteLine(name + ": " + string.Join(" | ", a.Select(t => string.Join(",", new[] { "_id", "id", "identifier", "eventType", "insulin", "carbs", "app", "enteredBy", "correlationId","legacyId" }.Where(k => t![k] is not null).Select(k => k + "=" + t![k])))));
-
-    private JsonObject Wizard(double? insulin, double? carbs)
-    {
-        var t = new JsonObject { ["eventType"] = "Bolus Wizard", ["created_at"] = _at, ["date"] = DateTimeOffset.Parse(_at).ToUnixTimeMilliseconds(), ["boluscalc"] = new JsonObject { ["carbs"] = 10, ["insulin"] = 1.2 }, ["bg"] = 120, ["units"] = "mg/dl" };
-        if (insulin is not null) t["insulin"] = insulin;
-        if (carbs is not null) t["carbs"] = carbs;
-        return t;
-    }
-
-    private async Task<HttpResponseMessage> PostAsync(string way, JsonObject t)
-    {
-        var r = way switch
-        {
-            "put" => await AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", t),
-            "v3" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", t),
-            "bulk" => await AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments/bulk", new JsonArray(t.DeepClone())),
-            _ => await AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(t.DeepClone())),
-        };
-        Output.WriteLine(way + " " + (int)r.StatusCode + " " + (await r.Content.ReadAsStringAsync()));
-        return r;
+        served.Should().HaveCount(2, "the calculation is served apart from the bolus");
+        var calculation = served.Single(IsWizard);
+        AmountOf(calculation["insulin"]).Should().BeNull();
+        AmountOf(calculation["carbs"]).Should().Be(10);
+        return calculation.DeepClone().AsObject();
     }
 
     private async Task RegroupAsync(string route, Guid group)
     {
-        foreach (var row in await V4Async(route))
-        {
-            var body = row!.DeepClone().AsObject();
-            body["timestamp"] = _at;
-            body["correlationId"] = group.ToString();
-            var r = await AuthenticatedClient.PutAsJsonAsync($"/api/v4/{route}/{row["id"]}", body);
-            Output.WriteLine(route + " " + (int)r.StatusCode + (r.IsSuccessStatusCode ? "" : await r.Content.ReadAsStringAsync()));
-        }
+        var row = (await V4Async(route)).Should().ContainSingle().Subject!.DeepClone().AsObject();
+        row["timestamp"] = _at;
+        row["correlationId"] = group.ToString();
+        (await AuthenticatedClient.PutAsJsonAsync($"/api/v4/{route}/{row["id"]}", row)).IsSuccessStatusCode.Should().BeTrue();
     }
 
-    private async Task<JsonArray> ServedAsync() => JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=50"))!.AsArray();
+    private async Task StoreV4Async(string route, JsonObject record) =>
+        (await AuthenticatedClient.PostAsJsonAsync($"/api/v4/{route}", record)).IsSuccessStatusCode.Should().BeTrue();
+
+    private async Task SendAsync(string way, JsonObject treatment)
+    {
+        var sent = treatment.DeepClone().AsObject();
+        sent.Remove("identifier");
+        if (way == "v3 post")
+        {
+            if (sent["_id"] is { } id)
+                sent["identifier"] = id.DeepClone();
+            sent.Remove("_id");
+        }
+
+        var response = await (way switch
+        {
+            "v1 put" => AuthenticatedClient.PutAsJsonAsync("/api/v1/treatments", sent),
+            "v3 post" => AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments", sent),
+            "v3 bulk" => AuthenticatedClient.PostAsJsonAsync("/api/v3/treatments/bulk", new JsonArray(sent)),
+            _ => AuthenticatedClient.PostAsJsonAsync("/api/v1/treatments", new JsonArray(sent)),
+        });
+        response.IsSuccessStatusCode.Should().BeTrue("{0} answered {1}", way, await response.Content.ReadAsStringAsync());
+    }
+
+    private sealed record Stored(
+        List<(Guid Id, double? Amount)> Boluses, List<(Guid Id, double? Amount)> Carbs, List<(Guid Id, double? Amount)> Calculations);
+
+    private async Task<Stored> StoredAsync() =>
+        new(await RowsAsync("insulin/boluses", "insulin"), await RowsAsync("nutrition/carbs", "carbs"), await RowsAsync("insulin/calculations", "carbInput"));
+
+    private async Task<List<(Guid Id, double? Amount)>> RowsAsync(string route, string amount) =>
+        [.. (await V4Async(route)).Select(r => (Guid.Parse(r!["id"]!.GetValue<string>()), AmountOf(r[amount]))).Order()];
+
+    private static bool IsWizard(JsonNode treatment) => treatment["eventType"]!.GetValue<string>() == Wizard;
+
+    private static double? AmountOf(JsonNode? amount) => amount?.GetValue<double>() is > 0 and var given ? given : null;
+
+    private async Task<List<JsonNode>> ServedAsync() =>
+        [.. JsonNode.Parse(await AuthenticatedClient.GetStringAsync("/api/v1/treatments?count=50"))!.AsArray().OfType<JsonNode>()];
 
     private async Task<JsonArray> V4Async(string route) =>
         JsonNode.Parse(await AuthenticatedClient.GetStringAsync($"/api/v4/{route}"))!["data"]!.AsArray();
