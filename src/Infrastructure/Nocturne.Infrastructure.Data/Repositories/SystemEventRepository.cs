@@ -144,7 +144,7 @@ public class SystemEventRepository : ISystemEventRepository
     /// Upserts <paramref name="events"/> by <c>OriginalId</c> with one save, leaving the rows a save
     /// per event in input order would: a repeated <c>OriginalId</c> updates the row its first
     /// occurrence inserted. An event a person deleted is left out, and one a sync deleted, or whose re-import was
-    /// allowed, comes back on its row as the record of its sender. One that would move a row the history clamp hides into the window is left out
+    /// allowed, comes back on its row. One that would move a row the history clamp hides into the window is left out
     /// (<see cref="StoreRefusal.LeaveOutClampRefusalsAsync{T}"/>).
     /// </summary>
     private async Task<IReadOnlyList<SystemEvent>> UpsertBatchAsync(
@@ -212,14 +212,8 @@ public class SystemEventRepository : ISystemEventRepository
 
             if (entity is not null)
             {
-                if (entity.DeletedAt is null)
-                    entity.UpsertKeepingSyncKey(() => SystemEventMapper.UpdateEntity(entity, systemEvent));
-                else
-                {
-                    SystemEventMapper.UpdateEntity(entity, systemEvent);
-                    entity.DeletedAt = null;
-                }
-
+                entity.UpsertKeepingSyncKey(() => SystemEventMapper.UpdateEntity(entity, systemEvent));
+                entity.DeletedAt = null;
                 if (hidden.Contains(entity))
                     HistoryClampRefusalException.ThrowIfRefused(db, entity.Mills);
             }
