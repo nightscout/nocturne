@@ -1,5 +1,7 @@
 import type { ChartJoin } from "./chart-join.svelte.js";
 import {
+  atTop,
+  grownShare,
   movingParts,
   switchedParts,
   type BarPart,
@@ -41,7 +43,6 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
   const root = document.documentElement;
   const main = lane.closest("main") ?? document.body;
   let shape: FieldShape | null = null;
-  let grow = 0;
   let travels = false;
   let switched: Switched | null = null;
   let frame = 0;
@@ -94,16 +95,28 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
     const bar = boxes({ left: box.left, top: barFace.top });
     element.toggleAttribute("data-bar", wasBar || low);
 
-    grow = Math.max(0, box.left - barFace.left);
-    shape = { height: box.height, barHeight: Math.min(barFace.height, box.height), full, bar };
+    const grow = Math.max(0, box.left - barFace.left);
+    shape = {
+      height: box.height,
+      grow,
+      barHeight: Math.min(barFace.height, box.height),
+      full,
+      bar,
+    };
     const oneLine = (a?: { y: number; height: number }, b?: { y: number; height: number }) =>
       !a || !b || Math.abs(a.y + a.height / 2 - b.y - b.height / 2) < 4;
     const wraps =
       full.word &&
       full.word.height >
         1.5 * parseFloat(getComputedStyle(element.querySelector('[data-part="word"]')!).fontSize);
+    // The word goes down to the line of the age on the way, and needs the room beside it there.
+    const besideAge =
+      !full.word ||
+      !full.age ||
+      full.word.width + full.age.width + 10 <= box.width - 2 * full.word.x;
     travels =
       !wraps &&
+      besideAge &&
       oneLine(bar.value, bar.age) &&
       oneLine(bar.value, bar.word) &&
       oneLine(full.detail, full.age);
@@ -130,10 +143,11 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
     cancelAnimationFrame(frame);
     frame = 0;
     if (!shape) measure();
-    const { height, barHeight } = shape!;
+    const { height, barHeight, grow } = shape!;
     const element = field();
     const range = height - barHeight;
     const laneTop = lane.getBoundingClientRect().top;
+    const below = Math.max(0, Math.floor(main.getBoundingClientRect().bottom - laneTop - height));
     const top = parseFloat(getComputedStyle(stick).top) + range;
     const past = top - laneTop;
     const hidden = Math.max(0, Math.min(range, past));
@@ -148,18 +162,19 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
 
     if (bar || hidden === 0) rest();
     else if (!still) draw(movingParts(shape!, hidden));
-    else draw(now.value ? valueInBar(shape!, hidden) : {});
+    else draw(now.value ? valueInBar(shape!, hidden) : { leading: atTop(hidden) });
     // The bar is laid out on the lower edge of the field, and this one is not there yet.
-    face().style.transform =
-      bar && !short() && hidden < range ? `translateY(${pixels(hidden - range)})` : "";
+    const up = bar && !short() && hidden < range ? `translateY(${pixels(hidden - range)})` : "";
+    face().style.transform = up;
+    const control = stick.querySelector<HTMLElement>('[data-part="leading"]');
+    if (control && bar) control.style.transform = up;
     if (still && switched && !short()) {
       if (switched.value !== now.value) fade(["value", "unit", "arrow"]);
       if (switched.word !== now.word) fade(["word", "age"]);
     }
     switched = now;
 
-    const share = range > 0 ? hidden / range : 1;
-    const wide = done ? 1 : still ? Number(now.word) : Math.max(0, (share - 0.75) / 0.25);
+    const wide = done ? 1 : still ? Number(now.word) : grownShare(shape!, hidden);
     element.style.setProperty("--grow", pixels(grow * wide));
 
     const joined = join();
@@ -167,7 +182,6 @@ export function followScroll({ lane, stick, join, short, reducedMotion }: Option
       joined.covered = Math.max(0, top + barHeight - (laneTop + height));
       joined.grow = grow * wide;
     }
-    const below = Math.max(0, Math.floor(main.getBoundingClientRect().bottom - laneTop - height));
     lane.style.setProperty("--below", pixels(below));
     root.style.scrollPaddingTop = pixels(top + barHeight + SCROLL_GAP);
   }

@@ -24,9 +24,11 @@ export interface FieldShape {
   /** The field at its full height and the bar that it becomes. */
   height: number;
   barHeight: number;
+  /** How much wider than the field the bar is, to the left. */
+  grow: number;
   /** The parts at the full height, from the top left of the field. */
   full: PartBoxes;
-  /** The parts in the bar, from the top left of the field's width in it. */
+  /** The parts in the bar, from its top and the left of the field. */
   bar: PartBoxes;
 }
 
@@ -48,6 +50,18 @@ const ease = (value: number) => {
 };
 const between = (from: number, to: number, share: number) => from + (to - from) * share;
 
+/** How much of the extra width the bar has on the way, once the field is low enough for it. */
+export const grownShare = ({ height, barHeight }: FieldShape, hidden: number) =>
+  clamp((hidden / (height - barHeight) - 0.55) / 0.3);
+
+/** A control stays in its corner, for it has to be in reach at every step. */
+export const atTop = (hidden: number): PartMove => ({
+  x: 0,
+  y: hidden,
+  scale: 1,
+  opacity: 1,
+});
+
 /** Free space, in pixels, between two parts that are on their way. */
 const GAP = 10;
 
@@ -56,18 +70,19 @@ const GAP = 10;
  * The range word and the age stay on the lower edge until they fit beside the value, so each can be
  * read, and none covers another, at every step.
  */
-export function movingParts(
-  { height, barHeight, full, bar }: FieldShape,
-  hidden: number
-): PartMoves {
+export function movingParts(shape: FieldShape, hidden: number): PartMoves {
+  const { height, barHeight, grow, full, bar } = shape;
   const visible = height - hidden;
   const share = clamp(hidden / (height - barHeight));
   const moves: PartMoves = {};
+  /** What the bar still has to grow, by which its parts are not at the left yet. */
+  const notGrown = grow * (1 - grownShare(shape, hidden));
   const place = (part: BarPart, x: number, y: number, scale: number) => {
     const from = full[part]!;
     moves[part] = { x: x - from.x, y: hidden + y - from.y, scale, opacity: 1 };
   };
   const shrink = ease(share / 0.92);
+  if (full.leading) moves.leading = atTop(hidden);
 
   for (const part of ["title", "status", "detail"] as const)
     if (full[part]) moves[part] = { x: 0, y: 0, scale: 1, opacity: clamp(1 - share * 5) };
@@ -93,7 +108,7 @@ export function movingParts(
     const line = full.age ?? full.detail;
     // Down to the line that the change leaves, so that the value has room above the word.
     const down = line ? line.y + line.height - (word.y + word.height) : 0;
-    wordTop = visible - (height - word.y) + down * ease(share / 0.35);
+    wordTop = visible - (height - word.y) + down * ease((share - 0.05) / 0.35);
     wordTop += word.height * (1 - wordScale);
   }
 
@@ -103,7 +118,7 @@ export function movingParts(
   const room = (wordTop - 12 - valueTop) / value.height;
   let scale = between(1, barScale, shrink);
   if (share < 0.85) scale = Math.min(scale, Math.max(barScale, room));
-  const valueLeft = between(value.x, bar.value.x, ease(share / 0.45));
+  const valueLeft = between(value.x, bar.value.x + notGrown, ease(share / 0.3));
   place("value", valueLeft, valueTop, scale);
 
   const valueBottom = valueTop + value.height * scale;
@@ -138,11 +153,11 @@ export function movingParts(
 
   if (word && bar.word) {
     const width = word.width * wordScale;
-    const goal = Math.max(bar.word.x, right + GAP);
-    const across = Math.max(ease((share - 0.6) / 0.27), ease((14 - (wordTop - valueBottom)) / 12));
+    const goal = Math.max(bar.word.x + notGrown, right + GAP);
+    const across = Math.max(ease((share - 0.6) / 0.27), ease((11 - (wordTop - valueBottom)) / 10));
     const x = Math.min(
       between(word.x, goal, across),
-      Math.max(Math.min(word.x, bar.word.x), ageLeft - GAP - width)
+      Math.max(Math.min(word.x, bar.word.x + notGrown), ageLeft - GAP - width)
     );
     place("word", x, between(wordTop, bar.word.y, ease((share - 0.8) / 0.2)), wordScale);
   }
@@ -160,21 +175,22 @@ export interface Switched {
  * reaches the top: the value with its unit and arrow first, then the word and the age.
  */
 export function switchedParts({ height, barHeight, full }: FieldShape, hidden: number): Switched {
-  const word =
-    hidden >= height - barHeight ||
-    (full.word !== undefined && full.word.y - hidden <= barHeight + 6);
-  return { word, value: word || (full.value !== undefined && hidden >= full.value.y - 14) };
+  const { word, value, leading } = full;
+  const last = hidden >= height - barHeight || (!!word && word.y - hidden <= barHeight + 6);
+  const free = Math.max(14, leading ? leading.y + leading.height : 0);
+  return { word: last, value: last || (!!value && value.y - hidden <= free) };
 }
 
 /** The value with its unit and arrow in the bar, above the word and the age that are not yet. */
-export function valueInBar({ full, bar }: FieldShape, hidden: number): PartMoves {
+export function valueInBar({ full, bar, grow }: FieldShape, hidden: number): PartMoves {
   const moves: PartMoves = {};
+  if (full.leading) moves.leading = atTop(hidden);
   for (const part of ["value", "unit", "arrow"] as const) {
     const from = full[part];
     const to = bar[part];
     if (!from || !to) continue;
     moves[part] = {
-      x: to.x - from.x,
+      x: to.x + grow - from.x,
       y: hidden + to.y - from.y,
       scale: to.width / from.width,
       opacity: 1,

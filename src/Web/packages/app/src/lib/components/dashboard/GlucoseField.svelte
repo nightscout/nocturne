@@ -292,6 +292,7 @@
   .beside {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     justify-content: space-between;
   }
 
@@ -459,17 +460,21 @@
       gap: 0.25rem 0.625rem;
       box-sizing: border-box;
       width: 100%;
-      min-height: 3.5rem;
-      padding: 0.375rem 1rem;
+      min-height: 56px;
+      padding: 0.5rem 1rem;
     }
 
     .face:has(.inset) {
+      min-height: max(56px, 3rem);
       padding-left: 3.25rem;
     }
 
     .leading {
       top: auto;
-      bottom: 0.375rem;
+      bottom: 0;
+      display: flex;
+      align-items: center;
+      height: var(--glucose-bar-height);
     }
 
     .top,
@@ -501,6 +506,7 @@
     }
 
     .word {
+      align-self: auto;
       margin: 0;
       font-size: min(0.9375rem, 24px);
     }
@@ -518,7 +524,7 @@
   @media (min-width: 768px) {
     .field:global([data-bar]) {
       .face {
-        min-height: 2.75rem;
+        min-height: 44px;
       }
 
       .reading {

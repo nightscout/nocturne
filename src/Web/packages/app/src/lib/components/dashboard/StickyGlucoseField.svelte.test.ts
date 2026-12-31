@@ -93,16 +93,19 @@ async function motion(value: "reduce" | "no-preference") {
   });
 }
 
-const NAMES = ["value", "unit", "arrow", "word", "age"] as const;
+const NAMES = ["leading", "value", "unit", "arrow", "word", "age"] as const;
 
 /** Each part that is there is on the screen one time, can be read, and touches no other. */
 function readable(text: GlucoseFieldText, chrome: number) {
   const box = field().getBoundingClientRect();
   const colored = document.querySelector<HTMLElement>("[data-testid=sticky]")!;
+  const grown = parseFloat(getComputedStyle(field()).getPropertyValue("--grow")) || 0;
   const lower = colored.getBoundingClientRect().bottom;
-  const there = NAMES.filter(
-    (name) => name === "value" || name === "word" || text[name === "arrow" ? "direction" : name]
-  );
+  const there = NAMES.filter((name) => {
+    if (name === "leading") return parts(name).length > 0;
+    if (name === "value" || name === "word") return true;
+    return text[name === "arrow" ? "direction" : name];
+  });
   const seen = there.map((name) => {
     const found = parts(name).filter((part) => part.getBoundingClientRect().width > 0);
     expect(found, name).toHaveLength(1);
@@ -113,7 +116,7 @@ function readable(text: GlucoseFieldText, chrome: number) {
     expect(rect.top, `${name} is below the top`).toBeGreaterThanOrEqual(chrome - 0.5);
     expect(rect.bottom, `${name} is above the lower edge`).toBeLessThanOrEqual(lower + 0.5);
     expect(rect.right, `${name} is in the field`).toBeLessThanOrEqual(box.right + 0.5);
-    expect(rect.left, `${name} is on the page`).toBeGreaterThanOrEqual(0);
+    expect(rect.left, `${name} is on the color`).toBeGreaterThanOrEqual(box.left - grown);
     return { name, rect };
   });
   for (const [i, a] of seen.entries())
@@ -140,16 +143,21 @@ async function mount({ state = "in range", ...options }: Options = {}) {
   return screen;
 }
 
-/** Scrolls past the field in steps of 8px, down and up, and checks each step. */
+/**
+ * Scrolls past the field in steps of 8px, down and up, and checks each step. Answers how many sizes
+ * the value had.
+ */
 async function steps(text: GlucoseFieldText, chrome = 0) {
   const height = root.scrollHeight;
   const place = below().getBoundingClientRect().top + scrollY;
   const end = 96 + field().offsetHeight + 60;
+  const places = new Set<string>();
   const positions = Array.from({ length: Math.ceil(end / 8) + 1 }, (_, i) => i * 8);
   for (const y of [...positions, ...positions.toReversed()]) {
     await step(y);
     try {
       readable(text, chrome);
+      places.add(parts("value")[0]!.getBoundingClientRect().height.toFixed(1));
       expect(root.scrollHeight, "the page keeps its height").toBe(height);
       expect(below().getBoundingClientRect().top + scrollY, "nothing jumps").toBeCloseTo(place, 0);
     } catch (error) {
@@ -157,6 +165,7 @@ async function steps(text: GlucoseFieldText, chrome = 0) {
       throw error;
     }
   }
+  return places.size;
 }
 
 beforeEach(() => motion("no-preference"));
@@ -197,7 +206,10 @@ describe("the field on scroll", () => {
           await rerender({ text });
           await scrollTo(0);
           try {
-            await steps(text, "chrome" in options ? options.chrome : 0);
+            const sizes = await steps(text, "chrome" in options ? options.chrome : 0);
+            if (move === "reduce") expect(sizes, "no part travels").toBeLessThanOrEqual(3);
+            else if (size === 100 && height > 480 && ["in range", "low"].includes(state))
+              expect(sizes, "the value shrinks on the way").toBeGreaterThan(8);
           } catch (error) {
             (error as Error).message = `${state}, ${(error as Error).message}`;
             throw error;
