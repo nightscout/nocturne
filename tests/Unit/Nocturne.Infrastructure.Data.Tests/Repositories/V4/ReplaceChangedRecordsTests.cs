@@ -78,7 +78,7 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
 
     private Task StoreAsync(params Bolus[] boluses) => _boluses.BulkCreateAsync(boluses, WriteOrigin.Backfill);
 
-    private Task<IReadOnlyList<Bolus>> ReplaceAsync(params ChangedRecord<Bolus>[] changes) =>
+    private Task<BulkWrite<Bolus>> ReplaceAsync(params ChangedRecord<Bolus>[] changes) =>
         _boluses.ReplaceChangedAsync(Source, changes, WriteOrigin.Live);
 
     private Task<List<BolusEntity>> RowsAsync() =>

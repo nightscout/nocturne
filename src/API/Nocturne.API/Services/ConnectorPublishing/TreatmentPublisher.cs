@@ -487,7 +487,8 @@ internal sealed class TreatmentPublisher : ConnectorPublisherBase, ITreatmentPub
 
             using (PushSystemAudit())
             {
-                var written = await _repositories.TempBasals.CompleteAsync(completed, origin, cancellationToken);
+                var written = (await SendingChangedAsync(
+                    () => _repositories.TempBasals.CompleteAsync(completed, origin, cancellationToken))).Count;
                 if (written > 0)
                 {
                     Logger.LogInformation(

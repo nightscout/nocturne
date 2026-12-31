@@ -1428,16 +1428,14 @@ internal class TreatmentService : ITreatmentService
     /// <remarks>
     /// The documents that stayed are read before the change, which can take a record out of the duplicate group that names them.
     /// </remarks>
-    public async Task<IReadOnlyList<T>> ChangingByConnectorAsync<T>(
-        Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<IReadOnlyList<T>>> change) where T : class, IV4Record
+    public async Task<BulkWrite<T>> ChangingByConnectorAsync<T>(
+        Func<Task<IReadOnlyCollection<Guid>>> rows, Func<Task<BulkWrite<T>>> change) where T : class, IV4Record
     {
         if (_meals is null || NightscoutPull.IsUnderWay)
             return await change();
 
         var stayed = await _store.GetStayedDocumentsAsync(await rows(), CancellationToken.None);
-        var changed = await change();
-        await _meals.SendChangedByConnectorAsync(changed, stayed);
-        return changed;
+        return await CommittedWrite.HandingOnAsync(change, changed => _meals.SendChangedByConnectorAsync(changed, stayed));
     }
 
     /// <inheritdoc />

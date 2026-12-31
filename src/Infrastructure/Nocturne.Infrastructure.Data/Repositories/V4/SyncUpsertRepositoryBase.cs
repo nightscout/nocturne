@@ -436,11 +436,11 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
     /// correlation id stays, as the two halves of a meal are changed apart: a publish that names another group moves
     /// the rest of the stored one with it.
     /// </remarks>
-    public Task<IReadOnlyList<TModel>> ReplaceChangedAsync(
+    public Task<BulkWrite<TModel>> ReplaceChangedAsync(
         string dataSource, IReadOnlyList<ChangedRecord<TModel>> changes, WriteOrigin origin, CancellationToken ct = default) =>
         AgainAfterAnEditAsync(() => ReplaceStoredAsync(dataSource, changes, origin, ct));
 
-    private async Task<IReadOnlyList<TModel>> ReplaceStoredAsync(
+    private async Task<BulkWrite<TModel>> ReplaceStoredAsync(
         string dataSource, IReadOnlyList<ChangedRecord<TModel>> changes, WriteOrigin origin, CancellationToken ct)
     {
         if (changes.Count == 0)
@@ -471,17 +471,19 @@ public abstract class SyncUpsertRepositoryBase<TModel, TEntity> : SyncKeyedRepos
         if (split.MateriallyChanged.Count == 0)
             return [];
 
-        var moves = await RelinkCommittedAsync(split.MateriallyChanged, ct);
         List<TModel> changed = [.. split.MateriallyChanged.Select(ToDomain)];
-        await RaiseBroadcastAsync(
-            [], changed, [], origin, ct,
-            vacated: split.Vacated,
-            hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
-            joined: moves.Joined,
-            outranked: moves.Hidden,
-            separated: await LoadSeparatedAsync(moves));
-        await AnnounceShownAsync(moves, split.MateriallyChanged, [], origin, ct);
-        return changed;
+        return await AnnouncingCommittedAsync(new BulkWrite<TModel>(changed, 0) { Updated = changed }, async () =>
+        {
+            var moves = await RelinkCommittedAsync(split.MateriallyChanged, ct);
+            await RaiseBroadcastAsync(
+                [], changed, [], origin, ct,
+                vacated: split.Vacated,
+                hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
+                joined: moves.Joined,
+                outranked: moves.Hidden,
+                separated: await LoadSeparatedAsync(moves));
+            await AnnounceShownAsync(moves, split.MateriallyChanged, [], origin, ct);
+        });
     }
 
     /// <summary>

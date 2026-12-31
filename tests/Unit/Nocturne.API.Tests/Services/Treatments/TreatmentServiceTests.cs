@@ -1069,7 +1069,7 @@ public class TreatmentServiceTests
         {
             await service.SendChangedByConnectorAsync([bolus]);
             await service.ChangingByConnectorAsync(
-                () => Task.FromResult<IReadOnlyCollection<Guid>>([bolus.Id]), () => Task.FromResult<IReadOnlyList<Bolus>>([bolus]));
+                () => Task.FromResult<IReadOnlyCollection<Guid>>([bolus.Id]), () => Task.FromResult<BulkWrite<Bolus>>([bolus]));
             await service.CreateTreatmentsAsync([new Treatment()]);
         }
 

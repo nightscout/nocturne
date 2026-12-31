@@ -1317,13 +1317,41 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     private async Task<TModel> AnnounceAsync(RowUpdate written, WriteOrigin origin, CancellationToken ct)
     {
         var updated = ToDomain(written.Entity);
-        if (written.MateriallyChanged)
-            await RaiseBroadcastAsync(
-                [], [updated], [], origin, ct, vacated: [written.Before], hidden: HiddenCopies([written.Entity]));
-        else
-            await ReportWrittenAsync();
-        await AnnouncePromotedAsync(written.Promoted, written.MateriallyChanged ? [updated.Id] : [], origin, ct);
+        await AnnouncingCommittedAsync(
+            new BulkWrite<TModel>([updated], 0)
+            {
+                Updated = written.MateriallyChanged ? [updated] : [],
+                Unchanged = written.MateriallyChanged ? [] : [updated],
+            },
+            async () =>
+            {
+                if (written.MateriallyChanged)
+                    await RaiseBroadcastAsync(
+                        [], [updated], [], origin, ct, vacated: [written.Before], hidden: HiddenCopies([written.Entity]));
+                else
+                    await ReportWrittenAsync();
+                await AnnouncePromotedAsync(written.Promoted, written.MateriallyChanged ? [updated.Id] : [], origin, ct);
+            });
         return updated;
+    }
+
+    /// <summary>
+    /// Runs <paramref name="announce"/>, what follows the commit of <paramref name="committed"/>, and answers with that.
+    /// An exception carries it (<see cref="CommittedWrite"/>).
+    /// </summary>
+    protected static async Task<BulkWrite<TModel>> AnnouncingCommittedAsync(BulkWrite<TModel> committed, Func<Task> announce)
+    {
+        try
+        {
+            await announce();
+        }
+        catch (Exception ex)
+        {
+            CommittedWrite.Attach(ex, committed);
+            throw;
+        }
+
+        return committed;
     }
 
     /// <inheritdoc cref="ILegacyKeyedRepository{T}.BulkUpsertByLegacyIdAsync" />
@@ -2399,7 +2427,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             HeldByAnother = [.. upserts.HeldByAnother.Select(ToDomain)],
         };
 
-        try
+        await AnnouncingCommittedAsync(committed, async () =>
         {
             Replaced? gone;
             var judgedAgain = await ToJudgeAgainAsync(ctx, upserts);
@@ -2437,12 +2465,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 await PublishAsync(
                     [], gone.Shown, gone.Deleted, hidden: [], joined: [], [.. dropped.SelectMany(d => d.Copies)], [], origin,
                     CancellationToken.None);
-        }
-        catch (Exception ex)
-        {
-            CommittedWrite.Attach(ex, committed);
-            throw;
-        }
+        });
 
         Logger.LogSkippedDeleted(typeof(TModel).Name, upserts.SkippedDeleted);
         Logger.LogUnchanged(typeof(TModel).Name, upserts.Unchanged.Count);
@@ -2714,18 +2737,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var written = await AnnounceAsync(ctx, upserts, flips, dropped: [], origin, CancellationToken.None);
         List<TEntity> silent = [.. upserts.Unchanged, .. upserts.UpdatedInPlace.Except(upserts.MateriallyChanged)];
 
-        try
+        return await AnnouncingCommittedAsync(written, async () =>
         {
             if (retired && silent.Count > 0)
                 await RaiseBroadcastAsync([], [.. silent.Select(e => Answered(upserts, e))], [], origin, CancellationToken.None, hidden: HiddenCopies(silent));
-        }
-        catch (Exception ex)
-        {
-            CommittedWrite.Attach(ex, written);
-            throw;
-        }
-
-        return written;
+        });
     }
 
     private static async Task StampNoEarlierAsync(

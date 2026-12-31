@@ -156,7 +156,7 @@ public sealed class CompleteTempBasalsTests : IDisposable
         read.ScheduledRate = 0.5;
         var written = await _store.TempBasals.CompleteAsync([read], WriteOrigin.Live);
 
-        written.Should().Be(0);
+        written.Should().BeEmpty();
         (await _store.Context.TempBasals.IgnoreQueryFilters().AsNoTracking().SingleAsync())
             .Rate.Should().Be(change == "rate" ? (double?)0.2 : null);
     }
@@ -405,7 +405,7 @@ public sealed class CompleteTempBasalsTests : IDisposable
         read.EndTimestamp = Noon.AddMinutes(22);
         var written = await _store.TempBasals.CompleteAsync([read], WriteOrigin.Live);
 
-        written.Should().Be(0);
+        written.Should().BeEmpty();
         (await _store.Context.TempBasals.IgnoreQueryFilters().AsNoTracking().SingleAsync())
             .EndTimestamp.Should().Be(change == "end" ? (DateTime?)Noon.AddMinutes(9) : null);
     }
