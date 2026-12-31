@@ -838,8 +838,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     /// <summary>
     /// The device status and profile tables. No list shows their deleted rows, but a person releases those of a source
-    /// (<see cref="Extensions.AuditedBulkDeleteExtensions.AuditedAllowReimportAsync{T}"/>), and among them the therapy
-    /// settings, whose deleted documents <c>GetServedDeletedDocumentIdsAsync</c> looks through.
+    /// (<see cref="Extensions.AuditedBulkDeleteExtensions.AuditedAllowReimportAsync{T}"/>).
+    /// <c>GetServedDeletedDocumentIdsAsync</c> also looks through the deleted therapy settings.
     /// </summary>
     internal static readonly Type[] DeletedRowsReadEntities =
         [.. V3CollectionTables.Collections[V3Collection.DeviceStatus].Entities, .. V3CollectionTables.Collections[V3Collection.Profile].Entities];
