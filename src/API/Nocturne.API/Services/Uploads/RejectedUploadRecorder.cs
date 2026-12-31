@@ -143,6 +143,13 @@ public sealed class RejectedUploadRecorder(
             treatment.AdditionalProperties = received;
         }
 
+        // A body that could not be read was refused before its credentials were removed.
+        if (node is JsonObject document)
+        {
+            foreach (var name in UploadedCredentials.Names)
+                document.Remove(name);
+        }
+
         var whole = node?.ToJsonString() ?? "null";
         var bytes = Encoding.UTF8.GetByteCount(whole);
 
