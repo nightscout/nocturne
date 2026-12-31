@@ -176,7 +176,7 @@ describe.each([390, 1280])("the header below the plot, %ipx wide", (width) => {
 
   it("keeps both Reset zoom buttons above the plot, and each brings back the whole view", async () => {
     await mount();
-    for (const which of [0, 1]) {
+    for (const which of [0, 1, 0]) {
       await zoom();
       expect(resets().elements()).toHaveLength(2);
       expect(inOverview()).toHaveLength(1);
