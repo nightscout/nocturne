@@ -568,6 +568,27 @@ describe("a tenant's relay that is lost and comes back", () => {
         await hear(later, []);
       });
 
+      it("sends it one raised before it came back while the API still waits to be asked", async () => {
+        raise("nobody was connected", true);
+
+        await hear(await Promise.all([listen("browser"), listen("alarm")]), [
+          "nobody was connected",
+        ]);
+      });
+
+      it("counts the time for clients to come back from the restart, not from a later gap", async () => {
+        await relay.handleAlarmRelay();
+        const now = Date.now();
+        vi.spyOn(Date, "now").mockImplementation(() => now + 11 * 60_000);
+        raise("in a later gap", false);
+        await relay.handleAlarmRelay();
+
+        const later = [await listen("alarm")];
+
+        vi.mocked(Date.now).mockRestore();
+        await hear(later, []);
+      });
+
       it.each([true, false])(
         "sends a client that comes back one raised before it did, when the API was asked: %s",
         async (asked) => {

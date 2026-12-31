@@ -580,6 +580,25 @@ describe("SignalRClient v2 alarms", () => {
       expect(relayed).toHaveBeenCalledTimes(subscribed ? 1 : 0);
     }
   );
+
+  it("reports the relay up only once the missed alarms are sent", async () => {
+    answering(null);
+    const translator = silentTranslator();
+    let sent!: () => void;
+    vi.spyOn(translator, "handleAlarmRelay").mockReturnValue(
+      new Promise((resolve) => (sent = resolve))
+    );
+    const relayState = vi.spyOn(translator, "handleRelayState");
+
+    const connecting = createClient(true, translator).connect();
+    await vi.waitFor(() => expect(sent).toBeDefined());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(relayState).not.toHaveBeenCalled();
+    sent();
+    await connecting;
+
+    expect(relayState).toHaveBeenCalledWith(true);
+  });
 });
 
 describe("SignalRClient alarm ack", () => {
