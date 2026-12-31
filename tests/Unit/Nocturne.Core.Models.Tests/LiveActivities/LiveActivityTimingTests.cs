@@ -111,15 +111,16 @@ public class LiveActivityTimingTests
             Now).Should().Be(starts);
 
     [Theory]
-    [InlineData(LiveActivityAnswer.Taken, true)]
-    [InlineData(LiveActivityAnswer.Refused, false)]
-    [InlineData(LiveActivityAnswer.None, false)]
-    public void An_update_that_did_not_arrive_shows_nothing_but_after_the_limit_nothing_waits_for_it(LiveActivityAnswer answer, bool starts)
+    [InlineData(LiveActivityAnswer.Taken, true, true)]
+    [InlineData(LiveActivityAnswer.Refused, false, true)]
+    [InlineData(LiveActivityAnswer.None, false, false)]
+    public void A_start_needs_an_update_that_was_taken_and_after_the_limit_any_answer(
+        LiveActivityAnswer answer, bool startsBefore, bool startsAfter)
     {
         var state = Running with { StartedAt = Ago(450), StartTriedAt = Ago(60), UpdatedAt = Now, UpdateAnswer = answer };
 
-        LiveActivityTiming.SendsStart(state, Now).Should().Be(starts);
-        LiveActivityTiming.SendsStart(state with { StartedAt = Ago(480) }, Now).Should().BeTrue();
+        LiveActivityTiming.SendsStart(state, Now).Should().Be(startsBefore);
+        LiveActivityTiming.SendsStart(state with { StartedAt = Ago(480) }, Now).Should().Be(startsAfter);
     }
 
     [Theory]
@@ -128,7 +129,7 @@ public class LiveActivityTimingTests
     [InlineData(20.1, true)]
     [InlineData(20d, false)]
     [InlineData(1d, false)]
-    public void An_activity_past_its_limit_gets_one_more_update_for_the_answer(double? updatedMinutesAgo, bool sends)
+    public void An_activity_past_its_limit_gets_updates_until_there_is_an_answer(double? updatedMinutesAgo, bool sends)
     {
         foreach (var answer in Enum.GetValues<LiveActivityAnswer>())
         {
@@ -140,7 +141,7 @@ public class LiveActivityTimingTests
                     UpdatedAt = updatedMinutesAgo is { } minutes ? Ago(minutes) : null,
                     UpdateAnswer = answer,
                 },
-                Now).Should().Be(sends);
+                Now).Should().Be(sends || answer == LiveActivityAnswer.None);
         }
     }
 

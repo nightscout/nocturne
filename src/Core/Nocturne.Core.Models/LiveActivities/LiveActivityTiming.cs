@@ -81,7 +81,7 @@ public static class LiveActivityTiming
     private static readonly TimeSpan SeenFor = TimeSpan.FromMinutes(1);
 
     /// <remarks>
-    /// An activity past <see cref="LongestRun"/> gets one more, for the answer: it says since when the token is dead, and so
+    /// An activity past <see cref="LongestRun"/> gets more until there is an answer: it says since when the token is dead, and so
     /// whether the person swiped the activity away while nothing was sent.
     /// </remarks>
     public static bool SendsUpdate(LiveActivityState state, DateTimeOffset now)
@@ -104,7 +104,8 @@ public static class LiveActivityTiming
     /// <summary>Whether to start a new activity, which takes the place of one that still runs.</summary>
     /// <remarks>
     /// An activity that the sender knows of gets an update before, whose answer says when the person swiped it away. A
-    /// sender asks for the update first. Without an answer it waits, but not past the end of the activity.
+    /// sender asks for the update first. While the activity runs, only an update that
+    /// Apple took will do. After that a refusal does too, so one that lasts does not stop the starts for good.
     /// </remarks>
     public static bool SendsStart(LiveActivityState state, DateTimeOffset now) =>
         state is { CanStart: true, Dismissed: false }
@@ -143,7 +144,8 @@ public static class LiveActivityTiming
             || (state.StartTriedAt >= due && state.StartAnswer != LiveActivityAnswer.Taken)
             || now - due >= BetweenStarts);
 
-    private static bool WasAskedAfterEnd(LiveActivityState state) => state.UpdatedAt >= state.StartedAt + LongestRun;
+    private static bool WasAskedAfterEnd(LiveActivityState state) => 
+        state.UpdatedAt >= state.StartedAt + LongestRun && state.UpdateAnswer != LiveActivityAnswer.None;
 
     private static bool IsRunning(LiveActivityState state, DateTimeOffset now) => now - state.StartedAt < LongestRun;
 

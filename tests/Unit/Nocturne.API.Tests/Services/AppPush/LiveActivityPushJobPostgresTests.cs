@@ -527,14 +527,22 @@ public sealed partial class LiveActivityPushJobPostgresTests(LiveActivityPushJob
 
     /// <summary>A sensor change or an uploader that is off. Nothing asks Apple until a reading comes again.</summary>
     [Theory]
-    [InlineData(190, true)]
-    [InlineData(480, false)]
-    public async Task A_swipe_during_a_gap_in_the_readings_that_lasts_past_the_limit_counts(int endedAfterMinutes, bool dismissed)
+    [InlineData(190, false, true)]
+    [InlineData(190, true, true)]
+    [InlineData(480, false, false)]
+    public async Task A_swipe_during_a_gap_in_the_readings_that_lasts_past_the_limit_counts(
+        int endedAfterMinutes, bool firstPushFails, bool dismissed)
     {
         var (server, site, phone) = await PhoneAsync();
         var ended = _clock.GetUtcNow().AddMinutes(endedAfterMinutes);
         await StartsDuringAsync(server, site, TimeSpan.FromHours(3));
         _clock.Advance(TimeSpan.FromHours(6));
+        if (firstPushFails)
+        {
+            server.Sender.Answer = new(AppPushOutcome.Failed);
+            await UploadAsync(server, site, 110);
+            _clock.Advance(TimeSpan.FromMinutes(1));
+        }
 
         await EndsAsync(server, site, phone, ended);
         await StartsDuringAsync(server, site, TimeSpan.FromHours(3));
