@@ -2,6 +2,7 @@ using System.Diagnostics.CodeAnalysis;
 using Nocturne.API.Services.Alerts.Conditions;
 using Nocturne.API.Reports.Datasets;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Glucose;
 using Nocturne.Core.Clinical.LoopAnalysis;
 using Nocturne.Core.Constants;
@@ -534,13 +535,13 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
 
         if (needs.NeedsPumpStatus)
         {
-            var read = await ReadFoundAsync("pump status", () => _deps.PumpSnapshots.GetLatestAsync(asOf, ct), ct);
+            var read = await ReadFoundAsync("pump status", () => LastPumpLevels.ReadAsync(_deps.PumpSnapshots, asOf, ct), ct);
             enriched = With(enriched, read, static (ctx, _) => ctx);
-            if (read?.Value is { } pump)
+            if (read?.Value is { } levels)
             {
                 enriched = enriched with
                 {
-                    PumpBatteryPercent = pump.BatteryPercent.HasValue ? (decimal?)pump.BatteryPercent.Value : null,
+                    PumpBatteryPercent = levels.BatteryPercent,
                     HasEverPumpSnapshot = true,
                 };
 
@@ -549,7 +550,7 @@ internal sealed class SensorContextEnricher : ISensorContextEnricher
                 // uploader goes offline.
                 // Strictly less-than: a snapshot exactly at the threshold is treated as stale,
                 // biasing toward "unknown" rather than "still suspended" at the edge of upload timing.
-                var pumpFresh = (now - pump.Timestamp) < _deps.Options.Value.PumpFreshnessThreshold;
+                var pumpFresh = (now - levels.Newest.Timestamp) < _deps.Options.Value.PumpFreshnessThreshold;
                 if (pumpFresh)
                 {
                     var spans = await pumpModeSpans.Value;

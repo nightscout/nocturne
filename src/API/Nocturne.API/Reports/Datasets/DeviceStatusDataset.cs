@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json.Serialization;
+using Nocturne.API.Services.Devices;
 using Nocturne.Core.Contracts.Devices;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models;
@@ -105,7 +106,7 @@ internal sealed class DeviceStatusDataset : ReportDataset<DeviceStatusParameters
         {
             rows =
             [
-                new Dictionary<string, object?>(PumpTiles(latestPump))
+                new Dictionary<string, object?>(PumpTiles(LastPumpLevels.Among(pump, latestPump), from))
                 {
                     ["uploaderBattery"] = latestUploader?.Battery,
                     ["sensorAgeHours"] = sensor?.Age,
@@ -161,15 +162,15 @@ internal sealed class DeviceStatusDataset : ReportDataset<DeviceStatusParameters
     /// dated after <paramref name="now"/>, or it holds neither figure, so an older one in the range may. The People
     /// overview reads that snapshot for each person, so it judges these facts on its own read.
     /// </summary>
-    internal static Dictionary<string, object?>? PumpRowOf(PumpSnapshot? newest, DateTimeOffset from, DateTimeOffset now, ReportReadLog readLog)
+    internal static Dictionary<string, object?>? PumpRowOf(LastPumpLevels? levels, DateTimeOffset from, DateTimeOffset now, ReportReadLog readLog)
     {
-        if (newest is null || newest.Timestamp < from.UtcDateTime)
-            return PumpTiles(null);
-        if (newest.Timestamp > now.UtcDateTime || (newest.Reservoir is null && newest.BatteryPercent is null))
+        if (levels is null || levels.Newest.Timestamp < from.UtcDateTime)
+            return PumpTiles(null, from.UtcDateTime);
+        if (levels.Newest.Timestamp > now.UtcDateTime || (levels.Reservoir is null && levels.BatteryPercent is null))
             return null;
 
         readLog.Record(ReportReadCategory.DeviceStatus, 1);
-        return PumpTiles(newest);
+        return PumpTiles(levels, from.UtcDateTime);
     }
 
     public bool JudgedOnLiveReads(ReportField fact) => PumpFields.Contains(fact.Name);
@@ -178,10 +179,10 @@ internal sealed class DeviceStatusDataset : ReportDataset<DeviceStatusParameters
         FlagLiveReads live, IReadOnlyList<ReportField> facts, DateTimeOffset from, DateTimeOffset now, ReportReadLog readLog) =>
         PumpRowOf(live.Pump, from, now, readLog);
 
-    private static Dictionary<string, object?> PumpTiles(PumpSnapshot? latest) => new()
+    private static Dictionary<string, object?> PumpTiles(LastPumpLevels? latest, DateTime from) => new()
     {
-        ["reservoir"] = latest?.Reservoir is { } r ? ScaledRounding.Round(r, 1) : null,
-        ["pumpBattery"] = latest?.BatteryPercent,
+        ["reservoir"] = latest?.Reservoir is { } r && latest.ReservoirFrom.Timestamp >= from ? ScaledRounding.Round(r, 1) : null,
+        ["pumpBattery"] = latest?.BatteryFrom.Timestamp >= from ? latest.BatteryPercent : null,
     };
 
     /// <summary>The first snapshot in each slot of <paramref name="intervalMinutes"/>: real reports, none averaged.</summary>

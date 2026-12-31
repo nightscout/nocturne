@@ -533,4 +533,18 @@ public class PumpSnapshotRepository : SyncUpsertRepositoryBase<PumpSnapshot, Pum
             ? PumpSnapshotMapper.ToDomainModel(entity)
             : null;
 
+    /// <inheritdoc />
+    public async Task<PumpSnapshot?> GetLastWithLevelAsync(PumpSnapshot snapshot, PumpLevel level, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = ctx.PumpSnapshots.AsNoTracking()
+            .InWindow(snapshot.Timestamp - CareLinkLevels.LastLevelReach, snapshot.Timestamp);
+        rows = level == PumpLevel.Reservoir
+            ? rows.Where(e => (e.Device == snapshot.Device && e.DeviceId == snapshot.DeviceId && e.Reservoir > 0)
+                || (e.DataSource == DataSources.ManualEntry && e.Reservoir != null))
+            : rows.Where(e => e.Device == snapshot.Device && e.DeviceId == snapshot.DeviceId && e.BatteryPercent > 0);
+        return await rows.InObservationOrder(descending: true).FirstOrDefaultAsync(ct) is { } entity
+            ? PumpSnapshotMapper.ToDomainModel(entity)
+            : null;
+    }
 }
