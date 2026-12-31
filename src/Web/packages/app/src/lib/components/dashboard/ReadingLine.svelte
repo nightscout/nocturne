@@ -71,7 +71,11 @@
           point: join.atReading
             ? pointColors(join.atReading.tone)
             : { light: join.reading.color, dark: join.reading.color },
-          path: readingLinePath(join.reading, edges),
+          seam: join.covered,
+          path: readingLinePath(
+            { x: join.reading.x, y: join.reading.y - join.covered },
+            { left: edges.left - join.grow, right: edges.right }
+          ),
         }
       : null
   );
@@ -94,9 +98,11 @@
   data-shows={shows}
 >
   {#if now?.path}
-    {@const { x, y, path, point } = now}
+    {@const { x, seam, path, point } = now}
+    {@const y = now.y - seam}
     <g
       class="line"
+      transform="translate(0 {seam})"
       style:--field="var(--glucose-field-{now.tone})"
       style:--point-light={point.light}
       style:--point-dark={point.dark}
