@@ -323,9 +323,9 @@ public class MigrationController : ControllerBase
     [ProducesResponseType(typeof(IReadOnlyList<MigrationJobInfo>), StatusCodes.Status200OK)]
     public async Task<ActionResult<IReadOnlyList<MigrationJobInfo>>> GetHistory(CancellationToken ct)
     {
-        var saved = await NightscoutConnectorSource.ReadAsync(
-            _connectorConfigService, UnitsAndTimezoneService.NightscoutConnector, ct);
-        var history = await _migrationService.GetHistoryAsync(_tenantAccessor.TenantId, saved?.Url, ct);
+        var saved = await _connectorConfigService.GetConfigurationAsync(UnitsAndTimezoneService.NightscoutConnector, ct);
+        var history = await _migrationService.GetHistoryAsync(
+            _tenantAccessor.TenantId, NightscoutConnectorSource.SavedUrl(saved), ct);
         return Ok(history);
     }
 

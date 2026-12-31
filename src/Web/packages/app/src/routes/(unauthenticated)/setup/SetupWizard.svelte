@@ -44,7 +44,12 @@
     describeSubmitError,
   } from "#lib/forms/submit-error.js";
   import { migrationProblemMessages } from "#lib/migration/migration-failure-copy.svelte.js";
-  import type { UploaderApp, DataSourceInfo, PatientRelationship } from "@nocturne/api-client";
+  import type {
+    UploaderApp,
+    DataSourceInfo,
+    PatientRelationship,
+    UnitsAndTimezoneDto,
+  } from "@nocturne/api-client";
 
   import StepSidebar from "./StepSidebar.svelte";
   import SetupChrome from "./SetupChrome.svelte";
@@ -221,6 +226,8 @@
   const currentStep = $derived(steps[stepIndex]);
   const onUnits = $derived(currentStep?.id === "units");
 
+  type UnitsQuery = ReturnType<typeof getUnitsAndTimezone>;
+
   // Read on the step itself, so a Nightscout saved just before it is asked for its settings.
   const unitsQuery = $derived(
     !setupRequired && onUnits
@@ -235,29 +242,64 @@
   // Kit can still hold what a Nightscout answered that was replaced since, so each visit to the
   // step waits for an answer of its own. It asks after the visit before has its answer, because Kit
   // takes the answers in the order in which they come.
-  let readUnitsQuery = $state.raw<typeof unitsQuery>(null);
+  let unitsRead = $state.raw<{ query: UnitsQuery; answer?: UnitsAndTimezoneDto }>();
   let lastUnitsRead = Promise.resolve();
   $effect.pre(() => {
     const query = unitsQuery;
-    if (query) lastUnitsRead = lastUnitsRead.then(() => readUnits(query)).catch(() => {});
+    if (!query) return;
+    untrack(setChoicesAside);
+    lastUnitsRead = lastUnitsRead.then(() => readUnits(query));
   });
 
-  async function readUnits(query: NonNullable<typeof unitsQuery>) {
+  async function readUnits(query: UnitsQuery) {
     if (unitsQuery !== query) return;
-    await query.refresh();
-    if (unitsQuery === query) readUnitsQuery = query;
+    const answer = await query.refresh().then(
+      () => query.current,
+      () => undefined
+    );
+    if (unitsQuery !== query) return;
+    if (answer) takeChoicesBack(answer);
+    unitsRead = { query, answer };
   }
 
-  const unitsAnswer = $derived(readUnitsQuery === unitsQuery ? unitsQuery?.current : undefined);
+  const readingUnits = $derived(!!unitsQuery && unitsRead?.query !== unitsQuery);
+  const unitsAnswer = $derived(readingUnits ? undefined : unitsRead?.answer);
   const browserTimezone = browser ? Intl.DateTimeFormat().resolvedOptions().timeZone : "";
   let chosenUnits = $state<GlucoseUnits | undefined>(undefined);
   let chosenTimezone = $state<string | undefined>(undefined);
+
+  // What the person chose on an earlier visit holds only while Nightscout still says what it said
+  // then: another answer can be of another site.
+  let earlierChoices: { units?: GlucoseUnits; timezone?: string } = {};
+  let nightscoutSaid: string | undefined;
+
+  function setChoicesAside() {
+    earlierChoices = {
+      units: chosenUnits ?? earlierChoices.units,
+      timezone: chosenTimezone ?? earlierChoices.timezone,
+    };
+    chosenUnits = chosenTimezone = undefined;
+  }
+
+  function takeChoicesBack(answer: UnitsAndTimezoneDto) {
+    const says = JSON.stringify([answer.nightscout ?? null, !!answer.nightscoutUnavailable]);
+    if (says === nightscoutSaid) {
+      chosenUnits ??= earlierChoices.units;
+      chosenTimezone ??= earlierChoices.timezone;
+    }
+    earlierChoices = {};
+    nightscoutSaid = says;
+  }
+
   let unitsError = $state<string | undefined>(undefined);
   const units = $derived(
     chosenUnits ??
       (isGlucoseUnits(unitsAnswer?.glucoseUnits) ? unitsAnswer.glucoseUnits : undefined)
   );
-  const timezone = $derived(chosenTimezone ?? unitsAnswer?.timezone ?? browserTimezone);
+  // Before the answer, this device's zone would stand in for one that is saved or in Nightscout.
+  const timezone = $derived(
+    chosenTimezone ?? (unitsAnswer ? (unitsAnswer.timezone ?? browserTimezone) : "")
+  );
 
   // Both phases share one layout; these pick the phase's steps.
   const activeSteps: readonly StepDef[] = $derived(setupRequired ? SETUP_STEPS : steps);
@@ -520,8 +562,7 @@
       read(getAllConnectorStatus()),
       read(getActiveDataSources()),
     ]);
-    const found = connectedSource({ connectors, dataSources });
-    siteSource = found ?? (connectors && dataSources ? null : undefined);
+    siteSource = connectedSource({ connectors, dataSources });
   }
 
   // The person can close the page here, so the end is recorded on arrival. The cookies that let this
@@ -632,7 +673,7 @@
   let unitsSaving = $state(false);
 
   // Skip saves too: the step shows a checked unit, and leaving without saving would put the app
-  // in mg/dL whatever was shown. Only a step that never loaded an answer leaves without one.
+  // in mg/dL whatever was shown. Only a step that shows no unit leaves without one.
   async function handleUnitsLeave() {
     if (unitsSaving) return;
     unitsSaving = true;
@@ -884,7 +925,10 @@
                   <UnitsAndTimezone
                     bind:units={() => units, (value) => (chosenUnits = value)}
                     bind:timezone={() => timezone, (value) => (chosenTimezone = value)}
-                    timezoneDetected={chosenTimezone === undefined && !unitsAnswer?.timezone}
+                    timezoneDetected={
+                      chosenTimezone === undefined && !!unitsAnswer && !unitsAnswer.timezone
+                    }
+                    reading={readingUnits}
                     nightscout={unitsAnswer?.nightscout}
                     nightscoutUnavailable={unitsAnswer?.nightscoutUnavailable}
                     {voice}
@@ -1055,7 +1099,11 @@
                         <ArrowRight class="h-4 w-4" />
                       </Button>
                     {:else if currentStep?.id === "units"}
-                      <Button variant="ghost" onclick={handleUnitsLeave} disabled={unitsSaving}>
+                      <Button
+                        variant="ghost"
+                        onclick={handleUnitsLeave}
+                        disabled={unitsSaving || (!!units && !timezone)}
+                      >
                         Skip for now
                       </Button>
 

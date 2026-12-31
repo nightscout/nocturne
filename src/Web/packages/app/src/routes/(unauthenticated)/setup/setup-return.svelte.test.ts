@@ -580,7 +580,6 @@ describe("the end of a tab that connected nothing", () => {
 
   it.each([
     ["a service", () => (site.connectors = { dexcom: true }), /Your data source is saved/],
-    ["a public Nightscout", () => (site.connectors = { nightscout: false }), /source is saved/],
     ["an app", () => (site.appSends = true), /phone app is sending readings/],
   ])("says that another browser connected %s", async (_, meanwhile, says) => {
     await skipSource(meanwhile);
@@ -598,8 +597,11 @@ describe("the end of a tab that connected nothing", () => {
     await expect.element(nothing()).toBeVisible();
   });
 
-  it("claims nothing when the site cannot be asked", async () => {
-    await skipSource(() => (site.connectorsUnreadable = true));
+  it.each([
+    ["the site cannot be asked", () => (site.connectorsUnreadable = true)],
+    ["Nightscout has no API secret", () => (site.connectors = { nightscout: false })],
+  ])("claims nothing when %s", async (_, meanwhile) => {
+    await skipSource(meanwhile);
 
     await expect
       .element(page.getByText("You can connect a data source from Settings at any time."))

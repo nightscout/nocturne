@@ -70,13 +70,20 @@ const savedConnectors = (site: SiteFacts) =>
 const appSends = (site: SiteFacts) =>
   site.dataSources?.some((s) => !s.connectorId && (s.entriesLast24h ?? 0) > 0) ?? false;
 
-/** How the site already gets data, whichever browser connected it, or null when it gets none. */
-export function connectedSource(site: SiteFacts): "connector-saved" | "uploader-receiving" | null {
+/**
+ * How the site already gets data, whichever browser connected it. Null when it gets none, and
+ * undefined when that is not known.
+ */
+export function connectedSource(
+  site: SiteFacts
+): "connector-saved" | "uploader-receiving" | null | undefined {
+  const connectors = savedConnectors(site);
   // A connector saves its settings before its sign-in, so without the sign-in it is not connected.
-  // Nightscout can need none.
-  if (savedConnectors(site).some((c) => c.hasSecrets || c.connectorName === "nightscout"))
-    return "connector-saved";
-  return appSends(site) ? "uploader-receiving" : null;
+  if (connectors.some((c) => c.hasSecrets)) return "connector-saved";
+  if (appSends(site)) return "uploader-receiving";
+  // Only some Nightscout sites need the API secret.
+  const unclear = connectors.some((c) => c.connectorName === "nightscout");
+  return unclear || !site.connectors || !site.dataSources ? undefined : null;
 }
 
 /** The first thing still to do, by what the site has, or null for the first question. */

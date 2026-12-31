@@ -154,6 +154,8 @@ it("does not take the late answer of an earlier address for the new one", async 
   await button("Back").click();
   await button("Stub: complete").click();
   await expect.element(button("Continue")).toBeDisabled();
+  // Kit would let this answer replace a newer one, so the next request waits for it.
+  expect(requests).toHaveLength(2);
 
   requests[1].answer(SITE_A);
   await asked(3);
@@ -162,4 +164,66 @@ it("does not take the late answer of an earlier address for the new one", async 
 
   await expect.element(mgdl()).toBeChecked();
   await expect.element(timezone()).toMatchTextContent(/Denver/);
+});
+
+const pickTimezone = async (zone: string) => {
+  await timezone().click();
+  await page.getByPlaceholder("Search timezones...").last().fill(zone);
+  await page.getByRole("option", { name: zone }).click();
+};
+
+it("does not save this device's time zone before the site has answered", async () => {
+  await connectSiteA();
+  await button("Back").click();
+  await button("Stub: complete").click();
+  await asked(2);
+
+  await mgdl().click();
+  await expect.element(mgdl()).toBeChecked();
+  await expect.element(page.getByText(/We are reading your settings/)).toBeVisible();
+  await expect.element(button("Continue")).toBeDisabled();
+  await expect.element(button("Skip for now")).toBeDisabled();
+
+  requests[1].answer(SITE_B);
+  await expect.element(timezone()).toMatchTextContent(/Denver/);
+  await expect.element(button("Continue")).toBeEnabled();
+});
+
+it("asks for the time zone when the settings cannot be read", async () => {
+  await connectSiteA();
+  await button("Back").click();
+  await button("Stub: complete").click();
+  await asked(2);
+  requests[1].fail();
+
+  await expect.element(page.getByText(/We could not read your settings/)).toBeVisible();
+  await mmol().click();
+  await expect.element(button("Continue")).toBeDisabled();
+  await pickTimezone("Europe/Paris");
+  await button("Continue").click();
+
+  await vi.waitFor(() =>
+    expect(setUnitsAndTimezone).toHaveBeenCalledExactlyOnceWith({
+      glucoseUnits: "mmol",
+      timezone: "Europe/Paris",
+    })
+  );
+});
+
+it.each([
+  ["drops a choice made for the Nightscout that was replaced", SITE_B, mgdl, /Denver/],
+  ["keeps a choice while Nightscout says the same", SITE_A, mgdl, /Paris/],
+])("%s", async (_, second, unit, zone) => {
+  await connectSiteA();
+  await mgdl().click();
+  await pickTimezone("Europe/Paris");
+  await button("Back").click();
+  await button("Stub: complete").click();
+  await asked(2);
+  await expect.element(mgdl()).not.toBeChecked();
+  await expect.element(button("Continue")).toBeDisabled();
+
+  requests[1].answer(second);
+  await expect.element(unit()).toBeChecked();
+  await expect.element(timezone()).toMatchTextContent(zone);
 });

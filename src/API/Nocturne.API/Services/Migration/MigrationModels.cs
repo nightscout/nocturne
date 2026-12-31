@@ -134,8 +134,8 @@ public record MigrationJobInfo
     public string? SourceDescription { get; init; }
 
     /// <summary>
-    /// Whether the run read the Nightscout site that the connector has now. Null when the connector has no address, and
-    /// for a MongoDB run, which names no site. <see cref="SourceDescription"/> cannot tell: it leaves out the path, so two
+    /// Whether the run read the Nightscout site that the connector has now. Only the history says it. Null when the
+    /// connector has no address, and for a MongoDB run, which names no site. <see cref="SourceDescription"/> cannot tell: it leaves out the path, so two
     /// sites on one host read the same.
     /// </summary>
     public bool? IsFromSavedNightscout { get; init; }
