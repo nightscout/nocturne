@@ -234,7 +234,7 @@ internal sealed class RawMmolProfileDetector(
             return unit == (sensitivity.DataSource == DataSources.GlookoConnector ? GlucoseUnit.MgDl : GlucoseUnit.Mmol);
         }
 
-        if (InBand(target) || CheckedTherapyValues.Holds(target))
+        if (InBand(target))
             return true;
 
         var entries = JsonSerializer.Serialize(sensitivity.Entries);

@@ -220,12 +220,14 @@ public class RawMmolProfileIntegrationTests(ApiIntegrationTestFixture fixture, I
         (await StoredAsync()).Should().StartWith("Day target 110-110;");
     }
 
-    [Fact]
-    public async Task AnAnswerWhoseCommitLandsButReportsAFailure_IsSaved()
+    [Theory]
+    [InlineData(TransactionFault.BeforeCommit)]
+    [InlineData(TransactionFault.AfterCommit)]
+    public async Task AnAnswerWhoseCommitReportsAFailure_IsSaved_WhetherItLandedOrNot(TransactionFault at)
     {
         await SyncAsync("a", 5, Mgdl, ("Day", "6.1-6.1", "50"));
         var item = (await ItemsAsync()).Single();
-        var fault = new FirstTransactionFault(TransactionFault.AfterCommit);
+        var fault = new FirstTransactionFault(at);
         var options = TestContexts.Options(
             Fixture.AppConnectionString, [fault], o => o.ExecutionStrategy(d => new RetryOnTransientFault(d)));
 
