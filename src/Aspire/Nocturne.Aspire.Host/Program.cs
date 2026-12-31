@@ -130,28 +130,19 @@ class Program
             // Non-bootstrap role passwords. The Postgres container's init script reads them via
             // env vars and creates nocturne_migrator, nocturne_app and nocturne_web at first
             // container start.
-            var postgresMigratorPasswordParameter = builder.AddParameter(
-                ServiceNames.Parameters.PostgresMigratorPassword,
-                secret: true
-            );
+            var postgresMigratorPasswordParameter = builder.AddRolePassword(ServiceNames.Parameters.PostgresMigratorPassword);
             // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
             postgresMigratorPassword = postgresMigratorPasswordParameter.WithPublishMetadata(
                 "Migrator role password",
                 "Password for nocturne_migrator: owns the schema, runs EF migrations",
                 required: true);
-            var postgresAppPasswordParameter = builder.AddParameter(
-                ServiceNames.Parameters.PostgresAppPassword,
-                secret: true
-            );
+            var postgresAppPasswordParameter = builder.AddRolePassword(ServiceNames.Parameters.PostgresAppPassword);
             // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
             postgresAppPassword = postgresAppPasswordParameter.WithPublishMetadata(
                 "App role password",
                 "Password for nocturne_app: runtime role, cannot bypass Row Level Security",
                 required: true);
-            var postgresWebPasswordParameter = builder.AddParameter(
-                ServiceNames.Parameters.PostgresWebPassword,
-                secret: true
-            );
+            var postgresWebPasswordParameter = builder.AddRolePassword(ServiceNames.Parameters.PostgresWebPassword);
             // Stryker disable once String,Boolean : the AppHost entry point has no unit-test seam; the compose-bundle-drift job fails a changed description or required flag
             postgresWebPassword = postgresWebPasswordParameter.WithPublishMetadata(
                 "Web role password",
