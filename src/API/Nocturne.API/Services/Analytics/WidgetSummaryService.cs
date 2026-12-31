@@ -172,7 +172,7 @@ public class WidgetSummaryService : IWidgetSummaryService
         if (await _canonicalGlucose.GetPrimaryAsync(now.ToUtcDateTime(), cancellationToken) is { } primary)
             return MapPrimaryToGlucoseReading(primary);
 
-        if ((await ReadGlucoseAsync(hours: 0, now, cancellationToken)).FirstOrDefault() is not { } newest || !HasValue(newest))
+        if ((await ReadGlucoseAsync(hours: 0, now, cancellationToken)).FirstOrDefault() is not { } newest || !newest.HasGlucose())
             return null;
         var reading = MapEntryToGlucoseReading(newest);
         reading.Delta = null;
@@ -220,7 +220,7 @@ public class WidgetSummaryService : IWidgetSummaryService
                 primary.Mills + (long)CanonicalGlucoseService.PrimarySendsWithin.TotalMilliseconds;
             // A history that ran on past the current reading would draw a line back in time.
             response.History = entries
-                .Where(e => e.Mills < primary.Mills && HasValue(e))
+                .Where(e => e.Mills < primary.Mills && e.HasGlucose())
                 .OrderBy(e => e.Mills)
                 .Select(MapEntryToGlucoseReading)
                 .ToList();
@@ -233,16 +233,14 @@ public class WidgetSummaryService : IWidgetSummaryService
         }
 
         var currentEntry = entries.First();
-        response.Current = HasValue(currentEntry) ? MapEntryToGlucoseReading(currentEntry) : null;
+        response.Current = currentEntry.HasGlucose() ? MapEntryToGlucoseReading(currentEntry) : null;
 
         response.History = entries
-            .Where(e => e.Id != currentEntry.Id && HasValue(e))
+            .Where(e => e.Id != currentEntry.Id && e.HasGlucose())
             .OrderBy(e => e.Mills)
             .Select(MapEntryToGlucoseReading)
             .ToList();
     }
-
-    private static bool HasValue(Entry entry) => entry.GlucoseMgdl() > 0;
 
     private async Task ClassifyCurrentReadingAsync(
         V4SummaryResponse response,

@@ -134,7 +134,7 @@ public sealed class PunchCardReader(
         if (candidates.Count == 0)
             return;
 
-        var readings = await sensorGlucoseRepository.GetTrustedTimesAsync(
+        var readings = await sensorGlucoseRepository.GetUsableTimesAsync(
             candidates.Min(d => d.Timestamp).ToUtcDateTime(), (candidates.Max(d => d.EndTimestamp) - 1).ToUtcDateTime(), ct);
         var times = readings.Select(r => r.ToMills()).Order().ToList();
         foreach (var day in candidates)
