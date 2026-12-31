@@ -92,6 +92,13 @@ public interface IWriteBackSentRecords : IWriteBackSends
     /// </summary>
     Task<IReadOnlySet<Guid>> GetSentRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
+    /// <summary>
+    /// Those of <see cref="GetSentRowsAsync"/> that the document of their own key holds, as upstream accepted it last: not
+    /// one that only another record's carried, nor one whose document last went as the other half of its id alone. Another
+    /// document can hold the same dose too, and upstream can have lost this one since.
+    /// </summary>
+    Task<IReadOnlySet<Guid>> GetRowsInTheirDocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
+
     /// <summary>The ids among <paramref name="rowIds"/> of deleted rows that hold a send upstream accepted.</summary>
     Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default);
 
