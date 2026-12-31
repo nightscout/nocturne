@@ -119,6 +119,10 @@ const labelTexts = (): Record<NotificationLabel, string> => ({
     "An API key was in the text of old records. Nocturne removed it there. Make a new key and delete the old one.",
   [NotificationLabel.ApiKeyInRecordsMemberSubtitle]:
     "The API key of a member was in the text of old records. Nocturne removed it there. Tell the member to make a new key and delete the old one.",
+  [NotificationLabel.ApiKeyInRecordsFullAccessSubtitle]:
+    "An API key was in the text of old records. Nocturne removed it there. Make a new key and delete the old one. An API token that was made with the old key still works after that, so check the API tokens in Connections too.",
+  [NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle]:
+    "The API key of a member was in the text of old records. Nocturne removed it there. Tell the member to make a new key and delete the old one. An API token that was made with the old key still works after that, so the member must check the API tokens in Connections too.",
   [NotificationLabel.RotateApiKey]: "Rotate your API key",
   [NotificationLabel.RotateApiKeySubtitle]:
     "Your API key has full access. Create a key for each device, and give each key only the access that it needs.",
@@ -200,6 +204,20 @@ function labelTextWithValues(label: string, values: LabelValues): string | undef
       return (
         key &&
         `The API key ${key} of a member was in the text of old records. Nocturne removed it there. Tell the member to make a new key and delete this one.`
+      );
+    }
+    case NotificationLabel.ApiKeyInRecordsFullAccessSubtitle: {
+      const key = metadataText(metadata, "keyName");
+      return (
+        key &&
+        `The API key ${key} was in the text of old records. Nocturne removed it there. Make a new key and delete this one. An API token that was made with this key still works after that, so check the API tokens in Connections too.`
+      );
+    }
+    case NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle: {
+      const key = metadataText(metadata, "keyName");
+      return (
+        key &&
+        `The API key ${key} of a member was in the text of old records. Nocturne removed it there. Tell the member to make a new key and delete this one. An API token that was made with this key still works after that, so the member must check the API tokens in Connections too.`
       );
     }
     case NotificationLabel.MealMatchSuggested:

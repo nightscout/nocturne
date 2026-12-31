@@ -236,6 +236,17 @@ public enum NotificationLabel
     [EnumMember(Value = "api_key_in_records_member_subtitle"), JsonStringEnumMemberName("api_key_in_records_member_subtitle")]
     ApiKeyInRecordsMemberSubtitle,
 
+    /// <summary>
+    /// <see cref="ApiKeyInRecordsSubtitle"/> for a key with full access. Only such a key can make API tokens, which belong to
+    /// the site and outlive it, whether an app sends the key as an API secret or as a token.
+    /// </summary>
+    [EnumMember(Value = "api_key_in_records_full_access_subtitle"), JsonStringEnumMemberName("api_key_in_records_full_access_subtitle")]
+    ApiKeyInRecordsFullAccessSubtitle,
+
+    /// <summary><see cref="ApiKeyInRecordsMemberSubtitle"/> for a key with full access.</summary>
+    [EnumMember(Value = "api_key_in_records_member_full_access_subtitle"), JsonStringEnumMemberName("api_key_in_records_member_full_access_subtitle")]
+    ApiKeyInRecordsMemberFullAccessSubtitle,
+
     [EnumMember(Value = "rotate_api_key"), JsonStringEnumMemberName("rotate_api_key")]
     RotateApiKey,
 

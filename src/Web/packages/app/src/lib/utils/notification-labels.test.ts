@@ -157,6 +157,23 @@ describe("resolveNotificationLabel", () => {
       expect(text(member, {})).toContain("The API key of a member was in");
     });
 
+    it("says of a key with full access only that its API tokens outlive it, and who checks them", () => {
+      for (const keyName of ["xDrip", undefined]) {
+        const limited = [
+          NotificationLabel.ApiKeyInRecordsSubtitle,
+          NotificationLabel.ApiKeyInRecordsMemberSubtitle,
+        ].map((label) => text(label, { keyName }));
+        const own = text(NotificationLabel.ApiKeyInRecordsFullAccessSubtitle, { keyName });
+        const member = text(NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle, { keyName });
+        const made = `An API token that was made with ${keyName ? "this" : "the old"} key still works after that,`;
+
+        expect(own).toBe(`${limited[0]} ${made} so check the API tokens in Connections too.`);
+        expect(member).toBe(
+          `${limited[1]} ${made} so the member must check the API tokens in Connections too.`
+        );
+      }
+    });
+
     it("names the connector that needs a person to sign in", () => {
       expect(
         text(NotificationLabel.ConnectorSignInNeeded, { connectorName: "MiniMed CareLink" })

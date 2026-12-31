@@ -157,7 +157,13 @@ internal sealed class RemoveStoredCredentialsJob(
             NoticeSource, NoticeSource, InAppNotificationType.ApiKeyStoredInRecords, key.Id.ToString(),
             NotificationLabel.ApiKeyInRecords, NotificationUrgency.Warn)
         {
-            Subtitle = listed ? NotificationLabel.ApiKeyInRecordsSubtitle : NotificationLabel.ApiKeyInRecordsMemberSubtitle,
+            Subtitle = (listed, key.Scopes.Contains(Scope.FullAccess)) switch
+            {
+                (true, true) => NotificationLabel.ApiKeyInRecordsFullAccessSubtitle,
+                (true, false) => NotificationLabel.ApiKeyInRecordsSubtitle,
+                (false, true) => NotificationLabel.ApiKeyInRecordsMemberFullAccessSubtitle,
+                (false, false) => NotificationLabel.ApiKeyInRecordsMemberSubtitle,
+            },
             Metadata = metadata,
             Actions =
             [

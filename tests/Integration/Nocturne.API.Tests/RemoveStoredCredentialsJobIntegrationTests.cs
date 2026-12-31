@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using FluentAssertions;
@@ -324,13 +325,13 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         return notices;
     }
 
-    private async Task<Guid> KeyAsync(string column, string stored, string? label = "Synthetic key", string state = "", Guid? subject = null)
+    private async Task<Guid> KeyAsync(string column, string stored, string? label = "Synthetic key", string state = "", Guid? subject = null, string scope = "*")
     {
         var id = Guid.CreateVersion7();
         await ExecuteAsync(
             $"INSERT INTO oauth_grants (id, tenant_id, subject_id, grant_type, scopes, label, {column}, created_at, expires_at, revoked_at) " +
-            $"VALUES (@id, @tenant, @subject, 'direct', ARRAY['*'], @label, @stored, now(), {(state == "expired" ? "now() - interval '1 day'" : "NULL")}, {(state == "revoked" ? "now()" : "NULL")})",
-            ("id", id), ("tenant", Fixture.TenantId), ("subject", subject ?? Fixture.OwnerSubjectId), ("label", (object?)label ?? DBNull.Value), ("stored", stored));
+            $"VALUES (@id, @tenant, @subject, 'direct', ARRAY[@scope], @label, @stored, now(), {(state == "expired" ? "now() - interval '1 day'" : "NULL")}, {(state == "revoked" ? "now()" : "NULL")})",
+            ("id", id), ("tenant", Fixture.TenantId), ("subject", subject ?? Fixture.OwnerSubjectId), ("label", (object?)label ?? DBNull.Value), ("stored", stored), ("scope", scope));
         return id;
     }
 
@@ -382,6 +383,7 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         notices.Select(n => (n.Owner, n.SourceId)).Should().BeEquivalentTo(
             owners.SelectMany(owner => keys.Select(key => (owner, key.ToString()))));
         notices.Should().OnlyContain(n => n.Actions.Contains("manage-keys") && n.Metadata.Contains("Synthetic key"));
+        notices.Should().OnlyContain(n => n.Subtitle == "api_key_in_records_full_access_subtitle");
         notices.Should().OnlyContain(n => values.All(value => !(n.Metadata + n.Subtitle).Contains(value)));
         values.Should().OnlyContain(value => !_log.Text.Contains(value));
         (await RowsAsync("oauth_grants")).Where(row => keys.Any(key => row.Contains(key.ToString())))
@@ -446,7 +448,45 @@ public class RemoveStoredCredentialsJobIntegrationTests(ApiIntegrationTestFixtur
         await RunAsync();
 
         (await NoticesAsync()).Should().NotBeEmpty().And.OnlyContain(n =>
-            n.Subtitle == "api_key_in_records_member_subtitle" && !n.Metadata.Contains("Synthetic Member") && !n.Metadata.Contains("keyName"));
+            n.Subtitle == "api_key_in_records_member_full_access_subtitle" && !n.Metadata.Contains("Synthetic Member") && !n.Metadata.Contains("keyName"));
+    }
+
+    /// <summary>
+    /// What the notice says of API tokens: a key makes them with full access and not without, sent as a token or as a secret,
+    /// and one that it made works on when it is gone.
+    /// </summary>
+    [Theory]
+    [InlineData("token_hash", "*", true)]
+    [InlineData("legacy_secret_hash", "*", true)]
+    [InlineData("token_hash", "health.readwrite", false)]
+    [InlineData("legacy_secret_hash", "health.readwrite", false)]
+    public async Task Only_a_key_with_full_access_makes_API_tokens_and_its_notice_says_that_they_outlive_it(
+        string column, string scope, bool makes)
+    {
+        const string value = "noc_synthetic-maker";
+        var isToken = column == "token_hash";
+        var key = await KeyAsync(column, isToken ? HashUtils.Sha256Hex(value) : HashUtils.Sha1Hex(value), scope: scope);
+        using var holder = Fixture.CreateHttpClient(new HttpClientHandler());
+        if (isToken)
+            holder.DefaultRequestHeaders.Authorization = new("Bearer", value);
+        else
+            holder.DefaultRequestHeaders.Add("api-secret", HashUtils.Sha1Hex(value));
+
+        var made = await holder.PostAsJsonAsync("/api/v2/authorization/subjects", new { name = "made", roles = new[] { "readable" } });
+
+        made.StatusCode.Should().Be(makes ? HttpStatusCode.OK : HttpStatusCode.Forbidden);
+        await HoldAsync(value);
+        await RunAsync();
+        (await NoticesAsync()).Should().NotBeEmpty().And.OnlyContain(n =>
+            n.Subtitle == (makes ? "api_key_in_records_full_access_subtitle" : "api_key_in_records_subtitle"));
+        if (!makes)
+            return;
+
+        var token = JsonNode.Parse(await made.Content.ReadAsStringAsync())!["accessToken"]!.GetValue<string>();
+        await ExecuteAsync("UPDATE oauth_grants SET revoked_at = now() WHERE id = @id", ("id", key));
+        (await holder.GetAsync("/api/v1/entries.json?count=1")).StatusCode.Should().Be(HttpStatusCode.Unauthorized);
+        using var app = Fixture.CreateHttpClient(new HttpClientHandler());
+        (await app.GetAsync($"/api/v1/entries.json?count=1&token={token}")).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     private async Task<IReadOnlyList<string>> OwnersAsync()

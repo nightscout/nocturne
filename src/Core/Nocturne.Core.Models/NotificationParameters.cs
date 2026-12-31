@@ -26,7 +26,7 @@ public static class NotificationParameters
     /// <summary>The minutes from an alert's start to its end, for <see cref="NotificationLabel.AlertResolvedAfterSubtitle"/>.</summary>
     public const string ResolvedAfterMinutes = "resolvedAfterMinutes";
 
-    /// <summary>The label of the API key, for <see cref="NotificationLabel.ApiKeyInRecordsSubtitle"/> and <see cref="NotificationLabel.ApiKeyInRecordsMemberSubtitle"/>.</summary>
+    /// <summary>The label of the API key, for each subtitle of <see cref="NotificationLabel.ApiKeyInRecords"/>.</summary>
     public const string KeyName = "keyName";
 
     /// <summary>The brand name of the connector, for a <see cref="InAppNotificationType.ConnectorInsulinUnread"/> or a
