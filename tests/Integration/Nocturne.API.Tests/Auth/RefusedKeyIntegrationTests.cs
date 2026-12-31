@@ -183,17 +183,20 @@ public class RefusedKeyIntegrationTests(ApiIntegrationTestFixture fixture, ITest
         notice.Lines.Should().OnlyContain(l => l.Source.App == App && l.Source.Address != null);
     }
 
-    [Fact]
-    public async Task A_route_that_needs_no_credential_counts_and_two_refused_keys_of_one_request_count_once()
+    [Theory]
+    [InlineData("/api/v1/verifyauth", HttpStatusCode.OK)]
+    [InlineData("/api/v1/status.json", HttpStatusCode.Unauthorized)]
+    public async Task A_route_that_needs_no_credential_counts_and_two_refused_keys_of_one_request_count_once(
+        string path, HttpStatusCode answer)
     {
         await SeedKeyAsync("noc_revoked-key", KeyState.Revoked, "Kitchen tablet");
         using var site = Site();
 
         for (var i = 0; i < 3; i++)
         {
-            using var request = Send("?token=", "noc_revoked-key", "/api/v1/status.json");
+            using var request = Send("?token=", "noc_revoked-key", path);
             request.Headers.TryAddWithoutValidation("api-secret", HashUtils.Sha1Hex("wrong"));
-            (await site.SendAsync(request)).StatusCode.Should().Be(HttpStatusCode.OK);
+            (await site.SendAsync(request)).StatusCode.Should().Be(answer);
         }
 
         (await NoticeAsync(3)).Lines.Should().ContainSingle().Which.Source.Label.Should().Be("Kitchen tablet");
