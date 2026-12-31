@@ -347,7 +347,7 @@ What is left of the Glucose Field on the screen as the page scrolls (`StickyGluc
 ### Alert Bar (signature)
 The open alerts (`AlertBanner`), a row for each in the tint of its severity, above everything else on the page. It stays at the top of the screen as the page scrolls, above the Glucose Bar.
 
-- **A phone closes it to one row** once the rest has scrolled away: the severity, the name of one alert, whether it is snoozed or silent, how many more there are, and the answer. The row shows an alert that alarms before one that is snoozed or silent, then the highest severity, then the oldest. The snooze times and the details come back at the top of the page. A wide window keeps the whole bar, unless it takes more than a quarter of the screen.
+- **A phone closes it to one row** once the rest has scrolled away: the severity, the name of one alert, whether it is snoozed or silent, how many more there are, and the answer. At large text the answer goes below the words. The row shows an alert that alarms before one that is snoozed or silent, then the highest severity, then the oldest. The snooze times and the details come back at the top of the page. A wide window keeps the whole bar, unless it takes more than a quarter of the screen.
 - **One set of rows.** The closed form is laid out from the same elements, and the answer keeps its place at the right, so it does not move under a finger.
 - **A press is for one alert.** The buttons of an alert that came or moved are off for half a second, so that a press meant for another one, or for what was there before, does not reach it.
 - **The keyboard opens it.** While the focus is in the bar, all of its controls are there.
