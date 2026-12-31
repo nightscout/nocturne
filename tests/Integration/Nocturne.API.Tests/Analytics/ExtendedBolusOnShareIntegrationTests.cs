@@ -97,11 +97,12 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             ["profileName"] = ProfileName,
             ["dataSource"] = "aaps",
         };
+        string[] byId = [$"/api/v1/treatments.json?find[_id]={temp}", $"/api/v3/treatments?identifier$eq={temp}"];
         var urls = ReadEndpoints.Urls(Fixture.Services, _start.AddHours(-4), DateTimeOffset.UtcNow, values)
             .Select(url => url.Contains("/loop-analysis/", StringComparison.Ordinal) ? $"{url}&startDate={day}&endDate={day}"
                 : url.Contains("/year-overview/", StringComparison.Ordinal) ? $"{url}&year={day[..4]}" : url)
             .Concat((await TemplateIdsAsync()).Select(id => $"/api/v4/reports/custom/templates/{id}/run?hours=24"))
-            .Concat(new[] { "/api/v1/treatments.json", "/api/v3/treatments" }.SelectMany(list => new[] { $"{list}?find[_id]={temp}", $"{list}?identifier$eq={temp}" }))
+            .Concat(byId)
             .ToList();
 
         var (answered, leaks, failed) = (new List<string>(), new List<string>(), new List<string>());
@@ -126,9 +127,8 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         ClearCaches();
         var summary = await share.GetFromJsonAsync<JsonNode>("/api/v4/summary");
         ((double)summary!["basal"]!["rate"]!).Should().BeApproximately(Under + Extended, 1e-9, "an extended bolus runs now");
-        foreach (var list in new[] { "/api/v1/treatments.json", "/api/v3/treatments" })
-            ScheduleIn(await AuthenticatedClient.GetFromJsonAsync<JsonNode>($"{list}?find[_id]={temp}"), "$")
-                .Should().NotBeEmpty("the owner is served the rate, so the search finds it where it is");
+        foreach (var url in byId)
+            ScheduleIn(await AuthenticatedClient.GetFromJsonAsync<JsonNode>(url), "$").Should().NotBeEmpty("the owner is served the rate, so the search finds it where it is");
     }
 
     /// <summary>Reads that must have answered for the search to mean anything.</summary>
