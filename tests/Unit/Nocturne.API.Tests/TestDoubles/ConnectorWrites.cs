@@ -31,12 +31,12 @@ internal static class ConnectorWrites
                 .Callback((IReadOnlyCollection<T> rows) => changed?.Invoke(rows))
                 .Returns(Task.CompletedTask);
             service.Setup(s => s.ChangingByConnectorAsync(It.IsAny<Func<Task<IReadOnlyCollection<Guid>>>>(), It.IsAny<Func<Task<BulkWrite<T>>>>()))
-                .Returns(async (Func<Task<IReadOnlyCollection<Guid>>> _, Func<Task<BulkWrite<T>>> change) =>
-                {
-                    var rows = await change();
-                    changed?.Invoke(rows);
-                    return rows;
-                });
+                .Returns((Func<Task<IReadOnlyCollection<Guid>>> _, Func<Task<BulkWrite<T>>> change) =>
+                    CommittedWrite.HandingOnAsync(change, rows =>
+                    {
+                        changed?.Invoke(rows);
+                        return Task.CompletedTask;
+                    }));
         }
     }
 }

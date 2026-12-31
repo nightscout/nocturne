@@ -493,4 +493,75 @@ public sealed class ReplaceChangedRecordsTests : IDisposable
         stored.Should().ContainSingle().Which.SyncIdentifier.Should().Be(OldKey);
         (await _boluses.GetLiveFromSourceAsync(Source, Noon.AddMinutes(1), Noon.AddMinutes(2))).Should().BeEmpty();
     }
+
+    /// <summary>The next sync finds nothing changed, so the failure is the only one that can say what was.</summary>
+    [Fact]
+    public async Task A_change_whose_announcement_fails_says_which_rows_it_committed()
+    {
+        await StoreAsync(Bolus(OldKey, 6), Bolus("glooko_other", 4));
+        var stored = (await RowsAsync()).Single(row => row.SyncIdentifier == OldKey);
+        ChangedRecord<Bolus>[] changes = [Change(Bolus(NewKey, 1.5), OldKey), Change(Bolus("glooko_unheld", 2), "glooko_gone")];
+        _changes.Failure = () => new TimeoutException();
+
+        var thrown = (await FluentActions.Awaiting(() => ReplaceAsync(changes)).Should().ThrowAsync<TimeoutException>()).Which;
+
+        CommittedWrite.TryGet<BulkWrite<Bolus>>(thrown, out var committed).Should().BeTrue();
+        committed!.Updated.Select(bolus => (bolus.Id, bolus.Insulin)).Should().Equal((stored.Id, 1.5));
+        _changes.Failure = null;
+        (await ReplaceAsync(changes)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task A_change_that_did_not_commit_names_no_rows()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        using var stopped = new CancellationTokenSource();
+        await stopped.CancelAsync();
+
+        var thrown = (await FluentActions.Awaiting(() => _boluses.ReplaceChangedAsync(
+            Source, [Change(Bolus(NewKey, 1.5), OldKey)], WriteOrigin.Live, stopped.Token)).Should().ThrowAsync<OperationCanceledException>()).Which;
+
+        CommittedWrite.TryGet<BulkWrite<Bolus>>(thrown, out _).Should().BeFalse();
+        (await RowsAsync()).Should().ContainSingle().Which.Insulin.Should().Be(6);
+    }
+
+    /// <summary>A write that lost a race with a person's edit is made again, but not one that has committed.</summary>
+    [Fact]
+    public async Task A_conflict_after_the_commit_does_not_make_the_write_again()
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        _changes.Failure = ConflictOverABolus;
+
+        var thrown = (await FluentActions.Awaiting(() => ReplaceAsync(Change(Bolus(NewKey, 1.5), OldKey)))
+            .Should().ThrowAsync<DbUpdateConcurrencyException>()).Which;
+
+        CommittedWrite.TryGet<BulkWrite<Bolus>>(thrown, out var committed).Should().BeTrue();
+        committed!.Updated.Should().ContainSingle();
+    }
+
+    private DbUpdateConcurrencyException ConflictOverABolus()
+    {
+        using var reaction = _db.CreateContext();
+        reaction.TenantId = Tenant;
+        reaction.Update(new BolusEntity { Id = Guid.CreateVersion7(), TenantId = Tenant });
+        return FluentActions.Invoking(() => reaction.SaveChanges()).Should().Throw<DbUpdateConcurrencyException>().Which;
+    }
+
+    [Theory]
+    [InlineData(1.5, true)]
+    [InlineData(6, false)]
+    public async Task An_update_whose_announcement_fails_says_whether_it_changed_the_row(double insulin, bool changes)
+    {
+        await StoreAsync(Bolus(OldKey, 6));
+        var stored = (await _boluses.GetLiveBySyncIdentifierAsync(Source, [OldKey])).Single();
+        stored.Insulin = insulin;
+        _changes.Failure = () => new TimeoutException();
+
+        var thrown = (await FluentActions.Awaiting(() => _boluses.UpdateAsync(stored.Id, stored, WriteOrigin.Backfill))
+            .Should().ThrowAsync<TimeoutException>()).Which;
+
+        CommittedWrite.TryGet<BulkWrite<Bolus>>(thrown, out var committed).Should().BeTrue();
+        committed!.Should().ContainSingle().Which.Id.Should().Be(stored.Id);
+        committed!.Updated.Select(bolus => bolus.Insulin).Should().Equal(changes ? [insulin] : []);
+    }
 }

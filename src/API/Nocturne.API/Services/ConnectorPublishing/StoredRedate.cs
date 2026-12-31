@@ -176,15 +176,15 @@ internal static class StoredRedate
                 changed?.Add(stored);
                 written++;
             }
-            catch (KeyNotFoundException)
-            {
-                skipped++;
-            }
             catch (Exception ex) when (CommittedWrite.TryGet<BulkWrite<T>>(ex, out var committed))
             {
                 foreach (var stored in committed.Updated)
                     changed?.Add(stored);
                 throw;
+            }
+            catch (KeyNotFoundException)
+            {
+                skipped++;
             }
         }
 

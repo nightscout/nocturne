@@ -134,6 +134,26 @@ public sealed class CompleteTempBasalsTests : IDisposable
             .Which.Should().Match<TempBasal>(t => t.Id == id && t.Rate == 0.75);
     }
 
+    /// <summary>Nightscout can hold the span of a person's edit, and the next sync finds nothing left to complete.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_a_completion_wrote_is_sent_upstream_also_when_it_failed_after_its_commit(bool fails)
+    {
+        await SyncAsync(Interval(0, 0, 0.5));
+        await SyncAsync(Interval(0, 0, null), Interval(1, 0.25, null));
+        var id = (await _store.Context.TempBasals.AsNoTracking().SingleAsync(t => t.LegacyId == "interval-1")).Id;
+        _store.SentToWriteBack.Clear();
+        _store.Changes.Failure = fails ? () => new DbUpdateException("store down") : null;
+
+        var completed = await _store.Publisher.CompleteTempBasalsAsync(
+            [Interval(0, 0, 0.5), Interval(1, 0.25, 0.5)], Source, WriteOrigin.Live);
+
+        completed.Should().Be(!fails);
+        _store.SentToWriteBack.Should().ContainSingle().Which.Should().BeOfType<TempBasal>()
+            .Which.Should().Match<TempBasal>(t => t.Id == id && t.Rate == 0.75);
+    }
+
     [Theory]
     [InlineData("rate")]
     [InlineData("percent")]
