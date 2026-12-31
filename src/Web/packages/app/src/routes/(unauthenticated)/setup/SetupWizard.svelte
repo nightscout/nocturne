@@ -268,8 +268,8 @@
   let chosenUnits = $state<GlucoseUnits | undefined>(undefined);
   let chosenTimezone = $state<string | undefined>(undefined);
 
-  // What the person chose on an earlier visit holds only while Nightscout still says what it said
-  // then: another answer can be of another site.
+  // What the person chose on an earlier visit holds until Nightscout says something else than it
+  // said then: another answer can be of another site.
   let earlierChoices: { units?: GlucoseUnits; timezone?: string } = {};
   let nightscoutSaid: string | undefined;
 
@@ -283,7 +283,7 @@
 
   function takeChoicesBack(answer: UnitsAndTimezoneDto) {
     const says = JSON.stringify([answer.nightscout ?? null, !!answer.nightscoutUnavailable]);
-    if (says === nightscoutSaid) {
+    if (nightscoutSaid === undefined || says === nightscoutSaid) {
       chosenUnits ??= earlierChoices.units;
       chosenTimezone ??= earlierChoices.timezone;
     }

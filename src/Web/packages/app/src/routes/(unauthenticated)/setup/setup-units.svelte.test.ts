@@ -63,12 +63,17 @@ import SetupWizard from "./SetupWizard.svelte";
 const SITE_A = {
   glucoseUnits: "mmol",
   timezone: "Europe/Oslo",
-  nightscout: { displayUnits: "mmol" },
+  nightscout: { displayUnits: "mmol", profileTimezone: "Europe/Oslo" },
 };
 const SITE_B = {
   glucoseUnits: "mg/dl",
   timezone: "America/Denver",
-  nightscout: { displayUnits: "mg/dl" },
+  nightscout: { displayUnits: "mg/dl", profileTimezone: "America/Denver" },
+};
+const SITE_C = {
+  glucoseUnits: "mmol",
+  timezone: "Australia/Perth",
+  nightscout: { displayUnits: "mmol", profileTimezone: "Australia/Perth" },
 };
 
 let requests: OpenRequest[];
@@ -88,14 +93,19 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
-/** Connects site A, and shows its answer on the units step. */
-async function connectSiteA() {
+/** Connects site A and opens the units step, which asks for its settings. */
+async function openUnits() {
   await render(SetupWizard);
   await button("Skip for now").click();
   await page.getByRole("radio", { name: /Migrate .*Nightscout data/ }).click();
   await button("Continue").click();
   await button("Stub: complete").click();
   await asked(1);
+}
+
+/** Connects site A, and shows its answer on the units step. */
+async function connectSiteA() {
+  await openUnits();
   requests[0].answer(SITE_A);
   await expect.element(mmol()).toBeChecked();
   await expect.element(timezone()).toMatchTextContent(/Oslo/);
@@ -211,7 +221,7 @@ it("asks for the time zone when the settings cannot be read", async () => {
 });
 
 it.each([
-  ["drops a choice made for the Nightscout that was replaced", SITE_B, mgdl, /Denver/],
+  ["drops a choice made for the Nightscout that was replaced", SITE_C, mmol, /Perth/],
   ["keeps a choice while Nightscout says the same", SITE_A, mgdl, /Paris/],
 ])("%s", async (_, second, unit, zone) => {
   await connectSiteA();
@@ -226,4 +236,19 @@ it.each([
   requests[1].answer(second);
   await expect.element(unit()).toBeChecked();
   await expect.element(timezone()).toMatchTextContent(zone);
+});
+
+it("keeps a choice made before the first answer", async () => {
+  await openUnits();
+  await mgdl().click();
+  await pickTimezone("Europe/Paris");
+  await button("Back").click();
+  await button("Stub: complete").click();
+
+  requests[0].answer(SITE_A);
+  await asked(2);
+  requests[1].answer(SITE_A);
+
+  await expect.element(mgdl()).toBeChecked();
+  await expect.element(timezone()).toMatchTextContent(/Paris/);
 });
