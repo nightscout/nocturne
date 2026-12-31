@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { page } from "$app/state";
+  import { canListRoles } from "#lib/authorization/roles.js";
   import { createMessageState } from "#lib/hooks/message-state.svelte.js";
   import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import { Button } from "#lib/components/ui/button/index.js";
@@ -32,8 +34,11 @@
   // Queries
   const requestsQuery = getPendingRequests();
   const requests = $derived(requestsQuery.current ?? []);
-  const rolesQuery = getRoles();
-  const grantableRoles = $derived((rolesQuery.current ?? []).filter((r) => r.canGrant));
+  // The page is for a platform administrator, who may have no access to the members of this site.
+  const rolesQuery = $derived(
+    canListRoles(page.data.effectivePermissions ?? []) ? getRoles() : null
+  );
+  const grantableRoles = $derived((rolesQuery?.current ?? []).filter((r) => r.canGrant));
 
   // Per-request role/permission selection
   let selectedRoleIds = $state<Record<string, string[]>>({});
@@ -138,8 +143,14 @@
     />
   {:else}
     <div class="space-y-4">
-      {#if rolesQuery.current === undefined && requests.some((r) => r.canApproveHere)}
-        <RolesUnread query={rolesQuery} />
+      {#if !rolesQuery?.current && requests.some((r) => r.canApproveHere)}
+        {#if rolesQuery}
+          <RolesUnread query={rolesQuery} />
+        {:else}
+          <p class="text-sm text-muted-foreground">
+            Your access to this site does not let you give a role. You can give direct permissions.
+          </p>
+        {/if}
       {/if}
       {#each requests as request (request.subjectId)}
         {@const subjectId = request.subjectId!}
@@ -169,7 +180,7 @@
           </Card.Header>
           <Card.Content class="@container space-y-4">
             {#if request.canApproveHere}
-              {#if rolesQuery.current}
+              {#if rolesQuery?.current}
                 <!-- Role multi-select -->
                 <div class="space-y-2">
                   <Label>Roles</Label>

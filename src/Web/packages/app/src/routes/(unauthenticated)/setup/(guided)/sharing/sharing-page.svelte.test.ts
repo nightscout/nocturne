@@ -510,6 +510,15 @@ describe("sharing guided page", () => {
       expect(handover.getByText("Could not load the roles.").elements()).toHaveLength(0);
     });
 
+    it("keeps the owner invite when a later read of the roles fails", async () => {
+      state.rolesError = new Error("no answer");
+      await render(SharingPage);
+
+      const handover = page.getByTestId("sharing-handover");
+      await expect.element(handover.getByTestId("create-invite-card")).toBeVisible();
+      expect(handover.getByText("Could not load the roles.").elements()).toHaveLength(0);
+    });
+
     it("creates the invite, shows the link, and waits for them to accept", async () => {
       commands.createInvite.mockResolvedValue({ inviteUrl: "https://example.test/invite/x" });
       await render(SharingPage);

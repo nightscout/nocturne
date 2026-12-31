@@ -3,6 +3,7 @@
   import MessageBanner from "#lib/forms/MessageBanner.svelte";
   import { page } from "$app/state";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
+  import { canListRoles } from "#lib/authorization/roles.js";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError } from "#lib/forms/index.js";
   import {
@@ -65,11 +66,6 @@
   const canManageMembers = $derived(
     satisfiesScope(granted, "members.manage") || satisfiesScope(granted, "sharing.manage")
   );
-  const canListRoles = $derived(
-    canInvite ||
-      satisfiesScope(granted, "members.manage") ||
-      satisfiesScope(granted, "roles.manage")
-  );
   const canReviewRequests = $derived(satisfiesScope(granted, "members.manage"));
   const canEditMemberRoles = $derived(satisfiesScope(granted, "members.manage"));
   const canManageSharing = $derived(satisfiesScope(granted, "sharing.manage"));
@@ -84,7 +80,7 @@
   const canListMembers = $derived(canInvite || canManageMembers);
   const membersQuery = $derived(canListMembers ? getMembers() : null);
   const invitesQuery = $derived(canInvite ? listInvites() : null);
-  const rolesQuery = $derived(canListRoles ? getRoles() : null);
+  const rolesQuery = $derived(canListRoles(granted) ? getRoles() : null);
   const teamAccessQuery = $derived(canListMembers ? getTeamAccess() : null);
   const staffBlocksQuery = $derived(canListMembers ? getTeamStaffBlocks() : null);
   const pendingRequestsQuery = $derived(canReviewRequests ? getPendingRequests() : null);
