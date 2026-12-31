@@ -408,10 +408,10 @@ public class ChatIdentityDirectoryServiceTests : IDisposable
         var service = new ChatIdentityDirectoryService(
             factory.AsNocturneFactory(), new TenantMembershipRepository(factory.AsNocturneFactory(), AccountLinkRoutes.Off), TimeProvider.System, _logger);
 
-        var link = await service.CreateLinkAsync("whatsapp", account, NewTenant(), NewSubject(), "lily", "Lily", default);
+        var link = await service.CreateLinkAsync(Platform, account, NewTenant(), NewSubject(), "lily", "Lily", default);
         await service.SetDefaultAsync(link.Id, ChatLinkScope.Unscoped, default);
 
-        _logger.Messages.Should().HaveCount(3).And.OnlyContain(message => message.Contains("whatsapp"));
+        _logger.Messages.Should().HaveCount(3).And.OnlyContain(message => message.Contains(Platform));
         _logger.Text.Should().NotContain(text => text.Contains("5550001111"));
     }
 
