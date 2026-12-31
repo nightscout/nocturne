@@ -41,11 +41,14 @@ onlyBuiltDependencies:
 # Circle writes its whole `data` array onto every circle (O(n^2) string building, 5 MB of markup
 # for two days of readings), the chart root gets every chart option. Drop with the release that
 # carries techniq/layerchart#977 (still open at 2.15.0).
+# runed's useSearchParams copies page.url, which shallow routing leaves as it was, so a write brings
+# back a parameter that replaceState dropped (see src/lib/navigation/shown-address.ts in the app).
 patchedDependencies:
   "@microsoft/signalr@8.0.17": patches/@microsoft__signalr@8.0.17.patch
   "bits-ui@2.18.2": patches/bits-ui@2.18.2.patch
   "layerchart@2.15.0": patches/layerchart@2.15.0.patch
   pofile@1.1.4: patches/pofile@1.1.4.patch
+  runed@0.38.0: patches/runed@0.38.0.patch
 
 # Migrated from the package.json "pnpm" field, which pnpm v11+ no longer reads.
 overrides:
