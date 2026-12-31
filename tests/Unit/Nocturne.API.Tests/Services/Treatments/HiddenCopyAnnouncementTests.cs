@@ -1269,6 +1269,41 @@ public sealed class HiddenCopyAnnouncementTests : IDisposable
         (await after.Boluses.AsNoTracking().CountAsync()).Should().Be(1);
     }
 
+    /// <param name="carbs">The carbs of the upload, which are then of another group than its bolus.</param>
+    /// <param name="pumpReports">Whether reads show a pump's copy of the bolus.</param>
+    [Theory]
+    [InlineData(24.0, false)]
+    [InlineData(24.0, true)]
+    [InlineData(null, true)]
+    public async Task An_edit_of_a_calculation_apart_keeps_what_reads_show_elsewhere_of_its_upload_upstream(double? carbs, bool pumpReports)
+    {
+        if (pumpReports)
+            await UploadAsync(Dose("Correction Bolus", Pump));
+        var upload = Dose("Bolus Wizard", Relay);
+        upload.Carbs = carbs;
+        var key = upload.Id!;
+        await UploadAsync(upload);
+        Guid bolusGroup = Guid.CreateVersion7(), carbsGroup = Guid.CreateVersion7(), row;
+        await using (var db = await _contexts.CreateAsync())
+        {
+            await db.Boluses.Where(b => b.LegacyId == key).ExecuteUpdateAsync(s => s.SetProperty(b => b.CorrelationId, bolusGroup));
+            await db.CarbIntakes.ExecuteUpdateAsync(s => s.SetProperty(c => c.CorrelationId, carbsGroup));
+            db.ChangeTracker.Clear();
+            row = await db.BolusCalculations.Select(c => c.Id).SingleAsync();
+            (await db.Boluses.AsNoTracking().AnyAsync(b => b.LegacyId == key && b.IsDuplicate)).Should().Be(pumpReports);
+        }
+
+        await ReloadAsync();
+        _documents.Clear();
+        var sent = Dose("Bolus Wizard", Relay);
+        (sent.Insulin, sent.Carbs, sent.BloodGlucoseInput) = (null, carbs, 190);
+
+        await Service.UpdateTreatmentAsync(MongoObjectId.FromGuid(row), sent);
+
+        var document = _documents.Should().ContainSingle(d => d.LegacyId == key).Subject;
+        (document.Insulin, document.Carbs, document.BloodGlucoseInput).Should().Be((2.35, carbs, 190));
+    }
+
     /// <summary>
     /// A meal entered in Nocturne has no legacy id, and its first edit stores it under the id of its row. That id is still
     /// the one lists give, so the second write is told from an upload too.

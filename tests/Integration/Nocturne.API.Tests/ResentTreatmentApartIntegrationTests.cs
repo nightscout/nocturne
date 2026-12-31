@@ -225,6 +225,57 @@ public class ResentTreatmentApartIntegrationTests(ApiIntegrationTestFixture fixt
         after.Calculations.Should().BeEmpty();
     }
 
+    /// <summary>Other carbs than the calculation was given are new ones, and stay however often they are sent.</summary>
+    [Theory]
+    [InlineData("v1 post")]
+    [InlineData("v1 put")]
+    public async Task Insulin_and_other_carbs_added_to_a_calculation_apart_are_kept_when_they_are_sent_again(string way)
+    {
+        var calculation = await StoreApartAsync(carbsMoved: true);
+        (calculation["insulin"], calculation["carbs"]) = (2, 25);
+
+        for (var time = 0; time < 3; time++)
+        {
+            await SendAsync(way, calculation);
+            (await StoredAsync()).Carbs.Select(c => c.Amount).Should().BeEquivalentTo([10.0, 25.0]);
+        }
+    }
+
+    [Theory]
+    [InlineData("v1 post")]
+    [InlineData("v1 put")]
+    public async Task Carbs_a_calculation_apart_was_given_count_once_after_its_added_insulin_was_edited_without_them(string way)
+    {
+        var calculation = await StoreApartAsync(carbsMoved: true);
+        var before = await StoredAsync();
+        calculation["insulin"] = 2;
+        await SendAsync(way, calculation);
+        var asServed = (await ServedAsync()).Single(t => AmountOf(t["insulin"]) == 2).DeepClone().AsObject();
+        AmountOf(asServed["carbs"]).Should().BeNull();
+
+        await SendAsync("v1 put", asServed);
+        (await StoredAsync()).Calculations.Should().ContainSingle();
+        await SendAsync(way, calculation);
+
+        (await StoredAsync()).Carbs.Should().Equal(before.Carbs);
+    }
+
+    [Fact]
+    public async Task Insulin_added_to_a_calculation_that_its_upload_took_back_goes_alone()
+    {
+        var calculation = await StoreApartAsync(carbsMoved: true);
+        calculation["insulin"] = 2;
+        await SendAsync("v1 put", calculation);
+        await SendAsync("v1 post", Upload(insulin: 1, carbs: 10));
+
+        (await AuthenticatedClient.DeleteAsync($"/api/v1/treatments/{calculation["_id"]}")).IsSuccessStatusCode.Should().BeTrue();
+
+        var after = await StoredAsync();
+        after.Boluses.Select(b => b.Amount).Should().Equal(1);
+        after.Carbs.Select(c => c.Amount).Should().Equal(10);
+        after.Calculations.Should().ContainSingle("it is part of the upload again");
+    }
+
     [Fact]
     public async Task A_calculation_whose_dose_a_person_deleted_keeps_its_note_with_it()
     {

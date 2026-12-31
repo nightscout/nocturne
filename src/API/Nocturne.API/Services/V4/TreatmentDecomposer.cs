@@ -556,11 +556,9 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             Write<V4Models.CarbIntake>(hasNutrition && PartsApartScope.Of(treatment.Id)?.Carbs is not null);
         }
 
-        // A dose with nutrition produces both records regardless of its event type. The carbs a calculation apart was
-        // given are already stored with the dose it was sent with, and an insulin added to it brings no more of them.
-        var givenApart = PartsApartScope.Of(treatment.Id) is { Carbs: null, Calculation: { } calculation }
-            && Writes<V4Models.BolusCalculation>() && calculation.CarbInput == treatment.Carbs;
-        if (hasInsulin && hasNutrition && !givenApart)
+        // A dose with nutrition produces both records regardless of its event type.
+        var statesCarbs = Writes<V4Models.BolusCalculation>() && PartsApartScope.Of(treatment.Id)?.StatesCarbs is { } stated && stated == treatment.Carbs;
+        if (hasInsulin && hasNutrition && !statesCarbs)
         {
             Write<V4Models.Bolus>();
             Write<V4Models.CarbIntake>();
@@ -5555,8 +5553,11 @@ internal class TreatmentDecomposer : DecomposerBase, ITreatmentDecomposer
             }
             if (carbsAreUnread || (treatment.CarbsAreTakenAway && treatment.Carbs is null))
                 calculation.CarbInput = held?.CarbInput;
+            // The dose that was added to it is served without them.
+            else if (treatment.Carbs is null && bolus is not null)
+                calculation.CarbInput = apart?.StatesCarbs;
             // Those of a calculation named apart that did not change are still stored with its dose.
-            var givesCarbs = treatment.Carbs is > 0 && (apart?.Calculation is not { } before || before.CarbInput != treatment.Carbs);
+            var givesCarbs = treatment.Carbs is > 0 && apart?.StatesCarbs != treatment.Carbs;
             if (!c.Writes<V4Models.CarbIntake>()
                 && (givesCarbs || ((carbsAreUnread || treatment.Carbs is > 0) && held is not null && CalculationCarbs.AreItsOwn(held))))
                 CalculationCarbs.Mark(calculation);

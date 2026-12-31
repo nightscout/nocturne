@@ -891,12 +891,15 @@ internal sealed class LegacyTreatmentStore(
         if (stored.Record is BolusCalculation alone && together.All(r => r.Record is not (Bolus or CarbIntake)))
         {
             return alone.LegacyId is { Length: > 0 } shared && shared != id && await HoldsDoseAsync(shared, ct)
-                ? (new PartsApart(null, alone), null)
+                ? (new PartsApart(null, alone) { StatesCarbs = CarbsOfTheDose(alone) }, null)
                 : null;
         }
 
         if (stored.Record is Bolus dose && await CalculationOfDoseAsync(dose, id, together, ct) is { } given)
-            return (new PartsApart(null, given), null);
+        {
+            var ownCarbs = await _repositories.CarbIntakes.GetByLegacyIdAsync(dose.LegacyId!, ct);
+            return (new PartsApart(null, given) { StatesCarbs = ownCarbs is null ? CarbsOfTheDose(given) : null }, null);
+        }
 
         var carbs = stored.Record switch
         {
@@ -920,6 +923,9 @@ internal sealed class LegacyTreatmentStore(
         return holder is { } found ? (new PartsApart(carbs, calculation, BolusHidden: hidden is not null), found) : null;
     }
 
+    private static double? CarbsOfTheDose(BolusCalculation calculation) =>
+        CalculationCarbs.AreItsOwn(calculation) ? null : calculation.CarbInput;
+
     /// <summary>
     /// The calculation apart that <paramref name="dose"/> was given to by a write of its id: the bolus is stored under
     /// the id of the calculation's record, which holds the legacy id of the dose it was sent with.
@@ -933,7 +939,14 @@ internal sealed class LegacyTreatmentStore(
         if (calculation is null && dose.LegacyId == id && MongoObjectId.IsGuidPrefixShaped(id)
             && MongoObjectId.TryGetGuidPrefixRange(id, out var low, out var high))
             calculation = await _repositories.BolusCalculations.GetByGuidRangeAsync(low, high, ct);
-        return calculation?.LegacyId is { Length: > 0 } key && key != dose.LegacyId ? calculation : null;
+        if (calculation is not { LegacyId: { Length: > 0 } key, CorrelationId: var group } || key == dose.LegacyId || group != dose.CorrelationId)
+            return null;
+
+        // Its upload, sent again, takes it back.
+        return (await _repositories.Boluses.GetByLegacyIdAsync(key, ct))?.CorrelationId != group
+            && (await _repositories.CarbIntakes.GetByLegacyIdAsync(key, ct))?.CorrelationId != group
+                ? calculation
+                : null;
     }
 
     /// <summary>Whether a stored bolus or carbs hold <paramref name="legacyId"/>, also one the caller's history clamp hides.</summary>
@@ -1079,9 +1092,9 @@ internal sealed class LegacyTreatmentStore(
     {
         if (written is not { Insulin: null, RecordId: { } row, LegacyId: { Length: > 0 } key })
             return new UpstreamDocument(written);
-        // The insulin is in the document of a calculation apart from its dose, though the calculation is served without it.
-        var isCalculation = written.EventType == TreatmentTypes.BolusWizard && await _repositories.BolusCalculations.GetByIdAsync(row, ct) is not null;
-        if (written.Carbs is null && !isCalculation)
+        if (written.EventType == TreatmentTypes.BolusWizard && await _repositories.BolusCalculations.GetByIdAsync(row, ct) is not null)
+            return await GetDocumentOfCalculationAsync(written, key, ct);
+        if (written.Carbs is null)
             return new UpstreamDocument(written);
         if (await _repositories.Boluses.GetByLegacyIdAsync(key, ct) is not { } bolus)
         {
@@ -1090,15 +1103,40 @@ internal sealed class LegacyTreatmentStore(
         }
 
         var meal = await ProjectAsync(bolus, ct);
-        if (isCalculation && meal is not null)
-        {
-            var upload = meal.ShallowCopy();
-            AddBeside(upload, written);
-            return new UpstreamDocument(upload);
-        }
-
         if (meal is { Carbs: not null } || await _repositories.CarbIntakes.GetByIdAsync(row, ct) is not { } carbs)
             return new UpstreamDocument(meal ?? written);
+        return new UpstreamDocument(await ProjectJoinedAsync(bolus, carbs, key, ct) ?? meal ?? written);
+    }
+
+    /// <summary>
+    /// The document upstream holds of <paramref name="written"/>, a calculation served apart from the dose stored under
+    /// <paramref name="key"/>: with that dose, though reads can show another source's copy of it. None when the dose is
+    /// one that cannot be read, as a document without it would take it away.
+    /// </summary>
+    private async Task<UpstreamDocument> GetDocumentOfCalculationAsync(Treatment written, string key, CancellationToken ct)
+    {
+        var bolus = await _repositories.Boluses.GetByLegacyIdAsync(key, ct);
+        var carbs = await _repositories.CarbIntakes.GetByLegacyIdAsync(key, ct);
+        if (bolus is null && carbs is null)
+            return new UpstreamDocument(await HoldsDoseAsync(key, ct) ? null : written);
+
+        var dose = bolus is null ? await ProjectAsync(carbs!, ct) : await ProjectAsync(bolus, ct) ?? await ProjectHiddenAsync(bolus.Id, ct);
+        if (bolus is not null && carbs is not null && dose is not { Carbs: not null })
+            dose = await ProjectJoinedAsync(bolus, carbs, key, ct) ?? dose;
+        if (dose is null)
+            return new UpstreamDocument(null);
+
+        var document = dose.ShallowCopy();
+        AddBeside(document, written);
+        return new UpstreamDocument(document);
+    }
+
+    /// <summary>
+    /// The treatment of <paramref name="bolus"/> with <paramref name="carbs"/> of another group, which were sent with it
+    /// under <paramref name="key"/>, and with their extended part.
+    /// </summary>
+    private async Task<Treatment?> ProjectJoinedAsync(Bolus bolus, CarbIntake carbs, string key, CancellationToken ct)
+    {
         var correlated = await CorrelatedAsync([bolus.CorrelationId, carbs.CorrelationId], ct);
         List<IV4Record> parts = [.. PartsOf(bolus, correlated)];
         var extended = carbs.CorrelationId is { } group && group != bolus.CorrelationId
@@ -1111,7 +1149,7 @@ internal sealed class LegacyTreatmentStore(
             parts.Add(extended);
         }
 
-        return new UpstreamDocument((await _projection.GetProjectedTogetherAsync([.. parts, carbs], ct)).FirstOrDefault() ?? meal ?? written);
+        return (await _projection.GetProjectedTogetherAsync([.. parts, carbs], ct)).FirstOrDefault();
     }
 
     /// <summary>

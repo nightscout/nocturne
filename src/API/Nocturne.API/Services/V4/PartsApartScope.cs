@@ -17,6 +17,12 @@ internal sealed record PartsApart(CarbIntake? Carbs, BolusCalculation? Calculati
     /// <summary>The calculation that a delete of the parts, or a write without one, takes with it.</summary>
     public BolusCalculation? OwnCalculation => BolusHidden ? null : Calculation;
 
+    /// <summary>
+    /// The carbs of a calculation alone that are stored with the dose it was sent with: a document that names as many has
+    /// brought no more of them.
+    /// </summary>
+    public double? StatesCarbs { get; init; }
+
     /// <summary>The row the client names the parts by.</summary>
     public Guid Id => Carbs?.Id ?? Calculation!.Id;
 
