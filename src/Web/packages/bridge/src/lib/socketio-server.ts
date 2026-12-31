@@ -1,13 +1,7 @@
 import { Server as SocketIOServerClass, Socket, Namespace, type DefaultEventsMap } from "socket.io";
 import { Server as HttpServer, type IncomingMessage } from "http";
 import logger from "./logger.js";
-import type {
-  ClientInfo,
-  AlarmData,
-  AlarmEvent,
-  OverlayAlarms,
-  ServerStats,
-} from "../types.js";
+import type { ClientInfo, AlarmData, AlarmEvent, OverlayAlarms, ServerStats } from "../types.js";
 import {
   verifyHandshakeTicket,
   verifyOverviewTicket,
@@ -1779,8 +1773,8 @@ class SocketIOServer {
 
   /**
    * As {@link overlayAlarms}, asked again when an all-clear was relayed meanwhile, since the answer
-   * may name an alarm it ended. An alarm relayed meanwhile is newer than an all-clear in the answer.
-   * Null too once the tenant is gone, whose slug may be another's by then.
+   * may name an alarm it ended. An alarm relayed meanwhile is newer than an all-clear in the
+   * answer. Null too once the tenant is gone, whose slug may be another's by then.
    */
   private async askOverlayAlarms(tenantSlug: string): Promise<OverlayAlarms | null> {
     const log = this.alarmLogOf(tenantSlug);

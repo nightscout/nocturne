@@ -95,7 +95,11 @@ function queueConnections(...connections: FakeHubConnection[]): void {
   });
 }
 
-const silentTranslator = () => new MessageTranslator({ setRelayState: () => {} } as never, "rhys");
+const silentTranslator = () =>
+  new MessageTranslator(
+    { setRelayState: () => {}, catchUpAlarms: async () => {} } as never,
+    "rhys"
+  );
 
 function createClient(withAlarmHub = false, translator = silentTranslator()): SignalRClient {
   return new SignalRClient(translator, {
@@ -514,28 +518,68 @@ describe("SignalRClient current alarm", () => {
   });
 });
 
-describe("SignalRClient cleared overlay alarm", () => {
+describe("SignalRClient v2 alarms", () => {
   beforeEach(() => {
     signalr.buildConnection.mockReset();
   });
 
-  it.each([
-    [true, true],
-    [false, false],
-    [undefined, false],
-  ])("reads the AlarmHub's answer %s as %s", async (answer, cleared) => {
+  function answering(answer: unknown, subscribed = true): FakeHubConnection {
     const alarmConnection = new FakeHubConnection();
-    const subscribe = alarmConnection.invoke.getMockImplementation()!;
-    alarmConnection.invoke.mockImplementation(async (methodName: string) =>
-      methodName === "OverlayAlarmCleared" ? answer : subscribe(methodName)
+    alarmConnection.invoke.mockImplementation(
+      async (methodName: string) =>
+        (methodName === "OverlayAlarms" ? answer : { success: subscribed }) as never
     );
     queueConnections(new FakeHubConnection(), alarmConnection);
+    return alarmConnection;
+  }
+
+  it("names each alarm that sounds as clients hear it, the id of its raise included", async () => {
+    answering({
+      cleared: true,
+      sounding: [
+        { level: 1, title: "High", raiseId: "a" },
+        { level: 2, title: "Urgent low", raiseId: "b" },
+      ],
+    });
     const client = createClient(true);
-    expect(await client.overlayAlarmCleared()).toBe(false);
+    expect(await client.overlayAlarms()).toBeNull();
     await client.connect();
 
-    expect(await client.overlayAlarmCleared()).toBe(cleared);
+    expect(await client.overlayAlarms()).toEqual({
+      cleared: true,
+      sounding: [
+        { event: "alarm", alarm: expect.objectContaining({ title: "High", raiseId: "a" }) },
+        {
+          event: "urgent_alarm",
+          alarm: expect.objectContaining({ title: "Urgent low", raiseId: "b" }),
+        },
+      ],
+    });
   });
+
+  it.each([
+    [undefined, null],
+    [{}, { cleared: false, sounding: [] }],
+  ])("reads the AlarmHub's answer %s as %s", async (answer, read) => {
+    answering(answer);
+    const client = createClient(true);
+    await client.connect();
+
+    expect(await client.overlayAlarms()).toEqual(read);
+  });
+
+  it.each([true, false])(
+    "asks what was missed once the hub sends alarms: %s",
+    async (subscribed) => {
+      answering(null, subscribed);
+      const translator = silentTranslator();
+      const relayed = vi.spyOn(translator, "handleAlarmRelay");
+
+      await createClient(true, translator).connect();
+
+      expect(relayed).toHaveBeenCalledTimes(subscribed ? 1 : 0);
+    }
+  );
 });
 
 describe("SignalRClient alarm ack", () => {

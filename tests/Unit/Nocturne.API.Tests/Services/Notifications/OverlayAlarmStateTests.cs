@@ -41,7 +41,8 @@ public class OverlayAlarmStateTests
 
         Sounding.Should().Equal("still high");
         first.RaiseId.Should().NotBeNull();
-        again.RaiseId.Should().NotBeNull().And.NotBe(first.RaiseId);
+        again.RaiseId.Should().NotBeNull();
+        (again.RaiseId == first.RaiseId).Should().BeFalse();
     }
 
     [Fact]
@@ -52,7 +53,7 @@ public class OverlayAlarmStateTests
 
         _state.Raised(Tenant, alarm);
 
-        alarm.RaiseId.Should().NotBe(sent);
+        (alarm.RaiseId == sent).Should().BeFalse();
     }
 
     [Fact]
