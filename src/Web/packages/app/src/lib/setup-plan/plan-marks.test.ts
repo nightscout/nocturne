@@ -1,3 +1,4 @@
+import { UPLOADER_SOURCES } from "@nocturne/api-client/data-sources";
 import { describe, expect, it } from "vitest";
 import type { PlanProductId } from "#lib/constants/setup-plan.js";
 import {
@@ -71,6 +72,15 @@ describe("the parts of a plan", () => {
       expect(parts.move).toEqual(["loop"]);
       expect(parts.marked).toContain("prelude");
       expect(parts.marked).not.toContain("loop");
+    });
+
+    it("move each app that reads a sensor", () => {
+      const apps = UPLOADER_SOURCES.filter(({ category }) => category === "Cgm").map((a) => a.id);
+      expect(apps).toContain("zukka");
+      for (const app of apps) {
+        expect(planParts([app], core(new Set(["nightscout"]))).move).toEqual([app]);
+        expect(planParts([app], core()).marked).toEqual([app]);
+      }
     });
 
     it("keep an account that Nocturne reads beside it", () => {

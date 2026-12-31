@@ -35,7 +35,7 @@ iAPS) already uploads to Nightscout. Then choose from the table.
 
 | Source | Way in | What the person enters |
 | --- | --- | --- |
-| Dexcom (G6, G7, via Share or Clarity) | Connector **Dexcom** | The Dexcom account used with the Share app, and the server region |
+| Dexcom (G6, G7, via Share) | Connector **Dexcom** | The Dexcom account used with the Share app, and the server region |
 | FreeStyle Libre | Connector **LibreLinkUp** | The LibreLinkUp account, region, and the patient if the account follows more than one |
 | Eversense | Connector **Eversense** (follower) | The account the wearer shares with |
 | Medtronic (MiniMed, 780G) | Connector **Medtronic CareLink** | The CareLink account and country |
@@ -52,7 +52,7 @@ iAPS) already uploads to Nightscout. Then choose from the table.
 | Google Health (steps, heart rate, weight, sleep) | Connector **Google Health** | Sign in with Google. See `/docs/data-sources/google-health` |
 | Oura (sleep, heart rate, steps) | File import | An Oura data export. See `/docs/data-sources/oura` |
 | Home Assistant | The Nocturne integration, `https://github.com/ryceg/nocturne-homeassistant` | Set up in Home Assistant. From version 2026.11: an administrator opens Settings, then Marketplace, accepts the warning the first time, selects "Add from link", pastes the repository in "GitHub link" and selects "Add", then opens its page and selects "Install", and again in the dialog. This needs a connected GitHub account; a free one is sufficient. The setup then opens by itself. If it does not, look in Settings, System, Repairs. HACS cannot be installed on that version. Up to version 2026.10: in HACS, the three dots, "Custom repositories", type Integration; then download it, restart Home Assistant, and add it in Settings, then Devices & services |
-| Loop, AAPS, Trio, iAPS, xDrip+, Spike, Juggluco, Sugarmate, GlucoTracker | Uploader | The site address and an API token, or OAuth sign-in |
+| Loop, AAPS, Trio, iAPS, xDrip+, xDrip4iOS, Zukka, Spike, Juggluco, Sugarmate, GlucoTracker | Uploader | The site address and an API token, or OAuth sign-in |
 
 Paths are under `https://getnocturne.dev`. Omnipod has no account to sign in to; its data comes
 through Glooko, twiist or a looping app.

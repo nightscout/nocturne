@@ -24,7 +24,7 @@ import QuestionScreen from "./QuestionScreen.svelte";
 import { questionText } from "./question-text.svelte.js";
 import StepScreen from "./StepScreen.svelte";
 import { chapterLimits, chapterNeeds, chapterResult, stepText } from "./steps.svelte.js";
-import { chapterTitle, limitText, noWayText } from "./text.svelte.js";
+import { chapterTitle, limitText, noWayText, phoneText } from "./text.svelte.js";
 import type { Answers, QuestionId } from "./types.js";
 import WelcomeBack from "./WelcomeBack.svelte";
 
@@ -124,6 +124,45 @@ describe("the map", () => {
     expect(said.textContent).toBe(noWayText("Dexcom ONE+", false));
     const next = document.querySelector("#map-next")!;
     expect(said.compareDocumentPosition(next)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  });
+
+  it("says without a phone what that means, on the map and on paper", async () => {
+    plan({ ...NEW, phone: ["none"], app: ["no-app"] });
+    show(PlanMap, {});
+    expect(document.querySelector("[data-unreadable]")!.textContent).toBe(guide.unreadable);
+    expect(text()).not.toContain("Glucose then shows in Nocturne");
+    await press("Select a phone");
+    expect(opened().at(-1)).toBe("phone");
+    show(OnePage, {});
+    expect(text()).toContain(guide.unreadable!);
+    expect(text()).not.toContain("Turn on Share");
+  });
+
+  it.each([
+    ["of an older plan", []],
+    ["that they skipped", ["not-sure"]],
+  ])("asks a person without a phone about the app %s, on the map", async (_, app) => {
+    const seen = { places: ["phone"], displays: ["phone-browser"] };
+    plan({ ...NEW, ...seen, phone: ["none"], app });
+    show(PlanMap, {});
+    expect(text()).not.toContain("Do not expect glucose");
+    expect(text()).toContain(phoneText());
+    await press("Which app reads your sensor?");
+    expect(opened().at(-1)).toBe("app");
+    show(OnePage, {});
+    expect(text()).toContain(phoneText());
+    expect(text()).not.toContain("Do not expect glucose");
+    expect(text()).toContain("On your phone.");
+    expect(text()).not.toContain("On the phone that shows the glucose");
+  });
+
+  it("leads from a sensor that Nocturne cannot read to the other apps", async () => {
+    plan({ ...NEW, glucose: ["dexcom-one-plus"], app: ["maker-app"] });
+    show(PlanMap, {});
+    await press("Select another app");
+    expect(opened().at(-1)).toBe("app");
+    guide.answer("app", ["zukka"]);
+    expect(guide.unreadable).toBeUndefined();
   });
 
   it("does not offer a new site to a person who has one", () => {

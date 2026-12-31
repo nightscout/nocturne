@@ -1,12 +1,24 @@
 import { INSTALL_PLACE_IDS } from "../install/guide-ids.js";
-import { matrix as pinnedMatrix, type Matrix } from "./matrix.js";
+import { matrix as pinnedMatrix, type Matrix, type SensorApp } from "./matrix.js";
 import { planFor, systemOptions, type Plan, type Selections } from "./plan.js";
-import { CHAT_APPS, PRODUCTS, product, type ProductId, type StepKind } from "./products.js";
 import {
+  CHAT_APPS,
+  PRODUCTS,
+  SENSOR_APPS,
+  onlyPhone,
+  type ProductId,
+  type StepKind,
+} from "./products.js";
+import {
+  APP_NOT_SURE,
   DISPLAYS,
+  MAKER_APP,
+  NO_APP,
+  NO_PHONE,
   PEOPLE,
   PLACE_IDS,
   question,
+  type AppChoice,
   type Asker,
   type PlaceId,
 } from "./questions.svelte.js";
@@ -16,6 +28,8 @@ import { QUESTION_IDS, type Answers, type Option, type QuestionId } from "./type
 export interface Reading {
   readonly asker: Asker;
   readonly questions: readonly QuestionId[];
+  /** The app that reads the sensor, when it is not the app of its maker. */
+  readonly readers: readonly ProductId[];
   readonly selections: Selections;
 }
 
@@ -30,12 +44,53 @@ const offered = <T extends string>(ids: readonly T[], chosen: readonly string[] 
 const chatsOf = ({ chat = [] }: Answers) =>
   [...new Set(chat)].flatMap((id) => CHAT_APPS.find((app) => app === id) ?? []);
 
-/** The way into Nocturne that a sensor still needs, when an app has to bring its glucose. */
-function appsFor(selections: Selections, matrix: Matrix): ProductId[] {
-  const asking = planFor(selections, matrix).chapters.find(({ asks }) =>
-    asks.includes("sensor-app")
-  );
-  return (asking?.alternatives ?? []).filter((id) => product(id).role === "app");
+/**
+ * The apps that can read the sensor on the phone and send to Nocturne. When the matrix has no apps
+ * for the sensor, nobody knows which of them can, so the person sees each one. An app that the
+ * person selected stays when a newer matrix does not list it: a gap there is not a no.
+ */
+function appsFor(
+  known: readonly SensorApp[],
+  phone: string | undefined,
+  selected: readonly string[] = []
+): AppChoice[] {
+  const listed = known.flatMap(({ id, ...facts }) => {
+    const app = SENSOR_APPS.find((other) => other === id);
+    return app ? [{ id: app, ...facts }] : [];
+  });
+  const others = SENSOR_APPS.filter((id) => !listed.some((app) => app.id === id));
+  const apps =
+    known.length > 0
+      ? [...listed, ...offered(others, selected).map((id) => ({ id, unlisted: true }))]
+      : SENSOR_APPS.map((id) => ({ id }));
+  return apps.filter(({ id }) => !phone || [undefined, phone].includes(onlyPhone(id)));
+}
+
+/**
+ * The answers after one of them changes. Another sensor asks again which app reads it, unless the
+ * answer fits both sensors. An empty answer is a question that waits, and a missing one is from a
+ * guide that did not ask.
+ */
+export function withAnswer(
+  answers: Answers,
+  id: QuestionId,
+  options: string[],
+  matrix: Matrix = pinnedMatrix
+): Answers {
+  const next = { ...answers, [id]: options };
+  const [before, after] = [answers[id]?.[0], options[0]];
+  if (!answers.app || before === after) return next;
+  // With a phone and without one, other answers fit.
+  if (id === "phone" && [before, after].includes(NO_PHONE)) return { ...next, app: [] };
+  if (id !== "glucose") return next;
+  const [app] = answers.app;
+  const listed = matrix.sensors
+    .filter((sensor) => sensor.id === after)
+    .flatMap((sensor) => matrix.sensorApps(sensor.id));
+  const fits = [MAKER_APP, NO_APP, APP_NOT_SURE].includes(app)
+    ? matrix.sensors.some((sensor) => sensor.id === before)
+    : listed.some((other) => other.id === app);
+  return fits ? next : { ...next, app: [] };
 }
 
 export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinnedMatrix): Reading {
@@ -55,36 +110,41 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     ...places.flatMap((place) => offered(DISPLAYS[place], answers.displays)),
     ...offered(["family", "school", "clinic"], answers.people).map((id) => PEOPLE[id]),
   ];
-  const withoutApp: Selections = {
+  const sensor = onlyMeter
+    ? undefined
+    : offered(
+        matrix.sensors.map(({ id }) => id),
+        answers.glucose
+      )[0];
+  const [phone] = offered(["iphone", "android"], answers.phone);
+  const known = sensor ? matrix.sensorApps(sensor) : [];
+  const hasPhone = !chose(answers, "phone", NO_PHONE);
+  // Without a phone, only an app that the person selected before stays.
+  const sensorApps = appsFor(known, phone, answers.app).filter(
+    ({ id }) => hasPhone || chose(answers, "app", id)
+  );
+  const readers = onlyMeter
+    ? []
+    : offered(
+        sensorApps.map(({ id }) => id),
+        answers.app
+      );
+  const withoutChat = {
     start: both || chose(answers, "start", "nightscout") ? "nightscout" : "new",
     hasSite,
     hosting,
     server: hosting === "self-hosted" ? offered(INSTALL_PLACE_IDS, answers.server)[0] : undefined,
-    sensor: onlyMeter
-      ? "none"
-      : offered(
-          matrix.sensors.map(({ id }) => id),
-          answers.glucose
-        )[0],
+    sensor: onlyMeter ? "none" : sensor,
+    noApp:
+      !onlyMeter &&
+      !phone &&
+      (chose(answers, "app", NO_APP) || (!hasPhone && chose(answers, "app", APP_NOT_SURE))),
     pump: answeredInsulin && !usesPump ? "none" : pump,
     handOver: chose(answers, "who", "helper"),
     caregiver: chose(answers, "who", "caregiver"),
     system: pump && systemOptions(pump, matrix).find(({ id }) => chose(answers, "runner", id))?.id,
-    products: [...new Set(followers)],
-  };
-  // The question is about the phone of the answer before it.
-  const phone = { iphone: "iOS", android: "Android" }[
-    offered(["iphone", "android"], answers.phone)[0] ?? ""
-  ];
-  const allApps = appsFor(withoutApp, matrix);
-  const onPhone = allApps.filter((id) => !phone || product(id).platforms.includes(phone));
-  // The plan still asks, so a person can always answer.
-  const sensorApps = onPhone.length > 0 ? onPhone : allApps;
-
-  const withoutChat = {
-    ...withoutApp,
-    products: [...withoutApp.products!, ...offered(sensorApps, answers.app)],
-  };
+    products: [...new Set([...followers, ...readers])],
+  } satisfies Selections;
   // A place for alerts is of no use without a rule.
   const makesRules = planFor(withoutChat, matrix).chapters.some(({ steps }) =>
     steps.some(({ kind }) => kind === "make-alert-rule")
@@ -93,7 +153,7 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
 
   const applies: Partial<Record<QuestionId, boolean>> = {
     phone: !onlyMeter,
-    app: sensorApps.length > 0,
+    app: !onlyMeter,
     pump: usesPump,
     runner: pump !== undefined,
     displays: places.length > 0,
@@ -102,8 +162,22 @@ export function readAnswers(answers: Answers, name = "", matrix: Matrix = pinned
     server: hosting === "self-hosted",
   };
   return {
-    asker: { self, name, pump, places, sensorApps, chats, hasSite },
+    asker: {
+      self,
+      name,
+      sensor,
+      sensorMaker: sensor && matrix.makerOf(sensor),
+      makerApp: sensor && matrix.makerAppOf(sensor),
+      pump,
+      places,
+      sensorApps,
+      phone: hasPhone ? phone : NO_PHONE,
+      knowsApps: known.length > 0,
+      chats,
+      hasSite,
+    },
     questions: QUESTION_IDS.filter((id) => applies[id] ?? true),
+    readers,
     selections: {
       ...withoutChat,
       // A site that is there needs the answer only for the bot of a chat app.
