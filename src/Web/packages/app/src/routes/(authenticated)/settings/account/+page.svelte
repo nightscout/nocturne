@@ -61,6 +61,7 @@
     withoutRecoveredMethod,
   } from "#lib/components/auth/recovered-method.js";
   import { page } from "$app/state";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { invalidateAll, replaceState } from "$app/navigation";
   import { onMount } from "svelte";
@@ -132,29 +133,24 @@
   const lastPasskeyRequired = $derived(credentialsQuery.current?.lastPasskeyRequired ?? false);
   const canRemovePasskey = $derived(primaryAuthFactorCount > 1 && !lastPasskeyRequired);
 
-  // A recovery lands here with the method it added in the address; the address is cleaned once read.
-  let recovered = $state(readRecoveredMethod(page.url));
+  // A recovery lands here with the method it added in the address, and the return from linking a
+  // provider with its outcome. Each is read once, and then leaves the address.
+  let recovered = $state(readRecoveredMethod(shownAddress()));
   const passkeyMarked = $derived(
     recovered?.passkeyId !== undefined && credentials.some((c) => c.id === recovered?.passkeyId)
   );
   onMount(() => {
-    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current path with the recovery parameters removed
-    if (recovered) replaceState(withoutRecoveredMethod(page.url), page.state);
-  });
-
-  // Handle ?linked= query param from OIDC link flow return
-  $effect(() => {
-    const linked = page.url.searchParams.get("linked");
+    const linked = shownAddress().searchParams.get("linked");
     if (linked === "success") {
       message.success("Account linked successfully.", { wash: true });
     } else if (linked === "already") {
       message.success("This account was already linked.", { wash: false });
     }
-    if (linked && typeof window !== "undefined") {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("linked");
-      history.replaceState({}, "", url.toString());
-    }
+    if (!recovered && linked === null) return;
+    const rest = new URL(withoutRecoveredMethod(shownAddress()), page.url);
+    rest.searchParams.delete("linked");
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current path without the parameters read above
+    replaceState(rest.pathname + rest.search + rest.hash, page.state);
   });
   const maxPasskeys = 20;
 

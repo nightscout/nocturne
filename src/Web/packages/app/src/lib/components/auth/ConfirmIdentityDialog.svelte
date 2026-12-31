@@ -1,10 +1,13 @@
 <script lang="ts">
   import * as Dialog from "#lib/components/ui/dialog/index.js";
-  import { page } from "$app/state";
+  import { shownAddress } from "#lib/navigation/shown-address.js";
   import LoginForm from "./LoginForm.svelte";
   import { confirmIdentity } from "./confirm-identity.svelte";
 
-  const returnUrl = $derived(page.url.pathname + page.url.search);
+  const returnUrl = $derived.by(() => {
+    const { pathname, search } = shownAddress();
+    return pathname + search;
+  });
   let signingIn = $state(false);
 </script>
 
