@@ -80,7 +80,7 @@ public class LiveActivityTests : PushServiceTest
         var aps = JsonNode.Parse(Apple.Received.Single().Body)!["aps"]!;
         aps["event"]!.GetValue<string>().Should().Be("start");
         aps["attributes-type"]!.GetValue<string>().Should().Be("GlucoseActivityAttributes");
-        aps["attributes"]!.AsObject().Should().BeEmpty();
+        aps["attributes"]!.AsObject().Count.Should().Be(0);
         aps["input-push-token"]!.GetValue<int>().Should().Be(1);
         aps["content-state"]!["value"]!.GetValue<double>().Should().Be(6.7);
         JsonNode.DeepEquals(aps["alert"], JsonNode.Parse(

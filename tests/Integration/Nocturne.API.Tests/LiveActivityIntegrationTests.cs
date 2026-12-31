@@ -88,12 +88,11 @@ public class LiveActivityIntegrationTests(ApiIntegrationTestFixture fixture, ITe
     {
         var app = await ConnectAppAsync(Person);
         await RegisterAsync(app, On(Update));
-        await using (var db = Fixture.CreateDbContext(Fixture.TenantId))
-        {
-            var grant = db.OAuthGrants.Single(g => g.SubjectId == Person);
-            grant.Scopes = ["treatments.read"];
-            await db.SaveChangesAsync();
-        }
+        await using (var conn = await OpenPostgresAsync())
+            await conn.ExecuteAsync(
+                "UPDATE tenant_members SET direct_permissions = '[\"devices.read\"]' WHERE subject_id = @person", ("person", Person));
+        await Eventually.UntilAsync(
+            "the person to lose the permission", async () => (await app.GetAsync(Route)).StatusCode == HttpStatusCode.Forbidden);
 
         (await app.DeleteAsync($"{Route}/live-activity/install-1")).StatusCode.Should().Be(HttpStatusCode.NoContent);
 
