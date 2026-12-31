@@ -938,6 +938,7 @@
                         setupResponse={uploaderSetupResponse}
                         onBack={handleBack}
                         onConnected={handleUploaderReceiving}
+                        continueLabel="Continue to the last step"
                       />
                     {:else}
                       <p class="px-4 py-8 text-center text-muted-foreground">

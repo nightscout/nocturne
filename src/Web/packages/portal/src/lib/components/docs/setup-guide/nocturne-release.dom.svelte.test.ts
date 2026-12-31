@@ -113,7 +113,7 @@ describe.each([true, false])("when it is %s that the newest release reads the pl
     expect(
       zukka.includes("xDrip4iOS, below “Phone apps”. Nocturne does not have Zukka in its list yet")
     ).toBe(!reads);
-    expect(zukka.includes("select “Continue to dashboard”")).toBe(reads);
+    expect(zukka.includes("select “Continue to the last step”")).toBe(reads);
     expect(zukka.includes("I cannot find Zukka")).toBe(reads);
     expect(every("xdrip4ios")).not.toContain("does not have xDrip4iOS");
     // xDrip+ sends its own name, which each release knows.
@@ -122,6 +122,8 @@ describe.each([true, false])("when it is %s that the newest release reads the pl
       place: guide.find(steps().find((s) => s.kind === "finish-first-run")!.id)!,
       stuck: false,
     });
-    expect(text()).toContain("select “Continue to dashboard”");
+    expect(text()).toContain(
+      `select “${reads ? "Continue to the last step" : "Continue to dashboard"}”`
+    );
   });
 });
