@@ -761,7 +761,7 @@ public sealed class DemoTenantService : IDemoPersonaReader
     }
 
     /// <summary>
-    /// Tenant state that survives a wipe: identity and the demo's operational state (kind, clinic, schedule), with
+    /// Tenant state that survives a wipe: identity and the demo's operational state (kind, clinic, visitor reset), with
     /// everything else at its provisioning default.
     /// </summary>
     private NewTenant SnapshotTenant(TenantRecord tenant)

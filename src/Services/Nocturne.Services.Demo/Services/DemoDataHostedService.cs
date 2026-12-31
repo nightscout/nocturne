@@ -96,7 +96,8 @@ public class DemoDataHostedService : BackgroundService
         {
             var reset = new ResetResult(tenantState.LastResetAt, ResetFailed: false);
             var follow = Follow.PeopleOnly;
-            // The API makes the next reset due as a reset starts and clears it as that one succeeds.
+            // The API makes the next reset due as a reset starts and clears it as that one succeeds. A time left by an
+            // earlier reset schedule reads the same and costs one reset.
             var resetUnfinished = tenantState.NextResetAt <= UtcNow;
             if (!resetUnfinished && await TryReadRunningSeedAsync(stoppingToken) is { } running)
             {
