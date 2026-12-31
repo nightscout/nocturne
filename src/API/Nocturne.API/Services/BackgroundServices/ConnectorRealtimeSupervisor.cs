@@ -28,7 +28,8 @@ public interface IConnectorRealtimeListeners
 /// </summary>
 /// <remarks>
 /// A listener is a connection this process holds, so supervising it is in-process work, not a job
-/// ledger row. The interval is coarse so a permanently unreachable upstream is not reconnected often.
+/// ledger row. The pollers run at the same time, in a pass and at shutdown, so a source that does not answer
+/// one of them holds up no other: the host gives everything that stops one limit together. The interval is coarse so a permanently unreachable upstream is not reconnected often.
 /// </remarks>
 public sealed class ConnectorRealtimeSupervisor(
     IEnumerable<IScheduledJob> jobs,
@@ -61,7 +62,6 @@ public sealed class ConnectorRealtimeSupervisor(
         }
         finally
         {
-            // At once, as the host gives everything that stops one limit together.
             await Task.WhenAll(_pollers.Select(StopAsync));
         }
     }
@@ -78,21 +78,21 @@ public sealed class ConnectorRealtimeSupervisor(
         }
     }
 
-    internal async Task SuperviseAsync(CancellationToken stoppingToken)
+    internal Task SuperviseAsync(CancellationToken stoppingToken) =>
+        Task.WhenAll(_pollers.Select(poller => StartAsync(poller, stoppingToken)));
+
+    private async Task StartAsync(IConnectorRealtimeListeners poller, CancellationToken stoppingToken)
     {
-        foreach (var poller in _pollers)
+        try
         {
-            try
-            {
-                await poller.StartRealtimeListenersAsync(stoppingToken);
-            }
-            catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
-            {
-                logger.LogWarning(
-                    ex,
-                    "Failed to start the real-time listeners of {Poller}, falling back to polling",
-                    poller.GetType().Name);
-            }
+            await poller.StartRealtimeListenersAsync(stoppingToken);
+        }
+        catch (Exception ex) when (CallerCancellation.IsNot(ex, stoppingToken))
+        {
+            logger.LogWarning(
+                ex,
+                "Failed to start the real-time listeners of {Poller}, falling back to polling",
+                poller.GetType().Name);
         }
     }
 }

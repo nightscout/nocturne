@@ -1349,6 +1349,40 @@ public class NightscoutRealtimeListenerTests
         listening.First.Connected.Should().BeFalse();
     }
 
+    /// <summary>
+    /// Two sites do not answer the end of their connection. Both are told at once, and one limit on the clock ends
+    /// both stops.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    public async Task StoppingListeners_SitesThatNeverAnswerTheClose_ShareOneLimit(bool atShutdown, bool onPolling)
+    {
+        await using var first = await ListeningAsync(onPolling);
+        await using var second = await ListeningAsync(onPolling);
+        first.Site.IgnoresClose = second.Site.IgnoresClose = true;
+        // One service holds both, for tenants the active list does not hold, as those deactivated since they connected are.
+        var clients = SocketClients(first.Service);
+        clients.Clear();
+        SocketClients(second.Service).Clear();
+        clients[Guid.NewGuid()] = first.First;
+        clients[Guid.NewGuid()] = second.First;
+        first.Config.Enabled = false;
+        bool IsLimit(TimerSpec timer) => timer.DueTime == first.Service.ConnectTimeout;
+        var limitsBefore = first.Clock.Created(IsLimit);
+
+        var stopping = atShutdown ? InvokeStopRealtimeListenersAsync(first.Service) : first.PassAsync();
+        await first.Clock.WaitForCreatedAsync(limitsBefore + 2, IsLimit, "the service to limit both waits for the end");
+        stopping.IsCompleted.Should().BeFalse();
+        first.Clock.Advance(first.Service.ConnectTimeout);
+
+        await stopping.WaitAsync(Eventually.DefaultPatience);
+        clients.Should().BeEmpty();
+        first.First.Connected.Should().BeFalse();
+        second.First.Connected.Should().BeFalse();
+    }
+
     /// <summary>A store that is down says nothing about the settings.</summary>
     [Fact]
     public async Task StartRealtimeListenersAsync_StoreDownOnALaterPass_KeepsTheListener()
@@ -1737,15 +1771,15 @@ public class NightscoutRealtimeListenerTests
     /// <summary>
     /// A service whose one tenant has a connected listener, and the settings its next pass reads.
     /// </summary>
-    private static async Task<Listening> ListeningAsync()
+    private static async Task<Listening> ListeningAsync(bool onPolling = false)
     {
-        var site = new EngineIoSite();
+        var site = new EngineIoSite(refuseWebSockets: onPolling);
         var app = await site.StartAsync();
         var db = TestDbContextFactory.CreateSqlite().SeedTenant(Guid.NewGuid(), "test-tenant");
         var loader = new ChangingConfigLoader(
             new NightscoutConnectorConfiguration { Enabled = true, Url = app.Urls.Single(), ApiSecret = "a-secret-value" });
         var logger = new ListLogger<NightscoutConnectorBackgroundService>();
-        var clock = new FakeTimeProvider();
+        var clock = new TimerObservingClock();
         var service = NewService(BuildServiceProvider(db, loader: loader), logger, clock);
         await InvokeStartRealtimeListenersAsync(service, CancellationToken.None);
         return new Listening(db, site, app, service, loader, logger, clock, OnlyClient(service, logger));
@@ -1758,7 +1792,7 @@ public class NightscoutRealtimeListenerTests
         NightscoutConnectorBackgroundService Service,
         ChangingConfigLoader Loader,
         ListLogger Logger,
-        FakeTimeProvider Clock,
+        TimerObservingClock Clock,
         SocketIO First) : IAsyncDisposable
     {
         public NightscoutConnectorConfiguration Config => Loader.Config;
