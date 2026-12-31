@@ -78,6 +78,11 @@
     pointer-events: auto;
   }
 
+  .stick,
+  .stick > :global([data-slot="glucose-field"]) {
+    border-radius: inherit;
+  }
+
   /* Across the page behind the bar, whose sides <main> cuts off. */
   .band {
     position: absolute;

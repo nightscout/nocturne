@@ -37,6 +37,12 @@
     1: "@2xl:col-span-3",
     2: "@2xl:col-span-2",
   };
+  /** The card does not cut its corners off, for the bar to leave it. */
+  const corners = $derived(
+    displayWidgets.length === 1
+      ? "rounded-t-[calc(var(--radius-xl)-1px)]"
+      : "@2xl:rounded-tr-[calc(var(--radius-xl)-1px)]"
+  );
 
   const displayWidgets = $derived(knownTopWidgets(widgets).slice(0, maxWidgets));
 </script>
@@ -49,7 +55,7 @@
       {#if widgetId === WidgetId.BgDelta && join}
         <StickyGlucoseField
           {join}
-          class={FREE_COLUMNS[displayWidgets.length]}
+          class="{FREE_COLUMNS[displayWidgets.length] ?? ''} {corners}"
           data-testid="current-glucose-field"
           {@attach join.attachField}
           {@attach coachmark([coachFor("quick-tour.current-bg"), coachFor("share-tour.reading")])}
