@@ -30,8 +30,10 @@ namespace Nocturne.API.Services.Notifications.External;
 /// of the key serves those of a send that stopped (<see cref="ExternalNotificationLedger.ClaimBound"/>).
 /// </para>
 /// <para>
-/// A member who muted the sender (<see cref="IExternalNoticeMutes"/>) gets no notice of any urgency; their row
-/// says so (<see cref="ExternalNotificationEntry.IsMuted"/>).
+/// A member who muted the sender (<see cref="IExternalNoticeMutes"/>) gets no notice of it; their row says so
+/// (<see cref="ExternalNotificationEntry.IsMuted"/>). The one exception is a reminder of the operator, which can be about
+/// the account of the site, so it reaches whoever owns the site as it is sent
+/// (<see cref="ExternalNotificationService.RemindsInSpiteOfAMute"/>).
 /// </para>
 /// <para>
 /// The notices are written in a <see cref="TenantJobScope"/> for the tenant, which the operator's
@@ -102,6 +104,8 @@ public sealed class ExternalNotificationService(
         await using var scope = TenantJobScope.Open(scopes, tenant, AuditEndpoint);
         var mutedBy = await scope.ServiceProvider.GetRequiredService<IExternalNoticeMuteRepository>()
             .GetMembersWhoMutedAsync(sender.KindName, sender.MuteId, ct);
+        if (urgency >= ExternalNotificationUrgency.Warn)
+            mutedBy = mutedBy.Except(people.Where(p => RemindsInSpiteOfAMute(sender.Kind, p)).Select(p => p.SubjectId)).ToHashSet();
 
         var audience = ResolveAudience(sender, request.Audience, grantingSubjectId, people);
         if (audience.Refusal is { } refusal)
@@ -266,6 +270,10 @@ public sealed class ExternalNotificationService(
     internal static bool ReachesOtherMembers(TenantMemberRecord? granter) =>
         granter is not null
         && TenantOwnership.HoldsAnyOf(granter.SubjectKind, granter.Roles.Select(r => r.Slug), RoleSeeds.Owner, RoleSeeds.Admin);
+
+    /// <summary>Whether a notice of <see cref="ExternalNotificationUrgency.Warn"/> or higher reaches a member who muted its sender.</summary>
+    internal static bool RemindsInSpiteOfAMute(ExternalSenderKind sender, TenantMemberRecord member) =>
+        sender == ExternalSenderKind.Operator && member.IsOwner;
 
     private async Task<ExternalNotificationRecipient> CreateAsync(
         IInAppNotificationService notifications,

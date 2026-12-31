@@ -401,6 +401,38 @@ public class ExternalNotificationsIntegrationTests : ApiIntegrationTestBase
         keys.Should().Contain(after).And.NotContain(key);
     }
 
+    [Fact]
+    public async Task AReminderOfTheOperatorReachesTheOwnerInSpiteOfAMuteAndNotAnotherMember()
+    {
+        var (member, _) = await SeedMemberAppAsync(["glucose.read"]);
+        foreach (var (subject, owns) in new[] { (Fixture.OwnerSubjectId, true), (member, false) })
+        {
+            using var person = AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subject));
+            (await person.PutAsJsonAsync(SendersRoute, new { kind = "operator", senderId = "operator", muted = true }))
+                .StatusCode.Should().Be(HttpStatusCode.NoContent);
+            var setting = (await JsonAsync(await person.GetAsync(SendersRoute))).EnumerateArray()
+                .Single(s => s.GetProperty("kind").GetString() == "operator");
+            setting.GetProperty("muted").GetBoolean().Should().BeTrue();
+            setting.GetProperty("remindsInSpiteOfAMute").GetBoolean().Should().Be(owns);
+        }
+
+        using var client = InstanceKeyClient();
+        async Task<Dictionary<Guid, string?>> StatusesAsync(string key, string urgency) =>
+            (await JsonAsync(await client.PostAsJsonAsync(OperatorRoute(Fixture.TenantId), Notice(key, "members", urgency: urgency))))
+            .GetProperty("recipients").EnumerateArray()
+            .ToDictionary(r => r.GetProperty("subjectId").GetGuid(), r => r.GetProperty("status").GetString());
+        var (information, reminder) = (Key(), Key());
+
+        var informed = await StatusesAsync(information, "info");
+        var reminded = await StatusesAsync(reminder, "warn");
+
+        (informed[Fixture.OwnerSubjectId], informed[member]).Should().Be(("muted", "muted"));
+        (reminded[Fixture.OwnerSubjectId], reminded[member]).Should().Be(("created", "muted"));
+        (await TrayAsync(Fixture.OwnerSubjectId)).Select(n => n.GetProperty("sourceId").GetString())
+            .Should().Contain(reminder).And.NotContain(information);
+        (await TrayAsync(member)).Select(n => n.GetProperty("sourceId").GetString()).Should().NotContain([reminder, information]);
+    }
+
     /// <summary>A member learns of an owner's app, which can reach them, and not of another member's.</summary>
     [Fact]
     public async Task AMemberSeesOnlyTheAppsThatCanReachThem()

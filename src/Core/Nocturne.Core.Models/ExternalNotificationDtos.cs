@@ -101,7 +101,7 @@ public enum ExternalNotificationUrgency
 }
 
 /// <summary>What sending an external notice did.</summary>
-/// <param name="RecipientCount">How many members it is for, without those who muted the sender; 0 when the audience is empty.</param>
+/// <param name="RecipientCount">How many members it is for, without those it did not reach because they muted the sender; 0 when the audience is empty.</param>
 /// <param name="Recipients">The outcome for each member.</param>
 public sealed record ExternalNotificationSendResult(
     int RecipientCount,
@@ -138,7 +138,8 @@ public enum ExternalNotificationDelivery
     [EnumMember(Value = "alreadySent"), JsonStringEnumMemberName("alreadySent")]
     AlreadySent,
 
-    /// <summary>The member had muted the sender when the key was first sent, so they did not get it.</summary>
+    /// <summary>The member had muted the sender when the key was first sent, so they did not get it. The operator's
+    /// <see cref="ExternalNotificationUrgency.Warn"/> reaches an owner in spite of a mute.</summary>
     [EnumMember(Value = "muted"), JsonStringEnumMemberName("muted")]
     Muted,
 }

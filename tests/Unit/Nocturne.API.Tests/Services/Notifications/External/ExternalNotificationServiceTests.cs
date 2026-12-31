@@ -820,14 +820,68 @@ public sealed class ExternalNotificationServiceTests : IDisposable
         Recipients.Values.Should().BeEquivalentTo([Owner.ToString(), Admin.ToString()]);
     }
 
+    private static TestRequest Reminder(string key, ExternalNotificationAudience? audience = ExternalNotificationAudience.Members) =>
+        Request(key, audience) with { Urgency = ExternalNotificationUrgency.Warn };
+
     [Fact]
-    public async Task AMuteHoldsBackAReminderOfTheOperatorToo()
+    public async Task AReminderOfTheOperatorReachesTheOwnersWhoMutedItAndNobodyElseWhoDid()
+    {
+        var secondOwner = Guid.NewGuid();
+        using (var db = _database.CreateContext())
+        {
+            db.Subjects.Add(new SubjectEntity { Id = secondOwner, Name = "Member" });
+            db.SaveChanges();
+        }
+
+        _people.Add(Member(secondOwner, RoleSeeds.Owner));
+        foreach (var member in new[] { Owner, secondOwner, Admin, Viewer })
+            await MuteAsync(member, Operator);
+
+        var result = await SendAsync(Operator, Reminder("renewal"));
+
+        result.RecipientCount.Should().Be(2);
+        result.Recipients.Select(r => (r.SubjectId, r.Status, HasNotice: r.NotificationId is not null)).Should().BeEquivalentTo([
+            (Owner, ExternalNotificationDelivery.Created, true),
+            (secondOwner, ExternalNotificationDelivery.Created, true),
+            (Admin, ExternalNotificationDelivery.Muted, false),
+            (Viewer, ExternalNotificationDelivery.Muted, false),
+        ]);
+        Recipients.Values.Should().BeEquivalentTo([Owner.ToString(), secondOwner.ToString()]);
+        (await Service().WithdrawAsync(Operator, Context, "renewal", null, CancellationToken.None)).Result!.WithdrawnCount.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task AnInformationOfTheOperatorReachesNobodyWhoMutedItAndAReminderDoesNotBringItBack()
     {
         await MuteAsync(Owner, Operator);
 
-        await SendAsync(Operator, Request("renewal", ExternalNotificationAudience.Owners) with { Urgency = ExternalNotificationUrgency.Warn });
+        var result = await SendAsync(Operator, Request("news", ExternalNotificationAudience.Owners));
+        var repeat = await SendAsync(Operator, Reminder("news", ExternalNotificationAudience.Owners));
 
+        result.RecipientCount.Should().Be(0);
+        repeat.Recipients.Should().Equal(new ExternalNotificationRecipient(Owner, ExternalNotificationDelivery.Muted, null));
         _stored.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task WhoOwnsTheSiteIsReadWhenTheReminderIsSent()
+    {
+        await MuteAsync(Owner, Operator);
+        await MuteAsync(Viewer, Operator);
+        _people.Clear();
+        _people.Add(Member(Owner, RoleSeeds.Viewer));
+        _people.Add(Member(Viewer, RoleSeeds.Owner));
+
+        await SendAsync(Operator, Reminder("renewal"));
+
+        Recipients.Values.Should().Equal(Viewer.ToString());
+    }
+
+    [Fact]
+    public void NoAppRemindsAnOwnerWhoMutedIt()
+    {
+        ExternalNotificationService.RemindsInSpiteOfAMute(ExternalSenderKind.App, Member(Owner, RoleSeeds.Owner)).Should().BeFalse();
+        ExternalNotificationService.RemindsInSpiteOfAMute(ExternalSenderKind.Operator, Member(Owner, RoleSeeds.Owner)).Should().BeTrue();
     }
 
     [Fact]

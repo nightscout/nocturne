@@ -214,6 +214,11 @@
                     Connected app
                   {/if}
                 </p>
+                {#if sender.remindsInSpiteOfAMute}
+                  <p class="text-sm text-muted-foreground">
+                    If you turn off Get notices, reminders about your account still reach you.
+                  </p>
+                {/if}
               </div>
               <div class="flex shrink-0 items-center gap-2">
                 <Label for="sender-{senderKey(sender)}" size="sm">Get notices</Label>

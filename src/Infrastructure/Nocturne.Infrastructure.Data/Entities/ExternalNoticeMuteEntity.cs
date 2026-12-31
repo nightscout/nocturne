@@ -5,8 +5,7 @@ using Nocturne.Core.Constants;
 namespace Nocturne.Infrastructure.Data.Entities;
 
 /// <summary>
-/// A sender outside Nocturne whose notices a member does not receive in one tenant. A sender with no
-/// row is received. The sender is keyed as <see cref="ExternalNotificationEntity"/> keys it.
+/// A sender outside Nocturne that a member muted in one tenant. A sender with no row is received. The sender is keyed as <see cref="ExternalNotificationEntity"/> keys it.
 /// </summary>
 [Table("external_notice_mutes")]
 public class ExternalNoticeMuteEntity : ITenantScoped

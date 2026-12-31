@@ -1,6 +1,6 @@
 namespace Nocturne.Core.Contracts.Repositories;
 
-/// <summary>The senders outside Nocturne whose notices members of the tenant do not receive.</summary>
+/// <summary>The senders outside Nocturne that members of the tenant muted.</summary>
 public interface IExternalNoticeMuteRepository
 {
     /// <summary>The senders the member muted in this tenant.</summary>

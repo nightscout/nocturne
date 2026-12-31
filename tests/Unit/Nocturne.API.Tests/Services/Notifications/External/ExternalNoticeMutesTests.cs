@@ -66,9 +66,20 @@ public class ExternalNoticeMutesTests
         Grant("of-someone-removed", Guid.CreateVersion7());
 
         (await Mutes().ListAsync(Viewer, CancellationToken.None)).Should().Equal(
-            new ExternalNoticeSenderSetting(ExternalSenderKind.Operator, "operator", "Example Hosting", false),
-            new ExternalNoticeSenderSetting(ExternalSenderKind.App, "of-owner", "App of-owner", true),
-            new ExternalNoticeSenderSetting(ExternalSenderKind.App, "own", "App own", false));
+            new ExternalNoticeSenderSetting(ExternalSenderKind.Operator, "operator", "Example Hosting", false, false),
+            new ExternalNoticeSenderSetting(ExternalSenderKind.App, "of-owner", "App of-owner", true, false),
+            new ExternalNoticeSenderSetting(ExternalSenderKind.App, "own", "App own", false, false));
+    }
+
+    [Fact]
+    public async Task OnlyAnOwnerIsToldThatTheOperatorRemindsThemInSpiteOfAMute()
+    {
+        Grant("of-owner", Owner);
+        _mutes.Setup(m => m.GetMutedSendersAsync(Owner, It.IsAny<CancellationToken>())).ReturnsAsync(new HashSet<(string, string)>());
+
+        (await Mutes().ListAsync(Owner, CancellationToken.None)).Select(s => (s.Kind, s.RemindsInSpiteOfAMute)).Should().Equal(
+            (ExternalSenderKind.Operator, true), (ExternalSenderKind.App, false));
+        (await Mutes().ListAsync(Viewer, CancellationToken.None)).Should().OnlyContain(s => !s.RemindsInSpiteOfAMute);
     }
 
     [Fact]

@@ -106,12 +106,14 @@ describe("notification settings page", () => {
     senderId: "operator",
     name: "Example Hosting",
     muted: false,
+    remindsInSpiteOfAMute: false,
   };
   const app: ExternalNoticeSenderSetting = {
     kind: ExternalSenderKind.App,
     senderId: "client-1",
     name: "Example App",
     muted: true,
+    remindsInSpiteOfAMute: false,
   };
   const senderRow = (sender: ExternalNoticeSenderSetting) =>
     page.getByTestId(`notice-sender-${sender.kind}-${sender.senderId}`);
@@ -133,6 +135,20 @@ describe("notification settings page", () => {
         [{ kind: ExternalSenderKind.Operator, senderId: "operator", muted: true }],
         [{ kind: ExternalSenderKind.App, senderId: "client-1", muted: false }],
       ]);
+  });
+
+  it.each([
+    { owner: "an owner, before a mute", muted: false, reminds: true, shown: 1 },
+    { owner: "an owner who muted", muted: true, reminds: true, shown: 1 },
+    { owner: "another member", muted: true, reminds: false, shown: 0 },
+  ])("says beside the operator that reminders still arrive: $owner", async (who) => {
+    mocks.senders = [{ ...operator, muted: who.muted, remindsInSpiteOfAMute: who.reminds }, app];
+    await show();
+
+    await expect.element(senderRow(app)).toBeVisible();
+    const sentence = /reminders about your account still reach you/;
+    expect(senderRow(operator).getByText(sentence).elements()).toHaveLength(who.shown);
+    expect(senderRow(app).getByText(sentence).elements()).toHaveLength(0);
   });
 
   it("shows no section for the operator and apps when nobody can send any", async () => {
