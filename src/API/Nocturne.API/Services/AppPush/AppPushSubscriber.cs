@@ -6,15 +6,15 @@ using Nocturne.Core.Models.V4;
 namespace Nocturne.API.Services.AppPush;
 
 /// <summary>
-/// Asks for a run of <see cref="WidgetPushJob"/> when a live write adds a current glucose reading. An import, a
-/// correction and a restored reading ask for none. The job decides everything else.
+/// Asks for a run of the push jobs (<see cref="AppPushRequests"/>) when a live write adds a current glucose reading. An
+/// import, a correction and a restored reading ask for none. The jobs decide everything else.
 /// </summary>
-internal sealed class WidgetPushSubscriber(
+internal sealed class AppPushSubscriber(
     ITenantAccessor tenant,
     IAppPushSender sender,
-    WidgetPushRequests requests,
+    AppPushRequests requests,
     TimeProvider time,
-    ILogger<WidgetPushSubscriber> logger) : IRecordChangeSubscriber
+    ILogger<AppPushSubscriber> logger) : IRecordChangeSubscriber
 {
     public RecordChangeStage Stage => RecordChangeStage.HandOff;
 
@@ -28,7 +28,7 @@ internal sealed class WidgetPushSubscriber(
         catch (Exception ex)
         {
             // The write has committed, and a fault here would fail the upload.
-            logger.LogError(ex, "Could not ask for the widget pushes of a reading");
+            logger.LogError(ex, "Could not ask for the pushes of a reading");
         }
 
         return Task.CompletedTask;
@@ -39,6 +39,6 @@ internal sealed class WidgetPushSubscriber(
         var now = time.GetUtcNow().UtcDateTime;
         return batch.Changes.Any(change =>
             change is { Origin: WriteOrigin.Live, Reannounced: false }
-            && change.Created.OfType<SensorGlucose>().Any(reading => WidgetPushJob.IsCurrent(reading.Timestamp, now)));
+            && change.Created.OfType<SensorGlucose>().Any(reading => AppPushDelivery.IsCurrent(reading.Timestamp, now)));
     }
 }
