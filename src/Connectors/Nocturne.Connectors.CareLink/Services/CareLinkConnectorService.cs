@@ -457,7 +457,7 @@ public class CareLinkConnectorService
         {
             _logger.LogInformation(
                 "[{ConnectorSource}] The {Consumable} level rose from {Before} to {After} {Unit}; recording a {EventType}",
-                ConnectorSource, rise.Consumable, previous!.Level, current.Level, rise.Unit, change.EventType);
+                ConnectorSource, rise.Consumable, previous!.LastLevelAboveZero, current.Level, rise.Unit, change.EventType);
 
             try
             {
@@ -480,10 +480,10 @@ public class CareLinkConnectorService
             }
         }
 
-        if (rise.ShouldRemember(previous, current))
+        if (rise.Next(previous, current) is { } next)
             await WriteStateBestEffortAsync(
                 $"record the {rise.Consumable} level",
-                () => SetVendorStateAsync(rise.StateKey, current, cancellationToken),
+                () => SetVendorStateAsync(rise.StateKey, next, cancellationToken),
                 cancellationToken);
     }
 
