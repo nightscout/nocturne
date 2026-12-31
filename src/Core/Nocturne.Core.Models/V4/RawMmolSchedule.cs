@@ -4,7 +4,7 @@ namespace Nocturne.Core.Models.V4;
 
 /// <summary>
 /// A live target range or sensitivity schedule whose values still look like mmol/L stored as mg/dL,
-/// which the mmol repair migration could not prove and left for the owner to correct.
+/// which the owner corrects. The mmol repair migration left some, and the import of Glooko stored others.
 /// </summary>
 public class RawMmolSchedule
 {
@@ -34,9 +34,12 @@ public class RawMmolSchedule
 
     /// <summary>
     /// Whether the owner can say the values are already mg/dL. Only an ISF can be, and only when its
-    /// store has a therapy settings row to hold the answer.
+    /// store has a therapy settings row to hold the answer and no target of it proves mmol/L.
     /// </summary>
     public bool CanDismiss { get; set; }
+
+    /// <summary>Whether a sync of the connector the values come from corrects them, while the source still sends them.</summary>
+    public bool CorrectedBySync { get; set; }
 
     /// <summary>The schedule's entries as stored.</summary>
     public List<RawMmolScheduleEntry> Entries { get; set; } = [];
@@ -78,7 +81,7 @@ public enum RawMmolReason
 
     /// <summary>
     /// An ISF from 0.5 to 22.2 that nothing proves converted, or a mmol store's ISF under 9. Such a value
-    /// can be a real mg/dL/U one, so the owner can dismiss it.
+    /// can be a real mg/dL/U one, so the owner can dismiss it while no target of its store proves mmol/L.
     /// </summary>
     IsfMayBeMmol,
 }

@@ -61,6 +61,21 @@ describe("RawMmolSchedulesAlert", () => {
     await expect.element(page.getByRole("button", { name: "Edit values" }).nth(1)).toBeVisible();
   });
 
+  it("says from when each schedule is, and that a sync corrects those of Glooko", async () => {
+    schedules = [{ ...target, timestamp: new Date("2026-04-01T12:00:00Z"), correctedBySync: true }];
+    await render(RawMmolSchedulesAlert, {});
+
+    await expect.element(page.getByText(/^From .*2026/)).toBeVisible();
+    await expect.element(page.getByText(/Sync the Glooko connector first/)).toBeVisible();
+  });
+
+  it("says nothing of a sync for values that no sync corrects", async () => {
+    await render(RawMmolSchedulesAlert, {});
+
+    await expect.element(page.getByText("Weekday", { exact: true })).toBeVisible();
+    expect(page.getByText(/Glooko/).elements()).toHaveLength(0);
+  });
+
   it("offers the mg/dL dismiss only on the ISF item", async () => {
     schedules = [target];
     await render(RawMmolSchedulesAlert, {});

@@ -3,8 +3,10 @@ using System.Text.Json;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Nocturne.API.Services.V4;
+using Nocturne.Core.Constants;
 using Nocturne.Tests.Shared.Infrastructure;
 using Npgsql;
+using NpgsqlTypes;
 using Xunit;
 
 namespace Nocturne.API.Tests.Services.V4;
@@ -44,6 +46,19 @@ public sealed class RawMmolProfileDetectorPlanTests(RawMmolProfileDetectorPlanTe
         var tenant = await HistoryAsync(Documents, isf, key);
 
         await AssertAFewPassesAsync(tenant, Documents, "SELECT 1", $"{history}, on statistics from before the history");
+    }
+
+    [Theory]
+    [InlineData(DataSources.GlookoConnector, "legacy_id")]
+    [InlineData(DataSources.GlookoConnector, "correlation_id")]
+    [InlineData(DataSources.ManualEntry, "correlation_id")]
+    public async Task ALongHistoryOfGlooko_IsReadInAFewPasses(string source, string key)
+    {
+        await using var migrator = new NpgsqlConnection(database.MigratorConnectionString);
+        await migrator.OpenAsync();
+        var tenant = await SeedAsync(migrator, Documents, "'Default'", """[{"Value":12}]""", key, source, "mg/dL");
+
+        await AssertAFewPassesAsync(tenant, Documents, "SELECT 1", $"the settings of {source}, on statistics from before the history");
     }
 
     /// <summary>The least <c>work_mem</c> stands for a history far longer than the test's.</summary>
@@ -98,24 +113,26 @@ public sealed class RawMmolProfileDetectorPlanTests(RawMmolProfileDetectorPlanTe
         }
     }
 
-    /// <summary>A tenant with <paramref name="documents"/> uploads in mmol/L, each a store of its own.</summary>
+    /// <summary>A tenant with <paramref name="documents"/> uploads, each a store of its own.</summary>
     private static async Task<Guid> SeedAsync(
-        NpgsqlConnection conn, int documents, string profile, string isf, string key = "legacy_id")
+        NpgsqlConnection conn, int documents, string profile, string isf, string key = "legacy_id",
+        string? source = null, string units = "mmol")
     {
         var tenant = Guid.NewGuid();
         await conn.SeedTenantAsync(tenant, $"plan-{tenant:N}", "raw-mmol-detector-plan-test");
         await conn.PinTenantAsync(tenant);
         var store = key == "legacy_id" ? "'document-' || g, NULL::uuid" : "NULL, md5(@tenant::text || g)::uuid";
-        var row = $"gen_random_uuid(), @tenant, now() - make_interval(hours => g), {store}, {profile}, now(), now()";
-        const string columns = "id, tenant_id, timestamp, legacy_id, correlation_id, profile_name, sys_created_at, sys_updated_at";
+        var row = $"gen_random_uuid(), @tenant, now() - make_interval(hours => g), {store}, {profile}, now(), now(), @source::text";
+        const string columns = "id, tenant_id, timestamp, legacy_id, correlation_id, profile_name, sys_created_at, sys_updated_at, data_source";
         await ExecuteAsync(conn, $$"""
             INSERT INTO therapy_settings ({{columns}}, units, dia, delay, is_default, is_externally_managed)
-            SELECT {{row}}, 'mmol', 4, 0, false, false FROM generate_series(1, {{documents}}) g;
+            SELECT {{row}}, @units, 4, 0, false, false FROM generate_series(1, {{documents}}) g;
             INSERT INTO target_range_schedules ({{columns}}, entries_json)
             SELECT {{row}}, '[{"Low":90,"High":140}]' FROM generate_series(1, {{documents}}) g;
             INSERT INTO sensitivity_schedules ({{columns}}, entries_json)
             SELECT {{row}}, '{{isf}}' FROM generate_series(1, {{documents}}) g;
-            """, new NpgsqlParameter("tenant", tenant));
+            """, new NpgsqlParameter("tenant", tenant), new NpgsqlParameter("units", units),
+            new NpgsqlParameter("source", (object?)source ?? DBNull.Value) { NpgsqlDbType = NpgsqlDbType.Text });
         return tenant;
     }
 

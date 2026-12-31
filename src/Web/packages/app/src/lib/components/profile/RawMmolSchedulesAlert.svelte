@@ -6,7 +6,7 @@
   import Pencil from "@lucide/svelte/icons/pencil";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
-  import { formatList } from "#lib/utils/formatting.js";
+  import { formatList, formatMediumDate } from "#lib/utils/formatting.js";
   import {
     dismissRawMmolIsf,
     getRawMmolSchedules,
@@ -64,10 +64,19 @@
         These values look like mmol/L values stored as mg/dL. Nocturne uses them as mg/dL, so they
         change insulin and alert calculations. Check each schedule and correct its values.
       </p>
+      {#if schedules.some((item) => item.correctedBySync)}
+        <p class="mt-2">
+          Some of these values come from Glooko. Sync the Glooko connector first. The sync corrects
+          the settings that Glooko still sends. Then correct the values that stay in this list.
+        </p>
+      {/if}
       <ul class="mt-3 space-y-2">
         {#each schedules as item (item.id)}
           <li class="flex flex-wrap items-center gap-2">
             <span class="font-medium">{item.displayName}</span>
+            {#if item.timestamp}
+              <span class="text-muted-foreground">From {formatMediumDate(item.timestamp)}</span>
+            {/if}
             <span>
               {item.kind === RawMmolScheduleKind.TargetRange
                 ? "Target range"

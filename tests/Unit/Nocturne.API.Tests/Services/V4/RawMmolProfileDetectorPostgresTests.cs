@@ -1,5 +1,6 @@
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Profiles;
 using Nocturne.API.Services.V4;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Models.V4;
@@ -40,24 +41,25 @@ public class RawMmolProfileDetectorPostgresTests(RawMmolProfileDetectorPostgresT
 
     private static async Task<Store> SeedAsync(
         INocturneDbContextFactory factory, Guid tenant, string profile, string units, string targets, string isf,
-        string? source = null)
+        string? source = null, string document = "doc", DateTime? at = null)
     {
         var store = new Store(Guid.CreateVersion7(), Guid.CreateVersion7());
-        var legacyId = $"doc:{profile}";
+        var legacyId = $"{document}:{profile}";
+        var timestamp = at ?? Uploaded;
         await using var db = await factory.CreateAsync();
         db.TherapySettings.Add(new TherapySettingsEntity
         {
-            Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = Uploaded, LegacyId = legacyId,
+            Id = Guid.CreateVersion7(), TenantId = tenant, Timestamp = timestamp, LegacyId = legacyId,
             ProfileName = profile, Units = units, DataSource = source,
         });
         db.TargetRangeSchedules.Add(new TargetRangeScheduleEntity
         {
-            Id = store.TargetId, TenantId = tenant, Timestamp = Uploaded, LegacyId = legacyId,
+            Id = store.TargetId, TenantId = tenant, Timestamp = timestamp, LegacyId = legacyId,
             ProfileName = profile, EntriesJson = targets, DataSource = source,
         });
         db.SensitivitySchedules.Add(new SensitivityScheduleEntity
         {
-            Id = store.SensitivityId, TenantId = tenant, Timestamp = Uploaded, LegacyId = legacyId,
+            Id = store.SensitivityId, TenantId = tenant, Timestamp = timestamp, LegacyId = legacyId,
             ProfileName = profile, EntriesJson = isf, DataSource = source,
         });
         await db.SaveChangesAsync();
@@ -138,6 +140,69 @@ public class RawMmolProfileDetectorPostgresTests(RawMmolProfileDetectorPostgresT
         await SeedAsync(factory, tenant, "Pump", units, targets, isf, source);
 
         (await new RawMmolProfileDetector(factory).DetectAsync()).Should().BeEmpty();
+    }
+
+    private static async Task CorrectAsync<TEntity>(INocturneDbContextFactory factory, Guid id, Action<TEntity> correct)
+        where TEntity : class
+    {
+        await using var db = await factory.CreateAsync();
+        var row = (await db.FindAsync<TEntity>(id))!;
+        correct(row);
+        db.Entry(row).Property("AdditionalPropertiesJson").CurrentValue = $$"""{"{{ProfileOrigins.CorrectedHereKey}}":true}""";
+        await db.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task ASensitivity_StaysListedAfterItsTargetIsCorrected_UntilItIsCorrectedToo()
+    {
+        var (factory, tenant) = await TenantAsync();
+        var store = await SeedAsync(factory, tenant, "Pump", "mg/dL", MmolTargets, MmolIsf, DataSources.GlookoConnector);
+        var detector = new RawMmolProfileDetector(factory);
+
+        await CorrectAsync<TargetRangeScheduleEntity>(
+            factory, store.TargetId, row => row.EntriesJson = """[{"Time":"00:00","Low":108,"High":108}]""");
+
+        (await detector.DetectAsync()).Select(i => (i.Id, i.CanDismiss)).Should().Equal((store.SensitivityId, true));
+
+        await CorrectAsync<SensitivityScheduleEntity>(
+            factory, store.SensitivityId, row => row.EntriesJson = """[{"Time":"00:00","Value":14}]""");
+
+        (await detector.DetectAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task ASensitivityThatAnEditOfACopyCarriedOn_IsListed_AndCanBeDismissed()
+    {
+        var (factory, tenant) = await TenantAsync();
+        var old = await SeedAsync(factory, tenant, "Copy", "mg/dL", MmolTargets, MmolIsf, DataSources.ManualEntry);
+        var edited = await SeedAsync(
+            factory, tenant, "Copy", "mg/dL", """[{"Time":"00:00","Low":108,"High":108}]""", MmolIsf, DataSources.ManualEntry,
+            "edited", Uploaded.AddDays(1));
+        await SeedAsync(
+            factory, tenant, "Other", "mg/dL", """[{"Time":"00:00","Low":108,"High":108}]""", MmolIsf, DataSources.ManualEntry, "other");
+        var detector = new RawMmolProfileDetector(factory);
+
+        (await detector.DetectAsync()).Select(i => (i.Id, i.CanDismiss)).Should().Equal(
+            (edited.SensitivityId, true), (old.TargetId, false), (old.SensitivityId, false));
+
+        await detector.DismissIsfAsync(edited.SensitivityId);
+        (await detector.DetectAsync()).Select(i => i.Id).Should().Equal(old.TargetId, old.SensitivityId);
+    }
+
+    /// <summary>An app that writes the records one by one can store a sensitivity with no source beside such a target.</summary>
+    [Fact]
+    public async Task ASensitivityWithNoSourceBesideAMislabelledTarget_DoesNotStopTheList()
+    {
+        var (factory, tenant) = await TenantAsync();
+        var store = await SeedAsync(factory, tenant, "Mixed", "mmol", MmolTargets, MmolIsf, DataSources.ManualEntry);
+        await using (var db = await factory.CreateAsync())
+        {
+            (await db.SensitivitySchedules.SingleAsync(s => s.Id == store.SensitivityId)).DataSource = null;
+            await db.SaveChangesAsync();
+        }
+
+        (await new RawMmolProfileDetector(factory).DetectAsync()).Select(i => (i.Id, i.CanDismiss, i.CorrectedBySync))
+            .Should().Equal((store.TargetId, false, false), (store.SensitivityId, true, false));
     }
 
     [Fact]

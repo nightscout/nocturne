@@ -4,12 +4,12 @@ namespace Nocturne.Core.Contracts.Profiles;
 
 /// <summary>
 /// Finds the current tenant's live schedules that still hold mmol/L values the readers take as mg/dL,
-/// by the rules of the <c>RepairRawMmolProfiles</c> migration, and records an owner's answer that a
+/// by the rules of the <c>RepairRawMmolProfiles</c> migration and for the import of Glooko, and records an owner's answer that a
 /// listed ISF is already mg/dL.
 /// </summary>
 public interface IRawMmolProfileDetector
 {
-    /// <summary>The listed schedules, targets first, each kind by profile name and timestamp.</summary>
+    /// <summary>The listed schedules, newest first, and the targets of a time before its ISF.</summary>
     Task<IReadOnlyList<RawMmolSchedule>> DetectAsync(CancellationToken ct = default);
 
     /// <summary>

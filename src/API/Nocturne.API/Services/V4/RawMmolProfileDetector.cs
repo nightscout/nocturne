@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Profiles;
 using Nocturne.Core.Models.V4;
@@ -32,8 +33,9 @@ namespace Nocturne.API.Services.V4;
 /// </para>
 /// <para>
 /// The Glooko connector once stored mmol/L values labelled mg/dL, and a person could copy such a profile. So a target
-/// of either source from 0.5 to 22.2 is listed whatever its label, and an ISF in that band when a target of its own
-/// store is listed so. An ISF without such a target can be a real mg/dL one.
+/// of either source from 0.5 to 22.2 is listed whatever its label, and an ISF in that band with it. Once the target is
+/// corrected the ISF stays listed until it is corrected or dismissed. An ISF that never had such a target is not
+/// listed, since it can be a real mg/dL one.
 /// </para>
 /// </remarks>
 public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) : IRawMmolProfileDetector
@@ -110,15 +112,31 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
                OR store.targets_written > store.isf_written + interval '1 minute' OR store.raw)
         """;
 
-    /// <summary>Whether <paramref name="target"/> is one the import of Glooko stored in mmol/L with the label mg/dL, or a copy of it.</summary>
-    private static string MislabelledTarget(string target) =>
-        $"({target}.data_source IN ('{DataSources.GlookoConnector}', '{DataSources.ManualEntry}') "
-        + $"AND {AnyRaw($"{target}.entries_json", MmolTarget)})";
+    private const string CorrectedHere = $"additional_properties->>'{ProfileOrigins.CorrectedHereKey}' IS NOT NULL";
 
-    private static readonly string MislabelledIsf = $"""
-        (si.data_source IN ('{DataSources.GlookoConnector}', '{DataSources.ManualEntry}')
-         AND {AnyRaw("si.entries_json", RawIsf)}
+    private static string OfGlooko(string alias) =>
+        $"COALESCE({alias}.data_source, '') IN ('{DataSources.GlookoConnector}', '{DataSources.ManualEntry}')";
+
+    private static string MislabelledTarget(string target) =>
+        $"({OfGlooko(target)} AND {AnyRaw($"{target}.entries_json", MmolTarget)})";
+
+    private static readonly string ProvenIsf = $"""
+        ({OfGlooko("si")} AND {AnyRaw("si.entries_json", RawIsf)}
          AND {InStoreOf("si", "x", $"FROM target_range_schedules x WHERE LIVE_ROWS(x) AND {MislabelledTarget("x")}")})
+        """;
+
+    /// <summary>
+    /// An ISF whose target a person has corrected, or that an edit carried into a newer version of a profile entered in
+    /// Nocturne. An edit there keeps each schedule the person did not change.
+    /// </summary>
+    private static readonly string LeftBehindIsf = $"""
+        ({OfGlooko("si")} AND {AnyRaw("si.entries_json", RawIsf)} AND NOT (si.{CorrectedHere})
+         AND ({InStoreOf("si", "x", $"FROM target_range_schedules x WHERE LIVE_ROWS(x) AND {OfGlooko("x")} AND x.{CorrectedHere}")}
+              OR (si.data_source = '{DataSources.ManualEntry}'
+                  AND si.profile_name IN (
+                      SELECT x.profile_name FROM target_range_schedules x
+                      WHERE LIVE_ROWS(x) AND x.data_source = '{DataSources.ManualEntry}'
+                        AND ({MislabelledTarget("x")} OR x.{CorrectedHere})))))
         """;
 
     private static readonly string MaybeRawIsf = $"""
@@ -138,21 +156,21 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
     private static readonly string DetectSql = LiveRows.Expand($"""
         SELECT 'TargetRange' AS "Kind", tr.id AS "Id", tr.profile_name AS "ProfileName", tr.timestamp AS "Timestamp",
                tr.legacy_id AS "LegacyId", tr.correlation_id AS "CorrelationId", false AS "CanDismiss",
-               COALESCE(tr.entries_json, '[]'::jsonb)::text AS "EntriesJson"
+               tr.data_source AS "DataSource", COALESCE(tr.entries_json, '[]'::jsonb)::text AS "EntriesJson"
         FROM target_range_schedules tr
         WHERE LIVE_ROWS(tr)
           AND ({MislabelledTarget("tr")}
                OR (NOT ({MgdlOwner("tr")} AND NOT {MmolOwner("tr")}) AND {AnyRaw("tr.entries_json", AnyRawTarget)}))
         UNION ALL
         SELECT 'Sensitivity', si.id, si.profile_name, si.timestamp, si.legacy_id, si.correlation_id,
-               {Owner("si", "true")} AND NOT {MislabelledIsf},
-               COALESCE(si.entries_json, '[]'::jsonb)::text
+               {Owner("si", "true")} AND NOT {ProvenIsf},
+               si.data_source, COALESCE(si.entries_json, '[]'::jsonb)::text
         FROM sensitivity_schedules si
         WHERE LIVE_ROWS(si)
-          AND ({MislabelledIsf}
-               OR (({MaybeRawIsf} OR ({MmolOwner("si")} AND {AnyRaw("si.entries_json", IsfUnder9)}))
+          AND ({ProvenIsf}
+               OR (({LeftBehindIsf} OR {MaybeRawIsf} OR ({MmolOwner("si")} AND {AnyRaw("si.entries_json", IsfUnder9)}))
                    AND NOT {Owner("si", $"ts.additional_properties->>'{IsfIsMgdlKey}' = 'true'")}))
-        ORDER BY "Kind" DESC, "ProfileName", "Timestamp", "Id"
+        ORDER BY "Timestamp" DESC, "Kind" DESC, "ProfileName", "Id"
         """, "@tenant", "ts", "x", "tr", "si", "i");
 
     /// <inheritdoc />
@@ -177,6 +195,7 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
             CorrelationId = row.CorrelationId,
             Reason = row.Kind == "TargetRange" ? RawMmolReason.TargetInMmolBand : RawMmolReason.IsfMayBeMmol,
             CanDismiss = row.CanDismiss,
+            CorrectedBySync = row.DataSource == DataSources.GlookoConnector,
             Entries = Entries(row.EntriesJson),
         }).ToList();
     }
@@ -243,6 +262,7 @@ public sealed class RawMmolProfileDetector(INocturneDbContextFactory contexts) :
         public string? LegacyId { get; init; }
         public Guid? CorrelationId { get; init; }
         public bool CanDismiss { get; init; }
+        public string? DataSource { get; init; }
         public string EntriesJson { get; init; } = "[]";
     }
 }
