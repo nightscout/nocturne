@@ -1,7 +1,7 @@
 import { render } from "vitest-browser-svelte";
 import { page } from "vitest/browser";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { deferredQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import { page as appPage } from "#lib/test-stubs/app-state.js";
 
 const hub = vi.hoisted(() => ({
@@ -142,13 +142,13 @@ describe("SetupStrip", () => {
     await expect.element(strip()).not.toMatchTextContent(/not sent/);
   });
 
-  describe("in two places", () => {
-    const notSent = {
-      key: SetupHubItemKey.Alerts,
-      state: SetupHubItemState.Open,
-      alertsProblem: { cause: AlertsProblemCause.Stopped, notSent: true, ruleName: "Night low" },
-    };
+  const notSent = {
+    key: SetupHubItemKey.Alerts,
+    state: SetupHubItemState.Open,
+    alertsProblem: { cause: AlertsProblemCause.Stopped, notSent: true, ruleName: "Night low" },
+  };
 
+  describe("in two places", () => {
     it.each([
       [[notSent], "alerts", true],
       [[notSent], "rest", false],
@@ -159,6 +159,28 @@ describe("SetupStrip", () => {
       await render(SetupStrip, { part });
       await expect.poll(() => strip().elements().length).toBe(there ? 1 : 0);
     });
+  });
+
+  it("does not say from an older answer that alerts are not sent", async () => {
+    hub.status = { ...status(true), items: [notSent] };
+    const held = remoteQuery(() => hub.status);
+    let answer = () => {};
+    vi.spyOn(held, "refresh").mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    hub.query = held;
+    await render(SetupStrip, { part: "alerts" });
+    await expect.poll(() => strip().elements().length).toBe(0);
+    answer();
+    await expect.element(strip()).toBeVisible();
+  });
+
+  it("has the notice in one place when the hub is asked for the first time", async () => {
+    const first = deferredQuery();
+    hub.query = first.query;
+    await render(SetupStrip, { part: "rest" });
+    first.settle({ ...status(true), items: [notSent] });
+    await first.query;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(strip().elements()).toHaveLength(0);
   });
 
   it("asks again when another part of the page holds an older answer", async () => {

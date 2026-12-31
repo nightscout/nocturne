@@ -1,5 +1,5 @@
 import { render } from "vitest-browser-svelte";
-import { page } from "vitest/browser";
+import { page, userEvent } from "vitest/browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pendingQuery, remoteQuery } from "#lib/test-stubs/remote-resource.js";
 import {
@@ -628,6 +628,25 @@ describe("an alarm on the dashboard", () => {
     expectReadable(["leading", "value", "unit", "arrow", "word", "age"], 49);
     alerts.active = [];
     await vi.waitFor(() => expect(bar().getBoundingClientRect().bottom).toBeCloseTo(56, 0));
+  });
+
+  it("moves the glucose bar when the keyboard opens it, with no scroll", async () => {
+    await page.viewport(390, 844);
+    alerts.active = [alarm()];
+    await dashboard();
+    await scrollPageTo(700);
+    const closed = alertBar().getBoundingClientRect().bottom;
+    const answer = alertBar().querySelector<HTMLElement>("[data-answer] button")!;
+    await userEvent.keyboard("{Shift}");
+    answer.focus();
+    await vi.waitFor(() =>
+      expect(alertBar().getBoundingClientRect().bottom).toBeGreaterThan(closed + 20)
+    );
+    const { bottom } = alertBar().getBoundingClientRect();
+    await vi.waitFor(() =>
+      expect(bar().getBoundingClientRect().bottom).toBeCloseTo(bottom + 56, 0)
+    );
+    expectReadable(["leading", "value", "unit", "arrow", "word", "age"], bottom);
   });
 
   it("stays below the header of another page, and goes up with it", async () => {

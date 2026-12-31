@@ -1,6 +1,6 @@
 import { render } from "vitest-browser-svelte";
 import { cdp, page, userEvent } from "vitest/browser";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import { flushSync, type ComponentProps } from "svelte";
 import { page as pageState } from "$app/state";
 import {
@@ -200,6 +200,16 @@ describe("the alert bar on a phone", () => {
     const control = page.getByTestId("control").element().getBoundingClientRect();
     expect(control.top).toBeGreaterThanOrEqual(below());
 
+    // One that is under the bar is on the screen, but not in view.
+    await scrollPageTo(scrollY + control.top - 5);
+    (document.activeElement as HTMLElement).blur();
+    (page.getByTestId("control").element() as HTMLElement).focus();
+    await painted();
+    await painted();
+    expect(
+      page.getByTestId("control").element().getBoundingClientRect().top
+    ).toBeGreaterThanOrEqual(below());
+
     const y = scrollY;
     answer("a").focus();
     await painted();
@@ -253,6 +263,9 @@ describe("the page around the alert bar", () => {
     active = [alert("a"), alert("b")];
     await mount({ rest: 1400 });
     await scrollPageTo(root.scrollHeight);
+    // Not every browser moves the page back when what is above the reader changes its size.
+    root.style.setProperty("overflow-anchor", "none");
+    onTestFinished(() => void root.style.removeProperty("overflow-anchor"));
     const seen = () => page.getByTestId("control").element().getBoundingClientRect().top;
     const before = seen();
     active = [alert("a", { ruleName: "Another name" }), alert("b")];
@@ -316,6 +329,29 @@ describe("the page around the alert bar", () => {
     await painted();
     await mouse("mouseReleased", at);
     await vi.waitFor(() => expect(calls.snoozed).toHaveLength(1));
+  });
+
+  it("takes a press after a scroll in the bar that the keyboard has opened", async () => {
+    await page.viewport(320, 568);
+    root.style.fontSize = "200%";
+    active = ["a", "b", "c"].map((id) => alert(id));
+    await mount();
+    await scrollPageTo(2200);
+    (page.getByTestId("before").element() as HTMLElement).focus({ preventScroll: true });
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await vi.waitFor(() => expect(bar().hasAttribute("data-held")).toBe(true));
+    await settled();
+    bar().scrollTop -= 60;
+    await painted();
+    await painted();
+    const at = [...bar().querySelectorAll("button")]
+      .map(middle)
+      .find(({ y }) => y > 40 && y < below() - 40)!;
+    await mouse("mousePressed", at);
+    await painted();
+    await painted();
+    await mouse("mouseReleased", at);
+    await vi.waitFor(() => expect(calls.acknowledged.length + calls.snoozed.length).toBe(1));
   });
 
   it("settles rows that something above them has moved", async () => {
@@ -495,6 +531,31 @@ describe("a press on the alert bar", () => {
     await mouse("mouseReleased", at);
     await painted();
     expect(calls.acknowledged).toEqual([]);
+  });
+
+  it("of a finger that began too early does not count, also when another finger ends", async () => {
+    active = [];
+    await mount();
+    active = [alert("a")];
+    flushSync();
+    await painted();
+    // The click of a tap goes to what is under the finger at its end, unlike that of a mouse.
+    const send = (type: string, pointerId: number) =>
+      answer("a").dispatchEvent(new PointerEvent(type, { pointerId, bubbles: true, detail: 1 }));
+    const click = () =>
+      answer("a").dispatchEvent(new MouseEvent("click", { bubbles: true, detail: 1 }));
+    send("pointerdown", 1);
+    send("pointerup", 2);
+    await settled();
+    send("pointerup", 1);
+    click();
+    await painted();
+    expect(calls.acknowledged).toEqual([]);
+
+    send("pointerdown", 3);
+    send("pointerup", 3);
+    click();
+    await vi.waitFor(() => expect(calls.acknowledged).toEqual(["a"]));
   });
 
   it("from the keyboard is not held back", async () => {
