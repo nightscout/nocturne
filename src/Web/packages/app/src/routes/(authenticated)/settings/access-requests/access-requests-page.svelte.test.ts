@@ -7,6 +7,11 @@ import { followerRole, followerWords } from "#lib/test-stubs/follower-role.js";
 import { pendingQuery, remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const mocks = vi.hoisted(() => ({ approve: vi.fn() }));
+const roles = vi.hoisted(() => ({
+  read: true,
+  error: undefined as unknown,
+  refresh: vi.fn(),
+}));
 let unread: unknown;
 
 const viewer: TenantRoleDto = {
@@ -47,7 +52,11 @@ vi.mock("#lib/api/generated/accessRequests.generated.remote.js", () => ({
   deny: () => Promise.resolve(),
 }));
 vi.mock("#lib/api/generated/roles.generated.remote.js", () => ({
-  getRoles: () => remoteQuery(() => [owner, viewer, followerRole]),
+  getRoles: () =>
+    remoteQuery(() => (roles.read ? [owner, viewer, followerRole] : undefined), {
+      error: () => roles.error,
+      refresh: roles.refresh,
+    }),
 }));
 
 import AccessRequestsPage from "./+page.svelte";
@@ -61,6 +70,7 @@ async function approveSamAsViewer() {
 describe("access requests approval", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    Object.assign(roles, { read: true, error: undefined });
     requests[1] = { ...requests[1], siteName: "Home", canApproveHere: true };
     mocks.approve.mockResolvedValue(undefined);
   });
@@ -70,6 +80,45 @@ describe("access requests approval", () => {
 
     await expect.element(page.getByRole("checkbox", { name: "Viewer" }).first()).toBeVisible();
     expect(page.getByRole("checkbox", { name: "Owner" }).elements()).toHaveLength(0);
+  });
+
+  it("says once that the roles did not load, and offers them after a retry", async () => {
+    Object.assign(roles, { read: false, error: new Error("no answer") });
+    roles.refresh.mockImplementationOnce(async () => {
+      Object.assign(roles, { read: true, error: undefined });
+    });
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByText("Could not load the roles.")).toBeVisible();
+    expect(page.getByText("Could not load the roles.").elements()).toHaveLength(1);
+    expect(page.getByText("Roles", { exact: true }).elements()).toHaveLength(0);
+    expect(page.getByRole("button", { name: "Deny" }).elements()).toHaveLength(2);
+    await page.getByRole("button", { name: "Try again" }).click();
+
+    await expect.element(page.getByRole("checkbox", { name: "Viewer" }).first()).toBeVisible();
+    expect(page.getByText("Could not load the roles.").elements()).toHaveLength(0);
+  });
+
+  it("says that the roles load", async () => {
+    roles.read = false;
+    await render(AccessRequestsPage);
+
+    await expect.element(page.getByText("Sam")).toBeVisible();
+    await expect.element(page.getByRole("status", { name: "Loading" })).toBeVisible();
+  });
+
+  it("does not speak of the roles when no request can be approved here", async () => {
+    Object.assign(roles, { read: false, error: new Error("no answer") });
+    const here = requests.map((r) => ({ ...r }));
+    requests.forEach((r) => (r.canApproveHere = false));
+    try {
+      await render(AccessRequestsPage);
+
+      await expect.element(page.getByText("Sam")).toBeVisible();
+      expect(page.getByText("Could not load the roles.").elements()).toHaveLength(0);
+    } finally {
+      requests.splice(0, requests.length, ...here);
+    }
   });
 
   it("says what a Follower can see and do, beside its box", async () => {
