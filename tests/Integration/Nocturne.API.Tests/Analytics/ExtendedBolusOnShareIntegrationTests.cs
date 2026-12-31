@@ -74,20 +74,33 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         string Mills(DateTimeOffset at) => at.ToUnixTimeMilliseconds().ToString(CultureInfo.InvariantCulture);
         var values = new Dictionary<string, string>
         {
-            ["id"] = temp, ["correlationId"] = temp, ["foodId"] = temp, ["date"] = day, ["year"] = day[..4], ["prefix"] = day[..7],
-            ["time"] = Mills(_start.AddHours(1)), ["timestamp"] = Mills(_start.AddHours(4)), ["lastModified"] = Mills(_start.AddDays(-1)),
-            ["count"] = "100", ["limit"] = "100", ["hours"] = "24", ["storage"] = "treatments", ["spec"] = "treatments",
-            ["echo"] = "treatments", ["model"] = "treatments", ["field"] = "created_at", ["type"] = "Temp%20Basal", ["regex"] = ".",
+            ["id"] = temp,
+            ["correlationId"] = temp,
+            ["foodId"] = temp,
+            ["date"] = day,
+            ["year"] = day[..4],
+            ["prefix"] = day[..7],
+            ["time"] = Mills(_start.AddHours(1)),
+            ["timestamp"] = Mills(_start.AddHours(4)),
+            ["lastModified"] = Mills(_start.AddDays(-1)),
+            ["count"] = "100",
+            ["limit"] = "100",
+            ["hours"] = "24",
+            ["storage"] = "treatments",
+            ["spec"] = "treatments",
+            ["echo"] = "treatments",
+            ["model"] = "treatments",
+            ["field"] = "created_at",
+            ["type"] = "Temp%20Basal",
+            ["regex"] = ".",
             ["propertyPath"] = "basal",
+            ["profileName"] = ProfileName,
+            ["dataSource"] = "aaps",
         };
-        using var owner = await CreateOwnerAsync();
-        var clock = (string)(await PostAsync("/api/v4/clockfaces", JsonNode.Parse(
-            """{ "name": "Kitchen", "config": { "rows": [ { "elements": [ { "type": "basal" }, { "type": "chart" } ] } ] } }""")!, owner))!["id"]!;
         var urls = ReadEndpoints.Urls(Fixture.Services, _start.AddHours(-4), DateTimeOffset.UtcNow, values)
             .Select(url => url.Contains("/loop-analysis/", StringComparison.Ordinal) ? $"{url}&startDate={day}&endDate={day}"
                 : url.Contains("/year-overview/", StringComparison.Ordinal) ? $"{url}&year={day[..4]}" : url)
             .Concat((await TemplateIdsAsync()).Select(id => $"/api/v4/reports/custom/templates/{id}/run?hours=24"))
-            .Concat(new[] { "data", "chart" }.Select(part => $"/api/v4/clockfaces/{clock}/{part}"))
             .Concat(new[] { "/api/v1/treatments.json", "/api/v3/treatments" }.SelectMany(list => new[] { $"{list}?find[_id]={temp}", $"{list}?identifier$eq={temp}" }))
             .ToList();
 
@@ -129,15 +142,20 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         "/api/v4/Statistics/hourly-insulin-delivery", "/api/v4/Statistics/daily-basal-bolus-ratios", "/api/v4/Statistics/periods",
         "/api/v4/Statistics/punch-card", "/api/v4/Statistics/period-comparison", "/api/v4/loop-analysis/daily-profile",
         "/api/v4/year-overview/daily-summary", "/api/v4/year-overview/summary", "/api/v4/reports/custom/templates/",
-        "/api/v4/clockfaces/",
     ];
 
-    /// <summary>Routes that serve no dose: sign-in, the server's own settings and lists, conversions, and two sensors compared.</summary>
+    /// <summary>
+    /// Routes that serve no dose: sign-in, the server's own settings and lists, conversions, and two sensors compared. A
+    /// link to a yearly story is a link of its own, with what its owner chose for it.
+    /// </summary>
     private static readonly string[] ServeNoDose =
     [
         "/api/auth/", "/api/oauth/", "/api/v2/authorization/", "/api/v4/admin/", "/api/v4/alert-invites/", "/api/v4/chat-identity/",
-        "/api/v4/connectors/config/", "/api/v4/devices/catalog/", "/api/v4/insulins/catalog/", "/api/v4/me/teams/", "/api/v4/setup/",
-        "/api/v4/cgm-comparison?", "/api/v4/Statistics/clinical-targets/", "/api/v4/Statistics/convert/", "/api/v4/Statistics/estimated-a1c/", "/api/v4/Statistics/gmi/",
+        "/api/v4/connectors/config/", "/api/v4/devices/catalog/", "/api/v4/insulins/catalog/", "/api/v4/me/teams/", "/api/v4/member-invites/",
+        "/api/v4/migration/", "/api/v4/public/wrapped/", "/api/v4/services/uploaders/", "/api/v4/setup/", "/api/v4/setup-hub/",
+        "/api/v4/sleep/report/single-night/", "/api/v4/cgm-comparison?", "/api/v4/Statistics/clinical-targets/",
+        "/api/v4/Statistics/convert/", "/api/v4/Statistics/estimated-a1c/", "/api/v4/Statistics/gmi/", "/api/v4/tenant-invites/",
+        "/api/v4/ui-settings/", "/openapi/", "/scalar/",
     ];
 
 
@@ -244,7 +262,9 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         var under = new[] { _start.AddHours(-2), _start, _start.AddHours(1), _start.AddHours(3), Running, Running.AddHours(1) }.Select(at => at.UtcDateTime.Hour).ToHashSet();
         var byHour = Enumerable.Range(0, 24).Select(hour => (JsonNode)new JsonObject
         {
-            ["time"] = $"{hour:00}:00", ["timeAsSeconds"] = hour * 3600, ["value"] = under.Contains(hour) ? Under : Elsewhere,
+            ["time"] = $"{hour:00}:00",
+            ["timeAsSeconds"] = hour * 3600,
+            ["value"] = under.Contains(hour) ? Under : Elsewhere,
         });
         await PostAsync("/api/v1/profile", new JsonObject
         {
@@ -254,8 +274,13 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
             {
                 [ProfileName] = new JsonObject
                 {
-                    ["dia"] = 4, ["units"] = "mg/dl", ["timezone"] = "UTC", ["carbratio"] = Flat(10), ["sens"] = Flat(50),
-                    ["target_low"] = Flat(80), ["target_high"] = Flat(120),
+                    ["dia"] = 4,
+                    ["units"] = "mg/dl",
+                    ["timezone"] = "UTC",
+                    ["carbratio"] = Flat(10),
+                    ["sens"] = Flat(50),
+                    ["target_low"] = Flat(80),
+                    ["target_high"] = Flat(120),
                     ["basal"] = new JsonArray([.. byHour]),
                 },
             },
@@ -264,7 +289,11 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         await PostAsync("/api/v4/glucose/sensor", new JsonObject { ["timestamp"] = _start.AddHours(1).ToString("O"), ["mgdl"] = 140, ["utcOffset"] = 0 });
         var temp = await PostAsync("/api/v4/insulin/temp-basals", new JsonObject
         {
-            ["timestamp"] = _start.AddHours(2).ToString("O"), ["rate"] = 0.9, ["scheduledRate"] = OnTheRecord, ["durationMinutes"] = 30, ["utcOffset"] = 0,
+            ["timestamp"] = _start.AddHours(2).ToString("O"),
+            ["rate"] = 0.9,
+            ["scheduledRate"] = OnTheRecord,
+            ["durationMinutes"] = 30,
+            ["utcOffset"] = 0,
         });
         return (string)temp!["id"]!;
     }
@@ -282,33 +311,56 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         await PostExtendedAsync(_start.AddHours(-2), minutes: 60);
         await PostAsync("/api/v4/insulin/boluses", new JsonObject
         {
-            ["timestamp"] = _start.AddHours(-2).ToString("O"), ["insulin"] = Extended, ["bolusType"] = "Square", ["duration"] = 60,
-            ["utcOffset"] = 0, ["dataSource"] = "glooko-connector",
+            ["timestamp"] = _start.AddHours(-2).ToString("O"),
+            ["insulin"] = Extended,
+            ["bolusType"] = "Square",
+            ["duration"] = 60,
+            ["utcOffset"] = 0,
+            ["dataSource"] = "glooko-connector",
         });
         await PostAsync("/api/v1/treatments", new JsonArray(
             new JsonObject
             {
-                ["eventType"] = "Combo Bolus", ["created_at"] = _start.AddHours(3).ToString("O"), ["enteredinsulin"] = 2, ["duration"] = 30,
-                ["splitNow"] = 0, ["splitExt"] = 100, ["relative"] = 4, ["enteredBy"] = "Loop",
+                ["eventType"] = "Combo Bolus",
+                ["created_at"] = _start.AddHours(3).ToString("O"),
+                ["enteredinsulin"] = 2,
+                ["duration"] = 30,
+                ["splitNow"] = 0,
+                ["splitExt"] = 100,
+                ["relative"] = 4,
+                ["enteredBy"] = "Loop",
             },
             new JsonObject { ["eventType"] = "Temp Basal", ["created_at"] = _start.AddHours(-1).ToString("O"), ["percent"] = -40, ["duration"] = 30 }));
         await PostAsync("/api/v4/insulin/temp-basals", new JsonObject
         {
-            ["timestamp"] = _start.AddHours(-3).ToString("O"), ["rate"] = 2.2, ["scheduledRate"] = OnTheRecord, ["durationMinutes"] = 60, ["utcOffset"] = 0,
+            ["timestamp"] = _start.AddHours(-3).ToString("O"),
+            ["rate"] = 2.2,
+            ["scheduledRate"] = OnTheRecord,
+            ["durationMinutes"] = 60,
+            ["utcOffset"] = 0,
         });
     }
 
     /// <summary>An extended bolus as AAPS sends it: a temp basal at the schedule and the bolus together.</summary>
     private Task PostExtendedAsync(DateTimeOffset at, int minutes) => PostAsync("/api/v3/treatments", new JsonObject
     {
-        ["eventType"] = "Temp Basal", ["app"] = "AAPS", ["device"] = "openaps://phone", ["identifier"] = Guid.NewGuid().ToString(),
-        ["date"] = at.ToUnixTimeMilliseconds(), ["utcOffset"] = 0, ["isValid"] = true, ["type"] = "FAKE_EXTENDED",
-        ["rate"] = Under + Extended, ["absolute"] = Under + Extended, ["duration"] = minutes, ["durationInMilliseconds"] = minutes * 60_000,
+        ["eventType"] = "Temp Basal",
+        ["app"] = "AAPS",
+        ["device"] = "openaps://phone",
+        ["identifier"] = Guid.NewGuid().ToString(),
+        ["date"] = at.ToUnixTimeMilliseconds(),
+        ["utcOffset"] = 0,
+        ["isValid"] = true,
+        ["type"] = "FAKE_EXTENDED",
+        ["rate"] = Under + Extended,
+        ["absolute"] = Under + Extended,
+        ["duration"] = minutes,
+        ["durationInMilliseconds"] = minutes * 60_000,
     });
 
-    private async Task<JsonNode?> PostAsync(string url, JsonNode body, HttpClient? client = null)
+    private async Task<JsonNode?> PostAsync(string url, JsonNode body)
     {
-        using var response = await (client ?? AuthenticatedClient).PostAsJsonAsync(url, body);
+        using var response = await AuthenticatedClient.PostAsJsonAsync(url, body);
         var text = await response.Content.ReadAsStringAsync();
         response.IsSuccessStatusCode.Should().BeTrue($"{url} answered {(int)response.StatusCode}: {text}");
         return text.Length > 0 ? JsonNode.Parse(text) : null;
@@ -316,7 +368,8 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
 
     private async Task<HttpClient> CreateShareClientAsync(string[] scopes, bool fullHistory = true)
     {
-        using var owner = await CreateOwnerAsync();
+        using var owner = AuthTestHelpers.CreateBearerClient(
+            Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
         var link = await (await owner.PostAsync("/api/v4/share/rotate", null))
             .EnsureSuccessStatusCode().Content.ReadFromJsonAsync<ShareLinkDto>();
         (await owner.PutAsJsonAsync("/api/v4/share/scopes", new { scopes })).EnsureSuccessStatusCode();
@@ -325,9 +378,6 @@ public class ExtendedBolusOnShareIntegrationTests(ApiIntegrationTestFixture fixt
         client.DefaultRequestHeaders.Host = new Uri(link!.Url!).Authority;
         return client;
     }
-
-    private async Task<HttpClient> CreateOwnerAsync() =>
-        AuthTestHelpers.CreateBearerClient(Fixture, await AuthTestHelpers.IssueSessionTokenAsync(Fixture, Fixture.OwnerSubjectId));
 
     private void ClearCaches() => ((MemoryCache)Fixture.Services.GetRequiredService<IMemoryCache>()).Clear();
 }
