@@ -790,8 +790,8 @@ public class DeduplicationTests : IDisposable
     {
         // Both records carry the same source, so the wide window can never rescue the just-past
         // case: only the tight window's inclusive bound decides the outcome. That pair is Tidepool
-        // carbs because it is the one source and record type whose same-source pairs may
-        // tight-merge at different times (DuplicateMatching.RepeatReachMillis). Separate batches so the
+        // carbs because their same-source pairs tight-merge anywhere in the window
+        // (DuplicateMatching.RepeatReachMillis). Separate batches so the
         // second record matches through the persisted link rather than intra-batch state.
         // laterFirst flips which end of the window the second record has to reach across.
         await using var context = NewContext();
@@ -1254,6 +1254,214 @@ public class DeduplicationTests : IDisposable
 
         var later = CreateBolus(WideBase, 2.0, Tidepool);
         (await LinkAsync(context, [later]))[later.Id].Primary.Should().BeFalse();
+    }
+
+    private static BolusEntity LoopBolus(long millisLater, double insulin, string? dataSource = null, string? device = "loop://iPhone") =>
+        new()
+        {
+            Id = Guid.CreateVersion7(),
+            TenantId = TestTenantId,
+            Timestamp = ToUtc(WideBase + millisLater),
+            Insulin = insulin,
+            DataSource = dataSource,
+            Device = device,
+        };
+
+    /// <summary>
+    /// Every way two doses are linked: in one batch, one after the other in both orders, by the reconcile and by a full
+    /// run, the last two from groups of their own.
+    /// </summary>
+    private async Task ShouldCountAsync(int doses, Func<BolusEntity[]> stored)
+    {
+        foreach (var way in new[] { "one batch", "in order", "in reverse", "reconcile", "full run" })
+        {
+            await using var context = NewContext();
+            await context.Boluses.IgnoreQueryFilters().ExecuteDeleteAsync();
+            await context.LinkedRecords.ExecuteDeleteAsync();
+            var boluses = stored();
+            if (way is "reconcile" or "full run")
+            {
+                context.Boluses.AddRange(boluses);
+                context.LinkedRecords.AddRange(boluses.Select(b => new LinkedRecordEntity
+                {
+                    Id = Guid.CreateVersion7(),
+                    TenantId = TestTenantId,
+                    CanonicalId = Guid.CreateVersion7(),
+                    RecordType = RecordTypeKeys.Key(RecordType.Bolus),
+                    RecordId = b.Id,
+                    SourceTimestamp = b.Timestamp.ToMills(),
+                    DataSource = b.DataSource ?? DeduplicationInput.UnknownDataSource,
+                    IsPrimary = true,
+                }));
+                await context.SaveChangesAsync();
+                await context.LinkedRecords.ExecuteUpdateAsync(s => s.SetProperty(l => l.SysCreatedAt, DateTime.UtcNow.AddHours(-1)));
+                if (way == "reconcile")
+                    await DeduplicationModules.Reconciler(context.AsFactory()).ReconcileNewLinksAsync(500, 10, null);
+                else
+                    await CreateService(context).RunFullAsync();
+            }
+            else
+            {
+                await LinkAsync(context, way switch
+                {
+                    "one batch" => [boluses],
+                    "in order" => [.. boluses.Select(b => new[] { b })],
+                    _ => [.. boluses.Reverse().Select(b => new[] { b })],
+                });
+            }
+
+            (await context.LinkedRecords.CountAsync(l => l.IsPrimary)).Should().Be(doses, way);
+            (await context.Boluses.CountAsync(b => !b.IsDuplicate)).Should().Be(doses, way);
+        }
+    }
+
+    /// <summary>The fastest pump gives 0.555 U in a second, so 5 U take it 9.01 s, and 0.1 U 0.18 s.</summary>
+    [Theory]
+    [InlineData(5.0, 0)]
+    [InlineData(5.0, 3_000)]
+    [InlineData(5.0, 9_009)]
+    [InlineData(1.0, 1_801)]
+    [InlineData(0.1, 180)]
+    [InlineData(25.0, 30_000)]
+    public Task ALoopDoseUploadedAgainBeforeAPumpCouldHaveGivenIt_CountsOnce(double insulin, long millisLater) =>
+        ShouldCountAsync(1, () => [LoopBolus(0, insulin), LoopBolus(millisLater, insulin)]);
+
+    [Theory]
+    [InlineData(5.0, 9_010)]
+    [InlineData(1.0, 1_802)]
+    [InlineData(0.1, 181)]
+    [InlineData(0.1, 20_000)]
+    [InlineData(25.0, 30_001)]
+    public Task ALoopDoseAPumpCouldHaveGivenAfterAnEqualOne_CountsToo(double insulin, long millisLater) =>
+        ShouldCountAsync(2, () => [LoopBolus(0, insulin), LoopBolus(millisLater, insulin)]);
+
+    [Theory]
+    [InlineData(DataSources.Loop, "phone")]
+    [InlineData(DataSources.NightscoutApiImport, "loop://iPhone")]
+    [InlineData(DataSources.MongoDbImport, "loop://iPhone")]
+    [InlineData(DataSources.NightscoutConnector, "Loop://iPhone")]
+    public Task ACopyOfALoopDose_CountsOnce_WhateverItCameThrough(string source, string device) =>
+        ShouldCountAsync(1, () => [LoopBolus(0, 5, source, device), LoopBolus(3_000, 5, source, device)]);
+
+    /// <summary>Nothing says that a pump gave these, and two pen injections of one size can be entered together.</summary>
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(null, "Careportal")]
+    [InlineData(DataSources.ManualEntry, null)]
+    [InlineData(null, "openaps://AndroidAPS")]
+    [InlineData(null, "xDrip-DexcomG6")]
+    [InlineData(null, "My loop://iPhone")]
+    [InlineData(DataSources.NightscoutApiImport, "Careportal")]
+    [InlineData(DataSources.GlookoConnector, DataSources.GlookoConnector)]
+    public Task TwoEqualDosesNotKnownToComeFromAPump_AreTwo(string? source, string? device) =>
+        ShouldCountAsync(2, () => [LoopBolus(0, 5, source, device), LoopBolus(3_000, 5, source, device)]);
+
+    [Fact]
+    public Task ALoopDoseAndAPersonsEntryOfTheSameSize_AreTwo() =>
+        ShouldCountAsync(2, () => [LoopBolus(0, 5), LoopBolus(3_000, 5, device: "Careportal")]);
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(3_000)]
+    public async Task LoopDosesWithIdsOfTheirOwn_AreTwo(long millisLater)
+    {
+        await ShouldCountAsync(2, () => Two((b, id) => b.SyncIdentifier = id, "a", "b"));
+        await ShouldCountAsync(2, () => Two((b, id) => b.PumpRecordId = id, "a", "b"));
+        await ShouldCountAsync(1, () => Two((b, id) => b.PumpRecordId = id, "a", "a"));
+        await ShouldCountAsync(1, () => Two((b, id) => b.SyncIdentifier = id, "a", null));
+
+        BolusEntity[] Two(Action<BolusEntity, string?> set, string? first, string? second)
+        {
+            BolusEntity[] doses = [LoopBolus(0, 5), LoopBolus(millisLater, 5)];
+            set(doses[0], first);
+            set(doses[1], second);
+            return doses;
+        }
+    }
+
+    [Fact]
+    public Task LoopDosesOneStepApart_AreTwo() =>
+        ShouldCountAsync(2, () => [LoopBolus(0, 5), LoopBolus(3_000, 5.05)]);
+
+    /// <summary>A pump gives a bolus beside an extended one, so the second can start at once.</summary>
+    [Theory]
+    [InlineData(nameof(Nocturne.Core.Models.V4.BolusType.Square), null)]
+    [InlineData(nameof(Nocturne.Core.Models.V4.BolusType.Dual), nameof(Nocturne.Core.Models.V4.BolusType.Dual))]
+    [InlineData(nameof(Nocturne.Core.Models.V4.BolusType.Normal), nameof(Nocturne.Core.Models.V4.BolusType.Square))]
+    public Task AnExtendedLoopDoseBesideAnEqualOne_IsADoseOfItsOwn(string first, string? second) =>
+        ShouldCountAsync(2, () =>
+        {
+            BolusEntity[] doses = [LoopBolus(0, 5), LoopBolus(3_000, 5)];
+            (doses[0].BolusType, doses[1].BolusType) = (first, second);
+            return doses;
+        });
+
+    /// <summary>The third is a copy of the second and not of the first, and 12 s are enough for a second dose.</summary>
+    [Fact]
+    public Task ARowOfLoopDosesEachCloseToTheNext_IsNotJoinedFromEndToEnd() =>
+        ShouldCountAsync(2, () => [LoopBolus(0, 5), LoopBolus(6_000, 5), LoopBolus(12_000, 5)]);
+
+    [Fact]
+    public Task ALoopDoseAndItsCopy_ShareTheGroupOfAnotherSourcesCopy() =>
+        ShouldCountAsync(1, () => [LoopBolus(0, 5), LoopBolus(1_000, 5, DataSources.MyLifeConnector, null), LoopBolus(3_000, 5)]);
+
+    [Fact]
+    public Task TwoLoopDosesThatAnotherSourceReportsToo_StayTwo() =>
+        ShouldCountAsync(2, () =>
+        [
+            LoopBolus(0, 1), LoopBolus(20_000, 1),
+            LoopBolus(0, 1, DataSources.MyLifeConnector, null), LoopBolus(20_000, 1, DataSources.MyLifeConnector, null),
+        ]);
+
+    /// <summary>A small dose lies between them, whose own copies would have to be closer.</summary>
+    [Fact]
+    public async Task ALoopDoseAPersonRestoredBesideItsCopy_StaysADoseOfItsOwn()
+    {
+        await using var context = NewContext();
+        var (restored, between, beside) = (LoopBolus(0, 5), LoopBolus(1_000, 0.1), LoopBolus(3_000, 5));
+        context.Boluses.AddRange(restored, between, beside);
+        await context.SaveChangesAsync();
+        var before = DateTime.UtcNow.AddDays(-2);
+        await context.Boluses.ExecuteUpdateAsync(s => s.SetProperty(b => b.SysCreatedAt, before));
+        context.MutationAuditLog.Add(PersonsAct(beside.Id, "restore"));
+        await context.SaveChangesAsync();
+
+        var links = await LinkAsync(context, [restored, between, beside]);
+
+        links.Values.Count(l => l.Primary).Should().Be(3);
+    }
+
+    [Theory]
+    [InlineData(60_000, 5, 2)]
+    [InlineData(3_000, 4, 2)]
+    [InlineData(4_000, 5, 1)]
+    public async Task AHiddenLoopCopyItsSourceCorrects_CountsOnlyOnceItIsAnotherDose(long millisLater, double insulin, int doses)
+    {
+        await using var context = NewContext();
+        var copy = LoopBolus(3_000, 5);
+        await LinkAsync(context, [LoopBolus(0, 5)], [LoopBolus(0, 5, DataSources.MyLifeConnector, null)], [copy]);
+        (copy.Timestamp, copy.Insulin) = (ToUtc(WideBase + millisLater), insulin);
+        await context.SaveChangesAsync();
+
+        await DeduplicationModules.Linker(context.AsFactory()).RelinkAsync(RecordType.Bolus, [ToInput(copy)]);
+
+        (await context.LinkedRecords.CountAsync(l => l.IsPrimary)).Should().Be(doses);
+    }
+
+    /// <summary>The pump's dose is gone from its source, and the copy Loop wrote again is the only one left.</summary>
+    [Fact]
+    public async Task ADeletedLoopDose_HidesNoCopyOfIt()
+    {
+        await using var context = NewContext();
+        var deleted = LoopBolus(0, 5);
+        await LinkAsync(context, [deleted]);
+        deleted.DeletedAt = DateTime.UtcNow;
+        await context.SaveChangesAsync();
+
+        await LinkAsync(context, [LoopBolus(3_000, 5)]);
+        await CreateService(context).RunFullAsync();
+
+        (await context.Boluses.CountAsync(b => !b.IsDuplicate)).Should().Be(1);
     }
 
     [Fact]

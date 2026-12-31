@@ -57,7 +57,7 @@ public static class MatchCriteriaMapper
     /// </summary>
     private static bool IsGivenAtOnceByLoop(BolusEntity entity) =>
         !RepeatsEvents(entity.DataSource)
-        && entity.BolusType is null or nameof(BolusType.Normal)
+        && entity.BolusType is null or nameof(Core.Models.V4.BolusType.Normal)
         && (string.Equals(entity.DataSource, DataSources.Loop, StringComparison.OrdinalIgnoreCase)
             || entity.Device?.StartsWith(UploadedAppFields.LoopEnteredBy, StringComparison.OrdinalIgnoreCase) == true);
 
