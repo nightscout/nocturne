@@ -1,6 +1,6 @@
 import * as migrationRemote from "#lib/api/generated/migrations.generated.remote.js";
 import { fresh } from "#lib/api/fresh-query.js";
-import { findSetupImport } from "./setup-resume";
+import { findSetupImport, setupRuns } from "./setup-resume";
 
 /** The import this setup goes on with, or undefined. It never starts one. */
 export async function resumeMigration(): Promise<string | undefined> {
@@ -12,7 +12,7 @@ export async function lastMigration(): Promise<{ id: string; stopped: boolean } 
   const history = await fresh(migrationRemote.getHistory());
   const current = findSetupImport(history)?.id;
   if (current) return { id: current, stopped: false };
-  const last = history?.[0]?.id;
+  const last = setupRuns(history)?.[0]?.id;
   return last ? { id: last, stopped: true } : undefined;
 }
 

@@ -139,6 +139,7 @@ public class RuntimeSecretsPostgresTests(RuntimeSecretsPostgresTests.Database da
                 NullLogger<SecretEncryptionService>.Instance),
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
+            SettableTenantAccessor.Resolved(tenant),
             new ConfigurationBuilder().Build(),
             FixedOnlySite.Yes,
             NoPrivateOrigins.Instance,

@@ -59,6 +59,9 @@ vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   getActiveDataSources: () => remoteQuery(() => [{ sourceType: "xdrip" }]),
   getUploaderSetup: () => remoteQuery(() => ({ baseUrl: "https://demo.example" })),
 }));
+vi.mock("#lib/api/generated/configurations.generated.remote.js", () => ({
+  getAllConnectorStatus: () => remoteQuery(() => []),
+}));
 vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
   create: vi.fn().mockResolvedValue({ token: "noc_created" }),
 }));
