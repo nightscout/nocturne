@@ -92,7 +92,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
     private async Task<DeduplicationBatchResult> RelinkLockedAsync(
         NocturneDbContext db, RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct)
     {
-        var repeatable = records.Where(r => r.Criteria.RepeatableAt is not null).ToList();
+        var repeatable = records.Where(r => r.Criteria is { RepeatableAt: not null, RepeatableWhileDelivered: false }).ToList();
         List<DeduplicationInput> others = [.. records.Except(repeatable)];
         var staying = await MatchingTheirGroupAsync(db, recordType, others, ct);
         List<DeduplicationInput> leaving =
@@ -203,7 +203,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
                 primary is { } lead ? Math.Abs(linkedAt[lead] - info[link.RecordId].Criteria.RepeatableAt!.Value) : 0;
 
             var copies = group
-                .Where(l => info.TryGetValue(l.RecordId, out var ri) && ri is { IsDeleted: false, Criteria.RepeatableAt: not null })
+                .Where(l => info.TryGetValue(l.RecordId, out var ri) && ri is { IsDeleted: false, Criteria: { RepeatableAt: not null, RepeatableWhileDelivered: false } })
                 .OrderByDescending(l => l.IsPrimary).ThenByDescending(IsTheDoseShown)
                 .ThenBy(FromTheDoseShown).ThenBy(l => correctedIds.Contains(l.RecordId)).ThenBy(l => l.RecordId)
                 .Select(l => (Link: l, info[l.RecordId].Criteria))
@@ -213,7 +213,7 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
 
             // Where copies can lie apart, one stays as long as it is close to a record that stays, as it joined: linking
             // would only put it back.
-            var reach = RepeatReachMillis(recordType);
+            var reach = RepeatReachMillis(recordType, copies[0].Criteria);
             List<(long At, MatchCriteria Criteria)> staying = [(copies[0].Criteria.RepeatableAt!.Value, copies[0].Criteria)];
             if (reach > 0)
                 staying.AddRange(group
@@ -244,7 +244,10 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         return leaving;
     }
 
-    /// <summary>The ids of <paramref name="records"/> that match another live record of the group they are linked into.</summary>
+    /// <summary>
+    /// The ids of <paramref name="records"/> that match another live record of the group they are linked into, and are still
+    /// the dose of each copy their source holds there (<see cref="MatchCriteria.RepeatableWhileDelivered"/>).
+    /// </summary>
     private static async Task<HashSet<Guid>> MatchingTheirGroupAsync(
         NocturneDbContext db, RecordType recordType, IReadOnlyList<DeduplicationInput> records, CancellationToken ct)
     {
@@ -261,9 +264,19 @@ public sealed class DuplicateLinker(INocturneDbContextFactory contexts, ILogger<
         var info = await LinkedRecordTypes.LoadRecordInfoAsync(
             db, recordType, [.. members.Values.SelectMany(group => group).Select(m => m.RecordId)], ct);
 
+        bool IsAnotherDose(DeduplicationInput record) =>
+            record.Criteria is { RepeatableWhileDelivered: true, RepeatableChanged: false }
+            && groupOf[record.RecordId].SelectMany(canonical => members.GetValueOrDefault(canonical, []))
+                .Any(member => member.RecordId != record.RecordId
+                    && string.Equals(member.DataSource, record.DataSource, StringComparison.OrdinalIgnoreCase)
+                    && info.TryGetValue(member.RecordId, out var other)
+                    && other is { IsDeleted: false, Criteria.RepeatableChanged: false }
+                    && !IsRepeat(recordType, other.Criteria, record.Criteria));
+
         return
         [
             .. records
+                .Where(record => !IsAnotherDose(record))
                 .Where(record => groupOf[record.RecordId]
                     .SelectMany(canonical => members.GetValueOrDefault(canonical, []))
                     .Any(member => member.RecordId != record.RecordId
