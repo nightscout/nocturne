@@ -8,8 +8,8 @@ namespace Nocturne.Services.Push.Contracts;
 /// </summary>
 /// <remarks>
 /// <para>
-/// The request names a kind and never holds the body that Apple gets: the service makes that. A field that the
-/// service does not know for a kind is refused, so nothing about a person can come along by mistake.
+/// The request names a kind and never holds the body that Apple gets: the service makes that. A field that does not
+/// belong to the kind is refused, so nothing about a person can come along by mistake.
 /// </para>
 /// <para>
 /// The service answers in at most <see cref="PushRoutes.LongestAnswer"/>. A caller waits longer than that, since one
@@ -43,15 +43,21 @@ public sealed record PushRequest
     public required int LifetimeSeconds { get; init; }
 
     /// <summary>
-    /// Pushes with the same id replace each other, which is what makes the same push twice harmless. Apple allows 64
-    /// bytes.
+    /// With <see cref="PushKinds.Widget"/>, and only then. Pushes with the same id replace each other, which is what makes
+    /// the same push twice harmless. Apple allows 64 bytes.
     /// </summary>
     [JsonPropertyName("collapseId")]
-    public required string CollapseId { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? CollapseId { get; init; }
+
+    /// <summary>With <see cref="PushKinds.LiveActivity"/>, and only then.</summary>
+    [JsonPropertyName("liveActivity")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public LiveActivityPush? LiveActivity { get; init; }
 
     public const int LongestLifetimeSeconds = 3600;
 
-    /// <summary>Leaves out the push token, since a log line writes this text.</summary>
+    /// <summary>Leaves out the push token and the reading, since a log line writes this text.</summary>
     public override string ToString() => $"{Kind} push for {AppId}, {Environment}";
 }
 
@@ -68,6 +74,9 @@ public static class PushKinds
 {
     /// <summary>Tells the widgets of an app that there is something new to load. It says nothing about what.</summary>
     public const string Widget = "widget";
+
+    /// <summary>Starts or changes a Live Activity, which shows the reading that comes with the push.</summary>
+    public const string LiveActivity = "liveActivity";
 }
 
 /// <summary>Apple's two push services. A push token belongs to one of them.</summary>

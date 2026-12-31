@@ -76,6 +76,24 @@ internal sealed class V4TreatmentChanges(
     /// </summary>
     public ConcurrentDictionary<Guid, byte> StoredAgain { get; } = new();
 
+    /// <summary>
+    /// The keys of the records an upload stored. When an app had taken such a record back, its document may have stayed for
+    /// a dose another source reports (<see cref="IWriteBackSentRecords.GetCopiesOfTakenBackAsync"/>). The upload wrote over
+    /// it, so that dose is sent in a document of its own.
+    /// </summary>
+    public IReadOnlyCollection<string> SentAgain { get; init; } = [];
+
+    /// <summary>The rows whose dose the document of another record holds, so that their own goes without it.</summary>
+    public ConcurrentDictionary<Guid, byte> HeldElsewhere { get; } = new();
+
+    /// <summary>The boluses whose meal goes onto a document that had stayed for them, and not onto that of their key.</summary>
+    public ConcurrentDictionary<Guid, byte> OnStayedDocument { get; } = new();
+
+    /// <summary>
+    /// The rows that still report a dose of a meal that was taken back, and whose document may hold the rest of the meal.
+    /// </summary>
+    public ConcurrentDictionary<Guid, byte> StillReported { get; } = new();
+
     /// <summary>Whether a connector stored the record, other than the Nightscout one, whose records upstream holds itself.</summary>
     public static bool IsOfAConnector(string? dataSource) =>
         DataSources.IsConnector(dataSource) && !DataSources.IsNightscoutConnector(dataSource);
@@ -91,7 +109,19 @@ internal sealed class V4TreatmentChanges(
     {
         _collecting = false;
         if (!IsEmpty)
-            await DetachedUpstreamSend.BeforeAnswerAsync(SendApartAsync());
+            await DetachedUpstreamSend.BeforeAnswerAsync(SendExpectedAsync());
+
+        async Task SendExpectedAsync()
+        {
+            try
+            {
+                await SendApartAsync();
+            }
+            finally
+            {
+                V4TreatmentWrites.NoLonger(this);
+            }
+        }
     }
 
     /// <summary>
@@ -131,6 +161,16 @@ internal sealed class V4TreatmentChanges(
             takenBack.Deleted[row.Id] = row;
         return takenBack.SendApartAsync();
     }
+
+    /// <summary>
+    /// Gives what the documents of the records under <paramref name="keys"/>, which an app stored, had held of others
+    /// documents of its own (<see cref="SentAgain"/>). It goes after the records themselves: up to 15.0.6 their documents
+    /// are written by time and event type, which those can share.
+    /// </summary>
+    public Task SendLeftOutAsync(IReadOnlyCollection<string> keys) =>
+        keys.Count == 0
+            ? Task.CompletedTask
+            : new V4TreatmentChanges(scopes, tenant, logger) { SentAgain = keys }.SendApartAsync();
 
     /// <summary>Sends what <see cref="ITreatmentService.ChangingByConnectorAsync"/> changed.</summary>
     public Task SendChangedByConnectorAsync(
@@ -218,6 +258,8 @@ internal sealed class V4TreatmentChanges(
                 Deleted[row.Id] = row;
         }
 
+        if (!IsEmpty)
+            V4TreatmentWrites.Expect(this, tenant.TenantId);
         return Task.CompletedTask;
     }
 

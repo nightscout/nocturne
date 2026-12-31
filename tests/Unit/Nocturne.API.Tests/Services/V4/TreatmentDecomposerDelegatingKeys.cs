@@ -29,6 +29,12 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
     public virtual Task<IReadOnlySet<Guid>> GetSentDeletedRowsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
         => keys.GetSentDeletedRowsAsync(rowIds, ct);
 
+    public virtual Task<IReadOnlySet<Guid>> GetRowsOnlyTheirDocumentHoldsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetRowsOnlyTheirDocumentHoldsAsync(rowIds, ct);
+
+    public virtual Task<IReadOnlySet<Guid>> GetDeletedRowsWithADocumentAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+        => keys.GetDeletedRowsWithADocumentAsync(rowIds, ct);
+
     public virtual Task<IReadOnlyDictionary<Guid, IReadOnlyList<SentDocument>>> GetStayedDocumentsAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default) =>
         keys.GetStayedDocumentsAsync(rowIds, ct);
     public virtual Task<IReadOnlyList<DeletedDocument>> GetDeletedDocumentsAsync(
@@ -40,6 +46,9 @@ internal class DelegatingDecomposedTreatmentKeys(IDecomposedTreatmentKeys keys) 
 
     public virtual Task<IReadOnlySet<Guid>> GetRowsWithLiveCopiesAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
         => keys.GetRowsWithLiveCopiesAsync(rowIds, ct);
+
+    public virtual Task<IReadOnlyList<TakenBackCopy>> GetCopiesOfTakenBackAsync(IReadOnlyCollection<string> taken, CancellationToken ct = default)
+        => keys.GetCopiesOfTakenBackAsync(taken, ct);
 
     public virtual Task<string?> GetHeldCopyKeyAsync(Guid recordId, CancellationToken ct = default)
         => keys.GetHeldCopyKeyAsync(recordId, ct);

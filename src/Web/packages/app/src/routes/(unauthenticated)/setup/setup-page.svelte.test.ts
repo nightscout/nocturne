@@ -56,8 +56,11 @@ vi.mock("#lib/stores/appearance-store.svelte.js", async (importOriginal) => ({
 }));
 vi.mock("#lib/api/generated/services.generated.remote.js", () => ({
   getServicesOverview: () => remoteQuery(() => null),
-  getActiveDataSources: () => remoteQuery(() => []),
-  getUploaderSetup: () => remoteQuery(() => null),
+  getActiveDataSources: () => remoteQuery(() => [{ sourceType: "xdrip" }]),
+  getUploaderSetup: () => remoteQuery(() => ({ baseUrl: "https://demo.example" })),
+}));
+vi.mock("#lib/api/generated/directGrants.generated.remote.js", () => ({
+  create: vi.fn().mockResolvedValue({ token: "noc_created" }),
 }));
 const { emptyStub } = vi.hoisted(() => ({
   emptyStub: async () => ({
@@ -80,7 +83,6 @@ vi.mock("#lib/components/connectors/DataSourceSelectionView.svelte", async () =>
 vi.mock("#lib/components/connectors/ConnectorSetup.svelte", async () => ({
   default: (await import("#lib/test-stubs/ConnectorSetupComplete.test-stub.svelte")).default,
 }));
-vi.mock("#lib/components/connectors/UploaderSetupView.svelte", emptyStub);
 
 import { startFromConnector } from "#lib/api/generated/migrations.generated.remote.js";
 import { goto } from "$app/navigation";
@@ -361,6 +363,17 @@ describe("setup chrome", () => {
     await expect
       .element(page.getByRole("button", { name: "Save and continue" }))
       .not.toBeInTheDocument();
+  });
+
+  it("goes to the last step from an app that sends data, and says so", async () => {
+    await renderAtPath();
+    await skipToDataSource();
+
+    await page.getByRole("button", { name: "Stub: choose xdrip" }).click();
+    await page.getByRole("button", { name: "Continue to the last step" }).click();
+
+    await expect.element(page.getByText("Step 6 of 6")).toBeVisible();
+    await expect.element(page.getByRole("heading", { name: "You are in." })).toBeVisible();
   });
 });
 

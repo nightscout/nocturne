@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Moq;
 using Nocturne.API.Reports;
 using Nocturne.API.Services.Caching;
+using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Platform;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Services.Identity;
@@ -195,7 +196,7 @@ internal static class TenantOverviewTestKit
 
         /// <summary>The glucose rate the overview passed the run for each person; null where it passed none.</summary>
         public Dictionary<Guid, decimal?> RateJudged { get; } = [];
-        public List<(GlucoseReadTenant Person, SensorGlucose? Latest, IReadOnlyList<TrackerInstance>? Trackers, PumpSnapshot? Pump, OnBoardFigures? OnBoard)> Judged { get; } = [];
+        public List<(GlucoseReadTenant Person, SensorGlucose? Latest, IReadOnlyList<TrackerInstance>? Trackers, LastPumpLevels? Pump, OnBoardFigures? OnBoard)> Judged { get; } = [];
         public int? FinishedAfter { get; private set; }
 
         public Task<IViewerFlagRuleRun?> BeginAsync(
@@ -222,7 +223,7 @@ internal static class TenantOverviewTestKit
 
             public Task<ViewerJudgement> JudgeAsync(
                 GlucoseReadTenant person, IServiceProvider personScope, SensorGlucose? latest,
-                IReadOnlyList<TrackerInstance>? activeTrackers, PumpSnapshot? pump, OnBoardFigures? onBoard, CancellationToken ct,
+                IReadOnlyList<TrackerInstance>? activeTrackers, LastPumpLevels? pump, OnBoardFigures? onBoard, CancellationToken ct,
                 IReadOnlyList<Goal>? goals = null, DateOnly? today = null, decimal? glucoseRate = null)
             {
                 lock (owner.Judged)

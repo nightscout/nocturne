@@ -744,7 +744,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// A table of <see cref="IWireHashedKey"/> rows is read by the stored hash once each row of the tenant has it. Until
     /// then, and on any other table, no index holds the hash, so the statement names the predicate of the partial
     /// <c>(tenant_id, legacy_id)</c> index that holds the rows it asks for. The planner then walks the
-    /// tenant's entries of that index rather than every row of the table.
+    /// tenant's entries of that index, or of another that leads with the tenant and holds those rows, rather than every
+    /// row of the table.
     /// </remarks>
     private static async Task<IQueryable<TEntity>> WhereLegacyIdHashesToAsync(
         NocturneDbContext ctx, string objectId, bool deleted, CancellationToken ct)
@@ -1510,6 +1511,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         {
             Restored = restore.Restored.Select(ToDomain).ToList(),
             Conflicts = restore.Conflicts,
+            Hidden = restore.Hidden,
         };
     }
 

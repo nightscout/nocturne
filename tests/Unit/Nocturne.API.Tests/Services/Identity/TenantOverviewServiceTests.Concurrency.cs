@@ -2,6 +2,7 @@ using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Reports;
+using Nocturne.API.Services.Devices;
 using Nocturne.API.Services.Identity;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
@@ -176,7 +177,7 @@ public partial class TenantOverviewServiceTests
 
             public async Task<ViewerJudgement> JudgeAsync(
                 GlucoseReadTenant person, IServiceProvider personScope, SensorGlucose? latest,
-                IReadOnlyList<TrackerInstance>? activeTrackers, PumpSnapshot? pump, OnBoardFigures? onBoard, CancellationToken ct,
+                IReadOnlyList<TrackerInstance>? activeTrackers, LastPumpLevels? pump, OnBoardFigures? onBoard, CancellationToken ct,
                 IReadOnlyList<Goal>? goals = null, DateOnly? today = null, decimal? glucoseRate = null)
             {
                 try
@@ -266,7 +267,7 @@ public partial class TenantOverviewServiceTests
 
             public async Task<ViewerJudgement> JudgeAsync(
                 GlucoseReadTenant person, IServiceProvider personScope, SensorGlucose? latest,
-                IReadOnlyList<TrackerInstance>? activeTrackers, PumpSnapshot? pump, OnBoardFigures? onBoard, CancellationToken ct,
+                IReadOnlyList<TrackerInstance>? activeTrackers, LastPumpLevels? pump, OnBoardFigures? onBoard, CancellationToken ct,
                 IReadOnlyList<Goal>? goals = null, DateOnly? today = null, decimal? glucoseRate = null)
             {
                 var judging = Interlocked.Increment(ref owner._judging);

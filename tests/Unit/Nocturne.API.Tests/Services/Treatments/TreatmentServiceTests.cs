@@ -1050,6 +1050,32 @@ public class TreatmentServiceTests
         scopes.Verify(x => x.CreateScope(), Times.Exactly(toSink ? 0 : 1));
     }
 
+    /// <summary>A send runs apart from its caller, so only the caller can say that a pull of Nightscout made the change.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task WhatAPullChanged_IsNotSent(bool pulled)
+    {
+        var bolus = new Bolus { Id = Guid.CreateVersion7(), Insulin = 2 };
+        var stored = new Treatment { Id = "1", RecordId = bolus.Id, Insulin = 2 };
+        _mockStore.Setup(x => x.GetStayedDocumentsAsync(It.IsAny<IReadOnlyCollection<Guid>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Dictionary<Guid, IReadOnlyList<SentDocument>>());
+        var hiddenCopies = new HiddenTreatmentCopies();
+        Stores(hiddenCopies, new StoredTreatment.Named(stored, 0) { LegacyId = "app-1", InsertedRows = [bolus.Id] });
+        var scopes = new Mock<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>();
+        var service = SendingMealsApart(hiddenCopies, scopes.Object);
+
+        using (pulled ? NightscoutPull.Begin() : null)
+        {
+            await service.SendChangedByConnectorAsync([bolus]);
+            await service.ChangingByConnectorAsync(
+                () => Task.FromResult<IReadOnlyCollection<Guid>>([bolus.Id]), () => Task.FromResult<IReadOnlyList<Bolus>>([bolus]));
+            await service.CreateTreatmentsAsync([new Treatment()]);
+        }
+
+        scopes.Verify(x => x.CreateScope(), Times.Exactly(pulled ? 0 : 3));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

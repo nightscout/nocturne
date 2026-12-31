@@ -1,9 +1,25 @@
+using Nocturne.Core.Models.LiveActivities;
+
 namespace Nocturne.Core.Contracts.AppPush;
 
 /// <summary>What a push token refreshes, as stored. The store takes any kind; the API takes those named here.</summary>
 public static class AppPushTokenKinds
 {
     public const string Widget = "widget";
+
+    /// <summary>
+    /// Changes the Live Activity that runs on the phone. A push to it holds a reading, so a token of this kind or of
+    /// <see cref="LiveActivityStart"/> is stored only while the person has turned the Live Activity on: the row is their
+    /// consent. An install has one of each kind.
+    /// </summary>
+    public const string LiveActivityUpdate = "liveActivityUpdate";
+
+    /// <summary>Starts a Live Activity on the phone.</summary>
+    public const string LiveActivityStart = "liveActivityStart";
+
+    public static readonly IReadOnlyList<string> LiveActivity = [LiveActivityUpdate, LiveActivityStart];
+
+    public static bool IsLiveActivity(string kind) => LiveActivity.Contains(kind, StringComparer.Ordinal);
 }
 
 /// <summary>The person and the grant a caller acts under. A caller reaches only the tokens of both.</summary>
@@ -20,6 +36,12 @@ public sealed class AppPushTokenWrite
 
     public required string Environment { get; init; }
     public required string AppId { get; init; }
+
+    /// <summary>
+    /// For <see cref="AppPushTokenKinds.LiveActivityUpdate"/>: when the activity started. Without it, a token that is
+    /// stored keeps its time and a new one starts now.
+    /// </summary>
+    public DateTime? ActivityStartedAt { get; init; }
 }
 
 /// <summary>A stored push token without the token itself.</summary>
@@ -33,6 +55,8 @@ public sealed class AppPushTarget
 {
     public required Guid Id { get; init; }
     public required AppPushOwner Owner { get; init; }
+    public required string Kind { get; init; }
+    public required string InstallId { get; init; }
     public required string Token { get; init; }
     public required string Environment { get; init; }
     public required string AppId { get; init; }
@@ -42,6 +66,14 @@ public sealed class AppPushTarget
 
     /// <summary>When the last push was claimed, or null when none was.</summary>
     public required DateTime? LastPushAt { get; init; }
+
+    /// <summary>What became of that push. Kept for the kinds of a Live Activity only.</summary>
+    public required LiveActivityAnswer LastPushAnswer { get; init; }
+
+    public required DateTime CreatedAt { get; init; }
+
+    /// <summary>With <see cref="AppPushTokenKinds.LiveActivityUpdate"/>: when the activity started.</summary>
+    public required DateTime? ActivityStartedAt { get; init; }
 
     /// <summary>What the person let the app do, which their membership can bound further.</summary>
     public required IReadOnlyList<string> GrantScopes { get; init; }
@@ -94,24 +126,48 @@ public interface IAppPushTokenRepository
         AppPushOwner owner, AppPushSignIn signIn, AppPushTokenWrite write, Guid? replaces, int maxPerKind, CancellationToken ct = default);
 
     /// <summary>
-    /// The tokens of <paramref name="kind"/> last registered after <paramref name="registeredAfter"/> whose app is signed in
+    /// The tokens of <paramref name="kinds"/> last registered after <paramref name="registeredAfter"/> whose app is signed in
     /// at <paramref name="now"/>, on a site that is active. Empty on any other site. It does not ask whether the person may
     /// still read, which their membership says.
     /// </summary>
     Task<IReadOnlyList<AppPushTarget>> GetOfSignedInAppsAsync(
-        string kind, DateTime registeredAfter, DateTime now, CancellationToken ct = default);
+        IReadOnlyCollection<string> kinds, DateTime registeredAfter, DateTime now, CancellationToken ct = default);
 
     /// <summary>
     /// Claims a push to <paramref name="target"/> for the reading of <paramref name="readingAt"/>, in one statement, so that
-    /// of any number of callers at once one gets it. False when the last push was less than <paramref name="minimumGap"/>
-    /// before <paramref name="now"/>, or was for this reading or a later one, or the row now holds another token or is gone.
+    /// of any number of callers at once one gets it. The caller decided from <paramref name="target"/> that a push is due.
+    /// False when that is not what the row says any more: another push was claimed since, or it now holds another token,
+    /// environment or app, or is gone.
     /// </summary>
-    Task<bool> ClaimPushAsync(
-        AppPushTarget target, DateTime readingAt, DateTime now, TimeSpan minimumGap, CancellationToken ct = default);
+    Task<bool> ClaimPushAsync(AppPushTarget target, DateTime readingAt, DateTime now, CancellationToken ct = default);
+
+    /// <summary>
+    /// Keeps what became of the push that was claimed at <paramref name="claimedAt"/>. Nothing changes when the row holds
+    /// another claim or another token by now.
+    /// </summary>
+    Task RecordAnswerAsync(AppPushTarget target, DateTime claimedAt, LiveActivityAnswer answer, CancellationToken ct = default);
+
+    /// <summary>
+    /// Undoes the claim that <see cref="ClaimPushAsync"/> made at <paramref name="claimedAt"/>, for a push that certainly
+    /// did not go out. Nothing changes when the row holds another claim or another token by now.
+    /// </summary>
+    Task GiveBackPushAsync(AppPushTarget target, DateTime readingAt, DateTime claimedAt, CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes the token of <paramref name="target"/>, which Apple calls dead since <paramref name="deadSince"/>. One that
+    /// its app registered again after that stays, and so does one that was replaced.
+    /// </summary>
+    Task<bool> RemoveDeadAsync(AppPushTarget target, DateTime deadSince, CancellationToken ct = default);
 
     /// <summary>Deletes the tokens that were last registered at or before <paramref name="cutoff"/>, and returns how many.</summary>
     Task<int> RemoveUnusedAsync(DateTime cutoff, CancellationToken ct = default);
 
     /// <summary>Deletes the owner's registration <paramref name="id"/>. False when it has none of that id.</summary>
     Task<bool> RemoveAsync(AppPushOwner owner, Guid id, CancellationToken ct = default);
+
+    /// <summary>
+    /// Deletes the owner's Live Activity tokens of <paramref name="installId"/>. A push that is not claimed by then is not
+    /// sent, also by a job that read the tokens before.
+    /// </summary>
+    Task RemoveLiveActivityAsync(AppPushOwner owner, string installId, CancellationToken ct = default);
 }

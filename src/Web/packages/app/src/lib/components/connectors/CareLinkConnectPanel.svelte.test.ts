@@ -35,6 +35,14 @@ describe("CareLinkConnectPanel", () => {
     vi.restoreAllMocks();
   });
 
+  it("says what an empty battery or reservoir shows", async () => {
+    await render(CareLinkConnectPanel);
+
+    await expect
+      .element(page.getByTestId("carelink-empty-level"))
+      .toMatchTextContent(/battery or the reservoir is empty, Nocturne does not show 0/);
+  });
+
   it("starts sign-in for the region the user picked", async () => {
     await render(CareLinkConnectPanel);
 

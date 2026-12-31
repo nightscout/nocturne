@@ -14,6 +14,7 @@
     bgLabel,
     bgText,
   } from "#lib/utils/formatting.js";
+  import { measuredMgdl } from "#lib/utils/shown-glucose.svelte.js";
 
   interface Props {
     records: EntryRecord[];
@@ -31,8 +32,10 @@
         return r.data.insulin != null ? `${formatInsulinDisplay(r.data.insulin)}U` : "\u2014";
       case "carbs":
         return r.data.carbs != null ? `${formatCarbDisplay(r.data.carbs)}g` : "\u2014";
-      case "bgCheck":
-        return r.data.mgdl != null ? `${bgText(r.data.mgdl)} ${bgLabel()}` : "\u2014";
+      case "bgCheck": {
+        const mgdl = measuredMgdl(r.data.mgdl);
+        return mgdl !== null ? `${bgText(mgdl)} ${bgLabel()}` : "\u2014";
+      }
       case "note":
         return r.data.text || "\u2014";
       case "deviceEvent":

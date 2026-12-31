@@ -102,6 +102,7 @@ const pageData: HarnessProps["data"] = {
     readAt: 0,
   },
   plotSnapshot: null,
+  wideWindow: false,
   initialUiSettings: null,
   initialPredictionsAvailable: null,
   firstReading: null,

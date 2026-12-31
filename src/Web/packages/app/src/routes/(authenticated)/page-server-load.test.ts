@@ -39,7 +39,8 @@ function runLoad(
   isAuthenticated = true,
   isDataRequest = false,
   viewer: { isShareHost?: boolean; isGuestSession?: boolean } = {},
-  preferences?: string
+  preferences?: string,
+  plotSize?: string
 ) {
   vi.stubEnv("BASE_DOMAIN", "nocturne.run");
   return load({
@@ -53,12 +54,14 @@ function runLoad(
       headers: { host: "sleepy.nocturne.run" },
     }),
     parent: async () => ({ tenantless: false, baseDomain: "nocturne.run", dashboardSlugs: [] }),
-    cookies: preferences
-      ? { get: (name: string) => (name === "nocturne-prefs" ? preferences : undefined) }
-      : cookies,
+    cookies: {
+      get: (name: string) =>
+        ({ "nocturne-prefs": preferences, "nocturne-plot-size": plotSize })[name],
+    },
     isDataRequest,
   } as unknown as LoadEvent) as Promise<{
     plotSnapshot: string | null;
+    wideWindow: boolean;
     initialUiSettings: unknown;
     initialPredictionsAvailable: boolean | null;
     firstReading: { sgv: number } | null;
@@ -422,6 +425,16 @@ describe("dashboard page load", () => {
     } as unknown as LoadEvent);
 
     expect(parent).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["1130x450x0x1", true],
+    ["370x400x1x0", false],
+    [undefined, false],
+  ])("tells how wide the window of the last visit was: %s", async (size, wide) => {
+    const page = await runLoad(vi.fn().mockResolvedValue({}), true, false, {}, undefined, size);
+
+    expect(page.wideWindow).toBe(wide);
   });
 
   it("asks for no chart data for a viewer the layout redirects to sign-in", async () => {

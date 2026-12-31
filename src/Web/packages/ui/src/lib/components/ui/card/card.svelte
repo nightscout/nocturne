@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { HTMLAttributes } from "svelte/elements";
   import { cn, type WithElementRef } from "../../../utils";
-  import { cardVariants, type CardSize, type CardVariant } from "./index.js";
+  import { cardVariants, type CardJoins, type CardSize, type CardVariant } from "./index.js";
 
   let {
     ref = $bindable(null),
@@ -10,6 +10,7 @@
     size = "default",
     interactive = false,
     bareWhenNarrow = false,
+    joins,
     children,
     ...restProps
   }: WithElementRef<HTMLAttributes<HTMLDivElement>> & {
@@ -17,13 +18,14 @@
     size?: CardSize;
     interactive?: boolean;
     bareWhenNarrow?: boolean;
+    joins?: CardJoins;
   } = $props();
 </script>
 
 <div
   bind:this={ref}
   data-slot="card"
-  class={cn(cardVariants({ variant, size, interactive, bareWhenNarrow }), className)}
+  class={cn(cardVariants({ variant, size, interactive, bareWhenNarrow, joins }), className)}
   {...restProps}
 >
   {@render children?.()}
