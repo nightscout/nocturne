@@ -125,12 +125,15 @@ pub fn read_current_from_file() -> Option<CurrentBg> {
         .into_current_bg(ServerClock::WrittenAt(epoch_millis(written)))
 }
 
-/// Fetches `GET /api/v4/summary` and writes the raw response to the local file (atomic). Returns
-/// the parsed current reading for the tray icon (None if the summary carries no `current`).
+/// Fetches `GET /api/v4/summary` and writes the raw response to `file` if `still_linked` holds when it
+/// arrives. Returns the parsed current reading for the tray icon (None if the summary carries no
+/// `current`).
 pub async fn poll_once(
     client: &reqwest::Client,
     server: &str,
     token: &str,
+    file: &std::path::Path,
+    still_linked: impl FnOnce() -> bool,
 ) -> Result<Option<CurrentBg>, String> {
     let server = server.trim_end_matches('/');
     let hours = SUMMARY_HOURS.to_string();
@@ -154,7 +157,8 @@ pub async fn poll_once(
     if body.is_empty() {
         return Err("summary response was empty".to_string());
     }
-    crate::glucose_file::write_glucose_file(&body).map_err(|e| e.to_string())?;
+    crate::glucose_file::write_while_linked(file, &body, still_linked)
+        .map_err(|e| e.to_string())?;
 
     // Best-effort parse of just `current` for the tray icon; a parse miss never fails the write.
     let current = serde_json::from_slice::<SummaryHead>(&body)
@@ -287,5 +291,48 @@ mod tests {
 
             assert!(head.into_current_bg(ServerClock::AskedAt(1)).is_none());
         }
+    }
+
+    /// Polls a server that answers with one summary, for a link that holds or has ended by then.
+    async fn poll(still_linked: bool) -> (Option<CurrentBg>, Option<Vec<u8>>) {
+        use std::io::{Read, Write};
+        const SUMMARY: &str = r#"{"current":{"sgv":120,"mills":1}}"#;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut socket, _) = listener.accept().unwrap();
+            let _ = socket.read(&mut [0u8; 4096]).unwrap();
+            write!(
+                socket,
+                "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{SUMMARY}",
+                SUMMARY.len()
+            )
+            .unwrap();
+        });
+        let client = reqwest::Client::builder().no_proxy().build().unwrap();
+        let file = crate::glucose_file::tests::unused_path();
+
+        let current = poll_once(&client, &url, "at", &file, || still_linked)
+            .await
+            .unwrap();
+
+        server.join().unwrap();
+        let written = std::fs::read(&file).ok();
+        let _ = std::fs::remove_dir_all(file.parent().unwrap());
+        (current, written)
+    }
+
+    #[tokio::test]
+    async fn a_poll_writes_the_summary_while_its_link_holds() {
+        let (current, written) = poll(true).await;
+
+        assert_eq!(current.unwrap().sgv_mgdl, 120.0);
+        assert!(written.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_poll_that_ends_after_its_link_writes_nothing() {
+        assert_eq!(poll(false).await.1, None);
     }
 }
