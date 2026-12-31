@@ -8,7 +8,8 @@ namespace Nocturne.Aspire.Host;
 
 /// <summary>The bootstrap user and the database of the bundled PostgreSQL.</summary>
 /// <remarks>
-/// PostgreSQL uses both only when it first fills a data volume, so a volume made under other names opens only with those.
+/// PostgreSQL uses both only when it first fills a data volume. Under another user name that volume refuses the sign-in;
+/// under another database name Aspire adds an empty database, without the ownership and grants of the first one.
 /// </remarks>
 internal static class StackDatabase
 {
