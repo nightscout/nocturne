@@ -1,3 +1,5 @@
+using Nocturne.API.Services;
+using Nocturne.API.Tests.TestDoubles;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -12,6 +14,7 @@ using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.V4;
+using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Models.Services;
 using Nocturne.Infrastructure.Data;
@@ -68,6 +71,7 @@ public class DataSourceServiceDiscoveryTests : IDisposable
         new SourceOwnedDataRepository(context.AsFactory(), new AuditContext(), Mock.Of<IStatusOverrideKeeper>()),
         new SourceOwnedDataRepository(context.AsFactory(), new AuditContext(), Mock.Of<IStatusOverrideKeeper>()),
         new DemoDataPurgeRepository(context.AsFactory(), TimeProvider.System, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
+        PurgingTreatments.Service,
         new ConnectorConfigurationRepository(context.AsFactory(), time: TimeProvider.System),
         _sensorGlucose.Object,
         _meterGlucose.Object,
@@ -79,6 +83,8 @@ public class DataSourceServiceDiscoveryTests : IDisposable
         Nocturne.API.Tests.Infrastructure.ProfileActivationTestDeps.Writer(context),
         [],
         [],
+        new TenantRunGuard(),
+        SettableTenantAccessor.Resolved(),
         TimeProvider.System,
         NullLogger<DataSourceService>.Instance);
 
@@ -122,6 +128,83 @@ public class DataSourceServiceDiscoveryTests : IDisposable
             Id = Guid.CreateVersion7(), TenantId = TenantId,
             DataSource = dataSource, Device = device, Timestamp = timestamp, Insulin = 1.5,
         }));
+
+    private Guid SeedToken(string? label, string grantType = OAuthGrantTypes.Direct)
+    {
+        var id = Guid.CreateVersion7();
+        Seed(db =>
+        {
+            var subject = new SubjectEntity { Id = Guid.CreateVersion7(), Name = "Person" };
+            db.Subjects.Add(subject);
+            db.OAuthGrants.Add(new OAuthGrantEntity
+            {
+                Id = id, TenantId = TenantId, SubjectId = subject.Id, GrantType = grantType,
+                Label = label, Scopes = [Scope.GlucoseReadWrite], TokenHash = id.ToString("N"),
+            });
+        });
+        return id;
+    }
+
+    private void SeedSent(string device, Guid? token, DateTime timestamp, string? dataSource = null) =>
+        Seed(db => db.SensorGlucose.Add(new SensorGlucoseEntity
+        {
+            Id = Guid.CreateVersion7(), TenantId = TenantId, WriterGrantId = token,
+            DataSource = dataSource, Device = device, Timestamp = timestamp, Mgdl = 120,
+        }));
+
+    [Theory]
+    [InlineData("DXCM1A", "Zukka", "zukka")]
+    [InlineData("ABBOTT3MH000AAAAA", "xDrip4iOS", "xdrip4ios")]
+    [InlineData("E07A-000AAAAAAAA", "Juggluco", "juggluco")]
+    [InlineData("DXCM1A", "spike", "spike")]
+    [InlineData("DEXCOM4W", "Zukka", "zukka")]
+    [InlineData("Libre 2/2+ Gen 2", "xDrip4iOS", "xdrip4ios")]
+    public async Task Discovery_NamesATransmitterByTheAppItsTokenIsFor(string device, string label, string sourceType)
+    {
+        SeedSent(device, SeedToken(label), DateTime.UtcNow);
+
+        var source = (await DiscoverAsync()).Should().ContainSingle().Which;
+
+        source.SourceType.Should().Be(sourceType);
+        source.Icon.Should().Be(sourceType);
+        source.Name.Should().BeEquivalentTo(label);
+        source.Description.Should().Be(device);
+        source.DeviceId.Should().Be(device);
+    }
+
+    [Theory]
+    [InlineData("Sam's phone")]
+    [InlineData("My Zukka")]
+    [InlineData(null)]
+    public async Task Discovery_TakesNoAppFromAnotherLabel(string? label)
+    {
+        SeedSent("DXCM1A", SeedToken(label), DateTime.UtcNow);
+
+        (await DiscoverAsync()).Should().ContainSingle().Which.SourceType.Should().Be("unknown");
+    }
+
+    [Fact]
+    public async Task Discovery_NamesATransmitterByTheLastTokenThatSentIt()
+    {
+        SeedSent("DXCM1A", SeedToken("Zukka"), DateTime.UtcNow.AddHours(-2));
+        SeedSent("DXCM1A", SeedToken("Spike"), DateTime.UtcNow);
+        SeedSent("DXCM1A", null, DateTime.UtcNow.AddMinutes(1));
+
+        (await DiscoverAsync()).Should().ContainSingle().Which.SourceType.Should().Be("spike");
+    }
+
+    [Fact]
+    public async Task Discovery_KeepsTheNameThatADeviceOrItsDataSourceGives()
+    {
+        var token = SeedToken("Zukka");
+        SeedSent("xDrip-DexcomG5", token, DateTime.UtcNow);
+        SeedSent("DXCM1A", token, DateTime.UtcNow, Connector);
+        SeedSent("DEXCOM4W", token, DateTime.UtcNow, Connector);
+
+        var types = (await DiscoverAsync()).Select(s => s.SourceType);
+
+        types.Should().NotContain("zukka").And.Contain("xdrip");
+    }
 
     [Fact]
     public async Task Discovery_ReportsTheWindowItsCountsCover()

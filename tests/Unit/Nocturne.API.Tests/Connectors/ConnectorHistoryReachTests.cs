@@ -1,3 +1,5 @@
+using Nocturne.API.Tests.TestDoubles;
+using Nocturne.API.Services;
 using System.Reflection;
 using FluentAssertions;
 using Microsoft.Extensions.Configuration;
@@ -126,7 +128,7 @@ public class ConnectorHistoryReachTests
             .DistinctBy(r => r.ConnectorName)];
 
     internal static ConnectorConfigurationService ConfigurationService(
-        NocturneDbContext context, ConnectorConfigurationRepository repository, IConfiguration instance) =>
+        NocturneDbContext context, ConnectorConfigurationRepository repository, IConfiguration instance, bool onlySite = true) =>
         new(
             repository,
             new SubjectRepository(context.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
@@ -135,6 +137,8 @@ public class ConnectorHistoryReachTests
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
             instance,
+            new FixedOnlySite(onlySite),
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),
             TimeProvider.System,
@@ -146,6 +150,7 @@ public class ConnectorHistoryReachTests
         Mock.Of<ISourceOwnedDataReader>(),
         Mock.Of<ISourceOwnedDataPurge>(),
         Mock.Of<IDemoDataPurge>(),
+        PurgingTreatments.Service,
         Mock.Of<IConnectorConfigurationRepository>(),
         Mock.Of<ISensorGlucoseRepository>(),
         Mock.Of<IMeterGlucoseRepository>(),
@@ -157,6 +162,8 @@ public class ConnectorHistoryReachTests
         Nocturne.API.Tests.Infrastructure.ProfileActivationTestDeps.Writer(context),
         [],
         [],
+        new TenantRunGuard(),
+        SettableTenantAccessor.Resolved(),
         TimeProvider.System,
         NullLogger<DataSourceService>.Instance);
 }

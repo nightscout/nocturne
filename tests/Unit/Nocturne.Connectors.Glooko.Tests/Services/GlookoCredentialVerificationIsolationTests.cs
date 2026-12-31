@@ -60,7 +60,9 @@ public class GlookoCredentialVerificationIsolationTests
         services.AddLogging();
         services.AddSingleton(new Mock<IRetryDelayStrategy>().Object);
         services.AddSingleton<ITenantAccessor>(new SettableTenantAccessor());
-        services.AddKeyedSingleton(ConnectorServiceKeys.Configuration, new Mock<IConnectorConfigurationService>(MockBehavior.Strict).Object);
+        var configService = new Mock<IConnectorConfigurationService>(MockBehavior.Strict);
+        configService.Setup(s => s.LeavesOutInstanceSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
+        services.AddKeyedSingleton(ConnectorServiceKeys.Configuration, configService.Object);
 
         new GlookoConnectorInstaller().Install(
             services,

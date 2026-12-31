@@ -74,7 +74,7 @@ export function reasonText(reason: SettingsEvidenceConfidenceReason): {
     case SettingsEvidenceConfidenceReason.MoreInsulinOnBorrowedInput:
       return {
         // "Points to" on purpose: "shows" would claim more than the evidence gives.
-        why: "This figure points to more insulin. Part of it depends on something that this block cannot check with its own data. It can be another figure, the profile, or the estimate of the insulin curve.",
+        why: "This figure points to more insulin. Part of it depends on something that this block cannot check with its own data. It can be another figure, the profile, the estimate of the insulin curve, or the episodes that the report did not use.",
         raise: "Confidence increases when this block has its own evidence.",
       };
     case SettingsEvidenceConfidenceReason.StillMovingAtEnd:
@@ -93,6 +93,12 @@ export function reasonText(reason: SettingsEvidenceConfidenceReason): {
       return {
         why: "Many corrections in this block went low, so the report did not use them. So the figure can show less effect for each unit than the true value.",
         raise: "Confidence increases when fewer corrections at this time of day go low.",
+      };
+    case SettingsEvidenceConfidenceReason.LeftOutPastSensorRange:
+      return {
+        why: "The report did not use episodes that started or ended near LOW or HIGH. If glucose decreased to LOW or from HIGH in them, the figure can show more insulin than is necessary.",
+        raise:
+          "Confidence increases when more episodes start and end inside the range that the sensor can measure.",
       };
     default: {
       const unhandled: never = reason;
@@ -186,6 +192,8 @@ export function ruleText(
       return "Glucose was moving at the start";
     case SettingsEvidenceRule.MissingGlucose:
       return "Some glucose readings are missing";
+    case SettingsEvidenceRule.PastSensorRange:
+      return "The sensor showed LOW or HIGH near the start or end";
     case SettingsEvidenceRule.InsulinUncovered:
       return "The pump's records were incomplete";
     case SettingsEvidenceRule.TooLittleInsulin:

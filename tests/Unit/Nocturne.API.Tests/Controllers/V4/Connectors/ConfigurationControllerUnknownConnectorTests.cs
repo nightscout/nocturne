@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Controllers.V4.Connectors;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Realtime;
+using Nocturne.API.Tests.Services.Connectors;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Models.Authorization;
@@ -55,6 +56,8 @@ public class ConfigurationControllerUnknownConnectorTests : IDisposable
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [],
             TimeProvider.System,
@@ -138,7 +141,7 @@ public class ConfigurationControllerUnknownConnectorTests : IDisposable
         (await SetActiveAsync("RetiredConnector", false)).Should().BeOfType<NoContentResult>();
         (await _service.GetStoredAsync(Retired))!.Response.IsActive.Should().BeFalse();
 
-        (await _controller.DeleteConfiguration("RetiredConnector", CancellationToken.None))
+        (await _controller.DeleteConfiguration("RetiredConnector", NoUnreadRecords.Instance, CancellationToken.None))
             .Should().BeOfType<NoContentResult>();
         (await RowsAsync()).Should().BeEmpty();
     }
@@ -151,7 +154,7 @@ public class ConfigurationControllerUnknownConnectorTests : IDisposable
         ShouldBeNotFound(await SetActiveAsync(Retired, true));
         ShouldBeNotFound(await _controller.SaveSecrets(Retired, Password(), CancellationToken.None));
         ShouldBeNotFound((await _controller.SaveConfiguration(
-            Retired, JsonDocument.Parse("""{"enabled":true}"""), CancellationToken.None)).Result);
+            Retired, JsonDocument.Parse("""{"enabled":true}"""), approvedOrigins: null, CancellationToken.None)).Result);
 
         var stored = (await _service.GetStoredAsync(Retired))!;
         stored.Response.IsActive.Should().BeFalse();
@@ -185,14 +188,18 @@ public class ConfigurationControllerUnknownConnectorTests : IDisposable
             nameof(ConfigurationController.GetEffectiveConfiguration) =>
                 (await _controller.GetEffectiveConfiguration(connectorName, ct)).Result,
             nameof(ConfigurationController.SaveConfiguration) =>
-                (await _controller.SaveConfiguration(connectorName, JsonDocument.Parse("{}"), ct)).Result,
+                (await _controller.SaveConfiguration(connectorName, JsonDocument.Parse("{}"), approvedOrigins: null, ct)).Result,
             nameof(ConfigurationController.SaveSecrets) =>
                 await _controller.SaveSecrets(connectorName, Password(), ct),
             nameof(ConfigurationController.VerifyCredentials) =>
                 (await _controller.VerifyCredentials(connectorName, new VerifyConnectorCredentialsRequest(), [], ct)).Result,
+            nameof(ConfigurationController.GetPeople) =>
+                (await _controller.GetPeople(connectorName, new VerifyConnectorCredentialsRequest(), [], ct)).Result,
             nameof(ConfigurationController.SetActive) => await SetActiveAsync(connectorName, true),
+            nameof(ConfigurationController.AcceptOtherPerson) =>
+                await _controller.AcceptOtherPerson(connectorName, new AcceptOtherPersonRequest("person"), ct),
             nameof(ConfigurationController.DeleteConfiguration) =>
-                await _controller.DeleteConfiguration(connectorName, ct),
+                await _controller.DeleteConfiguration(connectorName, NoUnreadRecords.Instance, ct),
             _ => throw new ArgumentOutOfRangeException(nameof(action), action, "Call the new action here."),
         };
     }

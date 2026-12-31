@@ -12,7 +12,6 @@ using Nocturne.Connectors.MyLife.Mappers.Constants;
 using Nocturne.Connectors.MyLife.Mappers.Handlers;
 using Nocturne.Connectors.MyLife.Mappers.Helpers;
 using Nocturne.Connectors.MyLife.Models;
-using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models.Connectors;
 using Nocturne.Core.Models;
@@ -31,8 +30,6 @@ public class MyLifeConnectorService(
     IRetryDelayStrategy retryDelayStrategy,
     MyLifeAuthTokenProvider tokenProvider,
     MyLifeEventProcessor eventProcessor,
-    IMyLifeSessionCache sessionCache,
-    ITenantAccessor tenantAccessor,
     MyLifeSyncService syncService,
     TimeProvider timeProvider,
     IConnectorPublisher? publisher = null
@@ -42,29 +39,8 @@ public class MyLifeConnectorService(
 
     public override string ServiceName => "MyLife";
 
-    /// <summary>
-    /// Fetches pump settings readouts from MyLife. Returns an empty list when no valid session
-    /// is established.
-    /// </summary>
-    private async Task<IReadOnlyList<MyLifePumpSettingsReadout>> FetchPumpSettingsReadoutsAsync(
-        CancellationToken cancellationToken)
-    {
-        var session = sessionCache.Get(tenantAccessor.TenantId);
-        if (session == null
-            || string.IsNullOrWhiteSpace(session.ServiceUrl)
-            || string.IsNullOrWhiteSpace(session.AuthToken)
-            || string.IsNullOrWhiteSpace(session.PatientId))
-        {
-            return [];
-        }
-
-        return await syncService.FetchPumpSettingsAsync(
-            session.ServiceUrl,
-            session.AuthToken,
-            session.PatientId,
-            cancellationToken
-        );
-    }
+    private async Task<MyLifeSession?> CurrentSessionAsync() =>
+        MyLifeSession.From(await TokenProvider.GetCachedSessionAsync());
 
     /// <summary>
     ///     The run starts at the earlier of the points of the families it reads, a range too
@@ -134,13 +110,7 @@ public class MyLifeConnectorService(
 
         try
         {
-            // The sign-in that preceded this sync performed the SOAP login and populated the
-            // session cache as a side effect; without it every sync fails with "session not established".
-            var session = sessionCache.Get(tenantAccessor.TenantId);
-            if (session == null
-                || string.IsNullOrWhiteSpace(session.ServiceUrl)
-                || string.IsNullOrWhiteSpace(session.AuthToken)
-                || string.IsNullOrWhiteSpace(session.PatientId))
+            if (await CurrentSessionAsync() is not { } session)
             {
                 RecordFetchFailure(
                     result,
@@ -149,6 +119,14 @@ public class MyLifeConnectorService(
                 _logger.LogWarning(
                     "[{ConnectorSource}] Sync failed: MyLife authentication unsuccessful",
                     ConnectorSource);
+                return result;
+            }
+
+            if (await KeepPersonAsync(
+                    new ListedPerson(session.PatientId, session.PatientEmail),
+                    named: !string.IsNullOrWhiteSpace(config.PatientId), cancellationToken) is { } other)
+            {
+                RecordFetchFailure(result, "The mylife account now lists a different person", other);
                 return result;
             }
 
@@ -261,14 +239,22 @@ public class MyLifeConnectorService(
             // (one SOAP call, two derived data shapes).
             if (activeTypes.Contains(SyncDataType.Profiles))
             {
-                var readouts = await FetchPumpSettingsReadoutsAsync(cancellationToken);
+                // Asked again: a save since the months were read can have chosen another person, whose basal
+                // programs the next run reads.
+                var readouts = await CurrentSessionAsync() is { } current && current.PatientId == session.PatientId
+                    ? await syncService.FetchPumpSettingsAsync(
+                        current.ServiceUrl, current.AuthToken, current.PatientId, cancellationToken)
+                    : [];
 
                 var unreadableNames = MyLifePumpSettingsMapper.UnreadableProgramNames(readouts);
                 var storedVersions = unreadableNames.Count > 0 && Publisher is { IsAvailable: true } publisher
                     ? await publisher.Metadata.GetStoredBasalSchedulesAsync(ConnectorSource, unreadableNames, cancellationToken)
                     : [];
-                var profiles = MyLifePumpSettingsMapper.MapToProfiles(
-                    readouts, storedVersions, result.UnreadableBasalPrograms);
+                var unreadablePrograms = new List<UnreadRecord>();
+                var profiles = MyLifePumpSettingsMapper.MapToProfiles(readouts, storedVersions, unreadablePrograms);
+                unreadablePrograms.ForEach(Unread.AddLeftOut);
+                if (MyLifePumpSettingsMapper.NewestWithPrograms(readouts) is not null)
+                    Unread.AddReadAll(UnreadRecordKind.BasalProgram);
                 if (unreadableNames.Count > 0)
                     _logger.LogWarning(
                         "[{ConnectorSource}] Left out readings of {Count} basal programs with a rate that cannot be read",
@@ -322,13 +308,13 @@ public class MyLifeConnectorService(
                     if (types.Contains(SyncDataType.Boluses))
                         unreadDualFields.UnionWith(records.UnreadDualBolusFields);
 
-                    if (records.BolusesWithoutAmount > 0 && types.Contains(SyncDataType.Boluses))
-                    {
-                        result.DosesUnreadable += records.BolusesWithoutAmount;
+                    if (types.Contains(SyncDataType.Boluses)
+                        && Unread.Take(
+                            UnreadRecordKind.Insulin,
+                            [.. records.BolusEvents, .. BolusHandler.DeletedRecordsOf([.. batch.Events])]) is > 0 and var withoutAmount)
                         _logger.LogWarning(
                             "[{ConnectorSource}] Left out {Count} boluses of {Month} with no amount that can be read",
-                            ConnectorSource, records.BolusesWithoutAmount, batch.Month);
-                    }
+                            ConnectorSource, withoutAmount, batch.Month);
 
                     var monthCtx = batch.Month;
                     var mealEvents = types.Contains(SyncDataType.CarbIntake)
@@ -376,14 +362,13 @@ public class MyLifeConnectorService(
                         .Where(basal => Ticks(basal.StartTimestamp) <= endTicks)
                         .ToList();
                     withoutRate.RemoveAll(ev => ev.EventDateTime > endTicks);
+                    Unread.Take(
+                        UnreadRecordKind.Insulin,
+                        MyLifeStateSpanMapper.BasalRecordsOf([.. batch.Events], sinceTicks, endTicks, withoutRate));
                     if (withoutRate.Count > 0)
-                    {
-                        // Not DosesUnreadable: a person reads that count as doses left out, and these are
-                        // stored, with an unknown rate.
                         _logger.LogWarning(
                             "[{ConnectorSource}] {Count} basal events of {Month} have no rate or amount that can be read",
                             ConnectorSource, withoutRate.Count, batch.Month);
-                    }
 
                     await PublishRecordTypeAsync(result, types,
                         tempBasals, config, cancellationToken, batch.Month, dataType: SyncDataType.StateSpans);

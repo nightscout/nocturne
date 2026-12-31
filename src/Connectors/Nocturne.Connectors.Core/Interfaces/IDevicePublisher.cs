@@ -43,6 +43,13 @@ public interface IDevicePublisher
         IReadOnlySet<string> ids,
         CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Adds the configuration in <paramref name="document"/>, the <c>aaps</c> settings document of a followed site, to the
+    /// history of what the person's AID app ran. The document itself is not stored.
+    /// </summary>
+    /// <returns>Whether the history took it, or there was no configuration in it.</returns>
+    Task<bool> RecordAidConfigurationAsync(Settings document, string source, CancellationToken cancellationToken = default);
+
     Task<bool> PublishDeviceEventsAsync(
         IEnumerable<DeviceEvent> records,
         string source,
@@ -79,6 +86,25 @@ public interface IDevicePublisher
         IEnumerable<PatientDevice> devices,
         string source,
         WriteOrigin origin, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Copies every patient device of an instance this tenant mirrors
+    /// (<see cref="Nocturne.Core.Contracts.V4.Repositories.IPatientDeviceRepository.MirrorAsync"/>) and gives the
+    /// records already stored to the devices that now explain them.
+    /// </summary>
+    /// <param name="devices">The devices in priority order, each with the id it has on that instance.</param>
+    /// <param name="copiedBefore">The ids an earlier publish copied.</param>
+    /// <param name="source">The connector data source.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>What the tenant holds now, or null when the store failed.</returns>
+    Task<MirroredRows?> MirrorPatientDevicesAsync(
+        IReadOnlyList<PatientDevice> devices,
+        IReadOnlyCollection<Guid> copiedBefore,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Whether the tenant has any patient device.</summary>
+    Task<bool> HasPatientDevicesAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Returns the timestamp of the most recent device-status record for the current tenant,

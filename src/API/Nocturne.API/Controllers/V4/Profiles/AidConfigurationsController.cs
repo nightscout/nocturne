@@ -1,10 +1,12 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
 using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.AidConfigurations;
+using OpenApi.Remote.Attributes;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Authorization;
 
@@ -23,6 +25,8 @@ namespace Nocturne.API.Controllers.V4.Profiles;
 [ErrorEnvelope]
 public class AidConfigurationsController : ControllerBase
 {
+    private const int MaxPeriods = 1000;
+
     private static readonly TimeSpan DefaultWindow = TimeSpan.FromDays(30);
 
     /// <summary>
@@ -39,6 +43,7 @@ public class AidConfigurationsController : ControllerBase
     /// </param>
     /// <param name="ct">Cancels the operation.</param>
     [HttpGet]
+    [RemoteQuery]
     [RequireScope(Scope.TherapyRead)]
     [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     [ProducesResponseType(typeof(AidConfigurationHistory), StatusCodes.Status200OK)]
@@ -48,7 +53,7 @@ public class AidConfigurationsController : ControllerBase
         [FromServices] TimeProvider time,
         [FromQuery] DateTime? from = null,
         [FromQuery] DateTime? to = null,
-        [FromQuery] int limit = 1000,
+        [FromQuery] int limit = MaxPeriods,
         CancellationToken ct = default)
     {
         var end = to?.AsUtc() ?? time.GetUtcNow().UtcDateTime;
@@ -59,6 +64,38 @@ public class AidConfigurationsController : ControllerBase
             return this.BadRequestProblem("from must not be after to");
 
         return Ok(await history.GetAsync(
-            start, end, Math.Clamp(V4ReadLimits.ClampLimit(limit), 1, 1000), HttpContext.IsCallerHistoryClamped(), ct));
+            start, end, Math.Clamp(V4ReadLimits.ClampLimit(limit), 1, MaxPeriods), HttpContext.IsCallerHistoryClamped(), ct));
+    }
+
+    /// <summary>
+    /// The configurations that ran in each of two windows, and what the last one known in the second has other than the
+    /// last one known in the first.
+    /// </summary>
+    /// <param name="history">The history.</param>
+    /// <param name="aFrom">Start of the first window.</param>
+    /// <param name="aTo">End of the first window.</param>
+    /// <param name="bFrom">Start of the second window.</param>
+    /// <param name="bTo">End of the second window.</param>
+    /// <param name="ct">Cancels the operation.</param>
+    [HttpGet("comparison")]
+    [RemoteQuery]
+    [RequireScope(Scope.TherapyRead)]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [ProducesResponseType(typeof(AidConfigurationComparison), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status400BadRequest)]
+    public async Task<ActionResult<AidConfigurationComparison>> CompareAidConfigurations(
+        [FromServices] AidConfigurationHistoryReader history,
+        [FromQuery, BindRequired] DateTime aFrom,
+        [FromQuery, BindRequired] DateTime aTo,
+        [FromQuery, BindRequired] DateTime bFrom,
+        [FromQuery, BindRequired] DateTime bTo,
+        CancellationToken ct = default)
+    {
+        var a = (From: aFrom.AsUtc(), To: aTo.AsUtc());
+        var b = (From: bFrom.AsUtc(), To: bTo.AsUtc());
+        if (a.From > a.To || b.From > b.To)
+            return this.BadRequestProblem("from must not be after to");
+
+        return Ok(await history.CompareAsync(a, b, MaxPeriods, HttpContext.IsCallerHistoryClamped(), ct));
     }
 }

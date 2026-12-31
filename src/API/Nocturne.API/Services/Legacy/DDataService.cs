@@ -1,7 +1,10 @@
+using Nocturne.API.Services.Realtime;
 using System.Globalization;
 using System.Reflection;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Nocturne.API.Helpers;
+using Nocturne.API.Authorization;
 using Nocturne.Core.Clinical.Schedules;
 using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Entries;
@@ -34,8 +37,12 @@ public class DDataService : IDDataService
     /// window empty, and place the treatments there at a later glucose (<see cref="GlucoseCurve"/>).
     /// </summary>
     private const int FrameEntriesLimit = 2 * 2 * 24 * 60;
-    private const long FrameTreatmentsWindowMills = 5 * DayMills / 2;
+    private static readonly long FrameTreatmentsWindowMills = (long)CurrentTreatments.Window.TotalMilliseconds;
     private const long LiveFrameWindowMills = 5L * 60 * 1000;
+
+    /// <summary>Copies a stored infinity as it is; the serializer throws on one otherwise.</summary>
+    private static readonly JsonSerializerOptions CloneJson =
+        new() { NumberHandling = JsonNumberHandling.AllowNamedFloatingPointLiterals };
 
     private readonly IEntryService _entries;
     private readonly ITreatmentService _treatments;
@@ -46,17 +53,6 @@ public class DDataService : IDDataService
     private readonly IStoreSizeReader _storeSize;
     private readonly TimeProvider _time;
     private readonly ILogger<DDataService> _logger;
-
-    private static readonly (string EventType, long WindowMills)[] FrameLatestTreatments =
-    {
-        (TreatmentTypes.ProfileSwitch, 31 * 12 * DayMills),
-        (TreatmentTypes.SensorStart, 62 * DayMills),
-        (TreatmentTypes.SensorChange, 62 * DayMills),
-        (TreatmentTypes.SensorStop, 62 * DayMills),
-        (TreatmentTypes.SiteChange, 62 * DayMills),
-        (TreatmentTypes.InsulinChange, 62 * DayMills),
-        (TreatmentTypes.PumpBatteryChange, 62 * DayMills),
-    };
 
     // Device type fields that should be considered for recent device status
     private static readonly string[] DeviceTypeFields =
@@ -472,7 +468,7 @@ public class DDataService : IDDataService
         where T : class
     {
         // Deep clone the data
-        var obj = JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(data));
+        var obj = JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(data, CloneJson), CloneJson);
 
         if (obj == null)
             return data;
@@ -665,7 +661,7 @@ public class DDataService : IDDataService
     /// </summary>
     private static List<T> DeepClone<T>(List<T> source)
     {
-        var clone = JsonSerializer.Deserialize<List<T>>(JsonSerializer.Serialize(source)) ?? [];
+        var clone = JsonSerializer.Deserialize<List<T>>(JsonSerializer.Serialize(source, CloneJson), CloneJson) ?? [];
         for (var i = 0; i < clone.Count; i++)
         {
             if (clone[i] is IProcessableDocument copy && source[i] is IProcessableDocument original)
@@ -775,12 +771,12 @@ public class DDataService : IDDataService
         CancellationToken cancellationToken)
     {
         var latest = new List<Treatment>();
-        foreach (var (eventType, windowMills) in FrameLatestTreatments)
+        foreach (var (eventType, within) in CurrentTreatments.LatestOf)
         {
             try
             {
                 var treatment = await _treatments.GetLatestTreatmentOfTypeAsync(
-                    eventType, timestamp - windowMills, timestamp, cancellationToken);
+                    eventType, timestamp - (long)within.TotalMilliseconds, timestamp, cancellationToken);
                 if (treatment is not null)
                     latest.Add(treatment);
             }
@@ -913,6 +909,7 @@ public class DDataService : IDDataService
         try
         {
             var activities = await _activities.GetActivitiesAsync(
+                ActivityReadScopeGuard.EveryCategory,
                 find: null,
                 count: 1000,
                 skip: 0,
@@ -934,6 +931,6 @@ public class DDataService : IDDataService
     public DData Clone(DData ddata)
     {
         // Create a deep clone using JSON serialization
-        return JsonSerializer.Deserialize<DData>(JsonSerializer.Serialize(ddata)) ?? new DData();
+        return JsonSerializer.Deserialize<DData>(JsonSerializer.Serialize(ddata, CloneJson), CloneJson) ?? new DData();
     }
 }

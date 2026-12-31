@@ -11,14 +11,13 @@
   import TriangleAlert from "@lucide/svelte/icons/triangle-alert";
   import CalendarClock from "@lucide/svelte/icons/calendar-clock";
   import RadioTower from "@lucide/svelte/icons/radio-tower";
+  import { untrack } from "svelte";
   import { Debounced } from "runed";
   import { getLinkedPlatforms } from "#lib/api/generated/linkedPlatforms.generated.remote.js";
-  import { getChannelStatuses } from "#lib/api/generated/systems.generated.remote.js";
   import { getCapabilityCatalog } from "#lib/api/generated/clientDevices.generated.remote.js";
   import {
     classifyRelayChannelRequirement,
     getInAppRecipients,
-    keepChannel,
   } from "#lib/api/generated/alertRules.generated.remote.js";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import * as Select from "#lib/components/ui/select/index.js";
@@ -47,17 +46,21 @@
     currentChannelState,
     isDestinationWithheld,
     isStoredChannel,
+    keepsStoredSecret,
     savedLevel,
     type ChannelDef,
     type ConditionNode,
   } from "./types";
   import { channelStateLine } from "./channelState.svelte";
+  import { liveChannelStatuses } from "./channelStatuses.svelte";
   import { CHANNEL_META, findChannelMeta, type ChannelMetaEntry } from "./channelMeta";
+  import WebhookSecretField from "./WebhookSecretField.svelte";
   import {
     channelDescription,
     channelDestinationHelper,
     channelDestinationLabel,
     channelLabel,
+    channelUnavailableText,
     destinationError,
   } from "./channelText.svelte";
 
@@ -67,15 +70,13 @@
     severity?: AlertRuleSeverity;
     /** Narrows the kinds that may be added to these; every kind the API offers when omitted. */
     kinds?: ChannelType[];
-    /** The stored rule the channels belong to. A stopped channel is kept on it. */
-    ruleId?: string;
     /**
-     * Keeps a stopped channel, by its id, for channels that more than one stored rule shares, and
-     * answers with the channels as they are then. Used in place of `ruleId`. Without either, no
-     * channel can be kept.
+     * Keeps a stopped channel, by its id, and answers with the channels as they are then. The page
+     * holds its save meanwhile: an answer to a save that was read before the keep can come after
+     * it. Without this, no channel can be kept.
      */
     onKeep?: (channelId: string) => Promise<AlertRuleChannelResponse[] | undefined>;
-    /** Whether the page saves the channels now, so that none can be kept meanwhile. */
+    /** Whether the page saves or keeps a channel now, so that none can be kept meanwhile. */
     busy?: boolean;
     /**
      * The rule's conditions. With them, the server says whether the rule may use only channels on
@@ -95,7 +96,6 @@
     channels = $bindable(),
     severity = AlertRuleSeverity.Warning,
     kinds,
-    ruleId,
     onKeep,
     busy = false,
     condition = null,
@@ -110,7 +110,7 @@
 
   // The API decides which kinds may be added and which of them need a destination
   // typed in; this table only says how to present them.
-  const statusQuery = getChannelStatuses();
+  const statusQuery = liveChannelStatuses();
   const statuses = $derived<Map<string, ChannelStatusEntry>>(
     new Map(
       (statusQuery.current?.channels ?? []).flatMap((c): [string, ChannelStatusEntry][] =>
@@ -151,7 +151,8 @@
   $effect(() => {
     const input = settledRequirementInput.current;
     if (input === null) return;
-    void classifyRelayChannelRequirement(JSON.parse(input)).then(
+    // Untracked for the reason CustomReportQuery gives.
+    void untrack(() => classifyRelayChannelRequirement(JSON.parse(input))).then(
       (answer) => {
         answered = { input, requirement: answer.requirement ?? RelayChannelRequirement.None };
       },
@@ -195,15 +196,18 @@
     return !opt.platform || !linkedPlatforms || linkedPlatforms.includes(opt.platform);
   }
 
-  /**
-   * Email needs a mail service on the server, and no account link or channel state says it is
-   * absent.
-   */
-  function lacksMailService(channelType: ChannelType | undefined): boolean {
-    return (
-      channelType === ChannelType.ResendEmail &&
-      statuses.get(channelType)?.reason === ChannelUnavailableReason.AdapterNotConfigured
-    );
+  function isNotSetUp(type: ChannelType): boolean {
+    return statuses.get(type)?.reason === ChannelUnavailableReason.AdapterNotConfigured;
+  }
+
+  function unavailableText(opt: ChannelMetaEntry): string | null {
+    return channelUnavailableText(opt.type, statuses.get(opt.type));
+  }
+
+  /** Why the server does not deliver on this channel, unless the channel's own state says it. */
+  function channelWarning(ch: ChannelDef, opt: ChannelMetaEntry | undefined): string | null {
+    if (!opt || currentChannelState(ch).state === AlertChannelState.RelayUnavailable) return null;
+    return unavailableText(opt);
   }
 
   function isOffered(opt: ChannelMetaEntry): boolean {
@@ -273,7 +277,7 @@
   function canKeep(ch: ChannelDef): boolean {
     return (
       canEdit &&
-      (ruleId !== undefined || onKeep !== undefined) &&
+      onKeep !== undefined &&
       ch.id !== undefined &&
       isStoredChannel(ch) &&
       ch.state === AlertChannelState.Stopped &&
@@ -286,13 +290,11 @@
 
   async function keep(ch: ChannelDef): Promise<void> {
     const id = ch.id;
-    if (!id) return;
+    if (!id || !onKeep) return;
     keeping = id;
     keepFailure = null;
     try {
-      const kept = onKeep
-        ? await onKeep(id)
-        : (await keepChannel({ ruleId: ruleId!, channelId: id })).channels;
+      const kept = await onKeep(id);
       // A shared channel is kept with every other copy of its address, so each row takes its answer.
       for (const row of channels) {
         const stored = kept?.find((c) => c.id !== undefined && c.id === row.id);
@@ -352,11 +354,16 @@
     {@const opt = findChannelMeta(ch.channelType)}
     {@const Glyph = opt?.icon ?? Bell}
     {@const line = channelStateLine(currentChannelState(ch))}
+    {@const warning = channelWarning(ch, opt)}
     <div
       class="flex items-start gap-2 rounded-md border bg-background p-3"
       role="group"
       aria-labelledby="channel-name-{i}"
-      aria-describedby={line ? `channel-state-${i}` : undefined}
+      aria-describedby={
+        [warning && `channel-unavailable-${i}`, line && `channel-state-${i}`]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
     >
       <span
         class="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded bg-muted text-muted-foreground overflow-hidden"
@@ -385,14 +392,18 @@
             {#if opt}
               <div class="text-xs text-muted-foreground">{channelDescription(opt.type)}</div>
             {/if}
-            {#if opt?.platform && !isStoredChannel(ch) && !isLinked(opt)}
+            {#if opt?.platform && !isStoredChannel(ch) && !isLinked(opt) && !isNotSetUp(opt.type)}
               <div class="text-xs text-status-warning mt-0.5">
                 {platformName(opt.platform)} not linked. Nothing is delivered until it is connected.
               </div>
             {/if}
-            {#if lacksMailService(ch.channelType)}
-              <div class="text-xs text-status-warning mt-0.5">
-                Email is not set up on this server. Nothing is delivered.
+            {#if warning}
+              <div
+                id="channel-unavailable-{i}"
+                class="text-xs text-status-warning mt-0.5"
+                data-testid="channel-unavailable"
+              >
+                {warning}
               </div>
             {/if}
             {#if line}
@@ -512,48 +523,19 @@
             <p class="text-xs text-muted-foreground">{channelDestinationHelper(opt.type)}</p>
           {/if}
           {#if ch.channelType === ChannelType.Webhook}
-            <div class="space-y-1.5">
-              <Label size="sm" for="channel-secret-{i}">Signing secret (optional)</Label>
-              <div class="flex items-center gap-2">
-                <Input
-                  id="channel-secret-{i}"
-                  type="password"
-                  autocomplete="off"
-                  size="sm"
-                  placeholder={
-                    ch.hasSecret ? "Saved. Type to replace" : "Shared with your receiver"
-                  }
-                  aria-describedby="channel-secret-helper-{i}"
-                  value={ch.secret ?? ""}
-                  oninput={(e: Event & { currentTarget: HTMLInputElement }) => {
-                    channels[i].secret = e.currentTarget.value;
-                  }}
-                />
-                {#if ch.hasSecret}
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    class="shrink-0"
-                    onclick={() => {
-                      channels[i].hasSecret = false;
-                      channels[i].secret = "";
-                    }}
-                  >
-                    Remove
-                  </Button>
-                {/if}
-              </div>
-              <p id="channel-secret-helper-{i}" class="text-xs text-muted-foreground">
-                Set this to have Nocturne sign each request with an
-                <code>X-Nocturne-Signature</code> header your receiver can verify. Leave blank if
-                your receiver does not check signatures.{#if
-                  ch.hasSecret && !isDestinationWithheld(ch)
-                }
-                  Changing the URL above does not carry the saved secret over. Enter it again.
-                {/if}
-              </p>
-            </div>
+            <WebhookSecretField
+              id="channel-secret-{i}"
+              secret={ch.secret}
+              hasSecret={keepsStoredSecret(ch)}
+              urlShown={!isDestinationWithheld(ch)}
+              onType={(secret) => {
+                channels[i].secret = secret;
+              }}
+              onRemove={() => {
+                channels[i].hasSecret = false;
+                channels[i].secret = "";
+              }}
+            />
             <div class="flex items-start gap-3">
               <Switch
                 id="channel-follow-ups-{i}"
@@ -634,14 +616,15 @@
     >
       {#each channelOptions as o (o.type)}
         {@const Glyph = o.icon ?? Bell}
-        {@const linked = isLinked(o)}
+        {@const notSetUp = isNotSetUp(o.type)}
+        {@const linked = notSetUp || isLinked(o)}
+        {@const warning = unavailableText(o)}
         {@const catalogFailed =
           o.isDeviceAction === true && catalog === null && catalogQuery.error != null}
         {@const catalogPending = o.isDeviceAction === true && catalog === null && !catalogFailed}
         {@const pending = statusPending || catalogPending}
         {@const unavailable = statusFailed || catalogFailed}
         {@const waitsForNonRelay = needsNonRelayFirst(o.type)}
-        {@const noMailService = lacksMailService(o.type)}
         <DropdownMenu.Item
           class="items-start"
           disabled={pending || unavailable || waitsForNonRelay}
@@ -672,7 +655,7 @@
                 >
                   Loading
                 </span>
-              {:else if unavailable}
+              {:else if unavailable || notSetUp}
                 <span
                   class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
                 >
@@ -683,12 +666,6 @@
                   class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
                 >
                   Not linked
-                </span>
-              {:else if noMailService}
-                <span
-                  class="rounded bg-muted px-1.5 py-0.5 text-2xs uppercase tracking-wide text-muted-foreground"
-                >
-                  Not set up
                 </span>
               {:else if isRelayed(o.type)}
                 <span
@@ -701,6 +678,14 @@
             <span class="text-xs text-muted-foreground leading-tight">
               {channelDescription(o.type)}
             </span>
+            {#if warning}
+              <span
+                class="text-xs text-status-warning leading-tight"
+                data-testid="channel-option-unavailable"
+              >
+                {warning}
+              </span>
+            {/if}
             {#if waitsForNonRelay}
               <span class="text-xs text-status-warning leading-tight">
                 {#if hasNonRelayChannel}

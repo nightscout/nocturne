@@ -49,8 +49,11 @@ public interface IOidcProviderRepository
     /// </summary>
     Task<bool> ReplaceSecretAsync(Guid providerId, byte[] stored, byte[] secret, bool unreadable, CancellationToken ct);
 
-    /// <summary>Keeps the discovery document fetched at <paramref name="cachedAt"/>; false when there is no such provider.</summary>
-    Task<bool> CacheDiscoveryDocumentAsync(Guid providerId, string documentJson, DateTime cachedAt, CancellationToken ct);
+    /// <summary>
+    /// Keeps the discovery document fetched from <paramref name="issuerUrl"/> at <paramref name="cachedAt"/>;
+    /// false when no such provider holds that issuer.
+    /// </summary>
+    Task<bool> CacheDiscoveryDocumentAsync(Guid providerId, string issuerUrl, string documentJson, DateTime cachedAt, CancellationToken ct);
 
     /// <summary>
     /// Makes the stored providers match <paramref name="configured"/>, each of which names the id a
@@ -59,7 +62,7 @@ public interface IOidcProviderRepository
     /// provider kept, preferring a row whose issuer is already in stored form. The row it finds
     /// keeps its own id and its linked identities, and takes the configured values and its issuer
     /// in stored form. A provider with no row is added, and an enabled row not among them is
-    /// disabled, in one save. Stored secrets, claim mappings and discovery documents are left as
+    /// disabled, in one save. Stored secrets and discovery documents are left as
     /// they are. An existing row whose values are unchanged is recorded as updated at
     /// <paramref name="now"/>.
     /// </summary>

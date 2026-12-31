@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Mvc;
+using Nocturne.API.Controllers.V2;
 using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Glucose;
 using Nocturne.API.Controllers.V4.Profiles;
@@ -22,7 +23,9 @@ public class ResponseCachePolicyTests
 {
     private static ResponseCacheAttribute CacheOn(Type controller, string action)
     {
-        var attribute = controller.GetMethod(action)!.GetCustomAttribute<ResponseCacheAttribute>();
+        var attribute = controller.GetMethods()
+            .Single(m => m.Name == action && !m.IsDefined(typeof(NonActionAttribute)))
+            .GetCustomAttribute<ResponseCacheAttribute>();
         attribute.Should().NotBeNull($"{controller.Name}.{action} declares a cache posture");
         return attribute!;
     }
@@ -61,6 +64,19 @@ public class ResponseCachePolicyTests
         cache.NoStore.Should().BeTrue();
         cache.Location.Should().Be(ResponseCacheLocation.None);
         cache.Duration.Should().Be(0);
+    }
+
+    /// <summary>
+    /// The list carries working access tokens. The writes that do set the header themselves, which
+    /// <c>NightscoutSubjectTokenIntegrationTests</c> pins.
+    /// </summary>
+    [Fact]
+    public void TheListOfSubjects_IsNeverStored()
+    {
+        var cache = CacheOn(typeof(AuthorizationController), nameof(AuthorizationController.GetAllSubjects));
+
+        cache.NoStore.Should().BeTrue();
+        cache.Location.Should().Be(ResponseCacheLocation.None);
     }
 
     /// <summary>

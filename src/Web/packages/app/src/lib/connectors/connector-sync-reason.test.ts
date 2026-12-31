@@ -45,6 +45,7 @@ describe("connector sync reasons", () => {
     ConnectorSyncReason.SignInUnavailable,
     ConnectorSyncReason.SignInBlocked,
     ConnectorSyncReason.RequestRefused,
+    ConnectorSyncReason.PrivateAddressNotAllowed,
     ConnectorSyncReason.AccessRefused,
     ConnectorSyncReason.RateLimited,
     ConnectorSyncReason.SourceUnreachable,
@@ -54,8 +55,20 @@ describe("connector sync reasons", () => {
     expect(syncReasonText(reason)).not.toMatch(/sign-in details|password|secret|token/i);
   });
 
-  it("does not tell a person to wait out a request that Nocturne did not send", () => {
-    expect(syncReasonText(ConnectorSyncReason.RequestRefused)).not.toMatch(/try again|later/i);
+  it.each([ConnectorSyncReason.RequestRefused, ConnectorSyncReason.PrivateAddressNotAllowed])(
+    "does not tell a person to wait out a request that Nocturne did not send for %s",
+    (reason) => {
+      expect(syncReasonText(reason)).not.toMatch(/try again|later/i);
+    }
+  );
+
+  it("names who can allow an address on the private network", () => {
+    expect(syncReasonText(ConnectorSyncReason.PrivateAddressNotAllowed)).toContain(
+      "platform administrator"
+    );
+    expect(syncReasonText(ConnectorSyncReason.PrivateAddressNotAllowed)).toMatch(
+      /allow the address while the service is running.*redirects to a different private address/
+    );
   });
 
   it.each([ConnectorSyncReason.SignInCredentialsRefused, ConnectorSyncReason.SignInWrongServer])(
@@ -70,9 +83,18 @@ describe("connector sync reasons", () => {
     [ConnectorSyncReason.SignInSecretRefused, "will not connect again until you act"],
     [ConnectorSyncReason.SignInWrongServer, "will not sign in again until you act"],
     [ConnectorSyncReason.SignInAccountLocked, "then waits for you"],
+    [ConnectorSyncReason.GlookoTwoFactorRequired, "will not sign in again until you act"],
   ])("says that Nocturne waits for the person after %s", (reason, words) => {
     expect(syncReasonText(reason)).toContain(words);
     expect(syncReasonText(reason)).not.toMatch(/will try again|next sync/i);
+  });
+
+  it("names two-factor sign-in, the way to connect, and what that costs", () => {
+    const text = syncReasonText(ConnectorSyncReason.GlookoTwoFactorRequired);
+    expect(text).toContain("cannot sign in to such an account");
+    expect(text).toContain("turn off two-factor sign-in in Glooko");
+    expect(text).toContain("save the connector settings");
+    expect(text).toContain("less protected");
   });
 
   it("names both settings that select a server", () => {
@@ -86,11 +108,11 @@ describe("connector sync reasons", () => {
   });
 
   it.each([
+    [ConnectorSyncReason.PatientNotChosen, "use Patient ID to choose the person"],
+    [ConnectorSyncReason.PatientNotFound, "correct the person in the settings"],
+    [ConnectorSyncReason.OtherPersonListed, "until you choose whose data to use"],
     [ConnectorSyncReason.EversenseFollowsNobody, "does not follow anyone in Eversense NOW"],
-    [ConnectorSyncReason.EversenseFollowsSeveral, "set Patient username"],
-    [ConnectorSyncReason.EversensePersonNotFollowed, "change Patient username"],
-    [ConnectorSyncReason.LibreLinkUpFollowsSeveral, "set Patient ID"],
-    [ConnectorSyncReason.LibreLinkUpPersonNotFollowed, "change Patient ID"],
+    [ConnectorSyncReason.EversenseFollowsSeveral, "select Show people"],
     [
       ConnectorSyncReason.GlookoOtherPatient,
       "Use the Glooko account of the person whose data you want",

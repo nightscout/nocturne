@@ -81,6 +81,15 @@ public sealed class FoodSocketCollection(IFoodService foods, IDocumentProcessing
         return record;
     }
 
+    /// <remarks>The merge sets a removed number to 0, which would state it.</remarks>
+    protected override void Merge(
+        Food record, IReadOnlyCollection<string> named, IReadOnlyCollection<string> unset, Action merge)
+    {
+        base.Merge(record, named, unset, merge);
+        foreach (var amount in Food.Amounts.Where(amount => unset.Contains(amount.Name)))
+            amount.Set(record, null);
+    }
+
     protected override void PrepareChange(Food record, IReadOnlyCollection<string> named, bool retimed)
     {
         processing.SanitizeNamed(record, named);
@@ -127,6 +136,9 @@ public sealed class ActivitySocketCollection(IActivityService activities, IActiv
         document is null
             ? Scope.Satisfies(writeScopes, Scope.FullAccess)
             : ActivityWriteScopeGuard.FindMissingScope([Read(document), .. stored], decomposer, writeScopes) is null;
+
+    protected override void PrepareChange(Activity record, IReadOnlyCollection<string> named, bool retimed) =>
+        LegacyRetime.ToCreatedAt(record, named);
 
     protected override Task<IReadOnlyList<Activity>> GetAsync(string id, CancellationToken cancellationToken) =>
         activities.GetStoredActivitiesAsync(id, cancellationToken);

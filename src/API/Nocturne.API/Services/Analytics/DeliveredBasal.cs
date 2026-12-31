@@ -76,6 +76,9 @@ public sealed class BasalRecords
 
     public PumpSuspensions Suspensions { get; }
 
+    /// <summary>Whether the profile's basal schedule was read to divide an extended bolus among <see cref="TempBasals"/>.</summary>
+    public bool ScheduleRead { get; init; }
+
     /// <summary>The doses given in the window, for a total of units.</summary>
     public List<BasalInjection> InjectionsGiven { get; }
 
@@ -86,7 +89,7 @@ public sealed class BasalRecords
 
     /// <summary>The records a read of <c>[from, to]</c>, inside this window, holds.</summary>
     public BasalRecords Within(DateTime from, DateTime to) =>
-        from == From && to == To ? this : new(from, to, _temps, _algorithmBoluses, Suspensions, _injections);
+        from == From && to == To ? this : new(from, to, _temps, _algorithmBoluses, Suspensions, _injections) { ScheduleRead = ScheduleRead };
 
     /// <summary>The basal delivered from the window's start to <paramref name="untilMills"/>.</summary>
     internal async Task<DeliveredBasal> DeliverAsync(BasalScheduleAccess schedule, long untilMills, CancellationToken ct)
@@ -116,7 +119,7 @@ public sealed class BasalRecords
             withoutSchedule,
             [.. _algorithmBoluses.Select(at => at.ToMills()).Order()],
             [.. Doses().Order()],
-            scheduleRead: profile is not null);
+            scheduleRead: ScheduleRead || profile is not null);
     }
 
     /// <summary>
@@ -145,17 +148,20 @@ public sealed class BasalRecords
     /// the time before that a pump's, so a longer read judges an instant as a shorter one does. Pump records are read
     /// only to the window's end, so one between the window and a dose after it is not seen. With no dose read, the
     /// whole window is a pump's. A temp basal or an algorithm bolus makes the pump a closed loop, whose uploads may start
-    /// later than its use, so its time before the first of them is unknown. A temp basal's end and a suspension's
+    /// later than its use, so its time before the first of them is unknown. An extended bolus given beside the basal shows a
+    /// pump, and not a loop. A temp basal's end and a suspension's
     /// inferred end are not pump records.
     /// </remarks>
     private (IntervalSet OnInjections, IntervalSet Unknown) BasalRoute(IntervalSet window, long untilMills)
     {
-        var loop = _temps.Select(t => t.StartMills)
+        var extendedBoluses = _temps.Where(t => t.ExtendedBolusRate is not null).Select(t => t.StartMills).Where(at => at < untilMills);
+        var loop = _temps.Where(t => t.ExtendedBolusRate is null).Select(t => t.StartMills)
             .Concat(_algorithmBoluses.Select(at => at.ToMills()))
             .Where(at => at < untilMills)
             .ToList();
         var beforeLoop = loop.Count == 0 ? IntervalSet.Empty : IntervalSet.Of(From.ToMills(), loop.Min());
         var pump = loop
+            .Concat(extendedBoluses)
             .Concat(SuspensionChanges(untilMills))
             .ToList();
         var doses = Doses().Where(at => at < untilMills).ToHashSet();
@@ -292,7 +298,7 @@ public sealed class DeliveredBasal
     private static double HoursOf(IntervalSet time) =>
         ScaledRounding.Round(TimeSpan.FromMilliseconds(time.TotalMs).TotalHours, 1);
 
-    /// <summary>Whether the profile's basal schedule was read.</summary>
+    /// <summary>Whether the profile's basal schedule was read, for the time left to it or for <see cref="BasalRecords.ScheduleRead"/>.</summary>
     public bool ScheduleRead { get; }
 
     /// <summary>Whether a basal total over the window is not exact (<see cref="IsEstimatedWithin"/>).</summary>

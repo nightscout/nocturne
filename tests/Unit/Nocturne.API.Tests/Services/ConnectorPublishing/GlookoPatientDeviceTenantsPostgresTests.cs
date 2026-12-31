@@ -1,3 +1,5 @@
+using Nocturne.API.Services.Devices;
+using Nocturne.API.Services.Glucose;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
@@ -59,24 +61,24 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
     private PatientDeviceRepository Devices(Guid tenant) =>
         new(Context(tenant).AsFactory(), NullLogger<PatientDeviceRepository>.Instance, TimeProvider.System);
 
-    private async Task SyncAsync(Guid tenant)
+    private async Task SyncAsync(Guid tenant, params PatientDevice[] sent)
     {
         var publisher = new DevicePublisher(
             Mock.Of<IDeviceStatusService>(),
             Mock.Of<IDeviceEventRepository>(),
-            Mock.Of<IPatientDeviceStamper>(),
+            Mock.Of<IPatientDeviceStamper>(), Mock.Of<IPatientDeviceHistory>(), Mock.Of<IPrimaryCgm>(),
             new AuditContext(),
             Mock.Of<IApsSnapshotRepository>(),
             Devices(tenant),
             Mock.Of<IPumpSnapshotRepository>(),
             Mock.Of<IUploaderSnapshotRepository>(),
             Mock.Of<ITreatmentService>(),
-            Mock.Of<IDecomposedDeviceStatusKeys>(),
+            Mock.Of<IDecomposedDeviceStatusKeys>(), AidConfigurationDoubles.Recorder(), TimeProvider.System,
             new PublishSkipTally(),
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<DevicePublisher>.Instance);
-        (await publisher.PublishPatientDevicesAsync([Sent()], DataSources.GlookoConnector, WriteOrigin.Live)).Should().BeTrue();
+        (await publisher.PublishPatientDevicesAsync(sent is [] ? [Sent()] : sent, DataSources.GlookoConnector, WriteOrigin.Live)).Should().BeTrue();
     }
 
     private async Task<List<Guid>> StoredIdsAsync(Guid tenant)
@@ -111,6 +113,25 @@ public sealed class GlookoPatientDeviceTenantsPostgresTests(GlookoPatientDeviceT
 
         (await StoredIdsAsync(first)).Should().Equal(Sent().Id);
         (await StoredIdsAsync(second)).Should().ContainSingle().Which.Should().NotBe(Sent().Id);
+    }
+
+    [Fact]
+    public async Task A_device_the_store_refuses_is_given_no_records_and_the_one_after_it_is_given_its_own()
+    {
+        var tenant = await SeedTenantAsync();
+        var refused = new PatientDevice
+        {
+            Id = Guid.CreateVersion7(),
+            DeviceCategory = DeviceCategory.CGM,
+            Manufacturer = "Dexcom",
+            Model = "G7",
+            SerialNumber = new string('x', 257),
+        };
+
+        await SyncAsync(tenant, refused, Sent());
+
+        var stored = (await StoredIdsAsync(tenant)).Should().ContainSingle().Subject;
+        (await Devices(tenant).GetUnexplainedAsync()).Should().ContainSingle().Which.Device.Id.Should().Be(stored);
     }
 
     [Fact]

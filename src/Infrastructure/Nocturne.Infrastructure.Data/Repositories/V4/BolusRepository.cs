@@ -12,6 +12,7 @@ using Nocturne.Infrastructure.Data.Extensions;
 using Nocturne.Infrastructure.Data.Mappers;
 using Nocturne.Infrastructure.Data.Mappers.V4;
 using Nocturne.Infrastructure.Data.Services;
+using Nocturne.Infrastructure.Data.Services.Deduplication;
 using Nocturne.Core.Contracts.V4;
 
 namespace Nocturne.Infrastructure.Data.Repositories.V4;
@@ -51,6 +52,16 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
 
     /// <inheritdoc />
     protected override bool HoldsAmount(BolusEntity row, double amount) => row.Insulin == amount;
+
+    /// <inheritdoc />
+    public async Task NameCopiesAsync(IReadOnlyCollection<Bolus> records, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        await CopyNaming.NameAsync<BolusEntity, Bolus>(
+            ctx, RecordType.Bolus, records,
+            e => new HiddenCopy { Id = e.Id, DataSource = e.DataSource, App = e.App, Timestamp = e.Timestamp, Amount = e.Insulin },
+            ct);
+    }
 
     /// <inheritdoc />
     protected override async Task<int> SaveWriteAsync(
@@ -215,6 +226,20 @@ public class BolusRepository : SyncUpsertRepositoryBase<Bolus, BolusEntity>, IBo
             return null;
 
         return new SyncKeyCorrelation(correlationId, (await HiddenAsync(ctx, [stored], ct)).Count > 0);
+    }
+
+    /// <inheritdoc />
+    public async Task<IEnumerable<Bolus>> GetMealDosesAsync(IEnumerable<Guid> correlationIds, CancellationToken ct = default)
+    {
+        var ids = correlationIds.Distinct().ToList();
+        if (ids.Count == 0)
+            return [];
+
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var doses = await ctx.Boluses.AsNoTracking()
+            .Where(e => e.CorrelationId != null && ids.Contains(e.CorrelationId.Value))
+            .ToListAsync(ct);
+        return (await OncePerMealAsync(ctx, doses, ct)).Select(ToDomain);
     }
 
     /// <inheritdoc />

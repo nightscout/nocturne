@@ -5,6 +5,7 @@ using Nocturne.API.Attributes;
 using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Services.SetupHub;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Models.Authorization;
 
 namespace Nocturne.API.Controllers.V4.Identity;
@@ -40,7 +41,7 @@ public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public Task<ActionResult<AlertSetupStatus>> SaveAlertSetup(
         [FromBody] SaveAlertSetupRequest request, CancellationToken ct) =>
-        Run(caller => alerts.SaveAsync(caller, HttpContext.CallerAccessEndsAt(), request, ct));
+        Run(caller => alerts.SaveAsync(Maker(caller), request, ct));
 
     /// <summary>
     /// Keeps a channel that has stopped, on every starter rule where it has stopped. It then stops when
@@ -57,13 +58,13 @@ public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public Task<ActionResult<AlertSetupStatus>> KeepSetupChannel(Guid channelId, CancellationToken ct) =>
-        Run(caller => alerts.KeepChannelAsync(caller, HttpContext.CallerAccessEndsAt(), channelId, ct));
+        Run(caller => alerts.KeepChannelAsync(Maker(caller), channelId, ct));
 
     /// <summary>Sends a test alert where the starter rules send.</summary>
     [DenyDemoSubject]
     [RequireScope(true, Scope.FullAccess, Scope.AlertsReadWrite)]
     [HttpPost("test")]
-    [RemoteCommand]
+    [RemoteCommand(Invalidates = ["GetAlertSetup"])]
     [ProducesResponseType(typeof(AlertSetupTest), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
@@ -105,6 +106,9 @@ public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
         Guid subjectId, [FromBody] SetUrgentLowRecipientRequest request, CancellationToken ct) =>
         Run(caller => alerts.SetUrgentLowRecipientAsync(caller, subjectId, request.Alerted, ct));
 
+    private CredentialMaker Maker(Guid caller) =>
+        new(caller, HttpContext.CallerAccessEndsAt(), HttpContext.IsCallerMember());
+
     private async Task<ActionResult<T>> Run<T>(Func<Guid, Task<T>> action)
     {
         if (HttpContext.GetSubjectId() is not { } caller)
@@ -117,6 +121,10 @@ public class SetupAlertsController(AlertSetupService alerts) : ControllerBase
         catch (KeyNotFoundException)
         {
             return NotFound();
+        }
+        catch (MemberAccessChangedException)
+        {
+            return this.CallerAccessChangedProblem();
         }
     }
 }

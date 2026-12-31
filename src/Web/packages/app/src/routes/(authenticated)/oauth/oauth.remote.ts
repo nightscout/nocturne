@@ -17,12 +17,21 @@ import {
 } from "#lib/api/sign-in-messages.svelte.js";
 import { getOriginalHost, getOriginalProto } from "#lib/server/request-host.js";
 
+/**
+ * Whether `err` is the body of a declared OAuth error, which the generated client throws as it is.
+ * It has no status, so {@link deviceCodeRetryMessage} would read the refusal as an outage.
+ */
+function isOAuthRefusal(err: unknown): boolean {
+  return !!err && typeof err === "object" && "error" in err && typeof err.error === "string";
+}
+
 async function fetchDeviceInfo(userCode: string) {
   const { apiClient } = getRequestEvent().locals;
   try {
     return await apiClient.oAuth.getDeviceInfo(userCode);
   } catch (err) {
     console.error("Error looking up device code:", err);
+    if (isOAuthRefusal(err)) throw error(400, deviceCodeInvalid());
     throw err;
   }
 }
@@ -182,9 +191,7 @@ export const consentForm = form(consentSchema, async (data, issue) => {
   }
 
   if (response.status === 400) {
-    const errorBody = await response.json().catch(() => null);
-    invalid(issue.client_id(errorBody?.errorDescription ?? authorizationInvalid()));
-    return;
+    invalid(issue.client_id(authorizationInvalid()));
   }
 
   if (response.status === 401) event.locals.answerUnauthorizedCommand();

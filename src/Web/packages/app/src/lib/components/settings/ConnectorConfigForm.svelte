@@ -1,5 +1,6 @@
 <script lang="ts">
   import { ConnectorConfigCategory } from "#lib/constants/connector-config-categories.js";
+  import { resolve } from "$app/paths";
   import { untrack } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import { Label } from "#lib/components/ui/label/index.js";
@@ -41,7 +42,14 @@
     type PropertyMeta,
   } from "#lib/config/connector-property-labels.svelte.js";
   import { plural } from "#lib/utils/plural.js";
-  import type { ConnectorConfigurationResponse } from "@nocturne/api-client";
+  import ConnectorPeoplePicker from "#lib/components/connectors/ConnectorPeoplePicker.svelte";
+  import { isSamePersonSetting, onlyPersonNamedBy } from "#lib/connectors/person-setting.js";
+  import type {
+    ConnectorConfigurationResponse,
+    ConnectorPeopleResult,
+    ConnectorPerson,
+    VerifyConnectorCredentialsRequest,
+  } from "@nocturne/api-client";
 
   interface Props {
     /** The connector the form is for, so its fields can use the words that only it needs. */
@@ -86,6 +94,15 @@
      * required field) as one flat list, for a form that sits inside a setup or migration step.
      */
     variant?: "settings" | "setup";
+    /**
+     * Whether the connector has stored data, which stays when another person is chosen. Undefined
+     * while that is not known.
+     */
+    hasStoredData?: boolean;
+    /** Lists the people the account follows. Without it the form offers no list. */
+    onListPeople?: (request: VerifyConnectorCredentialsRequest) => Promise<ConnectorPeopleResult>;
+    /** Shows the save also with no change, for a setup that only the save completes. */
+    needsSave?: boolean;
     /** Resolves true when the configuration was saved. False keeps what was typed. */
     onSave: (config: Record<string, unknown>, secrets: Record<string, string>) => Promise<boolean>;
   }
@@ -105,6 +122,9 @@
     storedConfiguration,
     fieldErrors = {},
     variant = "settings",
+    hasStoredData,
+    onListPeople,
+    needsSave = false,
     onSave,
   }: Props = $props();
 
@@ -177,6 +197,74 @@
   }
 
   let initialConfiguration = $state<Record<string, unknown>>(untrack(() => ({ ...configuration })));
+
+  /**
+   * The configuration whose person the stored data belongs to. A save does not replace it while
+   * there is data, which is still that of the person before.
+   */
+  let dataConfiguration = $state.raw<Record<string, unknown>>(
+    untrack(() => ({ ...configuration }))
+  );
+  $effect(() => {
+    if (hasStoredData === false) dataConfiguration = initialConfiguration;
+  });
+
+  function dataPerson(propName: string): string {
+    return String(dataConfiguration[propName] ?? effectiveConfig?.[propName] ?? "").trim();
+  }
+
+  /** The people last listed, by whom two values of the field can be told to name one person. */
+  let listedPeople = $state.raw<ConnectorPerson[]>([]);
+
+  /**
+   * Whose the stored data is, as far as the list tells: "unknown" when it does not have both
+   * people.
+   */
+  function storedDataPerson(propName: string): "same" | "other" | "unknown" {
+    const before = dataPerson(propName);
+    const now = String(getPropertyValue(propName) ?? "");
+    if (isSamePersonSetting(before, now)) return "same";
+
+    const owner = onlyPersonNamedBy(listedPeople, before);
+    const chosen = onlyPersonNamedBy(listedPeople, now);
+    if (!owner || !chosen) return "unknown";
+    return owner.id === chosen.id ? "same" : "other";
+  }
+
+  /** What the form signs in with now: each typed secret, and the stored one of each left blank. */
+  function signInRequest(): VerifyConnectorCredentialsRequest {
+    const names = schema.secrets ?? [];
+    const typed = names.filter((name) => getSecretValue(name).trim());
+    return {
+      configuration: Object.fromEntries(
+        Object.entries(sentConfiguration()).filter(([key]) => schema.properties[key]?.["x-signsIn"])
+      ),
+      secrets: Object.fromEntries(typed.map((name) => [name, getSecretValue(name)])),
+      storedSecrets: names.filter(
+        (name) =>
+          !typed.includes(name) &&
+          storedSecrets.some((stored) => stored.toLowerCase() === name.toLowerCase())
+      ),
+    };
+  }
+
+  /** The API refuses a form without a required setting, in words that are not for this list. */
+  async function listPeople(
+    list: NonNullable<Props["onListPeople"]>,
+    request: VerifyConnectorCredentialsRequest
+  ): Promise<ConnectorPeopleResult> {
+    const blank = (schema.required ?? []).some(
+      (name) =>
+        schema.properties[name]?.["x-signsIn"] &&
+        !(schema.secrets ?? []).includes(name) &&
+        !String(getPropertyValue(name) ?? "").trim()
+    );
+    if (blank) return { supported: true, signInNeeded: true };
+
+    const result = await list(request);
+    if (result.people) listedPeople = result.people;
+    return result;
+  }
 
   let isSaving = $state(false);
 
@@ -413,6 +501,15 @@
     }
   }
 
+  /**
+   * Shows values that the server has stored itself, also over typed ones, and takes them as saved:
+   * Cancel does not go back past them.
+   */
+  export function takeStored(values: Record<string, unknown>) {
+    configuration = { ...configuration, ...values };
+    initialConfiguration = { ...initialConfiguration, ...values };
+  }
+
   function handleCancel() {
     configuration = { ...initialConfiguration };
     secrets = {};
@@ -584,6 +681,47 @@
   {@render envVarHint(propSchema["x-envVar"])}
 {/snippet}
 
+{#snippet personChoice(propName: string)}
+  {@const person = storedDataPerson(propName)}
+  {#if onListPeople}
+    <ConnectorPeoplePicker
+      value={String(getPropertyValue(propName) ?? "")}
+      signIn={signInRequest()}
+      onList={(request) => listPeople(onListPeople, request)}
+      onChoose={(id) => setPropertyValue(propName, id)}
+    />
+  {/if}
+  <div role="status" class="text-sm text-warning">
+    {#if hasStoredData && person !== "same"}
+      <div class="space-y-1" data-testid="other-person-{propName}">
+        <p>
+          {#if person === "other"}
+            The data that this connector stored belongs to the person chosen before. Nocturne does
+            not delete it.
+          {:else}
+            The data that this connector stored can belong to a different person. Nocturne does not
+            delete it.
+          {/if}
+        </p>
+        {#if connectorId && !setup}
+          {#if hasUnsavedChanges(propName)}
+            <p>Save this change before you delete that data.</p>
+          {/if}
+          <p>
+            To remove that data, go to
+            <a
+              class="underline"
+              href={resolve(`settings/connectors/${connectorId}#connector-danger-zone`)}
+            >
+              Delete synced data
+            </a>.
+          </p>
+        {/if}
+      </div>
+    {/if}
+  </div>
+{/snippet}
+
 {#snippet propertyField(propName: string, propSchema: JsonSchemaProperty)}
   {@const meta = getPropertyMeta(propName, connectorId)}
   <div class="space-y-2" data-connector-field={propName}>
@@ -710,6 +848,9 @@
         <p class="text-sm text-muted-foreground">{meta.description}</p>
       {/if}
       {@render envVarHint(propSchema["x-envVar"])}
+      {#if propSchema["x-listsPeople"]}
+        {@render personChoice(propName)}
+      {/if}
     {/if}
     {@render fieldMessages(propName)}
   </div>
@@ -832,7 +973,7 @@
     {/if}
 
     <!-- Sticky Save Bar -->
-    {#if hasAnyUnsavedChanges && saveLabel}
+    {#if (hasAnyUnsavedChanges || needsSave) && saveLabel}
       <div
         class="sticky bottom-0 -mx-3 @md:-mx-6 border-t bg-background px-3 @md:px-6 py-4 flex flex-col gap-2"
       >
@@ -842,15 +983,21 @@
           {/if}
           {saveLabel}
         </Button>
-        <Button variant="ghost" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+        {#if hasAnyUnsavedChanges}
+          <Button variant="ghost" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+        {/if}
       </div>
-    {:else if hasAnyUnsavedChanges}
+    {:else if hasAnyUnsavedChanges || needsSave}
       <div
         class="sticky bottom-0 -mx-3 @md:-mx-6 border-t bg-background px-3 @md:px-6 py-4 flex items-center justify-between gap-4"
       >
-        <p class="text-sm text-muted-foreground">You have unsaved changes</p>
+        <p class="text-sm text-muted-foreground">
+          {#if hasAnyUnsavedChanges}You have unsaved changes{/if}
+        </p>
         <div class="flex gap-2">
-          <Button variant="outline" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+          {#if hasAnyUnsavedChanges}
+            <Button variant="outline" onclick={handleCancel} disabled={isSaving}>Cancel</Button>
+          {/if}
           <Button onclick={handleSave} disabled={isSaving}>
             {#if isSaving}
               <Loader2 class="mr-2 h-4 w-4 animate-spin" />

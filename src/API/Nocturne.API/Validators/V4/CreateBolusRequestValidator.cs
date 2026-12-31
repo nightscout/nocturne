@@ -1,5 +1,7 @@
 using FluentValidation;
+using Nocturne.Core.Models;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.Core.Models.V4;
 using Nocturne.Core.Constants;
 
 namespace Nocturne.API.Validators.V4;
@@ -30,6 +32,7 @@ public class CreateBolusRequestValidator : AbstractValidator<CreateBolusRequest>
     {
         RuleFor(x => x.RecordId).ChosenRecordId(x => x.SyncIdentifier);
         RuleFor(x => x.Timestamp).TimestampRequired();
+        RuleFor(x => x.UtcOffset).WithinLimit(ValueLimits.UtcOffsetMinutes);
         RuleFor(x => x.Device).WithinProvenance();
         RuleFor(x => x.App).WithinProvenance();
         RuleFor(x => x.DataSource).WithinProvenance();
@@ -45,9 +48,18 @@ public class CreateBolusRequestValidator : AbstractValidator<CreateBolusRequest>
         RuleFor(x => x.SyncIdentifier).WithinSyncIdentifier();
         RuleFor(x => x.InsulinType).MaximumLength(ColumnLengths.Bolus.InsulinType).When(x => x.InsulinType is not null);
         RuleFor(x => x.DataSource).DataSourceRequiredWithSyncIdentifier(x => x.SyncIdentifier);
+        RuleFor(x => x.Site!)
+            .ValidSite(x => new Bolus { Automatic = x.Automatic, Kind = x.Kind }.IsInjectable() ? SitePlacementKind.Injection : null)
+            .When(x => x.Site is not null);
         RuleFor(x => x.CorrelationId)
             .Must(id => id != Guid.Empty)
             .When(x => x.CorrelationId.HasValue)
             .WithMessage("CorrelationId must be a non-empty GUID when supplied.");
+        RuleFor(x => x.Insulin).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.Programmed).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.Delivered).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.ImmediateInsulin).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.Unabsorbed).WithinLimit(ValueLimits.InsulinUnits);
+        RuleFor(x => x.Duration).WithinLimit(ValueLimits.Minutes);
     }
 }

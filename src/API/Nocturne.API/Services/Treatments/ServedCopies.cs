@@ -38,7 +38,20 @@ internal sealed record ServedRows(
     IReadOnlyCollection<StoredTreatmentRow> Written, IReadOnlyCollection<StoredTreatmentRow> Around, IReadOnlyList<Treatment> Treatments);
 
 /// <summary>A treatment as reads serve it after a write, and whether a client that held what reads served before holds none under its id.</summary>
-internal sealed record ServedChange(Treatment Served, bool Created);
+internal sealed record ServedChange(Treatment Served, bool Created)
+{
+    /// <summary>
+    /// Whether only the time it was last modified changed, by a move of its records or its note to another group: clients
+    /// hold that time, and upstream is not told.
+    /// </summary>
+    public bool OnlyStamped { get; init; }
+
+    /// <summary>
+    /// Whether a client may hold a document under the id of a created treatment after all: its record left a duplicate
+    /// group that can have been joined without a word to clients (<see cref="Nocturne.Core.Contracts.Events.RecordTypeChange.Separated"/>).
+    /// </summary>
+    public bool MayBeHeld { get; init; }
+}
 
 /// <summary>What clients are to be told of a write, each treatment once.</summary>
 internal sealed record ToldChanges(IReadOnlyList<ServedChange> Changes)
@@ -84,17 +97,25 @@ internal sealed record ServedCopies(
 /// <param name="Groups">The groups.</param>
 /// <param name="Gone">The ids the deleted ones of the rows were served under, but for those a record shown in their place is served under.</param>
 /// <param name="InPlaceOf">
-/// The rows reads show in place of a deleted one, or a Note or calculation that was part of its treatment, with the ids that one
+/// The rows reads show in place of a deleted one, or a Note or part of a dose that was part of its treatment, with the ids that one
 /// can have been served under.
 /// </param>
-/// <param name="Folded">The carb intakes, Notes and calculations among the rows that are served in the treatment of another record.</param>
-/// <param name="Calculations">The calculations written with the dose that leads a treatment, by that dose.</param>
+/// <param name="Folded">The carb intakes, Notes and parts of doses among the rows that are served in the treatment of another record.</param>
+/// <param name="DoseParts">
+/// The parts (<see cref="LegacyTreatmentTables.IsPartOfDose"/>) written with the dose that leads a treatment, by that dose.
+/// </param>
 internal sealed record ServedByRows(
     IReadOnlyList<Treatment> Served, IReadOnlyList<IReadOnlyList<Guid>> Groups, IReadOnlySet<string> Gone,
-    IReadOnlyDictionary<Guid, IReadOnlySet<string>> InPlaceOf, IReadOnlySet<Guid> Folded, ILookup<Guid, Guid> Calculations)
+    IReadOnlyDictionary<Guid, IReadOnlySet<string>> InPlaceOf, IReadOnlySet<Guid> Folded, ILookup<Guid, Guid> DoseParts)
 {
     /// <summary>The carb intakes served in a meal, as the treatment each is when it is served apart.</summary>
     public IReadOnlyDictionary<Guid, Treatment> CarbsApart { get; init; } = new Dictionary<Guid, Treatment>();
+
+    /// <summary>
+    /// The deleted carb intakes and parts of doses among the rows, and those of the meals the rows are in however long ago
+    /// they were deleted, as the treatment each was when it was served apart.
+    /// </summary>
+    public IReadOnlyList<Treatment> GoneApart { get; init; } = [];
 }
 
 /// <summary>What a write changed of the treatments stored records are served as (<see cref="IV4ToLegacyProjectionService.GetReshapedAsync"/>).</summary>

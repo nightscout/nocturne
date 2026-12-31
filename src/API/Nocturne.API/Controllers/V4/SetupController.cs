@@ -394,12 +394,16 @@ public partial class SetupController : ControllerBase
         var result = await _oidcAuthService.HandleSetupCallbackAsync(
             code, state, expectedState, tenant!.Id, providerUser);
 
+        if (result.SetupAlreadyComplete)
+        {
+            _logger.LogWarning("Setup OIDC callback failed: another completion has claimed the setup");
+            return RedirectToSetup(SetupSignInFailure.SetupAlreadyComplete);
+        }
+
         if (!result.Success || result.SubjectId is not { } ownerSubjectId)
         {
-            _logger.LogWarning("Setup OIDC callback failed: {Error}", result.Error);
-            return RedirectToSetup(result.Error == SetupSignInFailure.SetupAlreadyComplete.ToWireString()
-                ? SetupSignInFailure.SetupAlreadyComplete
-                : SetupSignInFailure.SignInFailed);
+            _logger.LogWarning("Setup OIDC callback failed: {Error}", result.Error?.ToWireString());
+            return RedirectToSetup(SetupSignInFailure.SignInFailed);
         }
 
         await GrantFirstOwnerPlatformAdminAsync(ownerSubjectId);
@@ -517,7 +521,8 @@ public partial class SetupController : ControllerBase
     /// <returns>
     /// The subject, or a refusal with nothing written: <see cref="V4Problems.UsernameTaken"/> when another member
     /// of the tenant holds <paramref name="username"/> (setup reopens while former members still hold
-    /// their usernames), or <see cref="OwnerRoleMissing"/> when the tenant has no owner role.
+    /// their usernames), <see cref="OwnerRoleMissing"/> when the tenant has no owner role, or
+    /// <see cref="SetupAlreadyComplete"/> when another request completed setup as the subject meanwhile.
     /// </returns>
     private async Task<(Guid SubjectId, ObjectResult? Refusal)> EnsureOwnerSubjectAsync(
         TenantRecord tenant, string displayName, string username, CancellationToken ct)
@@ -537,7 +542,8 @@ public partial class SetupController : ControllerBase
         if (existingSubject != null)
         {
             subjectId = existingSubject.Id;
-            await _subjects.UpdateAsync(subjectId, new SubjectEdit(Name: displayName, Username: username), ct);
+            if (!await _subjects.RenameSetupOwnerAsync(tenant.Id, subjectId, displayName, username, ct))
+                return (default, SetupAlreadyComplete());
         }
         else
         {
@@ -551,7 +557,8 @@ public partial class SetupController : ControllerBase
         // False means the subject is already a member, which a retry wants; any other failed add throws.
         _ = await _members.AddMemberAsync(
             new NewTenantMember(
-                tenant.Id, subjectId, [roleId], MadeBy: MembershipMadeBy.Member) { How = MembershipJoinHow.Setup, By = null },
+                tenant.Id, subjectId, [roleId], MadeBy: MembershipMadeBy.Member)
+            { How = MembershipJoinHow.Setup, By = null },
             ct);
 
         // Set per-tenant username on the membership

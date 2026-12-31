@@ -1,0 +1,64 @@
+{
+  "schema_version": 1,
+  "scenario": "doubt-under-a-negated-delay-never-completes",
+  "steps": [
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "none",
+        "tracker": {
+          "state": "idle"
+        },
+        "next_change_at": "2026-01-05T12:12:00Z"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "none",
+        "tracker": {
+          "state": "idle"
+        },
+        "next_change_at": "2026-01-05T12:17:00Z"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": false,
+        "transition": "none",
+        "tracker": {
+          "state": "idle"
+        },
+        "next_change_at": "2026-01-05T12:22:00Z"
+      },
+      "tracker": {
+        "state": "idle"
+      }
+    },
+    {
+      "result": {
+        "rule_id": "00000000-0000-0000-0000-000000000000",
+        "root": true,
+        "temp_basal_aside": true,
+        "transition": "opened",
+        "tracker": {
+          "state": "active",
+          "excursion": 1
+        },
+        "next_change_at": "2026-01-05T12:27:00Z"
+      },
+      "tracker": {
+        "state": "active"
+      }
+    }
+  ]
+}

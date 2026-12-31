@@ -199,6 +199,35 @@ public class TreatmentServiceTests
             It.Is<IReadOnlyList<Treatment>>(announced => announced.Single().Id == "held"), It.IsAny<CancellationToken>()), Times.Once);
     }
 
+    /// <summary>An exercise is told of as it was sent, and so holds the dose already.</summary>
+    [Fact]
+    public async Task CreateTreatmentsAsync_WhenAnExerciseSentWithADoseDoesNotReadBack_TellsOfTheDoseOnce()
+    {
+        var sent = new Treatment { Id = "exercise", EventType = "Exercise", Insulin = 2 };
+        var dose = new Treatment { Id = "dose", EventType = "Correction Bolus", Insulin = 2 };
+        _mockStore.Setup(x => x.CreateAsync(It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<WriteOrigin>(), It.IsAny<CancellationToken>(), It.IsAny<ICollection<StoredTreatment>?>(), It.IsAny<TreatmentWriteMode>()))
+            .Callback<IReadOnlyList<Treatment>, WriteOrigin, CancellationToken, ICollection<StoredTreatment>?, TreatmentWriteMode>((_, _, _, landed, _) =>
+            {
+                landed!.Add(new StoredTreatment.Unnamed(sent) { HasBeside = true });
+                landed.Add(new StoredTreatment.Named(dose, 0)
+                {
+                    IsBeside = true,
+                    NamedBy = new StoredTreatmentRow(typeof(V4Models.Bolus), Guid.CreateVersion7()),
+                });
+            })
+            .ReturnsAsync(new BulkWrite<Treatment>([sent], 0));
+        ReadsBack(null, dose);
+        var told = new List<Treatment>();
+        _mockEvents.Setup(x => x.OnServedChangedAsync(
+                It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<IReadOnlyList<Treatment>>(), It.IsAny<CancellationToken>()))
+            .Callback<IReadOnlyList<Treatment>, IReadOnlyList<Treatment>, IReadOnlyList<Treatment>, CancellationToken>(
+                (created, updated, _, _) => told.AddRange([.. created, .. updated]));
+
+        await _treatmentService.CreateTreatmentsAsync([new Treatment()]);
+
+        told.Should().ContainSingle().Which.Should().BeSameAs(sent);
+    }
+
     [Theory]
     [InlineData(typeof(NullReferenceException))]
     [InlineData(typeof(OperationCanceledException))]
@@ -447,7 +476,7 @@ public class TreatmentServiceTests
     public async Task DeleteTreatmentAsync_ShouldPublishEvent()
     {
         var existing = new Treatment { Id = "id" };
-        _mockStore.Setup(x => x.DeleteAsync("id", true, It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(existing));
+        _mockStore.Setup(x => x.DeleteAsync("id", It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(existing));
         var result = await _treatmentService.DeleteTreatmentAsync("id", CancellationToken.None);
         result.Should().BeTrue();
         _mockEvents.Verify(x => x.OnDeletedAsync(existing, It.IsAny<CancellationToken>()), Times.Once);
@@ -457,10 +486,27 @@ public class TreatmentServiceTests
     [Fact]
     public async Task DeleteTreatmentAsync_WhenNotFound_ShouldNotPublish()
     {
-        _mockStore.Setup(x => x.DeleteAsync("x", true, It.IsAny<CancellationToken>())).ReturnsAsync((TreatmentDeletion?)null);
+        _mockStore.Setup(x => x.DeleteAsync("x", It.IsAny<CancellationToken>())).ReturnsAsync((TreatmentDeletion?)null);
         var result = await _treatmentService.DeleteTreatmentAsync("x", CancellationToken.None);
         result.Should().BeFalse();
         _mockEvents.Verify(x => x.OnDeletedAsync(It.IsAny<Treatment?>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task DeleteTrioOverrideAsync_TellsClientsTheOverrideWasRemoved()
+    {
+        const long start = 1_700_000_000_000;
+        var run = new Treatment { Id = "run", Mills = start, EventType = "Exercise", EnteredBy = "Trio" };
+        _mockStore.Setup(x => x.GetByRangeAsync(start, start, It.IsAny<CancellationToken>())).ReturnsAsync([run]);
+        _mockStore.Setup(x => x.DeleteAsync("run", It.IsAny<CancellationToken>())).ReturnsAsync(new TreatmentDeletion(run));
+
+        (await _treatmentService.DeleteTrioOverrideAsync(start)).Should().Be(1);
+
+        _mockEvents.Verify(x => x.OnDeletedAsync(run, It.IsAny<CancellationToken>()), Times.Once);
+        _mockEvents.Verify(x => x.OnServedChangedAsync(
+            It.Is<IReadOnlyList<Treatment>>(created => created.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(updated => updated.Count == 0),
+            It.Is<IReadOnlyList<Treatment>>(removed => removed.Single() == run), It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
@@ -477,8 +523,8 @@ public class TreatmentServiceTests
         var matching = Enumerable.Range(1, 1001).Select(i => new Treatment { Id = $"{i}", EventType = "Temp Basal" }).ToList();
         _mockStore.Setup(x => x.QueryAsync(It.IsAny<TreatmentQuery>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((TreatmentQuery query, CancellationToken _) => matching.Take(query.Count).ToList());
-        _mockStore.Setup(x => x.DeleteAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((string id, bool _, CancellationToken _) => new TreatmentDeletion(new Treatment { Id = id }));
+        _mockStore.Setup(x => x.DeleteAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string id, CancellationToken _) => new TreatmentDeletion(new Treatment { Id = id }));
 
         var deleted = await _treatmentService.DeleteTreatmentsAsync("find[eventType]=Temp Basal");
 
@@ -488,7 +534,7 @@ public class TreatmentServiceTests
     private void StoreEditsWith(string id, Treatment? stored) =>
         _mockStore
             .Setup(x => x.EditAsync(
-                id, It.IsAny<Func<Treatment, CancellationToken, Task<TreatmentEdit>>>(), TreatmentWriteMode.Edit, It.IsAny<CancellationToken>()))
+                id, It.IsAny<Func<Treatment, CancellationToken, Task<TreatmentEdit>>>(), TreatmentWriteMode.Patch, It.IsAny<CancellationToken>()))
             .Returns<string, Func<Treatment, CancellationToken, Task<TreatmentEdit>>, TreatmentWriteMode, CancellationToken>(
                 async (_, write, _, ct) => stored is null ? null : (await write(stored, ct)).Served);
 
@@ -570,7 +616,7 @@ public class TreatmentServiceTests
         const long at = 1_790_000_000_000;
         var wholeMeal = new Treatment { Id = "whole", EventType = "Meal Bolus", Mills = at, Carbs = 30, Insulin = 2 };
         var splitBolus = new Treatment { Id = "split", EventType = "Meal Bolus", Mills = at, Insulin = 2 };
-        _mockStore.Setup(x => x.GetByRangeAsync(at, at, It.IsAny<CancellationToken>()))
+        _mockStore.Setup(x => x.GetAtAsync(It.Is<IReadOnlyCollection<long>>(i => i.Single() == at), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<Treatment> { wholeMeal, splitBolus });
         var resend = new Treatment
         {
@@ -596,8 +642,8 @@ public class TreatmentServiceTests
         var rows = new Dictionary<string, Guid> { ["app"] = Guid.NewGuid(), ["shown"] = Guid.NewGuid() };
         Treatment Bolus(string row, string enteredBy) =>
             new() { Id = "served", RecordId = rows[row], EventType = "Bolus", Mills = at, Insulin = 2, EnteredBy = enteredBy };
-        _mockStore.Setup(x => x.GetByRangeAsync(at, at, It.IsAny<CancellationToken>())).ReturnsAsync([Bolus("shown", "pump")]);
-        _mockStore.Setup(x => x.GetUploadsAtAsync(at, It.IsAny<CancellationToken>()))
+        _mockStore.Setup(x => x.GetAtAsync(It.Is<IReadOnlyCollection<long>>(i => i.Single() == at), It.IsAny<CancellationToken>())).ReturnsAsync([Bolus("shown", "pump")]);
+        _mockStore.Setup(x => x.GetUploadsAtAsync(It.Is<IReadOnlyCollection<long>>(i => i.Single() == at), It.IsAny<CancellationToken>()))
             .ReturnsAsync([Bolus("shown", "pump"), Bolus("app", "app")]);
         var resend = new Treatment { EventType = "Bolus", Mills = at, Insulin = 2, EnteredBy = "app" };
 
@@ -611,13 +657,73 @@ public class TreatmentServiceTests
     {
         const long at = 1_790_000_000_000;
         var shown = new Treatment { Id = "served", RecordId = Guid.NewGuid(), EventType = "Note", Mills = at, EnteredBy = "pump" };
-        _mockStore.Setup(x => x.GetByRangeAsync(at, at, It.IsAny<CancellationToken>())).ReturnsAsync([shown]);
-        _mockStore.Setup(x => x.GetUploadsAtAsync(at, It.IsAny<CancellationToken>())).ReturnsAsync([shown]);
+        _mockStore.Setup(x => x.GetAtAsync(It.Is<IReadOnlyCollection<long>>(i => i.Single() == at), It.IsAny<CancellationToken>())).ReturnsAsync([shown]);
+        _mockStore.Setup(x => x.GetUploadsAtAsync(It.Is<IReadOnlyCollection<long>>(i => i.Single() == at), It.IsAny<CancellationToken>())).ReturnsAsync([shown]);
 
         var id = await _treatmentService.FindSameEventIdAsync(
             new Treatment { EventType = "Note", Mills = at, EnteredBy = "app" }, upload: true);
 
         id.Should().Be(shown.RecordId.ToString());
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("Night", "effective")]
+    public async Task FindSameEventIdAsync_TakesAnEffectiveSwitchOnlyForAnother(string? originalProfileName, string? expected)
+    {
+        const long at = 1_790_000_000_000;
+        _mockStore.Setup(x => x.GetAtAsync(It.Is<IReadOnlyCollection<long>>(i => i.Single() == at), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new List<Treatment> { new() { Id = "effective", EventType = "Note", Mills = at, OriginalProfileName = "Night" } });
+
+        (await _treatmentService.FindSameEventIdAsync(
+                new Treatment { EventType = "Note", Mills = at, OriginalProfileName = originalProfileName }, upload: false))
+            .Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("""{"originalProfileName":"Night"}""", "Night")]
+    [InlineData("""{"originalProfileName":"Night","ORIGINALPROFILENAME":""}""", "Night")]
+    [InlineData("""{"originalProfileName":5}""", "5")]
+    [InlineData("""{"notes":"y","other":"new"}""", null)]
+    public void Patched_IsWhatThePatchWrites_AndLeavesTheStoredTreatment(string patch, string? originalProfileName)
+    {
+        var stored = new Treatment
+        {
+            Id = "note", EventType = "Note", Mills = 1_790_000_000_000, Notes = "x",
+            AdditionalProperties = new() { ["other"] = "old" },
+        };
+        var before = JsonSerializer.Serialize(stored);
+        var written = JsonSerializer.Deserialize<Treatment>(before)!;
+        var data = JsonSerializer.Deserialize<JsonElement>(patch);
+
+        var patched = _treatmentService.Patched(stored, data);
+
+        TreatmentService.ApplyJsonPatch(
+            written, data, new DocumentProcessingService(TimeProvider.System, NullLogger<DocumentProcessingService>.Instance));
+        patched!.OriginalProfileName.Should().Be(originalProfileName);
+        patched.OriginalProfileName.Should().Be(written.OriginalProfileName);
+        JsonSerializer.Serialize(stored).Should().Be(before);
+        _treatmentService.Patched(stored, JsonSerializer.Deserialize<JsonElement>("[]")).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task ReachesAProfileSwitchAsync_LooksForEveryIdTheWriteMayBeStoredUnder()
+    {
+        IReadOnlyCollection<string> asked = [];
+        _mockStore
+            .Setup(x => x.NamesAProfileSwitchAsync(It.IsAny<IReadOnlyCollection<string>>(), true, It.IsAny<CancellationToken>()))
+            .Callback((IReadOnlyCollection<string> ids, bool _, CancellationToken _) => asked = ids)
+            .ReturnsAsync(true);
+        var unnamed = new Treatment { EventType = "Note", Mills = 1_790_000_000_000, Notes = "x" };
+        var storedAs = new Treatment { EventType = "Note", Mills = 1_790_000_000_000, Notes = "x" };
+        Nocturne.API.Services.V4.TreatmentDecomposer.NormalizeIdentity(storedAs);
+
+        (await _treatmentService.ReachesAProfileSwitchAsync(
+            [new Treatment { Id = "id" }, new Treatment { SyncIdentifier = "sync" }, unnamed], ["named"], create: true))
+            .Should().BeTrue();
+
+        asked.Should().BeEquivalentTo(["named", "id", "sync", storedAs.Id]);
+        (await _treatmentService.ReachesAProfileSwitchAsync([], [], create: true)).Should().BeFalse();
     }
 
     [Fact]
@@ -1018,7 +1124,7 @@ public class TreatmentServiceTests
             .ReturnsAsync(new BulkWrite<Treatment>(created, 0));
 
     /// <summary>Reads serve <paramref name="served"/> for the stored treatments, in order.</summary>
-    private void ReadsBack(params Treatment[] served) =>
+    private void ReadsBack(params Treatment?[] served) =>
         _mockStore.Setup(x => x.ReadBackAsync(It.IsAny<IReadOnlyList<StoredTreatment>>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new TreatmentReadBack(served, new HashSet<Guid>()));
 }

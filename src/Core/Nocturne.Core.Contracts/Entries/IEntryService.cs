@@ -34,7 +34,8 @@ public interface IEntryService
 
     /// <summary>
     /// The entry an upload stored under <paramref name="id"/>, as its own reading holds it, or null. When two sources
-    /// report one reading, <see cref="GetEntryByIdAsync"/> can serve the id with the other source's values.
+    /// report one reading, <see cref="GetEntryByIdAsync"/> can serve the id with the other source's values. It serves no
+    /// reading the sensor marked as not glucose, and this reads one too.
     /// It does not find an entry by the ObjectId a text id is served as, since that lookup hashes every stored id
     /// (<see cref="SettleServedIdsAsync"/>).
     /// </summary>
@@ -172,6 +173,12 @@ public interface IEntryService
 
     /// <summary>The deleted readings, meter readings and calibrations <paramref name="id"/> names, under any key a read by id resolves.</summary>
     Task<IReadOnlyList<StoredTombstone>> GetEntryTombstonesAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Delete the one reading matching the uploader ID or timestamp. Returns the count
+    /// (zero or one), or null if the filter names more than one record.
+    /// </summary>
+    Task<long?> DeleteSingleEntryAsync(string clientId, DateTime timestamp, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Delete multiple entries matching the optional MongoDB query <paramref name="find"/>

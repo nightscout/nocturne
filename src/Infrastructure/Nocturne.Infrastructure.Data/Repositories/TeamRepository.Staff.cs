@@ -72,7 +72,8 @@ public partial class TeamRepository
 
         var refusal = await RefusalAsync(db, invite.Invite, now, ct)
             ?? StaffEndRefusal(invite.Invite, now)
-            ?? (invite.IsMember ? TeamInviteRefusal.AlreadyMember : null);
+            ?? (invite.IsMember ? TeamInviteRefusal.AlreadyMember : (TeamInviteRefusal?)null)
+            ?? await RemovalRefusalAsync(db, invite.Invite.TeamId, subjectId, invite.Invite.SysCreatedAt, ct);
         return new TeamStaffInviteInfo(
             invite.Invite.TeamId, invite.TeamName, invite.CreatedByName, NarrowingOf(invite.Invite), refusal);
     }
@@ -114,6 +115,8 @@ public partial class TeamRepository
             return (new TeamInviteAcceptance(id, ended), null);
         if (await db.TeamMembers.AnyAsync(m => m.TeamId == id && m.SubjectId == subjectId, ct))
             return (new TeamInviteAcceptance(id, TeamInviteRefusal.AlreadyMember), null);
+        if (await RemovalRefusalAsync(db, id, subjectId, invite.SysCreatedAt, ct) is { } removed)
+            return (new TeamInviteAcceptance(id, removed), null);
 
         invite.UseCount++;
         var sites = await StageStaffAsync(db, id, subjectId, NarrowingOf(invite), invite.Id, ct);
@@ -164,11 +167,12 @@ public partial class TeamRepository
     /// <see cref="TeamStaffChange.NotFound"/> when the caller is not a manager of the team or the subject
     /// is not its staff, and <see cref="TeamStaffChange.EndPassed"/> when the end at <paramref name="now"/>
     /// has passed and is not the end they already have, so a manager can still narrow a staff member whose
-    /// end has passed without moving it.
+    /// end has passed without moving it. An edit made from <paramref name="read"/>, what the manager saw, is judged and
+    /// written as <see cref="TeamStaffNarrowing.Onto"/> leaves it; without one, it is set whole.
     /// </summary>
     public static async Task<(TeamStaffChange Change, TeamReasonChanges? Changes)> LockStaffUpdateAsync(
         DbUnitOfWork unit, Guid teamId, Guid callerSubjectId, Guid staffSubjectId, TeamStaffNarrowing narrowing,
-        DateTime now, CancellationToken ct)
+        TeamStaffNarrowing? read, DateTime now, CancellationToken ct)
     {
         var db = unit.Context;
         await db.LockSubjectRowSharedAsync(staffSubjectId, ct);
@@ -183,6 +187,8 @@ public partial class TeamRepository
             return (TeamStaffChange.NotFound, null);
 
         var before = NarrowingOf(member);
+        if (read is not null)
+            narrowing = narrowing.Onto(before, read);
         if (before == narrowing)
             return (TeamStaffChange.Changed, null);
         if (narrowing.EndsAt != before.EndsAt && MembershipLiveness.HasEnded(narrowing.EndsAt, now))

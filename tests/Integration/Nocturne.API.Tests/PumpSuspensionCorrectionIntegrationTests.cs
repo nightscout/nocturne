@@ -26,7 +26,7 @@ namespace Nocturne.API.Tests.Integration;
 /// </summary>
 [Collection(ApiIntegrationShards.Three)]
 [Trait("Category", "Integration")]
-public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
+public partial class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
 {
     private readonly DateTime _t0 = AtMillisecond(DateTime.UtcNow.AddDays(-3));
 
@@ -235,6 +235,13 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
         await SendAsync(Status(At(25), suspended: true));
         await SendAsync(Status(At(30), suspended: false));
 
+        await RebuildAsync();
+
+        (await SuspensionsAsync()).Should().Equal([(At(20), (DateTime?)At(30))]);
+    }
+
+    private async Task RebuildAsync()
+    {
         var cursor = new JobCursor(Page: PumpModeSpanRefold.WholeMinutes(At(-10)));
         var job = new RefoldOverlappingPumpSuspensionsJob(NullLogger<RefoldOverlappingPumpSuspensionsJob>.Instance);
         for (JobOutcome? outcome = null; outcome != JobOutcome.Done;)
@@ -243,8 +250,85 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
             outcome = await job.RunAsync(new JobRun(Tenant, cursor, 0, scope.ServiceProvider, DateTimeOffset.UtcNow), default);
             cursor = (outcome as JobOutcome.Resumed)?.Cursor ?? cursor;
         }
+    }
 
-        (await SuspensionsAsync()).Should().Equal([(At(20), (DateTime?)At(30))]);
+    /// <summary>
+    /// The statuses of a suspension, and a resume that the app sends only after they ended it. It cuts the suspension, the
+    /// statuses sent again leave it so, and so does a rebuild. Deleted, it leaves the end the statuses gave.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(Deletes))]
+    public async Task A_late_resume_cuts_a_suspension_the_statuses_ended_until_it_is_deleted(Delete delete)
+    {
+        StatusUpload[] statuses =
+        [
+            Status(At(-5), suspended: false), Status(At(0), suspended: true), Status(At(50), suspended: true),
+            Status(At(100), suspended: true), Status(At(150), suspended: true), Status(At(160), suspended: false),
+        ];
+        foreach (var status in statuses)
+            await SendAsync(status);
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(160))]);
+
+        var resume = PumpEvent("Pump Resume", At(60));
+        await SendAsync(resume);
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(60))]);
+
+        foreach (var status in statuses)
+            await SendAsync(status);
+        await SendAsync(statuses);
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(60))]);
+
+        await RebuildAsync();
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(60))]);
+
+        await DeleteAsync(resume, delete);
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(160))]);
+    }
+
+    /// <summary>The resume comes before the statuses it cuts, some of which a later upload brings.</summary>
+    [Fact]
+    public async Task Statuses_that_arrive_after_the_resume_suspend_no_time_past_it()
+    {
+        await SendAsync(PumpEvent("Pump Resume", At(60)));
+        await SendAsync(Status(At(100), suspended: true), Status(At(160), suspended: false));
+        await SendAsync(Status(At(-5), suspended: false), Status(At(0), suspended: true), Status(At(50), suspended: true));
+        (await SuspensionsAsync()).Where(s => s.End != s.Start).Should().Equal([(At(0), (DateTime?)At(60))]);
+
+        await RebuildAsync();
+
+        (await SuspensionsAsync()).Where(s => s.End != s.Start).Should().Equal([(At(0), (DateTime?)At(60))]);
+    }
+
+    /// <summary>Only the audit log tells an end a person set at the time of a delivering status from one that status gave.</summary>
+    [Fact]
+    public async Task A_late_resume_leaves_an_end_a_person_set_at_the_time_of_a_delivering_status()
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        await SendAsync(Status(At(95), suspended: true));
+        await SendAsync(Status(At(100), suspended: false));
+        await EditOnlySuspensionAsync(new { endMills = Mills(At(120)) });
+        await EditOnlySuspensionAsync(new { endMills = Mills(At(100)) });
+
+        await SendAsync(PumpEvent("Pump Resume", At(60)));
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(100))]);
+    }
+
+    /// <summary>A note is no correction of the end.</summary>
+    [Fact]
+    public async Task A_late_resume_cuts_a_suspension_with_a_note()
+    {
+        await SendAsync(Status(At(-5), suspended: false));
+        await SendAsync(Status(At(0), suspended: true));
+        await SendAsync(Status(At(95), suspended: true));
+        await SendAsync(Status(At(100), suspended: false));
+        await EditOnlySuspensionAsync(new { metadata = new { note = "set change" } });
+
+        await SendAsync(PumpEvent("Pump Resume", At(60)));
+
+        (await SuspensionsAsync()).Should().Equal([(At(0), (DateTime?)At(60))]);
+        (await MetadataAsync()).Should().Contain("set change");
     }
 
     [Theory]
@@ -516,14 +600,18 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
     }
 
     /// <summary>The spans of an upload are written after its statuses, so a fold can be lost between the two.</summary>
-    [Fact]
-    public async Task A_status_sent_again_stores_a_suspension_that_was_never_written()
+    [Theory]
+    [InlineData(null, 10)]
+    [InlineData(7, 7)]
+    public async Task A_status_sent_again_stores_a_suspension_that_was_never_written(int? resumedAt, int end)
     {
         var resume = Status(At(10), suspended: false);
         await SendAsync(Status(At(-5), suspended: false));
         await SendAsync(Status(At(0), suspended: true));
         await SendAsync(Status(At(5), suspended: true));
         await SendAsync(resume);
+        if (resumedAt is { } at)
+            await SendAsync(PumpEvent("Pump Resume", At(at)));
         await using (var conn = await OpenPostgresAsync())
         await using (var lose = conn.CreateCommand())
         {
@@ -534,7 +622,7 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
 
         await SendAsync(resume);
 
-        (await SuspensionsAsync()).Should().Equal([(At(5), (DateTime?)At(10))]);
+        (await SuspensionsAsync()).Should().Equal([(At(5), (DateTime?)At(end))]);
     }
 
     [Fact]
@@ -570,9 +658,7 @@ public class PumpSuspensionCorrectionIntegrationTests : ApiIntegrationTestBase
 
         await DeleteAsync(suspend, Delete.V1);
 
-        // The delivering status had already opened the suspension of the suspended one before it.
-        (await SuspensionsAsync()).Should().Equal(
-            delivering ? [(At(2), (DateTime?)At(7)), (At(7), (DateTime?)At(12))] : [(At(2), (DateTime?)At(10))]);
+        (await SuspensionsAsync()).Should().Equal([(At(2), (DateTime?)At(10))]);
     }
 
     [Fact]

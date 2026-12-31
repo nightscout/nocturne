@@ -1,4 +1,5 @@
 import { render } from "vitest-browser-svelte";
+import { page } from "vitest/browser";
 import { describe, expect, it } from "vitest";
 import {
   WrappedSlideKind,
@@ -8,6 +9,7 @@ import {
 } from "@nocturne/api-client";
 import { registry, type BuildContext } from "../engine/dot-field.svelte.js";
 import type { SlideEntry } from "../engine/story.js";
+import { noteOf } from "../share/share-card.js";
 import { PAYLOADS } from "./slide-payloads.fixtures.js";
 import SlideOnScreen from "./SlideOnScreen.test.svelte";
 
@@ -40,6 +42,20 @@ const story: WrappedStory = {
 const entry: SlideEntry<WrappedSlide> = { type: "slide", chapter: "Moments", seconds: 9, slide };
 
 describe("the full days slide", () => {
+  it("describes the chart to a screen reader only, and leaves it out of the share card", async () => {
+    const { container } = await render(SlideOnScreen, { entry, story });
+    const description = page.getByText("Each column is one day of your year");
+    await expect.element(description).toBeInTheDocument();
+    expect(description.element().closest("[aria-hidden]")).toBeNull();
+
+    const { width, height } = description.element().getBoundingClientRect();
+    expect(width * height).toBeLessThanOrEqual(1);
+    const body = container.querySelector(".slide-body")!;
+    const inFlow = [...body.children].filter((el) => getComputedStyle(el).position !== "absolute");
+    expect(inFlow.at(-1)).toBe(container.querySelector(".calendar"));
+    expect(noteOf(entry)).toBeNull();
+  });
+
   it("sends the dots back to the sky when the skyline takes over", async () => {
     await render(SlideOnScreen, { entry, story });
     const ctx: BuildContext = {

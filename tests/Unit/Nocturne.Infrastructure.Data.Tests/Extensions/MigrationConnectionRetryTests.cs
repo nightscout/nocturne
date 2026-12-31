@@ -52,6 +52,28 @@ public class MigrationConnectionRetryTests
     }
 
     [Fact]
+    public async Task Retries_database_starting_up_then_succeeds()
+    {
+        var attempts = 0;
+        var made = await DatabaseInitializationExtensions.WaitForConnectableAsync(
+            probe: _ =>
+            {
+                attempts++;
+                if (attempts == 1)
+                    throw new NpgsqlException("connection refused");
+                if (attempts == 2)
+                    throw new PostgresException("the database system is starting up", "FATAL", "FATAL", "57P03");
+                return Task.CompletedTask;
+            },
+            isTransient: DatabaseInitializationExtensions.IsTransientConnectionFailure,
+            maxAttempts: 10,
+            retryDelay: TimeSpan.Zero,
+            logger: Logger);
+
+        made.Should().Be(3);
+    }
+
+    [Fact]
     public async Task Throws_last_exception_after_exhausting_attempts()
     {
         var attempts = 0;
@@ -94,6 +116,11 @@ public class MigrationConnectionRetryTests
         yield return [new NpgsqlException("connection refused"), true];
         yield return [new SocketException((int)SocketError.ConnectionRefused), true];
         yield return [new TimeoutException("connect timeout"), true];
+        // Server reachable but not ready — starting up (crash recovery after an
+        // unclean shutdown) or shutting down; both clear within seconds, retry.
+        yield return [new PostgresException("the database system is starting up", "FATAL", "FATAL", "57P03"), true];
+        yield return [new PostgresException("the database system is shutting down", "FATAL", "FATAL", "57P01"), true];
+        yield return [new PostgresException("the database system is in crash shutdown mode", "FATAL", "FATAL", "57P02"), true];
         // Server reachable but rejected — do NOT retry; let the diagnostic handlers fire.
         yield return [new PostgresException("role missing", "FATAL", "FATAL", "28P01"), false];
         yield return [new InvalidOperationException("config error"), false];

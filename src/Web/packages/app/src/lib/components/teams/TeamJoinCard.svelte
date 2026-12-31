@@ -22,7 +22,7 @@
   import TeamsUnavailable from "#lib/components/teams/TeamsUnavailable.svelte";
   import { FormError } from "#lib/forms/index.js";
   import { inviteRetryMessage } from "#lib/components/auth/redeem-retry.svelte.js";
-  import RetryLinkButton from "#lib/components/auth/RetryLinkButton.svelte";
+  import RetryButton from "#lib/components/shared/RetryButton.svelte";
 
   interface Props {
     title: string;
@@ -116,7 +116,7 @@
       </Card.Header>
       {#if retryReason}
         <Card.Content>
-          <RetryLinkButton query={inviteQuery} class="w-full" size="lg" />
+          <RetryButton query={inviteQuery} class="w-full" size="lg" />
         </Card.Content>
       {/if}
     {:else if !invite}

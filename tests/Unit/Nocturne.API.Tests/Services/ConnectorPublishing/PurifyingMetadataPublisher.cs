@@ -66,10 +66,11 @@ internal static class PurifyingMetadataPublisher
             new DecomposedActivityKeys(contexts, TimeProvider.System),
             activationContext is null ? Mock.Of<IProfileActivationRepository>() : ProfileActivationTestDeps.Repository(activationContext),
             activationContext is null
-                ? new ProfileActivationWriter(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution())
+                ? ProfileActivationTestDeps.Writer(Mock.Of<IProfileActivationRepository>(), TempBasalTestDeps.NoReresolution())
                 : ProfileActivationTestDeps.Writer(activationContext),
             Mock.Of<IBasalScheduleRepository>(),
             Mock.Of<ITherapySettingsRepository>(),
+            TestAuditHorizon.NeverPurged(),
             audit ?? new AuditContext(),
             skips ?? new PublishSkipTally(),
             Processing,

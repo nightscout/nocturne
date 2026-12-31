@@ -37,6 +37,8 @@ internal static class SweepServices
         services.TryAddScoped<IAlertSupersessionReader, StoredSupersession>();
         services.TryAddSingleton(Mock.Of<IAlertRepeatCheck>());
         services.TryAddSingleton(Mock.Of<IMutedAlertCheck>());
+        services.TryAddSingleton(Mock.Of<IChatRetryCheck>());
+        services.TryAddSingleton(Mock.Of<IRelayNoticeOutbox>());
         services.TryAddSingleton(Mock.Of<IAcknowledgementEndedHandler>());
         services.TryAddSingleton(Mock.Of<ITenantMembershipRepository>());
         services.TryAddSingleton(Mock.Of<IAlertRuleRepository>(r =>

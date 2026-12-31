@@ -4,7 +4,7 @@
 |---|---|---|---|
 | .NET unit | `tests/Unit/*` | xUnit, SQLite in memory | `unit`, three runners (`Nocturne.API.Tests` on two by its `CiRunner` trait, the rest) |
 | .NET integration, database | `tests/Integration/Nocturne.Infrastructure.Data.Tests`, `Nocturne.Connectors.Tests`, `Category=Integration` in `tests/Unit/Nocturne.API.Tests` | xUnit, one shared Postgres container | `integration-db`, two runners (the integration projects, the unit projects) |
-| .NET integration, API | `tests/Integration/Nocturne.API.Tests` | the API in-process on a real port, shared Postgres; Nightscout + MongoDB containers for parity and migration | `integration-api`, two runners (`CiRunner` trait) |
+| .NET integration, API | `tests/Integration/Nocturne.API.Tests` | the API in-process on a real port, shared Postgres; Nightscout + MongoDB containers for parity and migration | `integration-api`, three runners (`CiRunner` trait) |
 | Alert engine parity | `tests/Parity`, `tests/Unit/Nocturne.Alerts.Native.Tests` | golden corpus, Rust FFI | `alert-corpus-check`, `alerts-ffi-parity` |
 | Web unit | `src/Web/packages/{app,bot,bridge,cms,portal}` | vitest (node) | `web-app-unit`, `web-static` |
 | Web components | `src/Web/packages/app/**/*.svelte.test.ts` | vitest browser mode, headless chromium | `web-app-browser`, four shards (`--shard`) |
@@ -205,8 +205,8 @@ fixture seeds its own tenant the same way, with Nightscout's `API_SECRET` as a l
 over the API: the API's entry point also carries NSwag's static `CreateHostBuilder`, which
 `WebApplicationFactory` otherwise prefers, and that host has no endpoints.
 
-**API integration shards.** The classes deriving `ApiIntegrationTestBase` are split across eight
-xUnit collections, `ApiIntegrationShards.One` to `Eight` (`Infrastructure/IntegrationTestCollection.cs`).
+**API integration shards.** The classes deriving `ApiIntegrationTestBase` are split across eleven
+xUnit collections, `ApiIntegrationShards.One` to `Eleven` (`Infrastructure/IntegrationTestCollection.cs`).
 Each has its own `ApiIntegrationTestFixture`, so its own API host on its own port and its own
 database. The shards run in parallel; the tests inside one run one after another. A class names its
 shard on itself, `[Collection(ApiIntegrationShards.Two)]`; the remarks on `ApiIntegrationShards`
@@ -218,14 +218,17 @@ shard's results by start time and charge each class from the previous class's la
 own last test end. That charge includes the cleanup before each test and the class's own fixtures,
 such as the MongoDB container of the migration classes. Total the classes of each shard.
 
-**CI runners.** CI runs the suite on two runners, the `integration-api` matrix. Every test carries a
+**CI runners.** CI runs the suite on three runners, the `integration-api` matrix. Every test carries a
 `CiRunner` trait that `CiRunnerTestFramework` (`tests/Shared`) reads off its collection, and each runner runs
-`--filter "CiRunner=<runner>"`. `CiRunners` (`Infrastructure/CiRunners.cs`) places four API shards and
-one parity shard on each runner; a class in no shard runs on runner 1.
+`--filter "CiRunner=<runner>"`. `CiRunners` (`Infrastructure/CiRunners.cs`) places each
+shard on a runner; a class in no shard runs on runner 1.
 `CiRunnerTests` holds that every shard has a runner and that the matrix lists every runner. A runner
 pays the containers, the template migration and the hosts once, so balance the runners' totals as
-well as the shards; a runner's job time is the measure, as a runner of six collections slows more
-than its shards' totals say. With five shards on four cores, `xunit.runner.json` allows six
+well as the shards; a runner's job time is the measure, as a runner of many collections slows more
+than its shards' totals say. A runner also takes at least as long as its longest class, which no
+placement shortens, so split a class by subject before it sets the time of its runner: the write-back
+tests against a real Nightscout are two classes on one base (`WriteBackNightscoutTestBase`), each run
+against two releases. With up to six shards on four cores, `xunit.runner.json` allows six
 threads, so no shard waits for another to end before it starts. To run one runner's share locally,
 use the same filter:
 
@@ -386,7 +389,7 @@ merges it with `gh pr merge --merge --admin`.
 `build` compiles every test project once and runs the API client codegen; `unit`, `integration-db`,
 `integration-api`, `alert-corpus-check` and `alerts-ffi-parity` run its assemblies with
 `--no-build`, and `web-static` (typechecks, lint, the node suites), `web-app-unit` and
-`web-app-browser` read its generated client. `sdk-tolerant-models` (Java) and `sdk-rust` generate
+`web-app-browser` read its generated client. `sdk-tolerant-models` (Java), `sdk-kotlin` and `sdk-rust` generate
 an SDK from its OpenAPI document and build it, so a spec a generator cannot build fails the pull
 request instead of `sdk-publish.yml` on a release tag. `images` builds the API and web images once and `e2e`,
 `migration-upgrade`, `migration-overlap` and `home-assistant-image` (the Home Assistant app image, pull requests and merge groups only) load

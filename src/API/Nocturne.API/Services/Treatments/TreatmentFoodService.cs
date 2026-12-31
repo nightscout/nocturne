@@ -47,7 +47,7 @@ public class TreatmentFoodService : ITreatmentFoodService
         );
 
         var attributedCarbs = entries.Sum(entry => entry.Carbs);
-        var totalCarbs = carbIntake.Carbs.ToDecimal();
+        var totalCarbs = carbIntake.Carbs.OrUnknown(ValueLimits.Grams)?.ToDecimal();
 
         return new TreatmentFoodBreakdown
         {
@@ -55,7 +55,8 @@ public class TreatmentFoodService : ITreatmentFoodService
             Foods = entries.ToList(),
             IsAttributed = entries.Count > 0,
             AttributedCarbs = attributedCarbs,
-            UnspecifiedCarbs = totalCarbs - attributedCarbs,
+            UnspecifiedCarbs = totalCarbs is { } total ? Math.Max(0, total - attributedCarbs) : null,
+            ExcessCarbs = totalCarbs is { } eaten ? Math.Max(0, attributedCarbs - eaten) : 0,
         };
     }
 
@@ -154,10 +155,8 @@ public class TreatmentFoodService : ITreatmentFoodService
                 };
         }
 
-        if (catalogFood == null)
+        if (catalogFood?.CarbsPerPortion.OrUnknown(ValueLimits.Grams)?.ToDecimal() is not { } carbsPerPortion)
             return null;
-
-        var carbsPerPortion = catalogFood.CarbsPerPortion.ToDecimal();
 
         if (inputMode == CarbIntakeFoodInputMode.Portions)
         {
@@ -197,6 +196,13 @@ public class TreatmentFoodService : ITreatmentFoodService
         IReadOnlyCollection<TreatmentFood> entries,
         CancellationToken cancellationToken = default
     ) => _treatmentFoodRepository.CreateManyAsync(entries, cancellationToken);
+
+    /// <inheritdoc />
+    public Task ReplaceForCarbIntakesAsync(
+        IReadOnlyCollection<Guid> carbIntakeIds,
+        IReadOnlyCollection<TreatmentFood> entries,
+        CancellationToken cancellationToken = default
+    ) => _treatmentFoodRepository.ReplaceForCarbIntakesAsync(carbIntakeIds, entries, cancellationToken);
 
     /// <inheritdoc />
     public async Task<TreatmentFood?> UpdateAsync(

@@ -2,10 +2,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Monitoring;
+using Nocturne.API.Extensions;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Chat;
 using Nocturne.Core.Contracts.Alerts;
+using Nocturne.Core.Contracts.Analytics;
 using Nocturne.Core.Contracts.Multitenancy;
+using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
+using Nocturne.Core.Models.Authorization;
+using Nocturne.Core.Models.Widget;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Services;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -14,8 +20,9 @@ namespace Nocturne.API.Controllers.V4.Identity;
 
 /// <summary>
 /// Routing lookups that connect chat platform accounts to tenants. Only the instance key can call
-/// these endpoints. A caller can resolve a chat account to its tenant, create a pending link,
-/// delete a link and acknowledge alert excursions for a chat account.
+/// these endpoints. A caller can resolve a chat account to its tenant, create a pending link and
+/// delete a link. It can also read the latest glucose and the active alerts, and acknowledge alert
+/// excursions, for a chat account.
 /// </summary>
 /// <remarks>
 /// Called server-to-server by the Discord bot from the apex host (no subdomain).
@@ -34,6 +41,9 @@ public class ChatIdentityDirectoryController : ControllerBase
     private readonly ITenantRepository _tenants;
     private readonly ITenantAccessor _tenantAccessor;
     private readonly IAlertAcknowledgementService _acknowledgementService;
+    private readonly ITenantMemberService _members;
+    private readonly IWidgetSummaryService _summary;
+    private readonly TimeProvider _time;
 
     /// <summary>
     /// Initializes a new instance of <see cref="ChatIdentityDirectoryController"/>.
@@ -44,13 +54,19 @@ public class ChatIdentityDirectoryController : ControllerBase
     /// <param name="tenants">Repository for looking up the slug of each candidate's tenant.</param>
     /// <param name="tenantAccessor">Accessor for the request's resolved tenant.</param>
     /// <param name="acknowledgementService">The one alert acknowledgement decision.</param>
+    /// <param name="members">What the linked member may read now.</param>
+    /// <param name="summary">The current reading.</param>
+    /// <param name="time">Clock.</param>
     public ChatIdentityDirectoryController(
         ChatIdentityDirectoryService directory,
         ChatIdentityPendingLinkService pending,
         INocturneDbContextFactory contextFactory,
         ITenantRepository tenants,
         ITenantAccessor tenantAccessor,
-        IAlertAcknowledgementService acknowledgementService)
+        IAlertAcknowledgementService acknowledgementService,
+        ITenantMemberService members,
+        IWidgetSummaryService summary,
+        TimeProvider time)
     {
         _directory = directory;
         _pending = pending;
@@ -58,6 +74,9 @@ public class ChatIdentityDirectoryController : ControllerBase
         _tenants = tenants;
         _tenantAccessor = tenantAccessor;
         _acknowledgementService = acknowledgementService;
+        _members = members;
+        _summary = summary;
+        _time = time;
     }
 
     /// <summary>
@@ -146,15 +165,79 @@ public class ChatIdentityDirectoryController : ControllerBase
         CancellationToken ct,
         [FromQuery] bool forGroup = false)
     {
-        var (row, refusal) = await LinkOnThisHostAsync(id, platform, platformUserId, ct);
+        var (row, refusal) = await FindLinkAsync(id, platform, platformUserId, ct);
         return row is null ? refusal! : Ok(await displays.ResolveAsync(forGroup ? null : row.NocturneUserId, ct));
     }
 
     /// <summary>
-    /// The link, when it is the chat account's, belongs to the request's tenant and its member is active;
-    /// otherwise the refusal to answer with.
+    /// The current glucose reading of the summary, as the member the link belongs to may read it. The
+    /// reading is null when there is none. Refused with 403 when that member may not read glucose.
+    /// Must be called on the link's tenant host.
     /// </summary>
-    private async Task<(ChatIdentityDirectoryEntry? Link, ActionResult? Refusal)> LinkOnThisHostAsync(
+    [HttpGet("links/{id:guid}/glucose")]
+    [ProducesResponseType(typeof(ChatGlucoseResponse), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<ChatGlucoseResponse>> GetGlucoseAsLinkedMember(
+        Guid id,
+        [FromQuery] string platform,
+        [FromQuery] string platformUserId,
+        CancellationToken ct)
+    {
+        var (link, refusal) = await FindLinkAsync(id, platform, platformUserId, ct);
+        if (link is null) return refusal!;
+        if (!await ReadAsLinkedMemberAsync(link, Scope.GlucoseRead, ct)) return Forbid();
+
+        return Ok(new ChatGlucoseResponse { Reading = await _summary.GetCurrentReadingAsync(ct) });
+    }
+
+    /// <summary>
+    /// The active alert excursions of the tenant, as the member the link belongs to may read them.
+    /// Refused with 403 when that member may not read alerts. Must be called on the link's tenant host.
+    /// </summary>
+    [HttpGet("links/{id:guid}/alerts")]
+    [ProducesResponseType(typeof(List<ChatActiveAlert>), StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<ActionResult<List<ChatActiveAlert>>> GetActiveAlertsAsLinkedMember(
+        Guid id,
+        [FromQuery] string platform,
+        [FromQuery] string platformUserId,
+        CancellationToken ct)
+    {
+        var (link, refusal) = await FindLinkAsync(id, platform, platformUserId, ct);
+        if (link is null) return refusal!;
+        if (!await ReadAsLinkedMemberAsync(link, Scope.AlertsRead, ct)) return Forbid();
+
+        await using var db = await _contextFactory.CreateAsync(ct);
+        var excursions = await db.AlertExcursions
+            .AsNoTracking()
+            .Include(e => e.AlertRule)
+            .Include(e => e.Instances)
+            .OfCondition(includeTest: true)
+            .Where(e => e.EndedAt == null)
+            .OrderByDescending(e => e.StartedAt)
+            .ToListAsync(ct);
+
+        var now = _time.GetUtcNow().UtcDateTime;
+        return Ok(excursions.Select(e => new ChatActiveAlert
+        {
+            Id = e.Id,
+            RuleName = e.AlertRule?.Name ?? string.Empty,
+            StartedAt = e.StartedAt,
+            AcknowledgedAt = e.AcknowledgedAt,
+            SnoozedUntil = e.Instances
+                .Where(i => i.ResolvedAt == null)
+                .Select(i => AlertSnooze.ActiveUntil(i.SnoozedUntil, now))
+                .Max(),
+        }).ToList());
+    }
+
+    /// <summary>
+    /// The link, when it is of this chat account, of the request's tenant and of an active person;
+    /// otherwise the answer that refuses it.
+    /// </summary>
+    private async Task<(ChatIdentityDirectoryEntry? Link, ActionResult? Refusal)> FindLinkAsync(
         Guid id, string platform, string platformUserId, CancellationToken ct)
     {
         var row = await _directory.GetByIdAsync(id, ChatLinkScope.Unscoped, ct);
@@ -164,6 +247,24 @@ public class ChatIdentityDirectoryController : ControllerBase
         if (!_tenantAccessor.IsResolved || _tenantAccessor.TenantId != row.TenantId)
             return (null, NotFound());
         return await _directory.HasActiveSubjectAsync(row.Id, ct) ? (row, null) : (null, NotFound());
+    }
+
+    /// <summary>
+    /// Whether the linked member holds <paramref name="scope"/> now. The instance key reads
+    /// everything, so the member's own access decides, and every read after this call is clamped to
+    /// the last 24 hours when theirs is.
+    /// </summary>
+    private async Task<bool> ReadAsLinkedMemberAsync(
+        ChatIdentityDirectoryEntry link, string scope, CancellationToken ct)
+    {
+        if (await _members.GetMemberAccessAsync(link.NocturneUserId, link.TenantId, ct) is not { } access
+            || !Scope.Satisfies(MemberScopeResolver.ResolveForMember(access.EffectivePermissions), scope))
+            return false;
+
+        if (MemberScopeResolver.IsHistoryClamped(
+                credentialLimitTo24Hours: false, access.LimitTo24Hours, access.EffectivePermissions))
+            HttpContext.ClampMemberHistory();
+        return true;
     }
 
     /// <summary>
@@ -195,7 +296,7 @@ public class ChatIdentityDirectoryController : ControllerBase
         [FromBody] ChatAcknowledgeRequest body,
         CancellationToken ct)
     {
-        var (row, refusal) = await LinkOnThisHostAsync(id, body.Platform, body.PlatformUserId, ct);
+        var (row, refusal) = await FindLinkAsync(id, body.Platform, body.PlatformUserId, ct);
         if (row is null) return refusal!;
 
         await using var db = await _contextFactory.CreateAsync(ct);
@@ -293,6 +394,23 @@ public class CreatePendingLinkRequest
 public class PendingLinkResponse
 {
     public string Token { get; set; } = string.Empty;
+}
+
+public class ChatGlucoseResponse
+{
+    /// <summary>As the current reading of <see cref="V4SummaryResponse"/>, or null when there is none.</summary>
+    public V4GlucoseReading? Reading { get; set; }
+}
+
+public class ChatActiveAlert
+{
+    public Guid Id { get; set; }
+    public string RuleName { get; set; } = string.Empty;
+    public DateTime StartedAt { get; set; }
+    public DateTime? AcknowledgedAt { get; set; }
+
+    /// <inheritdoc cref="ActiveExcursionResponse.SnoozedUntil"/>
+    public DateTime? SnoozedUntil { get; set; }
 }
 
 public class ChatAcknowledgeRequest

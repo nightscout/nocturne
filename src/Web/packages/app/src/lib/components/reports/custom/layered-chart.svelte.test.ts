@@ -101,6 +101,59 @@ describe("a layered chart on the page", () => {
     expect(svg.textContent).toContain("11 Oct");
   });
 
+  it.each(["one axis", "a second axis"])(
+    "puts the ticks of %s on the round times of the report's zone",
+    async (axis) => {
+      // 5:45 ahead of UTC, so the round times of no other clock are round there.
+      const from = Date.parse("2026-10-01T00:00:00+05:45");
+      const window = { from, to: from + day };
+      const [track] = goalStepsPanel.tracks;
+      const [layer] = track.layers;
+      const rows = [{ start: from, end: from + day, timeInRangePercent: 50, reached: null }];
+      const timed = { ...track, xKind: "time", layers: [{ ...layer, window, rows }] };
+      const lags = {
+        id: "t0",
+        height: 1,
+        xKind: "lag",
+        layers: [
+          {
+            ...layer,
+            id: "l0",
+            mark: "line",
+            xKind: "lag",
+            bindings: { x: "lag", y: ["share"] },
+            fields: [
+              { name: "lag", label: "Lag", kind: "lag" },
+              { name: "share", label: "Share", kind: "number" },
+            ],
+            rows: [
+              { lag: 0, share: 1 },
+              { lag: 60, share: 2 },
+            ],
+          },
+        ],
+      };
+
+      await render(LayeredChart, {
+        panel: panelOf({
+          ...goalStepsPanel,
+          window,
+          tracks: axis === "one axis" ? [timed] : [lags, timed],
+        }),
+        format: { ...format, timeZone: "Asia/Kathmandu" },
+      });
+
+      const chart = page.getByTestId("report-layered-chart").element();
+      const times = () =>
+        Array.from(
+          [...chart.querySelectorAll(".placement-bottom")].at(-1)?.querySelectorAll("text") ?? [],
+          (t) => t.textContent ?? ""
+        ).filter((t) => t.includes(":"));
+      await expect.poll(() => times().length).toBeGreaterThan(1);
+      expect(times().filter((t) => !t.endsWith(":00"))).toEqual([]);
+    }
+  );
+
   it("writes the host's words with a reached step's date", async () => {
     await render(LayeredChart, {
       panel: panelOf(goalStepsPanel),

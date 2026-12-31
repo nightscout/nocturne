@@ -16,10 +16,12 @@ using Nocturne.API.Services.Realtime;
 using Nocturne.API.Tests.TestDoubles;
 using Nocturne.Connectors.Core.Interfaces;
 using Nocturne.Connectors.Nightscout.Configurations;
+using Nocturne.API.Services.Alerts;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Auth;
 using Nocturne.Core.Contracts.Connectors;
+using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Infrastructure.Data;
 using Nocturne.Infrastructure.Data.Entities;
@@ -80,6 +82,8 @@ public class ConnectorConfigurationAddressTests : IDisposable
         Mock.Of<ISignalRBroadcastService>(),
         new TestAuditActor(),
         new ConfigurationBuilder().Build(),
+        FixedOnlySite.Yes,
+        NoPrivateOrigins.Instance,
         Mock.Of<IHostEnvironment>(),
         [],
         TimeProvider.System,
@@ -186,7 +190,8 @@ public class ConnectorConfigurationAddressTests : IDisposable
     public async Task A_guarded_caller_who_leaves_the_addresses_out_is_not_refused(AuthType authType, string role)
     {
         await SeedAsync();
-        await _service.SaveRuntimeSecretsAsync(Nightscout, new Dictionary<string, string> { ["apiSecret"] = "s" });
+        await _service.SaveRuntimeSecretsAsync(
+            Nightscout, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["apiSecret"] = "s" });
 
         var saved = await SaveAsync(authType, role, """{"maxCount":500}""");
 
@@ -202,7 +207,8 @@ public class ConnectorConfigurationAddressTests : IDisposable
     public async Task A_guarded_caller_who_sends_a_blank_realtime_url_is_refused(AuthType authType, string role)
     {
         await SeedAsync();
-        await _service.SaveRuntimeSecretsAsync(Nightscout, new Dictionary<string, string> { ["apiSecret"] = "s" });
+        await _service.SaveRuntimeSecretsAsync(
+            Nightscout, readSecrets: new Dictionary<string, string>(), new Dictionary<string, string> { ["apiSecret"] = "s" });
 
         var saved = await SaveAsync(authType, role, """{"realtimeUrl":""}""");
 
@@ -260,7 +266,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
     public async Task Without_encryption_a_save_of_an_address_with_a_hidden_part_is_refused(string url)
     {
         var saved = await Controller(AuthType.SessionCookie, RoleSeeds.Owner, _serviceWithoutEncryption)
-            .SaveConfiguration(Nightscout, JsonDocument.Parse(JsonSerializer.Serialize(new { url })), default);
+            .SaveConfiguration(Nightscout, JsonDocument.Parse(JsonSerializer.Serialize(new { url })), approvedOrigins: null, default);
 
         var refusal = saved.Result.Should().BeOfType<ObjectResult>().Subject;
         refusal.StatusCode.Should().Be(StatusCodes.Status400BadRequest);
@@ -335,7 +341,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
                 false));
 
         var saved = await Controller(AuthType.SessionCookie, RoleSeeds.Owner, service.Object)
-            .SaveConfiguration(Nightscout, JsonDocument.Parse("{}"), default);
+            .SaveConfiguration(Nightscout, JsonDocument.Parse("{}"), approvedOrigins: null, default);
 
         saved.Result.Should().BeOfType<ObjectResult>().Subject.Value.Should().BeOfType<ProblemDetails>().Subject
             .Detail.Should().Be("Nocturne cannot read the stored address in first, second. Enter the full address again.");
@@ -373,7 +379,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
         var reads = CountingReads(out var service);
 
         var saved = await Controller(AuthType.OAuthAccessToken, RoleSeeds.Owner, service)
-            .SaveConfiguration(Nightscout, JsonDocument.Parse("""{"syncIntervalMinutes":10}"""), default);
+            .SaveConfiguration(Nightscout, JsonDocument.Parse("""{"syncIntervalMinutes":10}"""), approvedOrigins: null, default);
 
         SecretMap.Parse((await RowAsync()).EncryptedAddressesJson)["realtimeUrl"].Should().Be("previous-key:" + StoredRealtimeUrl);
         reads.Value.Should().Be(1);
@@ -407,10 +413,11 @@ public class ConnectorConfigurationAddressTests : IDisposable
                 reads.Value++;
                 return real.FindAsync(name, ct);
             });
-        repository.Setup(r => r.SaveConfigurationAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
-            .Returns((string name, string json, string? addresses, string? by, CancellationToken ct) =>
-                real.SaveConfigurationAsync(name, json, addresses, by, ct));
+        repository.Setup(r => r.SaveConfigurationUnchangedAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<DateTimeOffset?>(), It.IsAny<CancellationToken>()))
+            .Returns((string name, string json, string? addresses, string? by, DateTimeOffset? read, CancellationToken ct) =>
+                real.SaveConfigurationUnchangedAsync(name, json, addresses, by, read, ct));
         service = new ConnectorConfigurationService(
             repository.Object,
             new SubjectRepository(_dbContext.AsFactory(), AccountLinkRoutes.Off, time: TimeProvider.System),
@@ -419,6 +426,8 @@ public class ConnectorConfigurationAddressTests : IDisposable
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             [],
             TimeProvider.System,
@@ -523,7 +532,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
     public async Task Without_encryption_an_address_with_nothing_after_its_origin_is_stored_as_sent()
     {
         var saved = await Controller(AuthType.SessionCookie, RoleSeeds.Owner, _serviceWithoutEncryption)
-            .SaveConfiguration(Nightscout, JsonDocument.Parse("""{"url":"http://mine.example:1337"}"""), default);
+            .SaveConfiguration(Nightscout, JsonDocument.Parse("""{"url":"http://mine.example:1337"}"""), approvedOrigins: null, default);
 
         saved.Result.Should().BeOfType<OkObjectResult>();
         var row = await RowAsync();
@@ -538,7 +547,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
         string sent, string stored)
     {
         var saved = await Controller(AuthType.SessionCookie, RoleSeeds.Owner, _serviceWithoutEncryption)
-            .SaveConfiguration(Nightscout, JsonDocument.Parse(JsonSerializer.Serialize(new { url = sent })), default);
+            .SaveConfiguration(Nightscout, JsonDocument.Parse(JsonSerializer.Serialize(new { url = sent })), approvedOrigins: null, default);
 
         saved.Result.Should().BeOfType<OkObjectResult>();
         var row = await RowAsync();
@@ -630,9 +639,9 @@ public class ConnectorConfigurationAddressTests : IDisposable
     public async Task Without_encryption_saving_other_settings_keeps_the_http_origin()
     {
         var controller = Controller(AuthType.SessionCookie, RoleSeeds.Owner, _serviceWithoutEncryption);
-        await controller.SaveConfiguration(Nightscout, JsonDocument.Parse("""{"url":"http://mine.example:1337"}"""), default);
+        await controller.SaveConfiguration(Nightscout, JsonDocument.Parse("""{"url":"http://mine.example:1337"}"""), approvedOrigins: null, default);
 
-        var saved = await controller.SaveConfiguration(Nightscout, JsonDocument.Parse("""{"maxCount":500}"""), default);
+        var saved = await controller.SaveConfiguration(Nightscout, JsonDocument.Parse("""{"maxCount":500}"""), approvedOrigins: null, default);
 
         saved.Result.Should().BeOfType<OkObjectResult>();
         var read = (await _serviceWithoutEncryption.GetConfigurationAsync(Nightscout))!;
@@ -679,6 +688,8 @@ public class ConnectorConfigurationAddressTests : IDisposable
                 new ConnectorConfigurationRepository(_dbContext.AsFactory(), time: TimeProvider.System),
                 Mock.Of<IAlertRuleRepository>(rules => rules.GetChannelSecretsAsync(It.IsAny<CancellationToken>())
                     == Task.FromResult<IReadOnlyList<AlertChannelSecret>>(Array.Empty<AlertChannelSecret>())),
+                Mock.Of<IRelayFallbackChannels>(f => f.ReadAsync(It.IsAny<CancellationToken>())
+                    == Task.FromResult<IReadOnlyList<RelayFallbackChannel>>(Array.Empty<RelayFallbackChannel>())),
                 new MarkingSecrets())
             .ScanTenantAsync(CancellationToken.None);
 
@@ -706,7 +717,7 @@ public class ConnectorConfigurationAddressTests : IDisposable
             .Configuration.RootElement;
 
     private Task<ActionResult<ConnectorConfigurationResponse>> SaveAsync(AuthType authType, string role, string configuration) =>
-        Controller(authType, role).SaveConfiguration(Nightscout, JsonDocument.Parse(configuration), default);
+        Controller(authType, role).SaveConfiguration(Nightscout, JsonDocument.Parse(configuration), approvedOrigins: null, default);
 
     private ConfigurationController Controller(AuthType authType, string role, IConnectorConfigurationService? service = null)
     {

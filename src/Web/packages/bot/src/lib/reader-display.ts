@@ -30,6 +30,10 @@ function hourCycleOf(timeFormat: string | undefined): ReaderClock["hourCycle"] {
   }
 }
 
+export function readerClock(sent: { timeZone?: string; timeFormat?: string }): ReaderClock {
+  return { timeZone: sent.timeZone, hourCycle: hourCycleOf(sent.timeFormat) };
+}
+
 export function readerDisplay(sent: {
   glucoseUnits?: string;
   timeZone?: string;
@@ -37,8 +41,7 @@ export function readerDisplay(sent: {
 }): ReaderDisplay {
   return {
     unit: sent.glucoseUnits === GlucoseUnit.Mmol ? "mmol/L" : "mg/dL",
-    timeZone: sent.timeZone,
-    hourCycle: hourCycleOf(sent.timeFormat),
+    ...readerClock(sent),
   };
 }
 

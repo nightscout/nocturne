@@ -11,6 +11,7 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
     private readonly Dictionary<int, Exception> _rejected = [];
     private readonly HashSet<int> _wroteNothing = [];
     private readonly HashSet<int> _invalidated = [];
+    private readonly Dictionary<int, Guid?> _heldFoodLogs = [];
     private readonly SortedSet<int> _withoutDose = [];
 
     /// <summary>
@@ -56,6 +57,19 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
     internal void Invalidate(int index) => _invalidated.Add(index);
 
     /// <summary>
+    /// The treatments, by batch index, that are nothing but a food log reads no longer serve
+    /// (<see cref="FoodLogCarbHolds"/>), with the id of the served row the write replaced, or null when an earlier one
+    /// had. To a client of the legacy API each is deleted.
+    /// </summary>
+    public IReadOnlyDictionary<int, Guid?> HeldFoodLogs => _heldFoodLogs;
+
+    internal void Hold(int index, Guid? replaced)
+    {
+        _heldFoodLogs[index] = replaced;
+        WritesNothing(index);
+    }
+
+    /// <summary>
     /// Takes in what <paramref name="earlier"/> wrote of the treatments at <paramref name="indices"/>, versions of
     /// <paramref name="legacyIds"/> whose later version this decomposition refused. What a refused version did store of
     /// an id is replaced by what the earlier one left of it. When the earlier write stopped part-way, no id is given, and
@@ -97,6 +111,8 @@ internal sealed class TreatmentDecomposition : GroupedDecomposition
 
         foreach (var (index, refusal) in earlier._rejected)
             Reject(indices[index], refusal);
+        foreach (var (index, replaced) in earlier._heldFoodLogs)
+            _heldFoodLogs[indices[index]] = replaced;
         _wroteNothing.UnionWith(earlier._wroteNothing.Select(i => indices[i]));
         _invalidated.UnionWith(earlier._invalidated.Select(i => indices[i]));
     }

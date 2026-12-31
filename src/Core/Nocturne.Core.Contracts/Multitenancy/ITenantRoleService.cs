@@ -60,8 +60,9 @@ public interface ITenantRoleService
     /// name that keeps the role's own slug is not. <paramref name="editor"/> is the member
     /// making the edit: only an owner may change the permissions of a role a team holds. Null is a caller held to
     /// no membership, which may remove a permission from such a role but not add one.
-    /// <paramref name="readPermissions"/> is what the role held when the edit was judged against the
-    /// caller, so the write applies only that change to what is stored by then (<see cref="PermissionEdit.Onto"/>).
+    /// <paramref name="read"/> is the role the edit was made from, so the write applies only the change from it to
+    /// what is stored by then (<see cref="TenantRoleEdit.Read"/>), once <paramref name="allows"/> lets it
+    /// (<see cref="TenantRoleEdit.Allows"/>).
     /// </summary>
     /// <exception cref="CallerAccessLoweredException"><paramref name="editor"/> holds less than the request judged the edit on.</exception>
     Task<SaveRoleResult?> UpdateRoleAsync(
@@ -70,9 +71,10 @@ public interface ITenantRoleService
         string name,
         string? description,
         List<string> permissions,
-        IReadOnlyList<string> readPermissions,
+        TenantRoleRead read,
         IReadOnlyCollection<string> granterScopes,
         CallerStanding? editor,
+        Func<IReadOnlyList<string>, bool>? allows,
         CancellationToken ct = default);
 
     /// <summary>
@@ -185,10 +187,9 @@ public sealed record RoleGrantRefusal(string Code, string Description);
 /// </summary>
 /// <param name="HeldPast">Roles held by a member whose access outlasts the caller's, which includes the Public member since its access never ends. Empty for a caller whose access does not end.</param>
 /// <param name="InvitedPast">Roles a live invite gives, where the invite's access outlasts the caller's. Empty for a caller whose access does not end.</param>
-/// <param name="HeldByPublic">Roles the Public member holds, for any caller.</param>
 /// <param name="HeldByTeam">Roles a team's access gives, for any caller.</param>
 public sealed record RoleHolders(
-    HashSet<Guid> HeldPast, HashSet<Guid> InvitedPast, HashSet<Guid> HeldByPublic, IReadOnlySet<Guid> HeldByTeam)
+    HashSet<Guid> HeldPast, HashSet<Guid> InvitedPast, IReadOnlySet<Guid> HeldByTeam)
 {
     /// <summary>
     /// Roles held by a member who reads full history (<see cref="MemberHeldAccess.ReadsFullHistory"/>), the
@@ -347,6 +348,10 @@ public sealed record SaveRoleResult
 
     public static SaveRoleResult HeldByTeamOwnerOnly { get; } =
         Refused(RoleHeldByTeamOwnerOnly, "A team has this role, so only an owner can make this change.");
+
+    /// <summary>The editor may not make the change to the role as it is now (<see cref="TenantRoleEdit.Allows"/>).</summary>
+    public static SaveRoleResult NotAllowed { get; } =
+        Refused("role_change_not_allowed", "You may not make this change to the role as it is now.");
 
     private static SaveRoleResult Refused(string code, string description) =>
         new(null, new RoleChangeRefusal(code, description));

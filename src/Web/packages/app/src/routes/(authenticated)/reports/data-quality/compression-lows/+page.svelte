@@ -25,9 +25,13 @@
     triggerDetection as triggerCompressionLowDetection,
   } from "#lib/api/generated/compressionLows.generated.remote.js";
   import { documentAnswers } from "#lib/reports/document-answers.svelte.js";
+  import { setRecordZone } from "#lib/hooks/record-zone.svelte.js";
+  import { reportTimeZone } from "#lib/reports/report-day.js";
+  import TimeZoneLine from "#lib/components/shared/TimeZoneLine.svelte";
   import { contextResource } from "#lib/hooks/resource-context.svelte.js";
   import ReportGlucoseChart from "#lib/components/reports/ReportGlucoseChart.svelte";
   import SelectedRange from "#lib/components/reports/SelectedRange.svelte";
+  import CompressionLowRunResult from "#lib/components/reports/CompressionLowRunResult.svelte";
   import Check from "@lucide/svelte/icons/check";
   import X from "@lucide/svelte/icons/x";
   import Clock from "@lucide/svelte/icons/clock";
@@ -41,9 +45,12 @@
     CompressionLowConfidenceBand,
     CompressionLowStatus,
     type CompressionLowSuggestion,
+    type DetectionResult,
   } from "#lib/api/index.js";
   import { fresh } from "#lib/api/fresh-query.js";
   import { estimated, shownGlucose } from "#lib/utils/shown-glucose.svelte.js";
+
+  setRecordZone(reportTimeZone);
 
   // Accepting, dismissing, deleting and re-running detection all write state
   // spans and suggestion rows, so the server gates them on glucose.readwrite.
@@ -103,10 +110,7 @@
   let isLoading = $state(false);
   let testStartDate = $state("");
   let testEndDate = $state("");
-  let detectionResult = $state<{
-    totalSuggestionsCreated?: number;
-    nightsProcessed?: number;
-  } | null>(null);
+  let detectionResult = $state<DetectionResult | null>(null);
 
   const filteredSuggestions = $derived.by(() => {
     if (statusFilter === "all") return suggestions;
@@ -291,7 +295,7 @@
     low?.dropRate != null ? estimated(bgText(low.dropRate), !!low.lowestOutsideSensorRange) : "-";
 
   function timeOrDash(mills: number | undefined): string {
-    return mills == null ? "—" : time(mills);
+    return mills == null ? "—" : time(mills, { timeZone: reportTimeZone() });
   }
 
   function getConfidenceLabel(band: CompressionLowConfidenceBand | undefined): string {
@@ -380,6 +384,8 @@
       </div>
     </div>
 
+    <TimeZoneLine />
+
     {#if suggestions.length === 0}
       <EmptyState
         art="report-pages"
@@ -418,11 +424,7 @@
             </Button>
           </div>
           {#if detectionResult}
-            <p class="text-sm text-muted-foreground">
-              Found {detectionResult.totalSuggestionsCreated} compression low(s) across
-              {detectionResult.nightsProcessed}
-              night(s)
-            </p>
+            <CompressionLowRunResult result={detectionResult} />
           {/if}
         </div>
       {/snippet}

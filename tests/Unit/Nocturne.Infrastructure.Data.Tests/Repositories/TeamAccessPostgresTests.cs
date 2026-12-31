@@ -169,7 +169,7 @@ public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
         var roles = (await Teams().GetAsync(team, manager, Now, default))!.SuggestableRoles;
 
         roles.Select(r => r.Slug).Should().BeEquivalentTo(
-            [RoleSeeds.Caretaker, RoleSeeds.Clinician, RoleSeeds.Viewer], o => o.WithoutStrictOrdering());
+            [RoleSeeds.Caretaker, RoleSeeds.Clinician, RoleSeeds.Follower, RoleSeeds.Viewer], o => o.WithoutStrictOrdering());
         roles.Should().OnlyContain(r => r.Permissions.Count > 0 && Scope.IsDataOnly(r.Permissions));
         roles.Single(r => r.Slug == RoleSeeds.Viewer).Permissions.Should().Equal(RoleSeeds.Permissions[RoleSeeds.Viewer]);
         (await Teams().GetAsync(team, stranger, Now, default)).Should().BeNull();
@@ -906,7 +906,8 @@ public class TeamAccessPostgresTests(TeamAccessPostgresTests.Database database)
         var site = await NewSiteAsync();
         var (token, _) = await LinkAsync(team, manager, RoleSeeds.Viewer);
         (await ApproveAsync(token, owner, Grant(site, site.Roles[RoleSeeds.Viewer]))).Refusal.Should().BeNull();
-        (await Members().AddMemberAsync(new NewTenantMember(site.Id, manager, [site.Roles[RoleSeeds.Caretaker]])
+        (await Members().AddMemberAsync(
+            new NewTenantMember(site.Id, manager, [site.Roles[RoleSeeds.Caretaker], site.Roles[RoleSeeds.Viewer]])
             { How = MembershipJoinHow.Direct, By = null }, default)).Should().BeTrue();
         await using (var conn = new NpgsqlConnection(database.MigratorConnectionString))
         {

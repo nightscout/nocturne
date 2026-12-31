@@ -186,8 +186,13 @@ public class V4RecordHeaderMapperTests
             $"Nocturne.Infrastructure.Data.Mappers.V4.{RecordName(entityType)}Mapper"
         );
 
-    private static V4TimeSeriesEntityBase NewEntity(Type entityType) =>
-        (V4TimeSeriesEntityBase)Activator.CreateInstance(entityType)!;
+    private static V4TimeSeriesEntityBase NewEntity(Type entityType)
+    {
+        var entity = (V4TimeSeriesEntityBase)Activator.CreateInstance(entityType)!;
+        if (entity is SitePlacementEntity placement)
+            placement.BodySite = nameof(BodySite.Other); // the column is never null
+        return entity;
+    }
 
     private static V4RecordBase NewModel(Type entityType) =>
         (V4RecordBase)Activator.CreateInstance(ModelType(entityType)!)!;

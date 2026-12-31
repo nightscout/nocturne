@@ -102,6 +102,24 @@ public class SubjectRepository : ISubjectRepository
         return id;
     }
 
+    /// <inheritdoc/>
+    public virtual async Task<bool> RenameSetupOwnerAsync(
+        Guid tenantId, Guid subjectId, string name, string username, CancellationToken ct)
+    {
+        await using var db = await Transactional.CreateAsync(ct);
+        return await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                if (await db.LockSetupOfAsync(tenantId, subjectId, token) is null)
+                    return false;
+
+                var change = await ApplyEditAsync(db, subjectId, new SubjectEdit(Name: name, Username: username), token);
+                await db.SaveChangesAsync(token);
+                return change is SubjectChange.Changed;
+            },
+            ct: ct);
+    }
+
     private async Task<Guid> StageSubjectAsync(NocturneDbContext db, NewSubject subject, CancellationToken ct)
     {
         var entity = new SubjectEntity
@@ -115,6 +133,7 @@ public class SubjectRepository : ISubjectRepository
             IsDemoSubject = subject.IsDemoSubject,
             ApprovalStatus = subject.ApprovalStatus,
             AccessRequestMessage = subject.AccessRequestMessage,
+            AccessRequestTenantId = subject.AccessRequestTenantId,
         };
         entity.SetEmail(subject.Email);
         if (subject.EmailConfirmedAt is { } confirmedAt)
@@ -728,15 +747,17 @@ public class SubjectRepository : ISubjectRepository
     /// </param>
     /// <param name="stopMadeByOn">Stages and saves the stop of what the subject made on the tenant it is given.</param>
     /// <param name="ct">The cancellation token.</param>
+    /// <param name="onlyPending">Answers <see cref="SubjectChange.NotFound"/> for a subject whose access request is not waiting.</param>
     /// <exception cref="InvalidOperationException">The repository is not over a unit.</exception>
     public async Task<SubjectDeletionOutcome> DeleteAsync(
-        Guid subjectId, bool evenLastOwner, Func<Guid, CancellationToken, Task> stopMadeByOn, CancellationToken ct)
+        Guid subjectId, bool evenLastOwner, Func<Guid, CancellationToken, Task> stopMadeByOn, CancellationToken ct,
+        bool onlyPending = false)
     {
         var db = (_unit ?? throw new InvalidOperationException(
             "A delete that stops what the subject made runs inside the commit of the unit that stages the stop.")).Context;
         await db.LockSubjectRowAsync(subjectId, ct);
         var entity = await db.Subjects.FirstOrDefaultAsync(s => s.Id == subjectId, ct);
-        if (entity is null)
+        if (entity is null || (onlyPending && entity.ApprovalStatus != nameof(ApprovalStatus.Pending)))
             return new SubjectDeletionOutcome(new SubjectChange.NotFound(), []);
 
         IReadOnlyList<LastOwnerTenant> leftWithoutOwner = [];
@@ -1551,6 +1572,7 @@ public class SubjectRepository : ISubjectRepository
         yield return db.AlertExcursionMutes.IgnoreQueryFilters().Where(m => m.TenantId == tenantId && subjectIds.Contains(m.SubjectId)).Select(m => m.Id);
         yield return db.MembershipRequests.IgnoreQueryFilters().Where(r => r.TenantId == tenantId && (subjectIds.Contains(r.SubjectId) || subjectIds.Contains(r.DecidedBySubjectId!.Value))).Select(r => r.Id);
         yield return db.ClientDevices.IgnoreQueryFilters().Where(d => d.TenantId == tenantId && subjectIds.Contains(d.SubjectId)).Select(d => d.Id);
+        yield return db.AppPushTokens.IgnoreQueryFilters().Where(t => t.TenantId == tenantId && subjectIds.Contains(t.SubjectId)).Select(t => t.Id);
         yield return db.OAuthDeviceCodes.IgnoreQueryFilters().Where(c => c.TenantId == tenantId && subjectIds.Contains(c.SubjectId!.Value)).Select(c => c.Id);
         yield return db.AlertInvites.IgnoreQueryFilters().Where(i => i.TenantId == tenantId && (subjectIds.Contains(i.CreatedBy) || subjectIds.Contains(i.UsedBy!.Value))).Select(i => i.Id);
         yield return db.AlertExcursionEvents.IgnoreQueryFilters().Where(e => e.TenantId == tenantId && e.ActorKind == AlertActorKind.Member && subjectIds.Contains(e.ActorId!.Value)).Select(e => e.Id);

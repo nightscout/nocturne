@@ -1068,13 +1068,19 @@ public class ConnectorFoodEntryRepository : IConnectorFoodEntryRepository
 
     /// <inheritdoc />
     public async Task<ConnectorFoodEntryPurge> PurgeSourceAsync(
-        string connectorSource, bool keepOut, CancellationToken ct = default)
+        string connectorSource, bool keepOut, DateTime? since = null, CancellationToken ct = default)
     {
         await using var db = await _contexts.CreateAsync(ct);
         return await db.ExecuteInTransactionJudgedByCommitAsync(async token =>
         {
             db.ChangeTracker.Clear();
             var source = db.ConnectorFoodEntries.Where(e => e.ConnectorSource == connectorSource);
+            if (since is { } from)
+            {
+                var consumedFrom = new DateTimeOffset(DateTime.SpecifyKind(from, DateTimeKind.Utc));
+                source = source.Where(e => e.ConsumedAt >= consumedFrom);
+            }
+
             var stored = await source.AsNoTracking()
                 .Select(e => new { e.Id, e.ExternalEntryId, e.Status })
                 .ToListAsync(token);

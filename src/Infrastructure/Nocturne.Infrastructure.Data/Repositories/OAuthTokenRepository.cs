@@ -49,10 +49,17 @@ public class OAuthTokenRepository : IOAuthTokenRepository
         _unit is null ? db.SaveChangesAsync(ct) : Task.CompletedTask;
 
     /// <inheritdoc/>
-    public virtual async Task StoreAuthorizationCodeAsync(NewAuthorizationCode code, CancellationToken ct)
+    public virtual async Task StoreAuthorizationCodeAsync(NewAuthorizationCode code, DateTime now, CancellationToken ct)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
+        var unused = await db.OAuthAuthorizationCodes
+            .Where(c => c.ClientEntityId == code.ClientEntityId && c.SubjectId == code.SubjectId
+                && c.RedeemedAt == null && c.ExpiresAt > now)
+            .ToListAsync(ct);
+        foreach (var older in unused)
+            older.ExpiresAt = now;
+
         db.OAuthAuthorizationCodes.Add(new OAuthAuthorizationCodeEntity
         {
             ClientEntityId = code.ClientEntityId,
@@ -75,6 +82,15 @@ public class OAuthTokenRepository : IOAuthTokenRepository
             .Where(c => c.CodeHash == codeHash && c.RedeemedAt == null && c.ExpiresAt > now)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.RedeemedAt, now), ct);
         return claimed == 1;
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task ExpireAuthorizationCodeAsync(string codeHash, DateTime now, CancellationToken ct)
+    {
+        await using var lease = await OpenAsync(ct);
+        await lease.Context.OAuthAuthorizationCodes
+            .Where(c => c.CodeHash == codeHash && c.RedeemedAt == null && c.ExpiresAt > now)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.ExpiresAt, now), ct);
     }
 
     /// <inheritdoc/>
@@ -188,6 +204,8 @@ public class OAuthTokenRepository : IOAuthTokenRepository
         return await db.ExecuteInTransactionJudgedByCommitAsync(
             async token =>
             {
+                var grantIds = await db.OAuthRefreshTokens.Where(t => t.Id == tokenId).Select(t => t.GrantId).ToArrayAsync(token);
+                await db.HoldGrantsAsync(grantIds, token);
                 var chain = await LockChainAsync(db, tokenId, token);
                 var ended = chain switch
                 {
@@ -195,11 +213,30 @@ public class OAuthTokenRepository : IOAuthTokenRepository
                     { ReplacementsAreUnused: true } => chain.Replacements.Select(r => r.Id).ToList(),
                     _ => new List<Guid>(),
                 };
-                return await db.OAuthRefreshTokens
+                var signedOut = await db.OAuthRefreshTokens
                     .Where(t => ended.Contains(t.Id) && t.RevokedAt == null)
                     .ExecuteUpdateAsync(s => s.SetProperty(t => t.RevokedAt, now), token) > 0;
+                if (!signedOut)
+                    return false;
+
+                await db.RemovePushTokensOfGrantsAsync(grantIds, token);
+                await db.SaveChangesAsync(token);
+                return true;
             },
             standsWithoutCheck: signedOut => !signedOut,
+            ct: ct);
+    }
+
+    /// <inheritdoc/>
+    public virtual async Task RemovePushTokensAsync(Guid tenantId, Guid grantId, CancellationToken ct)
+    {
+        await using var db = await OpenForTenantAsync(tenantId, ct);
+        await db.ExecuteInTransactionAsync(
+            async token =>
+            {
+                await db.RemovePushTokensOfGrantsAsync([grantId], token);
+                await db.SaveChangesAsync(token);
+            },
             ct: ct);
     }
 
@@ -345,6 +382,30 @@ public class OAuthTokenRepository : IOAuthTokenRepository
         }
 
         return tokens.Count;
+    }
+
+    /// <inheritdoc/>
+    /// <remarks>
+    /// Over a unit of work and by tracked rows, for the reasons <see cref="RevokeRefreshTokensOfGrantsAsync"/>
+    /// gives. An update rather than a delete, so two revokes at once do not fail on a row the other removed.
+    /// </remarks>
+    public virtual async Task ExpireUnusedCodesOfGrantsAsync(IReadOnlyCollection<Guid> grantIds, DateTime now, CancellationToken ct)
+    {
+        var db = (_unit ?? throw new InvalidOperationException(
+            "The codes of a grant are expired on the unit of work that changes the grant.")).Context;
+        if (grantIds.Count == 0)
+            return;
+
+        var ids = grantIds.ToList();
+        var codes = await db.OAuthAuthorizationCodes
+            .Where(c => c.RedeemedAt == null && c.ExpiresAt > now
+                && db.OAuthGrants.Any(g => ids.Contains(g.Id)
+                    && g.ClientEntityId == c.ClientEntityId && g.SubjectId == c.SubjectId))
+            .ToListAsync(ct);
+        foreach (var code in codes)
+        {
+            code.ExpiresAt = now;
+        }
     }
 
     /// <inheritdoc/>

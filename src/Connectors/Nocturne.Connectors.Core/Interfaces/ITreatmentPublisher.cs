@@ -259,17 +259,18 @@ public interface ITreatmentPublisher
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Soft-deletes the doses or carbs of <paramref name="type"/> that <paramref name="source"/> deleted
+    /// Soft-deletes the records of <paramref name="type"/> that <paramref name="source"/> deleted
     /// (<see cref="ISyncKeyedRepository{T}.WithdrawUneditedAsync"/>), as a system sweep, so a person's change stays and
-    /// the source can publish them again. The documents that Nightscout holds from write-back go with them.
+    /// the source can publish them again. The documents that Nightscout holds from write-back go with them, and so does what
+    /// a pump suspend or resume did to the pump suspensions, but for a suspension a person changed.
     /// </summary>
-    /// <param name="type">Boluses, carb intakes or basal injections.</param>
+    /// <param name="type">Boluses, carb intakes, basal injections, BG checks, notes or device events.</param>
     /// <param name="source">The connector data source the records were written under.</param>
     /// <param name="keys">The keys of the records.</param>
     /// <param name="cancellationToken">Stops the write.</param>
     /// <returns>How many rows were deleted. A failure of the store is thrown.</returns>
-    /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is none of the three.</exception>
-    Task<int> WithdrawDosesAsync(
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="type"/> is none of these.</exception>
+    Task<int> WithdrawTreatmentsAsync(
         SyncDataType type,
         string source,
         IReadOnlySet<string> keys,
@@ -362,6 +363,14 @@ public interface ITreatmentPublisher
         IReadOnlyCollection<string> legacyIds,
         CancellationToken cancellationToken = default);
 
+    /// <inheritdoc cref="Nocturne.Core.Contracts.V4.Repositories.ICarbIntakeRepository.GetDeletedByPersonAsync"/>
+    Task<IReadOnlyList<DeletedCarbs>> GetDeletedCarbIntakesAsync(
+        string source,
+        DateTime from,
+        DateTime to,
+        TimeSpan sameMeal,
+        CancellationToken cancellationToken = default);
+
     /// <inheritdoc cref="IFingerprintedLegacyKeys.GetHeldLegacyIdsAsync"/>
     Task<HeldLegacyIds> GetHeldCarbIntakeIdsAsync(
         IReadOnlyCollection<string> legacyIds,
@@ -414,4 +423,23 @@ public interface ITreatmentPublisher
         string source,
         IReadOnlySet<string> legacyIds,
         CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Copies every patient insulin of an instance this tenant mirrors
+    /// (<see cref="Nocturne.Core.Contracts.V4.Repositories.IPatientInsulinRepository.MirrorAsync"/>). A publish of
+    /// boluses or basal injections adds the insulins it names, so this comes before them.
+    /// </summary>
+    /// <param name="insulins">The insulins, each with the id it has on that instance.</param>
+    /// <param name="copiedBefore">The ids an earlier publish copied.</param>
+    /// <param name="source">The connector data source.</param>
+    /// <param name="cancellationToken">Cancels the write.</param>
+    /// <returns>What the tenant holds now, or null when the store failed.</returns>
+    Task<MirroredRows?> MirrorPatientInsulinsAsync(
+        IReadOnlyList<PatientInsulin> insulins,
+        IReadOnlyCollection<Guid> copiedBefore,
+        string source,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>Whether the tenant has any patient insulin.</summary>
+    Task<bool> HasPatientInsulinsAsync(CancellationToken cancellationToken = default);
 }

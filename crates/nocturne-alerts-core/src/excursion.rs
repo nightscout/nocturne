@@ -14,6 +14,7 @@ use crate::lifecycle::{self, ActOutcome, Action, GapOutcome, Lifecycle, Open, Re
 use crate::long_gap::{Arrival, Judged};
 use crate::renotify::Renotify;
 use crate::supersession::Supersession;
+use crate::through_doubt::{Rest, ThroughDoubt};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
@@ -120,6 +121,9 @@ pub struct Transition {
     /// An opening while the rule is silent (engine-semantics.md §6.5.6),
     /// which is settled without sending.
     pub silent: bool,
+    /// A doubt alone opened it with the answer the last one had
+    /// (engine-semantics.md §6.6), so it is settled without sending.
+    pub answer_kept: bool,
 }
 
 impl Transition {
@@ -129,10 +133,12 @@ impl Transition {
             excursion: None,
             close_reason: None,
             silent: false,
+            answer_kept: false,
         }
     }
 
-    /// `{type, excursion_ordinal?, close_reason?, silent?}`; the ordinal names
+    /// `{type, excursion_ordinal?, close_reason?, silent?,
+    /// answer_kept?}`; the ordinal names
     /// the excursion the transition involved, which a close has already
     /// cleared from the state.
     #[must_use]
@@ -147,6 +153,9 @@ impl Transition {
         }
         if self.silent {
             o.insert("silent".into(), true.into());
+        }
+        if self.answer_kept {
+            o.insert("answer_kept".into(), true.into());
         }
         Value::Object(o)
     }
@@ -178,6 +187,9 @@ pub struct TrackerState {
     /// The open excursion's acknowledgement and snooze (engine-semantics.md
     /// §6.5); empty while no excursion is open.
     pub lifecycle: Lifecycle,
+    /// Whether an answer can outlast a temporary basal (engine-semantics.md
+    /// §6.6); `None` for a rule that does not leave a doubt aside.
+    pub through_doubt: Option<ThroughDoubt>,
 }
 
 impl TrackerState {
@@ -200,6 +212,7 @@ impl TrackerState {
             awaiting_rearm: false,
             held_since: None,
             lifecycle: Lifecycle::default(),
+            through_doubt: None,
         }
     }
 
@@ -299,6 +312,7 @@ impl TrackerState {
             awaiting_rearm: false,
             held_since: None,
             lifecycle: Lifecycle::default(),
+            through_doubt: None,
         }
     }
 
@@ -360,6 +374,10 @@ impl ExcursionTracker {
         if state.open().is_none() {
             state.lifecycle = Lifecycle::default();
         }
+        let is_open = state.active_excursion.is_some();
+        state.through_doubt = state
+            .through_doubt
+            .filter(|record| record.answer.is_some() != is_open);
         state.last_excursion = state
             .last_excursion
             .max(state.active_excursion.unwrap_or(0));
@@ -396,8 +414,24 @@ impl ExcursionTracker {
     /// `now` whatever the transition. `auto_resolve_met` is the rule's
     /// auto-resolve tree this evaluation, read only while the rule awaits
     /// re-arm (§6.3); a rule without one passes false.
-    /// The root is known, or read as known: the hold, if any, is over.
+    /// The root is known, or read as known: the hold, if any, is over. With no
+    /// rule to check it, [`TrackerState::through_doubt`] is dropped.
     pub fn process_evaluation(
+        &mut self,
+        rule_id: Uuid,
+        condition_met: bool,
+        auto_resolve_met: bool,
+        now: DateTime<Utc>,
+    ) -> Transition {
+        if let Some(state) = self.states.get_mut(&rule_id) {
+            state.through_doubt = None;
+        }
+        self.advance(rule_id, condition_met, auto_resolve_met, now)
+    }
+
+    /// [`ExcursionTracker::process_evaluation`] of a rule whose
+    /// `through_doubt` is checked.
+    pub(crate) fn advance(
         &mut self,
         rule_id: Uuid,
         condition_met: bool,
@@ -484,6 +518,7 @@ impl ExcursionTracker {
         let Some(state) = self.states.get_mut(&rule_id) else {
             return Transition::none();
         };
+        state.through_doubt = None;
         let Some(excursion) = state.active_excursion else {
             return Transition::none();
         };
@@ -499,13 +534,15 @@ impl ExcursionTracker {
             excursion: Some(excursion),
             close_reason: Some(reason),
             silent: false,
+            answer_kept: false,
         }
     }
 
     /// Applies a lifecycle action to the rule's open excursion
     /// (engine-semantics.md §6.5), reading the rule's `renotify`. Only the
-    /// lifecycle changes: the state machine's fields, `updated_at` among them,
-    /// are left as they are. A rule with no excursion open refuses it.
+    /// lifecycle changes, and the glucose the answer is to in
+    /// [`TrackerState::through_doubt`]: the state machine's fields,
+    /// `updated_at` among them, are left as they are. A rule with no excursion open refuses it.
     pub fn act(
         &mut self,
         rule_id: Uuid,
@@ -524,7 +561,109 @@ impl ExcursionTracker {
             );
         };
         let open = state.open();
-        lifecycle::act(&mut state.lifecycle, open, rule_id, action, renotify, now)
+        let outcome = lifecycle::act(&mut state.lifecycle, open, rule_id, action, renotify, now);
+        if matches!(outcome, ActOutcome::Acknowledged | ActOutcome::Snoozed) {
+            state.through_doubt = state.through_doubt.map(|d| d.answered(now));
+        }
+        outcome
+    }
+
+    /// Whether an answer waits for a doubt to open the rule's next excursion
+    /// (engine-semantics.md §6.6).
+    pub(crate) fn keeps_answer(&self, rule_id: Uuid) -> bool {
+        self.states
+            .get(&rule_id)
+            .and_then(|s| s.through_doubt)
+            .is_some_and(|d| d.answer.is_some())
+    }
+
+    /// Checks the record of an answered excursion, open or closed, before the
+    /// tracker advances (engine-semantics.md §6.6). `rest` is `None` for a rule
+    /// that leaves no doubt aside, which has no record; `over` says that the
+    /// auto-resolve tree found a closed one over.
+    pub(crate) fn check_answer(
+        &mut self,
+        rule_id: Uuid,
+        rest: Option<&Rest>,
+        over: bool,
+        arrivals: &[Arrival],
+        now: DateTime<Utc>,
+    ) {
+        let Some(state) = self.states.get_mut(&rule_id) else {
+            return;
+        };
+        let (Some(record), Some(rest)) = (state.through_doubt, rest) else {
+            let is_answered = state.open().is_some() && state.lifecycle.is_answered();
+            state.through_doubt = rest
+                .filter(|_| is_answered)
+                .and_then(|rest| rest.record_late(now));
+            return;
+        };
+        state.through_doubt = match record.answer {
+            None if !state.lifecycle.is_answered() => Some(record),
+            None => Some(record.check(rest, &state.lifecycle, arrivals, now)),
+            Some(answer) => {
+                let snooze_over = answer.acknowledged_at.is_none()
+                    && answer.snoozed_until.is_none_or(|until| until <= now);
+                Some(record.check(rest, &answer, arrivals, now))
+                    .filter(|d| d.holds() && !over && !snooze_over)
+            }
+        };
+    }
+
+    /// Gives an excursion that `transition` opened the answer the last one
+    /// had, when a doubt alone opened it, and else none.
+    pub(crate) fn keep_answer(
+        &mut self,
+        rule_id: Uuid,
+        mut transition: Transition,
+        by_doubt_alone: bool,
+    ) -> Transition {
+        if transition.kind != TransitionType::ExcursionOpened {
+            return transition;
+        }
+        let Some(state) = self.states.get_mut(&rule_id) else {
+            return transition;
+        };
+        let record = state.through_doubt.filter(|_| by_doubt_alone);
+        if let Some(lifecycle) = record.and_then(|d| d.reopened()) {
+            state.lifecycle = lifecycle;
+            transition.answer_kept = true;
+        }
+        state.through_doubt = record.map(ThroughDoubt::taken);
+        transition
+    }
+
+    /// Ends the answer to an open excursion whose glucose got worse, on an
+    /// evaluation whose root is true or read as true.
+    pub(crate) fn end_worse(
+        &mut self,
+        rule_id: Uuid,
+        renotify: Option<&Renotify>,
+        now: DateTime<Utc>,
+    ) -> Option<GapOutcome> {
+        self.states
+            .get_mut(&rule_id)
+            .filter(|s| s.open().is_some() && s.lifecycle.is_answered())
+            .filter(|s| s.through_doubt.is_some_and(|d| d.is_worse()))
+            .map(|s| s.lifecycle.end_answer(renotify, now))
+    }
+
+    /// The record afresh, while the open excursion is unanswered.
+    pub(crate) fn record_unanswered(
+        &mut self,
+        rule_id: Uuid,
+        rest: &Rest,
+        arrivals: &[Arrival],
+        now: DateTime<Utc>,
+    ) {
+        if let Some(state) = self
+            .states
+            .get_mut(&rule_id)
+            .filter(|s| s.open().is_some() && !s.lifecycle.is_answered())
+        {
+            state.through_doubt = rest.record(state.through_doubt, arrivals, now);
+        }
     }
 
     /// Starts the repeat clock of an excursion `transition` opened, unless it
@@ -539,6 +678,7 @@ impl ExcursionTracker {
     ) {
         if transition.kind != TransitionType::ExcursionOpened
             || transition.silent
+            || transition.answer_kept
             || renotify.is_none()
         {
             return;
@@ -662,6 +802,7 @@ fn open_excursion(state: &mut TrackerState) -> Transition {
         excursion: Some(ordinal),
         close_reason: None,
         silent: false,
+        answer_kept: false,
     }
 }
 
@@ -672,6 +813,7 @@ fn handle_active(state: &mut TrackerState, condition_met: bool, now: DateTime<Ut
             excursion: state.active_excursion,
             close_reason: None,
             silent: false,
+            answer_kept: false,
         };
     }
     state.state = TrackerStateKind::Hysteresis;
@@ -681,6 +823,7 @@ fn handle_active(state: &mut TrackerState, condition_met: bool, now: DateTime<Ut
         excursion: state.active_excursion,
         close_reason: None,
         silent: false,
+        answer_kept: false,
     }
 }
 
@@ -700,6 +843,7 @@ fn handle_hysteresis(
             excursion: state.active_excursion,
             close_reason: None,
             silent: false,
+            answer_kept: false,
         };
     }
 
@@ -728,12 +872,17 @@ fn close_from_hysteresis(state: &mut TrackerState) -> Transition {
     state.active_excursion = None;
     state.hysteresis_started_at = None;
     state.awaiting_rearm = false;
+    state.through_doubt = state
+        .through_doubt
+        .filter(|_| reason == CloseReason::Hysteresis)
+        .and_then(|d| d.closed(state.lifecycle));
     state.lifecycle = Lifecycle::default();
     Transition {
         kind: TransitionType::ExcursionClosed,
         excursion,
         close_reason: Some(reason),
         silent: false,
+        answer_kept: false,
     }
 }
 

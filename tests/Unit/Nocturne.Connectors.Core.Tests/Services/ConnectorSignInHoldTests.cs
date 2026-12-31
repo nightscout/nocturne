@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 using FluentAssertions;
 using Microsoft.Extensions.Time.Testing;
@@ -34,12 +36,17 @@ public class ConnectorSignInHoldTests
 
         [ConnectorProperty(ConnectorPropertyKey.RefreshToken, Secret = true)]
         public string? RefreshToken { get; set; } = "rotated-by-the-connector";
+
+        public bool Renamed { get; init; }
+
+        public override bool HoldsTokenOfAnotherUsername => Renamed;
     }
 
     [Theory]
     [InlineData(ConnectorSyncReason.SignInCredentialsRefused)]
     [InlineData(ConnectorSyncReason.SignInSecretRefused)]
     [InlineData(ConnectorSyncReason.SignInWrongServer)]
+    [InlineData(ConnectorSyncReason.GlookoTwoFactorRequired)]
     public async Task ARefusal_HoldsForGood_AlsoInAnotherProcess(ConnectorSyncReason reason)
     {
         var stored = new StoredSignInHolds(_clock);
@@ -48,7 +55,21 @@ public class ConnectorSignInHoldTests
         _clock.Advance(TimeSpan.FromDays(400));
 
         (await stored.Open().FindAsync(new HeldConfiguration(), default))
-            .Should().Be(new SignInHold(reason, InForce: true));
+            .Should().Be(new SignInHold(reason, InForce: true, AwaitsPerson: true));
+    }
+
+    /// <summary>A CAPTCHA answers the old password under a new username, which must not go out on each scheduled run.</summary>
+    [Fact]
+    public async Task ASignInThatOnlyANewOneHelps_HoldsAfterAChangeOfTheUsername_UntilItIsSignedInAgain()
+    {
+        var stored = new StoredSignInHolds(_clock);
+
+        (await stored.Open().StartIfRefusedAsync(
+            new HeldConfiguration { Renamed = true }, ConnectorSyncReason.SignInReconnectRequired, earlier: null)).Should().BeTrue();
+
+        (await stored.Open().FindAsync(new HeldConfiguration { Renamed = true }, default))
+            .Should().Be(new SignInHold(ConnectorSyncReason.SignInReconnectRequired, InForce: true, AwaitsPerson: true));
+        (await stored.Open().FindAsync(new HeldConfiguration(), default)).Should().BeNull();
     }
 
     /// <summary>Written out member by member, so a new reason is judged here before it holds anything.</summary>
@@ -61,6 +82,7 @@ public class ConnectorSignInHoldTests
             ConnectorSyncReason.SignInSecretRefused,
             ConnectorSyncReason.SignInWrongServer,
             ConnectorSyncReason.SignInAccountLocked,
+            ConnectorSyncReason.GlookoTwoFactorRequired,
         ];
 
         foreach (var reason in Enum.GetValues<ConnectorSyncReason>().Except(refusals).Cast<ConnectorSyncReason?>().Append(null))
@@ -70,6 +92,22 @@ public class ConnectorSignInHoldTests
             (await stored.Open().StartIfRefusedAsync(new HeldConfiguration(), reason, earlier: null)).Should().BeFalse($"{reason}");
             stored.Rows.Should().BeEmpty($"{reason}");
         }
+    }
+
+    /// <summary>A hold outlives an upgrade, so the credentials it was stored for have to read the same after one.</summary>
+    [Fact]
+    public async Task TheStoredFormOfTheCredentials_DoesNotChange()
+    {
+        const string signIn =
+            """{"Password":"hunter2","Region":"EU","Server":"US","Url":"https://one.example.com","Username":"someone@example.com"}""";
+        var fingerprint = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(signIn)));
+        var stored = new StoredSignInHolds(_clock);
+
+        await stored.Open().StartIfRefusedAsync(
+            new HeldConfiguration(), ConnectorSyncReason.SignInCredentialsRefused, earlier: null);
+
+        var cipher = Convert.FromBase64String(stored.Rows["Held"]["signIn"]!.GetValue<string>());
+        Encoding.UTF8.GetString(cipher).Should().EndWith(fingerprint);
     }
 
     public static TheoryData<string, Action<object>> OtherCredentials() => new()
@@ -120,11 +158,11 @@ public class ConnectorSignInHoldTests
 
         _clock.Advance(TimeSpan.FromSeconds(1));
         var over = await stored.Open().FindAsync(config, default);
-        over.Should().Be(new SignInHold(ConnectorSyncReason.SignInAccountLocked, InForce: false));
+        over.Should().Be(new SignInHold(ConnectorSyncReason.SignInAccountLocked, InForce: false, AwaitsPerson: false));
 
         await stored.Open().StartIfRefusedAsync(config, ConnectorSyncReason.SignInAccountLocked, over);
         _clock.Advance(TimeSpan.FromDays(400));
-        (await stored.Open().FindAsync(config, default))!.InForce.Should().BeTrue();
+        (await stored.Open().FindAsync(config, default)).Should().BeEquivalentTo(new { InForce = true, AwaitsPerson = true });
     }
 
     [ConnectorRegistration("Doubtful", "doubtful-connector", "DOUBTFUL", "ConnectSource.Nightscout", Manufacturer = null, Relay = false, RefusalIsUnproven = true)]
@@ -144,7 +182,7 @@ public class ConnectorSignInHoldTests
 
         await stored.Open().StartIfRefusedAsync(config, ConnectorSyncReason.SignInCredentialsRefused, over);
         _clock.Advance(TimeSpan.FromDays(400));
-        (await stored.Open().FindAsync(config, default))!.InForce.Should().BeTrue();
+        (await stored.Open().FindAsync(config, default)).Should().BeEquivalentTo(new { InForce = true, AwaitsPerson = true });
     }
 
     [Fact]
@@ -155,7 +193,7 @@ public class ConnectorSignInHoldTests
 
         await stored.Open().StartIfRefusedAsync(
             config, ConnectorSyncReason.SignInCredentialsRefused,
-            new SignInHold(ConnectorSyncReason.SignInAccountLocked, InForce: false));
+            new SignInHold(ConnectorSyncReason.SignInAccountLocked, InForce: false, AwaitsPerson: false));
 
         _clock.Advance(TimeSpan.FromDays(400));
         (await stored.Open().FindAsync(config, default))!.InForce.Should().BeTrue();

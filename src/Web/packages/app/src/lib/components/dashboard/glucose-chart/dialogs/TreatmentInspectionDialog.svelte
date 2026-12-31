@@ -15,8 +15,9 @@
     formatShortDate,
     time,
   } from "#lib/utils/formatting.js";
+  import { extendedPartInBasalText } from "#lib/utils/extended-bolus-text.svelte.js";
   import { getDataSourceDisplayName } from "#lib/utils/data-source-display.svelte.js";
-  import { entrySummary } from "#lib/utils/entry-summary.svelte.js";
+  import { entryDetails, entryLabel, entrySummary } from "#lib/utils/entry-summary.svelte.js";
   import type { BolusCalculation } from "#lib/api/index.js";
   import type { MealPeriod } from "@nocturne/charts/core";
   import { CalculationType } from "#lib/api/index.js";
@@ -31,6 +32,8 @@
   import type { GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
   import InspectionFooter from "./InspectionFooter.svelte";
 
+  const sourceOf = ({ data }: EntryRecord) => data.dataSource ?? data.device;
+
   interface Props {
     glucoseUnits?: GlucoseUnits;
     open: boolean;
@@ -38,20 +41,24 @@
     bolusInsulin?: number;
     bolusType?: string;
     bolusDataSource?: string;
+    /** The basal area shows when the extended part of the bolus was given. */
+    extendedPartInBasal?: boolean;
     carbGrams?: number;
     carbLabel?: string;
     carbMealPeriod?: MealPeriod;
     carbDataSource?: string;
+    /** The entry to show, whatever its kind, in place of the doses and carbs near a time. */
     entry?: EntryRecord | null;
     correlatedRecords?: EntryRecord[];
     iob?: number;
-    noInsulinActionTime?: boolean;
+    iobMissingSettings?: readonly MissingTherapySetting[];
     cob?: number;
     cobMissingSettings?: readonly MissingTherapySetting[];
     glucoseValue?: number;
     /** The side of the sensor's range the reading was past, so the value is a stand-in. */
     outsideSensorRange?: string;
-    glucoseData: {
+    /** The readings around the entry; no chart without them. */
+    glucoseData?: {
       time: Date;
       sgv: number;
       color: string;
@@ -59,9 +66,9 @@
       outsideSensorRange?: string;
     }[];
     /** Null while the person's are not known. */
-    thresholds: GlucoseThresholds | null;
-    hasGlucoseContext: boolean;
-    hasDeliveryContext: boolean;
+    thresholds?: GlucoseThresholds | null;
+    hasGlucoseContext?: boolean;
+    hasDeliveryContext?: boolean;
     onClose: () => void;
     onNavigateGlucose?: () => void;
     onNavigateDelivery?: () => void;
@@ -71,25 +78,26 @@
   let {
     open = $bindable(),
     timestamp,
-    bolusInsulin,
-    bolusType,
-    bolusDataSource,
-    carbGrams,
+    entry,
+    bolusInsulin = entry?.kind === "bolus" ? entry.data.insulin : undefined,
+    bolusType = entry?.kind === "bolus" ? entry.data.bolusType : undefined,
+    bolusDataSource = entry?.kind === "bolus" ? sourceOf(entry) : undefined,
+    extendedPartInBasal = false,
+    carbGrams = entry?.kind === "carbs" ? entry.data.carbs : undefined,
     carbLabel,
     carbMealPeriod,
-    carbDataSource,
-    entry: _entry,
+    carbDataSource = entry?.kind === "carbs" ? sourceOf(entry) : undefined,
     correlatedRecords,
     iob,
-    noInsulinActionTime = false,
+    iobMissingSettings = [],
     cob,
     cobMissingSettings = [],
     glucoseValue,
     outsideSensorRange,
     glucoseData,
-    thresholds,
-    hasGlucoseContext,
-    hasDeliveryContext,
+    thresholds = null,
+    hasGlucoseContext = false,
+    hasDeliveryContext = false,
     onClose,
     onNavigateGlucose,
     onNavigateDelivery,
@@ -100,6 +108,11 @@
   const zone = getRecordZone();
 
   const bolusSourceName = $derived(getDataSourceDisplayName(bolusDataSource));
+  /** The entry, when it has neither a dose nor carbs to head the dialog. */
+  const plainEntry = $derived(bolusInsulin == null && carbGrams == null ? entry : null);
+  const plainSourceName = $derived(
+    plainEntry ? getDataSourceDisplayName(sourceOf(plainEntry)) : null
+  );
   const carbName = $derived(carbMarkerName({ label: carbLabel, mealPeriod: carbMealPeriod }));
   const carbSourceName = $derived(getDataSourceDisplayName(carbDataSource));
   // Show a single "Source" row if both come from the same source, otherwise per-treatment sources
@@ -110,7 +123,7 @@
   let bolusCalc: BolusCalculation | null = $state(null);
 
   const aps = useApsPrediction(
-    () => open,
+    () => open && glucoseData != null,
     () => timestamp
   );
 
@@ -153,17 +166,26 @@
     }
   });
 
+  /** Whether a calculation was made for the entry shown: one near its time can be for another dose. */
+  function isOfEntry(calculation: BolusCalculation, of: EntryRecord): boolean {
+    if (of.kind === "bolus" && of.data.bolusCalculationId) {
+      return calculation.id === of.data.bolusCalculationId;
+    }
+    const { correlationId } = of.data;
+    return !!correlationId && calculation.correlationId === correlationId;
+  }
+
   // Fetch the bolus calculation behind the treatment on open
   $effect(() => {
-    if (!open) return;
     bolusCalc = null;
+    if (!open || plainEntry) return;
     let cancelled = false;
     const { from, to } = inspectionSearchWindow(timestamp);
-    getBolusCalculations({ from, to, limit: 1, sort: "timestamp_desc" })
+    getBolusCalculations({ from, to, limit: entry ? 100 : 1, sort: "timestamp_desc" })
       .then((result) => {
-        if (!cancelled && result?.data?.length) {
-          bolusCalc = result.data[0];
-        }
+        if (cancelled) return;
+        const found = result?.data ?? [];
+        bolusCalc = (entry ? found.find((one) => isOfEntry(one, entry)) : found[0]) ?? null;
       })
       .catch(() => {
         /* Bolus calculation data is optional */
@@ -189,6 +211,11 @@
             {formatCarbDisplay(carbGrams)}g{carbName ? ` ${carbName}` : " carbs"}
           </Badge>
         {/if}
+        {#if plainEntry}
+          <Badge variant={ENTRY_CATEGORIES[plainEntry.kind].badge}>
+            {entryCategoryName(plainEntry.kind)}
+          </Badge>
+        {/if}
       </Dialog.Title>
       <Dialog.Description>
         {time(timestamp, { seconds: true, timeZone: zone.current })}
@@ -197,18 +224,28 @@
         {#if treatmentSummary}
           <span class="block text-xs mt-1">{treatmentSummary}</span>
         {/if}
+        {#if plainEntry}
+          <span class="block mt-1 text-foreground">{entryLabel(plainEntry)}</span>
+          {#if entryDetails(plainEntry)}
+            <span class="block text-xs mt-1">{entryDetails(plainEntry)}</span>
+          {/if}
+        {/if}
+        {#if extendedPartInBasal}
+          <span class="block text-xs mt-1">{extendedPartInBasalText()}</span>
+        {/if}
       </Dialog.Description>
     </Dialog.Header>
 
     <!-- Context row: IOB, COB, glucose, source -->
     {#if
       iob != null ||
-      noInsulinActionTime ||
+      iobMissingSettings.length > 0 ||
       cob != null ||
       cobMissingSettings.length > 0 ||
       glucoseValue != null ||
       bolusSourceName ||
-      carbSourceName
+      carbSourceName ||
+      plainSourceName
     }
       <div class="grid grid-cols-2 gap-x-4 gap-y-2 text-sm py-3">
         {#if glucoseValue != null}
@@ -224,9 +261,9 @@
         {#if iob != null}
           <span class="text-muted-foreground">IOB</span>
           <span class="font-medium">{iob.toFixed(1)} U</span>
-        {:else if noInsulinActionTime}
+        {:else if iobMissingSettings.length > 0}
           <span class="text-muted-foreground">IOB</span>
-          <span class="font-medium">{missingSettingLabels(["insulin_action_time"])}</span>
+          <span class="font-medium">{missingSettingLabels(iobMissingSettings)}</span>
         {/if}
 
         {#if cob != null && cob > 0}
@@ -239,9 +276,9 @@
           </span>
         {/if}
 
-        {#if unifiedSourceName}
+        {#if plainSourceName ?? unifiedSourceName}
           <span class="text-muted-foreground">Source</span>
-          <span class="font-medium">{unifiedSourceName}</span>
+          <span class="font-medium">{plainSourceName ?? unifiedSourceName}</span>
         {:else}
           {#if bolusSourceName}
             <span class="text-muted-foreground">Bolus source</span>
@@ -337,16 +374,18 @@
       </div>
     {/if}
 
-    <InspectionChart
-      {glucoseUnits}
-      {glucoseData}
-      centerTime={timestamp}
-      predictionData={aps.predictionData}
-      {thresholds}
-      beforeMs={15 * 60 * 1000}
-      afterMs={3 * 60 * 60 * 1000}
-      label={chartLabel}
-    />
+    {#if glucoseData}
+      <InspectionChart
+        {glucoseUnits}
+        {glucoseData}
+        centerTime={timestamp}
+        predictionData={aps.predictionData}
+        {thresholds}
+        beforeMs={15 * 60 * 1000}
+        afterMs={3 * 60 * 60 * 1000}
+        label={chartLabel}
+      />
+    {/if}
 
     <!-- Related entries (conditional) -->
     {#if correlatedRecords && correlatedRecords.length > 0}

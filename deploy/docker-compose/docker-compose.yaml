@@ -56,6 +56,7 @@ services:
       INSTANCE_KEY: "${INSTANCE_KEY}"
       DATA_PROTECTION_KEY: "${DATA_PROTECTION_KEY}"
       Telemetry__PageCounts__Enabled: "${PAGE_COUNTS_ENABLED}"
+      NOCTURNE_INSTALL_TYPE: "${NOCTURNE_INSTALL_TYPE}"
       DbSize__DataPath: "/var/lib/nocturne-disk-probe"
       OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT}"
       OTEL_EXPORTER_OTLP_PROTOCOL: "${OTEL_EXPORTER_OTLP_PROTOCOL}"
@@ -159,61 +160,97 @@ services:
       REVERSEPROXY__ROUTES__route2__TRANSFORMS__0__X-Forwarded: "Off"
       REVERSEPROXY__ROUTES__route2__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
       REVERSEPROXY__ROUTES__route2__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
-      REVERSEPROXY__ROUTES__route3__MATCH__PATH: "/api/auth/platform-access/{**catch-all}"
+      REVERSEPROXY__ROUTES__route3__MATCH__PATH: "/api/v1/{**catch-all}"
+      REVERSEPROXY__ROUTES__route3__MATCH__HEADERS__0__NAME: "Cookie"
+      REVERSEPROXY__ROUTES__route3__MATCH__HEADERS__0__MODE: "NotExists"
+      REVERSEPROXY__ROUTES__route3__MATCH__HEADERS__0__ISCASESENSITIVE: "False"
       REVERSEPROXY__ROUTES__route3__CLUSTERID: "cluster_nocturne-api"
       REVERSEPROXY__ROUTES__route3__TRANSFORMS__0__X-Forwarded: "Off"
       REVERSEPROXY__ROUTES__route3__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
       REVERSEPROXY__ROUTES__route3__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
-      REVERSEPROXY__ROUTES__route4__MATCH__PATH: "/api/auth/platform-access"
+      REVERSEPROXY__ROUTES__route3__TRANSFORMS__2__RequestHeaderRemove: "X-Instance-Key"
+      REVERSEPROXY__ROUTES__route3__TRANSFORMS__3__RequestHeaderRemove: "X-Instance-Service"
+      REVERSEPROXY__ROUTES__route3__TRANSFORMS__4__RequestHeaderRemove: "X-Nocturne-Client-Ip"
+      REVERSEPROXY__ROUTES__route3__TRANSFORMS__5__RequestHeaderRemove: "X-Nocturne-Client-Ip-Signature"
+      REVERSEPROXY__ROUTES__route4__MATCH__PATH: "/api/v2/{**catch-all}"
+      REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__NAME: "Cookie"
+      REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__MODE: "NotExists"
+      REVERSEPROXY__ROUTES__route4__MATCH__HEADERS__0__ISCASESENSITIVE: "False"
       REVERSEPROXY__ROUTES__route4__CLUSTERID: "cluster_nocturne-api"
       REVERSEPROXY__ROUTES__route4__TRANSFORMS__0__X-Forwarded: "Off"
       REVERSEPROXY__ROUTES__route4__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
       REVERSEPROXY__ROUTES__route4__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
-      REVERSEPROXY__ROUTES__route5__MATCH__PATH: "/api/{**catch-all}"
-      REVERSEPROXY__ROUTES__route5__CLUSTERID: "cluster_nocturne-web"
+      REVERSEPROXY__ROUTES__route4__TRANSFORMS__2__RequestHeaderRemove: "X-Instance-Key"
+      REVERSEPROXY__ROUTES__route4__TRANSFORMS__3__RequestHeaderRemove: "X-Instance-Service"
+      REVERSEPROXY__ROUTES__route4__TRANSFORMS__4__RequestHeaderRemove: "X-Nocturne-Client-Ip"
+      REVERSEPROXY__ROUTES__route4__TRANSFORMS__5__RequestHeaderRemove: "X-Nocturne-Client-Ip-Signature"
+      REVERSEPROXY__ROUTES__route5__MATCH__PATH: "/api/v3/{**catch-all}"
+      REVERSEPROXY__ROUTES__route5__MATCH__HEADERS__0__NAME: "Cookie"
+      REVERSEPROXY__ROUTES__route5__MATCH__HEADERS__0__MODE: "NotExists"
+      REVERSEPROXY__ROUTES__route5__MATCH__HEADERS__0__ISCASESENSITIVE: "False"
+      REVERSEPROXY__ROUTES__route5__CLUSTERID: "cluster_nocturne-api"
       REVERSEPROXY__ROUTES__route5__TRANSFORMS__0__X-Forwarded: "Off"
       REVERSEPROXY__ROUTES__route5__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
       REVERSEPROXY__ROUTES__route5__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
-      REVERSEPROXY__ROUTES__route6__MATCH__PATH: "/auth/bot/{**catch-all}"
-      REVERSEPROXY__ROUTES__route6__CLUSTERID: "cluster_nocturne-web"
+      REVERSEPROXY__ROUTES__route5__TRANSFORMS__2__RequestHeaderRemove: "X-Instance-Key"
+      REVERSEPROXY__ROUTES__route5__TRANSFORMS__3__RequestHeaderRemove: "X-Instance-Service"
+      REVERSEPROXY__ROUTES__route5__TRANSFORMS__4__RequestHeaderRemove: "X-Nocturne-Client-Ip"
+      REVERSEPROXY__ROUTES__route5__TRANSFORMS__5__RequestHeaderRemove: "X-Nocturne-Client-Ip-Signature"
+      REVERSEPROXY__ROUTES__route6__MATCH__PATH: "/api/auth/platform-access/{**catch-all}"
+      REVERSEPROXY__ROUTES__route6__CLUSTERID: "cluster_nocturne-api"
       REVERSEPROXY__ROUTES__route6__TRANSFORMS__0__X-Forwarded: "Off"
       REVERSEPROXY__ROUTES__route6__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
       REVERSEPROXY__ROUTES__route6__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
-      REVERSEPROXY__ROUTES__route7__MATCH__PATH: "/scalar"
+      REVERSEPROXY__ROUTES__route7__MATCH__PATH: "/api/auth/platform-access"
       REVERSEPROXY__ROUTES__route7__CLUSTERID: "cluster_nocturne-api"
       REVERSEPROXY__ROUTES__route7__TRANSFORMS__0__X-Forwarded: "Off"
       REVERSEPROXY__ROUTES__route7__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
       REVERSEPROXY__ROUTES__route7__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
-      REVERSEPROXY__ROUTES__route8__MATCH__PATH: "/scalar/{**catch-all}"
-      REVERSEPROXY__ROUTES__route8__CLUSTERID: "cluster_nocturne-api"
+      REVERSEPROXY__ROUTES__route8__MATCH__PATH: "/api/{**catch-all}"
+      REVERSEPROXY__ROUTES__route8__CLUSTERID: "cluster_nocturne-web"
       REVERSEPROXY__ROUTES__route8__TRANSFORMS__0__X-Forwarded: "Off"
       REVERSEPROXY__ROUTES__route8__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
       REVERSEPROXY__ROUTES__route8__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
-      REVERSEPROXY__ROUTES__route9__MATCH__PATH: "/openapi/{**catch-all}"
-      REVERSEPROXY__ROUTES__route9__CLUSTERID: "cluster_nocturne-api"
+      REVERSEPROXY__ROUTES__route9__MATCH__PATH: "/auth/bot/{**catch-all}"
+      REVERSEPROXY__ROUTES__route9__CLUSTERID: "cluster_nocturne-web"
       REVERSEPROXY__ROUTES__route9__TRANSFORMS__0__X-Forwarded: "Off"
       REVERSEPROXY__ROUTES__route9__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
       REVERSEPROXY__ROUTES__route9__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
-      REVERSEPROXY__ROUTES__route10__MATCH__PATH: "/.well-known/{**catch-all}"
+      REVERSEPROXY__ROUTES__route10__MATCH__PATH: "/scalar"
       REVERSEPROXY__ROUTES__route10__CLUSTERID: "cluster_nocturne-api"
       REVERSEPROXY__ROUTES__route10__TRANSFORMS__0__X-Forwarded: "Off"
       REVERSEPROXY__ROUTES__route10__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
       REVERSEPROXY__ROUTES__route10__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
-      REVERSEPROXY__ROUTES__route11__MATCH__PATH: "/pebble"
+      REVERSEPROXY__ROUTES__route11__MATCH__PATH: "/scalar/{**catch-all}"
       REVERSEPROXY__ROUTES__route11__CLUSTERID: "cluster_nocturne-api"
       REVERSEPROXY__ROUTES__route11__TRANSFORMS__0__X-Forwarded: "Off"
       REVERSEPROXY__ROUTES__route11__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
       REVERSEPROXY__ROUTES__route11__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
-      REVERSEPROXY__ROUTES__route12__MATCH__PATH: "/hubs/{**catch-all}"
+      REVERSEPROXY__ROUTES__route12__MATCH__PATH: "/openapi/{**catch-all}"
       REVERSEPROXY__ROUTES__route12__CLUSTERID: "cluster_nocturne-api"
       REVERSEPROXY__ROUTES__route12__TRANSFORMS__0__X-Forwarded: "Off"
       REVERSEPROXY__ROUTES__route12__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
       REVERSEPROXY__ROUTES__route12__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
-      REVERSEPROXY__ROUTES__route13__MATCH__PATH: "/{**catchall}"
-      REVERSEPROXY__ROUTES__route13__CLUSTERID: "cluster_nocturne-web"
+      REVERSEPROXY__ROUTES__route13__MATCH__PATH: "/.well-known/{**catch-all}"
+      REVERSEPROXY__ROUTES__route13__CLUSTERID: "cluster_nocturne-api"
       REVERSEPROXY__ROUTES__route13__TRANSFORMS__0__X-Forwarded: "Off"
       REVERSEPROXY__ROUTES__route13__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
       REVERSEPROXY__ROUTES__route13__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
+      REVERSEPROXY__ROUTES__route14__MATCH__PATH: "/pebble"
+      REVERSEPROXY__ROUTES__route14__CLUSTERID: "cluster_nocturne-api"
+      REVERSEPROXY__ROUTES__route14__TRANSFORMS__0__X-Forwarded: "Off"
+      REVERSEPROXY__ROUTES__route14__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
+      REVERSEPROXY__ROUTES__route14__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
+      REVERSEPROXY__ROUTES__route15__MATCH__PATH: "/hubs/{**catch-all}"
+      REVERSEPROXY__ROUTES__route15__CLUSTERID: "cluster_nocturne-api"
+      REVERSEPROXY__ROUTES__route15__TRANSFORMS__0__X-Forwarded: "Off"
+      REVERSEPROXY__ROUTES__route15__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
+      REVERSEPROXY__ROUTES__route15__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
+      REVERSEPROXY__ROUTES__route16__MATCH__PATH: "/{**catchall}"
+      REVERSEPROXY__ROUTES__route16__CLUSTERID: "cluster_nocturne-web"
+      REVERSEPROXY__ROUTES__route16__TRANSFORMS__0__X-Forwarded: "Off"
+      REVERSEPROXY__ROUTES__route16__TRANSFORMS__0__HeaderPrefix: "X-Forwarded-"
+      REVERSEPROXY__ROUTES__route16__TRANSFORMS__1__RequestHeaderOriginalHost: "True"
       REVERSEPROXY__CLUSTERS__cluster_nocturne-api__DESTINATIONS__destination1__ADDRESS: "http://nocturne-api"
       REVERSEPROXY__CLUSTERS__cluster_nocturne-web__DESTINATIONS__destination1__ADDRESS: "http://nocturne-web"
       Logging__LogLevel__Yarp: "Warning"
@@ -339,9 +376,8 @@ configs:
       #   NOCTURNE_APP_PASSWORD        password for nocturne_app
       #   NOCTURNE_WEB_PASSWORD        password for nocturne_web (bot state)
       #
-      # Passwords are passed to psql via -v variables (not shell interpolation
-      # inside the SQL text) so that values containing quotes or dollar signs are
-      # handled safely by psql's :'var' quoting.
+      # psql reads the passwords from its environment with \getenv, so its command
+      # line holds none, and its :'var' quoting takes any quote or dollar sign.
 
       set -euo pipefail
 
@@ -356,10 +392,11 @@ configs:
           --dbname "$$POSTGRES_DB" \
           --set ON_ERROR_STOP=on \
           --set DBNAME="$$POSTGRES_DB" \
-          --set migrator_password="$$NOCTURNE_MIGRATOR_PASSWORD" \
-          --set app_password="$$NOCTURNE_APP_PASSWORD" \
-          --set web_password="$$NOCTURNE_WEB_PASSWORD" \
           <<'SQL'
+      \getenv migrator_password NOCTURNE_MIGRATOR_PASSWORD
+      \getenv app_password NOCTURNE_APP_PASSWORD
+      \getenv web_password NOCTURNE_WEB_PASSWORD
+
       CREATE ROLE nocturne_migrator LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'migrator_password';
       CREATE ROLE nocturne_app      LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'app_password';
       CREATE ROLE nocturne_web      LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE PASSWORD :'web_password';
@@ -410,16 +447,14 @@ configs:
       # through and the API consumes: nothing a caller writes survives, and nothing downstream
       # has to guess how many entries of the chain to believe.
       #
-      # TRUSTED_PROXIES is what makes a CDN's client header believable. Left at the default,
-      # only the socket peer counts, so a forged CF-Connecting-IP is ignored. Set it to the
-      # CDN's published ranges (Cloudflare: https://www.cloudflare.com/ips/) to have the
-      # visitor's address recorded instead of the CDN edge's.
+      # TRUSTED_PROXIES is what makes a CDN's X-Forwarded-For believable. Left at the default,
+      # only the socket peer counts. Set it to the CDN's published ranges (Cloudflare:
+      # https://www.cloudflare.com/ips/) to have the visitor's address recorded instead of the
+      # CDN edge's.
       #
-      # trusted_proxies_strict is what makes that safe for a CDN that appends to
-      # X-Forwarded-For rather than sending CF-Connecting-IP. Without it Caddy falls back to the
-      # leftmost valid entry of the chain — the one a caller prepends — and would stamp it as the
-      # definitive client. Strict walks from the right instead, skipping declared proxies, so the
-      # address is the first hop nobody vouched for.
+      # X-Forwarded-For is the one header read, since every proxy appends the address it saw to it.
+      # trusted_proxies_strict reads it from the right, skipping declared proxies, so the address is
+      # the first hop nobody vouched for. Without it Caddy takes the leftmost valid entry.
       {
       	on_demand_tls {
       		ask http://nocturne-api:8080/api/v4/platform/tls-authorize
@@ -427,7 +462,7 @@ configs:
       	servers {
       		trusted_proxies static {$$TRUSTED_PROXIES:127.0.0.1/32}
       		trusted_proxies_strict
-      		client_ip_headers CF-Connecting-IP X-Forwarded-For
+      		client_ip_headers X-Forwarded-For
       	}
       }
 
@@ -446,7 +481,7 @@ configs:
       		?X-Content-Type-Options nosniff
       	}
       	reverse_proxy gateway:5000 {
-      		header_up X-Forwarded-For {http.request.client_ip}
+      		header_up X-Forwarded-For {client_ip}
       	}
       }
 

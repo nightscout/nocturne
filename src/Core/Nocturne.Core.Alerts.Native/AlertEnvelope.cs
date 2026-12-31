@@ -109,6 +109,14 @@ public sealed record RustAlertRule
     /// envelope error.
     /// </summary>
     public RustRenotify? Renotify { get; init; }
+
+    /// <summary>
+    /// <c>not_met</c> leaves a doubt about the temporary basal aside where that makes the rule alert
+    /// (docs/alerts/engine-semantics.md §6.6); null leaves it to <see cref="OnUnknown"/>. Any other
+    /// word is an envelope error.
+    /// </summary>
+    [JsonPropertyName("temp_basal_unknown")]
+    public string? TempBasalUnknown { get; init; }
 }
 
 /// <summary>A rule's <c>renotify</c> in the engine's wire shape (docs/alerts/engine-semantics.md §6.5.7).</summary>
@@ -117,7 +125,7 @@ public sealed record RustRenotify
     [JsonPropertyName("interval_minutes")]
     public required int IntervalMinutes { get; init; }
 
-    public List<RustEscalationStep>? Steps { get; init; }
+    public List<RustEscalationStep?>? Steps { get; init; }
 }
 
 /// <summary>From the <c>after</c>th interval repeat on, the excursion is at <c>level</c>.</summary>
@@ -232,6 +240,14 @@ public sealed record RustTrackerState
     /// </summary>
     [JsonPropertyName("watched_until")]
     public DateTime? WatchedUntil { get; init; }
+
+    /// <summary>
+    /// The engine's record of an answer that can outlast a temporary basal, sent back as it came
+    /// (docs/alerts/engine-semantics.md §6.6); present only for a rule with
+    /// <see cref="RustAlertRule.TempBasalUnknown"/>.
+    /// </summary>
+    [JsonPropertyName("through_doubt")]
+    public JsonElement? ThroughDoubt { get; init; }
 }
 
 /// <summary>A usable reading the host stored together with the context's.</summary>
@@ -377,18 +393,36 @@ public sealed record RustRuleResult
     public bool Silent { get; init; }
 
     /// <summary>
-    /// A long gap ended the excursion's acknowledgement (docs/alerts/engine-semantics.md §6.5.8); the
-    /// wire carries it only when true. <see cref="Renotify"/> is then the alert to send, unless a
+    /// A doubt about the temporary basal was left aside, which made <see cref="Root"/> true
+    /// (docs/alerts/engine-semantics.md §6.6); the wire carries it only when true.
+    /// </summary>
+    [JsonPropertyName("temp_basal_aside")]
+    public bool TempBasalAside { get; init; }
+
+    /// <summary>
+    /// The opening has the answer of the excursion before it (docs/alerts/engine-semantics.md §6.6), so
+    /// it is settled without a send; the wire carries it only when true.
+    /// </summary>
+    [JsonPropertyName("answer_kept")]
+    public bool AnswerKept { get; init; }
+
+    /// <summary>
+    /// A long gap ended the excursion's acknowledgement (docs/alerts/engine-semantics.md §6.5.8), or
+    /// glucose that got worse ended its answer (§6.6); the wire carries it only when true. <see cref="Renotify"/> is then the alert to send, unless a
     /// snooze or a silence sends it later.
     /// </summary>
     [JsonPropertyName("acknowledgement_ended")]
     public bool AcknowledgementEnded { get; init; }
 
+    /// <summary>Glucose that got worse, not a gap, ended the answer; the wire carries it only when true.</summary>
+    public bool Worse { get; init; }
+
     /// <summary>
     /// The alert sent again, a <see cref="RustLifecycleOutcome.Renotify"/>: after a gap that ended its
     /// acknowledgement (<see cref="RustLifecycleTransition.AfterGap"/>, docs/alerts/engine-semantics.md
-    /// §6.5.8), or for the interval repeat this evaluation found due
-    /// (<see cref="RustLifecycleTransition.Interval"/>, §6.5.7); omitted for neither.
+    /// §6.5.8), after worse glucose ended its answer (<see cref="RustLifecycleTransition.Worse"/>, §6.6), or
+    /// for the interval repeat this evaluation found due
+    /// (<see cref="RustLifecycleTransition.Interval"/>, §6.5.7); omitted for none.
     /// </summary>
     public RustLifecycleTransition? Renotify { get; init; }
 
@@ -678,6 +712,10 @@ public sealed record RustReplayRequest
     [JsonPropertyName("include_ticks")]
     public bool IncludeTicks { get; init; }
 
+    /// <summary>Whether <see cref="RustReplayResponse.NodeTransitions"/> reports the truth of every node.</summary>
+    [JsonPropertyName("include_nodes")]
+    public bool IncludeNodes { get; init; }
+
     /// <summary>The end of the window: the rules are stepped on past the last tick up to, not including, it.</summary>
     public DateTime? Until { get; init; }
 
@@ -733,6 +771,10 @@ public sealed record RustReplayResponse : IRustResponseEnvelope
     [JsonPropertyName("leaf_transitions")]
     public List<RustReplayLeafLog>? LeafTransitions { get; init; }
 
+    /// <summary>As <see cref="LeafTransitions"/>; present exactly when the request set <see cref="RustReplayRequest.IncludeNodes"/>.</summary>
+    [JsonPropertyName("node_transitions")]
+    public List<RustReplayNodeLog>? NodeTransitions { get; init; }
+
     /// <summary>Present exactly when the request set <see cref="RustReplayRequest.IncludeTicks"/>.</summary>
     public List<RustReplayTickOutcome>? Ticks { get; init; }
 }
@@ -763,10 +805,19 @@ public sealed record RustReplayLeafLog(
 
 public sealed record RustReplayLeaf(
     [property: JsonPropertyName("leaf_id"), JsonRequired] int LeafId,
-    [property: JsonPropertyName("points"), JsonRequired] List<RustReplayLeafPoint> Points);
+    [property: JsonPropertyName("points"), JsonRequired] List<RustReplayTruthPoint> Points);
 
-/// <summary>A leaf log point; <see cref="Value"/> is false when <see cref="Unknown"/>.</summary>
-public sealed record RustReplayLeafPoint(
+/// <summary>One rule's node log: the points of a leaf log for every node, the root first, containers included.</summary>
+public sealed record RustReplayNodeLog(
+    [property: JsonPropertyName("rule_id"), JsonRequired] Guid RuleId,
+    [property: JsonPropertyName("nodes"), JsonRequired] List<RustReplayNode> Nodes);
+
+public sealed record RustReplayNode(
+    [property: JsonPropertyName("node_id"), JsonRequired] int NodeId,
+    [property: JsonPropertyName("points"), JsonRequired] List<RustReplayTruthPoint> Points);
+
+/// <summary><see cref="Value"/> is false when <see cref="Unknown"/>.</summary>
+public sealed record RustReplayTruthPoint(
     [property: JsonPropertyName("at_ms"), JsonRequired] long AtMs,
     [property: JsonPropertyName("value"), JsonRequired] bool Value,
     [property: JsonPropertyName("unknown")] bool Unknown = false);

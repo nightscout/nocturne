@@ -78,7 +78,7 @@
 {#if canSetUp && (hasExistingConfig || hasData)}
   <Separator class="my-6" />
 
-  <Card variant="destructive">
+  <Card variant="destructive" id="connector-danger-zone" class="scroll-mt-20">
     <CardHeader>
       <CardTitle variant="destructive">Danger zone</CardTitle>
       <CardDescription>Irreversible actions that affect this connector</CardDescription>
@@ -177,9 +177,9 @@
     {recordCounts}
     refusals={{
       sync_running:
-        "A sync is in progress for this connector. Wait until it is complete, then try again.",
+        "A sync or a delete is in progress for this connector. Wait until it is complete, then try again.",
       import_running:
-        "An import is in progress for this connector. Wait until it is complete, then try again.",
+        "An import or a delete is in progress for this connector. Wait until it is complete, then try again.",
     }}
     onDelete={(allowReimport) => deleteConnectorData({ id: connectorId, allowReimport })}
     onDeleted={() => onDataDeleted?.()}

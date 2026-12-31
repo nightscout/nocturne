@@ -174,6 +174,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
             _alarms.Object,
             Mock.Of<IGlucoseStatusClassifier>(),
             Mock.Of<IAlertRepository>(),
+            Mock.Of<ITargetRangeResolver>(),
             Mock.Of<ICategoryReadContext>(c => c.IsShare == isShare),
             time,
             NullLogger<WidgetSummaryService>.Instance);
@@ -471,7 +472,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
 
         summary.IobKnown.Should().BeFalse();
         summary.IobDetail.Should().BeNull();
-        summary.NoInsulinActionTime.Should().BeFalse();
+        summary.IobMissingSettings.Should().BeNull();
         summary.CobKnown.Should().BeFalse();
         summary.CobDetail.Should().BeNull();
         summary.CobMissingSettings.Should().BeNull();
@@ -594,7 +595,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         var basal = (await SummaryAsync()).Basal!;
 
         basal.ScheduledRate.Should().Be(0.8);
-        basal.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
+        basal.HoldsUntilMills.Should().Be(NowMills + 2 * Minute - Minute / 2, "a schedule is read at the nearest minute");
     }
 
     [Fact]
@@ -603,7 +604,7 @@ public sealed class WidgetSummaryServiceBasalAndLoopTests : IDisposable
         _patient.Setup(r => r.GetAsync(It.IsAny<CancellationToken>())).ReturnsAsync(new PatientRecord { Timezone = "UTC" });
         ScheduleAtSeconds("Default", (0, 0.8), (12 * 3600 + 120, 1.0), (12 * 3600 + 600, 1.2));
 
-        (await SummaryAsync()).Basal!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute);
+        (await SummaryAsync()).Basal!.HoldsUntilMills.Should().Be(NowMills + 2 * Minute - Minute / 2);
     }
 
     [Fact]

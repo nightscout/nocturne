@@ -24,7 +24,7 @@
     rotateShareLink,
     disableShareLink,
     setShareLinkFullHistory,
-    setShareLinkScopes,
+    setShareLinkScope,
   } from "#lib/api/generated/shareLinks.generated.remote.js";
   import { categoriesIn } from "./data-categories";
   import { dataCategoryDescription, dataCategoryName } from "./data-category-labels.svelte";
@@ -36,6 +36,7 @@
     type ProblemCodeMessages,
   } from "#lib/forms/submit-error.js";
   import SignInGate from "#lib/components/auth/SignInGate.svelte";
+  import UnsavedGuard from "#lib/components/shared/UnsavedGuard.svelte";
   import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { FormError } from "#lib/forms/index.js";
 
@@ -61,18 +62,29 @@
 
   // Optimistic overrides held only while a mutation is in flight; null = use server truth.
   let pendingEnabled = $state<boolean | null>(null);
-  let pendingScopes = $state<string[] | null>(null);
   let pendingFullHistory = $state<boolean | null>(null);
+  /**
+   * By category, the last switch the person made of it, until it is answered. One that is taken out
+   * before its turn is not sent (`switchScope`).
+   */
+  let pendingScopes = $state.raw<Record<string, { shared: boolean }>>({});
 
   const enabled = $derived(pendingEnabled ?? share?.enabled ?? false);
-  const scopes = $derived(pendingScopes ?? share?.scopes ?? []);
+  const scopes = $derived([
+    ...(share?.scopes ?? []).filter((scope) => !(scope in pendingScopes)),
+    ...Object.keys(pendingScopes).filter((scope) => pendingScopes[scope].shared),
+  ]);
   const fullHistory = $derived(pendingFullHistory ?? share?.fullHistory ?? false);
 
   let busy = $state(false);
-  let confirmingRotate = $state(false);
+  /**
+   * The link the person is asked to replace, as `linkCreatedAt`, so that a later link closes the
+   * question.
+   */
+  let confirmingFor = $state<{ linkCreatedAt: string | undefined } | null>(null);
   const copy = createCopyFeedback();
   let errorMessage = $state<string | null>(null);
-  let scopeWritesInFlight = $state(0);
+  let lastScopeWrite: Promise<void> = Promise.resolve();
 
   type ShareLink = Awaited<ReturnType<typeof revealShareLink>>;
 
@@ -80,9 +92,19 @@
    * What the last reveal or new link gave. The read that loads this card deliberately does not
    * carry the URL; it travels only when asked for, and each reveal is audited.
    */
-  let held = $state<{ url: string | null; canReveal: boolean; createdAt: number } | null>(null);
+  let held = $state<{ url: string | null; canReveal: boolean; linkCreatedAt?: string } | null>(
+    null
+  );
   /** `held`, until the card reads that a later link took its place. */
-  const revealed = $derived(held && linkTime(share) > held.createdAt ? null : held);
+  const revealed = $derived(held && linkTime(share) > linkTime(held) ? null : held);
+  /**
+   * The `linkCreatedAt` of the link on the card. One this card made can be later than the last
+   * read.
+   */
+  const shownLinkCreatedAt = $derived((revealed ?? share)?.linkCreatedAt ?? undefined);
+  const confirmingRotate = $derived(
+    confirmingFor !== null && confirmingFor.linkCreatedAt === shownLinkCreatedAt
+  );
   const revealedUrl = $derived(revealed?.url ?? null);
   let revealing = $state(false);
   /** Whether the URL is on screen, as opposed to merely fetched. Copying does not show it. */
@@ -155,6 +177,8 @@
     busy = true;
     errorMessage = null;
     pendingEnabled = on;
+    // A switch that still waits was made for the link that is on now, not for the next one.
+    pendingScopes = {};
     try {
       if (on) {
         held = null;
@@ -184,26 +208,59 @@
   async function regenerate() {
     busy = true;
     errorMessage = null;
-    confirmingRotate = false;
+    confirmingFor = null;
+    const meant = shownLinkCreatedAt;
     try {
-      await mint({ replace: true });
+      await mint({ replace: true, linkCreatedAt: meant });
     } catch (err) {
-      await showRefusal(err, "Could not regenerate the link. Try again.", {
+      const readByRefusal = await showRefusal(err, "Could not regenerate the link. Try again.", {
         share_link_off: "Public access is off, so there is no link to replace.",
+        share_link_replaced: "The link was replaced elsewhere, so nothing was changed.",
       });
+      explainNotReplaced(errorCode(err), meant, readByRefusal ?? (await readShare()));
     } finally {
       busy = false;
     }
   }
 
+  /**
+   * Completes why the link the person `meant` was not replaced with what the read after it brought.
+   * A failure without a known code can be a lost answer to a link that was made, so a new link is
+   * then either the person's own or one made elsewhere.
+   */
+  function explainNotReplaced(code: string | undefined, meant: string | undefined, read: boolean) {
+    const refused = code === "share_link_replaced";
+    if (!read) {
+      if (refused)
+        errorMessage =
+          "The link was replaced elsewhere, so nothing was changed. The new link could not be loaded. Reload the page.";
+      return;
+    }
+    if (share?.enabled === false) {
+      errorMessage = "Public access is off, so there is no link to replace.";
+      return;
+    }
+    if (shownLinkCreatedAt === meant) return;
+    const mayReplace = !locked && !handOutLocked;
+    if (refused) {
+      if (mayReplace)
+        errorMessage =
+          "The link was replaced elsewhere, so nothing was changed. To replace the link that is on now, select Regenerate again.";
+    } else {
+      errorMessage = mayReplace
+        ? "The link was replaced. To replace the link that is on now, select Regenerate again."
+        : "The link was replaced.";
+    }
+  }
+
   /** Takes a freshly minted link onto the screen: the owner just asked for it. */
-  async function mint({ replace }: { replace: boolean }) {
-    hold(await rotateShareLink({ replace }));
+  async function mint(intent: { replace: boolean; linkCreatedAt?: string }) {
+    hold(await rotateShareLink(intent));
     plainVisible = revealedUrl != null;
   }
 
   /** When a link was made, or NaN, which equals and precedes nothing, when that is not known. */
-  function linkTime(link: ShareLink | null): number {
+  function linkTime(link: { linkCreatedAt?: string } | null): number {
     return new Date(link?.linkCreatedAt ?? NaN).getTime();
   }
 
@@ -212,9 +269,8 @@
    * answers with no URL, so the URL of the same link, held since it was made, stays.
    */
   function hold(link: ShareLink) {
-    const createdAt = linkTime(link);
-    const url = link.url ?? (held?.createdAt === createdAt ? held.url : null);
-    held = { url, canReveal: link.canReveal ?? url != null, createdAt };
+    const url = link.url ?? (held && linkTime(held) === linkTime(link) ? held.url : null);
+    held = { url, canReveal: link.canReveal ?? url != null, linkCreatedAt: link.linkCreatedAt };
   }
 
   /**
@@ -260,43 +316,73 @@
     plainVisible = (await loadUrl("Could not show the link. Try again.")) != null;
   }
 
-  /** Says why a change was refused, with `changed` for a link that was turned on or off elsewhere. */
-  async function showRefusal(err: unknown, fallback: string, changed: ProblemCodeMessages) {
+  /**
+   * Says why a change was refused, with `changed` for a link that was turned on or off or replaced
+   * elsewhere. Answers whether the read that such a change asks for worked, or undefined when none
+   * was asked for.
+   */
+  async function showRefusal(
+    err: unknown,
+    fallback: string,
+    changed: ProblemCodeMessages
+  ): Promise<boolean | undefined> {
     confirmIdentity.askAfterRefusal(err);
     errorMessage = describeSubmitError(err, fallback, changed);
     const code = errorCode(err);
-    if (code !== undefined && code in changed) await readAgain();
+    return code !== undefined && code in changed ? readAgain() : undefined;
   }
 
   async function showChangeRefusal(err: unknown, fallback: string) {
-    await showRefusal(err, fallback, {
+    const read = await showRefusal(err, fallback, {
       share_link_off: "Public access is off, so your change was not saved.",
     });
+    // The refusal can come from a change made elsewhere, which the card then shows.
+    if (read === undefined) await readShare();
   }
 
-  /** Reads a link that was turned on or off elsewhere again, and drops what the card holds of it. */
-  async function readAgain() {
+  /**
+   * Reads a link that was turned on or off or replaced elsewhere again, and drops what the card
+   * holds of it.
+   */
+  async function readAgain(): Promise<boolean> {
     held = null;
     plainVisible = false;
-    confirmingRotate = false;
+    confirmingFor = null;
     pendingFullHistory = null;
-    await shareQuery?.refresh().catch(() => {});
+    pendingScopes = {};
+    return readShare();
   }
 
-  async function toggleScope(scope: string) {
-    const list = [...toggled(new Set(scopes), scope)];
-    pendingScopes = list;
+  /** Reads the link again, and answers whether that worked. */
+  async function readShare(): Promise<boolean> {
+    if (!shareQuery) return false;
+    return shareQuery.refresh().then(
+      () => true,
+      () => false
+    );
+  }
+
+  /**
+   * Sends the switches one after the other, so that the last one of a category wins, and the read
+   * that comes with the last answer has them all.
+   */
+  function switchScope(scope: string, shared: boolean) {
+    const change = { shared };
+    pendingScopes = { ...pendingScopes, [scope]: change };
     errorMessage = null;
-    scopeWritesInFlight++;
-    try {
-      await setShareLinkScopes({ scopes: list });
-    } catch (err) {
-      await showChangeRefusal(err, "Could not update what is shared. Try again.");
-    } finally {
-      // Hold the optimistic value until every concurrent toggle settles, then fall back to
-      // server truth — the generated command already refreshed getShareLink.
-      if (--scopeWritesInFlight === 0) pendingScopes = null;
-    }
+    lastScopeWrite = lastScopeWrite.then(async () => {
+      if (pendingScopes[scope] !== change) return;
+      try {
+        await setShareLinkScope({ scope, request: change });
+      } catch (err) {
+        await showChangeRefusal(err, "Could not update what is shared. Try again.");
+      } finally {
+        if (pendingScopes[scope] === change) {
+          const { [scope]: _settled, ...rest } = pendingScopes;
+          pendingScopes = rest;
+        }
+      }
+    });
   }
 
   async function setWindow(fh: boolean) {
@@ -336,6 +422,7 @@
 </script>
 
 {#if canManageSharing}
+  <UnsavedGuard dirty={Object.keys(pendingScopes).length > 0} survivesNavigation />
   <Card.Root data-testid="public-access-card">
     <!-- Hero header: globe/lock + master toggle -->
     <div class="flex items-start gap-4 p-5 @md:p-6">
@@ -473,7 +560,7 @@
                 class="shrink-0"
                 disabled={busy || revealing || locked || handOutLocked}
                 aria-describedby={handOutDescribedBy}
-                onclick={() => (confirmingRotate = true)}
+                onclick={() => (confirmingFor = { linkCreatedAt: shownLinkCreatedAt })}
               >
                 <RefreshCw class="mr-1.5 h-4 w-4" />
                 Regenerate
@@ -489,7 +576,7 @@
                 Regenerating invalidates the current link immediately.
               </span>
               <div class="flex shrink-0 gap-2">
-                <Button variant="ghost" size="sm" onclick={() => (confirmingRotate = false)}>
+                <Button variant="ghost" size="sm" onclick={() => (confirmingFor = null)}>
                   Cancel
                 </Button>
                 <Button
@@ -571,7 +658,7 @@
                 <Switch
                   checked={on}
                   disabled={scopeLocked}
-                  onCheckedChange={() => toggleScope(cat.scope)}
+                  onCheckedChange={(shared: boolean) => switchScope(cat.scope, shared)}
                   aria-label={dataCategoryName(cat)}
                   aria-describedby={lockedBy}
                 />

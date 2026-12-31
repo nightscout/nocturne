@@ -140,7 +140,12 @@ public sealed record TrackerDefinition
             return nameError;
         var mode = edit.Mode ?? Mode;
         var lifespan = mode == TrackerMode.Event ? edit.LifespanHours : edit.LifespanHours ?? LifespanHours;
-        var thresholds = edit.NotificationThresholds ?? NotificationThresholds;
+        var thresholds = edit switch
+        {
+            { NotificationThresholds: null } => NotificationThresholds,
+            { NamesThresholds: true } => WithTheirRules(edit.NotificationThresholds),
+            _ => edit.NotificationThresholds,
+        };
         if (CheckThresholds(thresholds, lifespan, mode) is { } thresholdError)
             return thresholdError;
         if (CheckLifespan(mode, lifespan) is { } lifespanError)
@@ -256,12 +261,23 @@ public sealed record TrackerDefinition
         string.IsNullOrWhiteSpace(name) ? Broken(TrackerDefinitionRule.Name, "Name is required") : null;
 
     /// <summary>
+    /// The longest lifespan, and the furthest a threshold lies from its reference: a hundred years, longer than
+    /// anything a tracker follows, so that a run's dates can be computed.
+    /// </summary>
+    public const int MaxHours = 100 * 365 * 24;
+
+    private static bool IsWithinReach(int hours) => hours is >= -MaxHours and <= MaxHours;
+
+    /// <summary>
     /// A Duration tracker's negative threshold counts back from the end of its lifespan, so it needs
     /// one, and must fall inside it.
     /// </summary>
     private static TrackerDefinitionResult? CheckThresholds(
         IReadOnlyList<TrackerNotificationThreshold> thresholds, int? lifespanHours, TrackerMode mode)
     {
+        if (thresholds.FirstOrDefault(t => !IsWithinReach(t.Hours)) is { } unreachable)
+            return Broken(
+                TrackerDefinitionRule.Thresholds, $"Threshold {unreachable.Hours} is more than {MaxHours} hours away");
         if (mode != TrackerMode.Duration)
             return null;
 
@@ -281,7 +297,9 @@ public sealed record TrackerDefinition
     private static TrackerDefinitionResult? CheckLifespan(TrackerMode mode, int? lifespanHours) =>
         mode == TrackerMode.Event && lifespanHours.HasValue
             ? Broken(TrackerDefinitionRule.Lifespan, "Event mode trackers should not have a lifespan")
-            : null;
+            : lifespanHours is { } lifespan && !IsWithinReach(lifespan)
+                ? Broken(TrackerDefinitionRule.Lifespan, $"Lifespan must be at most {MaxHours} hours")
+                : null;
 
     private static TrackerDefinitionResult? CheckLowReservoir(
         double? units, TrackerCategory category, IReadOnlySet<PumpCapability> covers)
@@ -322,6 +340,13 @@ public sealed record TrackerDefinition
 
     private static string? NullIfBlank(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+
+    /// <summary>Links each posted threshold that is one of the stored ones to that one's rule, each rule once.</summary>
+    private List<TrackerNotificationThreshold> WithTheirRules(IEnumerable<TrackerNotificationThreshold> posted)
+    {
+        var rules = NotificationThresholds.ToDictionary(t => t.Id, t => t.AlertRuleId);
+        return [.. posted.Select(t => t with { AlertRuleId = rules.Remove(t.Id, out var rule) ? rule : null })];
+    }
 
     private static TrackerDefinitionResult Broken(TrackerDefinitionRule rule, string message) =>
         new(null, new TrackerDefinitionError(rule, message));
@@ -405,6 +430,12 @@ public sealed record TrackerDefinitionEdit
 
     /// <summary>Replaces every stored threshold when posted.</summary>
     public IReadOnlyList<TrackerNotificationThreshold>? NotificationThresholds { get; init; }
+
+    /// <summary>
+    /// Whether each of <see cref="NotificationThresholds"/> has the id of the stored one it is, which keeps its
+    /// rule, or the empty id when it is new.
+    /// </summary>
+    public bool NamesThresholds { get; init; }
 
     public bool? IsFavorite { get; init; }
     public DashboardVisibility? DashboardVisibility { get; init; }

@@ -292,6 +292,9 @@ public class TeamsController(
     public async Task<IActionResult> CreateStaffInvite(
         Guid teamId, [FromBody] CreateTeamStaffInviteRequest request, CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (HttpContext.GetSubjectId() is not { } subjectId)
             return Unauthorized();
 
@@ -378,8 +381,9 @@ public class TeamsController(
     }
 
     /// <summary>
-    /// Sets what narrows a staff member: the role ceiling, the 24-hour limit and the end. A change that
-    /// gives them more than they held sends the sites that decide for themselves back to waiting.
+    /// Sets what narrows a staff member: the role ceiling, the 24-hour limit and the end, sent whole. With <c>seen</c>,
+    /// only what differs from it is changed, and the rest stays as it is stored. A change that gives them more than they
+    /// held sends the sites that decide for themselves back to waiting.
     /// </summary>
     [HttpPut("{teamId:guid}/staff/{subjectId:guid}")]
     [RemoteCommand(Invalidates = ["GetTeam"])]
@@ -391,13 +395,19 @@ public class TeamsController(
         Guid teamId, Guid subjectId, [FromBody] UpdateTeamStaffRequest request, [FromServices] TeamAccessService access,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (HttpContext.GetSubjectId() is not { } callerId)
             return Unauthorized();
 
         if (NarrowingProblem(request.RoleCeilingSlug, request.LimitTo24Hours, request.EndsAt, refusePassedEnd: false, out var narrowing) is { } problem)
             return problem;
 
-        return await access.UpdateStaffAsync(teamId, callerId, subjectId, narrowing!, ct) switch
+        var read = request.Seen is { } seen
+            ? new TeamStaffNarrowing(seen.RoleCeilingSlug, seen.LimitTo24Hours, AccessEndRequest.Instant(seen.EndsAt))
+            : null;
+        return await access.UpdateStaffAsync(teamId, callerId, subjectId, narrowing!, ct, read) switch
         {
             TeamStaffChange.Changed => NoContent(),
             TeamStaffChange.EndPassed => PassedEndProblem(),
@@ -498,6 +508,9 @@ public class TeamsController(
         Guid teamId, Guid groupId, [FromBody] TeamGroupMembersRequest request, [FromServices] TeamAccessService access,
         CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (HttpContext.GetSubjectId() is not { } callerId)
             return Unauthorized();
 
@@ -549,6 +562,9 @@ public class TeamsController(
     public async Task<IActionResult> SetStaffReach(
         Guid teamId, [FromBody] SetTeamStaffReachRequest request, [FromServices] TeamAccessService access, CancellationToken ct)
     {
+        if (await HttpContext.IsCallerSubjectInactiveAsync(ct))
+            return Challenge();
+
         if (HttpContext.GetSubjectId() is not { } subjectId)
             return Unauthorized();
 
@@ -808,6 +824,7 @@ public class TeamsController(
         TeamInviteRefusal.UsedUp => TeamProblemCodes.UsedUp,
         TeamInviteRefusal.NoLongerValid => TeamProblemCodes.NoLongerValid,
         TeamInviteRefusal.StaffEndPassed => TeamProblemCodes.StaffInviteEndPassed,
+        TeamInviteRefusal.RemovedSince => TeamProblemCodes.RemovedSince,
         _ => null,
     };
 
@@ -818,6 +835,7 @@ public class TeamsController(
         TeamInviteRefusal.UsedUp => "This invite has reached its maximum uses.",
         TeamInviteRefusal.NoLongerValid => "This invite is no longer valid.",
         TeamInviteRefusal.StaffEndPassed => "The end this invite gives has passed.",
+        TeamInviteRefusal.RemovedSince => "You were removed from this team after this invite was made.",
         _ => null,
     };
 }
@@ -859,8 +877,16 @@ public sealed record CreateTeamStaffInviteRequest(
 /// <summary>A new staff invite. <paramref name="Token"/> is never returned again.</summary>
 public sealed record TeamStaffInviteCreated(Guid Id, string Token, string InviteUrl, DateTime ExpiresAt);
 
-/// <summary>What narrows a staff member: see <see cref="CreateTeamStaffInviteRequest"/>. <paramref name="EndsAt"/> null means no end.</summary>
-public sealed record UpdateTeamStaffRequest(string? RoleCeilingSlug, bool LimitTo24Hours, DateTimeOffset? EndsAt);
+/// <summary>
+/// What narrows a staff member: see <see cref="CreateTeamStaffInviteRequest"/>. <paramref name="EndsAt"/> null means no
+/// end. <paramref name="Seen"/> is what the editor saw, so that the edit changes only what differs from it. Omit it to
+/// set all three.
+/// </summary>
+public sealed record UpdateTeamStaffRequest(
+    string? RoleCeilingSlug, bool LimitTo24Hours, DateTimeOffset? EndsAt, SeenTeamStaff? Seen = null);
+
+/// <summary>What an editor saw of what narrows a staff member.</summary>
+public sealed record SeenTeamStaff(string? RoleCeilingSlug, bool LimitTo24Hours, DateTimeOffset? EndsAt);
 
 /// <summary>
 /// An access link to make. <paramref name="RoleSlug"/> is the suggested role, a seed role for data
@@ -981,6 +1007,7 @@ public static class TeamProblemCodes
     public const string UsedUp = "team_invite_used_up";
     public const string NoLongerValid = "team_invite_no_longer_valid";
     public const string AlreadyMember = "team_invite_already_member";
+    public const string RemovedSince = "team_invite_removed_since";
     public const string AccessRoleInvalid = "team_access_role_invalid";
     public const string AccessEndInvalid = "team_access_end_invalid";
     public const string AccessAlreadyGiven = "team_access_already_given";

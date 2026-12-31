@@ -156,6 +156,32 @@ public sealed class DecomposedActivityKeys(
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlySet<string>> WithdrawUneditedSpansAsync(
+        string source, IReadOnlySet<string> ids, DateTime? auditedSince, CancellationToken ct = default)
+    {
+        if (ids.Count == 0)
+            return new HashSet<string>();
+
+        string[] keys = [.. ids];
+        await using var db = await contexts.CreateAsync(ct);
+        var reopened = new HashSet<Guid>();
+        var deleted = await db.ExecuteInTransactionAsync(async token =>
+        {
+            reopened.Clear();
+            var spans = await StateSpanWithdrawal.DeleteUneditedAsync(
+                db, Spans(db).FromSource(SourcedLegacyRows.Spans, source, keys), auditedSince, db.AuditContext,
+                $"data_source={source};legacy_id={string.Join(",", keys)}", reopened, token);
+            return spans.Select(s => s.LegacyId!).ToHashSet(StringComparer.Ordinal);
+        }, ct: ct);
+
+        if (deleted.Count > 0)
+            await changes.PublishWrittenAsync([typeof(StateSpan)]);
+        await ReopenedSpans.AnnounceAsync(db, reopened, changes, logger);
+
+        return deleted;
+    }
+
+    /// <inheritdoc />
     public async Task<IEnumerable<WriteBackSendable>> GetLegacyIdsWriteBackMaySendAsync(
         IReadOnlyCollection<string> legacyIds, string skippedSource, CancellationToken ct = default)
     {
@@ -264,16 +290,90 @@ public sealed class DecomposedActivityKeys(
         StateSpanRepository.Activities(db.StateSpans.IncludingDeleted()).Where(s => s.LegacyId == null && ids.Contains(s.Id));
 
     /// <inheritdoc />
-    public async Task<IReadOnlySet<string>> GetSentKeysAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
+    public async Task<IReadOnlyList<RowOfDelete>> GetRowsOfDeleteAsync(IReadOnlyCollection<string> ids, CancellationToken ct = default)
     {
         await using var db = await contexts.CreateAsync(ct);
-        return new HashSet<string>(
+        var forms = LegacyIdCase.LookupForms(ids);
+        var rowIds = WriteBackSendAcceptedQuery.RowIds(ids);
+        return
         [
-            .. await Spans(db).Where(s => s.Source != DataSources.NightscoutConnector).SentKeysAsync(ids, ct),
-            .. await db.HeartRates.Where(r => r.DataSource != DataSources.NightscoutConnector).SentKeysByOriginalIdAsync(ids, ct),
-            .. await db.StepCounts.Where(r => r.DataSource != DataSources.NightscoutConnector).SentKeysByOriginalIdAsync(ids, ct),
-            .. await Sessions(db).Where(r => r.DataSource != DataSources.NightscoutConnector).SentKeysByOriginalIdAsync(ids, ct),
-        ], StringComparer.Ordinal);
+            .. await db.RowsOfDeleteAsync(
+                Spans(db), s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || rowIds.Contains(s.Id),
+                s => new KeyValuePair<Guid, string?>(s.Id, s.LegacyId), ct),
+            .. await FromAsync(db.HeartRates), .. await FromAsync(db.StepCounts), .. await FromAsync(Sessions(db)),
+        ];
+
+        Task<IEnumerable<RowOfDelete>> FromAsync<T>(IQueryable<T> live) where T : class, IOriginalIdentified, IWriteBackFingerprinted =>
+            db.RowsOfDeleteAsync(
+                live, r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id),
+                r => new KeyValuePair<Guid, string?>(r.Id, r.OriginalId), ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SentDocument>> GetSentDocumentsOfDeletedAsync(IReadOnlyCollection<Guid> rowIds, CancellationToken ct = default)
+    {
+        await using var db = await contexts.CreateAsync(ct);
+        List<SentDocument> documents =
+        [
+            .. await db.SentDocumentsOfDeletedAsync(
+                Spans(db), rowIds,
+                s => new KeptSend(s.Id, s.LegacyId, s.Source, s.WriteBackSentFingerprint!)
+                    { DeletedByPerson = EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty) },
+                ct),
+            .. await FromAsync(db.HeartRates), .. await FromAsync(db.StepCounts),
+            .. await db.SentDocumentsOfDeletedAsync(
+                Sessions(db), rowIds,
+                s => new KeptSend(s.Id, s.OriginalId, s.DataSource, s.WriteBackSentFingerprint!)
+                    { DeletedByPerson = EF.Property<bool>(s, NocturneDbContext.DeletedByUserProperty) },
+                ct),
+        ];
+        return [.. documents.Distinct()];
+
+        Task<IEnumerable<SentDocument>> FromAsync<T>(IQueryable<T> rows)
+            where T : class, IOriginalIdentified, IWriteBackFingerprinted, ISyncDedupable, ISoftDeletable =>
+            db.SentDocumentsOfDeletedAsync(
+                rows, rowIds,
+                r => new KeptSend(r.Id, r.OriginalId, r.DataSource, r.WriteBackSentFingerprint!)
+                { DeletedByPerson = EF.Property<bool>(r, NocturneDbContext.DeletedByUserProperty) },
+                ct);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SentDocument>> GetDocumentsOfOvertakenAsync(string key, CancellationToken ct = default)
+    {
+        var forms = LegacyIdCase.LookupForms(key);
+        var rowIds = WriteBackSendAcceptedQuery.RowIds([key]);
+        await using var db = await contexts.CreateAsync(ct);
+        return await this.DocumentsOfOvertakenAsync(db, key,
+        [
+            StateSpanRepository.Activities(db.StateSpans.IncludingDeleted())
+                .Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || rowIds.Contains(s.Id))
+                .Select(s => new NamedRow(s.Id, s.Source, s.DeletedAt)),
+            Named(db.HeartRates).Select(h => new NamedRow(h.Id, h.DataSource, h.DeletedAt)),
+            Named(db.StepCounts).Select(s => new NamedRow(s.Id, s.DataSource, s.DeletedAt)),
+            Named(Sessions(db)).Select(s => new NamedRow(s.Id, s.DataSource, s.DeletedAt)),
+        ], ct);
+
+        IQueryable<T> Named<T>(IQueryable<T> rows) where T : class, IOriginalIdentified, ISoftDeletable =>
+            rows.IncludingDeleted().Where(r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id));
+    }
+
+    /// <inheritdoc />
+    public Task<bool> RecordRemovalAsync(string key, Func<Task<bool>> remove, CancellationToken ct = default)
+    {
+        var forms = LegacyIdCase.LookupForms(key);
+        var rowIds = WriteBackSendAcceptedQuery.RowIds([key]);
+        return WriteBackSentStamp.RemovingAsync(contexts, remove, async (db, token) =>
+        [
+            await WriteBackSentStamp.RemovalAsync(
+                Spans(db).Where(s => (s.LegacyId != null && forms.Contains(s.LegacyId)) || rowIds.Contains(s.Id)), time, token),
+            await ReadAsync(db.HeartRates, token), await ReadAsync(db.StepCounts, token), await ReadAsync(Sessions(db), token),
+        ], ct);
+
+        Task<Func<CancellationToken, Task>> ReadAsync<T>(IQueryable<T> rows, CancellationToken token)
+            where T : class, IOriginalIdentified, IWriteBackFingerprinted, ISoftDeletable =>
+            WriteBackSentStamp.RemovalAsync(
+                rows.Where(r => (r.OriginalId != null && forms.Contains(r.OriginalId)) || rowIds.Contains(r.Id)), time, token);
     }
 
     /// <inheritdoc />
@@ -283,7 +383,7 @@ public sealed class DecomposedActivityKeys(
     /// sleep session by its original id, which a v1 PUT or a re-send of the activity upserts.
     /// </remarks>
     public Task RecordSentAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
-        => StampAsync(records, WriteBackSentStamp.Accepted, ct);
+        => StampAsync(records, WriteBackSentStamp.Accepted, ct, deletedToo: true);
 
     /// <inheritdoc />
     public Task RecordAppliedAsync(IReadOnlyList<WriteBackSentRecord> records, CancellationToken ct = default)
@@ -296,14 +396,22 @@ public sealed class DecomposedActivityKeys(
     private Task StampAsync(
         IReadOnlyList<WriteBackSentRecord> records,
         Func<string?, WriteBackSentRecord, DateTimeOffset, string?> next,
-        CancellationToken ct)
+        CancellationToken ct,
+        bool deletedToo = false)
         => WriteBackSentStamp.RunAsync(
             contexts, time, records, next, async (db, stamp, token) =>
             {
-                await stamp.WriteAsync(Spans(db), token);
-                await stamp.WriteByOriginalIdAsync(db.HeartRates, token);
-                await stamp.WriteByOriginalIdAsync(db.StepCounts, token);
-                await stamp.WriteByOriginalIdAsync(Sessions(db), token);
+                await WriteAsync(deleted: null);
+                if (deletedToo && stamp.Unwritten() is { Any: true } deleted)
+                    await WriteAsync(deleted);
+
+                async Task WriteAsync(WriteBackSentStamp.RowNames? deleted)
+                {
+                    await stamp.WriteAsync(Spans(db), token, deleted);
+                    await stamp.WriteByOriginalIdAsync(db.HeartRates, token, deleted);
+                    await stamp.WriteByOriginalIdAsync(db.StepCounts, token, deleted);
+                    await stamp.WriteByOriginalIdAsync(Sessions(db), token, deleted);
+                }
             }, ct);
 
     private static IQueryable<StateSpanEntity> Spans(NocturneDbContext db) => StateSpanRepository.Activities(db.StateSpans);

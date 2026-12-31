@@ -17,6 +17,7 @@ vi.mock("#lib/api/browser-clients.js", () => ({
   bgCheckClient: () => ({ getAll: api.emptyPage }),
   noteClient: () => ({ getAll: api.emptyPage }),
   deviceEventClient: () => ({ getAll: api.emptyPage }),
+  basalInjectionClient: () => ({ getAll: api.emptyPage }),
   trackersClient: () => ({
     getDefinitions: api.getTrackerDefinitions,
     getActiveInstances: api.getActiveTrackerInstances,
@@ -134,6 +135,7 @@ type TestStore = StoreInternals &
     | "carbIntakes"
     | "bgChecks"
     | "deviceEvents"
+    | "basalInjections"
     | "treatmentRevision"
     | "statusRevision"
     | "noteTreatmentWrite"
@@ -154,7 +156,6 @@ type TestStore = StoreInternals &
     | "awaitsFirstRead"
     | "lastUpdated"
     | "timeSinceReading"
-    | "findEntryByTreatmentId"
     | "now"
   >;
 
@@ -201,6 +202,7 @@ describe("RealtimeStore connection presentation", () => {
     vi.useFakeTimers();
     api.getCurrentTherapyState.mockResolvedValue({ reservoir: null });
     api.emptyPage.mockResolvedValue({ data: [] });
+    api.emptyList.mockResolvedValue([]);
   });
 
   afterEach(() => {
@@ -1152,17 +1154,6 @@ describe("RealtimeStore native record broadcasts", () => {
   });
 });
 
-describe("RealtimeStore record of a chart marker", () => {
-  it.each(["b1", "legacy-1"])("is the bolus with the id or the legacy id %s", (markerId) => {
-    const store = makeStore();
-    const bolus = { id: "b1", legacyId: "legacy-1", insulin: 2.5, mills: 1_000 };
-    store.boluses = [{ id: "b2", legacyId: "legacy-2", insulin: 1, mills: 2_000 }, bolus];
-
-    expect(store.findEntryByTreatmentId(markerId)).toEqual({ kind: "bolus", data: bolus });
-    store.destroy();
-  });
-});
-
 describe("RealtimeStore sync progress", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -1305,13 +1296,13 @@ describe("RealtimeStore optimistic notification removal", () => {
       { ...notification("hidden"), shownInBell: false },
     ];
 
-    const restore = store.markNotificationsRead((n) => n.shownInBell);
+    const mark = store.markNotificationsRead((n) => n.shownInBell);
 
     expect(store.inAppNotifications.map((n) => [n.id, Boolean(n.readAt)])).toEqual([
       ["shown", true],
       ["hidden", false],
     ]);
-    restore();
+    mark.restore();
     expect(store.inAppNotifications.map((n) => Boolean(n.readAt))).toEqual([false, false]);
     store.destroy();
   });
@@ -1493,7 +1484,7 @@ describe("RealtimeStore optimistic notification removal", () => {
         actions: [],
       });
       await vi.waitFor(() => expect(api.emptyList).toHaveBeenCalled());
-      await Promise.resolve();
+      await new Promise((resolve) => setTimeout(resolve, 0));
       expect(store.inAppNotifications[0]?.actions).toEqual([]);
 
       api.emptyList.mockResolvedValue([{ ...notification("a"), actions: served }]);
@@ -1547,7 +1538,9 @@ describe("RealtimeStore optimistic notification removal", () => {
       expire = () => reject(new DOMException("timed out", "TimeoutError"));
     });
     api.emptyList.mockClear();
-    api.emptyList.mockReturnValueOnce(first).mockResolvedValue([]);
+    api.emptyList
+      .mockReturnValueOnce(first)
+      .mockResolvedValue([notification("b"), notification("a")]);
 
     store.websocketClient.eventHandlers.notificationCreated?.(notification("a"));
     await vi.waitFor(() => expect(api.emptyList).toHaveBeenCalledTimes(1));
@@ -2366,17 +2359,19 @@ describe("RealtimeStore capped merging", () => {
         .mockResolvedValueOnce({ data: some(3, "c") })
         .mockResolvedValueOnce({ data: some(4, "g") })
         .mockResolvedValueOnce({ data: some(5, "n") })
-        .mockResolvedValueOnce({ data: some(6, "d") });
+        .mockResolvedValueOnce({ data: some(6, "d") })
+        .mockResolvedValueOnce({ data: some(7, "i") });
 
       await store.performBackfillIfNeeded(true);
 
-      expect(toast.success).toHaveBeenCalledWith("Synced 21 missed data points");
+      expect(toast.success).toHaveBeenCalledWith("Synced 28 missed data points");
       expect(store.entries).toHaveLength(1);
       expect(store.boluses).toHaveLength(2);
       expect(store.carbIntakes).toHaveLength(3);
       expect(store.bgChecks).toHaveLength(4);
       expect(store.notes).toHaveLength(5);
       expect(store.deviceEvents).toHaveLength(6);
+      expect(store.basalInjections).toHaveLength(7);
       store.destroy();
     });
 
@@ -2455,7 +2450,14 @@ describe("RealtimeStore capped merging", () => {
 describe("RealtimeStore backfill", () => {
   const NOW = Date.parse("2026-10-20T12:00:00Z");
   const MINUTE = 60_000;
-  const CARE_LISTS = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
+  const CARE_LISTS = [
+    "boluses",
+    "carbIntakes",
+    "bgChecks",
+    "notes",
+    "deviceEvents",
+    "basalInjections",
+  ] as const;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -2497,7 +2499,9 @@ describe("RealtimeStore backfill", () => {
 
   /** The `from` of each care list's read in the latest backfill, in minutes before now. */
   function careReadsFrom(): Record<(typeof CARE_LISTS)[number], number> {
-    const calls = api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500).slice(-5);
+    const calls = api.emptyPage.mock.calls
+      .filter(([, , limit]) => limit === 500)
+      .slice(-CARE_LISTS.length);
     return Object.fromEntries(
       CARE_LISTS.map((list, i) => [list, (Date.now() - Date.parse(calls[i][0])) / MINUTE])
     ) as Record<(typeof CARE_LISTS)[number], number>;
@@ -2540,7 +2544,9 @@ describe("RealtimeStore backfill", () => {
     store.handleCreate(event("bolus", "live"));
     vi.setSystemTime(NOW + 130 * MINUTE);
     expect(store.lacksRowsSince(0, "boluses")).toBe(true);
-    expect(store.lacksRowsSince(0, "carbIntakes", "bgChecks", "notes", "deviceEvents")).toBe(false);
+    expect(
+      store.lacksRowsSince(0, "carbIntakes", "bgChecks", "notes", "deviceEvents", "basalInjections")
+    ).toBe(false);
     expect(store.lacksRowsSince(0, "carbIntakes", "boluses")).toBe(true);
 
     await store.performBackfillIfNeeded(true);
@@ -2551,6 +2557,7 @@ describe("RealtimeStore backfill", () => {
       bgChecks: 12,
       notes: 12,
       deviceEvents: 12,
+      basalInjections: 12,
     });
     expect(store.readFailed("boluses")).toBe(false);
     expect(store.lacksRowsSince(0, "boluses")).toBe(false);
@@ -2579,11 +2586,13 @@ describe("RealtimeStore backfill", () => {
       doc: { _id: "a", type: "sgv", sgv: 100, mills: NOW + 8 * MINUTE },
     });
     await vi.advanceTimersByTimeAsync(100);
-    readServerClock(Date.now() + 10 * MINUTE, Date.now());
+    const asked = Date.now();
+    readServerClock(asked + 10 * MINUTE, asked);
 
     expect(store.timeSinceReading).toBe("2m ago");
 
-    readServerClock(Date.now(), Date.now());
+    const reset = Date.now();
+    readServerClock(reset, reset);
     store.destroy();
   });
 
@@ -2763,16 +2772,16 @@ describe("RealtimeStore backfill", () => {
       expect(store.statusRevision).toBeGreaterThan(statusRevision);
       expect(store.trackerActiveRevision).toBeGreaterThan(trackerActiveRevision);
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(5);
+      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(6);
 
       store.websocketClient.eventHandlers.relay_returned?.();
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(10);
+      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(12);
 
       store.websocketClient.eventHandlers.relay_returned?.();
       store.destroy();
       await vi.advanceTimersByTimeAsync(5_000);
-      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(10);
+      expect(api.emptyPage.mock.calls.filter(([, , limit]) => limit === 500)).toHaveLength(12);
       vi.mocked(Math.random).mockRestore();
     });
 
@@ -2816,7 +2825,7 @@ describe("RealtimeStore backfill", () => {
     const from = api.emptyPage.mock.calls
       .filter(([, , limit]) => limit === 500)
       .map(([start]) => (NOW - Date.parse(start)) / MINUTE);
-    expect(from).toEqual([2, 2, 2, 2, 2, 24 * 60]);
+    expect(from).toEqual([...CARE_LISTS.map(() => 2), 24 * 60]);
     expect(store.boluses).toEqual([{ id: "b1", mills }]);
     store.destroy();
   });
@@ -2972,7 +2981,9 @@ describe("RealtimeStore backfill", () => {
     await store.performBackfillIfNeeded(true);
 
     expect(store.readFailed("boluses")).toBe(true);
-    expect(store.readFailed("carbIntakes", "bgChecks", "notes", "deviceEvents")).toBe(false);
+    expect(
+      store.readFailed("carbIntakes", "bgChecks", "notes", "deviceEvents", "basalInjections")
+    ).toBe(false);
     expect(store.deviceEvents).toEqual([{ id: "c1", mills: NOW }]);
     store.destroy();
   });
@@ -3286,6 +3297,7 @@ describe("RealtimeStore starting reads", () => {
       "bgChecks",
       "notes",
       "deviceEvents",
+      "basalInjections",
       "trackers",
       "notifications",
     ] as const;
@@ -3397,7 +3409,14 @@ describe("RealtimeStore starting reads", () => {
     const refusal = (status: number) => new ApiException("Refused", status, "", {}, null);
     const failedLists = (store: TestStore) => READ_LISTS.filter((list) => store.readFailed(list));
     /** The day-record lists in the order the first load reads them. */
-    const RECORD_LISTS = ["boluses", "carbIntakes", "bgChecks", "notes", "deviceEvents"] as const;
+    const RECORD_LISTS = [
+      "boluses",
+      "carbIntakes",
+      "bgChecks",
+      "notes",
+      "deviceEvents",
+      "basalInjections",
+    ] as const;
 
     async function start(): Promise<TestStore> {
       const { store } = connectingStore();
@@ -3843,6 +3862,7 @@ describe("RealtimeStore starting reads", () => {
       ["bgCheck", "bgChecks"],
       ["note", "notes"],
       ["deviceEvent", "deviceEvents"],
+      ["basalInjection", "basalInjections"],
     ] as const)(
       "shows a %s event in a failed list, which stays failed",
       async (recordType, list) => {
@@ -4025,9 +4045,9 @@ describe("RealtimeStore starting reads", () => {
       const store = await start();
       const served = deferred<InAppNotificationDto[]>();
       api.emptyList.mockReturnValueOnce(served.promise);
-      store.websocketClient.eventHandlers.notificationArchived?.(pushed("n-3"));
 
       store.websocketClient.eventHandlers.notificationUpdated?.(pushed("n-1"));
+      store.websocketClient.eventHandlers.notificationArchived?.(pushed("n-3"));
       store.removeNotification("n-1");
       served.resolve([pushed("n-1"), pushed("n-2"), pushed("n-3")]);
       await vi.advanceTimersByTimeAsync(0);
@@ -4057,22 +4077,21 @@ describe("RealtimeStore starting reads", () => {
       store.destroy();
     });
 
-    it("keeps a push and a mark-read when a newer read loaded the notifications before the re-read lands", async () => {
+    it("keeps a push and a mark-read that came while the re-read was out", async () => {
       const error = quiet();
       api.emptyList.mockRejectedValueOnce(offline());
       const { store, show } = await startOnPage();
       const reread = deferred<InAppNotificationDto[]>();
       api.emptyList
         .mockReturnValueOnce(reread.promise)
-        .mockResolvedValueOnce([pushed("n-0"), pushed("n-1")]);
+        .mockResolvedValue([pushed("n-0"), pushed("n-1")]);
 
       await show();
       store.websocketClient.eventHandlers.notificationUpdated?.(pushed("n-1"));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(store.readFailed("notifications")).toBe(false);
       store.markNotificationsRead((n) => n.id === "n-1");
       reread.resolve([pushed("n-0")]);
       await vi.advanceTimersByTimeAsync(0);
+      expect(store.readFailed("notifications")).toBe(false);
 
       expect(store.inAppNotifications.map((n) => [n.id, Boolean(n.readAt)])).toEqual([
         ["n-0", false],
@@ -4082,13 +4101,15 @@ describe("RealtimeStore starting reads", () => {
       store.destroy();
     });
 
-    it("does not re-read a list that loaded", async () => {
+    it("keeps the notifications it shows when a later read is refused", async () => {
+      api.emptyList.mockResolvedValueOnce([pushed("n-1")]);
       const { store, show } = await startOnPage();
-      expect(api.emptyList).toHaveBeenCalledTimes(1);
+      api.emptyList.mockRejectedValue(refusal(401));
 
       await show();
 
-      expect(api.emptyList).toHaveBeenCalledTimes(1);
+      expect(store.inAppNotifications.map((n) => n.id)).toEqual(["n-1"]);
+      expect(store.readFailed("notifications")).toBe(false);
       store.destroy();
     });
 

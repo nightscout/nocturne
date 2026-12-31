@@ -130,6 +130,22 @@ describe("under a page that names the zone of its records", () => {
     await expect.element(page.getByRole("dialog")).toMatchTextContent(/02:00:00 — Mar 15/);
   });
 
+  it.each([
+    ["glucose", GlucoseInspectionDialog],
+    ["delivery", DeliveryInspectionDialog],
+  ])("the %s dialog names the time of the bolus that counts the basal", async (_, dialog) => {
+    await inZone(dialog, {
+      ...inspected,
+      basalRate: 2.5,
+      basalCountedByBolus: { insulin: 5, time: new Date(at + HOUR) },
+      hasGlucoseContext: false,
+      hasDeliveryContext: false,
+      hasTreatmentContext: false,
+    });
+
+    await expect.element(page.getByText(/The bolus of 5\.00U at 03:00 includes/)).toBeVisible();
+  });
+
   it("the picker of a point names its time and that of each entry", async () => {
     await inZone(PointActionsDialog, {
       open: true,

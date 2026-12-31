@@ -13,6 +13,7 @@ installSteps:
 
 <script>
   import Callout from '@nocturne/cms/components/Callout.svelte';
+  import ProxySettings from '#lib/components/docs/install/reverse-proxy/ProxySettings.svelte';
   import SiteNote from '#lib/components/docs/site/SiteNote.svelte';
 </script>
 
@@ -130,127 +131,15 @@ three:
 
 <SiteNote />
 
-```nginx
-# Required for SignalR / WebSocket upgrades.
-map $http_upgrade $connection_upgrade {
-    default upgrade;
-    ''      close;
-}
-
-server {
-    listen 80;
-    server_name nocturne.example.com *.nocturne.example.com;
-    return 301 https://$host$request_uri;
-}
-
-server {
-    listen 443 ssl;
-    # nginx 1.25.1 and newer. On older builds -- Ubuntu 22.04, Debian 12 and
-    # Ubuntu 24.04 all ship one -- this directive does not exist and nginx
-    # refuses to start; use `listen 443 ssl http2;` above instead and drop it.
-    http2 on;
-    server_name nocturne.example.com *.nocturne.example.com;
-
-    # Wildcard certificates, issued via DNS-01.
-    ssl_certificate     /etc/letsencrypt/live/nocturne.example.com/fullchain.pem;
-    ssl_certificate_key /etc/letsencrypt/live/nocturne.example.com/privkey.pem;
-
-    # Large response headers overflow nginx's 4k default and surface as 502.
-    proxy_buffer_size           16k;
-    proxy_buffers            8  16k;
-    proxy_busy_buffers_size     32k;
-    large_client_header_buffers 4 16k;
-
-    client_max_body_size 50m;
-
-    location / {
-        # Plain HTTP. The gateway does not terminate TLS.
-        proxy_pass http://127.0.0.1:8080;
-
-        # nginx defaults to HTTP/1.0, which breaks keepalive and upgrades.
-        proxy_http_version 1.1;
-
-        proxy_set_header Host              $host;
-        proxy_set_header X-Forwarded-Host  $host;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
-        proxy_set_header X-Real-IP         $remote_addr;
-
-        proxy_set_header Upgrade    $http_upgrade;
-        proxy_set_header Connection $connection_upgrade;
-
-        # Real-time updates stream; buffering stalls them.
-        proxy_buffering    off;
-        proxy_read_timeout 300s;
-        proxy_send_timeout 300s;
-    }
-}
-```
-
-nginx's `*.example.com` matches at any depth, so the `server_name` above already
-covers share hosts, as does the DNS wildcard. The certificate is the one that
-does not stretch. It still needs `*.share.example.com` as a second SAN.
-
-If nginx listens on a non-standard port, use `$http_host` in place of `$host` for
-both host headers so the port survives.
+<ProxySettings id="nginx" />
 
 ## Traefik
 
-Traefik sets `X-Forwarded-*` automatically and preserves the original `Host`, so
-a plain router works. Labels on the `gateway` service:
-
-```yaml
-labels:
-  traefik.enable: "true"
-  traefik.http.routers.nocturne.rule: "Host(`nocturne.example.com`) || HostRegexp(`^.+[.]nocturne[.]example[.]com$`)"
-  traefik.http.routers.nocturne.entrypoints: "websecure"
-  traefik.http.routers.nocturne.tls.certresolver: "dns"
-  traefik.http.routers.nocturne.tls.domains[0].main: "nocturne.example.com"
-  traefik.http.routers.nocturne.tls.domains[0].sans: "*.nocturne.example.com,*.share.nocturne.example.com"
-  traefik.http.services.nocturne.loadbalancer.server.port: "5000"
-```
-
-The dots use the character class `[.]`, which matches a literal dot without
-needing a backslash escape.
-
-`HostRegexp` takes a standard Go regular expression on Traefik v3. Traefik v2's
-named-group form is not an *error* on v3: the router loads and reports no
-error, it just silently matches nothing, so every site subdomain 404s while the
-apex keeps working:
-
-```yaml
-# Traefik v2 syntax. On v3 this matches the apex and nothing else.
-traefik.http.routers.nocturne.rule: "Host(`nocturne.example.com`) || HostRegexp(`{sub:.+}.nocturne.example.com`)"
-```
-
-Use that older form only on Traefik v2. If you are on v3 and want to keep it, add
-`traefik.http.routers.nocturne.rulesyntax: "v2"` so v3 parses the rule the old
-way.
-
-The v3 pattern matches at any depth, so it covers share hosts. The certificate is
-what needs the second SAN. The resolver must be configured for DNS-01, or neither
-wildcard will issue.
-
-Traefik reads these labels over the Docker socket but connects to the container
-itself, so it has to be attached to the bundle's `aspire` network to reach the
-gateway on port 5000. Once it is, it no longer needs the override's published
-port at all, and dropping `ports` from the override, rather than binding it to
-loopback, is the safest version of the warning below.
+<ProxySettings id="traefik" />
 
 ## Caddy
 
-If you run your own Caddy rather than the bundled one, it sets the headers for
-you. A Caddy site-address wildcard matches one label, like an X.509 wildcard and
-unlike DNS, so the share hosts have to be named separately:
-
-```caddyfile
-nocturne.example.com, *.nocturne.example.com, *.share.nocturne.example.com {
-    tls {
-        dns <your-provider> {env.PROVIDER_API_TOKEN}
-    }
-    reverse_proxy http://127.0.0.1:8080
-}
-```
+<ProxySettings id="caddy" />
 
 That is the wildcard route, and it needs a DNS provider token. The bundled Caddy
 takes the other one: it issues a certificate per hostname on first request, with
@@ -360,12 +249,15 @@ the address they actually saw last, and anything a caller prepended is never rea
 
 Behind a CDN, keep that chain and raise the hop count instead of collapsing it, or
 the address recorded is your CDN's rather than the client's. Set
-`ForwardedHeaders__ForwardLimit` on `nocturne-api` to the number of hops you trust,
-and optionally `ForwardedHeaders__KnownProxies` or `ForwardedHeaders__KnownNetworks`
-to pin which addresses may speak for a client.
+`ForwardedHeaders__ForwardLimit` to the number of hops you trust, on `nocturne-api` and
+on `nocturne-web`. Without it, the limits that Nocturne keeps for each address count all
+visitors as one. On the same two services you can also set
+`ForwardedHeaders__KnownProxies` or `ForwardedHeaders__KnownNetworks` to pin which
+addresses may speak for a client. Give both services the same values.
 
 Those two are not independent. If you raise `ForwardLimit` *and* declare a
-known-proxy list, every intermediate hop must appear in the list: the walk stops
+known-proxy list, every intermediate hop must appear in the list, and so must the
+Nocturne gateway, which is the peer that both services see: the walk stops
 at the first address that is not on it, and the entries beyond it are silently
 left unread. Declare all of them, or none.
 
@@ -410,4 +302,5 @@ For a 502, nginx's `/var/log/nginx/error.log` is decisive:
 ## Next steps
 
 Once the site loads over HTTPS on your domain, continue with
-[first-run setup](/docs/getting-started).
+[first-run setup](/docs/getting-started). Do this as soon as the site loads. The first
+person who opens the address of a new server can create the owner account.

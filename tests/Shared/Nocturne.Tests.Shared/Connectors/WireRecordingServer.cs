@@ -7,8 +7,13 @@ namespace Nocturne.Tests.Shared.Connectors;
 /// <summary>
 ///     A loopback HTTP server that keeps the head of each request as the bytes it received, so a test
 ///     reads the header lines a client put on the wire and not a server's parse of them. It answers
-///     every request with one JSON body and closes the connection.
+///     every request with one JSON body, as a redirect when it is given a path to send the client to,
+///     and closes the connection.
 /// </summary>
+/// <remarks>
+///     On a socket and not on <see cref="HttpListener"/>, whose <c>Stop</c> can miss a
+///     <c>GetContextAsync</c> that starts at the same moment, which then never ends.
+/// </remarks>
 public sealed class WireRecordingServer : IAsyncDisposable
 {
     private static readonly byte[] EndOfHead = "\r\n\r\n"u8.ToArray();
@@ -18,14 +23,16 @@ public sealed class WireRecordingServer : IAsyncDisposable
     private readonly List<string> _received = [];
     private readonly byte[] _answer;
     private readonly Task _accepting;
+    private int _connections;
 
-    public WireRecordingServer(string json = "{}")
+    public WireRecordingServer(string json = "{}", string? redirectTo = null)
     {
         var body = Encoding.UTF8.GetBytes(json);
         _answer =
         [
             .. Encoding.ASCII.GetBytes(
-                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n" +
+                (redirectTo is null ? "HTTP/1.1 200 OK\r\n" : $"HTTP/1.1 302 Found\r\nLocation: {redirectTo}\r\n") +
+                "Content-Type: application/json\r\n" +
                 $"Content-Length: {body.Length}\r\nConnection: close\r\n\r\n"),
             .. body,
         ];
@@ -34,6 +41,9 @@ public sealed class WireRecordingServer : IAsyncDisposable
     }
 
     public string Url => $"http://127.0.0.1:{((IPEndPoint)_listener.LocalEndpoint).Port}";
+
+    /// <summary>How many connections were accepted, those that sent nothing included.</summary>
+    public int Connections => Volatile.Read(ref _connections);
 
     /// <summary>
     ///     What each connection sent up to the end of its request head, one character for each byte.
@@ -58,17 +68,22 @@ public sealed class WireRecordingServer : IAsyncDisposable
 
     private async Task AcceptAsync()
     {
+        var stopping = _stopping.Token;
         try
         {
             while (true)
-                _ = ServeAsync(await _listener.AcceptTcpClientAsync(_stopping.Token));
+            {
+                var client = await _listener.AcceptTcpClientAsync(stopping);
+                Interlocked.Increment(ref _connections);
+                _ = ServeAsync(client, stopping);
+            }
         }
         catch (OperationCanceledException)
         {
         }
     }
 
-    private async Task ServeAsync(TcpClient client)
+    private async Task ServeAsync(TcpClient client, CancellationToken stopping)
     {
         using (client)
         {
@@ -79,7 +94,7 @@ public sealed class WireRecordingServer : IAsyncDisposable
             {
                 while (head.Count < 4 || !EndsHead(head))
                 {
-                    var read = await stream.ReadAsync(buffer, _stopping.Token);
+                    var read = await stream.ReadAsync(buffer, stopping);
                     if (read == 0)
                         break;
 
@@ -93,9 +108,15 @@ public sealed class WireRecordingServer : IAsyncDisposable
                         _received.Add(Encoding.Latin1.GetString([.. head]));
                 }
 
-                await stream.WriteAsync(_answer, _stopping.Token);
+                await stream.WriteAsync(_answer, stopping);
+
+                // A close with a request body unread resets the connection, and the client can lose the answer.
+                client.Client.Shutdown(SocketShutdown.Send);
+                while (await stream.ReadAsync(buffer, stopping) > 0)
+                {
+                }
             }
-            catch (Exception ex) when (ex is IOException or OperationCanceledException)
+            catch (Exception ex) when (ex is IOException or SocketException or OperationCanceledException)
             {
             }
         }
@@ -107,8 +128,10 @@ public sealed class WireRecordingServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _stopping.CancelAsync();
-        _listener.Stop();
+
+        // The loop can be between two accepts, and an accept on a stopped listener throws.
         await _accepting;
+        _listener.Stop();
         _stopping.Dispose();
     }
 }

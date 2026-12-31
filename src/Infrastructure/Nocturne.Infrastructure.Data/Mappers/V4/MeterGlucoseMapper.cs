@@ -17,6 +17,7 @@ public static class MeterGlucoseMapper
     {
         return new MeterGlucoseEntity
         {
+            EditedFields = model.EditedFields,
             PatientDeviceId = model.PatientDeviceId,
             Mgdl = model.Mgdl,
         }.WithHeaderFrom(model);
@@ -31,6 +32,7 @@ public static class MeterGlucoseMapper
     {
         return new MeterGlucose
         {
+            EditedFields = entity.EditedFields,
             PatientDeviceId = entity.PatientDeviceId,
             Mgdl = entity.Mgdl,
         }.WithHeaderFrom(entity);

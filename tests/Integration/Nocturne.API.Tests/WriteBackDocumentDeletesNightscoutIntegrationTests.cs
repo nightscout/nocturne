@@ -192,17 +192,98 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         (await OneUpstreamAsync(kind)).Should().Be(45);
     }
 
-    /// <summary>An edit of a pulled status without a snapshot is sent beside the original, under the id of its row here.</summary>
+    /// <summary>A status that the extras alone store is one of the site too, by the source its row names.</summary>
+    [Theory]
+    [InlineData(false, 40)]
+    [InlineData(true, 45)]
+    public async Task ADeleteOfAPulledStatusWithoutASnapshot_LeavesWhatNightscoutHolds(bool edited, double held)
+    {
+        await WriteUpstreamAsync(MeterStatus, MeterStatus.Document(_at, 40));
+        await SyncAsync();
+        if (edited)
+            await EditAsync(MeterStatus, 45);
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(held);
+
+        await DeleteAsync($"/api/v1/devicestatus/{await StoredIdAsync(MeterStatus, held)}");
+        await SyncAsync();
+
+        (await StoredAsync(MeterStatus)).Should().BeEmpty();
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(held);
+    }
+
     [Fact]
-    public async Task ADeleteOfAPulledStatusWithoutASnapshot_LeavesTheOriginal()
+    public async Task AnEditOfAPulledStatusWithoutASnapshot_IsSentOnce_AndItsPullBackChangesNothing()
     {
         await WriteUpstreamAsync(MeterStatus, MeterStatus.Document(_at, 40));
         await SyncAsync();
         await EditAsync(MeterStatus, 45);
+        var writes = _upstream.Writes.Count;
+
+        await SyncAsync();
+        await SyncAsync(Sync.FromYesterday);
+        await SyncAsync(Sync.Ranged);
+
+        (await OneStoredAsync(MeterStatus)).Should().Be(45);
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(45);
+        _upstream.Writes.Should().HaveCount(writes);
+    }
+
+    /// <summary>An edit that adds a snapshot replaces the copy of the edit before it, which it can name by the id it has then only.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task AStatusWithoutASnapshotThatAnEditGivesOne_StaysOneDocumentAndOneStatus(bool pulled, bool refused)
+    {
+        if (pulled)
+        {
+            await WriteUpstreamAsync(MeterStatus, MeterStatus.Document(_at, 40));
+            await SyncAsync();
+        }
+        else
+        {
+            await UploadAsync(MeterStatus, 40);
+        }
+
+        await EditAsync(MeterStatus, 45);
+        var id = await StoredIdAsync(MeterStatus, 45);
+        var withUploader = MeterStatus.Document(_at, 50);
+        withUploader["app"] = OtherApp;
+        withUploader["uploader"] = new JsonObject { ["battery"] = 60 };
+        _upstream.Refuses = refused ? _ => true : null;
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, $"/api/v3/devicestatus/{id}", withUploader);
+        _upstream.Refuses = null;
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(refused ? 45 : 50);
+
+        await SyncAsync();
+        (await StoredAsync(MeterStatus)).Should().ContainSingle("the sync finds the copy, whichever edit it holds");
+        await SyncAsync(Sync.Ranged);
+        var stored = (await StoredAsync(MeterStatus)).Should().ContainSingle().Subject;
+
+        await DeleteAsync($"/api/v1/devicestatus/{(string)stored["_id"]!}");
+        await SyncAsync(Sync.Ranged);
+        (await StoredAsync(MeterStatus)).Should().BeEmpty();
+    }
+
+    /// <summary>The extras such an edit leaves take the id of the original, and the source of the snapshot.</summary>
+    [Fact]
+    public async Task ADeleteOfAPulledStatusAnEditLeftWithoutASnapshot_LeavesWhatTookThePlaceOfTheOriginal()
+    {
+        var original = MeterStatus.Document(_at, 40);
+        original["uploader"] = new JsonObject { ["battery"] = 60 };
+        await WriteUpstreamAsync(MeterStatus, original);
+        await SyncAsync();
+        var id = await StoredIdAsync(MeterStatus, 40);
+        var edited = MeterStatus.Document(_at, 45);
+        edited["app"] = OtherApp;
+        await SendAsync(AuthenticatedClient, HttpMethod.Put, $"/api/v3/devicestatus/{id}", edited);
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(45);
 
         await DeleteAsync($"/api/v1/devicestatus/{await StoredIdAsync(MeterStatus, 45)}");
 
-        (await OneUpstreamAsync(MeterStatus)).Should().Be(40);
+        (await StoredAsync(MeterStatus)).Should().BeEmpty();
+        (await OneUpstreamAsync(MeterStatus)).Should().Be(45);
     }
 
     [Theory]
@@ -351,9 +432,10 @@ public abstract partial class WriteBackPulledRecordsNightscoutIntegrationTests<T
         _upstream.Writes.Should().NotContain(w => w.Method == "DELETE");
     }
 
+    /// <remarks>Each hour's has a value of its own, as an upload that equals the newest profile is not stored.</remarks>
     private Task UploadProfilesAsync(int hour, string defaultProfile, params string[] names)
     {
-        var document = Kinds["profile"].Document(_at.AddHours(hour - 24), 4);
+        var document = Kinds["profile"].Document(_at.AddHours(hour - 24), 4 + hour);
         var store = document["store"]!["Default"]!;
         document["defaultProfile"] = defaultProfile;
         document["store"] = new JsonObject(names.Select(name => KeyValuePair.Create<string, JsonNode?>(name, store.DeepClone())));

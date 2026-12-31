@@ -2,6 +2,7 @@ import { browser } from "$app/env";
 import { createAuthenticatedFetch } from "./auth-interceptor";
 import { initialReadsStash, takeInitialRead } from "#lib/stores/initial-reads.js";
 import {
+  BasalInjectionClient,
   BGCheckClient,
   BolusClient,
   CarbIntakeClient,
@@ -71,6 +72,7 @@ function browserHttp(): Http {
   return http;
 }
 
+export const basalInjectionClient = () => new BasalInjectionClient("", browserHttp());
 export const bgCheckClient = () => new BGCheckClient("", browserHttp());
 export const bolusClient = () => new BolusClient("", browserHttp());
 export const carbIntakeClient = () => new CarbIntakeClient("", browserHttp());

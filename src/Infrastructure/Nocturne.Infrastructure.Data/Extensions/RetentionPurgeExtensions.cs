@@ -25,10 +25,12 @@ namespace Nocturne.Infrastructure.Data.Extensions;
 /// the target is tenant-scoped — the delete's tenant bound comes from RLS, with an explicit
 /// <c>tenant_id</c> predicate as the backstop for a target that is not tenant-scoped, or is
 /// <c>ENABLE</c> without <c>FORCE</c>, where the policy would not bound it. The predicate is
-/// free on the audit tables, which index <c>(tenant_id, created_at)</c>, and free on the
-/// soft-deletable tables too: where the partial index on <c>deleted_at</c> does not lead with the
-/// tenant, it is evaluated as a filter over rows that index already selected, which RLS would have
-/// filtered anyway.
+/// free on the audit tables, which index <c>(tenant_id, created_at)</c>, and adds nothing on the
+/// soft-deletable tables, where RLS filters by tenant anyway. The tables of
+/// <see cref="NocturneDbContext.DeletedListedEntities"/> have a partial index on
+/// <c>(tenant_id, deleted_at)</c>. Of the others, some have a partial index on <c>deleted_at</c> alone, whose
+/// scan reads the deleted rows of every tenant, and the rest (<c>heart_rates</c>, <c>step_counts</c>)
+/// have none, so a sweep reads all of the tenant's rows, the kept deleted ones included.
 /// </para>
 /// <para>
 /// The window is taken as a minimum age rather than an absolute cutoff so a caller cannot ask
@@ -69,6 +71,10 @@ public static partial class RetentionPurgeExtensions
     /// in the same statement, so its delete still stops a re-upload or a connector resync once the
     /// row is gone. A row the system deleted leaves none.
     /// </param>
+    /// <param name="userDeletesOnly">
+    /// Whether a row that no person asked to delete stays, however old. Only for the table of an entity
+    /// <see cref="PatientRecordRetention"/> covers, which carries the columns that say so.
+    /// </param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Total number of rows deleted, links not counted.</returns>
     /// <exception cref="ArgumentException">An identifier is not a bare lowercase identifier.</exception>
@@ -84,6 +90,7 @@ public static partial class RetentionPurgeExtensions
         int batchSize = DefaultBatchSize,
         string? linkedRecordType = null,
         IEntityType? userDeleteBlocksOf = null,
+        bool userDeletesOnly = false,
         CancellationToken ct = default)
     {
         // Both identifiers are interpolated into SQL, so they are validated rather than trusted:
@@ -97,6 +104,7 @@ public static partial class RetentionPurgeExtensions
         ArgumentOutOfRangeException.ThrowIfLessThan(batchSize, 1);
 
         var cutoff = DateTime.UtcNow - minAge;
+        var expired = $"tenant_id = {{1}} AND {timestampColumn} < {{0}}{(userDeletesOnly ? " AND (deleted_by_user OR released_delete_at = deleted_at)" : "")}";
 
         // Values are bound as parameters; only the validated identifiers and the batch size are
         // interpolated. The ctid sub-select keeps each statement to a bounded slice of the table.
@@ -108,7 +116,7 @@ public static partial class RetentionPurgeExtensions
             WHERE tenant_id = {1}
               AND ctid IN (
                 SELECT ctid FROM {{table}}
-                WHERE tenant_id = {1} AND {{timestampColumn}} < {0}
+                WHERE {{expired}}
                 LIMIT {{batchSize}})
             """;
 
@@ -138,7 +146,7 @@ public static partial class RetentionPurgeExtensions
             sql = $$"""
                 WITH doomed AS (
                     SELECT ctid, id{{columns}} FROM {{table}}
-                    WHERE tenant_id = {1} AND {{timestampColumn}} < {0}
+                    WHERE {{expired}}
                     LIMIT {{batchSize}}){{blocked}}{{unlinked}}
                 DELETE FROM {{table}}
                 WHERE tenant_id = {1}

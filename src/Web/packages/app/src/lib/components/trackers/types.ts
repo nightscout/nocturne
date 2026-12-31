@@ -8,4 +8,6 @@ export interface TrackerNotification {
   displayOrder?: number;
   /** Managed alert rule delivering this threshold; absent until the server has synced one. */
   alertRuleId?: string;
+  /** Whether that rule is off, so the threshold never alerts. */
+  alertIsOff?: boolean;
 }

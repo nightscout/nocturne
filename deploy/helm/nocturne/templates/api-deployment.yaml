@@ -43,7 +43,7 @@ spec:
         - name: wait-for-postgres
           image: {{ include "nocturne.bootstrap.image" . }}
           imagePullPolicy: {{ .Values.bootstrap.image.pullPolicy }}
-          # postgres:17-alpine doesn't declare a non-root USER; provide one
+          # The postgres image doesn't declare a non-root USER; provide one
           # explicitly so it satisfies pod-level runAsNonRoot. Users can
           # override via containerSecurityContext.runAsUser if needed.
           securityContext:
@@ -103,11 +103,15 @@ spec:
             - name: BASE_DOMAIN
               value: {{ .Values.baseDomain | quote }}
             {{- end }}
+            - name: NOCTURNE_INSTALL_TYPE
+              value: helm
+            {{- if not (kindIs "invalid" .Values.telemetry.pageCounts.enabled) }}
+            - name: Telemetry__PageCounts__Enabled
+              value: {{ .Values.telemetry.pageCounts.enabled | toString | quote }}
+            {{- end }}
             # WEB_URL is required for chat-bot alert dispatch and must name the web
             # app's in-cluster Service; the public BASE_DOMAIN origin is deliberately
             # not used (rationale: API Services/Alerts/Providers/ChatBotProvider.cs).
-            - name: Telemetry__PageCounts__Enabled
-              value: {{ .Values.telemetry.pageCounts.enabled | toString | quote }}
             - name: WEB_URL
               value: {{ include "nocturne.web.internalUrl" . | quote }}
             - name: INSTANCE_KEY
@@ -115,6 +119,13 @@ spec:
                 secretKeyRef:
                   name: {{ include "nocturne.instanceKeySecretName" . }}
                   key: {{ include "nocturne.instanceKeySecretKey" . }}
+            {{- with (.Values.dataProtectionKey | default dict).existingSecret }}
+            - name: DATA_PROTECTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ . }}
+                  key: {{ $.Values.dataProtectionKey.existingSecretKey | default "data-protection-key" }}
+            {{- end }}
             # The chart cannot see a password, so it cannot escape one for a connection
             # string: the API takes each as a setting of its own and puts it in.
             - name: PostgreSql__AppPassword

@@ -3,13 +3,19 @@ import { load as communityLoad } from "./(authenticated)/community/+layout.serve
 import { load as notificationsLoad } from "./(authenticated)/notifications/+layout.server";
 import { load as oauthLoad } from "./(authenticated)/oauth/+layout.server";
 import { load as settingsLoad } from "./(authenticated)/settings/+layout.server";
+import { load as sitesLoad } from "./(authenticated)/sites/+layout.server";
 import { load as toolsLoad } from "./(authenticated)/tools/+layout.server";
 import { load as trackersLoad } from "./(authenticated)/trackers/+layout.server";
 import { load as guidedSetupLoad } from "./(unauthenticated)/setup/(guided)/+layout.server";
 import { signInAddressForRequest } from "#lib/server/request-sign-in.js";
 import { guestLocals } from "#lib/test-utils/guest-locals.js";
 
-vi.mock("$app/env/private", () => ({ INSTANCE_KEY: "an-instance-signing-secret" }));
+vi.mock("$app/env/private", () => ({
+  ForwardedHeaders__ForwardLimit: undefined,
+  ForwardedHeaders__KnownNetworks: undefined,
+  ForwardedHeaders__KnownProxies: undefined,
+  INSTANCE_KEY: "an-instance-signing-secret",
+}));
 
 type GuardedLoad = (event: never) => unknown;
 
@@ -18,6 +24,7 @@ const GUARDED: [string, GuardedLoad, string][] = [
   ["notifications", notificationsLoad, "/notifications?filter=unread"],
   ["oauth", oauthLoad, "/oauth/consent?client_id=app&scope=glucose.read"],
   ["settings", settingsLoad, "/settings/account?tab=passkeys"],
+  ["sites", sitesLoad, "/sites?kind=sensor"],
   ["tools", toolsLoad, "/tools/packing"],
   ["trackers", trackersLoad, "/trackers/sites?view=body"],
   ["guided setup", guidedSetupLoad, "/setup/connectors?step=2"],

@@ -211,8 +211,8 @@ public class EntriesController : BaseV3Controller<Entry>
 
                 // The served id of a reading matched by its time may name another reading, its row id does not.
                 var matched = named ? existingId : existingEntry.RecordId?.ToString() ?? existingId;
-                await _entryService.ReplaceEntryAsync(matched, ProcessEntry(entry), cancellationToken);
-                return V3Deduplicated(existingId, srvModified: null);
+                if (await _entryService.ReplaceEntryAsync(matched, ProcessEntry(entry), cancellationToken) is not null)
+                    return V3Deduplicated(existingId, srvModified: null);
             }
         }
 

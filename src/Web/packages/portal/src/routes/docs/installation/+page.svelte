@@ -1,8 +1,10 @@
 <script lang="ts">
   import { resolve } from "$app/paths";
   import ArrowRight from "@lucide/svelte/icons/arrow-right";
+  import SetupGuideRow from "#lib/components/docs/SetupGuideRow.svelte";
   import SystemRequirements from "#lib/components/docs/SystemRequirements.svelte";
   import { track } from "#lib/analytics.js";
+  import InstallGuideFinder from "#lib/components/docs/install/InstallGuideFinder.svelte";
   import HostingPicker from "#lib/components/docs/hosting/HostingPicker.svelte";
 
   const PLATFORMS = [
@@ -46,7 +48,7 @@
       href: resolve("/docs/[...slug]", { slug: "installation/proxmox" }),
       logo: "/logos/proxmox.svg",
       title: "Proxmox VE",
-      desc: "One command in the shell of a Proxmox VE node makes a container and installs Nocturne in it. Run the command again to update or repair it.",
+      desc: "One command in the shell of a Proxmox VE node makes a container and installs Nocturne in it. Nocturne then updates itself. Run the command again to repair it.",
     },
     {
       id: "home-assistant",
@@ -54,6 +56,13 @@
       logo: "/logos/home-assistant.png",
       title: "Home Assistant",
       desc: "Install Nocturne as an app on Home Assistant OS. Home Assistant backups include its data.",
+    },
+    {
+      id: "kubernetes",
+      href: resolve("/docs/[...slug]", { slug: "installation/kubernetes" }),
+      logo: "/logos/kubernetes.svg",
+      title: "Kubernetes",
+      desc: "Install the Helm chart on a cluster that you already operate, with your own PostgreSQL database.",
     },
     {
       id: "byo-postgres",
@@ -80,7 +89,15 @@
     that you manage yourself. All methods use the same Docker images and configuration.
   </p>
 
+  <SetupGuideRow class="mb-8 border-b" />
+
   <HostingPicker current="self-host" />
+
+  <h2 class="text-2xl font-bold mt-8 mb-2">Where will Nocturne run?</h2>
+  <p class="text-muted-foreground mb-4">
+    Select one to get the guide for it. All the guides are in the list below.
+  </p>
+  <InstallGuideFinder guides={PLATFORMS} />
 
   <h2 class="text-2xl font-bold mt-8 mb-4">System requirements</h2>
   <SystemRequirements />
@@ -119,6 +136,20 @@
   </ul>
   <p class="text-sm text-muted-foreground mt-4 mb-0">
     Guides for GCP, Azure, Heroku, and other cloud platforms are coming soon.
+  </p>
+
+  <h2 class="text-2xl font-bold mt-12 mb-4">What the server sends to the project</h2>
+  <p class="text-muted-foreground mb-4">
+    Once a day, the server sends a small
+    <a
+      href={resolve("/docs/[...slug]", { slug: "usage-report" })}
+      class="text-primary hover:underline"
+    >
+      usage report
+    </a>
+    to the Nocturne project. It has no health data and no personal data. You can opt out of usage
+    tracking on the Administration page. The version of the server and its number of active sites
+    are always sent.
   </p>
 
   <h2 class="text-2xl font-bold mt-12 mb-4">After the installation</h2>

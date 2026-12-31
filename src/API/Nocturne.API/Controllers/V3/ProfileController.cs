@@ -8,6 +8,7 @@ using Nocturne.API.Authorization;
 using Nocturne.API.Extensions;
 using Nocturne.API.Filters;
 using Nocturne.API.Helpers;
+using Nocturne.API.Services.Profiles;
 using Nocturne.Core.Contracts.Platform;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.Core.Contracts.Legacy;
@@ -67,7 +68,7 @@ public class ProfileController : BaseV3Controller<Profile>
     {
         var parameters = ParseV3QueryParameters();
 
-        var profilesList = await SearchAsync(parameters, cancellationToken);
+        var profilesList = PushTargetReadGuard.Redact(await SearchAsync(parameters, cancellationToken), HttpContext);
 
         // The served stamps alone can go down (deleting the newest version of a store a document joins leaves the
         // older one's), and the ETag sent with them is the cursor AAPS resumes its history reads from.
@@ -75,6 +76,7 @@ public class ProfileController : BaseV3Controller<Profile>
         DateTimeOffset? written = change.At is { } at ? new DateTimeOffset(DateTime.SpecifyKind(at, DateTimeKind.Utc)) : null;
         var lastModified = new[] { GetLastModified(profilesList), written }.Max();
 
+        ProfileStoreLimits.CheckRepeated(profilesList);
         _logger.LogDebug(
             "Successfully returned {Count} profiles with V3 format",
             profilesList.Count
@@ -123,8 +125,11 @@ public class ProfileController : BaseV3Controller<Profile>
         }
 
         // Newest first from the start, which is how the read knows the document that serves the remote-control fields.
+        // A filter or a sort compares only what the answer shows this caller, one document at a time.
+        var profiles = PushTargetReadGuard.Redact(
+            await _projectionService.GetProfilesAsync(int.MaxValue, skip: 0, descending: true, ct), HttpContext);
         var page = Page(
-            await _projectionService.GetProfilesAsync(int.MaxValue, skip: 0, descending: true, ct),
+            profiles,
             profile =>
             {
                 var document = ToFilterDocument(profile, profile.Id);
@@ -140,6 +145,7 @@ public class ProfileController : BaseV3Controller<Profile>
             IEnumerable<TRecord> records, Func<TRecord, JsonObject> documentOf, Func<TRecord, (long Start, string Id)> rankOf)
         {
             var matching = records
+                .Until(ct)
                 .Select(record => (Record: record, Document: documentOf(record), Rank: rankOf(record)))
                 .Where(match => find.Matches(JsonSerializer.SerializeToElement(match.Document)))
                 .Select(match => (match.Record, Key: V3DocumentOrder.KeyOf(match.Document, parameters.Sort.Field), match.Rank));
@@ -206,7 +212,7 @@ public class ProfileController : BaseV3Controller<Profile>
             limit,
             (since, take) =>
                 _projectionService.GetProfilesModifiedSinceAsync(since, take, cancellationToken),
-            records => records.Select(p => ToV3Document(p, p.Id)).ToList(),
+            records => PushTargetReadGuard.Redact(records, HttpContext).Select(p => ToV3Document(p, p.Id)).ToList(),
             echoRequestCursorWhenEmpty: true
         );
 
@@ -241,7 +247,7 @@ public class ProfileController : BaseV3Controller<Profile>
             return await ProfileMissingAsync(id, cancellationToken);
 
         var parameters = ParseV3QueryParameters(isSearch: false); // Apply field selection if specified
-        var result = ApplyFieldSelection(new[] { ToV3Document(profile, profile.Id) }, parameters.Fields)
+        var result = ApplyFieldSelection(new[] { ToV3Document(PushTargetReadGuard.Redact(profile, HttpContext!), profile.Id) }, parameters.Fields)
             .FirstOrDefault();
 
         _logger.LogDebug("Successfully returned profile with ID {Id}", id);
@@ -373,6 +379,10 @@ public class ProfileController : BaseV3Controller<Profile>
     /// <param name="profile">Updated profile data</param>
     /// <param name="cancellationToken">Cancellation token</param>
     /// <returns><c>{"status": 200, "lastModified": ...}</c> on success</returns>
+    /// <remarks>
+    /// NIGHTSCOUT-COMPAT: Nightscout refuses a PUT with no <c>date</c> or <c>created_at</c>. A profile whose
+    /// <c>startDate</c> gives a time is taken, since its versions start there.
+    /// </remarks>
     /// <response code="400">The body is invalid, or changes a field the client may not modify, such as <c>date</c> or <c>isValid</c>.</response>
     [HttpPut("{id}")]
     [V3UploadDate]
@@ -410,15 +420,18 @@ public class ProfileController : BaseV3Controller<Profile>
             );
         }
 
+        var sent = await SentBodyAsync(cancellationToken);
         var stored = await _projectionService.GetProfileByIdAsync(id, cancellationToken);
         if (stored is null && profile.IsValid == false)
             return ImmutableFieldRefusal("isValid");
 
         if (stored is not null
-            && UnwrittenUpdateAnswer(
-                V3Collection.Profile, await SentBodyAsync(cancellationToken),
-                ToV3Document(stored, stored.Id), id, replace: true) is { } refused)
+            && UnwrittenUpdateAnswer(V3Collection.Profile, sent, ToV3Document(stored, stored.Id), id, replace: true) is { } refused)
             return refused;
+
+        if (!UploaderTimestamp.TryParse(profile.StartDate, out _) && UndatedReplaceRefusal(sent) is { } undated
+            && (stored is not null || (await _projectionService.GetProfileTombstonesAsync(id, cancellationToken)).Count == 0))
+            return undated;
 
         _documentProcessingService.PurifyDocument(profile);
         ProcessProfileForCreation(profile);
@@ -541,7 +554,8 @@ public class ProfileController : BaseV3Controller<Profile>
         V3MissingAsync(_projectionService.GetProfileTombstonesAsync(id, ct), "Profile not found", $"Profile with ID '{id}' was not found");
 
     /// <summary>
-    /// Fills what a v3 create or replace of a profile may leave out: the id, <c>created_at</c> and the store.
+    /// Fills what a v3 create or replace of a profile may leave out: the id, <c>created_at</c>, from <c>date</c> as in
+    /// Nightscout, and the store.
     /// </summary>
     private void ProcessProfileForCreation(Profile profile)
     {
@@ -550,9 +564,13 @@ public class ProfileController : BaseV3Controller<Profile>
             profile.Id = GenerateIdentifier(profile);
         }
 
-        if (string.IsNullOrEmpty(profile.CreatedAt))
+        // A date the write refuses (RepresentableInstant) must not be hidden by the time of the request.
+        if (string.IsNullOrEmpty(profile.CreatedAt) && RepresentableInstant.Holds(profile.Date ?? 0))
         {
-            profile.CreatedAt = IsoTimestamp.Format(DateTime.UtcNow);
+            if (MomentOf(profile) is { } at)
+                profile.CreatedAt = IsoTimestamp.Format(at);
+            else
+                profile.FillCreatedAt(DateTime.UtcNow);
         }
 
         profile.Store ??= new Dictionary<string, ProfileData>();
@@ -574,9 +592,7 @@ public class ProfileController : BaseV3Controller<Profile>
     private static DateTime? MomentOf(Profile profile) =>
         UploaderTimestamp.TryParse(profile.CreatedAt, out var createdAt)
             ? createdAt.UtcDateTime
-            : profile.Date is > 0 and var mills && mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
-                ? DateTimeOffset.FromUnixTimeMilliseconds(mills).UtcDateTime
-                : null;
+            : profile.Date is > 0 and var mills ? RepresentableInstant.Of(mills) : null;
 
     /// <summary>
     /// A profile as its client sent it, keyed on its <c>identifier</c> when it has one and else on its <c>_id</c>,

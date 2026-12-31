@@ -148,6 +148,37 @@ describe("resolveNotificationLabel", () => {
       );
     });
 
+    it("names the connector that needs a person to sign in", () => {
+      expect(
+        text(NotificationLabel.ConnectorSignInNeeded, { connectorName: "MiniMed CareLink" })
+      ).toBe("MiniMed CareLink needs your action to sign in");
+      expect(text(NotificationLabel.ConnectorSignInNeeded, {})).toBe(
+        "A connector needs your action to sign in"
+      );
+    });
+
+    it("says how many doses of which connector, and what the basal rate is now", () => {
+      expect(text(NotificationLabel.DosesUnread, { connectorName: "Glooko", unreadCount: 2 })).toBe(
+        "Doses from Glooko that Nocturne could not read: 2"
+      );
+      const program = { connectorName: "mylife", basalProgramName: "Day" };
+      expect(
+        text(NotificationLabel.BasalProgramUnreadSubtitle, {
+          ...program,
+          keepsEarlierVersion: true,
+        })
+      ).toContain(
+        "It uses the last version that it could read, and the pump possibly runs other rates."
+      );
+      expect(
+        text(NotificationLabel.BasalProgramUnreadSubtitle, {
+          ...program,
+          keepsEarlierVersion: false,
+        })
+      ).toContain("There is no basal rate for this program.");
+      expect(text(NotificationLabel.DosesUnread, {})).toBe("Nocturne could not read a dose");
+    });
+
     it("words the label without a value that is missing or not of its kind", () => {
       expect(text(NotificationLabel.MembershipRequested, {})).toBe("You have a membership request");
       expect(

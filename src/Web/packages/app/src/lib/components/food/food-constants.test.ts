@@ -43,6 +43,23 @@ describe("newFoodFrom", () => {
     });
   });
 
+  it("leaves out a 0 of the carbs or the portion that the source already showed", () => {
+    const unknown = { ...source, carbs: 0, portion: 0, fat: 0 };
+
+    const copy = newFoodFrom({ ...unknown, name: "Bake" }, unknown);
+
+    expect(copy).not.toHaveProperty("carbs");
+    expect(copy).not.toHaveProperty("portion");
+    expect(copy.fat).toBe(0);
+  });
+
+  it("keeps a 0 of the carbs or the portion that a person typed", () => {
+    const typed = { ...source, carbs: 0, portion: 0 };
+
+    expect(newFoodFrom(typed, source)).toMatchObject({ carbs: 0, portion: 0 });
+    expect(newFoodFrom(typed)).toMatchObject({ carbs: 0, portion: 0 });
+  });
+
   it("drops the source's identity, visibility and quickpick list", () => {
     const copy = newFoodFrom(source);
 

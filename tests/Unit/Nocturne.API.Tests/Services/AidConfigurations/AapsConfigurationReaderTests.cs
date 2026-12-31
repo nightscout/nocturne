@@ -11,6 +11,7 @@ public class AapsConfigurationReaderTests
 {
     private static readonly DateTime At = new(2026, 12, 1, 8, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>As AAPS 3.4 writes it: numbers and booleans as such.</summary>
     private const string Status = """
         {
           "aps": "SMB", "apsConfiguration": {"use_dynamic_sensitivity": true, "DynISFAdjust": 90},
@@ -56,11 +57,17 @@ public class AapsConfigurationReaderTests
     public void A_status_without_a_configuration_gives_no_report() =>
         AapsConfigurationReader.OfStatus(new DeviceStatusExtras { Extras = new() { ["app"] = "AAPS" } }).Should().BeNull();
 
+    /// <summary>As AAPS 4.0.1 writes it: every synced preference as text, whatever its type.</summary>
     private const string RunningConfig = """
-        {"version":"4.0.0","pump":"Dana-i","syncedPrefs":{
+        {"syncedPrefs":{
+          "simple_mode":"false","units":"mg/dl","treatmentssafety_maxbolus":"10.0","openapsmb_max_iob":"7.5","use_smb":"false",
+          "smbinterval":"3","lgsThreshold":"65.0","Enable alternative activation of SMB always":"true","age":"adult",
+          "boluswizard_percentage":"90","key_reset_boluswizard_percentage_time":"16","ns_allow_client_control":"true",
+          "local_profile_data":"{\"profiles\":[]}","insulin_configuration":"{\"insulins\":[]}",
           "active_plugin_aps":"OpenAPSSMBPlugin","active_plugin_sensitivity":"SensitivityOref1Plugin",
-          "active_plugin_smoothing":"NoSmoothingPlugin","active_plugin_insulin":"InsulinPlugin",
-          "openapsmb_max_iob":7.5,"use_smb":false,"language":"en","clients":["phone"],"smbinterval":{"nested":3}}}
+          "active_plugin_smoothing":"NoSmoothingPlugin","active_plugin_calibration":"NoCalibrationPlugin"},
+         "pump":"Dana-i","isFakingTempsByExtendedBoluses":false,"usedAutosensOnMainPhone":true,"version":"4.0.1",
+         "authorizedClients":{"clientIds":["phone"],"roles":{"phone":"Admin"}}}
         """;
 
     [Fact]
@@ -76,14 +83,24 @@ public class AapsConfigurationReaderTests
         });
         report.Configuration.Should().Be(new AidConfiguration
         {
-            Version = "4.0.0",
+            Version = "4.0.1",
             ApsPlugin = "OpenAPSSMBPlugin",
             SensitivityPlugin = "SensitivityOref1Plugin",
             SmoothingPlugin = "NoSmoothingPlugin",
             Pump = "Dana-i",
-            Settings = Settings("""{"openapsmb_max_iob":7.5,"use_smb":false}"""),
+            Settings = Settings("""
+                {"simple_mode":"false","treatmentssafety_maxbolus":"10.0","openapsmb_max_iob":"7.5","use_smb":"false",
+                 "smbinterval":"3","lgsThreshold":"65.0","Enable alternative activation of SMB always":"true","age":"adult",
+                 "boluswizard_percentage":"90","key_reset_boluswizard_percentage_time":"16",
+                 "active_plugin_calibration":"NoCalibrationPlugin"}
+                """),
         });
     }
+
+    [Fact]
+    public void A_setting_that_is_no_single_value_is_left_out() =>
+        OfDocument("""{"runningConfig":{"version":"4","syncedPrefs":{"smbinterval":{"nested":3},"use_smb":null}}}""")!
+            .Configuration.Settings.Should().BeEmpty();
 
     [Theory]
     [InlineData("\"2026-12-01T06:00:00Z\"", 6)]
@@ -93,6 +110,13 @@ public class AapsConfigurationReaderTests
     [InlineData("\"soon\"", 8)]
     public void A_document_is_dated_by_its_signature_or_else_by_its_arrival(string signedAt, int hour) =>
         OfDocument(Signed(RunningConfig, signedAt))!.At.Should().Be(At.Date.AddHours(hour));
+
+    [Theory]
+    [InlineData("\"2026-12-01T06:00:00Z\"", 7, 6)]
+    [InlineData("\"2026-12-01T09:00:00Z\"", 7, 7)]
+    [InlineData("null", 7, 7)]
+    public void A_document_is_dated_no_later_than_the_server_took_it(string signedAt, int writtenHour, int hour) =>
+        OfDocument(Signed(RunningConfig, signedAt), writtenAt: At.Date.AddHours(writtenHour))!.At.Should().Be(At.Date.AddHours(hour));
 
     [Theory]
     [InlineData("not json")]
@@ -151,9 +175,9 @@ public class AapsConfigurationReaderTests
             Extras = new() { ["configuration"] = Json(configuration), ["app"] = app is null ? null : Json($"\"{app}\"") },
         });
 
-    private static AidConfigurationObservation? OfDocument(string signed, string key = "aaps") =>
+    private static AidConfigurationObservation? OfDocument(string signed, string key = "aaps", DateTime? writtenAt = null) =>
         AapsConfigurationReader.OfDocument(
-            new Settings { Key = key, App = "AAPS", AdditionalProperties = new() { ["signed"] = JsonSerializer.SerializeToElement(signed) } }, At);
+            new Settings { Key = key, App = "AAPS", SrvModified = writtenAt?.ToMills(), AdditionalProperties = new() { ["signed"] = JsonSerializer.SerializeToElement(signed) } }, At);
 
     private static string Signed(string runningConfig, string signedAt) =>
         $$"""{"signedAt":{{signedAt}},"runningConfig":{{runningConfig}}}""";

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { SyncPhase } from "#lib/api/index.js";
   import { getStatus as getConnectorStatuses } from "#lib/api/generated/connectorStatus.generated.remote.js";
   import { getGoogleHealth } from "#lib/api/generated/googleHealths.generated.remote.js";
@@ -8,6 +9,7 @@
     getConnectorCapabilities,
     triggerConnectorSync,
   } from "#lib/api/generated/services.generated.remote.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import {
     ConnectionKind,
     ConnectionStatus,
@@ -64,7 +66,8 @@
   import { canSetUpConnectors } from "#lib/authorization/connector-setup.js";
   import { page } from "$app/state";
   import { replaceState } from "$app/navigation";
-  import { withoutQueryParam } from "#lib/navigation/query-param.js";
+  import { TOKEN_APP_PARAMETER, TOKEN_APPS, isTokenAppId } from "#lib/constants/token-apps.js";
+  import { confirmIdentity } from "#lib/components/auth/confirm-identity.svelte.js";
   import { isHandedOffSession } from "#lib/components/auth/handed-off-session.js";
   import { resolve } from "$app/paths";
   import { satisfiesScope } from "#lib/authorization/scopes.js";
@@ -174,6 +177,10 @@
   let selectedUploader = $state<UploaderApp | null>(null);
   let showSetupDialog = $state(false);
   let apiTokenCreateOpen = $state(false);
+  let tokenPrefill = $state.raw<{ label: string; scopes: readonly string[] }>({
+    label: "",
+    scopes: [],
+  });
 
   let selectedConnectionId = $state<string | null>(null);
   let showDetailDialog = $state(false);
@@ -186,7 +193,9 @@
       : null
   );
   const selectedConnectorCapabilities = $derived(
-    selectedConnectorId ? (getConnectorCapabilities(selectedConnectorId).current ?? null) : null
+    selectedConnectorId
+      ? (held(getConnectorCapabilities(selectedConnectorId)).current ?? null)
+      : null
   );
   const selectedConnectorStatus = $derived.by<ConnectorStatusWithDescription | null>(() => {
     if (!selectedConnectorId) return null;
@@ -312,27 +321,34 @@
     if (streamOpenedFromDetail && selectedConnection) showDetailDialog = true;
   }
 
+  const unreadOf = (connection: Connection) =>
+    connectorStatuses.find((status) => status.id === connection.connectorId)?.unread ?? undefined;
+
   const connectorNames = $derived(
     Object.fromEntries(connectorStatuses.map((status) => [status.id, status.name]))
   );
 
   let createdGrantId: string | undefined;
+  let addButton = $state<HTMLElement | null>(null);
 
-  /** Hands focus to the row of the token the dialog made, in place of the page top. */
-  function focusCreatedToken(event: Event) {
+  /**
+   * Hands focus to the row of the token the dialog made, or to "Add a connection" when it made
+   * none, in place of the page top. A link opens the dialog with nothing focused before it.
+   */
+  function focusAfterToken(event: Event) {
     const grantId = createdGrantId;
     createdGrantId = undefined;
-    if (!grantId) return;
 
-    const created = connections.find((c) =>
-      c.credentials?.some((credential) => credential.grantId === grantId)
-    );
+    const created = grantId
+      ? connections.find((c) => c.credentials?.some((credential) => credential.grantId === grantId))
+      : undefined;
     const row = created?.id ? document.getElementById(connectionRowId(created.id)) : null;
-    if (!row) return;
+    const target = row ?? addButton;
+    if (!target) return;
 
     event.preventDefault();
-    row.scrollIntoView({ block: "nearest" });
-    row.focus();
+    target.scrollIntoView({ block: "nearest" });
+    target.focus();
   }
 
   function openUploaderSetup(uploader: UploaderApp) {
@@ -341,18 +357,53 @@
     showSetupDialog = true;
   }
 
+  // replaceState leaves page.url as it was, and each later reload of the page data makes a new one
+  // from it. The address shown is page.shallow.url.
+  const address = $derived(page.shallow?.url ?? page.url);
+
+  /** Drops parameters from the address, so a reload or Back does not follow the link again. */
+  function dropParams(...names: string[]) {
+    if (!names.some((name) => address.searchParams.has(name))) return;
+    const url = new URL(address.href);
+    for (const name of names) url.searchParams.delete(name);
+    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus some params, already resolved
+    replaceState(url, {});
+  }
+
   // A link to /settings/connectors?connect=<app id>, as the docs and guides give, opens that
-  // app's setup. The parameter is dropped, so a reload or Back does not open it again.
+  // app's setup.
   $effect(() => {
-    const wanted = page.url.searchParams.get("connect");
+    const wanted = address.searchParams.get("connect");
     const apps = servicesOverview?.uploaderApps;
-    if (!wanted || !apps) return;
-    const url = withoutQueryParam(page.url, "connect");
-    // eslint-disable-next-line svelte/no-navigation-without-resolve -- the current page's URL minus one param, already resolved
-    if (url) replaceState(url, {});
+    if (!wanted || !apps || address.searchParams.has(TOKEN_APP_PARAMETER)) return;
+    dropParams("connect");
     const app = apps.find((candidate) => candidate.id === wanted);
     if (app && !handedOff) openUploaderSetup(app);
     else showAddDialog = true;
+  });
+
+  function openTokenCreate(prefill: typeof tokenPrefill) {
+    showAddDialog = false;
+    tokenPrefill = prefill;
+    apiTokenCreateOpen = true;
+  }
+
+  // A link to /settings/connectors?create-token=<app id> opens "Create API token" with the label
+  // and the permissions of that app. Anybody can write the link, so it names an app and nothing
+  // else: the access comes from TOKEN_APPS. A session that must sign in first keeps the parameter,
+  // so the box opens after the sign-in, when its prompt is closed.
+  let askedToSignIn = false;
+  $effect(() => {
+    const wanted = address.searchParams.get(TOKEN_APP_PARAMETER);
+    if (wanted === null) return;
+    if (handedOff) {
+      if (!askedToSignIn) untrack(() => void confirmIdentity.request());
+      askedToSignIn = true;
+      return;
+    }
+    if (confirmIdentity.open) return;
+    dropParams(TOKEN_APP_PARAMETER, "connect");
+    openTokenCreate(isTokenAppId(wanted) ? TOKEN_APPS[wanted] : { label: "", scopes: [] });
   });
 
   async function runManualSync(connectorIds: string[], request: SyncRequestInput) {
@@ -458,6 +509,9 @@
             {/if}
           </span>
         {/if}
+        {#if connectorStatuses.some((s) => s.id === "googlehealth" && s.unread)}
+          <span class="block text-sm text-warning">Nocturne could not read some records.</span>
+        {/if}
       </span>
       <ChevronRight class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
     </Item>
@@ -542,7 +596,7 @@
                 Sync all connectors
               </Button>
             {/if}
-            <Button size="sm" onclick={() => (showAddDialog = true)}>
+            <Button size="sm" bind:ref={addButton} onclick={() => (showAddDialog = true)}>
               <Plus class="h-4 w-4" />
               Add a connection
             </Button>
@@ -572,6 +626,7 @@
                   {connection}
                   {windowDays}
                   syncing={isSyncing(connection)}
+                  unread={unreadOf(connection)}
                   onclick={() => openConnection(connection)}
                 />
               {/each}
@@ -603,6 +658,7 @@
                       {connection}
                       {windowDays}
                       syncing={isSyncing(connection)}
+                      unread={unreadOf(connection)}
                       onclick={() => openConnection(connection)}
                     />
                   {/each}
@@ -710,20 +766,18 @@
   }
   baseUrl={servicesOverview?.apiEndpoint?.baseUrl}
   onSelectUploader={openUploaderSetup}
-  onCreateToken={() => {
-    showAddDialog = false;
-    apiTokenCreateOpen = true;
-  }}
+  onCreateToken={() => openTokenCreate({ label: "", scopes: ["health.readwrite"] })}
 />
 
 <UploaderSetupDialog bind:open={showSetupDialog} {selectedUploader} />
 
 <ApiTokenCreateDialog
   bind:open={apiTokenCreateOpen}
-  prefillScopes={["health.readwrite"]}
+  prefillLabel={tokenPrefill.label}
+  prefillScopes={tokenPrefill.scopes}
   baseUrl={servicesOverview?.apiEndpoint?.baseUrl}
   onCreated={(grantId) => (createdGrantId = grantId)}
-  onCloseAutoFocus={focusCreatedToken}
+  onCloseAutoFocus={focusAfterToken}
 />
 
 <ConnectionDetailDialog
@@ -738,6 +792,7 @@
   manualSyncRunning={isManualSyncing}
   supportsManualSync={selectedConnectorCapabilities?.supportsManualSync ?? true}
   signInRequired={handedOff}
+  unread={selectedConnection ? unreadOf(selectedConnection) : undefined}
   onQuickSync={triggerQuickSync}
   onConnectorDetails={
     selectedConnectorStatus

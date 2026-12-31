@@ -33,4 +33,22 @@ public sealed class ConnectorFoodEntriesControllerValidationTests
         problem.StatusCode.Should().Be(400);
         problem.Value.Should().BeOfType<ProblemDetails>().Which.Detail.Should().StartWith("Food entry at index 1 is invalid: MealName: ");
     }
+
+    [Theory]
+    [InlineData(1000, true)]
+    [InlineData(1001, false)]
+    public async Task An_import_holds_at_most_the_entries_of_a_bulk(int count, bool accepted)
+    {
+        var service = new Mock<IConnectorFoodEntryService>();
+        service.Setup(s => s.ImportAsync(It.IsAny<string?>(), It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([]);
+        var controller = RegisteredValidators.On(new ConnectorFoodEntriesController(service.Object));
+
+        var result = await controller.ImportEntries([.. Enumerable.Range(0, count).Select(_ => new ConnectorFoodEntryImport { MealName = "Lunch" })]);
+
+        result.Result.Should().BeAssignableTo<ObjectResult>().Which.StatusCode.Should().Be(accepted ? 200 : 400);
+        service.Verify(
+            s => s.ImportAsync(It.IsAny<string?>(), It.IsAny<IEnumerable<ConnectorFoodEntryImport>>(), It.IsAny<CancellationToken>()),
+            accepted ? Times.Once : Times.Never);
+    }
 }

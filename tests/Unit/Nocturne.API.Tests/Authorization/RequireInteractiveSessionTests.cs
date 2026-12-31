@@ -13,6 +13,7 @@ using Nocturne.API.Controllers.V4.Analytics;
 using Nocturne.API.Controllers.V4.Identity;
 using Nocturne.API.Controllers.V4.Monitoring;
 using Nocturne.API.Controllers.V4.Platform;
+using Nocturne.API.Controllers.V4.Profiles;
 using Nocturne.API.Controllers.V4.Relay;
 using Nocturne.API.Controllers.V4.Wrapped;
 using Nocturne.Core.Models.Authorization;
@@ -37,6 +38,8 @@ public class RequireInteractiveSessionTests
         { typeof(DirectGrantController), nameof(DirectGrantController.GetScopeOptions) },
         { typeof(DirectGrantController), nameof(DirectGrantController.Revoke) },
         { typeof(DirectGrantController), nameof(DirectGrantController.Keep) },
+
+        { typeof(ClockFacesController), nameof(ClockFacesController.Create) },
 
         { typeof(EmailConfirmationController), nameof(EmailConfirmationController.Send) },
 
@@ -78,6 +81,7 @@ public class RequireInteractiveSessionTests
         { typeof(ShareLinkController), nameof(ShareLinkController.RevealShareLink) },
         { typeof(ShareLinkController), nameof(ShareLinkController.RotateShareLink) },
         { typeof(ShareLinkController), nameof(ShareLinkController.SetShareLinkScopes) },
+        { typeof(ShareLinkController), nameof(ShareLinkController.SetShareLinkScope) },
         { typeof(ShareLinkController), nameof(ShareLinkController.SetShareLinkFullHistory) },
         { typeof(MemberInviteController), nameof(MemberInviteController.CreateInvite) },
         { typeof(MemberInviteController), nameof(MemberInviteController.StepDown) },

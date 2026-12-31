@@ -12,10 +12,10 @@ using Nocturne.Infrastructure.Data.Services;
 namespace Nocturne.API.Services.Identity;
 
 /// <summary>
-/// Every change to a person's direct membership of a site: the join, the removal and the edit of what it gives.
+/// Every change to a person's direct membership of a site: the join, the removal and the edit of what it gives. Also
+/// the pause and the resume of a membership, direct or through a team.
 /// A caller says who, where and what; this decides it on what is stored under the locks, commits it with the
-/// person's team reasons brought into line, and then drops their cached sessions and recounts the site's
-/// waiting staff.
+/// person's team reasons brought into line, and then recounts the site's waiting staff.
 /// </summary>
 /// <remarks>
 /// <para>
@@ -27,7 +27,7 @@ namespace Nocturne.API.Services.Identity;
 /// </para>
 /// <para>
 /// A refusal is thrown out of the commit (<see cref="RefusedCommitException{TRefusal}"/>), so it leaves
-/// everything as it was, and drops and recounts nothing. The sessions and the recount follow the commit, and
+/// everything as it was, and recounts nothing. The recount follows the commit, and
 /// <see cref="TeamStaffAnnouncer.RecountOwnerChangeAsync"/> logs a failure of its own, so a change that is
 /// stored is never answered as one that failed.
 /// </para>
@@ -56,6 +56,7 @@ public sealed class DirectMembership(
     /// <param name="caller">The member who lets them in; null when no member does, or when what they give was judged before, as an invite's is.</param>
     /// <param name="ct">Stops the join before it is committed.</param>
     /// <exception cref="CallerAccessLoweredException"><paramref name="caller"/> holds less than the join was judged on.</exception>
+    /// <exception cref="PausedOwnerException">The person is paused, and the join gives them the owner role.</exception>
     /// <exception cref="DbUpdateException">
     /// The join could not be stored, a member username taken since it was chosen included
     /// (<see cref="AccessRequestUsername.RetryAsync"/>).
@@ -76,8 +77,12 @@ public sealed class DirectMembership(
                     ?? throw new RefusedCommitException<DirectJoin>(DirectJoin.SubjectGone);
                 var member = await admit(writers, subject, token);
 
-                var replaced = await ReplaceEndedAsync(writers, tenantId, subjectId, now, token)
-                    ?? throw new RefusedCommitException<DirectJoin>(DirectJoin.AlreadyMember);
+                // Read before the ended membership it is on may go: a person who joins again stays paused.
+                if (await writers.Members.TakeStandingPauseAsync(tenantId, subjectId, token) is { } pause)
+                    member = member with { Pause = pause };
+
+                if (!await ReplaceEndedAsync(writers, tenantId, subjectId, now, token))
+                    throw new RefusedCommitException<DirectJoin>(DirectJoin.AlreadyMember);
 
                 if (member.By == subjectId
                     && await writers.Members.FindMemberAsync(tenantId, subjectId, token) is { DirectReason: null })
@@ -88,7 +93,6 @@ public sealed class DirectMembership(
 
                 if (record is not null)
                     await record(writers, token);
-                return replaced;
             }, ct);
             return DirectJoin.Joined;
         }
@@ -132,17 +136,21 @@ public sealed class DirectMembership(
                 if (allows?.Invoke(member) == false)
                     throw new RefusedCommitException<MemberRemovalResult>(new MemberRemovalResult(false));
 
-                var (outcome, lost) = await MembershipRemoval.StageAsync(
+                var outcome = await MembershipRemoval.StageAsync(
                     writers.Unit, writers.Members, grantRevocation, tenantId, member, MembershipEndHow.Removed, now, token);
-                return outcome switch
+                switch (outcome)
                 {
-                    OwnerGuardedChange.Changed => lost,
-                    OwnerGuardedChange.LastOwner => throw new RefusedCommitException<MemberRemovalResult>(
-                        new MemberRemovalResult(false, TenantOwnerFilter.LastOwnerRefusal)),
-                    OwnerGuardedChange.FromTeam => throw new RefusedCommitException<MemberRemovalResult>(
-                        new MemberRemovalResult(false, MemberAccessFromTeam.Detail) { AccessFromTeam = true }),
-                    _ => throw new InvalidOperationException($"Removing member {member.Id} under its locks gave {outcome}."),
-                };
+                    case OwnerGuardedChange.Changed:
+                        return;
+                    case OwnerGuardedChange.LastOwner:
+                        throw new RefusedCommitException<MemberRemovalResult>(
+                            new MemberRemovalResult(false, TenantOwnerFilter.LastOwnerRefusal));
+                    case OwnerGuardedChange.FromTeam:
+                        throw new RefusedCommitException<MemberRemovalResult>(
+                            new MemberRemovalResult(false, MemberAccessFromTeam.Detail) { AccessFromTeam = true });
+                    default:
+                        throw new InvalidOperationException($"Removing member {member.Id} under its locks gave {outcome}.");
+                }
             }, ct);
             return new MemberRemovalResult(true);
         }
@@ -183,9 +191,9 @@ public sealed class DirectMembership(
                     throw new RefusedCommitException<OwnerGuardedChange>(OwnerGuardedChange.NotAllowed);
 
                 // Already as asked is the caller's desired end state, not a refusal.
-                return change.Beyond(direct) is { } left
-                    ? await StageChangeAsync(writers, member, left, now, token)
-                    : throw new RefusedCommitException<OwnerGuardedChange>(OwnerGuardedChange.Changed);
+                if (change.Beyond(direct) is not { } left)
+                    throw new RefusedCommitException<OwnerGuardedChange>(OwnerGuardedChange.Changed);
+                await StageChangeAsync(writers, member, left, now, token);
             }, ct);
             return OwnerGuardedChange.Changed;
         }
@@ -195,12 +203,64 @@ public sealed class DirectMembership(
         }
     }
 
-    /// <summary>Stages each part of <paramref name="change"/> and returns the grants a new end date capped.</summary>
+    /// <inheritdoc cref="ITenantService.SetMemberPausedAsync"/>
+    public async Task<MemberPauseOutcome> SetPausedAsync(
+        Guid tenantId, Guid memberId, bool paused, Func<TenantMemberRecord, bool>? allows, CallerStanding? caller,
+        CancellationToken ct)
+    {
+        if (await new TenantMembershipRepository(contexts, linkRoute).GetMemberAsync(tenantId, memberId, ct) is not { SubjectId: var subjectId })
+            return MemberPauseOutcome.NotFound;
+
+        try
+        {
+            await CommitAsync(tenantId, subjectId, caller, at: null, async (writers, now, token) =>
+            {
+                var member = await writers.Members.GetMemberAsync(tenantId, memberId, token);
+                if (await PauseRefusalAsync(writers, member, paused, allows, caller, now, token) is { } refusal)
+                    throw new RefusedCommitException<MemberPauseOutcome>(refusal);
+
+                await writers.Members.SetPauseAsync(
+                    tenantId, memberId, paused ? new MembershipPause(now, caller?.SubjectId) : null, now, token);
+                // Their guest links stop and work again with the membership, so no cached answer about one may stand.
+                grantRevocation.EvictAtEnd(
+                    writers.Unit, await new OAuthGrantRepository(writers.Unit).GetLiveGuestLinksCreatedByAsync(subjectId, now, token));
+            }, ct);
+            return MemberPauseOutcome.Done;
+        }
+        catch (RefusedCommitException<MemberPauseOutcome> refused)
+        {
+            return refused.Refusal;
+        }
+    }
+
+    /// <summary>
+    /// Why <paramref name="member"/>, read under the locks, is not paused or resumed, null to go on. Already as asked is
+    /// the caller's desired end state, <see cref="MemberPauseOutcome.Done"/>, but only for a caller who may ask.
+    /// </summary>
+    private static async Task<MemberPauseOutcome?> PauseRefusalAsync(
+        DirectMembershipWriters writers, TenantMemberRecord? member, bool paused, Func<TenantMemberRecord, bool>? allows,
+        CallerStanding? caller, DateTime now, CancellationToken ct)
+    {
+        if (member is null)
+            return MemberPauseOutcome.NotFound;
+        if (member.IsSystemSubject)
+            return MemberPauseOutcome.SystemSubject;
+        if (paused && member.IsOwner)
+            return MemberPauseOutcome.Owner;
+        if (allows?.Invoke(member) == false)
+            return MemberPauseOutcome.NotAllowed;
+        if (member.IsOfTeam && caller is not null
+            && !await TeamRepository.IsDirectOwnerAsync(writers.Unit, member.TenantId, caller.SubjectId, now, ct))
+            return MemberPauseOutcome.OwnerOnly;
+        return member.Pause is not null == paused ? MemberPauseOutcome.Done : null;
+    }
+
+    /// <summary>Stages each part of <paramref name="change"/>.</summary>
     /// <remarks>
     /// The role and the end date writers each refuse an owner whose access ends, on what is staged before them. An
     /// end is cleared before the roles change and set after they have, so they judge the member the whole change leaves.
     /// </remarks>
-    private async Task<IReadOnlyList<OAuthGrantRecord>> StageChangeAsync(
+    private async Task StageChangeAsync(
         DirectMembershipWriters writers, TenantMemberRecord member, MemberChange change, DateTime now, CancellationToken ct)
     {
         var (tenantId, memberId) = (member.TenantId, member.Id);
@@ -221,20 +281,17 @@ public sealed class DirectMembership(
         if (change.LimitTo24Hours is { } limit && !await writers.Members.SetLimitTo24HoursAsync(tenantId, memberId, limit, now, ct))
             throw new InvalidOperationException($"Member {memberId} was not found under its locks.");
 
-        return change.AccessEnd is { EndsAt: { } end } ? await StageAccessEndAsync(writers, member, end, now, ct) : [];
+        if (change.AccessEnd is { EndsAt: { } end })
+            await StageAccessEndAsync(writers, member, end, now, ct);
     }
 
-    private async Task<IReadOnlyList<OAuthGrantRecord>> StageAccessEndAsync(
+    private async Task StageAccessEndAsync(
         DirectMembershipWriters writers, TenantMemberRecord member, DateTime? accessEndsAt, DateTime now, CancellationToken ct)
     {
         var change = await writers.Members.SetAccessEndUnlessOwnerAsync(member.TenantId, member.Id, accessEndsAt, now, ct);
         RefuseUnlessChanged(change.Outcome);
-        if (change.AccessEndLoweredTo is not { } end)
-            return [];
-
-        var cap = await MemberCreations.CapAsync(writers.Unit, member.SubjectId, end, now, ct);
-        grantRevocation.StageRouteEviction(cap.RouteHashes);
-        return cap.Grants;
+        if (change.AccessEndLoweredTo is { } end)
+            grantRevocation.EvictAtEnd(writers.Unit, await MemberCreations.CapAsync(writers.Unit, member.SubjectId, end, now, ct));
     }
 
     private static void RefuseUnlessChanged(OwnerGuardedChange outcome)
@@ -244,8 +301,8 @@ public sealed class DirectMembership(
     }
 
     /// <summary>
-    /// The protocol the class remarks state, around <paramref name="change"/>, which stages the change and returns the
-    /// grants it revoked or capped, or throws its refusal.
+    /// The protocol the class remarks state, around <paramref name="change"/>, which stages the change or throws its
+    /// refusal.
     /// </summary>
     /// <remarks>
     /// <paramref name="caller"/> is the member the change is made for; null when it reads none. <paramref name="at"/> is the
@@ -256,59 +313,58 @@ public sealed class DirectMembership(
         Guid subjectId,
         CallerStanding? caller,
         DateTime? at,
-        Func<DirectMembershipWriters, DateTime, CancellationToken, Task<IReadOnlyList<OAuthGrantRecord>>> change,
+        Func<DirectMembershipWriters, DateTime, CancellationToken, Task> change,
         CancellationToken ct)
     {
         await using var unit = await DbUnitOfWork.OpenForTenantAsync(contexts, tenantId, ct);
         var writers = new DirectMembershipWriters(
             unit, new TenantMembershipRepository(unit, linkRoute), new SubjectRepository(unit, linkRoute, time));
-        var lost = await unit.CommitAsync<IReadOnlyList<OAuthGrantRecord>>(async token =>
+        await unit.CommitJudgedByCommitAsync<object?>(async token =>
         {
             await TenantMembershipRepository.LockOwnerChangeAsync(unit, tenantId, subjectId, token);
             await unit.LockMembershipAsync(tenantId, subjectId, token);
             await TenantMembershipRepository.RequireCallerAsync(unit, tenantId, caller, token);
             var now = at ?? time.GetUtcNow().UtcDateTime;
 
-            var changed = await change(writers, now, token);
+            unit.EvictAtEnd(() => grantRevocation.EvictPublicAccess(tenantId));
+            await change(writers, now, token);
             await unit.Context.SaveChangesAsync(token);
-            return [.. changed, .. await TeamReasonWrites.SyncOwnerChangeAsync(unit, grantRevocation, tenantId, subjectId, now, token)];
-        }, ct: ct);
+            await TeamReasonWrites.SyncOwnerChangeAsync(unit, grantRevocation, tenantId, subjectId, now, token);
+            return null;
+        }, standsWithoutCheck: _ => false, ct);
 
-        grantRevocation.EvictSessions(lost);
         await teamStaff.RecountOwnerChangeAsync(tenantId, subjectId);
     }
 
     /// <summary>
     /// Removes <paramref name="subjectId"/>'s direct reason on <paramref name="tenantId"/> when it has
     /// ended at <paramref name="now"/>, so the one that replaces it can be added in the same
-    /// commit without meeting the old one. Returns the grants it revoked, none when there was no direct
-    /// reason, and null when the subject holds one that has not ended.
+    /// commit without meeting the old one. False when the subject holds one that has not ended.
     /// </summary>
     /// <remarks>
     /// What the person made lives as long as their access as a whole. While another reason is in
     /// force, their access never stopped, so only the reason and its audit rows go; otherwise the whole
     /// of <see cref="MembershipRemoval.StageAsync"/> runs.
     /// </remarks>
-    private async Task<IReadOnlyList<OAuthGrantRecord>?> ReplaceEndedAsync(
+    private async Task<bool> ReplaceEndedAsync(
         DirectMembershipWriters writers, Guid tenantId, Guid subjectId, DateTime now, CancellationToken ct)
     {
         if (await writers.Members.FindMemberAsync(tenantId, subjectId, ct) is not { DirectReason: { } direct } existing)
-            return [];
+            return true;
         if (!MembershipLiveness.HasEnded(direct.AccessEndsAt, now))
-            return null;
+            return false;
 
         if (existing.HeldReasons.Any(r => r.Kind != MembershipReasonKind.Direct && !MembershipLiveness.HasEnded(r.AccessEndsAt, now)))
         {
             if ((await writers.Members.RemoveMemberUnlessLastOwnerAsync(tenantId, existing.Id, MembershipEndHow.Replaced, now, ct)).Outcome
                 != OwnerGuardedChange.Changed)
-                return null;
+                return false;
             await writers.Unit.Context.SaveChangesAsync(ct);
-            return [];
+            return true;
         }
 
-        var (outcome, grants) = await MembershipRemoval.StageAsync(
-            writers.Unit, writers.Members, grantRevocation, tenantId, existing, MembershipEndHow.Replaced, now, ct);
-        return outcome == OwnerGuardedChange.Changed ? grants : null;
+        return await MembershipRemoval.StageAsync(
+            writers.Unit, writers.Members, grantRevocation, tenantId, existing, MembershipEndHow.Replaced, now, ct) == OwnerGuardedChange.Changed;
     }
 }
 

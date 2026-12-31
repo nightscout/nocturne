@@ -2,6 +2,7 @@ using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
+using Nocturne.Core.Contracts.Auth;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Extensions;
@@ -10,6 +11,7 @@ using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
 using Nocturne.Core.Models.Authorization;
 using Nocturne.API.Authorization;
+using Nocturne.API.Extensions;
 using Nocturne.API.Services.Alerts;
 using Nocturne.API.Services.Alerts.Providers;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -60,7 +62,7 @@ public class TenantAlertSettingsController : ControllerBase
     }
 
     /// <summary>
-    /// The channels an alert goes to when a channel on Nocturne Relay cannot deliver it. The
+    /// The channels an alert goes to when a chat channel cannot deliver it. The
     /// in-app notifications of the site's owners get it as well, whatever is set. Where each channel
     /// sends is given only to a caller who may change them.
     /// </summary>
@@ -79,6 +81,7 @@ public class TenantAlertSettingsController : ControllerBase
                 {
                     ChannelType = c.ChannelType,
                     Destination = mayEdit ? c.Destination : null,
+                    HasSecret = mayEdit && c.Secret is not null,
                 }),
             ],
             AllowedChannelTypes = [.. RelayFallbackChannel.Allowed],
@@ -87,7 +90,7 @@ public class TenantAlertSettingsController : ControllerBase
     }
 
     /// <summary>
-    /// Replace the channels an alert goes to when a channel on Nocturne Relay cannot deliver it. An
+    /// Replace the channels an alert goes to when a chat channel cannot deliver it. An
     /// in-app channel names a member of the site.
     /// </summary>
     [HttpPut("relay-fallback")]
@@ -109,8 +112,20 @@ public class TenantAlertSettingsController : ControllerBase
                 return this.BadRequestProblem("An in-app fallback goes to a member of this site.");
         }
 
-        await _fallbackChannels.SaveAsync(
-            [.. request.Channels.Select(c => new RelayFallbackChannel(c.ChannelType, c.Destination.Trim()))], ct);
+        try
+        {
+            await _fallbackChannels.SaveAsync(
+                [.. request.Channels.Select(c => new RelayFallbackChannel(c.ChannelType, c.Destination.Trim(), Secret: c.Secret))],
+                HttpContext.GetSubjectId() is { } saver
+                    ? new CredentialMaker(saver, HttpContext.CallerAccessEndsAt(), HttpContext.IsCallerMember())
+                    : null,
+                ct);
+        }
+        catch (MemberAccessChangedException)
+        {
+            return this.CallerAccessChangedProblem();
+        }
+
         return await GetRelayFallback(ct);
     }
 
@@ -250,6 +265,12 @@ public class RelayFallbackChannelDto
 
     /// <summary>A member's subject id for <c>in_app</c>, a URL for a webhook, an email address, or a chat channel.</summary>
     public string Destination { get; set; } = string.Empty;
+
+    /// <summary>
+    /// The signing secret of a webhook. Absent keeps the one stored for the same destination, and an empty one
+    /// removes it.
+    /// </summary>
+    public string? Secret { get; set; }
 }
 
 public class RelayFallbackChannelResponse
@@ -263,6 +284,9 @@ public class RelayFallbackChannelResponse
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Destination { get; set; }
+
+    /// <summary>Whether a signing secret is stored. It is never sent, and is false for a caller who may not edit alert rules.</summary>
+    public bool HasSecret { get; set; }
 }
 
 public class RelayFallbackChannelsResponse
@@ -273,8 +297,8 @@ public class RelayFallbackChannelsResponse
     public List<ChannelType> AllowedChannelTypes { get; set; } = [];
 
     /// <summary>
-    /// The allowed kinds this server sends through its web app, which may fail together with a
-    /// send through the relay.
+    /// The allowed kinds this server sends through its web app, which may fail together with the
+    /// chat channel the alert falls back from.
     /// </summary>
     public List<ChannelType> ThroughWebAppChannelTypes { get; set; } = [];
 }

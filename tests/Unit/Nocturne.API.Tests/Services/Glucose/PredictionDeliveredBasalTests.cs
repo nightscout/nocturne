@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Nocturne.API.Services.Analytics;
 using Nocturne.API.Services.Glucose;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.Core.Clinical.Treatments;
 using Nocturne.Core.Constants;
@@ -76,7 +77,7 @@ public class PredictionDeliveredBasalTests
         _reader = new IobCobReader(
             _iob, Mock.Of<ICobCalculator>(), _boluses.Object, _tempBasals.Object, _carbs.Object,
             Mock.Of<ITherapyTimelineResolver>(), segments.Object, _stateSpans.Object, aps, pump,
-            TestTenantCache.Create(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
+            TestTenantCache.Create(), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance);
     }
 
     /// <summary><paramref name="before"/> U/h until <paramref name="minutesAgo"/>, and <paramref name="after"/> since.</summary>
@@ -122,7 +123,7 @@ public class PredictionDeliveredBasalTests
             Mock.Of<Nocturne.Core.Contracts.Glucose.ICanonicalGlucoseService>(),
             Mock.Of<IPrimaryCgm>(),
             Mock.Of<ITreatmentService>(t =>
-                t.GetTreatmentsByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
+                t.GetDosesByRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>())
                 == Task.FromResult<IReadOnlyList<Treatment>>(Array.Empty<Treatment>())),
             _reader,
             _iob,

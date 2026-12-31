@@ -37,7 +37,7 @@ public class DataFetchStageTests
     private readonly Mock<IApsSnapshotRepository> _mockApsSnapshotRepo = new();
     private readonly Mock<IPumpSnapshotRepository> _mockPumpSnapshotRepo = new();
     private readonly Mock<IStateSpanRepository> _mockStateSpanRepo;
-    private readonly Mock<IProfileActivationResolver> _mockProfileActivations = new();
+    private readonly Mock<IProfileActivationResolver> _mockProfileActivations = MockProfileActivations.None();
     private readonly Mock<ISystemEventRepository> _mockSystemEventRepo;
     private readonly Mock<ITrackerRepository> _mockTrackerRepo;
     private readonly Mock<IBasalInjectionRepository> _mockBasalInjectionRepo = new();
@@ -54,9 +54,6 @@ public class DataFetchStageTests
         _mockTrackerRepo = new Mock<ITrackerRepository>();
 
         SetupDefaultMocks();
-        _mockProfileActivations
-            .Setup(r => r.GetRangeAsync(It.IsAny<long>(), It.IsAny<long>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync([]);
 
         _stage = CreateStage(new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EndTime)));
     }
@@ -603,6 +600,7 @@ public class DataFetchStageTests
             _mockStateSpanRepo.Object,
             Nocturne.Tests.Shared.Mocks.MockBasalSegments.None().Object,
             Nocturne.API.Tests.TestDoubles.InsulinDeliveryReaders.Over(),
+            new CategoryReadContext(),
             new FakeTimeProvider(DateTimeOffset.FromUnixTimeMilliseconds(EndTime)),
             NullLogger<Nocturne.API.Services.Analytics.ChartDataService>.Instance);
 
@@ -665,7 +663,7 @@ public class DataFetchStageTests
         basalSeries
             .Setup(b => b.BuildAsync(
                 It.IsAny<List<TempBasal>>(), It.IsAny<long>(), It.IsAny<long>(),
-                It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<CancellationToken>()))
+                It.IsAny<IReadOnlyList<ScaleFactorInterval>>(), It.IsAny<long?>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync([]);
         return new IobCobComputeStage(
             new IobCalculator(

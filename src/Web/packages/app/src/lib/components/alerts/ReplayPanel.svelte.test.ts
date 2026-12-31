@@ -8,7 +8,7 @@ import {
   type ReplayRuleDefinition,
 } from "@nocturne/api-client";
 import { page as pageState } from "$app/state";
-import { remoteQuery } from "#lib/test-stubs/remote-resource.js";
+import { remoteQuery, remoteQueryError } from "#lib/test-stubs/remote-resource.js";
 
 const replayFailure: { error: unknown } = vi.hoisted(() => ({ error: null }));
 const asked: { requests: unknown[]; result: unknown } = vi.hoisted(() => ({
@@ -16,6 +16,7 @@ const asked: { requests: unknown[]; result: unknown } = vi.hoisted(() => ({
   result: null,
 }));
 let savedRules: AlertRuleResponse[] = [];
+let rulesUnread = false;
 
 const answer = vi.hoisted(() => (request: unknown) => {
   asked.requests.push(request);
@@ -27,7 +28,8 @@ vi.mock("#lib/api/generated/alertReplays.generated.remote.js", () => ({
   replayDryRun: answer,
 }));
 vi.mock("#lib/api/generated/alertRules.generated.remote.js", () => ({
-  getRules: () => remoteQuery(() => savedRules),
+  getRules: () =>
+    rulesUnread ? remoteQueryError(new Error("network down")) : remoteQuery(() => savedRules),
 }));
 // The chart draws the glucose of the window; which rules and window are replayed is under test.
 vi.mock("./ReplayChartPlot.svelte", async () => ({
@@ -42,6 +44,8 @@ describe("ReplayPanel", () => {
     asked.requests.length = 0;
     asked.result = null;
     savedRules = [];
+    rulesUnread = false;
+    sessionStorage.clear();
   });
 
   it("asks the user to try again when the replay fails for no stated reason", async () => {
@@ -88,6 +92,192 @@ describe("ReplayPanel", () => {
 
     await expect.element(page.getByRole("switch", { name: "Disable Night low" })).toBeVisible();
     expect(page.getByRole("switch", { name: "Disable Night low" }).elements()).toHaveLength(1);
+  });
+
+  describe("a saved rule that is off", () => {
+    const saved = (id: string, name: string, over: AlertRuleResponse = {}): AlertRuleResponse => ({
+      id,
+      name,
+      isEnabled: true,
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+      ...over,
+    });
+    const switches = () => page.getByRole("switch").elements();
+    const nightLowSwitch = () => page.getByRole("switch", { name: "Disable Night low" });
+
+    beforeEach(() => {
+      asked.result = {
+        windowStart: "2026-03-04T05:00:00Z",
+        windowEnd: "2026-03-05T05:00:00Z",
+        events: [],
+      };
+      savedRules = [saved("R1", "Night low", { isEnabled: false }), saved("R2", "Day low")];
+    });
+
+    it("is not in the list, as the replay does not run it", async () => {
+      await render(ReplayPanel, {});
+
+      await expect.element(page.getByRole("switch", { name: "Disable Day low" })).toBeVisible();
+      expect(switches()).toHaveLength(1);
+    });
+
+    it("is not in the list that the page gave when the rules cannot be read again", async () => {
+      const availableRules = savedRules;
+      rulesUnread = true;
+      await render(ReplayPanel, { availableRules });
+
+      await expect.element(page.getByRole("switch", { name: "Disable Day low" })).toBeVisible();
+      expect(switches()).toHaveLength(1);
+    });
+
+    it("is in the list while it is under test", async () => {
+      await render(ReplayPanel, { rule: nightLow, editingRuleId: "R1" });
+
+      await expect.element(nightLowSwitch()).toBeVisible();
+      expect(switches()).toHaveLength(2);
+    });
+
+    it("is still named by the condition of another rule", async () => {
+      savedRules[1] = saved("R2", "Day low", {
+        conditionType: AlertConditionType.AlertState,
+        conditionParams: { alert_id: "R1", state: "firing" },
+      });
+      await render(ReplayPanel, {});
+
+      await page.getByRole("button", { name: /Day low/ }).click();
+
+      await expect.element(page.getByTestId("rule-leaf")).toMatchTextContent(/Night low/);
+    });
+
+    it("leaves a list that says that no alert is on when it was the only one", async () => {
+      savedRules = [saved("R1", "Night low", { isEnabled: false })];
+      await render(ReplayPanel, {});
+
+      await expect.element(page.getByText("No alert is on.")).toBeVisible();
+    });
+
+    it("is not called off with the others when no rule could be read", async () => {
+      rulesUnread = true;
+      await render(ReplayPanel, {});
+
+      await expect.element(page.getByTestId("rule-sidebar")).toBeInTheDocument();
+      expect(page.getByText("No alert is on.").elements()).toHaveLength(0);
+    });
+  });
+
+  describe("a rule switched off", () => {
+    const saved = (id: string, name: string): AlertRuleResponse => ({
+      id,
+      name,
+      conditionType: AlertConditionType.Threshold,
+      conditionParams: { operator: "<", value: 70 },
+    });
+    const request = (index: number) => asked.requests[index] as Record<string, unknown>;
+    const turn = (name: string) => page.getByRole("switch", { name }).click();
+
+    beforeEach(() => {
+      asked.result = {
+        windowStart: "2026-03-04T05:00:00.1234567Z",
+        windowEnd: "2026-03-05T05:00:00.1234567Z",
+        events: [],
+      };
+      savedRules = [saved("R1", "Night low"), saved("R2", "Day low")];
+    });
+
+    it("is left out of a new replay of the same window, and comes back", async () => {
+      await render(ReplayPanel, {});
+      await turn("Disable Night low");
+
+      await expect.poll(() => asked.requests).toHaveLength(2);
+      expect(request(0).excludedRuleIds).toBeUndefined();
+      expect(request(1)).toMatchObject({
+        from: "2026-03-04T05:00:00.123Z",
+        to: "2026-03-05T05:00:00.123Z",
+        excludedRuleIds: ["R1"],
+      });
+
+      await turn("Enable Night low");
+      await expect.poll(() => asked.requests).toHaveLength(3);
+      expect(request(2).excludedRuleIds).toBeUndefined();
+    });
+
+    it("is left out of the replay of a rule under test, which can be that rule", async () => {
+      await render(ReplayPanel, { rule: nightLow, editingRuleId: "R1" });
+      await turn("Disable Night low");
+
+      await expect.poll(() => asked.requests).toHaveLength(2);
+      expect(request(1)).toMatchObject({ rule: nightLow, excludedRuleIds: ["R1"] });
+    });
+
+    it("keeps the replay on screen while the next one runs, and then shows both switches that moved", async () => {
+      await render(ReplayPanel, {});
+      const first = asked.result;
+      const waiting = Promise.withResolvers<unknown>();
+      await expect.element(page.getByRole("switch", { name: "Disable Night low" })).toBeVisible();
+      asked.result = waiting.promise;
+      await turn("Disable Night low");
+      await expect.element(page.getByText("Running…")).toBeVisible();
+      await turn("Disable Day low");
+      expect(asked.requests).toHaveLength(2);
+
+      asked.result = first;
+      waiting.resolve(first);
+
+      await expect.poll(() => asked.requests).toHaveLength(3);
+      expect(request(2).excludedRuleIds).toEqual(["R1", "R2"]);
+    });
+
+    it("is left out of the first replay of the next visit in the tab", async () => {
+      const { unmount } = await render(ReplayPanel, {});
+      await turn("Disable Night low");
+      await expect.poll(() => asked.requests).toHaveLength(2);
+      await unmount();
+
+      await render(ReplayPanel, {});
+
+      await expect.poll(() => asked.requests).toHaveLength(3);
+      expect(request(2).excludedRuleIds).toEqual(["R1"]);
+      await expect.element(page.getByRole("switch", { name: "Enable Night low" })).toBeVisible();
+      expect(asked.requests).toHaveLength(3);
+    });
+
+    it("goes back on when the new replay fails, and can be switched off again", async () => {
+      await render(ReplayPanel, {});
+      const first = asked.result;
+      await expect.element(page.getByRole("switch", { name: "Disable Night low" })).toBeVisible();
+      asked.result = null;
+      await turn("Disable Night low");
+
+      await expect.element(page.getByRole("alert")).toBeVisible();
+      await expect.element(page.getByRole("switch", { name: "Disable Night low" })).toBeVisible();
+      expect(asked.requests).toHaveLength(2);
+
+      asked.result = first;
+      await turn("Disable Night low");
+      await expect.poll(() => asked.requests).toHaveLength(3);
+      expect(request(2).excludedRuleIds).toEqual(["R1"]);
+      await expect.element(page.getByRole("alert")).not.toBeInTheDocument();
+    });
+
+    it("is left out of the window on screen while only one hour of a new window is set", async () => {
+      await render(ReplayPanel, {});
+      await expect.element(page.getByRole("switch", { name: "Disable Night low" })).toBeVisible();
+      await page.getByLabelText("From").fill("10:00");
+      await turn("Disable Night low");
+
+      await expect.poll(() => asked.requests).toHaveLength(2);
+      expect(request(1)).toMatchObject({
+        from: "2026-03-04T05:00:00.123Z",
+        to: "2026-03-05T05:00:00.123Z",
+        excludedRuleIds: ["R1"],
+      });
+
+      await page.getByLabelText("To", { exact: true }).fill("11:00");
+      await expect.poll(() => asked.requests).toHaveLength(3);
+      expect(request(2).excludedRuleIds).toEqual(["R1"]);
+      expect(request(2).from).not.toBe(request(1).from);
+    });
   });
 
   describe("for a person in New York", () => {

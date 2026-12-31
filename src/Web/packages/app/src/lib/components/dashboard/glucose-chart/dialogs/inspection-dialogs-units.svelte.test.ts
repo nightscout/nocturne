@@ -413,7 +413,7 @@ describe("inspection dialogs' reason for an unknown COB", () => {
 });
 
 describe("inspection dialogs' reason for an unknown IOB", () => {
-  type Extra = { iob?: number; noInsulinActionTime?: boolean };
+  type Extra = { iob?: number; iobMissingSettings?: MissingTherapySetting[] };
 
   const dialogs = [
     [
@@ -467,7 +467,7 @@ describe("inspection dialogs' reason for an unknown IOB", () => {
   ])("for %s", (_reader, effectivePermissions) => {
     it.each(dialogs)("the %s dialog says why the IOB is missing", async (_name, show) => {
       pageState.data = { effectivePermissions };
-      show({ noInsulinActionTime: true });
+      show({ iobMissingSettings: [MissingTherapySetting.InsulinActionTime] });
 
       const dialog = page.getByRole("dialog");
       await expect.element(dialog.getByText("IOB", { exact: true })).toBeVisible();
@@ -490,7 +490,7 @@ describe("inspection dialogs' reason for an unknown IOB", () => {
   );
 
   it.each(dialogs)("the %s dialog shows the IOB it has, not the reason", async (_name, show) => {
-    show({ iob: 1.5, noInsulinActionTime: true });
+    show({ iob: 1.5, iobMissingSettings: [MissingTherapySetting.InsulinActionTime] });
 
     const dialog = page.getByRole("dialog");
     await expect.element(dialog.getByText(/1\.5/)).toBeVisible();
@@ -689,6 +689,46 @@ describe("inspection dialogs' delivery", () => {
 
     await rerender({ isStaleBasal: false });
     await expect.element(notice).not.toBeInTheDocument();
+  });
+});
+
+describe("an extended bolus that two sources report", () => {
+  it("is named in the delivery dialog with the bolus that includes it", async () => {
+    const delivery = {
+      ...shared,
+      basalRate: 2.5,
+      scheduledBasalRate: 1,
+      basalOrigin: BasalDeliveryOrigin.ExtendedBolus,
+      isStaleBasal: false,
+      hasGlucoseContext: false,
+      hasTreatmentContext: false,
+    };
+    const { rerender } = await render(DeliveryInspectionDialog, {
+      ...delivery,
+      basalCountedByBolus: { insulin: 5, time: timestamp },
+    });
+    const said = page
+      .getByRole("dialog")
+      .getByText(/The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/);
+    await expect.element(said).toBeVisible();
+
+    await rerender({ basalCountedByBolus: undefined });
+    await expect.element(said).not.toBeInTheDocument();
+  });
+
+  it("is named in the treatment dialog as shown in the basal area", async () => {
+    const { rerender } = await render(TreatmentInspectionDialog, {
+      ...shared,
+      bolusInsulin: 5,
+      extendedPartInBasal: true,
+      hasGlucoseContext: false,
+      hasDeliveryContext: false,
+    });
+    const said = page.getByRole("dialog").getByText(/It is the same insulin/);
+    await expect.element(said).toBeVisible();
+
+    await rerender({ extendedPartInBasal: false });
+    await expect.element(said).not.toBeInTheDocument();
   });
 });
 

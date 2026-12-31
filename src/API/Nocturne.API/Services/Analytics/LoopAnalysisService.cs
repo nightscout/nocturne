@@ -229,7 +229,9 @@ internal sealed partial class LoopAnalysisService(
 
         var (clipped, evidence) = NetInsulinAboveSchedule.ClipTempBasals(common.TempBasals, common.Suspensions, Math.Min(to, now));
         var scheduled = new ScheduledBasal(await ScheduleAsync(actingFrom, to, ct), common.Overrides);
-        var series = await basalSeriesBuilder.BuildAsync(clipped, tickStart, to, common.Overrides, ct);
+        // No edge: the evidence keeps the schedule only in short gaps between two records the caller sees, and without
+        // them the shares of the known time would shift.
+        var series = await basalSeriesBuilder.BuildAsync(clipped, tickStart, to, common.Overrides, visibleFrom: null, ct);
         var delivered = NetInsulinAboveSchedule.DeliveredFromSeries(series, to, evidence);
 
         return new Delivery(

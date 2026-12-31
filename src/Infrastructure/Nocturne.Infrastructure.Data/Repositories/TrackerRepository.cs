@@ -163,6 +163,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         if (definition == null)
             return false;
 
+        await SitePlacementSettlement.KeepEndsOfRunsAsync(db, db.TrackerInstances.Where(i => i.DefinitionId == id), cancellationToken);
         db.TrackerDefinitions.Remove(definition);
         var result = await db.SaveChangesAsync(cancellationToken);
         if (result == 0)
@@ -183,18 +184,23 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         var db = lease.Context;
         var existing = await db
             .TrackerNotificationThresholds.Where(t => t.TrackerDefinitionId == definitionId)
-            .ToListAsync(cancellationToken);
-
-        db.TrackerNotificationThresholds.RemoveRange(existing);
+            .ToDictionaryAsync(t => t.Id, cancellationToken);
 
         foreach (var threshold in thresholds)
         {
+            if (existing.Remove(threshold.Id, out var kept))
+            {
+                TrackerMapper.Apply(threshold, kept);
+                continue;
+            }
+
             var row = TrackerMapper.ToEntity(threshold);
             row.Id = Guid.CreateVersion7();
             row.TrackerDefinitionId = definitionId;
             db.TrackerNotificationThresholds.Add(row);
         }
 
+        db.TrackerNotificationThresholds.RemoveRange(existing.Values);
         await db.SaveChangesAsync(cancellationToken);
     }
 
@@ -213,20 +219,6 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         row.AlertRuleId = alertRuleId;
         if (_unit is null)
             await db.SaveChangesAsync(cancellationToken);
-    }
-
-    /// <inheritdoc />
-    public virtual async Task<IReadOnlyList<Guid>> GetDefinitionsWithUnlinkedThresholdsAsync(
-        CancellationToken cancellationToken = default
-    )
-    {
-        await using var lease = await OpenAsync(cancellationToken);
-        return await lease.Context.TrackerNotificationThresholds
-            .AsNoTracking()
-            .Where(t => t.AlertRuleId == null)
-            .Select(t => t.TrackerDefinitionId)
-            .Distinct()
-            .ToListAsync(cancellationToken);
     }
 
     #endregion
@@ -348,7 +340,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
 
         return ToDomain(instances.Where(i =>
         {
-            var expectedEnd = i.StartedAt.AddHours(i.Definition.LifespanHours!.Value);
+            var expectedEnd = i.StartedAt.AddHoursOrNull(i.Definition.LifespanHours!.Value);
             return expectedEnd >= from && expectedEnd <= to;
         }));
     }
@@ -508,6 +500,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         run.CompletionNotes = end.Notes;
         run.CompleteTreatmentId = end.TreatmentId;
         await db.AuditAppliedAsync(db.Entry(run), ct);
+        await SitePlacementSettlement.AfterRunEndChangedAsync(db, run.Id, ct);
         return true;
     }
 
@@ -942,6 +935,7 @@ public class TrackerRepository : ITrackerRepository, ITrackerConsumableLock
         if (instance == null)
             return false;
 
+        await SitePlacementSettlement.KeepEndsOfRunsAsync(db, db.TrackerInstances.Where(i => i.Id == id), cancellationToken);
         db.TrackerInstances.Remove(instance);
         var result = await db.SaveChangesAsync(cancellationToken);
         if (result == 0)

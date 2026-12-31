@@ -1,6 +1,9 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Services.Alerts.Providers;
+using Nocturne.API.Services.Alerts.Webhooks;
+using Nocturne.Core.Constants;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Alerts;
@@ -68,8 +71,18 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
             return null;
         }
 
+        if (channels.Count > AlertRuleLimits.MaxChannels)
+        {
+            return $"A rule can have at most {AlertRuleLimits.MaxChannels} channels.";
+        }
+
         foreach (var ch in channels)
         {
+            if (RejectOversizedDestination(ch) is { } badLength)
+            {
+                return badLength;
+            }
+
             if (RejectOversizedSecret(ch) is { } badSecret)
             {
                 return badSecret;
@@ -149,21 +162,29 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
     /// character count — is what the stored ciphertext is sized from. Stating the bound keeps a
     /// secret of legal length in non-Latin script from being discovered as a 500 at the column.
     /// </summary>
-    private const int SecretMaxBytes = 256;
+    internal const int SecretMaxBytes = 256;
 
-    private static string? RejectOversizedSecret(CreateAlertRuleChannelRequest ch)
-    {
-        var secret = ch.Secret?.Trim();
-        if (string.IsNullOrEmpty(secret))
-        {
-            return null;
-        }
+    /// <summary>The size of a signing secret as it is stored: see <see cref="SecretMaxBytes"/>.</summary>
+    internal static int SecretBytes(string? secret) => System.Text.Encoding.UTF8.GetByteCount(secret?.Trim() ?? string.Empty);
 
-        var bytes = System.Text.Encoding.UTF8.GetByteCount(secret);
-        return bytes <= SecretMaxBytes
+    private static string? RejectOversizedSecret(CreateAlertRuleChannelRequest ch) =>
+        SecretBytes(ch.Secret) is var bytes && bytes <= SecretMaxBytes
             ? null
             : $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's signing secret must be at most "
                 + $"{SecretMaxBytes} bytes once UTF-8 encoded; got {bytes}.";
+
+    private static string? RejectOversizedDestination(CreateAlertRuleChannelRequest ch)
+    {
+        if (ch.Destination?.Length > ColumnLengths.AlertRuleChannel.Destination)
+        {
+            return $"A {EnumWireNames<ChannelType>.Of(ch.ChannelType)} channel's destination must be at most "
+                + $"{ColumnLengths.AlertRuleChannel.Destination} characters.";
+        }
+
+        return ch.ChannelType == ChannelType.Webhook
+               && WebhookProvider.UrlsOf(ch.Destination ?? "").Length > WebhookRequestSender.MaxUrls
+            ? $"A webhook channel can name at most {WebhookRequestSender.MaxUrls} addresses."
+            : null;
     }
 
     private static string? RejectInvalidDeviceActionChannel(CreateAlertRuleChannelRequest ch)
@@ -280,7 +301,7 @@ public sealed class AlertRuleChannelWriter(ISecretEncryptionService encryption)
         IReadOnlyDictionary<(string Platform, string PlatformUserId), Guid> links =
             new Dictionary<(string, string), Guid>();
         if (channels.Any(c => ChannelDestinations.ResolvesFromLinkedIdentity(c.ChannelType)))
-            links = await ChatLinks.KeyMapOfTenantAsync(db, db.TenantId, reachableOnly: false, ct);
+            links = await ChatLinks.KeyMapOfTenantAsync(db, db.TenantId, ct);
 
         return channels.Select(req =>
         {

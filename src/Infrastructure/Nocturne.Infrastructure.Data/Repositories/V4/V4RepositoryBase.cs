@@ -1,3 +1,4 @@
+using Nocturne.Infrastructure.Data.Interceptors;
 using System.Linq.Expressions;
 using System.Runtime.ExceptionServices;
 using Microsoft.EntityFrameworkCore;
@@ -101,6 +102,13 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary><see cref="ReportWrittenAsync()"/> for each of <paramref name="recordTypes"/>.</summary>
     protected Task ReportWrittenAsync(IEnumerable<Type> recordTypes) => _changes.PublishWrittenAsync(recordTypes);
 
+    /// <summary>
+    /// <see cref="ReportWrittenAsync()"/> of a sweep, with those of the records it deleted that upstream may hold a document
+    /// for. It is a <see cref="WriteOrigin.Backfill"/>, so no client is told of a record.
+    /// </summary>
+    protected Task ReportSweptAsync(IReadOnlyList<TModel> heldUpstream) =>
+        PublishAsync([], [], heldUpstream, [], [], [], [], WriteOrigin.Backfill, CancellationToken.None);
+
     private Task PublishAsync(
         IReadOnlyList<TModel> created,
         IReadOnlyList<TModel> updated,
@@ -111,15 +119,21 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         IReadOnlyList<TModel> vacated,
         WriteOrigin origin,
         CancellationToken ct,
-        bool reannounced = false) =>
+        bool reannounced = false,
+        IReadOnlyCollection<RegroupedRecord>? regrouped = null,
+        IReadOnlyCollection<Guid>? outranked = null,
+        IReadOnlyList<TModel>? separated = null) =>
         _changes?.PublishAsync(
             new RecordsChanged(
             [
                 new RecordTypeChange(typeof(TModel), origin, created, updated, deleted)
                 {
                     Hidden = hidden, Joined = joined, DeletedCopies = deletedCopies, Vacated = vacated,
-                    Reannounced = reannounced,
+                    Reannounced = reannounced, Regrouped = regrouped ?? [], Outranked = outranked ?? [],
+                    Separated = separated ?? [],
                 },
+                .. (regrouped ?? []).Select(record => record.RecordType).Distinct().Where(type => type != typeof(TModel))
+                    .Select(type => new RecordTypeChange(type, origin, [], [], [])),
             ]), ct)
         ?? Task.CompletedTask;
 
@@ -158,7 +172,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// identity, whose values no one changed (<see cref="RecordTypeChange.Reannounced"/>): the upstream a
     /// <see cref="NightscoutPull"/> took one from still holds it, so its entry is announced as that pull.
     /// <c>hidden</c> holds <see cref="RecordTypeChange.Hidden"/>, <c>joined</c> <see cref="RecordTypeChange.Joined"/>,
-    /// <c>deletedCopies</c> <see cref="RecordTypeChange.DeletedCopies"/>.
+    /// <c>deletedCopies</c> <see cref="RecordTypeChange.DeletedCopies"/>, <c>regrouped</c> <see cref="RecordTypeChange.Regrouped"/>,
+    /// <c>outranked</c> <see cref="RecordTypeChange.Outranked"/>, <c>separated</c> <see cref="RecordTypeChange.Separated"/>.
     /// </summary>
     protected async Task RaiseBroadcastAsync(
         IReadOnlyList<TModel> created,
@@ -171,9 +186,14 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         bool reannounced = false,
         IReadOnlyCollection<Guid>? hidden = null,
         IReadOnlyCollection<Guid>? joined = null,
-        IReadOnlyCollection<Guid>? deletedCopies = null)
+        IReadOnlyCollection<Guid>? deletedCopies = null,
+        IReadOnlyCollection<RegroupedRecord>? regrouped = null,
+        IReadOnlyCollection<Guid>? outranked = null,
+        IReadOnlyList<TModel>? separated = null)
     {
-        await PublishAsync(created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], vacated ?? [], origin, ct, reannounced);
+        await PublishAsync(
+            created, updated, deleted, hidden ?? [], joined ?? [], deletedCopies ?? [], vacated ?? [], origin, ct, reannounced, regrouped, outranked,
+            separated);
         await RaiseEntriesWrittenAsync(created, updated, deleted, vacated ?? [], ct);
         await RaiseEntriesProjectionAsync(created, updated, deleted, origin, reannounced, ct);
         await RaiseLiveCreatedAsync(created, origin, ct);
@@ -370,21 +390,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     protected void WriteOnto(TEntity row, Action write) => PersonEdits.Write(row, AuditContext, write);
 
     /// <summary>
-    /// Runs <paramref name="write"/> a second time, on a context of its own, when a person's edit committed between its
-    /// read of a row and its save (<see cref="IPersonEditedEntity"/>). The row can be of another type, moved with its
-    /// group (<see cref="TreatmentGroups"/>).
+    /// <see cref="PersonEdits.AgainAsync{TRow, TResult}"/>. The row can be of another type, moved with its group
+    /// (<see cref="TreatmentGroups"/>).
     /// </summary>
-    protected static async Task<T> AgainAfterAnEditAsync<T>(Func<Task<T>> write)
-    {
-        try
-        {
-            return await write();
-        }
-        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Any(entry => entry.Entity is TEntity or IPersonEditedEntity))
-        {
-            return await write();
-        }
-    }
+    protected static Task<T> AgainAfterAnEditAsync<T>(Func<Task<T>> write) => PersonEdits.AgainAsync<TEntity, T>(write);
 
     /// <summary>
     /// Settles the device links a write left on <paramref name="written"/>: one that named no device takes
@@ -720,10 +729,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             return null;
 
         await using var ctx = await ContextFactory.CreateAsync(ct);
-        var entity = await WhereLegacyIdHashesTo(ctx, objectId, deleted: false)
-            .OrderBy(e => e.Id)
-            .FirstOrDefaultAsync(ct);
-        return entity is null ? null : ToDomain(entity);
+        // Ordered here: with an ORDER BY id LIMIT 1 the planner may walk the primary key, which is every tenant's rows,
+        // until one matches, and an id that names nothing matches none.
+        var found = await (await WhereLegacyIdHashesToAsync(ctx, objectId, deleted: false, ct)).ToListAsync(ct);
+        return found.MinBy(e => e.Id.ToString("N"), StringComparer.Ordinal) is { } entity ? ToDomain(entity) : null;
     }
 
     /// <summary>
@@ -732,12 +741,17 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <paramref name="deleted"/>, else the live ones.
     /// </summary>
     /// <remarks>
-    /// No index holds the hash, so the statement names the predicate of the partial
+    /// A table of <see cref="IWireHashedKey"/> rows is read by the stored hash once each row of the tenant has it. Until
+    /// then, and on any other table, no index holds the hash, so the statement names the predicate of the partial
     /// <c>(tenant_id, legacy_id)</c> index that holds the rows it asks for. The planner then walks the
     /// tenant's entries of that index rather than every row of the table.
     /// </remarks>
-    private static IQueryable<TEntity> WhereLegacyIdHashesTo(NocturneDbContext ctx, string objectId, bool deleted)
+    private static async Task<IQueryable<TEntity>> WhereLegacyIdHashesToAsync(
+        NocturneDbContext ctx, string objectId, bool deleted, CancellationToken ct)
     {
+        if (typeof(IWireHashedKey).IsAssignableFrom(typeof(TEntity)) && await WireHashBackfill.HasWalkedAsync(ctx, ct))
+            return ctx.Set<TEntity>().Where(e => EF.Property<string?>(e, nameof(IWireHashedKey.LegacyIdHash)) == objectId);
+
         var entityType = ctx.Model.FindEntityType(typeof(TEntity))!;
         var tableName = SqlIdentifier.Require(entityType.GetTableName()!, nameof(TEntity));
         var schema = entityType.GetSchema();
@@ -782,7 +796,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         var found = await Read(all.Where(OrSyncIdentifier(
             LegacyWireIdLookups.AnyOf([e => e.LegacyId == id || (e.Id >= low && e.Id <= high), .. UuidPrefixRanges(id)]), id)));
-        return [.. found.Concat(await Read(WhereLegacyIdHashesTo(ctx, id, deleted: true))).DistinctBy(t => t.Id)];
+        return [.. found.Concat(await Read(await WhereLegacyIdHashesToAsync(ctx, id, deleted: true, ct))).DistinctBy(t => t.Id)];
     }
 
     private static readonly bool IsSyncKeyed = typeof(ISyncDedupable).IsAssignableFrom(typeof(TEntity));
@@ -895,9 +909,20 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     e.LegacyId!, e.Id, e.DataSource, e.DeletedAt, EF.Property<bool>(e, nameof(IWriteBackTracked.WrittenLive)), null, e.Timestamp)))
             .ToListAsync(ct);
 
-        return LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource)
-            .Select(r => r.Sendable)
-            .ToList();
+        return
+        [
+            .. LegacyWireIdLookups.WriteBackMaySend(rows, skippedSource).Select(r => r.Sendable),
+            .. LegacyWireIdLookups.Swept(IsWriteBackSent ? await SweptAsync() : [], rows),
+        ];
+
+        Task<List<LegacyWireIdLookups.WriteBackCandidate>> SweptAsync() => ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
+            .Where(e => e.DeletedAt != null && e.LegacyId != null && ids.Contains(e.LegacyId) && e.DataSource != skippedSource
+                && !EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty)
+                && EF.Property<string?>(e, nameof(IWriteBackSent.WriteBackSentFingerprint)) != null)
+            .Select(e => new LegacyWireIdLookups.WriteBackCandidate(
+                e.LegacyId!, e.Id, e.DataSource, e.DeletedAt, EF.Property<bool>(e, nameof(IWriteBackTracked.WrittenLive)),
+                EF.Property<string?>(e, nameof(IWriteBackSent.WriteBackSentFingerprint)), e.Timestamp))
+            .ToListAsync(ct);
     }
 
     private static readonly bool IsWriteBackTracked = typeof(IWriteBackTracked).IsAssignableFrom(typeof(TEntity));
@@ -1098,9 +1123,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         ctx.Set<TEntity>().Add(entity);
         var flips = new StreamFlips();
         await SaveWriteAsync(ctx, entity, null, flips, ct);
-        var moves = await DedupCommittedAsync([entity], [], ct);
+        var moves = await DedupCommittedAsync([entity], [], [], ct);
         var created = ToDomain(entity);
-        await RaiseBroadcastAsync([created], [], [], origin, ct, hidden: moves.Hidden, joined: moves.Joined);
+        await RaiseBroadcastAsync([created], [], [], origin, ct, hidden: moves.Hidden, joined: moves.Joined, outranked: moves.Hidden);
         if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
             await OnOutrankedAsync(moves.Hidden, ct);
         await AnnounceShownAsync(moves, [], flips.Demoted, origin, ct);
@@ -1120,9 +1145,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         await using var ctx = await ContextFactory.CreateAsync(ct);
         var row = await ctx.Set<TEntity>().AsNoTracking().FirstOrDefaultAsync(e => e.Id == id, ct)
             ?? throw new RecreationBlockedException(typeof(TModel).Name, RecreationBlockedException.RecordIdIdentity(id));
-        var moves = await DedupCommittedAsync([row], [], ct);
+        var moves = await DedupCommittedAsync([row], [], [], ct);
         var stored = ToDomain(row);
-        await RaiseBroadcastAsync([], [stored], [], origin, ct, hidden: [.. moves.Hidden, .. HiddenCopies([row])], joined: moves.Joined);
+        await RaiseBroadcastAsync([], [stored], [], origin, ct, hidden: [.. moves.Hidden, .. HiddenCopies([row])], joined: moves.Joined,
+            outranked: moves.Hidden);
         await AnnounceShownAsync(moves, [row], [], origin, ct);
         if (origin == WriteOrigin.Live)
         {
@@ -1165,19 +1191,12 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// <summary>The value of the column the history clamp reads for <paramref name="row"/>, null for a span still running.</summary>
     protected virtual DateTime? RecencyOf(TEntity row) => row.Timestamp;
 
-    private bool ClampShows(NocturneDbContext ctx, TEntity row) =>
-        HistoryClamp.Shows(RecencyOf(row), ctx.Clock.GetUtcNow().UtcDateTime);
-
     /// <summary>
     /// Refuses the write mapped onto <paramref name="written"/>, a row of <see cref="HiddenAsync"/>, when it moves the
-    /// row into the window: the row keeps stored values the writer did not send, such as its legacy id or its sync
-    /// key, and the writer would then read them.
+    /// row into the window (<see cref="HistoryClampRefusalException"/>).
     /// </summary>
-    protected void RefuseMoveIntoWindow(NocturneDbContext ctx, TEntity written)
-    {
-        if (ClampShows(ctx, written))
-            throw new HistoryClampRefusalException();
-    }
+    protected void RefuseMoveIntoWindow(NocturneDbContext ctx, TEntity written) =>
+        HistoryClampRefusalException.ThrowIfRefused(ctx, RecencyOf(written));
 
     /// <inheritdoc cref="IBulkUpsertRepository{TRecord}.FindRefusedMovesAsync" />
     public async Task<IEnumerable<TModel>> FindRefusedMovesAsync(
@@ -1187,7 +1206,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         if (!ctx.HistoryClamped)
             return [];
 
-        var shown = records.Select(r => (Record: r, Sent: ToEntity(r))).Where(r => ClampShows(ctx, r.Sent)).ToList();
+        var shown = records.Select(r => (Record: r, Sent: ToEntity(r))).Where(r => HistoryClampRefusalException.Refuses(ctx, RecencyOf(r.Sent))).ToList();
         if (shown.Count == 0)
             return [];
 
@@ -1405,7 +1424,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
 
         if (inserted.Count > 0 || split.UpdatedInPlace.Count > 0)
         {
-            var moves = await DedupCommittedAsync(inserted.Select(i => i.Entity).ToList(), split.MateriallyChanged, ct);
+            var moves = await DedupCommittedAsync(inserted.Select(i => i.Entity).ToList(), split.MateriallyChanged, [], ct);
             await RaiseBroadcastAsync(
                 inserted.Select(i => outcomes[i.LegacyId].Record).ToList(),
                 split.MateriallyChanged.Select(ToDomain).ToList(),
@@ -1413,7 +1432,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 origin, ct,
                 vacated: split.Vacated,
                 hidden: moves.HiddenWith(HiddenCopies(split.MateriallyChanged)),
-                joined: moves.Joined);
+                joined: moves.Joined,
+                outranked: moves.Hidden);
             await AnnounceShownAsync(moves, split.MateriallyChanged, [], origin, ct);
         }
 
@@ -1516,7 +1536,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         var createdIds = created.Select(e => e.Id).ToHashSet();
         var updated = await LoadAsync(
             ctx, changed.Where(id => visible.Contains(id) && !createdIds.Contains(id)).ToList(), ct);
-        await RaiseBroadcastAsync(created.Select(ToDomain).ToList(), updated, [], origin, ct, reannounced: true, hidden: restore.Demoted);
+        await RaiseBroadcastAsync(created.Select(ToDomain).ToList(), updated, [], origin, ct, reannounced: true, hidden: restore.Demoted,
+            outranked: restore.Demoted);
 
         await AnnouncePromotedAsync(restore.StreamPromoted, candidates, origin, ct);
     }
@@ -1664,6 +1685,30 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         return [.. newest.Select(e => new CopiedRecord(e.LegacyId!, e.Timestamp, edited.Contains(e.Id)))];
     }
 
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetUnmarkedEditsAsync" />
+    public async Task<IReadOnlySet<string>> GetUnmarkedEditsAsync(
+        string source, IReadOnlyCollection<string> legacyIds, DateTime? auditedSince, CancellationToken ct = default)
+    {
+        if (legacyIds.Count == 0 || PersonEdits.MarksEveryEdit(typeof(TEntity)))
+            return new HashSet<string>();
+
+        string[] keys = [.. legacyIds.Distinct(StringComparer.Ordinal)];
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var edited = await ctx.Set<TEntity>().AsNoTracking().FromSource(source, keys)
+            .WhereEdited(ctx, edited: true, auditedSince).ToListAsync(ct);
+        if (edited.Count == 0)
+            return new HashSet<string>();
+
+        var logged = (await StoredCopies.PersonWritesAsync<TEntity>(ctx, [.. edited.Select(e => e.Id)], ct))
+            .Where(a => a.Action == "update")
+            .ToLookup(a => a.EntityId!.Value, a => a.ChangesJson is { } changes ? PersonEdits.PropertiesIn(changes) : null);
+        return edited
+            .Where(e => logged[e.Id].Contains(null)
+                || PersonEdits.MayHoldUnmarkedEdit(e, logged[e.Id].SelectMany(names => names!), auditedSince))
+            .Select(e => e.LegacyId!)
+            .ToHashSet(StringComparer.Ordinal);
+    }
+
     /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetChangedByPersonAsync" />
     public async Task<IReadOnlyDictionary<string, DateTime>> GetChangedByPersonAsync(
         string source, DateTime from, DateTime to, DateTime? auditedSince, CancellationToken ct = default)
@@ -1678,16 +1723,47 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             .ToDictionary(group => group.Key, group => group.First().At, StringComparer.Ordinal);
     }
 
+    /// <inheritdoc cref="ILegacyKeyedRepository{TRecord}.GetMovedByPersonAsync" />
+    public async Task<IReadOnlyDictionary<string, DateTime>> GetMovedByPersonAsync(
+        string source, DateTime storedSince, DateTime? auditedSince, CancellationToken ct = default)
+    {
+        await using var ctx = await ContextFactory.CreateAsync(ct);
+        var rows = ctx.Set<TEntity>().IncludingDeleted().AsNoTracking()
+            .Where(e => e.DataSource == source && e.LegacyId != null && e.SysCreatedAt >= storedSince)
+            .Where(e => e.DeletedAt == null || EF.Property<bool>(e, NocturneDbContext.DeletedByUserProperty));
+        var edited = await (PersonEdits.MarksEveryEdit(typeof(TEntity))
+                ? rows.Where(PersonEdits.IsMoved<TEntity>(true))
+                : rows.WhereEdited(ctx, edited: true, auditedSince))
+            .Select(e => new { e.Id, e.LegacyId })
+            .ToDictionaryAsync(e => e.Id, e => e.LegacyId!, ct);
+        if (edited.Count == 0)
+            return new Dictionary<string, DateTime>();
+
+        return (await PersonEdits.ChangesOfAsync<TEntity>(ctx, [.. edited.Keys], ct))
+            .Select(a => (a.Id, At: PersonEdits.TimeReplacedBy(a.ChangesJson)))
+            .Where(a => a.At is not null)
+            .DistinctBy(a => a.Id)
+            .ToDictionary(a => edited[a.Id], a => a.At!.Value, StringComparer.Ordinal);
+    }
+
     /// <summary>
     /// Audited soft-delete of <paramref name="rows"/>, with <paramref name="scope"/> naming the key
-    /// the delete was issued against on the audit row.
+    /// the delete was issued against on the audit row and <paramref name="longestList"/> the length of the longest id
+    /// list that filters the rows (<see cref="ArrayFilterPlans"/>).
     /// </summary>
     /// <returns>The number of rows soft-deleted.</returns>
     protected async Task<int> AuditedSoftDeleteAndBroadcastAsync(
         NocturneDbContext ctx, IQueryable<TEntity> rows, string scope, DuplicateDelete duplicates,
-        WriteOrigin origin, CancellationToken ct)
+        WriteOrigin origin, CancellationToken ct, int longestList = 0)
     {
-        var result = await ctx.AuditedSoftDeleteWithEntitiesAsync(rows, AuditContext, scope, duplicates, ct: ct);
+        var result = await ctx.ExecuteInTransactionJudgedByCommitAsync(
+            async token =>
+            {
+                await ctx.PlanForEachArrayAsync(longestList, token);
+                return await ctx.AuditedSoftDeleteWithEntitiesAsync(rows, AuditContext, scope, duplicates, ct: token);
+            },
+            standsWithoutCheck: _ => false,
+            ct: ct);
         await BroadcastDeleteAsync(ctx, result, origin, ct);
         return result.Count;
     }
@@ -1807,8 +1883,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         int SkippedDeleted,
         Dictionary<TEntity, TEntity> SentForHidden)
     {
-        /// <summary>The record types whose rows <see cref="SaveAsync"/>, or the bulk write, moved to another group.</summary>
-        public HashSet<Type> Regrouped { get; init; } = [];
+        /// <summary>The rows <see cref="SaveAsync"/>, or the bulk write, moved to another group.</summary>
+        public List<RegroupedRecord> Regrouped { get; init; } = [];
 
         public static UpsertSplit Empty(List<TEntity> toInsert, int skippedDeleted = 0) =>
             new([], [], [], [], toInsert, skippedDeleted, new(ReferenceEqualityComparer.Instance));
@@ -1858,8 +1934,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 return;
 
             var left = TreatmentGroups.LeftBy(ctx, UpdatedInPlace);
+            Regrouped.AddRange(TreatmentGroups.MovedAmong(ctx, UpdatedInPlace));
             await ctx.WriteWithHistoryClampLiftedAsync(token => ctx.SaveChangesAsync(token), ct);
-            Regrouped.UnionWith(await TreatmentGroups.MoveAsync(ctx, left, ct));
+            Regrouped.AddRange(await TreatmentGroups.MoveAsync(ctx, left, ct));
         }
 
         /// <summary>
@@ -1907,23 +1984,62 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// and announces only those it made canonical (<see cref="AnnounceShownAsync"/>).
     /// </returns>
     private Task<CopyMoves> DedupCommittedAsync(
-        IReadOnlyList<TEntity> inserted, IReadOnlyList<TEntity> updated, CancellationToken ct) =>
+        IReadOnlyList<TEntity> inserted, IReadOnlyList<TEntity> updated, IReadOnlyList<TEntity> judgedAgain, CancellationToken ct) =>
         LinkCommittedAsync(
-            inserted, updated, (linker, recordType, inputs) => linker.DeduplicateBatchAsync(recordType, inputs, ct));
+            inserted, updated, (linker, recordType, inputs) => linker.DeduplicateBatchAsync(recordType, inputs, ct), judgedAgain, ct);
+
+    /// <summary>
+    /// The rows of <paramref name="read"/>, stored rows a source sent again of which <paramref name="changed"/> hold
+    /// another value now, that are to be judged against their duplicate group again. None by default: a row stays in its
+    /// group, as the sources correct the one event at different times.
+    /// </summary>
+    protected virtual Task<IReadOnlyList<TEntity>> JudgedAgainAsync(
+        NocturneDbContext ctx, IReadOnlyList<TEntity> read, IReadOnlyList<TEntity> changed, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<TEntity>>([]);
+
+    /// <summary>
+    /// <see cref="JudgedAgainAsync"/>, which neither fails nor is cancelled: the write has committed, and its inserts
+    /// are still to be linked and reported.
+    /// </summary>
+    private async Task<IReadOnlyList<TEntity>> ToJudgeAgainAsync(NocturneDbContext ctx, UpsertSplit upserts)
+    {
+        try
+        {
+            return await JudgedAgainAsync(
+                ctx, [.. upserts.UpdatedInPlace, .. upserts.Unchanged], upserts.MateriallyChanged, CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            Logger.LogWarning(ex, "Failed to read which {Type} rows to judge again", typeof(TModel).Name);
+            return [];
+        }
+    }
 
     /// <summary>
     /// As <see cref="DedupCommittedAsync"/>, for rows whose stored values a committed write changed so that the
     /// group they are in may hold another event (<see cref="IDuplicateLinker.RelinkAsync"/>).
     /// </summary>
     private protected Task<CopyMoves> RelinkCommittedAsync(IReadOnlyList<TEntity> changed, CancellationToken ct) =>
-        LinkCommittedAsync(
-            changed, [], (linker, recordType, inputs) => linker.RelinkAsync(recordType, inputs, ct));
+        LinkCommittedAsync([], [], (_, _, _) => throw new InvalidOperationException("Nothing was inserted."), changed, ct);
 
     private async Task<CopyMoves> LinkCommittedAsync(
         IReadOnlyList<TEntity> rows, IReadOnlyList<TEntity> updated,
-        Func<IDuplicateLinker, RecordType, IReadOnlyList<DeduplicationInput>, Task<DeduplicationBatchResult>> link)
+        Func<IDuplicateLinker, RecordType, IReadOnlyList<DeduplicationInput>, Task<DeduplicationBatchResult>> link,
+        IReadOnlyList<TEntity> judgedAgain, CancellationToken ct)
     {
         try
+        {
+            return (await LinkAsync(rows, updated, link))
+                .Then(await LinkAsync(judgedAgain, [], (linker, recordType, inputs) => linker.RelinkAsync(recordType, inputs, ct)));
+        }
+        finally
+        {
+            await ReportWrittenAsync();
+        }
+
+        async Task<CopyMoves> LinkAsync(
+            IReadOnlyList<TEntity> rows, IReadOnlyList<TEntity> updated,
+            Func<IDuplicateLinker, RecordType, IReadOnlyList<DeduplicationInput>, Task<DeduplicationBatchResult>> link)
         {
             if (rows.Count == 0 || _linker is null || DuplicateGroupPrimaries.RecordTypeOf<TEntity>() is not { } recordType)
                 return CopyMoves.None;
@@ -1938,7 +2054,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     {
                         StreamPromoted = [.. linked.StreamPromoted.Except(rows.Select(e => e.Id))],
                     }
-                    : new CopyMoves(linked.Hidden, linked.Promoted, linked.Joined);
+                    : new CopyMoves(linked.Hidden, linked.Promoted, linked.Joined) { Separated = linked.Separated };
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -1946,9 +2062,26 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                 return CopyMoves.None;
             }
         }
-        finally
+    }
+
+    /// <summary>
+    /// The records of <see cref="CopyMoves.Separated"/>, in a context of their own, which has not tracked them. The write
+    /// has committed and is still to be announced, so this neither fails nor is cancelled.
+    /// </summary>
+    private protected async Task<IReadOnlyList<TModel>> LoadSeparatedAsync(CopyMoves moves)
+    {
+        if (moves.Separated.Count == 0)
+            return [];
+
+        try
         {
-            await ReportWrittenAsync();
+            await using var ctx = await ContextFactory.CreateAsync(CancellationToken.None);
+            return await LoadAsync(ctx, [.. moves.Separated], CancellationToken.None);
+        }
+        catch (Exception ex) when (StoreFailure.Is(ex))
+        {
+            Logger.LogWarning(ex, "The {Type} rows that left their duplicate group could not be read", typeof(TModel).Name);
+            return [];
         }
     }
 
@@ -2219,7 +2352,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             e => e.LegacyId,
             (_, t) => BlockingLegacyIdsAsync(ctx, split.ToInsert, t),
             token);
-        HashSet<Type> regrouped =
+        List<RegroupedRecord> regrouped =
         [
             .. legacy.Regrouped, .. split.Regrouped,
             .. await JoinSentGroupsAsync(ctx, split.ToInsert.Except(toInsert), token),
@@ -2268,12 +2401,11 @@ public abstract class V4RepositoryBase<TModel, TEntity>
         try
         {
             Replaced? gone;
-            if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0)
+            var judgedAgain = await ToJudgeAgainAsync(ctx, upserts);
+            if (inserted.Count > 0 || upserts.UpdatedInPlace.Count > 0 || judgedAgain.Count > 0)
             {
-                var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, ct);
+                var moves = await DedupCommittedAsync(inserted, upserts.MateriallyChanged, judgedAgain, ct);
                 gone = await ReactToReplacedAsync(ctx, dropped, origin);
-                if (regrouped.Count > 0)
-                    await ReportWrittenAsync(regrouped);
                 await RaiseBroadcastAsync(
                     inserted.Select(ToDomain).ToList(),
                     upserts.MateriallyChanged.Select(e => Answered(upserts, e)).ToList(),
@@ -2281,7 +2413,10 @@ public abstract class V4RepositoryBase<TModel, TEntity>
                     origin, ct,
                     vacated: upserts.Vacated,
                     hidden: moves.HiddenWith(HiddenCopies(upserts.MateriallyChanged)),
-                    joined: moves.Joined);
+                    joined: moves.Joined,
+                    regrouped: regrouped,
+                    outranked: moves.Hidden,
+                    separated: await LoadSeparatedAsync(moves));
                 await AnnounceShownAsync(moves, upserts.MateriallyChanged, flips.Demoted, origin, ct);
                 if (origin != WriteOrigin.Live && moves.Hidden.Count > 0)
                     await OnOutrankedAsync(moves.Hidden, ct);
@@ -2294,7 +2429,7 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             {
                 gone = await ReactToReplacedAsync(ctx, dropped, origin);
                 if (regrouped.Count > 0)
-                    await ReportWrittenAsync(regrouped);
+                    await PublishAsync([], [], [], [], [], [], [], origin, CancellationToken.None, regrouped: regrouped);
             }
 
             if (gone is not null)
@@ -2318,8 +2453,8 @@ public abstract class V4RepositoryBase<TModel, TEntity>
     /// rest of the row's group (<see cref="TreatmentGroups"/>). Carbs a source adds to a bolus already stored come
     /// under the bolus's id, and would otherwise be stored apart from it.
     /// </summary>
-    /// <returns>The record types of the rows that changed their group.</returns>
-    private static async Task<IReadOnlyCollection<Type>> JoinSentGroupsAsync(
+    /// <returns>The rows that changed their group.</returns>
+    private static async Task<IReadOnlyCollection<RegroupedRecord>> JoinSentGroupsAsync(
         NocturneDbContext ctx, IEnumerable<TEntity> skipped, CancellationToken ct)
     {
         if (!TreatmentGroups.Holds<TEntity>())
@@ -2353,8 +2488,9 @@ public abstract class V4RepositoryBase<TModel, TEntity>
             row.CorrelationId = sent[LegacyKeyCase.Stored<TEntity>(row.LegacyId!)!].CorrelationId;
 
         var left = TreatmentGroups.LeftBy(ctx, joined);
+        var moved = TreatmentGroups.MovedAmong(ctx, joined);
         await ctx.SaveChangesAsync(ct);
-        return [typeof(TModel), .. await TreatmentGroups.MoveAsync(ctx, left, ct)];
+        return [.. moved, .. await TreatmentGroups.MoveAsync(ctx, left, ct)];
     }
 
     /// <summary>

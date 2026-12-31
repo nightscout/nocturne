@@ -1,5 +1,6 @@
 using Nocturne.API.Models.Relay;
 using Nocturne.API.Models.Requests.V4;
+using Nocturne.API.Models.Responses;
 using Nocturne.API.Services.Relay;
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
@@ -27,15 +28,14 @@ using Nocturne.Infrastructure.Data.Mappers;
 namespace Nocturne.API.Controllers.V4.Monitoring;
 
 /// <summary>
-/// Active alerts, alert history, and acknowledgement of alerts. Snooze an alert, record delivery
-/// outcomes, and list deliveries waiting to be sent.
+/// Active alerts, alert history, and acknowledgement of alerts. Snooze an alert, and record delivery
+/// outcomes.
 /// </summary>
 /// <remarks>
 /// <para>
 /// Acknowledging, snoozing and recording a delivery outcome all silence or close an excursion, so
 /// every write action here requires <see cref="Scope.AlertsReadWrite"/>, as does
-/// <see cref="GetPendingDeliveries"/>, which returns other recipients' destinations and payloads
-/// to the delivery adapters; a guest-link session, which may hold <c>alerts.read</c>, reaches none
+/// <see cref="GetDeliveryPayload"/>, which returns the payload of an alert to the delivery adapters; a guest-link session, which may hold <c>alerts.read</c>, reaches none
 /// of them. <see cref="AcknowledgeExcursion"/> additionally accepts
 /// <see cref="Scope.DeviceNotify"/>, because for a caller without <c>alerts.readwrite</c> it mutes
 /// the excursion for that caller alone. See the note on that action.
@@ -92,85 +92,12 @@ public class AlertsController : ControllerBase
     [RequireScope(Scope.AlertsRead)]
     [RemoteQuery]
     [ProducesResponseType(typeof(List<ActiveExcursionResponse>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<List<ActiveExcursionResponse>>> GetActiveAlerts(CancellationToken ct)
+    public async Task<ActionResult<List<ActiveExcursionResponse>>> GetActiveAlerts(
+        [FromServices] OpenAlertReader openAlerts, CancellationToken ct)
     {
-        await using var db = await _contextFactory.CreateAsync(ct);
-
-        var excursions = await db.AlertExcursions
-            .AsNoTracking()
-            .Include(e => e.AlertRule)
-            .Include(e => e.Instances)
-            .OfCondition(includeTest: true)
-            .Where(e => e.EndedAt == null)
-            .OrderByDescending(e => e.StartedAt)
-            .ToListAsync(ct);
-
-        var subjectId = HttpContext.GetSubjectId();
-        var mutesOfCaller = subjectId is { } id
-            ? await db.AlertExcursionMutes
-                .AsNoTracking()
-                .Where(m => m.SubjectId == id)
-                .ToDictionaryAsync(m => m.AlertExcursionId, ct)
-            : [];
-
-        var caller = HttpContext.GetAlertAcknowledgementAuthority();
-        var acknowledgesForEveryone = excursions.Count > 0
-            && await _acknowledgementService.AcknowledgesForEveryoneAsync(_tenantAccessor.TenantId, caller, ct);
-
-        var ruleIds = excursions.Select(e => e.AlertRuleId).ToList();
-        var holds = await db.AlertTrackerState
-            .AsNoTracking()
-            .Where(s => ruleIds.Contains(s.AlertRuleId) && s.HeldSince != null)
-            .Select(s => new Core.Models.HeldRuleState(s.AlertRuleId, s.HeldSince!.Value, s.UpdatedAt, s.HeldFacts, s.State))
-            .ToDictionaryAsync(s => s.AlertRuleId, AlertHold.Of, ct);
-
-        var namesAcknowledger = NamesMembers();
-        var scopes = HttpContext.GetGrantedScopes();
-        var receipts = await AlertReceiptService.ReadAsync(
-            db, excursions.Select(e => e.Id).ToList(), ReceiptsVisibleOnlyFor(), ct);
-        var now = _time.GetUtcNow().UtcDateTime;
-        var result = excursions.Select(e => new ActiveExcursionResponse
-        {
-            Hold = holds.GetValueOrDefault(e.AlertRuleId),
-            Id = e.Id,
-            AlertRuleId = e.AlertRuleId,
-            RuleName = e.AlertRule?.Name ?? string.Empty,
-            ConditionType = AlertRuleMapper.Readable(e.AlertRule?.ConditionType ?? AlertConditionType.Threshold),
-            Severity = AlertRuleMapper.Readable(e.AlertRule?.Severity ?? AlertRuleSeverity.Warning),
-            StartedAt = e.StartedAt,
-            AcknowledgedAt = e.AcknowledgedAt,
-            AcknowledgedBy = namesAcknowledger ? e.AcknowledgedBy : null,
-            AcknowledgedApp = namesAcknowledger ? e.AcknowledgedApp : null,
-            AcknowledgementGivenAt = namesAcknowledger ? e.AcknowledgementGivenAt : null,
-            MutedByCaller = mutesOfCaller.ContainsKey(e.Id),
-            MutedAt = mutesOfCaller.GetValueOrDefault(e.Id)?.CreatedAt,
-            MutedApp = mutesOfCaller.GetValueOrDefault(e.Id)?.App,
-            MuteGivenAt = mutesOfCaller.GetValueOrDefault(e.Id)?.GivenAt,
-            AcknowledgesForEveryone = acknowledgesForEveryone,
-            MetBy = AlertMetByReadScopeGuard.Redact(
-                AlertMetPoints.Read(e.Instances.Where(i => i.MetBy != null).MinBy(i => i.TriggeredAt)?.MetBy), scopes),
-            Receipts = AlertReceiptResponse.From(receipts[e.Id]),
-            HysteresisStartedAt = e.HysteresisStartedAt,
-            SnoozedUntil = e.Instances
-                .Where(i => i.ResolvedAt == null)
-                .Select(i => AlertSnooze.ActiveUntil(i.SnoozedUntil, now))
-                .Max(),
-            SilencedAt = e.SilencedAt,
-            ActiveInstances = e.Instances
-                .Where(i => i.ResolvedAt == null)
-                .Select(i => new ActiveInstanceResponse
-                {
-                    Id = i.Id,
-                    Status = i.Status,
-                    TriggeredAt = i.TriggeredAt,
-                    SuppressionReason = i.SuppressionReason,
-                    SnoozedUntil = AlertSnooze.ActiveUntil(i.SnoozedUntil, now),
-                    SnoozeCount = i.SnoozeCount,
-                })
-                .ToList(),
-        }).ToList();
-
-        return Ok(result);
+        var viewer = new OpenAlertViewer(
+            HttpContext.GetAlertAcknowledgementAuthority(), NamesMembers(), ReceiptsVisibleOnlyFor());
+        return Ok(await openAlerts.ReadAsync(viewer, ct));
     }
 
     /// <summary>
@@ -262,7 +189,7 @@ public class AlertsController : ControllerBase
         var excursionIds = items.Select(e => e.Id).ToList();
         var receipts = await AlertReceiptService.ReadAsync(db, excursionIds, onlyFor: null, ct);
         var timelines = await AlertTimeline.ReadAsync(db, excursionIds, receipts, ct);
-        var fallbacks = await RelayFallbacksAsync(db, excursionIds, ct);
+        var fallbacks = await FallbacksAsync(db, excursionIds, ct);
         var result = new AlertHistoryResponse
         {
             Page = page,
@@ -336,10 +263,10 @@ public class AlertsController : ControllerBase
     }
 
     /// <summary>
-    /// The sends of each excursion that went to a fallback channel because a channel on Nocturne
-    /// Relay did not deliver, oldest first. Channel types only: a destination is not read here.
+    /// The sends of each excursion that went to a fallback channel because a chat channel did not
+    /// deliver, oldest first. Channel types only: a destination is not read here.
     /// </summary>
-    private static async Task<ILookup<Guid, AlertFallbackResponse>> RelayFallbacksAsync(
+    private static async Task<ILookup<Guid, AlertFallbackResponse>> FallbacksAsync(
         NocturneDbContext db, IReadOnlyCollection<Guid> excursionIds, CancellationToken ct)
     {
         if (excursionIds.Count == 0)
@@ -363,6 +290,7 @@ public class AlertsController : ControllerBase
                         .Where(f => f.Id == d.FallbackForDeliveryId)
                         .Select(f => (ChannelType?)f.ChannelType)
                         .FirstOrDefault(),
+                    FromViaRelay = db.AlertDeliveries.Any(f => f.Id == d.FallbackForDeliveryId && f.ViaRelay),
                 },
             })
             .ToListAsync(ct);
@@ -524,16 +452,28 @@ public class AlertsController : ControllerBase
         };
     }
 
+    /// <summary>Whether this instance's own bot is calling, which holds the instance key.</summary>
+    private bool IsInstanceBot => HttpContext.GetAuthContext() is { AuthType: AuthType.InstanceKey };
+
     /// <inheritdoc cref="IAlertDeliveryService.MarkDeliveredAsync"/>
     [HttpPost("deliveries/{deliveryId:guid}/delivered")]
     [Authorize]
     [RequireScope(Scope.AlertsReadWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> MarkDelivered(
-        Guid deliveryId, [FromBody] MarkDeliveredRequest request, [FromServices] IRelayDiscordNotice relayDiscord, CancellationToken ct)
+        Guid deliveryId, [FromBody] MarkDeliveredRequest request, [FromServices] IRelayDiscordNotice relayDiscord,
+        [FromServices] IRelayNoticeOutbox relayNotices, CancellationToken ct)
     {
-        await _deliveryService.MarkDeliveredAsync(
-            deliveryId, request.PlatformMessageId, request.PlatformThreadId, ct);
+        if (IsInstanceBot)
+        {
+            if (await relayNotices.MarkDeliveredAsync(deliveryId, ct))
+                return NoContent();
+            await _deliveryService.MarkRelayDeliveredAsync(deliveryId, request.PlatformMessageId, request.PlatformThreadId, ct);
+        }
+        else
+        {
+            await _deliveryService.MarkDeliveredAsync(deliveryId, request.PlatformMessageId, request.PlatformThreadId, ct);
+        }
         await relayDiscord.ClearAsync(deliveryId, ct);
         return NoContent();
     }
@@ -544,54 +484,20 @@ public class AlertsController : ControllerBase
     [RequireScope(Scope.AlertsReadWrite)]
     [ProducesResponseType(StatusCodes.Status204NoContent)]
     public async Task<ActionResult> MarkFailed(
-        Guid deliveryId, [FromBody] MarkFailedRequest request, [FromServices] IRelayDiscordNotice relayDiscord, CancellationToken ct)
+        Guid deliveryId, [FromBody] MarkFailedRequest request, [FromServices] IRelayDiscordNotice relayDiscord,
+        [FromServices] IRelayNoticeOutbox relayNotices, CancellationToken ct)
     {
+        if (IsInstanceBot && await relayNotices.MarkFailedAsync(deliveryId, request.Error, request.Failure, ct))
+            return NoContent();
         if (request.PlatformMessageId is { Length: > 0 } messageId)
-            await _deliveryService.MarkSentMessageFailedAsync(deliveryId, messageId, request.Error, ct);
-        else if (request.RelayFault)
-            await _deliveryService.MarkRelayFailedAsync(deliveryId, request.Error, ct);
+            await _deliveryService.MarkSentMessageFailedAsync(deliveryId, messageId, request.Error, request.Failure, ct);
+        else if (request.RelayFault && IsInstanceBot)
+            await _deliveryService.MarkRelayFailedAsync(deliveryId, request.Error, request.Failure, ct);
         else
-            await _deliveryService.MarkFailedAsync(deliveryId, request.Error, ct);
+            await _deliveryService.MarkFailedAsync(deliveryId, request.Error, request.Failure, ct);
         if (request.RelayError == RelayProtocol.ChatErrors.NotLinked)
             await relayDiscord.RaiseAsync(deliveryId, ct);
         return NoContent();
-    }
-
-    /// <summary>
-    /// Get pending deliveries for the specified channel types.
-    /// Used by bot/adapter services to poll for work.
-    /// </summary>
-    [HttpGet("deliveries/pending")]
-    [Authorize]
-    [RequireScope(Scope.AlertsReadWrite)]
-    [ProducesResponseType(typeof(List<PendingDeliveryResponse>), StatusCodes.Status200OK)]
-    public async Task<ActionResult<List<PendingDeliveryResponse>>> GetPendingDeliveries(
-        [FromQuery] ChannelType[] channelType, CancellationToken ct)
-    {
-        await using var db = await _contextFactory.CreateAsync(ct);
-
-        var query = db.AlertDeliveries
-            .AsNoTracking()
-            .Where(d => d.Status == "pending");
-
-        if (channelType.Length > 0)
-            query = query.Where(d => channelType.Contains(d.ChannelType));
-
-        var deliveries = await query
-            .OrderBy(d => d.CreatedAt)
-            .Select(d => new PendingDeliveryResponse
-            {
-                Id = d.Id,
-                AlertInstanceId = d.AlertInstanceId,
-                ChannelType = d.ChannelType,
-                Destination = d.Destination,
-                Payload = d.Payload,
-                CreatedAt = d.CreatedAt,
-                RetryCount = d.RetryCount,
-            })
-            .ToListAsync(ct);
-
-        return Ok(deliveries);
     }
 
     /// <summary>
@@ -619,131 +525,6 @@ public class AlertsController : ControllerBase
 }
 
 #region DTOs
-
-public class ActiveExcursionResponse
-{
-    public Guid Id { get; set; }
-    public Guid AlertRuleId { get; set; }
-    public string RuleName { get; set; } = string.Empty;
-    public AlertConditionType ConditionType { get; set; } = AlertConditionType.Threshold;
-    public AlertRuleSeverity Severity { get; set; } = AlertRuleSeverity.Warning;
-    public DateTime StartedAt { get; set; }
-    public DateTime? AcknowledgedAt { get; set; }
-    public string? AcknowledgedBy { get; set; }
-
-    /// <summary>The app that sent the acknowledgement. Null when it did not name itself.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? AcknowledgedApp { get; set; }
-
-    /// <summary>
-    /// When the person gave the acknowledgement. <see cref="AcknowledgedAt"/> is when the server received
-    /// it, which is later when it was given offline. Null when the client did not say, or said a time in
-    /// the future or before the alert opened.
-    /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public DateTime? AcknowledgementGivenAt { get; set; }
-
-    /// <summary>
-    /// True when the caller muted this excursion for themselves. It is still unacknowledged for
-    /// everyone else.
-    /// </summary>
-    public bool MutedByCaller { get; set; }
-
-    /// <summary>When the server received the caller's mute. Null when the caller did not mute it.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public DateTime? MutedAt { get; set; }
-
-    /// <summary>The app that sent the caller's mute. Null when it did not name itself.</summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public string? MutedApp { get; set; }
-
-    /// <summary>
-    /// When the caller gave the mute, which is before <see cref="MutedAt"/> when it was given offline. Null
-    /// under the same conditions as <see cref="AcknowledgementGivenAt"/>.
-    /// </summary>
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public DateTime? MuteGivenAt { get; set; }
-
-    /// <summary>
-    /// Whether the caller's acknowledgement acknowledges it for everyone rather than muting it for the
-    /// caller (<see cref="IAlertAcknowledgementService.AcknowledgesForEveryoneAsync"/>). False for a share
-    /// or guest link, which has no subject to mute for and cannot acknowledge.
-    /// </summary>
-    public bool AcknowledgesForEveryone { get; set; }
-
-    public DateTime? HysteresisStartedAt { get; set; }
-
-    /// <summary>
-    /// Set while the rule waits for missing data, so this alert is held open: since when, and the
-    /// facts it waits for. After 24 hours of it the alert closes (docs/alerts/engine-semantics.md §6.4).
-    /// </summary>
-    public AlertHold? Hold { get; set; }
-
-    /// <summary>
-    /// Latest <see cref="ActiveInstanceResponse.SnoozedUntil"/> among the active instances; null
-    /// when none is snoozed.
-    /// </summary>
-    public DateTime? SnoozedUntil { get; set; }
-
-    /// <summary>
-    /// Since when nothing is sent for it while a rule that supersedes its rule is open, or null when
-    /// it is not silent (docs/alerts/engine-semantics.md §6.5.6).
-    /// </summary>
-    public DateTime? SilencedAt { get; set; }
-
-    /// <summary>
-    /// What each true forecast and loop condition of the rule, and each true glucose condition whose limit
-    /// names a fact, met its comparison with when the alert started. Null when there is none, or the caller
-    /// cannot read those values.
-    /// </summary>
-    public IReadOnlyList<AlertMetPoint>? MetBy { get; set; }
-
-    public List<ActiveInstanceResponse> ActiveInstances { get; set; } = [];
-
-    /// <summary>
-    /// Who has recorded seeing it, oldest first: every viewer for a caller with an account, only its
-    /// own for a share or guest link.
-    /// </summary>
-    public List<AlertReceiptResponse> Receipts { get; set; } = [];
-}
-
-/// <summary>One viewer's record that they saw an alarm.</summary>
-public class AlertReceiptResponse
-{
-    public AlertActorKind ActorKind { get; set; }
-
-    /// <summary>
-    /// The member's name, the guest link's label or the clock face's name; null for the public link.
-    /// </summary>
-    public string? ActorLabel { get; set; }
-
-    public DateTime SeenAt { get; set; }
-
-    internal static List<AlertReceiptResponse> From(IEnumerable<AlertReceipt> receipts) =>
-        receipts.Select(r => new AlertReceiptResponse
-        {
-            ActorKind = r.ActorKind,
-            ActorLabel = r.ActorLabel,
-            SeenAt = r.SeenAt,
-        }).ToList();
-}
-
-public class ActiveInstanceResponse
-{
-    public Guid Id { get; set; }
-    public string Status { get; set; } = string.Empty;
-    public DateTime TriggeredAt { get; set; }
-    /// <summary>One of <c>"dnd"</c> when delivery was suppressed at fire time, otherwise null.</summary>
-    public string? SuppressionReason { get; set; }
-
-    /// <summary>
-    /// End of the snooze in force, or null when the instance is not snoozed — including a snooze
-    /// that has lapsed and not yet been swept (<see cref="AlertSnooze.ActiveUntil"/>).
-    /// </summary>
-    public DateTime? SnoozedUntil { get; set; }
-
-    public int SnoozeCount { get; set; }
-}
 
 public class AlertHistoryResponse
 {
@@ -806,7 +587,7 @@ public class HistoryExcursionResponse
     /// </summary>
     public List<AlertTimelineEntryResponse> Timeline { get; set; } = [];
 
-    /// <summary>The sends that went to a fallback channel because a channel on Nocturne Relay did not deliver.</summary>
+    /// <summary>The sends that went to a fallback channel because a chat channel did not deliver.</summary>
     public List<AlertFallbackResponse> Fallbacks { get; set; } = [];
 }
 
@@ -835,7 +616,7 @@ public class AlertHoldBackResponse
     public DateTime? EndedAt { get; set; }
 }
 
-/// <summary>A send to a fallback channel, for an alert a channel on Nocturne Relay did not deliver.</summary>
+/// <summary>A send to a fallback channel, for an alert a chat channel did not deliver.</summary>
 public class AlertFallbackResponse
 {
     public DateTime At { get; set; }
@@ -843,8 +624,11 @@ public class AlertFallbackResponse
     /// <summary>The channel the alert went to instead.</summary>
     public ChannelType ChannelType { get; set; }
 
-    /// <summary>The channel on the relay that did not deliver it; null when that delivery is gone.</summary>
+    /// <summary>The chat channel that did not deliver it; null when that delivery is gone.</summary>
     public ChannelType? FromChannelType { get; set; }
+
+    /// <summary>Whether <see cref="FromChannelType"/> sent it through Nocturne Relay.</summary>
+    public bool FromViaRelay { get; set; }
 
     /// <summary><c>pending</c>, <c>delivered</c> or <c>failed</c>.</summary>
     public string Status { get; set; } = string.Empty;
@@ -924,23 +708,16 @@ public class MarkFailedRequest
     /// <summary>
     /// Whether Nocturne Relay, not the destination, could not send it: its transport or the relay
     /// failed, or the send timed out there (<see cref="IAlertDeliveryService.MarkRelayFailedAsync"/>).
+    /// Read only from this instance's own bot.
     /// </summary>
     public bool RelayFault { get; set; }
 
     /// <summary>The error code Nocturne Relay answered the send with, when it refused it.</summary>
     [MaxLength(64)]
     public string? RelayError { get; set; }
-}
 
-public class PendingDeliveryResponse
-{
-    public Guid Id { get; set; }
-    public Guid AlertInstanceId { get; set; }
-    public ChannelType ChannelType { get; set; }
-    public string Destination { get; set; } = string.Empty;
-    public string Payload { get; set; } = "{}";
-    public DateTime CreatedAt { get; set; }
-    public int RetryCount { get; set; }
+    /// <summary>Whether the failure can pass and whether the message may have arrived; unknown when absent.</summary>
+    public ChatSendFailure Failure { get; set; }
 }
 
 #endregion

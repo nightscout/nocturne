@@ -215,6 +215,7 @@ public class FoodRepository : IFoodRepository
         }
 
         var matching = (await query.ToListAsync(cancellationToken))
+            .Until(cancellationToken)
             .Select(FoodMapper.ToDomainModel)
             .Where(f => find.Matches(f));
 
@@ -517,6 +518,7 @@ public class FoodRepository : IFoodRepository
 
         await using var db = await _contexts.CreateAsync(cancellationToken);
         var entities = (await db.Foods.ToListAsync(cancellationToken))
+            .Until(cancellationToken)
             .Where(f => query.Matches(FoodMapper.ToDomainModel(f)))
             .ToList();
 
@@ -544,7 +546,7 @@ public class FoodRepository : IFoodRepository
     /// food entries lose the link, favorites go. <c>MutationAuditInterceptor</c> attributes the
     /// delete, which decides whether a connector re-import may restore the food.
     /// </summary>
-    private static Task SoftDeleteAsync(NocturneDbContext db, List<FoodEntity> entities, CancellationToken cancellationToken)
+    internal static Task SoftDeleteAsync(NocturneDbContext db, List<FoodEntity> entities, CancellationToken cancellationToken)
     {
         var ids = entities.Select(f => f.Id).ToList();
 
@@ -594,6 +596,7 @@ public class FoodRepository : IFoodRepository
             return await query.CountAsync(cancellationToken);
 
         return (await query.ToListAsync(cancellationToken))
+            .Until(cancellationToken)
             .Select(FoodMapper.ToDomainModel)
             .LongCount(f => find.Matches(f));
     }

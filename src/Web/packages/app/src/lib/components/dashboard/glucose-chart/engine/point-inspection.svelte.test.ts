@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { untrack } from "svelte";
 import { glucoseUnits, type GlucoseUnits } from "#lib/stores/appearance-store.svelte.js";
 import {
@@ -9,6 +9,7 @@ import {
   type SeriesFinders,
 } from "@nocturne/charts";
 import { transformChartData } from "@nocturne/charts/core";
+import type { EntryRecord } from "#lib/constants/entry-categories.js";
 import { createPointInspection, type PointInspection } from "./point-inspection.svelte";
 
 const no_context_finders: SeriesFinders = {
@@ -37,10 +38,12 @@ const no_context_finders: SeriesFinders = {
 
 const series_data = {
   iobData: () => [],
-  noInsulinActionTime: () => false,
+  iobMissingSettings: () => [],
   cobMissingSettings: () => [],
   cobData: () => [],
   basalData: () => [],
+  bolusMarkers: () => [],
+  carbMarkers: () => [],
 };
 
 const cleanups: (() => void)[] = [];
@@ -220,11 +223,11 @@ describe("createPointInspection invalid reading", () => {
 });
 
 describe("createPointInspection dialog choice", () => {
-  function inspect_glucose_only(alwaysPick?: () => boolean): PointInspection {
+  function inspect_glucose_only(offersMore?: (time: Date) => boolean): PointInspection {
     let inspection!: PointInspection;
     cleanups.push(
       $effect.root(() => {
-        inspection = createPointInspection(no_context_finders, series_data, undefined, alwaysPick);
+        inspection = createPointInspection(no_context_finders, series_data, undefined, offersMore);
       })
     );
     inspection.inspect(new Date("2026-01-01T12:00:00Z"), { sgv: 120, color: "green" });
@@ -236,64 +239,17 @@ describe("createPointInspection dialog choice", () => {
   });
 
   it("opens the picker there when the picker offers more than inspection", () => {
-    expect(inspect_glucose_only(() => true).activeDialog).toBe("picker");
-  });
-});
+    const offers_more = vi.fn(() => true);
 
-describe("createPointInspection nearby BG check", () => {
-  const check = { time: new Date("2026-01-01T12:02:00Z"), glucose: 140 };
-
-  function inspect_with_check(
-    units?: () => GlucoseUnits | undefined,
-    near = true
-  ): PointInspection {
-    let inspection!: PointInspection;
-    const finders = {
-      ...no_context_finders,
-      findNearbyBgCheck: () => (near ? check : undefined),
-    };
-    cleanups.push(
-      $effect.root(() => {
-        inspection = createPointInspection(finders, series_data, units);
-      })
-    );
-    inspection.inspect(new Date("2026-01-01T12:00:00Z"), {
-      sgv: 120,
-      color: "green",
-    });
-    return inspection;
-  }
-
-  it("gathers the check and opens the picker, which has nothing else to offer there", () => {
-    const inspection = inspect_with_check();
-
-    expect(inspection.context?.nearbyBgCheck).toEqual({
-      glucose: 140,
-      glucoseType: undefined,
-    });
-    expect(inspection.activeDialog).toBe("picker");
-  });
-
-  it("writes the reading in the units it is given, not the viewer's", () => {
-    glucoseUnits.current = "mg/dl";
-    const inspection = inspect_with_check(() => "mmol");
-
-    expect(untrack(() => inspection.bgCheckSummary)).toBe("7.8 mmol/L");
-  });
-
-  it("has no summary, and opens the glucose view, where no check is near", () => {
-    const inspection = inspect_with_check(undefined, false);
-
-    expect(inspection.context?.nearbyBgCheck).toBeUndefined();
-    expect(untrack(() => inspection.bgCheckSummary)).toBeNull();
-    expect(inspection.activeDialog).toBe("glucose");
+    expect(inspect_glucose_only(offers_more).activeDialog).toBe("picker");
+    expect(offers_more).toHaveBeenCalledWith(new Date("2026-01-01T12:00:00Z"));
   });
 });
 
 describe("createPointInspection IOB reason", () => {
   function inspect_iob(
     iob: number | null | undefined,
-    noInsulinActionTime: boolean
+    iobMissingSettings: MissingTherapySetting[]
   ): PointInspection {
     const at = { time: new Date("2026-01-01T12:00:00Z"), value: iob ?? null };
     const finders: SeriesFinders = {
@@ -309,7 +265,7 @@ describe("createPointInspection IOB reason", () => {
         inspection = createPointInspection(finders, {
           ...series_data,
           iobData: () => [at],
-          noInsulinActionTime: () => noInsulinActionTime,
+          iobMissingSettings: () => iobMissingSettings,
         });
       })
     );
@@ -321,21 +277,25 @@ describe("createPointInspection IOB reason", () => {
   }
 
   it("says why an unknown IOB is unknown, when the server does", () => {
-    const context = untrack(() => inspect_iob(null, true).context);
+    const context = untrack(
+      () => inspect_iob(null, [MissingTherapySetting.InsulinActionTime]).context
+    );
 
     expect(context?.iob).toBeUndefined();
-    expect(context?.noInsulinActionTime).toBe(true);
+    expect(context?.iobMissingSettings).toEqual([MissingTherapySetting.InsulinActionTime]);
   });
 
   it("gives no reason for an unknown IOB the server gave none for", () => {
-    expect(untrack(() => inspect_iob(null, false).context?.noInsulinActionTime)).toBe(false);
+    expect(untrack(() => inspect_iob(null, []).context?.iobMissingSettings)).toEqual([]);
   });
 
   it("gives no reason beside an IOB that is known, even when another point's is not", () => {
-    const context = untrack(() => inspect_iob(1.5, true).context);
+    const context = untrack(
+      () => inspect_iob(1.5, [MissingTherapySetting.InsulinActionTime]).context
+    );
 
     expect(context?.iob).toBe(1.5);
-    expect(context?.noInsulinActionTime).toBe(false);
+    expect(context?.iobMissingSettings).toBeUndefined();
   });
 });
 
@@ -601,6 +561,82 @@ describe("createPointInspection beside a loop's basal and a meal", () => {
     });
 
     expect(context).toMatchObject({ basalRate: 2, scheduledBasalRate: 0.8 });
+  });
+
+  it("gathers that the basal and the bolus there are one delivery", () => {
+    const countedByBolus = { insulin: 5, time: at };
+    const { context } = inspect_with({
+      findBasalValue: <T>() => ({ rate: 2.5, origin: "ExtendedBolus", countedByBolus }) as T,
+      findNearbyBolus: () => ({ time: at, insulin: 5, extendedPartInBasal: true }),
+    });
+
+    expect(context?.basalCountedByBolus).toEqual(countedByBolus);
+    expect(context?.nearbyBolus?.extendedPartInBasal).toBe(true);
+  });
+
+  it("gathers the records of the bolus and the carbs there", () => {
+    const { context } = inspect_with({
+      findNearbyBolus: () => ({ time: at, insulin: 3, treatmentId: "meal", recordId: "b1" }),
+      findNearbyCarbs: () => ({ time: at, carbs: 40, treatmentId: "meal", recordId: "c1" }),
+    });
+
+    expect(context).toMatchObject({
+      nearbyBolus: { recordId: "b1" },
+      nearbyCarbs: { recordId: "c1" },
+    });
+  });
+
+  describe("opened for one entry", () => {
+    const beside = { time: at, insulin: 9, recordId: "b9" };
+    const markers = {
+      bolusMarkers: () => [beside, { time: at, insulin: 3, recordId: "b1" }],
+      carbMarkers: () => [{ time: at, carbs: 40, recordId: "c1" }],
+    };
+    function open(entry: EntryRecord) {
+      let inspection!: PointInspection;
+      cleanups.push(
+        $effect.root(() => {
+          inspection = createPointInspection(
+            {
+              ...no_context_finders,
+              findNearbyBolus: () => beside,
+              findNearbyCarbs: () => markers.carbMarkers()[0],
+              findSeriesValue: <T>() => ({ value: 1.5 }) as T,
+            },
+            { ...series_data, ...markers }
+          );
+        })
+      );
+      inspection.inspectEntry({ entry, correlated: [] }, at);
+      return inspection;
+    }
+    const mills = at.getTime();
+
+    it("has the dose of that entry, not the nearest, with what else is known at its time", () => {
+      const inspection = open({ kind: "bolus", data: { id: "b1", mills, insulin: 3 } });
+
+      expect(inspection.activeDialog).toBe("treatment");
+      expect(inspection.timestamp).toEqual(at);
+      expect(inspection.context).toMatchObject({ iob: 1.5, nearbyBolus: { insulin: 3 } });
+      expect(inspection.context?.nearbyCarbs).toBeUndefined();
+    });
+
+    it("has no dose and no carbs for an entry of another kind", () => {
+      const { context } = open({ kind: "note", data: { id: "n1", mills } });
+
+      expect(context?.nearbyBolus).toBeUndefined();
+      expect(context?.nearbyCarbs).toBeUndefined();
+    });
+
+    it("drops the entry when a time is inspected, and when it closes", () => {
+      const inspection = open({ kind: "note", data: { id: "n1", mills } });
+      inspection.inspectFromTrack(at);
+      expect(inspection.entry).toBeNull();
+
+      inspection.inspectEntry({ entry: { kind: "note", data: {} }, correlated: [] }, at);
+      inspection.close();
+      expect(inspection.entry).toBeNull();
+    });
   });
 
   it("previews a meal with its insulin and its carbs", () => {

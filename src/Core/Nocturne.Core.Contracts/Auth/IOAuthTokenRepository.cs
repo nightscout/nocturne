@@ -18,8 +18,17 @@ namespace Nocturne.Core.Contracts.Auth;
 /// </remarks>
 public interface IOAuthTokenRepository
 {
-    /// <summary>Stores an authorization code.</summary>
-    Task StoreAuthorizationCodeAsync(NewAuthorizationCode code, CancellationToken ct);
+    /// <summary>
+    /// Stores an authorization code. The client's codes for the subject that are still unused at
+    /// <paramref name="now"/> expire then: the newest approval is the one an exchange gives.
+    /// </summary>
+    Task StoreAuthorizationCodeAsync(NewAuthorizationCode code, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// Ends the code with <paramref name="codeHash"/> at <paramref name="now"/>, when an exchange of it failed.
+    /// A redeemed code stays as it is. The row is kept, for a revoke that is ending the same code.
+    /// </summary>
+    Task ExpireAuthorizationCodeAsync(string codeHash, DateTime now, CancellationToken ct);
 
     /// <summary>
     /// Redeems the code with <paramref name="codeHash"/> if it is live at <paramref name="now"/>:
@@ -70,7 +79,19 @@ public interface IOAuthTokenRepository
     /// out its replacements while none of them has been used, since a client that lost the answer to
     /// its refresh has only the old token to sign out with. Returns <c>false</c> when nothing was live.
     /// </summary>
+    /// <remarks>
+    /// A sign-out also deletes every push token of the grant, with the token. A person has one grant for an app on all
+    /// their phones, and no push token is linked to a sign-in, so the ones of this phone cannot be told from the others.
+    /// The app on another phone registers its own again when it next starts, and until then only misses refreshes;
+    /// a signed-out phone that kept its token would go on getting them.
+    /// </remarks>
     Task<bool> RevokeRefreshTokenAsync(Guid tokenId, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// Deletes the push tokens of <paramref name="grantId"/>, for a sign-out that ends no refresh token
+    /// (<see cref="RevokeRefreshTokenAsync"/>).
+    /// </summary>
+    Task RemovePushTokensAsync(Guid tenantId, Guid grantId, CancellationToken ct);
 
     /// <summary>
     /// Stages, at <paramref name="now"/>, the revocation of the live, unexpired refresh tokens of
@@ -81,6 +102,12 @@ public interface IOAuthTokenRepository
     /// <exception cref="InvalidOperationException">The repository is not over a unit of work.</exception>
     Task<int> RevokeRefreshTokensOfGrantsAsync(
         IReadOnlyCollection<Guid> grantIds, DateTime now, CancellationToken ct);
+
+    /// <summary>
+    /// Stages the end, at <paramref name="now"/>, of every authorization code not used yet that the app and person of one of
+    /// <paramref name="grantIds"/> hold, for a grant that is revoked or narrowed. A used code stays, to answer its replay.
+    /// </summary>
+    Task ExpireUnusedCodesOfGrantsAsync(IReadOnlyCollection<Guid> grantIds, DateTime now, CancellationToken ct);
 
     /// <summary>Whether a device code with the normalized <paramref name="userCode"/> is stored.</summary>
     Task<bool> UserCodeExistsAsync(string userCode, CancellationToken ct);

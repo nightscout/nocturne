@@ -13,6 +13,7 @@ using Nocturne.Core.Contracts.Events;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data;
+using Nocturne.Infrastructure.Outbound;
 using Nocturne.Infrastructure.Data.Entities;
 
 namespace Nocturne.API.Tests.Migration;
@@ -191,6 +192,27 @@ public class MigrationResumeTests
         status.CollectionProgress["devicestatus"].DocumentsMigrated.Should().BeInRange(
             DeviceStatuses.Length, DeviceStatuses.Length + slices,
             "a resumed pass counts the record at its bound again");
+    }
+
+    [Theory]
+    [InlineData("http://192.168.1.20:1337")]
+    [InlineData]
+    public async Task A_job_reads_its_source_under_the_permit_its_start_held(params string[] permitted)
+    {
+        var held = new List<IReadOnlyCollection<string>>();
+        await using var provider = MigrationJobHarness.BuildProvider(new MigrationJobHarness.RoutedNightscout(_ =>
+        {
+            held.Add(PrivateAddressPermit.Origins);
+            return MigrationJobHarness.Json(System.Net.HttpStatusCode.OK);
+        }));
+        var service = MigrationJobHarness.CreateService(provider);
+        var tenant = MigrationJobHarness.NewTenant();
+
+        using (PrivateAddressPermit.Enter(permitted))
+            await service.StartMigrationAsync(Request(), tenant, starter: null);
+        await MigrationJobHarness.RunToEndAsync(service, tenant);
+
+        held.Should().NotBeEmpty().And.OnlyContain(origins => origins.SequenceEqual(permitted));
     }
 
     /// <summary>One treatment is in the recent part of the range and one in the older, so each is a page of its own.</summary>

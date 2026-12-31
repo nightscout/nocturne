@@ -16,6 +16,7 @@ import {
   SystemEventType,
   transformChartData,
 } from "@nocturne/charts/core";
+import { hoverUntil } from "#lib/test-stubs/hover-until.js";
 import { glucoseChartLabels } from "./chart-labels.svelte";
 
 const start = Date.UTC(2026, 9, 29, 6);
@@ -53,8 +54,7 @@ async function tooltipAtMiddle() {
   const plot = page.getByTestId("glucose-plot");
   await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
   const box = plot.element().getBoundingClientRect();
-  return vi.waitFor(async () => {
-    await userEvent.hover(plot, { position: { x: box.width / 2, y: box.height / 2 } });
+  return hoverUntil(plot, { x: box.width / 2, y: box.height / 2 }, () => {
     const tooltip = document.querySelector<HTMLElement>(".lc-tooltip-root");
     expect(tooltip?.textContent).toContain("Glucose");
     return tooltip!;
@@ -311,6 +311,75 @@ describe("the chart over an extended bolus delivered as a temp basal", () => {
     expect(filled(container, "insulin-basal")).toBe(1);
   });
 
+  const linked = {
+    timestamp: start,
+    rate: 1,
+    scheduledRate: 1,
+    origin: BasalDeliveryOrigin.Scheduled,
+    fillColor: "insulin-basal",
+    strokeColor: "insulin-basal",
+    drawn: {
+      rate: 2.5,
+      extendedBolusRate: 1.5,
+      origin: BasalDeliveryOrigin.ExtendedBolus,
+      fillColor: "insulin-extended-bolus",
+      strokeColor: "insulin-extended-bolus",
+      countedByBolus: { treatmentId: "b", time: start + 5 * MINUTE, insulin: 5 },
+    },
+  } as const;
+  const includes = /The bolus of 5\.00U at .+ includes the insulin above the scheduled basal/;
+
+  it("draws one that a bolus counts as it draws any other", async () => {
+    const paths = (container: Element) =>
+      [...container.querySelectorAll('path[fill^="var(--insulin-"]')].map((p) => [
+        p.getAttribute("fill"),
+        p.getAttribute("d"),
+        p.getAttribute("style"),
+      ]);
+    const { container, unmount } = await draw([point]);
+    await expect.poll(() => filled(container, "insulin-extended-bolus")).toBe(1);
+    const alone = paths(container);
+    await unmount();
+
+    const second = await draw([linked]);
+    await expect.poll(() => paths(second.container)).toEqual(alone);
+  });
+
+  it("says in the details which bolus counts it, and only then", async () => {
+    const { unmount } = await draw([linked]);
+    const text = (await tooltipAtMiddle()).textContent!;
+    expect(text).toMatch(/Extended bolus:?\s*1\.5/);
+    expect(text).toMatch(includes);
+    await unmount();
+
+    await draw([point]);
+    expect((await tooltipAtMiddle()).textContent).not.toMatch(includes);
+  });
+
+  it.each([
+    [true, true, true],
+    [false, true, false],
+    [true, false, false],
+  ])(
+    "says at the marker that the basal area shows it (linked %s, basal shown %s)",
+    async (extendedPartInBasal, basalShown, said) => {
+      const legend = createLegendState();
+      if (!basalShown) legend.toggle("basal");
+      await render(GlucoseChart, {
+        ...shared(),
+        legend,
+        xDomain: range,
+        data: chartData({
+          bolusMarkers: [{ time: middle, insulin: 5, treatmentId: "b", extendedPartInBasal }],
+        }),
+      });
+
+      const text = (await tooltipAtMiddle()).textContent!;
+      expect(text).toContain("5.00U");
+      expect(text.includes("It is the same insulin.")).toBe(said);
+    }
+  );
+
   it("has no legend entry for a temp basal, nor for one no schedule splits", async () => {
     const { extendedBolusRate: _, scheduledRate: __, ...unsplit } = point;
     const { container } = await draw([
@@ -398,7 +467,7 @@ describe("notes on the chart", () => {
 
     await marks().click();
 
-    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("n");
+    expect(onMarkerClick).toHaveBeenCalledExactlyOnceWith("n", new Date(note.time));
   });
 
   it("prints no mark, since nobody can open its text on paper", async () => {
@@ -520,24 +589,20 @@ describe("the glucose chart's forecast", () => {
     const plot = page.getByTestId("glucose-plot");
     await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
     const box = plot.element().getBoundingClientRect();
-    const hover = (fraction: number) =>
-      userEvent.hover(plot, { position: { x: box.width * fraction, y: box.height / 2 } });
     const text = () => document.querySelector(".lc-tooltip-root")?.textContent;
+    const hoverUntilText = (fraction: number, expected: RegExp) =>
+      hoverUntil(plot, { x: box.width * fraction, y: box.height / 2 }, () =>
+        expect(text()).toMatch(expected)
+      );
     const clickPoint = () =>
       userEvent.click(plot.element().querySelector<SVGCircleElement>(".lc-highlight-point")!);
 
-    await vi.waitFor(async () => {
-      await hover(0.75);
-      expect(text()).toMatch(/Forecast.*140 mg\/dL/);
-    });
+    await hoverUntilText(0.75, /Forecast.*140 mg\/dL/);
     expect(text()).not.toContain("Glucose");
     await clickPoint();
     expect(inspection.inspect).not.toHaveBeenCalled();
 
-    await vi.waitFor(async () => {
-      await hover(0.02);
-      expect(text()).toMatch(/Glucose.*100 mg\/dL/);
-    });
+    await hoverUntilText(0.02, /Glucose.*100 mg\/dL/);
     await clickPoint();
     expect(inspection.inspect).toHaveBeenCalledWith(
       new Date(start),
@@ -604,10 +669,9 @@ describe("the time label under the plot", () => {
     const plot = page.getByTestId("glucose-plot");
     await vi.waitFor(() => expect(plot.element().querySelector("svg")).not.toBeNull());
     const box = plot.element().getBoundingClientRect();
-    await vi.waitFor(async () => {
-      await userEvent.hover(plot, { position: { x: box.width / 2, y: box.height / 2 } });
-      expect(label()).toBeDefined();
-    });
+    await hoverUntil(plot, { x: box.width / 2, y: box.height / 2 }, () =>
+      expect(label()).toBeDefined()
+    );
     return { plot, box };
   };
 

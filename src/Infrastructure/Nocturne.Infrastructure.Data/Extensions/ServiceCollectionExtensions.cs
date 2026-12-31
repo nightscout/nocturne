@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Nocturne.Core.Contracts.AppPush;
 using Nocturne.Core.Contracts.Infrastructure;
 using Nocturne.Core.Contracts.Legacy;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -210,6 +211,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ISettingsRepository, SettingsRepository>();
         services.AddScoped<IMyFitnessPalMatchingSettingsRepository, MyFitnessPalMatchingSettingsRepository>();
         services.AddScoped<IExerciseAdjustmentRepository, ExerciseAdjustmentRepository>();
+        services.AddScoped<ISiteRotationSettingsRepository, SiteRotationSettingsRepository>();
         services.AddScoped<IGlucoseProcessingSettingsRepository, GlucoseProcessingSettingsRepository>();
         services.AddTransient<IOAuthTokenRepository, OAuthTokenRepository>();
         services.AddTransient<IOAuthGrantRepository, OAuthGrantRepository>();
@@ -234,6 +236,8 @@ public static class ServiceCollectionExtensions
         services.AddTransient<ITrustedDeviceRepository, TrustedDeviceRepository>();
         services.AddTransient<IRecoveryCodeRepository, RecoveryCodeRepository>();
         services.AddTransient<IConnectorConfigurationRepository, ConnectorConfigurationRepository>();
+        services.AddTransient<IUnreadRecordRepository, UnreadRecordRepository>();
+        services.AddTransient<IAppPushTokenRepository, AppPushTokenRepository>();
         services.AddTransient<IGoogleHealthGrantHolderRepository, GoogleHealthGrantHolderRepository>();
         services.AddTransient<IGoogleHealthWorkStore, GoogleHealthWorkRepository>();
         services.AddTransient<IConnectorResetJobRepository, ConnectorResetJobRepository>();
@@ -280,6 +284,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IDecomposedEntryKeys, DecomposedEntryKeys>();
         services.AddScoped<IDecomposedDeviceStatusKeys, DecomposedDeviceStatusKeys>();
         services.AddScoped<ICorrelationIdRepair, CorrelationIdRepair>();
+        services.AddScoped<IDoubledMealRepair, DoubledMealRepair>();
         services.AddScoped<ILegacyIdCaseBackfill, LegacyIdCaseBackfill>();
         services.AddScoped<IWireHashBackfill, WireHashBackfill>();
         services.AddScoped<IWriteBackSentRecords>(sp => sp.GetRequiredService<IDecomposedTreatmentKeys>());
@@ -345,6 +350,7 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IBodyWeightRepository, BodyWeightRepository>();
         services.AddScoped<IHealthSeriesRepository<BodyWeight>>(sp => sp.GetRequiredService<IBodyWeightRepository>());
         services.AddScoped<IHealthSourceRepository, HealthSourceRepository>();
+        services.AddScoped<ICopiedRowRepository, CopiedRowRepository>();
         services.AddScoped<IHealthRecordTransactions, HealthRecordTransactions>();
         return services;
     }

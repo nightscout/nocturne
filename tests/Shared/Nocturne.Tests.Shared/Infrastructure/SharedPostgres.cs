@@ -163,7 +163,7 @@ public static class SharedPostgres
 
     private static async Task<Server> StartContainerAsync()
     {
-        var container = new PostgreSqlBuilder("postgres:17.12")
+        var container = new PostgreSqlBuilder(TestImages.Postgres)
             .WithDatabase(EmptyTemplate)
             .WithUsername("postgres")
             .WithPassword(SuperPassword)
@@ -406,7 +406,9 @@ public static class SharedPostgres
 
             var sql = string.Join('\n', script[(start + open.Length)..end]
                 .Split('\n')
-                .Where(line => !line.TrimStart().StartsWith("--", StringComparison.Ordinal)));
+                .Where(line => !line.TrimStart().StartsWith("--", StringComparison.Ordinal)
+                    // psql's own command; Substitute supplies the variable it sets.
+                    && !line.StartsWith(@"\getenv ", StringComparison.Ordinal)));
 
             var roles = new List<(string, string)>();
             var perDatabase = new List<string>();

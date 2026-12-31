@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Web;
 using Nocturne.Core.Constants;
+using Nocturne.Core.Models.Serializers;
 
 namespace Nocturne.Core.Models.Queries;
 
@@ -41,7 +42,8 @@ public sealed class FindQuery
     /// Wire-shape serializer options: camelCase like ASP.NET's defaults, with the models'
     /// <c>[JsonPropertyName]</c> attributes taking precedence.
     /// </summary>
-    private static readonly JsonSerializerOptions WireOptions = new(JsonSerializerDefaults.Web);
+    private static readonly JsonSerializerOptions WireOptions =
+        new(JsonSerializerDefaults.Web) { Converters = { new FiniteDoubleConverter() } };
 
     private static readonly Regex RegexLiteral = new("^/(.*)/([a-z]*)$", RegexOptions.NonBacktracking);
 
@@ -101,6 +103,9 @@ public sealed class FindQuery
     private FindQuery(Group root, IReadOnlySet<string> boundFields, long? fromMills, long? toMills)
     {
         _root = root;
+        var regexBudget = RegexBudget.OfQuery();
+        foreach (var cond in EnumerateAll(root).Where(c => c.Op == "$regex"))
+            cond.Budget ??= regexBudget;
         _boundFields = boundFields;
         FromMills = fromMills;
         ToMills = toMills;
@@ -123,16 +128,35 @@ public sealed class FindQuery
     {
         from = null;
         to = null;
-        var earliest = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
-        var latest = DateTimeOffset.MaxValue.ToUnixTimeMilliseconds();
-        if (FromMills > latest || ToMills < earliest || FromMills > ToMills)
+        if (FromMills > RepresentableInstant.LatestMills || ToMills < RepresentableInstant.EarliestMills || FromMills > ToMills)
             return false;
 
-        if (FromMills > earliest)
+        if (FromMills > RepresentableInstant.EarliestMills)
             from = FromMills.Value.ToUtcDateTime();
-        if (ToMills < latest)
+        if (ToMills < RepresentableInstant.LatestMills)
             to = ToMills.Value.ToUtcDateTime() + toPadding;
         return true;
+    }
+
+    /// <summary>
+    /// Trio deletes by the uploader's UUID or the exact dateString. Only the entire disjunction
+    /// can be pushed down, since dropping any other condition would widen a delete.
+    /// </summary>
+    public (string ClientId, DateTime Timestamp)? EntryIdOrDate()
+    {
+        if (_root.Children is not [Group { IsAnd: false, Children: [
+                Group { IsAnd: true, Children: [Condition { Op: "$eq" } first] },
+                Group { IsAnd: true, Children: [Condition { Op: "$eq" } second] }
+            ] }])
+            return null;
+
+        var (id, date) = first.Path == "id" ? (first, second) : (second, first);
+        if (id.Path != "id" || date.Path != "dateString"
+            || id.StringValue.Length != 36 || !Guid.TryParseExact(id.StringValue, "D", out _)
+            || !IsoTimestamp.TryParse(date.StringValue, out var at))
+            return null;
+
+        return (id.StringValue, at.UtcDateTime);
     }
 
     /// <summary>
@@ -682,15 +706,129 @@ public sealed class FindQuery
     private sealed record Condition(string Path, string Op, string StringValue, JsonElement? JsonValue, string? RegexOptions)
     {
         private BoundedRegex? _pattern;
+        private OperandValue? _operand;
+        private OperandSet? _operands;
+        private (HashSet<long> Instants, OperandSet Others)? _timeOperands;
+        private (bool Read, long Mills, bool WholeMillisecond)? _instant;
+
+        /// <summary>A <c>with</c> may name another operand, so the copy reads its operands again.</summary>
+        private Condition(Condition other)
+        {
+            (Path, Op, StringValue, JsonValue, RegexOptions) = other;
+            Budget = other.Budget;
+        }
+
+        /// <summary>The <c>$regex</c> operand, compiled on first use.</summary>
+        public BoundedRegex Pattern => _pattern ??= CompileRegex(StringValue, RegexOptions, Budget);
+
+        /// <summary>The budget of the query the condition is in; set once, by the first query over it.</summary>
+        public RegexBudget? Budget { get; set; }
+
+        /// <summary>The operand, read once for every document it is compared with.</summary>
+        public OperandValue Operand => _operand ??= new OperandValue(StringValue);
+
+        /// <summary>The operands of an <c>$in</c> or <c>$nin</c>: a JSON array, or the pipe-separated querystring form.</summary>
+        public OperandSet Operands => _operands ??= new OperandSet(OperandTexts);
 
         /// <summary>
-        /// The <c>$regex</c> operand, compiled on first use. A <c>with</c> copies it, so a condition is
-        /// only rewritten while parsing, before anything reads it.
+        /// The operands of a list on a time field: the instants, in epoch milliseconds, and those that are none.
+        /// An instant inside a millisecond equals no field, as with <c>$eq</c>.
         /// </summary>
-        public BoundedRegex Pattern => _pattern ??= CompileRegex(StringValue, RegexOptions);
+        public (HashSet<long> Instants, OperandSet Others) TimeOperands => _timeOperands ??= ReadTimeOperands();
+
+        private IEnumerable<string> OperandTexts =>
+            JsonValue is { ValueKind: JsonValueKind.Array } array
+                ? array.EnumerateArray().Select(JsonScalarToString)
+                : StringValue.Split('|', StringSplitOptions.RemoveEmptyEntries);
+
+        private (HashSet<long>, OperandSet) ReadTimeOperands()
+        {
+            var instants = new HashSet<long>();
+            var others = new List<string>();
+            foreach (var operand in OperandTexts)
+            {
+                if (!ReadInstant(operand, out var mills, out var whole))
+                    others.Add(operand);
+                else if (whole)
+                    instants.Add(mills);
+            }
+            return (instants, new OperandSet(others));
+        }
+
+        /// <summary>The operand as <see cref="TryConvertToInstant"/> reads it.</summary>
+        public (bool Read, long Mills, bool WholeMillisecond) Instant =>
+            _instant ??= (ReadInstant(StringValue, out var mills, out var whole), mills, whole);
     }
 
-    private static BoundedRegex CompileRegex(string pattern, string? flags)
+    /// <summary>An operand in each form a document's value is compared with it in.</summary>
+    private sealed class OperandValue
+    {
+        public OperandValue(string operand)
+        {
+            Text = operand.Trim('\'', '"');
+            if (double.TryParse(Text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number))
+                Number = number;
+            if (TryParseDate(Text, out var date))
+                Date = date;
+        }
+
+        public string Text { get; }
+        public double? Number { get; }
+        public DateTimeOffset? Date { get; }
+    }
+
+    /// <summary>
+    /// The operands of an <c>$in</c>, looked up by the value of a document, so the cost of a document does
+    /// not grow with their number.
+    /// </summary>
+    private sealed class OperandSet
+    {
+        private readonly HashSet<string> _texts = new(StringComparer.Ordinal);
+        private readonly HashSet<DateTimeOffset> _dates = [];
+        private readonly HashSet<bool> _flags = [];
+        private readonly double[] _numbers;
+
+        public OperandSet(IEnumerable<string> operands)
+        {
+            var numbers = new List<double>();
+            foreach (var operand in operands.Select(o => new OperandValue(o)))
+            {
+                _texts.Add(operand.Text);
+                if (operand.Date is { } date)
+                    _dates.Add(date);
+                if (bool.TryParse(operand.Text, out var flag))
+                    _flags.Add(flag);
+                if (operand.Number is { } number && double.IsFinite(number))
+                    numbers.Add(number);
+            }
+            _numbers = [.. numbers.Order()];
+        }
+
+        public bool Contains(JsonElement field) => field.ValueKind switch
+        {
+            JsonValueKind.Number => ContainsNumber(field.GetDouble()),
+            JsonValueKind.True or JsonValueKind.False => _flags.Contains(field.GetBoolean()),
+            JsonValueKind.String => field.GetString() is var text
+                && (_texts.Contains(text ?? string.Empty)
+                    || (_dates.Count > 0 && TryParseDate(text ?? string.Empty, out var date) && _dates.Contains(date))),
+            _ => false,
+        };
+
+        /// <summary>Whether an operand equals <paramref name="value"/>, which one on either side of it does if any does.</summary>
+        private bool ContainsNumber(double value)
+        {
+            var at = Array.BinarySearch(_numbers, value);
+            if (at >= 0)
+                return true;
+            at = ~at;
+            return (at < _numbers.Length && NumbersEqual(_numbers[at], value))
+                || (at > 0 && NumbersEqual(_numbers[at - 1], value));
+        }
+    }
+
+    private static bool NumbersEqual(double left, double right) => Math.Abs(left - right) < 1e-9;
+
+    private static BoundedRegex CompileRegex(string pattern, string? flags, RegexBudget? budget)
     {
         var literal = RegexLiteral.Match(pattern);
         if (literal.Success)
@@ -705,7 +843,7 @@ public sealed class FindQuery
         if (flags?.Contains('m') == true)
             options |= RegexOptions.Multiline;
 
-        return BoundedRegex.Create(pattern, options);
+        return budget is null ? BoundedRegex.Create(pattern, options) : BoundedRegex.Create(pattern, options, budget);
     }
 
     private static Group ParseQueryString(string queryString, IReadOnlySet<string>? bareRegexFields)
@@ -1097,17 +1235,23 @@ public sealed class FindQuery
     /// </summary>
     private static bool TryConvertToInstant(Condition cond, out long mills, out bool wholeMillisecond)
     {
+        (var read, mills, wholeMillisecond) = cond.Instant;
+        return read;
+    }
+
+    private static bool ReadInstant(string operand, out long mills, out bool wholeMillisecond)
+    {
         mills = 0;
         wholeMillisecond = true;
 
         // Numeric operand: epoch milliseconds (the wire form for date/mills)
-        if (long.TryParse(cond.StringValue, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numeric))
+        if (long.TryParse(operand, NumberStyles.Integer, CultureInfo.InvariantCulture, out var numeric))
         {
             mills = numeric;
             return true;
         }
 
-        if (double.TryParse(cond.StringValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var beyondLong)
+        if (double.TryParse(operand, NumberStyles.Float, CultureInfo.InvariantCulture, out var beyondLong)
             && double.IsFinite(beyondLong)
             && Math.Abs(beyondLong) >= long.MaxValue
             && beyondLong == Math.Floor(beyondLong))
@@ -1117,7 +1261,7 @@ public sealed class FindQuery
         }
 
         // ISO 8601 operand (created_at / dateString)
-        if (!TryParseOperandDate(cond.StringValue.Trim('\'', '"'), out var parsed))
+        if (!TryParseOperandDate(operand.Trim('\'', '"'), out var parsed))
             return false;
 
         mills = parsed.ToUnixTimeMilliseconds();
@@ -1211,19 +1355,26 @@ public sealed class FindQuery
         if (!TryConvertToInstant(cond, out var operandMills, out var wholeMillisecond))
             return false;
 
-        long fieldMills;
-        if (field.ValueKind == JsonValueKind.Number && field.TryGetInt64(out var numeric))
-            fieldMills = numeric;
-        else if (field.ValueKind == JsonValueKind.String
-                 && TryParseDate(field.GetString() ?? string.Empty, out var date))
-            fieldMills = date.ToUnixTimeMilliseconds();
-        else
+        if (!TryReadFieldInstant(field, out var fieldMills))
             return false;
 
         // A field is its whole millisecond, so it lies before an operand inside that millisecond.
         comparison = fieldMills.CompareTo(operandMills);
         if (comparison == 0 && !wholeMillisecond)
             comparison = -1;
+        return true;
+    }
+
+    private static bool TryReadFieldInstant(JsonElement field, out long mills)
+    {
+        if (field.ValueKind == JsonValueKind.Number)
+            return field.TryGetInt64(out mills);
+
+        mills = 0;
+        if (field.ValueKind != JsonValueKind.String || !TryParseDate(field.GetString() ?? string.Empty, out var date))
+            return false;
+
+        mills = date.ToUnixTimeMilliseconds();
         return true;
     }
 
@@ -1244,7 +1395,7 @@ public sealed class FindQuery
     {
         if (TryTimeCompare(field, cond, out var comparison))
             return comparison == 0;
-        return ScalarEquals(field, cond.StringValue);
+        return ScalarEquals(field, cond.Operand);
     }
 
     private static int? CompareOperand(JsonElement field, Condition cond)
@@ -1254,66 +1405,55 @@ public sealed class FindQuery
         return Compare(field, cond);
     }
 
-    private static bool ScalarEquals(JsonElement field, string operand)
+    private static bool ScalarEquals(JsonElement field, OperandValue operand)
     {
-        var trimmed = operand.Trim('\'', '"');
         switch (field.ValueKind)
         {
             case JsonValueKind.Number:
-                return double.TryParse(trimmed, NumberStyles.Float, CultureInfo.InvariantCulture, out var num)
-                    && Math.Abs(field.GetDouble() - num) < 1e-9;
+                return operand.Number is { } num && NumbersEqual(field.GetDouble(), num);
             case JsonValueKind.True:
             case JsonValueKind.False:
-                return bool.TryParse(trimmed, out var b) && field.GetBoolean() == b;
+                return bool.TryParse(operand.Text, out var b) && field.GetBoolean() == b;
             case JsonValueKind.String:
                 var str = field.GetString() ?? string.Empty;
-                if (string.Equals(str, trimmed, StringComparison.Ordinal))
+                if (string.Equals(str, operand.Text, StringComparison.Ordinal))
                     return true;
                 // ISO timestamps compare by instant, not by formatting (e.g. trailing Z vs +00:00)
-                return TryParseDate(str, out var fieldDate)
-                    && TryParseDate(trimmed, out var operandDate)
+                return operand.Date is { } operandDate
+                    && TryParseDate(str, out var fieldDate)
                     && fieldDate == operandDate;
             default:
                 return false;
         }
     }
 
-    private static bool InOperand(JsonElement field, Condition cond)
-    {
-        // JSON form carries a typed array; querystring form is pipe-separated
-        if (cond.JsonValue is { ValueKind: JsonValueKind.Array } array)
-            return array.EnumerateArray().Any(item => EqualsOperand(field, cond with { StringValue = JsonScalarToString(item) }));
-
-        return cond.StringValue
-            .Split('|', StringSplitOptions.RemoveEmptyEntries)
-            .Any(value => EqualsOperand(field, cond with { StringValue = value }));
-    }
+    /// <summary>Compares the field with each operand of the list as <see cref="EqualsOperand"/> does with one.</summary>
+    private static bool InOperand(JsonElement field, Condition cond) =>
+        TimeFields.Contains(cond.Path) && TryReadFieldInstant(field, out var mills)
+            ? cond.TimeOperands.Instants.Contains(mills) || cond.TimeOperands.Others.Contains(field)
+            : cond.Operands.Contains(field);
 
     private static int? Compare(JsonElement field, Condition cond)
     {
-        var operand = cond.StringValue.Trim('\'', '"');
+        var operand = cond.Operand;
 
         if (field.ValueKind == JsonValueKind.Number)
-        {
-            return double.TryParse(operand, NumberStyles.Float, CultureInfo.InvariantCulture, out var num)
-                ? field.GetDouble().CompareTo(num)
-                : null;
-        }
+            return operand.Number is { } num ? field.GetDouble().CompareTo(num) : null;
 
         if (field.ValueKind == JsonValueKind.String)
         {
             var str = field.GetString() ?? string.Empty;
 
             // Date-like strings compare by instant so mixed offsets/formats order correctly
-            if (TryParseDate(str, out var fieldDate) && TryParseDate(operand, out var operandDate))
+            if (operand.Date is { } operandDate && TryParseDate(str, out var fieldDate))
                 return fieldDate.CompareTo(operandDate);
 
             // A numeric operand against a numeric string field compares numerically
-            if (double.TryParse(operand, NumberStyles.Float, CultureInfo.InvariantCulture, out var opNum)
+            if (operand.Number is { } opNum
                 && double.TryParse(str, NumberStyles.Float, CultureInfo.InvariantCulture, out var fieldNum))
                 return fieldNum.CompareTo(opNum);
 
-            return string.CompareOrdinal(str, operand);
+            return string.CompareOrdinal(str, operand.Text);
         }
 
         return null;

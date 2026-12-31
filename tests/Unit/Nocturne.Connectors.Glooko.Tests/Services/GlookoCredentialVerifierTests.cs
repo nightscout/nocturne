@@ -161,6 +161,7 @@ public class GlookoCredentialVerifierTests
     {
         var handler = new SignInHandler(acceptCredentials: true);
         var configService = new Mock<IConnectorConfigurationService>(MockBehavior.Strict);
+        configService.Setup(s => s.LeavesOutInstanceSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
         configService.Setup(s => s.GetConfigurationAsync("Glooko", It.IsAny<CancellationToken>()))
             .ReturnsAsync(StoredGlooko().Configuration);
         var verifier = BuildVerifier(handler, configService: configService);
@@ -253,6 +254,18 @@ public class GlookoCredentialVerifierTests
     }
 
     [Fact]
+    public async Task VerifyAsync_GlookoAsksForATwoFactorCode_SaysSo()
+    {
+        var verifier = BuildVerifier(new ScriptedHandler(
+            _ => SignInSuccess("""{"success":true,"two_fa_required":true}""")));
+
+        var result = await verifier.VerifyAsync(BuildConfigurationJson(), BuildSecrets(), [], CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(ConnectorSyncReason.GlookoTwoFactorRequired);
+    }
+
+    [Fact]
     public async Task VerifyAsync_ARefusalDoesNotLeakIntoTheNextVerificationOfTheSameProvider()
     {
         var answers = new Queue<Func<HttpResponseMessage>>(
@@ -311,6 +324,7 @@ public class GlookoCredentialVerifierTests
         if (configService == null)
         {
             configService = new Mock<IConnectorConfigurationService>(MockBehavior.Strict);
+            configService.Setup(s => s.LeavesOutInstanceSettingsAsync(It.IsAny<CancellationToken>())).ReturnsAsync(false);
             if (stored != null)
             {
                 configService.Setup(s => s.GetConfigurationAsync("Glooko", It.IsAny<CancellationToken>()))

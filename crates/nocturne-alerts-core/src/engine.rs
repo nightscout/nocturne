@@ -10,14 +10,14 @@ use crate::clock_anomaly::ClockAnomalies;
 use crate::context::{SensorContext, opt_ts};
 use crate::enums::{WireEnum, wire_enum};
 use crate::eval::{
-    DEFAULT_GLUCOSE_FRESHNESS, Env, MAX_GLUCOSE_FRESHNESS_MINUTES, MetPoint, eval_node,
-    eval_payload, eval_payload_unknown, met_point,
+    DEFAULT_GLUCOSE_FRESHNESS, Env, MAX_GLUCOSE_FRESHNESS_MINUTES, MetPoint, TempBasalReading,
+    eval_node, eval_payload, eval_payload_unknown, met_point,
 };
 use crate::excursion::{
     CloseReason, ExcursionTracker, TrackerState, TrackerStateKind, Transition, TransitionType,
     hysteresis_window,
 };
-use crate::leaf_identity::collect_leaves_with_polarity;
+use crate::leaf_identity::{collect_leaves_with_polarity, sustained_that_argue_for};
 use crate::lifecycle::{GapOutcome, Renotification};
 use crate::long_gap::{Arrival, Judged};
 use crate::model::{ConditionKind, Node, ParseResult, Payload, parse_payload};
@@ -26,6 +26,7 @@ use crate::paths::AUTO_RESOLVE_ROOT;
 use crate::renotify::Renotify;
 use crate::supersession::{Severity, Supersession};
 use crate::sustained::{TimerOp, TimerStore};
+use crate::through_doubt::{Rest, reads_temp_basal};
 use crate::truth::Truth;
 use crate::unknown::UnknownFacts;
 
@@ -34,6 +35,14 @@ wire_enum! {
     pub enum OnUnknown {
         Hold = "hold",
         Met = "met",
+        NotMet = "not_met",
+    }
+}
+
+wire_enum! {
+    /// What an unknown `temp_basal` leaf is to a rule that says so
+    /// (engine-semantics.md §6.6).
+    pub enum TempBasalUnknown {
         NotMet = "not_met",
     }
 }
@@ -76,6 +85,8 @@ pub struct Rule {
     /// How often an open alert is sent again, and how it escalates
     /// (engine-semantics.md §6.5.7); none repeats nothing.
     pub renotify: Option<Renotify>,
+    /// `None` leaves a doubt about the temporary basal to `on_unknown`.
+    pub temp_basal_unknown: Option<TempBasalUnknown>,
 }
 
 impl Rule {
@@ -131,10 +142,13 @@ pub struct WireRule {
     /// `{interval_minutes, steps?}`; absent or `null` repeats nothing.
     #[serde(default)]
     pub renotify: Option<Value>,
+    /// Exactly a word of [`TempBasalUnknown`].
+    #[serde(default)]
+    pub temp_basal_unknown: Option<String>,
 }
 
 /// Only the `condition_type`, `on_unknown`, `glucose_freshness_minutes`,
-/// `enabled_at` and `renotify` are checked, not the body.
+/// `enabled_at`, `renotify` and `temp_basal_unknown` are checked, not the body.
 impl TryFrom<WireRule> for Rule {
     type Error = String;
 
@@ -168,6 +182,14 @@ impl TryFrom<WireRule> for Rule {
             .filter(|v| !v.is_null())
             .map(Renotify::try_from)
             .transpose()?;
+        let temp_basal_unknown = w
+            .temp_basal_unknown
+            .map(|word| {
+                TempBasalUnknown::from_name(&word).ok_or_else(|| {
+                    format!("unknown temp_basal_unknown '{}'", word.escape_default())
+                })
+            })
+            .transpose()?;
         Ok(Rule {
             id: w.id,
             condition_type,
@@ -180,6 +202,7 @@ impl TryFrom<WireRule> for Rule {
             supersedes: w.supersedes,
             severity: w.severity,
             renotify,
+            temp_basal_unknown,
         })
     }
 }
@@ -220,6 +243,9 @@ pub struct Evaluation {
     pub unknown: UnknownFacts,
     /// Each leaf evaluated alone, indexed by leaf id, when requested.
     pub leaves: Option<Vec<Truth>>,
+    /// The truth of every node of the body as the root read it, containers
+    /// included, indexed by node id (engine-semantics.md §2.2).
+    pub nodes: Vec<Truth>,
     /// What each true `predicted`, `eventual_glucose` and `carbs_required`
     /// leaf of the body under an even number of `not`s met its comparison
     /// with, by leaf id, whether or not leaves are logged
@@ -235,9 +261,14 @@ pub struct Evaluation {
     pub held_too_long: bool,
     pub tracker: Option<TrackerState>,
     pub auto_resolved: bool,
+    /// A doubt about the temporary basal was left aside, without which the
+    /// root would be unknown (engine-semantics.md §6.6).
+    pub temp_basal_aside: bool,
     /// A gap ended the excursion's acknowledgement (engine-semantics.md
-    /// §6.5.8).
+    /// §6.5.8), or worse glucose its answer (§6.6).
     pub acknowledgement_ended: bool,
+    /// Worse glucose ended it, not a gap.
+    pub worse: bool,
     /// The alert sent again: after a gap (engine-semantics.md §6.5.8), or an
     /// interval repeat this evaluation found due (§6.5.7).
     pub renotify: Option<Renotification>,
@@ -288,6 +319,9 @@ impl RuleOutcome {
             return Value::Object(o);
         };
         e.root.write(&mut o, "root");
+        if e.temp_basal_aside {
+            o.insert("temp_basal_aside".into(), true.into());
+        }
         if e.root.is_unknown() {
             o.insert("unknown_facts".into(), e.unknown.to_json());
         }
@@ -324,6 +358,9 @@ impl RuleOutcome {
         if e.transition.silent {
             o.insert("silent".into(), true.into());
         }
+        if e.transition.answer_kept {
+            o.insert("answer_kept".into(), true.into());
+        }
         if e.held_too_long {
             o.insert("held_too_long".into(), true.into());
         }
@@ -350,6 +387,9 @@ impl RuleOutcome {
         }
         if e.acknowledgement_ended {
             o.insert("acknowledgement_ended".into(), true.into());
+        }
+        if e.worse {
+            o.insert("worse".into(), true.into());
         }
         if let Some(renotification) = e.renotify {
             o.insert("renotify".into(), renotification.to_json());
@@ -424,6 +464,30 @@ pub fn evaluate_parsed_rule(
         log_leaves,
     );
     let mut clock_anomaly = outcome.clock_anomaly;
+    let rest = rule
+        .temp_basal_unknown
+        .filter(|_| reads_temp_basal(body))
+        .map(|_| {
+            let mut scratch = state.timers.scratch(rule.id);
+            let mut env = rule_env(rule, ctx, now, &mut scratch)
+                .with_first_evaluation_bound(first_evaluation.then_some(rule.enabled_at).flatten());
+            Rest::of(rule, body, ctx, &mut env)
+        });
+    let over = rest.is_some()
+        && rule.auto_resolve_enabled
+        && state.tracker.keeps_answer(rule.id)
+        && auto_resolve_truth(
+            rule,
+            rule.parse_auto_resolve().as_ref(),
+            ctx,
+            now,
+            &mut state.timers,
+            &mut clock_anomaly,
+        )
+        .is_true();
+    state
+        .tracker
+        .check_answer(rule.id, rest.as_ref(), over, &state.arrivals, now);
 
     // Awaiting re-arm, the resolve tree is read before the tracker, and is
     // then the evaluation's only read of it (engine-semantics.md §6.3). Only
@@ -454,9 +518,7 @@ pub fn evaluate_parsed_rule(
     let held_since = state.tracker.hold_start(rule.id);
     let (transition, held_too_long) = match met {
         Some(met) => (
-            state
-                .tracker
-                .process_evaluation(rule.id, met, auto_resolve_met, now),
+            state.tracker.advance(rule.id, met, auto_resolve_met, now),
             false,
         ),
         None => {
@@ -471,6 +533,10 @@ pub fn evaluate_parsed_rule(
             (held.transition, held.held_too_long)
         }
     };
+    let by_doubt_alone = outcome.doubted && rest.as_ref().is_some_and(|rest| rest.truth.is_true());
+    let transition = state
+        .tracker
+        .keep_answer(rule.id, transition, by_doubt_alone);
     let transition = state
         .tracker
         .silence_opening(rule.id, transition, &state.supersession, now);
@@ -480,6 +546,13 @@ pub fn evaluate_parsed_rule(
     let auto_resolved = !awaiting
         && rule.auto_resolve_enabled
         && try_auto_resolve(rule, ctx, now, state, &mut clock_anomaly);
+    let worse = (met == Some(true))
+        .then(|| {
+            state
+                .tracker
+                .end_worse(rule.id, rule.renotify.as_ref(), now)
+        })
+        .flatten();
     let gap = outcome
         .root
         .known()
@@ -495,11 +568,17 @@ pub fn evaluate_parsed_rule(
             )
         });
     clock_anomaly.note(gap.ahead);
-    let renotify = gap.renotify.or_else(|| {
+    let ended = worse.unwrap_or(gap);
+    let renotify = ended.renotify.or_else(|| {
         rule.renotify
             .as_ref()
             .and_then(|policy| state.tracker.repeat(rule.id, policy, now))
     });
+    if let Some(rest) = &rest {
+        state
+            .tracker
+            .record_unanswered(rule.id, rest, &state.arrivals, now);
+    }
     let next_change_at = next_change_at(rule, body, ctx, now, state, excursion_open);
 
     RuleOutcome {
@@ -508,13 +587,16 @@ pub fn evaluate_parsed_rule(
             root: outcome.root,
             unknown: outcome.unknown,
             leaves: outcome.leaves,
+            nodes: outcome.nodes,
             met_by: outcome.met_by,
             held_back_by: outcome.held_back_by,
             transition,
             held_too_long,
             tracker: state.tracker.state(rule.id).copied(),
             auto_resolved,
-            acknowledgement_ended: gap.acknowledgement_ended,
+            temp_basal_aside: outcome.aside,
+            acknowledgement_ended: ended.acknowledgement_ended,
+            worse: worse.is_some(),
             renotify,
             timer_ops: state.timers.drain_ops(),
             next_change_at,
@@ -526,9 +608,14 @@ pub fn evaluate_parsed_rule(
 /// A rule body's truth for one tick.
 pub(crate) struct BodyOutcome {
     pub(crate) root: Truth,
+    /// The root itself was unknown, and true with the doubt left aside.
+    pub(crate) doubted: bool,
+    /// A doubt was left aside, which made the root true.
+    pub(crate) aside: bool,
     /// The facts that leave the root unknown.
     pub(crate) unknown: UnknownFacts,
     pub(crate) leaves: Option<Vec<Truth>>,
+    pub(crate) nodes: Vec<Truth>,
     pub(crate) met_by: Vec<(usize, ConditionKind, MetPoint)>,
     pub(crate) held_back_by: Vec<Uuid>,
     pub(crate) clock_anomaly: ClockAnomalies,
@@ -553,10 +640,38 @@ pub(crate) fn evaluate_body(
     log_leaves: bool,
 ) -> BodyOutcome {
     let wire = rule.condition_type.name();
+    let leaves_aside = rule.temp_basal_unknown.is_some()
+        && rule.on_unknown != OnUnknown::NotMet
+        && reads_temp_basal(body);
+    let before = leaves_aside.then(|| timers.scratch(rule.id));
     let mut env = rule_env(rule, ctx, now, timers)
         .with_first_evaluation_bound(first_evaluation_bound)
         .with_excursion_open(excursion_open);
-    let (root, unknown) = eval_payload_unknown(body.payload(), wire, &mut env);
+    env.nodes = Some(Vec::new());
+    let (known_root, known_unknown) = eval_payload_unknown(body.payload(), wire, &mut env);
+    let (mut root, mut unknown) = (known_root, known_unknown);
+    let mut doubted = false;
+    let mut aside_anomaly = ClockAnomalies::default();
+    if let Some(before) = before.filter(|_| known_root.is_unknown()) {
+        let mut second = before.scratch(rule.id);
+        let mut aside = rule_env(rule, ctx, now, &mut second)
+            .with_first_evaluation_bound(first_evaluation_bound)
+            .with_excursion_open(excursion_open);
+        aside.temp_basal = TempBasalReading::DoubtAside;
+        doubted = eval_payload(body.payload(), wire, &mut aside).is_true();
+        aside_anomaly = aside.into_clock_anomaly();
+        if doubted && rule.on_unknown == OnUnknown::Hold {
+            root = Truth::True;
+            unknown = UnknownFacts::default();
+        }
+        env.timers.adopt_begun(
+            rule.id,
+            &sustained_that_argue_for(body, wire.to_owned()),
+            &before,
+            &second,
+        );
+    }
+    let nodes = env.nodes.take().unwrap_or_default();
 
     // Leaves evaluate alone, at the rule's root path, each with its polarity
     // in the tree so a margined leaf logs the limit the root read;
@@ -595,11 +710,15 @@ pub(crate) fn evaluate_body(
         blocking.sort_unstable();
         blocking.dedup();
     }
-    let clock_anomaly = env.into_clock_anomaly();
+    let mut clock_anomaly = env.into_clock_anomaly();
+    clock_anomaly.merge(aside_anomaly);
     BodyOutcome {
         root,
+        doubted,
+        aside: known_root.is_unknown() && root.is_true(),
         unknown,
         leaves,
+        nodes,
         met_by,
         held_back_by: held_back_by(blocking, |released| {
             let mut scratch = timers.scratch(rule.id);

@@ -715,7 +715,7 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
         var members = new TenantMembershipRepository(readingAsNoOne, AccountLinkRoutes.Off);
         var providers = new OidcProviderRepository(readingAsNoOne);
         Task StoreAsync(byte[] secret) => providers.UpdateAsync(provider, new OidcProviderEdit(
-            "Keycloak", "oidc", null, Issuer(provider), $"c-{provider:N}", secret, ["openid"], "{}", [], true, 0), CancellationToken.None);
+            "Keycloak", "oidc", null, Issuer(provider), $"c-{provider:N}", secret, ["openid"], [], true, 0), CancellationToken.None);
         await StoreAsync([1, 2, 3]);
         (await members.ReadSetupGateAsync(seeded.Tenant, EndNow, CancellationToken.None))!.RecoveryMode.Should().BeFalse();
 
@@ -745,6 +745,25 @@ public class TenantMembershipRepositoryPostgresTests(TenantMembershipRepositoryP
         (await new TenantMembershipRepository(readingAsNoOne, AccountLinkRoutes.Off)
                 .ReadSetupGateAsync(seeded.Tenant, EndNow, CancellationToken.None))
             .Should().Be(new SetupGate(HasCredentials: true, RecoveryMode: false), "the identity and its provider are both still there");
+    }
+
+    [Fact]
+    public async Task SetupGate_AnOwnerWhoSignedInAndHoldsNoCredentialAnyMorePutsTheSiteInRecoveryNotBackInSetup()
+    {
+        var seeded = await SeedTenantAsync("signed-in-before");
+        var readingAsNoOne = new Factory(Context, Guid.Empty);
+        await using (var db = await readingAsNoOne.CreateForTenantAsync(seeded.Tenant))
+        {
+            await db.PasskeyCredentials.Where(c => c.SubjectId == seeded.Owner).ExecuteDeleteAsync();
+            await db.Subjects.Where(s => s.Id == seeded.Owner)
+                .ExecuteUpdateAsync(s => s.SetProperty(x => x.LastLoginAt, EndNow.AddDays(-1)));
+        }
+
+        (await new TenantMembershipRepository(readingAsNoOne, AccountLinkRoutes.Off)
+                .ReadSetupGateAsync(seeded.Tenant, EndNow, CancellationToken.None))
+            .Should().Be(new SetupGate(HasCredentials: true, RecoveryMode: true));
+        (await new SubjectRepository(readingAsNoOne, AccountLinkRoutes.Off, time: TimeProvider.System)
+            .TenantHasCredentialedMemberAsync(seeded.Tenant, CancellationToken.None)).Should().BeTrue();
     }
 
     [Fact]

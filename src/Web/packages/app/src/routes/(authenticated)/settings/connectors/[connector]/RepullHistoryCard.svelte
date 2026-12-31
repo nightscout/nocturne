@@ -5,6 +5,7 @@
     getConnectorCapabilities,
     resetConnectorCursor,
   } from "#lib/api/generated/services.generated.remote.js";
+  import { held } from "#lib/api/held-query.svelte.js";
   import { SyncDataType } from "@nocturne/api-client";
   import type { SyncResult } from "@nocturne/api-client";
   import {
@@ -26,11 +27,13 @@
   import Loader2 from "@lucide/svelte/icons/loader-circle";
   import { describeSubmitError } from "#lib/forms/submit-error.js";
   import { dataTypeLabel } from "#lib/utils/data-type-labels.svelte.js";
-  import { formatList } from "#lib/utils/formatting.js";
+  import { formatList, formatMediumDate } from "#lib/utils/formatting.js";
   import { plural } from "#lib/utils/plural.js";
   import { syncReasonText } from "#lib/connectors/connector-sync-reason.svelte.js";
   import { SkippedRecordsNote } from "#lib/components/shared/index.js";
+  import TypesNotPermittedNote from "#lib/components/connectors/TypesNotPermittedNote.svelte";
   import SyncedTotal from "#lib/components/connectors/SyncedTotal.svelte";
+  import { getGlookoMode } from "#lib/api/generated/glookoModes.generated.remote.js";
   import { canRepullHistory, REPULL_HISTORY_ID } from "./repull-history.js";
 
   let { connectorId }: { connectorId: string } = $props();
@@ -41,13 +44,22 @@
   const canRepull = $derived(canRepullHistory(effectivePermissions));
 
   const allDataTypes: SyncDataType[] = Object.values(SyncDataType);
-  const capabilities = $derived(getConnectorCapabilities(connectorId).current ?? null);
+  const capabilities = $derived(held(getConnectorCapabilities(connectorId)).current ?? null);
   const supported = $derived(capabilities?.supportedDataTypes ?? []);
   const dataTypes = $derived<SyncDataType[]>(
     supported.length > 0 ? allDataTypes.filter((type) => supported.includes(type)) : allDataTypes
   );
 
   let fromDate = $state("");
+
+  // A change of the sync mode of Glooko can leave older records of another mode, which no sync reads again.
+  const glookoMode = $derived(
+    connectorId.toLowerCase() === "glooko" ? getGlookoMode(undefined) : null
+  );
+  const readsFrom = $derived(glookoMode?.current?.readsFrom ?? null);
+  const startsLater = $derived(
+    readsFrom !== null && fromDate !== "" && new Date(`${fromDate}T00:00:00Z`) < new Date(readsFrom)
+  );
   const excludedTypes = new SvelteSet<string>();
   const selectedDataTypes = $derived(dataTypes.filter((type) => !excludedTypes.has(type)));
 
@@ -147,6 +159,14 @@
           class="w-full @md:w-64"
         />
         <p class="text-xs text-muted-foreground">Pick the day your data starts missing from.</p>
+        {#if readsFrom && startsLater}
+          <p class="text-sm" data-testid="repull-mode-limit">
+            Nocturne downloads only from {formatMediumDate(readsFrom)}. Your older records are from
+            another sync mode, and a second copy of them would count twice. To download from an
+            earlier date, select "Delete data" on this page, and then select "Allow re-import".
+            After that, download your history here.
+          </p>
+        {/if}
       </div>
 
       <fieldset class="space-y-2" disabled={isRunning}>
@@ -216,11 +236,13 @@
               {syncReasonText(result.reason, result.sourceEnd, result.failedRead)}
               <SyncedTotal items={result.itemsSynced} />
             {/if}
+            <TypesNotPermittedNote types={result.typesNotPermitted} />
             <SkippedRecordsNote
               deleted={result.itemsSkipped}
               refused={result.itemsRefused}
               unreadable={result.itemsUnreadable}
               dosesUnreadable={result.dosesUnreadable}
+              carbsLeftOut={result.carbsLeftOut}
               foodsNotToldApart={result.foodsNotToldApart}
               carbsInExchanges={result.carbsInExchanges}
               unreadableBasalPrograms={result.unreadableBasalPrograms}

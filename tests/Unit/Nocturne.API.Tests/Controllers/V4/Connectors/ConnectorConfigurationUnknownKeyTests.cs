@@ -1,3 +1,4 @@
+using Nocturne.API.Tests.TestDoubles;
 using System.Reflection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http;
@@ -55,6 +56,8 @@ public class ConnectorConfigurationUnknownKeyTests : IDisposable
             Mock.Of<ISignalRBroadcastService>(),
             new TestAuditActor(),
             new ConfigurationBuilder().Build(),
+            FixedOnlySite.Yes,
+            NoPrivateOrigins.Instance,
             Mock.Of<IHostEnvironment>(),
             Enumerable.Empty<IConnectorCacheInvalidator>(),
             TimeProvider.System,
@@ -216,7 +219,7 @@ public class ConnectorConfigurationUnknownKeyTests : IDisposable
         returned.RootElement.TryGetProperty("syncTempBasals", out _).Should().BeFalse();
         returned.RootElement.TryGetProperty("syncGlucose", out _).Should().BeFalse();
         returned.RootElement.GetProperty("server").GetString().Should().Be("US");
-        var saved = await _controller.SaveConfiguration(ConnectorName, returned, CancellationToken.None);
+        var saved = await _controller.SaveConfiguration(ConnectorName, returned, approvedOrigins: null, CancellationToken.None);
         saved.Result.Should().BeOfType<OkObjectResult>();
     }
 
@@ -279,7 +282,7 @@ public class ConnectorConfigurationUnknownKeyTests : IDisposable
         await StoreAsync("""{"username":"u","isActive":false,"removedSetting":1}""");
 
         var sent = await GetConfigurationAsync();
-        var result = await _controller.SaveConfiguration(ConnectorName, sent, CancellationToken.None);
+        var result = await _controller.SaveConfiguration(ConnectorName, sent, approvedOrigins: null, CancellationToken.None);
 
         result.Result.Should().BeOfType<OkObjectResult>();
         var rewritten = (await _service.GetConfigurationAsync(ConnectorName))!.Configuration.RootElement.GetRawText();
@@ -287,7 +290,7 @@ public class ConnectorConfigurationUnknownKeyTests : IDisposable
     }
 
     private Task<ActionResult<ConnectorConfigurationResponse>> SaveAsync(string body) =>
-        _controller.SaveConfiguration(ConnectorName, JsonDocument.Parse(body), CancellationToken.None);
+        _controller.SaveConfiguration(ConnectorName, JsonDocument.Parse(body), approvedOrigins: null, CancellationToken.None);
 
     private async Task StoreAsync(string body)
     {

@@ -12,6 +12,7 @@ using Microsoft.Extensions.Logging;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Treatments;
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.V4;
 using Nocturne.Infrastructure.Data.Entities;
 using Nocturne.Infrastructure.Data.Entities.V4;
 using Nocturne.Infrastructure.Data.Extensions;
@@ -55,6 +56,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// Name of the shadow property flagging a user-initiated soft delete.
     /// </summary>
     public const string DeletedByUserProperty = "DeletedByUser";
+
+    /// <summary>The mark of a treatment row v3 clients are not told of (<see cref="LoopRecords"/>).</summary>
+    public const string LoopWithholdingProperty = "LoopWithholding";
+
+    /// <summary>
+    /// Name of the shadow property holding the <see cref="ISoftDeletable.DeletedAt"/> of a delete that a person
+    /// asked for and that blocks no re-import, on the entities <see cref="PatientRecordRetention"/> covers.
+    /// </summary>
+    public const string ReleasedDeleteAtProperty = "ReleasedDeleteAt";
 
     /// <summary>
     /// The most rows of one entity type a single save will stamp with the same
@@ -196,6 +206,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     public DbSet<ExerciseAdjustmentSettingsEntity> ExerciseAdjustmentSettings { get; set; }
 
+    public DbSet<SiteRotationSettingsEntity> SiteRotationSettings { get; set; }
+
     public DbSet<GlucoseProcessingSettingsEntity> GlucoseProcessingSettings { get; set; }
 
     public DbSet<SampleDataTimelineEntity> SampleDataTimelines { get; set; }
@@ -307,6 +319,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     public DbSet<InstanceKeyCheckEntity> InstanceKeyChecks { get; set; }
 
     public DbSet<PageViewCountEntity> PageViewCounts { get; set; }
+
+    public DbSet<UsageReportStateEntity> UsageReportStates { get; set; }
 
     /// <summary>
     /// Notices senders outside Nocturne sent to members (not tenant-scoped), one per sender, tenant,
@@ -423,6 +437,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
     /// <summary>Submitted records answered but not stored; see <see cref="RejectedUploadEntity"/>.</summary>
     public DbSet<RejectedUploadEntity> RejectedUploads { get; set; }
+
+    /// <summary>What the connectors could not read; see <see cref="ConnectorUnreadRecordEntity"/>.</summary>
+    public DbSet<ConnectorUnreadRecordEntity> ConnectorUnreadRecords { get; set; }
 
     public DbSet<CalibrationEntity> Calibrations { get; set; }
 
@@ -562,6 +579,9 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// </summary>
     public DbSet<TenantAlertSettingsEntity> TenantAlertSettings { get; set; }
 
+    /// <summary>The messages of a Nocturne Relay outage to the fallback channels.</summary>
+    public DbSet<RelayNoticeDeliveryEntity> RelayNoticeDeliveries { get; set; }
+
     /// <summary>
     /// Scoped Do Not Disturb windows (ADR 0004): independent per-scope mutes with client-supplied ids.
     /// </summary>
@@ -572,6 +592,8 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// the capabilities each advertises.
     /// </summary>
     public DbSet<ClientDeviceEntity> ClientDevices { get; set; }
+
+    public DbSet<AppPushTokenEntity> AppPushTokens { get; set; }
 
     public DbSet<ChatIdentityDirectoryEntry> ChatIdentityDirectory { get; set; }
 
@@ -613,7 +635,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
 
         ModelConventions.ConfigureDuplicateFlags(modelBuilder);
 
-        ModelConventions.ConfigureEditedFields(modelBuilder);
+        ModelConventions.ConfigureListsStoredAsText(modelBuilder);
 
         ModelConventions.ConfigureLegacyIdCase(modelBuilder);
 
@@ -713,7 +735,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// on their newest timestamp and none of the others, which share the index for a source's count.
     /// </summary>
     internal static readonly Type[] SourceTimestampIndexedEntities =
-    [.. V4RecordTables.All.Select(t => t.Entity)
+    [.. V4RecordTables.Attributed.Select(t => t.Entity)
         .Where(t => typeof(ISourcedEntity).IsAssignableFrom(t) && typeof(IObservationTimestamped).IsAssignableFrom(t))];
 
     /// <summary>
@@ -1060,9 +1082,15 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             }
 
             UpdateTimestamps();
-            return HistoryClamped && InsertsOnly()
-                ? await this.WriteWithHistoryClampLiftedAsync(token => base.SaveChangesAsync(token), cancellationToken)
-                : await base.SaveChangesAsync(cancellationToken);
+            var sites = _settlingSites ? null : SitePlacementSettlement.Read(ChangeTracker.Entries());
+            return sites is not null && await SitePlacementSettlement.IsNeededAsync(this, sites, cancellationToken)
+                ? await this.ExecuteInTransactionAsync(async token =>
+                {
+                    var saved = await SaveStampedAsync(token);
+                    await SitePlacementSettlement.SettleAsync(this, sites, token);
+                    return saved;
+                }, ct: cancellationToken)
+                : await SaveStampedAsync(cancellationToken);
         }
         catch
         {
@@ -1074,6 +1102,27 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             ChangeTracker.AutoDetectChangesEnabled = autoDetectChanges;
             if (opened)
                 await Database.CloseConnectionAsync();
+        }
+    }
+
+    private Task<int> SaveStampedAsync(CancellationToken ct) => HistoryClamped && InsertsOnly()
+        ? this.WriteWithHistoryClampLiftedAsync(token => base.SaveChangesAsync(token), ct)
+        : base.SaveChangesAsync(ct);
+
+    private bool _settlingSites;
+
+    /// <summary>Runs <paramref name="work"/>, whose own saves are the settlement of the placements and start no other.</summary>
+    internal async Task<T> WithoutSiteSettlementAsync<T>(Func<Task<T>> work)
+    {
+        var settling = _settlingSites;
+        _settlingSites = true;
+        try
+        {
+            return await work();
+        }
+        finally
+        {
+            _settlingSites = settling;
         }
     }
 
@@ -1310,12 +1359,13 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
     /// Whether a save would write nothing to the row of <paramref name="entry"/>, a tracked entity
     /// just assigned to: no property is modified but the update stamps the save itself manages. The
     /// fingerprint the open <see cref="UpstreamFingerprintScope"/> names is applied first, as the save
-    /// applies it, so a row whose fingerprint alone differs is still written.
+    /// applies it, so a row whose fingerprint alone differs is still written. So is a row the write gives a site,
+    /// which the save stores as its placement.
     /// </summary>
     internal static bool WritesNothing(EntityEntry entry)
     {
         ApplyUpstreamFingerprint(entry);
-        return !HasModificationBesideStamps(entry, countFingerprint: true);
+        return entry.Entity is not ISiteSource { InlineSite: not null } && !HasModificationBesideStamps(entry, countFingerprint: true);
     }
 
     private static bool HasModificationBesideStamps(EntityEntry entry, bool countFingerprint)
@@ -1430,7 +1480,7 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
             if (!string.Equals(stripped, value, StringComparison.Ordinal))
             {
                 property.CurrentValue = stripped;
-                if (entry.State is EntityState.Modified && string.Equals(property.OriginalValue as string, stripped, StringComparison.Ordinal))
+                if (entry.State is EntityState.Modified && property.Metadata.GetValueComparer().Equals(property.OriginalValue, stripped))
                     property.IsModified = false;
             }
         }
@@ -1506,6 +1556,17 @@ public class NocturneDbContext : DbContext, IDataProtectionKeyContext
                 .Property<bool>(DeletedByUserProperty)
                 .HasColumnName("deleted_by_user")
                 .HasDefaultValue(false);
+
+            if (PatientRecordRetention.Covers(entityType.ClrType))
+                entityBuilder.Property<DateTime?>(ReleasedDeleteAtProperty).HasColumnName("released_delete_at");
+
+            if (LoopRecords.Entities.Contains(entityType.ClrType))
+            {
+                entityBuilder
+                    .Property<LoopWithholding>(LoopWithholdingProperty)
+                    .HasColumnName("loop_withholding")
+                    .HasDefaultValue(LoopWithholding.None);
+            }
         }
     }
 }

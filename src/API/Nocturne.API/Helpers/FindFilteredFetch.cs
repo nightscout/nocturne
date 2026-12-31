@@ -1,4 +1,5 @@
 using Nocturne.Core.Models;
+using Nocturne.Core.Models.Queries;
 
 namespace Nocturne.API.Helpers;
 
@@ -23,6 +24,7 @@ public static class FindFilteredFetch
     /// </param>
     /// <param name="needed">The matches the caller can use: its page end, <c>count + skip</c>.</param>
     /// <param name="budget">The most records read in all.</param>
+    /// <param name="ct">Ends the filtering of the records read; the fetch takes its own.</param>
     /// <returns>
     /// The matches, in the source's order, and whether the budget ended the read with records left unread.
     /// </returns>
@@ -31,7 +33,8 @@ public static class FindFilteredFetch
         Func<T, bool> matches,
         Func<T, string?> key,
         long needed,
-        int budget)
+        int budget,
+        CancellationToken ct = default)
     {
         var matched = new List<T>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -42,7 +45,7 @@ public static class FindFilteredFetch
         {
             var page = await fetchPage(pageSize, read);
             read += page.Count;
-            matched.AddRange(page.Where(record => (key(record) is not { } id || seen.Add(id)) && matches(record)));
+            matched.AddRange(page.Until(ct).Where(record => (key(record) is not { } id || seen.Add(id)) && matches(record)));
 
             if (matched.Count >= needed || page.Count < pageSize)
                 return (matched, false);
@@ -63,6 +66,7 @@ public static class FindFilteredFetch
     /// <param name="matches">The find's test of one record.</param>
     /// <param name="needed">The matches the caller can use: its page end, <c>count + skip</c>.</param>
     /// <param name="budget">The widest window read.</param>
+    /// <param name="ct">Ends the filtering of the records read; the fetch takes its own.</param>
     /// <returns>
     /// The matches of the last window, and whether the budget ended the read with records left unread.
     /// </returns>
@@ -70,14 +74,15 @@ public static class FindFilteredFetch
         Func<int, Task<IReadOnlyList<T>>> fetchFirst,
         Func<T, bool> matches,
         long needed,
-        int budget)
+        int budget,
+        CancellationToken ct = default)
     {
         var window = FirstPage(needed, budget);
 
         while (true)
         {
             var records = await fetchFirst(window);
-            var matched = records.Where(matches).ToList();
+            var matched = records.Until(ct).Where(matches).ToList();
             if (matched.Count >= needed || records.Count < window || window >= budget)
                 return (matched, matched.Count < needed && records.Count >= window);
 
@@ -134,7 +139,7 @@ public static class FindFilteredFetch
             else if (page.Count < limit)
             {
                 count += page.LongCount(matches);
-                if (oldest <= EarliestMills)
+                if (oldest <= RepresentableInstant.EarliestMills)
                     return count;
                 bound = LastInstantOf(oldest - 1);
                 limit = pageSize;
@@ -151,8 +156,6 @@ public static class FindFilteredFetch
     /// the whole millisecond it is served as.
     /// </summary>
     public static DateTime LastInstantOf(long mills) => mills.ToUtcDateTime() + MillisecondRest;
-
-    private static readonly long EarliestMills = DateTimeOffset.MinValue.ToUnixTimeMilliseconds();
 
     /// <summary>From a whole millisecond to its last microsecond.</summary>
     public static readonly TimeSpan MillisecondRest =

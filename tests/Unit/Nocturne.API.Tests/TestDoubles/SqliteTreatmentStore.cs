@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Connectors.Core.Models;
 using Nocturne.Core.Contracts.Audit;
 using Nocturne.Core.Contracts.Devices;
@@ -47,17 +48,13 @@ internal sealed class SqliteTreatmentStore : IDisposable
             });
         TempBasals = new TempBasalRepository(contexts, linker, audit, NullLogger<TempBasalRepository>.Instance, Changes);
         var boluses = new BolusRepository(contexts, linker, audit, NullLogger<BolusRepository>.Instance, Changes);
-        var carbIntakes = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes);
-        var treatments = new Mock<ITreatmentService>();
+        var carbIntakes = CarbIntakes = new CarbIntakeRepository(contexts, linker, audit, NullLogger<CarbIntakeRepository>.Instance, Changes);
+        var treatments = new Mock<ITreatmentService>().RunsConnectorWrites(SentToWriteBack.AddRange);
         treatments
             .Setup(t => t.DeleteFromSourceAsync(It.IsAny<string>(), It.IsAny<IReadOnlySet<string>>(), It.IsAny<CancellationToken>()))
             .Returns(async (string source, IReadOnlySet<string> ids, CancellationToken ct) =>
                 await boluses.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct)
                 + await carbIntakes.DeleteFromSourceAsync(source, ids, WriteOrigin.Live, ct));
-        treatments
-            .Setup(t => t.SendChangedByConnectorAsync(It.IsAny<IReadOnlyCollection<IV4Record>>(), It.IsAny<IReadOnlyCollection<IV4Record>>()))
-            .Callback((IReadOnlyCollection<IV4Record> changed, IReadOnlyCollection<IV4Record> _) => SentToWriteBack.AddRange(changed))
-            .Returns(Task.CompletedTask);
         Publisher = new TreatmentPublisher(
             treatments.Object,
             TestLegacyRepositories.Of(
@@ -66,11 +63,12 @@ internal sealed class SqliteTreatmentStore : IDisposable
                 bgChecks: new BGCheckRepository(contexts, linker, audit, NullLogger<BGCheckRepository>.Instance, Changes),
                 tempBasals: TempBasals),
             Mock.Of<IBasalInjectionRepository>(),
-            Mock.Of<IPatientInsulinRepository>(),
-            basalRates.Object,
+            Insulins = new PatientInsulinRepository(contexts, NullLogger<PatientInsulinRepository>.Instance, TimeProvider.System),
+            basalRates.Object, new ScheduleConvention(),
             Mock.Of<IPatientDeviceStamper>(),
+            TestAuditHorizon.NeverPurged(),
             audit,
-            new PublishSkipTally(),
+            Skips,
             new SettableTenantAccessor(),
             Mock.Of<IDocumentProcessingService>(),
             NullLogger<TreatmentPublisher>.Instance);
@@ -81,6 +79,12 @@ internal sealed class SqliteTreatmentStore : IDisposable
     public TreatmentPublisher Publisher { get; }
 
     public TempBasalRepository TempBasals { get; }
+
+    public CarbIntakeRepository CarbIntakes { get; }
+
+    public PatientInsulinRepository Insulins { get; }
+
+    public PublishSkipTally Skips { get; } = new();
 
     /// <summary>What the temp basal writes announced.</summary>
     public RecordingRecordChanges Changes { get; } = new();

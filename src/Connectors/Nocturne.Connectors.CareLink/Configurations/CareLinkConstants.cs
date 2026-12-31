@@ -2,6 +2,9 @@ namespace Nocturne.Connectors.CareLink.Configurations;
 
 public static class CareLinkConstants
 {
+    /// <summary>The domains every CareLink host is under, one for each region.</summary>
+    public static readonly string[] Domains = ["minimed.eu", "minimed.com"];
+
     public static class Servers
     {
         public const string Eu = "carelink.minimed.eu";
@@ -23,6 +26,9 @@ public static class CareLinkConstants
         public const string ConnectData = "/patient/connect/data";
         public const string CountrySettings = "/patient/countries/settings";
         public const string LinkedPatients = "/patient/m2m/links/patients";
+
+        /// <summary>The username of the patient follows. Not confirmed on a live account: it is the address Nightscout reads.</summary>
+        public const string GuardianData = "/patient/m2m/connect/data/gc/patients/";
     }
 
     public static class UserAgents
@@ -31,11 +37,8 @@ public static class CareLinkConstants
         public const string Desktop = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     }
 
-    public static class CarePartnerRoles
-    {
-        public const string CarePartner = "CARE_PARTNER";
-        public const string CarePartnerOus = "CARE_PARTNER_OUS";
-    }
+    public const string PatientRole = "PATIENT";
+    public const string CarePartnerRole = "CARE_PARTNER";
 
     public const int StaleDataThresholdMinutes = 20;
 

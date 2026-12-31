@@ -3,7 +3,7 @@ using Nocturne.Core.Contracts.Multitenancy;
 namespace Nocturne.API.Services.BackgroundServices;
 
 /// <summary>A tenant a background sweep visits.</summary>
-public sealed record ActiveTenant(Guid Id, string Slug, string DisplayName);
+public sealed record ActiveTenant(Guid Id, string Slug, string DisplayName, bool IsDemo);
 
 /// <summary>
 /// The active tenants the background sweeps and the connectors' real-time listeners visit, read at
@@ -60,7 +60,7 @@ public sealed class ActiveTenantSnapshot(
         try
         {
             IReadOnlyList<ActiveTenant> tenants = (await tenantRepository.ListAsync(activeOnly: true, CancellationToken.None))
-                .Select(t => new ActiveTenant(t.Id, t.Slug, t.DisplayName))
+                .Select(t => new ActiveTenant(t.Id, t.Slug, t.DisplayName, t.IsDemo))
                 .ToList();
 
             lock (_gate)

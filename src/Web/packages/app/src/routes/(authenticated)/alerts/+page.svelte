@@ -74,9 +74,14 @@
   const weekQuery = getAlertHistory({ page: 1, pageSize: 1, from: weekStart.toISOString() });
   const dndQuery = getTenantAlertSettings();
   const channelStatusQuery = getChannelStatuses();
-  const anyRelayed = $derived(
-    (channelStatusQuery.current?.channels ?? []).some((c) => c.viaRelay === true)
-  );
+  const usesFallback = $derived.by(() => {
+    const used = new Set(
+      (rulesQuery.current ?? []).flatMap((r) => (r.channels ?? []).map((c) => c.channelType))
+    );
+    return (channelStatusQuery.current?.channels ?? []).some(
+      (c) => c.viaRelay || (c.fallsBack && used.has(c.channelType))
+    );
+  });
   startQueries(rulesQuery, activeAlertsQuery, weekQuery, dndQuery);
   refreshOnReturn(() => void dndQuery.refresh());
 
@@ -219,7 +224,7 @@
     {#snippet failed(error)}
       <Card variant="destructive">
         <CardContent class="flex items-center gap-3">
-          <AlertTriangle class="h-5 w-5 text-destructive" />
+          <AlertTriangle class="h-5 w-5 shrink-0 text-destructive" />
           <div>
             <p class="font-medium">Failed to load alerts</p>
             <p class="text-sm text-muted-foreground">
@@ -369,6 +374,10 @@
                 </Badge>
               {:else if a.silencedAt}
                 <Badge variant="outline" class="shrink-0" data-testid="alert-silent">Silent</Badge>
+              {:else if a.heldByDoNotDisturb}
+                <Badge variant="outline" class="shrink-0" data-testid="alert-held-by-dnd">
+                  Held by Do Not Disturb
+                </Badge>
               {/if}
             </div>
           {/each}
@@ -425,9 +434,7 @@
       </CardContent>
     </Card>
 
-    {#if anyRelayed}
-      <RelayFallbackCard canEdit={canManageAlerts} />
-    {/if}
+    <RelayFallbackCard canEdit={canManageAlerts} used={usesFallback} />
 
     <!-- Lives here because it answers this page's "where you're notified". -->
     <Card>

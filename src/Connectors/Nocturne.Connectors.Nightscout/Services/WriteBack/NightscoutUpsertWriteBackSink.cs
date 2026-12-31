@@ -67,9 +67,15 @@ public abstract class NightscoutUpsertWriteBackSink<T>(
             .Select(item => new SentDocument(idOf(item)!, !MongoObjectId.IsObjectIdAnyCase(idOf(item)) || IsNewHere(item)))], CancellationToken.None);
 
     public Task<TResult> DeletingAsync<TResult>(
-        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default) =>
-        DeletingAsync(() => sentIds.GetSentIdsAsync(ids, ct), delete, deleted, ct);
+        IReadOnlyCollection<string> ids, Func<Task<TResult>> delete, Func<TResult, bool> deleted, CancellationToken ct = default,
+        Action<IReadOnlyCollection<string>>? committed = null) =>
+        DeletingAsync(sentIds, ids, delete, deleted, ct, committed);
 
-    protected override Task RemoveSentAsync(NightscoutConnectorConfiguration config, string key, CancellationToken ct) =>
-        ExchangeAsync(config, HttpMethod.Delete, $"{Endpoint}/{UpstreamObjectId.Of(key)}", ct);
+    /// <remarks>An ObjectId may name the original of another writer, so its document needs the proof its rows keep.</remarks>
+    protected override async Task<IReadOnlyCollection<SentDocument>> DocumentsOfAsync(T sent, CancellationToken ct) =>
+        idOf(sent) is not { Length: > 0 } id ? []
+        : OwnDocuments(MongoObjectId.IsObjectIdAnyCase(id) ? await sentIds.GetSentIdsAsync([id], ct) : [id]);
+
+    protected override async Task<bool> RemoveSentAsync(NightscoutConnectorConfiguration config, SentDocument document, CancellationToken ct) =>
+        await ExchangeAsync(config, HttpMethod.Delete, $"{Endpoint}/{UpstreamObjectId.Of(document.Id)}", ct) is not null;
 }

@@ -50,7 +50,7 @@ namespace Nocturne.API.Tests.Integration;
 /// upstream deletes the record. An import of the same Nightscout matches each copy the same way, and removes
 /// nothing: what an edit left out is the next pull's to remove.
 /// </summary>
-[Collection(ApiIntegrationShards.Seven)]
+[Collection(ApiIntegrationShards.One)]
 [Trait("Category", "Integration")]
 public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fixture, ITestOutputHelper output)
     : ApiIntegrationTestBase(fixture, output)
@@ -392,12 +392,12 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     };
 
     /// <summary>The data source of the device event <paramref name="legacyId"/> names, and its live placement.</summary>
-    private async Task<(string? Source, string? BodySite, string? Orientation)> SiteAsync(string legacyId)
+    private async Task<(string? Source, string? BodySite, string? Arrow)> SiteAsync(string legacyId)
     {
         await using var db = Fixture.CreateDbContext(Fixture.TenantId);
         var deviceEvent = await db.DeviceEvents.AsNoTracking().SingleAsync(e => e.LegacyId == legacyId);
         var placement = await db.SitePlacements.AsNoTracking().SingleAsync(p => p.DeviceEventId == deviceEvent.Id);
-        return (deviceEvent.DataSource, placement.BodySite, placement.Orientation);
+        return (deviceEvent.DataSource, placement.BodySite, placement.Arrow);
     }
 
     /// <summary>
@@ -417,7 +417,7 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
 
         var raised = await PullAsync(upstream, [copy]);
 
-        (await SiteAsync(legacyId)).Should().Be((Uploader, nameof(BodySite.SideRightUpperThigh), nameof(Orientation.UpLeft)));
+        (await SiteAsync(legacyId)).Should().Be((Uploader, nameof(BodySite.SideRightUpperThigh), nameof(SiteArrow.UpLeft)));
         raised.Updated.Should().ContainSingle().Which.Location.Should().Be("Side Right Upper Thigh");
         upstream.Writes.Count.Should().Be(writes);
 
@@ -448,14 +448,14 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
         };
         await PullAsync(upstream, [document]);
         (await SiteAsync(legacyId)).Should().Be(
-            (DataSources.NightscoutConnector, nameof(BodySite.FrontLeftLowerAbdomen), nameof(Orientation.UpLeft)));
+            (DataSources.NightscoutConnector, nameof(BodySite.FrontLeftLowerAbdomen), nameof(SiteArrow.UpLeft)));
 
         var moved = document.DeepClone().AsObject();
         moved["location"] = "Side Right Upper Thigh";
         var raised = await PullAsync(upstream, [moved]);
 
         (await SiteAsync(legacyId)).Should().Be(
-            (DataSources.NightscoutConnector, nameof(BodySite.SideRightUpperThigh), nameof(Orientation.UpLeft)));
+            (DataSources.NightscoutConnector, nameof(BodySite.SideRightUpperThigh), nameof(SiteArrow.UpLeft)));
         raised.Updated.Should().ContainSingle().Which.Location.Should().Be("Side Right Upper Thigh");
 
         var again = await PullAsync(upstream, [moved]);
@@ -558,12 +558,19 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
 
     private static JsonObject CarbsDocument(string id, DateTimeOffset at, string key, double carbs) => new()
     {
-        ["_id"] = id, ["eventType"] = "Carb Correction", ["carbs"] = carbs, ["created_at"] = At(at), ["syncIdentifier"] = key,
+        ["_id"] = id,
+        ["eventType"] = "Carb Correction",
+        ["carbs"] = carbs,
+        ["created_at"] = At(at),
+        ["syncIdentifier"] = key,
     };
 
     private static JsonObject NoteDocument(string id, DateTimeOffset at) => new()
     {
-        ["_id"] = id, ["eventType"] = "Note", ["notes"] = "re-typed", ["created_at"] = At(at),
+        ["_id"] = id,
+        ["eventType"] = "Note",
+        ["notes"] = "re-typed",
+        ["created_at"] = At(at),
     };
 
     private async Task<List<(Guid Id, string Table, string? LegacyId)>> RowsAsync(params string[] legacyIds)
@@ -2201,10 +2208,10 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     {
         var data = new TheoryData<string, string, bool, bool>();
         foreach (var eventType in new[] { "Correction Bolus", "Temp Basal", "Carb Correction", "Temporary Target" })
-        foreach (var servedAs in new[] { CrawledEcho, RecentEcho, Unchanged, AnotherSources })
-        foreach (var copyFirst in new[] { false, true })
-        foreach (var copyLed in new[] { false, true })
-            data.Add(eventType, servedAs, copyFirst, copyLed);
+            foreach (var servedAs in new[] { CrawledEcho, RecentEcho, Unchanged, AnotherSources })
+                foreach (var copyFirst in new[] { false, true })
+                    foreach (var copyLed in new[] { false, true })
+                        data.Add(eventType, servedAs, copyFirst, copyLed);
         return data;
     }
 
@@ -2212,12 +2219,12 @@ public class WriteBackUpstreamEditIntegrationTests(ApiIntegrationTestFixture fix
     [MemberData(nameof(LeftOutOfAPull))]
     public Task ARecordThePullServesAndLeavesOut_StaysAndLeads_WhenThePullRetypesItsCopy(
         string eventType, string servedAs, bool copyFirst, bool copyLed) => eventType switch
-    {
-        "Correction Bolus" => StaysAndLeadsAsync<BolusEntity>(RecordType.Bolus, eventType, servedAs, copyFirst, copyLed),
-        "Temp Basal" => StaysAndLeadsAsync<TempBasalEntity>(RecordType.TempBasal, eventType, servedAs, copyFirst, copyLed),
-        "Carb Correction" => StaysAndLeadsAsync<CarbIntakeEntity>(RecordType.CarbIntake, eventType, servedAs, copyFirst, copyLed),
-        _ => StaysAndLeadsAsync<StateSpanEntity>(RecordType.StateSpan, eventType, servedAs, copyFirst, copyLed),
-    };
+        {
+            "Correction Bolus" => StaysAndLeadsAsync<BolusEntity>(RecordType.Bolus, eventType, servedAs, copyFirst, copyLed),
+            "Temp Basal" => StaysAndLeadsAsync<TempBasalEntity>(RecordType.TempBasal, eventType, servedAs, copyFirst, copyLed),
+            "Carb Correction" => StaysAndLeadsAsync<CarbIntakeEntity>(RecordType.CarbIntake, eventType, servedAs, copyFirst, copyLed),
+            _ => StaysAndLeadsAsync<StateSpanEntity>(RecordType.StateSpan, eventType, servedAs, copyFirst, copyLed),
+        };
 
     private async Task StaysAndLeadsAsync<TEntity>(
         RecordType type, string eventType, string servedAs, bool copyFirst, bool copyLed)

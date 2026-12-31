@@ -2,7 +2,12 @@ import { describe, it, expect, vi } from "vitest";
 import { guestLocals } from "#lib/test-utils/guest-locals.js";
 import { requireSignedIn, signInAddressForRequest } from "./request-sign-in";
 
-vi.mock("$app/env/private", () => ({ INSTANCE_KEY: "an-instance-signing-secret" }));
+vi.mock("$app/env/private", () => ({
+  ForwardedHeaders__ForwardLimit: undefined,
+  ForwardedHeaders__KnownNetworks: undefined,
+  ForwardedHeaders__KnownProxies: undefined,
+  INSTANCE_KEY: "an-instance-signing-secret",
+}));
 
 const ORIGIN = "https://nocturne.test";
 const ENDPOINT = `${ORIGIN}/_app/remote/abc123/getThing`;

@@ -32,6 +32,18 @@ use elapsed::Elapsed;
 
 pub use glucose::{DEFAULT_GLUCOSE_FRESHNESS, MAX_GLUCOSE_FRESHNESS_MINUTES};
 
+/// How a `temp_basal` leaf reads (engine-semantics.md §6.6).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum TempBasalReading {
+    #[default]
+    AsKnown,
+    /// Unknown reads false.
+    DoubtAside,
+    /// Every leaf reads false, and a `sustained` over one reads as its child:
+    /// the rest of the rule.
+    Absent,
+}
+
 /// Per-evaluation environment: the clock instant, the rule whose timers are
 /// keyed with its glucose freshness bound and when it was enabled, the sensor
 /// context, the mutable timer store, and the anchors read ahead of the clock.
@@ -54,8 +66,11 @@ pub struct Env<'a> {
     /// under an odd number of `not`s, reads false (see
     /// [`held_back_by`](crate::engine::Evaluation::held_back_by)).
     pub(crate) released: &'a [Uuid],
+    pub(crate) temp_basal: TempBasalReading,
     pub(crate) ctx: &'a SensorContext,
     pub(crate) timers: &'a mut TimerStore,
+    /// The truth of every node evaluated, in pre-order; `None` records none.
+    pub(crate) nodes: Option<Vec<Truth>>,
     clock_anomaly: ClockAnomalies,
 }
 
@@ -77,8 +92,10 @@ impl<'a> Env<'a> {
             excursion_open: false,
             negated: false,
             released: &[],
+            temp_basal: TempBasalReading::default(),
             ctx,
             timers,
+            nodes: None,
             clock_anomaly: ClockAnomalies::default(),
         }
     }
@@ -323,7 +340,21 @@ pub(crate) fn eval_held(node: &Node, path: &str, env: &mut Env) -> Held {
     eval_payload_held(node.payload(), path, env)
 }
 
+/// Records the node in [`Env::nodes`], its place taken before its children
+/// take theirs.
 fn eval_payload_held(payload: &Payload, path: &str, env: &mut Env) -> Held {
+    let id = env.nodes.as_ref().map(Vec::len);
+    if let Some(nodes) = &mut env.nodes {
+        nodes.push(Truth::Unknown);
+    }
+    let held = dispatch(payload, path, env);
+    if let Some(node) = id.and_then(|id| env.nodes.as_mut()?.get_mut(id)) {
+        *node = held.truth;
+    }
+    held
+}
+
+fn dispatch(payload: &Payload, path: &str, env: &mut Env) -> Held {
     match payload {
         Payload::Threshold(p) => glucose::threshold(p, env),
         Payload::RateOfChange(p) => glucose::rate_of_change(p, env),
@@ -337,7 +368,11 @@ fn eval_payload_held(payload: &Payload, path: &str, env: &mut Env) -> Held {
         Payload::Cob(p) => insulin::cob(p, env),
         Payload::Reservoir(p) => insulin::reservoir(p, env),
         Payload::PumpBattery(p) => device::pump_battery(p, env),
-        Payload::TempBasal(p) => insulin::temp_basal(p, env),
+        Payload::TempBasal(p) => match (env.temp_basal, insulin::temp_basal(p, env)) {
+            (TempBasalReading::Absent, _) => Truth::False.into(),
+            (TempBasalReading::DoubtAside, held) if held.truth.is_unknown() => Truth::False.into(),
+            (_, held) => held,
+        },
         Payload::UploaderBattery(p) => device::uploader_battery(p, env),
         Payload::TransmitterBattery(p) => device::transmitter_battery(p, env),
         Payload::SensitivityRatio(p) => device::sensitivity_ratio(p, env),

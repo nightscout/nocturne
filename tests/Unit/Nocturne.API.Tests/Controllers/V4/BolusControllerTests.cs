@@ -769,4 +769,26 @@ public class BolusControllerTests
         response.Pagination.Total.Should().BeNull();
         _repoMock.Verify(r => r.CountAsync(It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.Never);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_copies_are_read_once_for_a_page_and_only_when_asked_for(bool asked)
+    {
+        var (first, second) = (new Bolus { Id = Guid.NewGuid() }, new Bolus { Id = Guid.NewGuid() });
+        _repoMock
+            .Setup(r => r.GetAsync(
+                It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), It.IsAny<string?>(), It.IsAny<string?>(),
+                It.IsAny<int>(), It.IsAny<int>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync([first, second]);
+        _repoMock.Setup(r => r.GetByIdAsync(first.Id, It.IsAny<CancellationToken>())).ReturnsAsync(first);
+
+        await CreateController().GetAll(from: null, to: null, includeCopies: asked);
+        await CreateController().GetById(first.Id, includeCopies: asked);
+        await CreateController().GetById(Guid.NewGuid(), includeCopies: asked);
+
+        var named = _repoMock.Invocations.Where(i => i.Method.Name == nameof(IBolusRepository.NameCopiesAsync))
+            .Select(i => (IReadOnlyCollection<Bolus>)i.Arguments[0]!).ToList();
+        named.Select(r => r!.Count).Should().Equal(asked ? [2, 1] : []);
+    }
 }

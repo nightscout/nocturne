@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using OpenApi.Remote.Attributes;
+using Nocturne.API.Extensions;
 using Nocturne.API.Attributes;
 using Nocturne.API.Controllers.V4.Base;
 using Nocturne.API.Models.Requests.V4;
@@ -116,9 +117,13 @@ public class NutritionController : ControllerBase, IWriteScopedController
             return BadRequest();
 
         entry.Id = request.RecordId ?? Guid.Empty;
-        await _treatmentFoodService.AddAsync(entry, ct);
-        if (request is { RecordId: not null, IsRepeat: true })
-            await _treatmentFoodService.UpdateAsync(entry, ct);
+        await this.AnnouncingRowsAsync(typeof(CarbIntake), [id], async () =>
+        {
+            await _treatmentFoodService.AddAsync(entry, ct);
+            if (request is { RecordId: not null, IsRepeat: true })
+                await _treatmentFoodService.UpdateAsync(entry, ct);
+            return true;
+        }, ct);
         HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
@@ -150,7 +155,8 @@ public class NutritionController : ControllerBase, IWriteScopedController
             return BadRequest();
 
         entry.Id = foodEntryId;
-        var updated = await _treatmentFoodService.UpdateAsync(entry, ct);
+        var updated = await this.AnnouncingRowsAsync(
+            typeof(CarbIntake), [id], () => _treatmentFoodService.UpdateAsync(entry, ct), ct);
         if (updated == null)
             return NotFound();
 
@@ -178,7 +184,11 @@ public class NutritionController : ControllerBase, IWriteScopedController
         if (existing == null)
             return NotFound();
 
-        await _treatmentFoodService.DeleteAsync(foodEntryId, ct);
+        await this.AnnouncingRowsAsync(typeof(CarbIntake), [id], async () =>
+        {
+            await _treatmentFoodService.DeleteAsync(foodEntryId, ct);
+            return true;
+        }, ct);
         HttpContext?.RequestServices?.GetService<IV4TreatmentWrites>()?.FoodsWritten(id);
 
         var breakdown = await _treatmentFoodService.GetByCarbIntakeIdAsync(id, ct);
@@ -312,7 +322,8 @@ public class NutritionController : ControllerBase, IWriteScopedController
     /// Get meal events grouped by <c>CorrelationId</c>. Each event carries its
     /// own carb intakes, correlated boluses, food attribution rows, and
     /// aggregated totals. Carb intakes with a null <c>CorrelationId</c> become
-    /// single-member events on their own (they are NOT collapsed together).
+    /// single-member events on their own (they are NOT collapsed together). The connector entries need
+    /// food.read.
     /// </summary>
     [HttpGet("meals")]
     [RemoteQuery]
@@ -330,6 +341,12 @@ public class NutritionController : ControllerBase, IWriteScopedController
             return overlong;
 
         var meals = await _mealReadService.GetMealsAsync(fromTimestamp, toTimestamp, attributed, ct);
+        // The entries are the connector's food diary, which FoodRead reads everywhere else.
+        if (!Scope.Satisfies(HttpContext.GetGrantedScopes(), Scope.FoodRead))
+        {
+            foreach (var meal in meals)
+                meal.ConnectorEntries = [];
+        }
         return Ok(meals.ToArray());
     }
 

@@ -18,8 +18,14 @@ public class ConnectorTokenCache(TimeProvider timeProvider) : IConnectorTokenCac
 
     public Task<ConnectorSession?> GetAsync(string connectorName, Guid tenantId)
     {
-        if (_sessions.TryGetValue(Key(connectorName, tenantId), out var session) && session.ExpiresAt > _timeProvider.GetUtcNow().UtcDateTime)
+        var key = Key(connectorName, tenantId);
+        if (!_sessions.TryGetValue(key, out var session))
+            return Task.FromResult<ConnectorSession?>(null);
+        if (session.ExpiresAt > _timeProvider.GetUtcNow().UtcDateTime)
             return Task.FromResult<ConnectorSession?>(session);
+
+        // A session holds the credentials it was signed in with, so an expired one does not stay in memory.
+        _sessions.TryRemove(KeyValuePair.Create(key, session));
         return Task.FromResult<ConnectorSession?>(null);
     }
 

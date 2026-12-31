@@ -142,6 +142,7 @@ public class LibreConnectorServiceTests
 
         result.Success.Should().BeFalse();
         result.Reason.Should().Be(ConnectorSyncReason.AccessRefused);
+        result.Errors.Should().ContainSingle().Which.Should().Contain("refused access to the data");
         signIns.Count.Should().Be(2);
     }
 
@@ -702,11 +703,11 @@ public class LibreConnectorServiceTests
     [InlineData(" PATIENT-2 ", new[] { One, Two }, 102, null)]
     [InlineData("", new[] { One }, 101, null)]
     [InlineData("  ", new[] { One }, 101, null)]
-    [InlineData("patient-3", new[] { One, Two }, null, ConnectorSyncReason.LibreLinkUpPersonNotFollowed)]
-    [InlineData("patient-3", new[] { One }, null, ConnectorSyncReason.LibreLinkUpPersonNotFollowed)]
-    [InlineData("patient-3", new string[0], null, ConnectorSyncReason.LibreLinkUpPersonNotFollowed)]
-    [InlineData("", new[] { One, Two }, null, ConnectorSyncReason.LibreLinkUpFollowsSeveral)]
-    [InlineData("  ", new[] { Two, One }, null, ConnectorSyncReason.LibreLinkUpFollowsSeveral)]
+    [InlineData("patient-3", new[] { One, Two }, null, ConnectorSyncReason.PatientNotFound)]
+    [InlineData("patient-3", new[] { One }, null, ConnectorSyncReason.PatientNotFound)]
+    [InlineData("patient-3", new string[0], null, ConnectorSyncReason.PatientNotFound)]
+    [InlineData("", new[] { One, Two }, null, ConnectorSyncReason.PatientNotChosen)]
+    [InlineData("  ", new[] { Two, One }, null, ConnectorSyncReason.PatientNotChosen)]
     [InlineData("", new string[0], null, ConnectorSyncReason.FetchFailed)]
     public async Task SyncDataAsync_ReadsOnlyTheConfiguredOrTheOnlyPerson(
         string patientId, string[] followed, int? stored, ConnectorSyncReason? reason)
@@ -735,7 +736,7 @@ public class LibreConnectorServiceTests
         {
             result.Errors.Should().ContainSingle().Which.Should().Contain(id).And.NotContain(name);
             logger.Invocations.Select(i => LoggedState.Text(i.Arguments[2]))
-                .Should().Contain(line => line.Contains(id) && line.Contains(name));
+                .Should().NotContain(line => line.Contains(name));
         }
     }
 
@@ -744,8 +745,8 @@ public class LibreConnectorServiceTests
     /// from the list the new session gets.
     /// </summary>
     [Theory]
-    [InlineData("patient-1", ConnectorSyncReason.LibreLinkUpPersonNotFollowed)]
-    [InlineData("", ConnectorSyncReason.LibreLinkUpFollowsSeveral)]
+    [InlineData("patient-1", ConnectorSyncReason.PatientNotFound)]
+    [InlineData("", ConnectorSyncReason.PatientNotChosen)]
     public async Task SyncDataAsync_ThePersonIsGoneAfterANewSignIn_StoresNothing(string patientId, ConnectorSyncReason reason)
     {
         var store = new StoringConnectorPublisher();
@@ -836,6 +837,51 @@ public class LibreConnectorServiceTests
         }
     }
 
+    private const string TwoConnections =
+        """{"data":[{"patientId":"p1","firstName":"Ann","lastName":"Lee"},{"patientId":"p2","firstName":"Bo","lastName":"Lee"}]}""";
+
+    private const string NamesakeConnections =
+        """{"data":[{"patientId":"p1","firstName":"Ann","lastName":"Lee"},{"patientId":"p2","firstName":"Ann","lastName":"Lee"}]}""";
+
+    [Theory]
+    [InlineData(Connections, "p2", ConnectorSyncReason.PatientNotFound)]
+    [InlineData(TwoConnections, "p3", ConnectorSyncReason.PatientNotFound)]
+    [InlineData("""{"data":[]}""", "p1", ConnectorSyncReason.PatientNotFound)]
+    [InlineData(TwoConnections, "", ConnectorSyncReason.PatientNotChosen)]
+    [InlineData(TwoConnections, " ", ConnectorSyncReason.PatientNotChosen)]
+    [InlineData(NamesakeConnections, "Ann Lee", ConnectorSyncReason.PatientNotChosen)]
+    public async Task SyncDataAsync_NoOnePersonIsNamed_AsksForNoGraphAndSaysWhy(
+        string connections, string patientId, ConnectorSyncReason expected)
+    {
+        var fixture = new ServiceFixture(
+            connectionsJson: connections, graphJson: GraphWithSensor("null"), patientId: patientId);
+
+        var result = await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        result.Success.Should().BeFalse();
+        result.Reason.Should().Be(expected);
+        fixture.Handler.CallsTo("/graph").Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(Connections, "", "p1")]
+    [InlineData(TwoConnections, "p2", "p2")]
+    [InlineData(TwoConnections, " P2 ", "p2")]
+    [InlineData(TwoConnections, "bo lee", "p2")]
+    [InlineData("""{"data":[{"patientId":"p1","firstName":"A","lastName":"B"},{"patientId":"p1","firstName":"A","lastName":"B"}]}""", "", "p1")]
+    public async Task SyncDataAsync_OnePersonIsNamed_AsksForTheirGraph(string connections, string patientId, string asked)
+    {
+        var fixture = new ServiceFixture(
+            connectionsJson: connections, graphJson: GraphWithSensor("null"), patientId: patientId);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        fixture.Handler.Requests.Where(r => r.Url.Contains("/graph"))
+            .Should().ContainSingle().Which.Url.Should().Contain($"/{asked}/");
+    }
+
     private sealed class ServiceFixture
     {
         public LibreConnectorService Service { get; }
@@ -856,12 +902,14 @@ public class LibreConnectorServiceTests
             Func<CancellationToken, Task>? onGraph = null,
             TimeProvider? clock = null,
             IConnectorPublisher? publisher = null,
-            ILogger<LibreConnectorService>? logger = null)
+            ILogger<LibreConnectorService>? logger = null,
+            string patientId = "")
         {
             Config = new LibreLinkUpConnectorConfiguration
             {
                 Username = "test@example.com",
                 Password = "test-password",
+                PatientId = patientId,
             };
 
             var handler = Handler;

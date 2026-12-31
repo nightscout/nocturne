@@ -21,8 +21,7 @@ namespace Nocturne.Infrastructure.Data.Tests.Rls;
 /// <c>nocturne_app</c>, so a change to either the LINQ or the index family that loses the probe fails here.
 /// </summary>
 [Trait("Category", "Integration")]
-[Collection("RLS completeness")]
-public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
+public class LegacyIdTombstoneLookupPlanTests() : MigratedDatabase("legacy_id_tombstone_plan")
 {
     private const int LiveRows = 20_000;
     private const int SweptRows = 1_000;
@@ -106,6 +105,37 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
                     .DeletedAsync(db, [.. ids], CancellationToken.None)).ToHashSet();
             });
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(200)]
+    public async Task TheLookupOfTreatmentsDeletedAfterAReplacement_ProbesTheLegacyIdIndexes(int count)
+    {
+        var tenant = Guid.NewGuid();
+        await SeedAsync(
+            tenant, "temp_basals",
+            "(id, tenant_id, start_timestamp, origin, legacy_id, deleted_at, deleted_by_user, sys_created_at, sys_updated_at)",
+            "gen_random_uuid(), @tid, now() - make_interval(mins => g), 'Algorithm', {0}, {1}, {2}, now(), now()");
+        await using var conn = await OpenAppConnectionAsync();
+        await conn.PinTenantAsync(tenant);
+        var capture = new QueryPlans.LastReaderCapture();
+        await using var ctx = TestContexts.ContextOver(conn, tenant, capture);
+
+        (await new DecomposedTreatmentKeys(new TestNocturneDbContextFactory(ctx), TimeProvider.System)
+            .GetDeletedAfterReplacedAsync([.. Enumerable.Range(1, count).Select(i => $"user-{i}")])).Should().BeEmpty();
+
+        var reads = capture.Commands.Where(c => c.CommandText.Contains("temp_basals", StringComparison.Ordinal)).ToList();
+        reads.Should().HaveCount(2);
+        foreach (var read in reads)
+        {
+            var plan = await QueryPlans.ExplainAsync(conn, read);
+            plan.Descendants("Index Name").Where(name => name.StartsWith("ix_temp_basals", StringComparison.Ordinal))
+                .Should().NotBeEmpty().And.OnlyContain(
+                    name => name.StartsWith("ix_temp_basals_tenant_legacy_id", StringComparison.Ordinal), plan.ToString());
+            plan.ToString().Should().NotMatchRegex(
+                "\"Node Type\": \"Seq Scan\",[^{}]*\"Relation Name\": \"temp_basals\"");
+        }
+    }
+
     /// <summary>The last command that read the record table, ahead of the re-creation block lookup that follows it.</summary>
     private static NpgsqlCommand TableRead(QueryPlans.LastReaderCapture capture) =>
         capture.Commands.Last(c => !c.CommandText.Contains("recreation_blocks", StringComparison.Ordinal));
@@ -122,7 +152,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
             .Concat(Enumerable.Range(1, 50).Select(i => $"absent-{i}"))
             .ToHashSet(StringComparer.Ordinal);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
@@ -161,7 +191,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
             .Concat(Enumerable.Range(1, 50).Select(i => $"absent-{i}"))
             .ToHashSet(StringComparer.Ordinal);
 
-        await using var conn = await fx.OpenAppConnectionAsync();
+        await using var conn = await OpenAppConnectionAsync();
         await conn.PinTenantAsync(tenant);
 
         var capture = new QueryPlans.LastReaderCapture();
@@ -181,7 +211,7 @@ public class LegacyIdTombstoneLookupPlanTests(RlsCompletenessFixture fx)
 
     private async Task SeedAsync(Guid tenant, string table, string columns, string valuesTemplate)
     {
-        await using var conn = await fx.OpenMigratorConnectionAsync();
+        await using var conn = await OpenMigratorConnectionAsync();
         await conn.SeedTenantAsync(tenant, $"tomb-{tenant:N}", "tombstone-plan-test");
 
         await conn.PinTenantAsync(tenant);

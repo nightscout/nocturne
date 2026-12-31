@@ -234,7 +234,7 @@
       {:else if isDeduplicating}
         <div class="space-y-4">
           <div class="flex items-center gap-3">
-            <Loader2 class="h-5 w-5 animate-spin text-primary" />
+            <Loader2 class="h-5 w-5 shrink-0 animate-spin text-primary" />
             <div>
               <p class="font-medium">Running deduplication...</p>
               <p class="text-sm text-muted-foreground">

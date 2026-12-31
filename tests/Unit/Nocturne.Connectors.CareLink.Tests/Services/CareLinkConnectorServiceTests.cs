@@ -14,6 +14,7 @@ using Nocturne.Core.Contracts.Connectors;
 using Nocturne.Core.Contracts.Multitenancy;
 using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Timezones;
+using Nocturne.Core.Contracts.V4.Repositories;
 using Nocturne.Core.Contracts.V4;
 using Nocturne.Core.Models;
 using Nocturne.Core.Models.Connectors;
@@ -121,11 +122,8 @@ public partial class CareLinkConnectorServiceTests
         bool carePartner, string? patientId, string refusedPath)
     {
         const string refusal = "Refusing to reach 'carelink.example': the address is link-local, which no connector target should be.";
-        var service = new FakeHttpHandler()
+        var service = Account(carePartner ? CareLinkConstants.CarePartnerRole : "PATIENT")
             .On(refusedPath, _ => throw new OutboundRefusedException(refusal, isFinal: true));
-        if (carePartner)
-            service.On(CareLinkConstants.Endpoints.UsersMe, _ => FakeHttpHandler.Json(
-                $$"""{"role":"{{CareLinkConstants.CarePartnerRoles.CarePartner}}"}"""));
         var fixture = new ServiceFixture(
             new CareLinkFakeHandler(),
             new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", PatientId = patientId },
@@ -143,7 +141,7 @@ public partial class CareLinkConnectorServiceTests
     [Fact]
     public async Task SyncDataAsync_WhenAFallbackFailsForAnotherCause_KeepsTheFirst()
     {
-        var service = new FakeHttpHandler()
+        var service = Account("PATIENT")
             .On(CareLinkConstants.Endpoints.CountrySettings, _ => FakeHttpHandler.Status(HttpStatusCode.ServiceUnavailable))
             .On(CareLinkConstants.Endpoints.ConnectData, _ => FakeHttpHandler.Status(HttpStatusCode.Forbidden));
         var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
@@ -158,7 +156,7 @@ public partial class CareLinkConnectorServiceTests
     [Fact]
     public async Task SyncDataAsync_WhenTheMonitorBodyIsEmpty_DoesNotCallTheAnswerUnreadable()
     {
-        var service = new FakeHttpHandler()
+        var service = Account("PATIENT")
             .On(CareLinkConstants.Endpoints.MonitorData, _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent("") });
         var fixture = new ServiceFixture(new CareLinkFakeHandler(), serviceHandler: service);
 
@@ -611,6 +609,7 @@ public partial class CareLinkConnectorServiceTests
 
         silent.ItemsSynced[SyncDataType.Glucose].Should().Be(0);
         silent.ItemsUnreadable.Should().Be(1);
+        store.Unread.Standing.Should().BeEmpty("the reading was stored before the silence");
         (await SyncAt(30, "2026-01-01T10:28:00")).ItemsSynced[SyncDataType.Glucose].Should().Be(1, "this clock ran on");
     }
 
@@ -697,6 +696,69 @@ public partial class CareLinkConnectorServiceTests
 
         result.DosesUnreadable.Should().Be(counted);
         store.Stored.Values.OfType<Bolus>().Should().HaveCount(type == SyncDataType.Boluses ? 1 : 0);
+    }
+
+    /// <summary>The second payload is from another pump offset, which moves the time a marker is stored at.</summary>
+    [Theory]
+    [InlineData("\"id\": 1,")]
+    [InlineData("")]
+    public async Task SyncDataAsync_ABolusLeftOutStandsUntilASyncReadsItsAmount(string id)
+    {
+        string Payload(string amount, string deviceTime) => $$"""
+            {
+              "currentServerTime": 1767261600000,
+              "sMedicalDeviceTime": "{{deviceTime}}",
+              "lastSG": {},
+              "markers": [{ "type": "INSULIN", "dateTime": "2026-01-01T09:30:00", {{id}} "bolusType": "NORMAL", "programmedFastAmount": 2.5{{amount}} }]
+            }
+            """;
+        var store = new StoringConnectorPublisher();
+        Task<SyncResult> SyncAsync(string payload)
+        {
+            var fixture = new ServiceFixture(new CareLinkFakeHandler { MonitorDataJson = payload }, store: store);
+            return fixture.Service.SyncDataAsync(
+                new SyncRequest { DataTypes = [SyncDataType.Boluses] }, fixture.Config, CancellationToken.None);
+        }
+
+        await SyncAsync(Payload("", "2026-01-01T10:00:00"));
+
+        var standing = store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        standing.Kind.Should().Be(UnreadRecordKind.Insulin);
+        standing.At.Should().Be(new DateTime(2026, 1, 1, 9, 30, 0, DateTimeKind.Utc));
+
+        await SyncAsync(Payload(", \"deliveredFastAmount\": 0", "2026-01-01T10:05:00"));
+
+        store.Unread.Standing.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_AnAutomaticBasalLeftOutStandsUntilASyncReadsItsAmount()
+    {
+        string Payload(string amount) => $$"""
+            {
+              "currentServerTime": 1767261600000,
+              "sMedicalDeviceTime": "2026-01-01T10:00:00",
+              "lastSG": {},
+              "markers": [{ "type": "AUTO_BASAL_DELIVERY", "dateTime": "2026-01-01T09:30:00", "id": 7{{amount}} }]
+            }
+            """;
+        var store = new StoringConnectorPublisher();
+        Task<SyncResult> SyncAsync(string payload, SyncDataType type)
+        {
+            var fixture = new ServiceFixture(new CareLinkFakeHandler { MonitorDataJson = payload }, store: store);
+            return fixture.Service.SyncDataAsync(new SyncRequest { DataTypes = [type] }, fixture.Config, CancellationToken.None);
+        }
+
+        (await SyncAsync(Payload(""), SyncDataType.TempBasals)).DosesUnreadable.Should().Be(1);
+        var standing = store.Unread.Standing.Values.Should().ContainSingle().Subject;
+        standing.Kind.Should().Be(UnreadRecordKind.Insulin);
+        standing.At.Should().Be(new DateTime(2026, 1, 1, 9, 30, 0, DateTimeKind.Utc));
+
+        await SyncAsync(Payload(", \"bolusAmount\": 0"), SyncDataType.Boluses);
+        store.Unread.Standing.Should().ContainSingle("a sync without temp basals reads none");
+
+        await SyncAsync(Payload(", \"bolusAmount\": 0"), SyncDataType.TempBasals);
+        store.Unread.Standing.Should().BeEmpty();
     }
 
     [Fact]
@@ -1019,6 +1081,7 @@ public partial class CareLinkConnectorServiceTests
     [InlineData("reservoir:level", 180, 178, null, null)]
     [InlineData("reservoir:level", 12, 300, null, DeviceEventType.ReservoirChange)]
     [InlineData("pump-battery:level", 50, null, 100, DeviceEventType.PumpBatteryChange)]
+    [InlineData("pump-battery:level", 0, null, 100, null)]
     public async Task SyncDataAsync_ComparesTheLevelWithTheOneAnEarlierReleaseStored(
         string key, int stored, int? units, int? batteryPercent, DeviceEventType? expected)
     {
@@ -1030,6 +1093,20 @@ public partial class CareLinkConnectorServiceTests
 
         (DeviceEventType, long)[] changes = expected is { } type ? [(type, FirstUpload)] : [];
         publisher.Published.Select(p => (p.Change.EventType, p.Change.Mills)).Should().Equal(changes);
+    }
+
+    [Theory]
+    [InlineData(25, true)]
+    [InlineData(100, false)]
+    public async Task SyncDataAsync_MeasuresTheRiseFromTheLevelStoredWithAZero(int levelBeforeZero, bool changed)
+    {
+        var publisher = new LevelRisePublisher();
+        await publisher.Store.SetVendorAsync("CareLink", "pump-battery:level", System.Text.Json.Nodes.JsonNode.Parse(
+            $$"""{"level": 0, "observedAt": {{FirstUpload}}, "pump": "NG1234567H", "levelBeforeZero": {{levelBeforeZero}}}"""));
+
+        await SyncAsync(publisher, 150, FirstUpload + FiveMinutes, batteryPercent: 100);
+
+        publisher.Published.Should().HaveCount(changed ? 1 : 0);
     }
 
     /// <summary>The captured swap of <see cref="CareLinkLevelRise.MinimumRisePercent"/>.</summary>
@@ -1071,6 +1148,98 @@ public partial class CareLinkConnectorServiceTests
         var (change, _) = publisher.Published.Should().ContainSingle().Subject;
         change.EventType.Should().Be(DeviceEventType.PumpBatteryChange);
         change.Mills.Should().Be(lastZero);
+    }
+
+    private static async Task<List<long>> BatteryChangeMinutesAsync(params (int Minute, int Percent)[] uploads)
+    {
+        var publisher = new LevelRisePublisher();
+        foreach (var (minute, percent) in uploads)
+            await SyncAsync(publisher, 150, FirstUpload + minute * 60_000L, batteryPercent: percent);
+
+        publisher.Published.Should().OnlyContain(p => p.Change.EventType == DeviceEventType.PumpBatteryChange);
+        return publisher.Published.Select(p => (p.Change.Mills - FirstUpload) / 60_000).ToList();
+    }
+
+    /// <summary>A zero between two readings of one high level is a gap in the uploads, however long it lasts.</summary>
+    [Theory]
+    [InlineData(100, 1, 100)]
+    [InlineData(100, 30, 100)]
+    [InlineData(75, 1, 100)]
+    [InlineData(55, 1, 92)]
+    public async Task SyncDataAsync_WhenTheBatteryReadsZeroBetweenTwoHighLevels_PublishesNothing(
+        int before, int zeros, int after)
+    {
+        (int, int)[] uploads =
+            [(0, before), .. Enumerable.Range(1, zeros).Select(i => (i * 5, 0)), (zeros * 5 + 5, after), (zeros * 5 + 10, after)];
+
+        (await BatteryChangeMinutesAsync(uploads)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheBatteryReadsZeroAgainAndAgain_PublishesNothing() =>
+        (await BatteryChangeMinutesAsync((0, 100), (5, 0), (10, 100), (15, 0), (20, 0), (25, 100))).Should().BeEmpty();
+
+    [Fact]
+    public async Task SyncDataAsync_WhenALowBatteryIsReplaced_PublishesTheChangeWithTheFirstHighReading() =>
+        (await BatteryChangeMinutesAsync((0, 25), (5, 25), (35, 25), (40, 100))).Should().Equal(35);
+
+    [Fact]
+    public async Task SyncDataAsync_WhenALowBatteryReadsZeroDuringItsSwap_PublishesTheChange() =>
+        (await BatteryChangeMinutesAsync((0, 50), (5, 0), (10, 100))).Should().Equal(5);
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheBatteryIsReplacedAfterAGapThatReadZero_PublishesOnlyTheRealChange() =>
+        (await BatteryChangeMinutesAsync((0, 75), (5, 0), (10, 75), (15, 50), (20, 100))).Should().Equal(15);
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheFirstReadingsAreZero_PublishesNothing() =>
+        (await BatteryChangeMinutesAsync((0, 0), (5, 0), (10, 100), (15, 100))).Should().BeEmpty();
+
+    /// <summary>
+    /// Uploads that stop for hours before the zeros or among them: the level before says whether the cell was
+    /// replaced, and the last zero says when.
+    /// </summary>
+    [Theory]
+    [InlineData(25, true)]
+    [InlineData(100, false)]
+    public async Task SyncDataAsync_WhenTheUploadsStopAroundTheZeros_StillComparesWithTheLevelBeforeThem(int before, bool changed)
+    {
+        long[] expected = changed ? [300] : [];
+
+        (await BatteryChangeMinutesAsync((0, before), (300, 0), (305, 100))).Should().Equal(expected);
+        (await BatteryChangeMinutesAsync((0, before), (5, 0), (300, 0), (305, 100))).Should().Equal(expected);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenTheUploadsStopBetweenTheLastZeroAndTheHighReading_PublishesNothing() =>
+        (await BatteryChangeMinutesAsync((0, 25), (5, 0), (66, 100), (70, 100))).Should().BeEmpty();
+
+    /// <summary>The state is written only after the change, so a change that failed is offered again as itself.</summary>
+    [Fact]
+    public async Task SyncDataAsync_WhenAChangeAfterAZeroIsRejected_OffersTheSameChangeNextSync()
+    {
+        var publisher = new LevelRisePublisher();
+        await SyncAsync(publisher, 150, FirstUpload, batteryPercent: 25);
+        await SyncAsync(publisher, 150, FirstUpload + FiveMinutes, batteryPercent: 0);
+        publisher.Accepts = false;
+        await SyncAsync(publisher, 150, FirstUpload + 2 * FiveMinutes, batteryPercent: 100);
+        publisher.Accepts = true;
+        await SyncAsync(publisher, 150, FirstUpload + 3 * FiveMinutes, batteryPercent: 100);
+
+        publisher.Published.Should().HaveCount(2);
+        publisher.Published.Select(p => p.Change.SyncIdentifier).Distinct().Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenAnotherPumpReadsZeroFirst_PublishesNothing()
+    {
+        var publisher = new LevelRisePublisher();
+
+        await SyncAsync(publisher, 150, FirstUpload, batteryPercent: 25, serial: "PUMP-A");
+        await SyncAsync(publisher, 150, FirstUpload + FiveMinutes, batteryPercent: 0, serial: "PUMP-B");
+        await SyncAsync(publisher, 150, FirstUpload + 2 * FiveMinutes, batteryPercent: 100, serial: "PUMP-B");
+
+        publisher.Published.Should().BeEmpty();
     }
 
     /// <summary>The steps of one poll are independent: a reservoir change that fails stops neither.</summary>
@@ -1157,6 +1326,7 @@ public partial class CareLinkConnectorServiceTests
 
         public ICopiedRecords Copied { get; } = new NothingCopied();
         public IConnectorStateStore State => Store;
+        public IUnreadRecordKeeper Unread { get; } = new InMemoryUnreadRecordKeeper();
         public int SkippedDeleted => 0;
         public int Refused => 0;
         public int HeldByAnotherSource => 0;
@@ -1273,13 +1443,14 @@ public partial class CareLinkConnectorServiceTests
         await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
         await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
 
-        fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
-            "CareLink",
-            It.Is<Dictionary<string, string>>(secrets => secrets["refresh_token"] == "rotated-refresh-token"
-                && secrets["client_id"] == CareLinkFakeHandler.ClientId
-                && secrets["token_url"] == CareLinkFakeHandler.TokenUrl
-                && secrets["audience"] == CareLinkFakeHandler.Audience),
-            It.IsAny<CancellationToken>()), Times.Once);
+        fixture.Secrets.Saved.Should().ContainSingle().Which.Should().BeEquivalentTo(new Dictionary<string, string>
+        {
+            ["refreshToken"] = "rotated-refresh-token",
+            ["refreshTokenUsername"] = "user@example.com",
+            ["client_id"] = CareLinkFakeHandler.ClientId,
+            ["token_url"] = CareLinkFakeHandler.TokenUrl,
+            ["audience"] = CareLinkFakeHandler.Audience,
+        });
         fixture.ConfigService.Verify(s => s.SaveSecretsAsync(
             It.IsAny<string>(), It.IsAny<Dictionary<string, string>>(),
             It.IsAny<string?>(), It.IsAny<Nocturne.Core.Contracts.Connectors.ConnectorSecretSaver?>(), It.IsAny<CancellationToken>()), Times.Never);
@@ -1302,8 +1473,67 @@ public partial class CareLinkConnectorServiceTests
         result.Success.Should().BeFalse();
         fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
             "CareLink",
-            It.Is<Dictionary<string, string>>(secrets => secrets["refresh_token"] == "rotated-refresh-token"),
+            It.IsAny<IReadOnlyDictionary<string, string>>(),
+            It.Is<Dictionary<string, string>>(secrets => secrets["refreshToken"] == "rotated-refresh-token"),
             It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_WhenAPasswordIsSavedDuringTheRun_KeepsItAndDropsTheRotatedToken()
+    {
+        var fixture = new ServiceFixture(new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoReading });
+        var saved = new Dictionary<string, string> { ["password"] = "new-password" };
+        fixture.Secrets.Current = saved;
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        fixture.Secrets.Current.Should().BeSameAs(saved);
+        fixture.TokenProvider.IsTokenExpired.Should().BeTrue("the next run signs in with what is stored");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("rotated-refresh-token")]
+    public async Task SyncDataAsync_StoresTheUsernameBesideATokenStoredWithoutOne(string? returned)
+    {
+        var fixture = new ServiceFixture(
+            new CareLinkFakeHandler
+            {
+                MonitorDataJson = MonitorDataWithNoReading,
+                TokenResponseJson = returned is null
+                    ? """{"access_token":"new-access-token"}"""
+                    : $$"""{"access_token":"new-access-token","refresh_token":"{{returned}}"}""",
+            },
+            new CareLinkConnectorConfiguration { Username = "user@example.com", Server = "EU", RefreshToken = "pasted" });
+        fixture.Secrets.Current = new() { ["refreshToken"] = "pasted" };
+        fixture.Secrets.ReadInto(fixture.Config);
+
+        await fixture.Service.SyncDataAsync(
+            new SyncRequest { DataTypes = [SyncDataType.Glucose] }, fixture.Config, CancellationToken.None);
+
+        fixture.Secrets.Current.Should().Contain("refreshToken", returned ?? "pasted")
+            .And.Contain("refreshTokenUsername", "user@example.com");
+    }
+
+    [Fact]
+    public async Task SyncDataAsync_DoesNotUseASessionOfTheUsernameTheSettingsNamedBefore()
+    {
+        var handler = new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoReading };
+        var fixture = new ServiceFixture(handler);
+        var request = new SyncRequest { DataTypes = [SyncDataType.Glucose] };
+        await fixture.Service.SyncDataAsync(request, fixture.Config, CancellationToken.None);
+        var renamed = fixture.Secrets.ReadInto(new CareLinkConnectorConfiguration
+        {
+            Username = "other@example.com", Server = "EU",
+            RefreshToken = "rotated-refresh-token", RefreshTokenUsername = "user@example.com",
+        });
+
+        var result = await fixture.Service.SyncDataAsync(request, renamed, CancellationToken.None);
+
+        result.Reason.Should().Be(ConnectorSyncReason.SignInReconnectRequired);
+        handler.Requests.Count(r => r.Url == CareLinkFakeHandler.TokenUrl).Should().Be(1);
+        fixture.Secrets.Current.Should().Contain("refreshTokenUsername", "user@example.com");
     }
 
     private const string MonitorDataWithNoReading = """{"currentServerTime":1767261600000,"lastSG":{}}""";
@@ -1314,7 +1544,7 @@ public partial class CareLinkConnectorServiceTests
         var fixture = new ServiceFixture(new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoReading });
         fixture.ConfigService
             .Setup(s => s.SaveRuntimeSecretsAsync(
-                "CareLink", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
+                "CareLink", It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new ConnectorStoreUnavailableException("The database is down.", new InvalidOperationException("save failed")));
 
         var run = () => fixture.Service.SyncDataAsync(
@@ -1323,7 +1553,8 @@ public partial class CareLinkConnectorServiceTests
         await run.Should().NotThrowAsync();
         fixture.ConfigService.Verify(s => s.SaveRuntimeSecretsAsync(
             "CareLink",
-            It.Is<Dictionary<string, string>>(secrets => secrets["refresh_token"] == "rotated-refresh-token"),
+            It.IsAny<IReadOnlyDictionary<string, string>>(),
+            It.Is<Dictionary<string, string>>(secrets => secrets["refreshToken"] == "rotated-refresh-token"),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
@@ -1333,7 +1564,7 @@ public partial class CareLinkConnectorServiceTests
         var fixture = new ServiceFixture(new CareLinkFakeHandler { MonitorDataJson = MonitorDataWithNoReading });
         fixture.ConfigService
             .Setup(s => s.SaveRuntimeSecretsAsync(
-                "CareLink", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
+                "CareLink", It.IsAny<IReadOnlyDictionary<string, string>>(), It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
             .ThrowsAsync(new InvalidOperationException("Secret encryption is not configured."));
 
         var run = () => fixture.Service.SyncDataAsync(
@@ -1732,6 +1963,7 @@ public partial class CareLinkConnectorServiceTests
         internal CareLinkAuthTokenProvider TokenProvider { get; }
         internal CareLinkConnectorConfiguration Config { get; }
         internal Mock<IConnectorConfigurationService> ConfigService { get; } = new();
+        internal ConnectorSecretStore Secrets { get; }
         internal List<SensorGlucose> PublishedGlucose { get; } = [];
         internal List<Nocturne.Core.Models.DeviceStatus> PublishedDeviceStatuses { get; } = [];
         internal List<Bolus> PublishedBoluses { get; } = [];
@@ -1754,7 +1986,8 @@ public partial class CareLinkConnectorServiceTests
             ITherapySettingsResolver? therapySettings = null,
             HttpMessageHandler? serviceHandler = null,
             Dictionary<string, string>? secrets = null,
-            TimeProvider? timeProvider = null)
+            TimeProvider? timeProvider = null,
+            IPatientRecordRepository? patientRecords = null)
         {
             Config = config ?? new CareLinkConnectorConfiguration
             {
@@ -1762,17 +1995,9 @@ public partial class CareLinkConnectorServiceTests
                 Server = "EU",
             };
 
-            var stored = secrets ?? new Dictionary<string, string> { ["refresh_token"] = "stored-refresh-token" };
-            var configService = ConfigService;
-            configService
-                .Setup(s => s.GetSecretsAsync("CareLink", It.IsAny<CancellationToken>()))
-                .ReturnsAsync(() => new Dictionary<string, string>(stored));
-            configService
-                .Setup(s => s.SaveRuntimeSecretsAsync(
-                    "CareLink", It.IsAny<Dictionary<string, string>>(), It.IsAny<CancellationToken>()))
-                .Callback<string, Dictionary<string, string>, CancellationToken>(
-                    (_, saved, _) => stored = new Dictionary<string, string>(saved))
-                .Returns(Task.CompletedTask);
+            Secrets = new ConnectorSecretStore(
+                secrets ?? new() { ["refresh_token"] = "stored-refresh-token" }, ConfigService);
+            Secrets.ReadInto(Config);
 
             var serverResolver = new ConnectorServerResolver<CareLinkConnectorConfiguration>(
                 null, null, CareLinkConstants.Servers.Eu);
@@ -1859,13 +2084,14 @@ public partial class CareLinkConnectorServiceTests
                 new HttpClient(serviceHandler ?? handler),
                 serverResolver,
                 TokenProvider,
-                configService.Object,
+                ConfigService.Object,
                 logger ?? NullLogger<CareLinkConnectorService>.Instance,
                 Mock.Of<IRetryDelayStrategy>(),
                 timeProvider ?? TimeProvider.System,
                 publisher,
                 timezoneTimeline,
-                therapySettings: therapySettings);
+                therapySettings: therapySettings,
+                patientRecords: patientRecords);
         }
 
         private void Publish<T>(SyncDataType type, List<T> published, IEnumerable<T> batch)

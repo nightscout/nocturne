@@ -9,6 +9,7 @@ using Nocturne.API.Services.Alerts;
 using Nocturne.Alerts.Corpus;
 using Nocturne.API.Services.Alerts.Engines;
 using Nocturne.API.Services.Analytics;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.Core.Contracts.Alerts;
 using Nocturne.Core.Contracts.Glucose;
 using Nocturne.Core.Contracts.Multitenancy;
@@ -71,7 +72,7 @@ public class AlertReplayServicePagingTests
         var enricherDeps = new SensorContextEnricherDependencies(
             new IobCobReader(_iobCalculator.Object, _cobCalculator.Object, _bolusRepository.Object,
                 _tempBasalRepository.Object, _carbIntakeRepository.Object, Mock.Of<ITherapyTimelineResolver>(), MockBasalSegments.None().Object, MockStateSpans.Empty().Object, Mock.Of<IApsSnapshotRepository>(), Mock.Of<IPumpSnapshotRepository>(),
-                TestTenantCache.Create(partition: null), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
+                TestTenantCache.Create(partition: null), new ScheduleConvention(), new CategoryReadContext(), TimeProvider.System, NullLogger<IobCobReader>.Instance),
             _iobCalculator.Object,
             _cobCalculator.Object,
             _treatmentService.Object,
@@ -203,10 +204,10 @@ public class AlertReplayServicePagingTests
         IReadOnlyList<(string Key, long AtMs, decimal Value)> Facts) Shape(AlertReplayResult result)
         => (
             result.Events.Select(e => (e.At, e.RuleId, e.Kind)).ToList(),
-            result.LeafTransitionsByRule
+            result.TruthsByRule
                 .OrderBy(kvp => kvp.Key)
                 .SelectMany(kvp => kvp.Value.SelectMany(l =>
-                    l.Points.Select(p => (kvp.Key, l.LeafId, p.AtMs, p.Value))))
+                    l.Points.Select(p => (kvp.Key, l.NodeId, p.AtMs, p.Value))))
                 .ToList(),
             result.FactTimelines
                 .OrderBy(kvp => kvp.Key, StringComparer.Ordinal)
@@ -237,7 +238,7 @@ public class AlertReplayServicePagingTests
         ]);
 
         var reference = Shape(await CreateSut(pageSize: 1000)
-            .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None));
+            .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, [], CancellationToken.None));
 
         // A single fired event that survives across the whole low run is the property at risk.
         reference.Events.Should().HaveCount(3);
@@ -245,7 +246,7 @@ public class AlertReplayServicePagingTests
         foreach (var pageSize in new[] { 1, 2, 3, 5 })
         {
             var paged = Shape(await CreateSut(pageSize)
-                .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None));
+                .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, [], CancellationToken.None));
 
             paged.Events.Should().Equal(reference.Events, "page size {0} must not change events", pageSize);
             paged.Leaves.Should().Equal(reference.Leaves, "page size {0} must not change the leaf log", pageSize);
@@ -266,7 +267,7 @@ public class AlertReplayServicePagingTests
         SetupSeries([Reading(_dayStart.AddHours(4), 60)]);
 
         await CreateSut(pageSize: 250)
-            .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None);
+            .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, [], CancellationToken.None);
 
         _glucoseRepository.Verify(r => r.GetAsync(
             It.IsAny<DateTime?>(), It.IsAny<DateTime?>(), null, null,
@@ -314,7 +315,7 @@ public class AlertReplayServicePagingTests
             .ReturnsAsync(stuck);
 
         await CreateSut(pageSize: 2)
-            .Invoking(s => s.ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, spinGuard.Token))
+            .Invoking(s => s.ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, [], spinGuard.Token))
             .Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*did not advance past the keyset cursor*");
     }
@@ -340,11 +341,11 @@ public class AlertReplayServicePagingTests
 
         // A DST-stretched calendar day must still run under the shipped default.
         var accepted = await sut.ReplayAsync(
-            null, null, _dayStart, _dayStart.AddHours(25), CancellationToken.None);
+            null, null, _dayStart, _dayStart.AddHours(25), [], CancellationToken.None);
         accepted.WindowEnd.Should().Be(_dayStart.AddHours(25));
 
         await sut.Invoking(s => s.ReplayAsync(
-                null, null, _dayStart, _dayStart + shipped + TimeSpan.FromMinutes(5), CancellationToken.None))
+                null, null, _dayStart, _dayStart + shipped + TimeSpan.FromMinutes(5), [], CancellationToken.None))
             .Should().ThrowAsync<ReplayWindowTooLargeException>();
     }
 
@@ -358,7 +359,7 @@ public class AlertReplayServicePagingTests
         var max = TimeSpan.FromHours(2);
         var sut = CreateSut(pageSize: 1000, maxWindow: max);
 
-        var result = await sut.ReplayAsync(null, null, _dayStart, _dayStart + max, CancellationToken.None);
+        var result = await sut.ReplayAsync(null, null, _dayStart, _dayStart + max, [], CancellationToken.None);
 
         result.WindowStart.Should().Be(_dayStart);
         result.WindowEnd.Should().Be(_dayStart + max);
@@ -372,7 +373,7 @@ public class AlertReplayServicePagingTests
         var sut = CreateSut(pageSize: 1000, maxWindow: max);
 
         var act = () => sut.ReplayAsync(
-            null, null, _dayStart, _dayStart + max + TimeSpan.FromMinutes(5), CancellationToken.None);
+            null, null, _dayStart, _dayStart + max + TimeSpan.FromMinutes(5), [], CancellationToken.None);
 
         var thrown = await act.Should().ThrowAsync<ReplayWindowTooLargeException>();
         thrown.Which.Maximum.Should().Be(max);
@@ -389,7 +390,7 @@ public class AlertReplayServicePagingTests
         var sut = CreateSut(pageSize: 1000, maxWindow: TimeSpan.FromHours(2));
 
         await sut.Invoking(s => s.ReplayAsync(
-                null, null, _dayStart, _dayStart.AddDays(90), CancellationToken.None))
+                null, null, _dayStart, _dayStart.AddDays(90), [], CancellationToken.None))
             .Should().ThrowAsync<ReplayWindowTooLargeException>();
 
         _alertRepository.Verify(
@@ -411,8 +412,24 @@ public class AlertReplayServicePagingTests
             AutoResolveEnabled: false, AutoResolveParams: null);
 
         await sut.Invoking(s => s.ReplayDryRunAsync(
-                null, null, _dayStart, _dayStart.AddDays(30), ruleOverride, CancellationToken.None))
+                null, null, _dayStart, _dayStart.AddDays(30), ruleOverride, [], CancellationToken.None))
             .Should().ThrowAsync<ReplayWindowTooLargeException>();
+    }
+
+    [NativeTheory]
+    [InlineData("0001-01-01", "Pacific/Auckland")]
+    [InlineData("1969-12-31", null)]
+    [InlineData("9999-12-31", "America/Los_Angeles")]
+    public async Task ADayNoReadingCanHave_IsRefused(string day, string? timezone)
+    {
+        var sut = CreateSut(pageSize: 1000);
+        var date = DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture);
+        var midnight = date.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc);
+
+        await sut.Invoking(s => s.ReplayAsync(date, timezone, null, null, [], CancellationToken.None))
+            .Should().ThrowAsync<ReplayWindowOutOfRangeException>();
+        await sut.Invoking(s => s.ReplayAsync(null, null, midnight, midnight.AddHours(1), [], CancellationToken.None))
+            .Should().ThrowAsync<ReplayWindowOutOfRangeException>();
     }
 
     private static AlertRuleSnapshot Rule(Guid id, AlertConditionType type, string json) =>
@@ -449,7 +466,7 @@ public class AlertReplayServicePagingTests
         foreach (var pageSize in new[] { 1, 3, 1000 })
         {
             var result = await CreateSut(pageSize)
-                .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None);
+                .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, [], CancellationToken.None);
 
             result.Events.Where(e => e.Kind != AlertReplayEventKind.Closed).Select(e => (e.RuleId, e.At, e.Kind)).Should().BeEquivalentTo(
                 falling.SelectMany(at => new[]
@@ -483,7 +500,7 @@ public class AlertReplayServicePagingTests
         ]);
 
         var result = await CreateSut(pageSize: 1000)
-            .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None);
+            .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, [], CancellationToken.None);
 
         result.Events.Select(e => (e.RuleId, e.At)).Should().BeEquivalentTo(
         [
@@ -498,7 +515,7 @@ public class AlertReplayServicePagingTests
     private async Task<IReadOnlyList<DateTime>> FiredAtAsync(Guid ruleId, int pageSize = 1000)
     {
         var result = await CreateSut(pageSize)
-            .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, CancellationToken.None);
+            .ReplayAsync(new DateOnly(2026, 4, 28), "UTC", null, null, [], CancellationToken.None);
         return result.Events.Where(e => e.RuleId == ruleId && e.Kind == AlertReplayEventKind.Fired)
             .Select(e => e.At).ToList();
     }

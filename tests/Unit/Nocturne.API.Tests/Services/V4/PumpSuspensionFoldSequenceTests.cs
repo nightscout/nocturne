@@ -253,13 +253,13 @@ public class PumpSuspensionFoldSequenceTests
 
     /// <summary>
     /// A person deletes the span of a suspend, which is then sent again with a time inside a span that was moved past the
-    /// deleted one. It ends nothing. When its span is not deleted, or another suspend comes with it, the moved one gives its
-    /// time up.
+    /// deleted one. It ends nothing. When another suspend comes with it, the moved one gives its time up. When its span is not
+    /// deleted, it moves with its suspend, and the one it had covered starts at its own suspend.
     /// </summary>
     [Theory]
     [InlineData("S0", 60, null, "50-80")]
     [InlineData("S0", 60, "S70", "50-50 70-80")]
-    [InlineData(null, 60, null, "50-50 60-80")]
+    [InlineData(null, 60, null, "40-50 60-80")]
     public async Task ASuspendWhoseSpanWasDeleted_MovedIntoAMovedSpan_LeavesItsTime(
         string? deleted, int movedTo, string? beside, string expected)
     {
@@ -316,14 +316,14 @@ public class PumpSuspensionFoldSequenceTests
     }
 
     /// <summary>
-    /// A span that starts later than its suspend because a person set its start (<c>SET</c>), or edited the time of the
-    /// suspend (<c>EDIT</c>), was not moved by the fold, and keeps its time as one nobody edited does. When a resume is
+    /// A span that starts later than its suspend because a person set its start (<c>SET</c>) was not moved by the fold, and
+    /// keeps its time as one nobody edited does, or as one that followed an edit of its suspend (<c>EDIT</c>). When a resume is
     /// dated at the start a person set, the records say the pump was delivering from there, so it gives the time up.
     /// </summary>
     [Theory]
     [InlineData("S10 R60 | S40", "10-60")]
     [InlineData("S10 R60 | SET S10 20 | S40", "20-60")]
-    [InlineData("S10 R60 | EDIT S10 5 | S40", "10-60")]
+    [InlineData("S10 R60 | EDIT S10 5 | S40", "5-60")]
     [InlineData("S0 | S20 R60 | SET S20 25 | R15", "0-15 25-60")]
     [InlineData("S0 R60 | S50 R90 | SET S50 70 | S80", "0-60 70-90")]
     [InlineData("S0 R60 | SET S0 30 | R30 | S40", "30-30 40-60")]
@@ -441,6 +441,163 @@ public class PumpSuspensionFoldSequenceTests
     [InlineData("360 s360 | 2700 S2700 | 2710 R2705 | 3600 r3600", "360-1800 2700-2705")]
     public async Task ATreatmentsSuspendAfterASilence_LeavesTheSilentTimeUnsuspended(string arrivals, string expected) =>
         Text(await SpansOfAsync(arrivals)).Should().Be(expected);
+
+    /// <summary>
+    /// A late resume event cuts the suspension that a status ended, at a delivering status, at the next suspension or by
+    /// expiry. No status after it suspends that time again: the suspended ones still belong to the suspension that was
+    /// cut, and the next one starts at a suspended status after a delivering one.
+    /// </summary>
+    [Theory]
+    [InlineData("1 s0 | 11 s10 | 151 s150 | 161 r160 | 180 R60", "0-60")]
+    [InlineData("1 s0 | 11 s10 | 151 s150 | 161 r160 | 180 R60 | 190 r160 | 191 s0 | 192 s150 | 193 r160", "0-60")]
+    [InlineData("1 s0 | 11 s10 | 151 s150 | 161 r160 | 180 R60 | 190 s0 s10 s150 r160", "0-60")]
+    [InlineData("1 s0 | 11 s10 | 61 R60 | 151 s150 | 161 r160", "0-60")]
+    [InlineData("1 s0 | 11 s10 | 151 s150 | 155 R60 | 161 r160 | 171 r170", "0-60")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 171 s170 | 180 R60 | 181 r180", "0-60 170-180")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 | 181 R90", "0-60")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R90 | 181 R60", "0-60")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 R90", "0-60")]
+    [InlineData("1 s0 | 2881 u2880 | 2882 R60", "0-60")]
+    [InlineData("70 R60 | 80 s0 s50 r65", "0-60")]
+    [InlineData("70 R60 | 310 s0 s50 r300", "0-60")]
+    [InlineData("1 S0 | 11 s10 | 161 r160 | 180 R60", "0-60")]
+    [InlineData("1 r-5 | 2 S0 | 3 s2 | 8 s7 | 11 R10 | 13 r12", "0-10")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 S60", "0-60 60-160")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 170 S100 | 180 R60", "0-60 100-160")]
+    public async Task ALateResumeEvent_CutsASuspensionThatStatusesEnded_AndNoStatusSuspendsThatTimeAgain(string arrivals, string expected) =>
+        Text(Suspending(await SpansOfAsync(arrivals))).Should().Be(expected);
+
+    /// <summary>
+    /// What the statuses report after the resume event and a delivering status is a suspension of its own, in any order of
+    /// arrival, and so is one that a suspend event reports. It ends where the records end it.
+    /// </summary>
+    [Theory]
+    [InlineData("1 s0 | 11 s10 | 21 R20 | 46 s45 | 71 r70 | 80 S40", "0-20 40-70")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 | 190 S100", "0-60 100-160")]
+    [InlineData("1 s0 | 151 s150 | 161 r160 | 180 R60 | 190 S100 | 200 R130", "0-60 100-130")]
+    [InlineData("46 s45 | 47 S40 | 61 R60 | 71 r70 | 72 s0 | 80 R20", "0-20 40-60")]
+    [InlineData("1 s0 | 61 R60 | 101 s100 | 161 r160 | 170 r70", "0-60 100-160")]
+    [InlineData("1 s0 | 101 s100 | 161 r160 | 170 R60 | 180 r70", "0-60 100-160")]
+    [InlineData("101 s100 | 161 r160 | 170 R60 | 180 s0 | 190 r70", "0-60 100-160")]
+    [InlineData("101 s100 | 161 r160 | 170 R60 | 180 r70 | 190 s0", "0-60 100-160")]
+    [InlineData("1 r-5 | 2 S0 | 21 r20 | 101 s100 | 161 r160 | 180 R60", "0-60 100-160")]
+    [InlineData("1 s0 | 6 s5 | 8 R7 | 31 r30 | 41 s40 | 46 s45 | 71 r70", "0-7 40-70")]
+    public async Task ASuspensionAfterAResumeEvent_IsOneOfItsOwn(string arrivals, string expected) =>
+        Text(Joined(Suspending(await SpansOfAsync(arrivals)))).Should().Be(expected);
+
+    /// <summary>A delivering status long after the run does not say when the pump resumed.</summary>
+    [Fact]
+    public async Task ASuspendAfterAResumeEvent_EndsNoLaterThanAnExpiry() =>
+        Text(Suspending(await SpansOfAsync("1 s0 | 151 s150 | 5001 r5000 | 5002 R60 | 5003 S100"))).Should().Be("0-60 100-1540");
+
+    /// <summary>A suspension that a resume of its own time ended suspends nothing when its status is sent again.</summary>
+    [Fact]
+    public async Task ASuspensionEndedAtItsOwnStart_StaysSo_WhenItsStatusIsSentAgain() =>
+        Text(await SpansOfAsync("1 r-5 | 11 s10 | 12 R10 | 21 r20 | 22 s10")).Should().Be("10-10");
+
+    /// <summary>With no delivering status between, a suspended status after the resume event reports nothing new.</summary>
+    [Fact]
+    public async Task ASuspensionAfterAResumeEvent_WithNoDeliveringStatusBetween_IsNotSeen() =>
+        Text(Suspending(await SpansOfAsync("1 s0 | 6 s5 | 8 R7 | 41 s40 | 46 s45 | 71 r70"))).Should().Be("0-7");
+
+    /// <summary>A resume event that arrived before the statuses of a suspension were sent ended the one before it.</summary>
+    [Theory]
+    [InlineData("1 S0 | 31 R30 | 33 r32@17 | 41 s40@25 | 101 r100@85", "0-30 40-85")]
+    [InlineData("200 S0 | 201 R30 | 202 r32@17 | 203 s40@25 | 204 r100@85", "0-30 40-85")]
+    [InlineData("1 S0 | 60 R62 | 61 r60 | 62 s61 | 66 s65 | 101 r100", "0-62 65-100")]
+    public async Task AResumeEventBeforeASuspension_DoesNotEndIt_WhenAClockIsWrong(string arrivals, string expected) =>
+        Text(Suspending(await SpansOfAsync(arrivals))).Should().Be(expected);
+
+    public static TheoryData<string, string> OrdersWithASecondSuspension
+    {
+        get
+        {
+            var data = new TheoryData<string, string>();
+            foreach (var order in Permutations(["s0", "R60", "r70", "s100", "r160"]))
+                data.Add(string.Join(' ', order), "0-60 100-160");
+            return data;
+        }
+    }
+
+    public static TheoryData<string> OrdersWithASecondSuspensionOfAnEvent =>
+        [.. Permutations(["s0", "R20", "s45", "r70", "S40"]).Select(order => string.Join(' ', order)), "s45 r70 s0 R20,S40"];
+
+    /// <summary>
+    /// The suspend event ends with the statuses in every order. A status that arrives while it is open repeats it, so one
+    /// before it can open none (<see cref="PumpSuspensionFold"/>).
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(OrdersWithASecondSuspensionOfAnEvent))]
+    public async Task ASuspendEventAfterAResumeEvent_EndsWithTheStatusesInEveryOrder(string arrivals)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        foreach (var (arrival, order) in arrivals.Split(' ').Select((a, i) => (a, i)))
+            await pump.ArriveAsync(300 + (10 * order), arrival.Replace(',', ' '));
+
+        var suspended = Text(Joined(Suspending(await pump.SuspensionsAsync())));
+        if (arrivals.IndexOf("S40", StringComparison.Ordinal) > arrivals.IndexOf("s0", StringComparison.Ordinal))
+            suspended.Should().Be("0-20 40-70");
+        else
+            suspended.Should().BeOneOf("0-20 40-70", "40-70");
+    }
+
+    [Theory]
+    [MemberData(nameof(OrdersWithASecondSuspension))]
+    public async Task ASecondSuspensionOfTheStatuses_StaysInEveryOrder(string arrivals, string expected)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        foreach (var (arrival, order) in arrivals.Split(' ').Select((a, i) => (a, i)))
+            await pump.ArriveAsync(300 + (10 * order), arrival.Replace(',', ' '));
+
+        Text(Joined(Suspending(await pump.SuspensionsAsync()))).Should().Be(expected);
+    }
+
+    public static TheoryData<string> OrdersOfStatusesAndAResume =>
+        [.. Permutations(["s0", "s50", "s100", "r120", "R60"]).Select(order => string.Join(' ', order))];
+
+    /// <summary>The statuses and the resume give the same suspended time in every order, one by one and in one upload.</summary>
+    [Theory]
+    [MemberData(nameof(OrdersOfStatusesAndAResume))]
+    public async Task StatusesAndAResumeEvent_InEveryOrder_SuspendTheTimeUpToTheResume(string arrivals)
+    {
+        using var pump = new Pump(Source.Treatments);
+
+        await pump.ArriveLateAsync(arrivals.Split(' '));
+
+        Text(Joined(Suspending(await pump.SuspensionsAsync()))).Should().Be("0-60");
+
+        await pump.ArriveAsync(300, "s0 s50 s100 r120");
+
+        Text(Joined(Suspending(await pump.SuspensionsAsync()))).Should().Be("0-60");
+    }
+
+    /// <summary>A delivering status that arrives late does not cut a suspension that a resume event ended.</summary>
+    [Theory]
+    [InlineData("1 S0 | 161 R160 | 180 s30 | 181 r60", "0-160")]
+    [InlineData("1 S0 | 161 R160 | 180 s30 r60", "0-160")]
+    [InlineData("1 s0 | 161 R160 | 180 r60", "0-160")]
+    public async Task ALateDeliveringStatus_DoesNotCutASuspensionThatAResumeEventEnded(string arrivals, string expected) =>
+        Text(Suspending(await SpansOfAsync(arrivals))).Should().Be(expected);
+
+    /// <summary>A person's end stays, though a delivering status follows it.</summary>
+    [Fact]
+    public async Task ALateResumeEvent_InsideAStatusSuspensionAPersonEnded_LeavesItsEnd()
+    {
+        using var pump = new Pump(Source.Treatments);
+        await pump.ArriveAsync(1, "s0");
+        await pump.ArriveAsync(161, "r160");
+        await pump.EndByHandAsync(null, at: 120);
+
+        await pump.ArriveAsync(180, "R60");
+
+        Text(await pump.SuspensionsAsync()).Should().Be("0-120");
+    }
+
+    /// <summary>Those of <paramref name="spans"/> that cover time.</summary>
+    private static List<(int Start, int? End)> Suspending(IReadOnlyList<(int Start, int? End)> spans) =>
+        [.. spans.Where(s => s.End != s.Start)];
 
     private static async Task<IReadOnlyList<(int Start, int? End)>> SpansOfAsync(string arrivals)
     {

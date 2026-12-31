@@ -11,8 +11,8 @@ namespace Nocturne.API.Controllers.V4.Platform;
 
 /// <summary>
 /// The web app's page-view beacon. A view is counted against its route id and the UTC day, summed
-/// over every tenant and visitor, and only while the operator has turned page counts on
-/// (<c>Telemetry:PageCounts:Enabled</c>). Nothing about the caller is kept.
+/// over every tenant and visitor, unless the operator turned page counts off
+/// (<c>Telemetry:PageCounts:Enabled</c>) or opted out of usage tracking. Nothing about the caller is kept.
 /// </summary>
 [ApiController]
 [Tags("Platform")]

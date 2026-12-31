@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Nocturne.Core.Contracts.Profiles.Resolvers;
 using Nocturne.Core.Contracts.Repositories;
 using Nocturne.API.Tests.Infrastructure;
 using Nocturne.API.Tests.TestDoubles;
@@ -48,6 +49,7 @@ public class WidgetSummaryServiceStatusTests
     private TrackerInstance[] _running = [];
     private readonly Mock<ICanonicalGlucoseService> _canonical = new();
     private readonly Mock<IPrimaryCgm> _primaryCgm = new();
+    private readonly Mock<ITargetRangeResolver> _targets = new();
 
     [Fact]
     public async Task Trackers_areThoseTheScheduleShowsAtTheirVisibilityNow()
@@ -82,6 +84,30 @@ public class WidgetSummaryServiceStatusTests
 
         summary.Current!.Status.Should().Be(GlucoseStatus.High,
             "the tenant's above-140 rule, not the configured 180 default, bounds the range");
+    }
+
+    [Fact]
+    public async Task Current_belowACriticalRuleInsideTheDefaultRange_isUrgentLow()
+    {
+        SeedThresholdRule("<", 95, AlertRuleSeverity.Critical);
+
+        var summary = await NewService(Reading(90, minutesAgo: 2)).GetSummaryAsync();
+
+        summary.Current!.Status.Should().Be(GlucoseStatus.UrgentLow);
+        summary.Thresholds!.Low.Should().Be(95);
+    }
+
+    [Theory]
+    [InlineData("<=", 95, GlucoseStatus.Low)]
+    [InlineData(">=", 140, GlucoseStatus.High)]
+    public async Task Current_exactlyOnALimitItsRuleIncludes_hasTheStatusOfTheAlert(string @operator, int limit, GlucoseStatus expected)
+    {
+        SeedThresholdRule(@operator, limit, AlertRuleSeverity.Warning);
+
+        var summary = await NewService(Reading(limit, minutesAgo: 2)).GetSummaryAsync();
+
+        summary.Current!.Status.Should().Be(expected);
+        new[] { summary.Thresholds!.Low, summary.Thresholds.High }.Should().Contain(limit);
     }
 
     [Fact]
@@ -183,6 +209,28 @@ public class WidgetSummaryServiceStatusTests
         summary.History.Should().ContainSingle().Which.Status.Should().BeNull();
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task ANewestReadingWithoutAValue_isNoCurrentReading(int hours)
+    {
+        var summary = await NewService(Reading(0, minutesAgo: 1), Reading(110, minutesAgo: 6)).GetSummaryAsync(hours);
+
+        summary.Current.Should().BeNull("an older reading is not the current one, and 0 would show as a low");
+        summary.History.Select(r => r.Sgv).Should().Equal(hours == 0 ? [] : [110]);
+        summary.StaleAfterMills.Should().BePositive();
+    }
+
+    [Fact]
+    public async Task History_leavesOutReadingsWithoutAValue()
+    {
+        var summary = await NewService(Reading(120, minutesAgo: 1), Reading(0, minutesAgo: 6), Reading(110, minutesAgo: 11))
+            .GetSummaryAsync(hours: 1);
+
+        summary.Current!.Sgv.Should().Be(120);
+        summary.History.Select(r => r.Sgv).Should().Equal(110);
+    }
+
     [Fact]
     public async Task History_ofAOneMinuteSensor_coversEveryHourAskedFor()
     {
@@ -243,6 +291,45 @@ public class WidgetSummaryServiceStatusTests
 
         summary.Current.Should().NotBeNull();
         summary.Current!.Status.Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task TheCurrentReadingAlone_isTheOneOfTheSummary(bool primarySends)
+    {
+        if (primarySends)
+        {
+            _canonical.Setup(c => c.GetPrimaryAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new SensorGlucose { Mgdl = 112, Timestamp = DateTime.UtcNow.AddMinutes(-4) });
+        }
+        var service = NewService(Reading(160, minutesAgo: 1));
+
+        var alone = (await service.GetCurrentReadingAsync())!;
+
+        var ofTheSummary = (await service.GetSummaryAsync()).Current!;
+        (alone.Sgv, alone.Mills).Should().Be((ofTheSummary.Sgv, ofTheSummary.Mills));
+        alone.Sgv.Should().Be(primarySends ? 112 : 160);
+    }
+
+    [Fact]
+    public async Task TheCurrentReadingAlone_isNullWithoutAReading() =>
+        (await NewService().GetCurrentReadingAsync()).Should().BeNull();
+
+    [Fact]
+    public async Task TheCurrentReadingAlone_isNullWhenTheNewestHasNoValue() =>
+        (await NewService(Reading(0, minutesAgo: 1)).GetCurrentReadingAsync()).Should().BeNull();
+
+    [Fact]
+    public async Task TheHistoryBeforeThePrimaryReading_leavesOutReadingsWithoutAValue()
+    {
+        _canonical.Setup(c => c.GetPrimaryAsync(It.IsAny<DateTime>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SensorGlucose { Mgdl = 112, Timestamp = DateTime.UtcNow.AddMinutes(-4) });
+
+        var summary = await NewService(Reading(0, minutesAgo: 9), Reading(105, minutesAgo: 14)).GetSummaryAsync(hours: 1);
+
+        summary.Current!.Sgv.Should().Be(112);
+        summary.History.Select(r => r.Sgv).Should().Equal(105);
     }
 
     [Theory]
@@ -453,7 +540,29 @@ public class WidgetSummaryServiceStatusTests
         Mills = DateTimeOffset.UtcNow.AddMinutes(-minutesAgo).ToUnixTimeMilliseconds(),
     };
 
-    private void SeedThresholdRule(string @operator, int value, AlertRuleSeverity severity)
+    [Theory]
+    [InlineData(true, false, 95, GlucoseStatus.Low)]
+    [InlineData(false, false, 80, GlucoseStatus.InRange)]
+    [InlineData(true, true, 80, GlucoseStatus.InRange)]
+    public async Task ARuleBelowTheTarget_readsTheTargetForAMemberWhoReadsTheProfile(
+        bool readsTherapyProfile, bool isShare, double low, GlucoseStatus status)
+    {
+        _time = new FakeTimeProvider(FixedNow);
+        _targets.Setup(t => t.FindBGTargetRangeAsync(FixedNow.ToUnixTimeMilliseconds(), null, It.IsAny<CancellationToken>()))
+            .ReturnsAsync((95d, 140d));
+        SeedThresholdRule("""{"schema_version":2,"operator":"<","value_from":{"fact":"target_low"}}""", AlertRuleSeverity.Warning);
+
+        var summary = await NewService(failingContext: false, isShare, At(90, 1))
+            .GetSummaryAsync(readsTherapyProfile: readsTherapyProfile);
+
+        summary.Thresholds!.Low.Should().Be(low);
+        summary.Current!.Status.Should().Be(status);
+    }
+
+    private void SeedThresholdRule(string @operator, int value, AlertRuleSeverity severity) =>
+        SeedThresholdRule($$"""{"schema_version":2,"operator":"{{@operator}}","value":{{value}}}""", severity);
+
+    private void SeedThresholdRule(string conditionParams, AlertRuleSeverity severity)
     {
         using var db = new NocturneDbContext(_options) { TenantId = _tenantId };
         db.AlertRules.Add(new AlertRuleEntity
@@ -463,7 +572,7 @@ public class WidgetSummaryServiceStatusTests
             Severity = severity,
             IsEnabled = true,
             ConditionType = AlertConditionType.Threshold,
-            ConditionParams = $$"""{"schema_version":2,"operator":"{{@operator}}","value":{{value}}}""",
+            ConditionParams = conditionParams,
         });
         db.SaveChanges();
     }
@@ -505,6 +614,7 @@ public class WidgetSummaryServiceStatusTests
             new GlucoseStatusClassifier(
                 new ConfigurationBuilder().Build(), NullLogger<GlucoseStatusClassifier>.Instance),
             new AlertRepository(contextFactory.Object.AsNocturneFactory()),
+            _targets.Object,
             categoryReadContext.Object,
             _time, NullLogger<WidgetSummaryService>.Instance);
     }

@@ -41,6 +41,18 @@ public class StatisticsTreatmentScopeIntegrationTests(ApiIntegrationTestFixture 
     }
 
     [Fact]
+    public async Task The_root_page_shows_the_latest_entry_to_a_token_that_reads_glucose_alone()
+    {
+        await SeedGlucoseAndTreatmentsAsync();
+        using var glucose = await CreateTokenClientAsync(Scope.GlucoseRead);
+        using var food = await CreateTokenClientAsync(Scope.FoodRead);
+        ClearCaches();
+
+        Absent(await glucose.GetFromJsonAsync<JsonElement>("/"), "latest_entry").Should().BeFalse();
+        Absent(await food.GetFromJsonAsync<JsonElement>("/"), "latest_entry").Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Token_with_treatments_read_still_reads_treatment_fields()
     {
         await SeedGlucoseAndTreatmentsAsync();
@@ -158,16 +170,7 @@ public class StatisticsTreatmentScopeIntegrationTests(ApiIntegrationTestFixture 
     private async Task<HttpClient> CreateTokenClientAsync(params string[] scopes)
     {
         await using var conn = await OpenPostgresAsync();
-        var tenantId = await AuthTestHelpers.GetTenantIdAsync(conn);
-        var (subjectId, _) = await AuthTestHelpers.SeedAuthenticatedSubjectAsync(conn, tenantId, "Statistics scope member");
-        var accessToken = await AuthTestHelpers.IssueSessionTokenAsync(Fixture, subjectId);
-
-        using var member = AuthTestHelpers.CreateAuthenticatedSubjectClient(Fixture, accessToken);
-        var response = await member.PostAsJsonAsync("/api/auth/direct-grants", new { label = "statistics-scope", scopes });
-        var body = await response.Content.ReadAsStringAsync();
-        response.IsSuccessStatusCode.Should().BeTrue(body);
-        var token = JsonSerializer.Deserialize<JsonElement>(body).GetProperty("token").GetString()!;
-        return AuthTestHelpers.CreateBearerClient(Fixture, token);
+        return await AuthTestHelpers.CreateTokenClientAsync(Fixture, conn, "Statistics scope member", scopes);
     }
 
     private static bool Absent(JsonElement element, string property) =>

@@ -17,7 +17,7 @@ namespace Nocturne.Infrastructure.Data.Repositories.Health;
 public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     : HealthSeriesRepository<TModel, TEntity>, IObservedHealthSeriesRepository<TModel>
     where TModel : class, IProcessableDocument
-    where TEntity : class, IOriginalIdentified, ITenantScoped, ISoftDeletable, ISyncDedupable, IObservationTimestamped
+    where TEntity : class, IOriginalIdentified, ITenantScoped, ISoftDeletable, ISyncDedupable, ISystemTimestamped, IObservationTimestamped, IPersonEditedEntity
 {
     protected ObservedHealthSeriesRepository(
         INocturneDbContextFactory contexts, TimeProvider time, IRecordChangePublisher? changes = null)
@@ -30,18 +30,26 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     {
     }
 
+    protected sealed override long RecencyMillsOf(TEntity entity) => entity.Timestamp.ToMills();
+
     protected sealed override IOrderedQueryable<TEntity> NewestFirst(IQueryable<TEntity> query) =>
         query.OrderByDescending(e => e.Timestamp).ThenByDescending(e => e.Id);
 
     protected sealed override IQueryable<TEntity> ObservedIn(IQueryable<TEntity> query, DateTime from, DateTime to) =>
         query.Where(e => e.Timestamp >= from && e.Timestamp < to);
 
+    /// <summary>The rows whose source owns their day. A series that no day rule covers hides nothing.</summary>
+    protected virtual IQueryable<TEntity> WithoutHidden(IQueryable<TEntity> query, HiddenSourceSpans hidden) =>
+        hidden.Sources.Count == 0
+            ? query
+            : throw new NotSupportedException($"No day of {typeof(TModel).Name} belongs to one source.");
+
     /// <inheritdoc />
     public async Task<bool> AnyObservedInAsync(
         DateTime from, DateTime to, HiddenSourceSpans hidden, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
-        return await ObservedIn(Set(lease.Context).AsNoTracking(), from, to).ExceptHidden(hidden).AnyAsync(ct);
+        return await WithoutHidden(ObservedIn(Set(lease.Context).AsNoTracking(), from, to), hidden).AnyAsync(ct);
     }
 
     /// <inheritdoc />
@@ -59,7 +67,7 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
         async Task<List<TEntity>> ReadAsync(HistoryReadWindow.TimePage page)
         {
             await using var lease = await OpenAsync(ct);
-            var rows = Set(lease.Context).AsNoTracking().InWindow(page.From, page.To).ExceptHidden(hidden);
+            var rows = WithoutHidden(Set(lease.Context).AsNoTracking().InWindow(page.From, page.To), hidden);
             return await (page.Descending ? NewestFirst(rows) : rows.OrderBy(e => e.Timestamp).ThenBy(e => e.Id))
                 .Skip(page.Offset)
                 .Take(page.Limit)
@@ -68,15 +76,20 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     }
 
     /// <inheritdoc />
+    public async Task<int> CountInWindowAsync(
+        DateTime? from, DateTime? to, HiddenSourceSpans hidden, CancellationToken ct = default)
+    {
+        await using var lease = await OpenAsync(ct);
+        return await WithoutHidden(Set(lease.Context).AsNoTracking().InWindow(from, to), hidden).CountAsync(ct);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<TModel>> GetByDateRangeAsync(
         DateTime from, DateTime to, int? count, int skip, HiddenSourceSpans hidden, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
         var db = lease.Context;
-        var query = Set(db)
-            .AsNoTracking()
-            .Where(e => e.Timestamp >= from && e.Timestamp < to)
-            .ExceptHidden(hidden)
+        var query = WithoutHidden(ObservedIn(Set(db).AsNoTracking(), from, to), hidden)
             .OrderBy(e => e.Timestamp)
             .Skip(skip);
 
@@ -91,10 +104,14 @@ public abstract class ObservedHealthSeriesRepository<TModel, TEntity>
     public async Task<DateTime?> GetLatestTimestampAsync(string source, DateTime notAfter, CancellationToken ct = default)
     {
         await using var lease = await OpenAsync(ct);
-        var db = lease.Context;
-        return await Set(db)
-            .AsNoTracking()
-            .Where(e => e.DataSource == source && e.Timestamp <= notAfter)
-            .MaxAsync(e => (DateTime?)e.Timestamp, ct);
+        var rows = Set(lease.Context).AsNoTracking().Where(e => e.DataSource == source);
+        return await rows
+                .Where(e => e.Timestamp <= notAfter)
+                .Where(PersonEdits.IsMoved<TEntity>(false))
+                .MaxAsync(e => (DateTime?)e.Timestamp, ct)
+            // A person moved every record of the source, which had each at the latest when it was stored.
+            ?? await rows
+                .Where(PersonEdits.IsMoved<TEntity>(true))
+                .MinAsync(e => (DateTime?)(e.Timestamp < e.SysCreatedAt ? e.Timestamp : e.SysCreatedAt), ct);
     }
 }

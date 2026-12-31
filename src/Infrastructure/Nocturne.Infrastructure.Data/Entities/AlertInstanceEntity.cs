@@ -96,16 +96,17 @@ public class AlertInstanceEntity : ITenantScoped
 
     /// <summary>
     /// Why the re-notification at <see cref="RenotifiedAt"/> was sent, one of
-    /// <see cref="AlertRenotifyCauses"/>, which an owed rerun's payload carries. Null until the first.
+    /// <see cref="AlertRenotifyCauses"/>, which an owed rerun's payload carries. Null until the first. While
+    /// <see cref="SuppressionReason"/> holds one back, the level and the cause are already that one's.
     /// </summary>
     [Column("renotify_cause")]
     [MaxLength(16)]
     public string? RenotifyCause { get; set; }
 
     /// <summary>
-    /// The Do Not Disturb scope that silenced the opening (<c>dnd:lows</c>, <c>dnd:highs</c> or
-    /// <c>dnd:all</c>), while nothing has been sent for the instance. Null once a re-notification is
-    /// recorded, and on an instance that was never silenced.
+    /// The Do Not Disturb scope (<c>dnd:lows</c>, <c>dnd:highs</c> or <c>dnd:all</c>) that holds back a
+    /// send of the instance: its opening, or the one due when a snooze, a silence or an acknowledgement
+    /// ended. Null once a send is recorded, and while none is held back.
     /// </summary>
     [Column("suppression_reason")]
     [MaxLength(32)]

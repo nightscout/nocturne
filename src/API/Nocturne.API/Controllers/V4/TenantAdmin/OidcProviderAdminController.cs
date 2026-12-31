@@ -63,6 +63,9 @@ public class OidcProviderAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Create([FromBody] CreateOidcProviderRequest request)
     {
+        if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
+            return Challenge();
+
         if (RefuseWhileConfigManaged() is { } refusal) return refusal;
 
         var provider = new OidcProvider
@@ -77,7 +80,6 @@ public class OidcProviderAdminController : ControllerBase
             ClientSecret = request.ClientSecret,
             // Null scopes are filled with the protocol's defaults by the provider service.
             Scopes = request.Scopes ?? [],
-            ClaimMappings = request.ClaimMappings ?? new(),
             DefaultRoles = request.DefaultRoles ?? ["readable"],
             IsEnabled = request.IsEnabled,
             DisplayOrder = request.DisplayOrder,
@@ -116,6 +118,9 @@ public class OidcProviderAdminController : ControllerBase
     public async Task<IActionResult> Update(
         Guid id, [FromBody] UpdateOidcProviderRequest request, [FromQuery] bool force = false)
     {
+        if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
+            return Challenge();
+
         if (RefuseWhileConfigManaged() is { } refusal) return refusal;
 
         var existing = await _providerService.GetProviderByIdAsync(id);
@@ -135,18 +140,29 @@ public class OidcProviderAdminController : ControllerBase
             if (conflict is not null) return conflict;
         }
 
+        var sameIssuer = string.Equals(
+            OidcIssuer.Stored(existing.IssuerUrl), OidcIssuer.Stored(request.IssuerUrl), StringComparison.OrdinalIgnoreCase);
+        if ((existing.ClientSecretUnreadable || !string.IsNullOrEmpty(existing.ClientSecret))
+            && string.IsNullOrEmpty(request.ClientSecret)
+            && !request.RemoveClientSecret
+            && !(sameIssuer && TokenEndpoint(existing.ProviderType, existing.OAuth2) == TokenEndpoint(request.ProviderType, request.OAuth2)))
+        {
+            return this.ProblemWithCode(
+                "client_secret_required",
+                "The issuer or the token endpoint changed, so the client secret must be given again.",
+                StatusCodes.Status400BadRequest,
+                "Bad Request");
+        }
+
         existing.Name = request.Name;
         existing.ProviderType = request.ProviderType;
         existing.OAuth2 = request.OAuth2;
         existing.Apple = request.Apple;
-        var sameIssuer = string.Equals(
-            OidcIssuer.Stored(existing.IssuerUrl), OidcIssuer.Stored(request.IssuerUrl), StringComparison.OrdinalIgnoreCase);
         existing.IssuerUrl = request.IssuerUrl;
         existing.ClientId = request.ClientId;
-        if (request.ClientSecret is not null || request.RemoveClientSecret)
-            existing.ClientSecret = request.ClientSecret;
+        // Null leaves the stored secret as it is, which another save may have replaced since the read.
+        existing.ClientSecret = request.ClientSecret;
         existing.Scopes = request.Scopes ?? existing.Scopes;
-        existing.ClaimMappings = request.ClaimMappings ?? existing.ClaimMappings;
         existing.DefaultRoles = request.DefaultRoles ?? existing.DefaultRoles;
         existing.IsEnabled = request.IsEnabled;
         existing.DisplayOrder = request.DisplayOrder;
@@ -159,6 +175,10 @@ public class OidcProviderAdminController : ControllerBase
         var updated = await _providerService.UpdateProviderAsync(existing, request.RemoveClientSecret);
         return updated is null ? NotFound() : Ok(OidcProviderResponse.FromDomain(updated));
     }
+
+    /// <summary>The token endpoint a provider is given by its settings; empty when its issuer publishes it.</summary>
+    private static string TokenEndpoint(OidcProviderType type, OAuth2ProviderSettings? settings) =>
+        type == OidcProviderType.OAuth2 ? settings?.TokenEndpoint?.Trim().ToLowerInvariant() ?? "" : "";
 
     [HttpDelete("{id:guid}")]
     [RemoteCommand(Invalidates = ["GetAll"])]
@@ -187,6 +207,9 @@ public class OidcProviderAdminController : ControllerBase
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<IActionResult> Enable(Guid id)
     {
+        if (await HttpContext.IsCallerInactiveAsync(HttpContext.RequestAborted))
+            return Challenge();
+
         if (RefuseWhileConfigManaged() is { } refusal) return refusal;
 
         var enabled = await _providerService.EnableProviderAsync(id);
@@ -215,7 +238,6 @@ public class OidcProviderAdminController : ControllerBase
 
     /// <inheritdoc cref="IOidcProviderService.TestProviderAsync"/>
     [HttpPost("{id:guid}/test")]
-    [RemoteCommand]
     [ProducesResponseType(typeof(OidcProviderTestResult), StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     public async Task<IActionResult> TestExisting(Guid id)
@@ -368,7 +390,6 @@ public record CreateOidcProviderRequest(
     string ClientId,
     string? ClientSecret = null,
     List<string>? Scopes = null,
-    Dictionary<string, string>? ClaimMappings = null,
     List<string>? DefaultRoles = null,
     bool IsEnabled = true,
     int DisplayOrder = 0,
@@ -387,7 +408,6 @@ public record CreateOidcProviderRequest(
 /// <param name="ClientId">The ID the provider gave this app. For Apple, the Services ID.</param>
 /// <param name="ClientSecret">The secret the provider gave this app; for Apple, the <c>.p8</c> private key. Null keeps the stored one.</param>
 /// <param name="Scopes">The OAuth2 scopes a sign-in asks the provider for. Null keeps the stored ones.</param>
-/// <param name="ClaimMappings">Kept with the provider and returned with it; a sign-in does not read them. Null keeps the stored ones.</param>
 /// <param name="DefaultRoles">The roles a new user from this provider gets. Null keeps the stored ones.</param>
 /// <param name="IsEnabled">Whether people can sign in through the provider; true when left out.</param>
 /// <param name="DisplayOrder">The provider's place on the sign-in page, lowest first; 0 when left out.</param>
@@ -416,7 +436,6 @@ public record UpdateOidcProviderRequest(
     string ClientId,
     string? ClientSecret = null,
     List<string>? Scopes = null,
-    Dictionary<string, string>? ClaimMappings = null,
     List<string>? DefaultRoles = null,
     bool IsEnabled = true,
     int DisplayOrder = 0,
@@ -437,7 +456,6 @@ public record UpdateOidcProviderRequest(
 /// <param name="ClientId">The ID the provider gave this app. For Apple, the Services ID.</param>
 /// <param name="HasSecret">Whether a client secret is stored. The secret itself is never returned.</param>
 /// <param name="Scopes">The OAuth2 scopes a sign-in asks the provider for.</param>
-/// <param name="ClaimMappings">Kept with the provider; a sign-in does not read them.</param>
 /// <param name="DefaultRoles">The roles a new user from this provider gets.</param>
 /// <param name="IsEnabled">Whether people can sign in through the provider.</param>
 /// <param name="DisplayOrder">The provider's place on the sign-in page, lowest first.</param>
@@ -461,7 +479,6 @@ public record OidcProviderResponse(
     string ClientId,
     bool HasSecret,
     List<string> Scopes,
-    Dictionary<string, string> ClaimMappings,
     List<string> DefaultRoles,
     bool IsEnabled,
     int DisplayOrder,
@@ -480,7 +497,6 @@ public record OidcProviderResponse(
         p.ClientId,
         HasSecret: !string.IsNullOrEmpty(p.ClientSecret) || p.ClientSecretUnreadable,
         p.Scopes,
-        p.ClaimMappings,
         p.DefaultRoles,
         p.IsEnabled,
         p.DisplayOrder,

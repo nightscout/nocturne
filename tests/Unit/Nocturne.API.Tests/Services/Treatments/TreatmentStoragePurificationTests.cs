@@ -4,6 +4,7 @@ using Moq;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.ConnectorPublishing;
 using Nocturne.API.Services.Legacy;
+using Nocturne.API.Services.ProfileActivations;
 using Nocturne.API.Services.Treatments;
 using Nocturne.API.Services.V4;
 using Nocturne.API.Tests.Services.ConnectorPublishing;
@@ -89,7 +90,9 @@ public class TreatmentStoragePurificationTests
             Mock.Of<IBasalInjectionRepository>(),
             Mock.Of<IPatientInsulinRepository>(),
             Mock.Of<IBasalRateResolver>(),
+            new ScheduleConvention(),
             Mock.Of<IPatientDeviceStamper>(),
+            TestAuditHorizon.NeverPurged(),
             new AuditContext(),
             new PublishSkipTally(),
             new SettableTenantAccessor(),

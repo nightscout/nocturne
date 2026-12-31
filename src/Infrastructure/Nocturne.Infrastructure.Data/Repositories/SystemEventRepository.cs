@@ -133,20 +133,26 @@ public class SystemEventRepository : ISystemEventRepository
     public async Task<int> UpdateStoredAsync(
         IEnumerable<SystemEvent> events,
         CancellationToken cancellationToken = default)
-        => (await SaveBatchAsync(events.ToList(), insertMissing: false, cancellationToken)).Count;
+        => (await StoreRefusal.LeaveOutClampRefusalsAsync(
+            events.ToList(), async batch => await SaveBatchAsync(batch, insertMissing: false, cancellationToken))).Count;
 
     /// <summary>
     /// Upserts <paramref name="events"/> by <c>OriginalId</c> with one save, leaving the rows a save
     /// per event in input order would: a repeated <c>OriginalId</c> updates the row its first
-    /// occurrence inserted.
+    /// occurrence inserted. One that would move a row the history clamp hides into the window is left out
+    /// (<see cref="StoreRefusal.LeaveOutClampRefusalsAsync{T}"/>).
     /// </summary>
-    private async Task<List<SystemEvent>> UpsertBatchAsync(
+    private async Task<IReadOnlyList<SystemEvent>> UpsertBatchAsync(
+        IReadOnlyList<SystemEvent> events,
+        CancellationToken cancellationToken) =>
+        events.Count == 0
+            ? []
+            : await StoreRefusal.LeaveOutClampRefusalsAsync(events, batch => UpsertRacingAsync(batch, cancellationToken));
+
+    private async Task<IReadOnlyList<SystemEvent>> UpsertRacingAsync(
         IReadOnlyList<SystemEvent> events,
         CancellationToken cancellationToken)
     {
-        if (events.Count == 0)
-            return [];
-
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -191,6 +197,8 @@ public class SystemEventRepository : ISystemEventRepository
             if (hasOriginalId && existingByOriginalId.TryGetValue(systemEvent.OriginalId!, out var entity))
             {
                 entity.UpsertKeepingSyncKey(() => SystemEventMapper.UpdateEntity(entity, systemEvent));
+                if (hidden.Contains(entity))
+                    HistoryClampRefusalException.ThrowIfRefused(db, entity.Mills);
             }
             else if (!insertMissing)
             {
@@ -210,7 +218,7 @@ public class SystemEventRepository : ISystemEventRepository
         await db.WriteWithHistoryClampLiftedAsync(async token => await db.SaveChangesAsync(token), cancellationToken);
 
         return written.Select(w => w.Hidden
-            ? SystemEventMapper.ToDomainModel(w.Row, createdAt: w.Sent.CreatedAt)
+            ? SystemEventMapper.ToDomainModel(w.Row, createdAt: w.Sent.CreatedAt, source: w.Sent.Source)
             : SystemEventMapper.ToDomainModel(w.Row)).ToList();
     }
 
@@ -218,9 +226,9 @@ public class SystemEventRepository : ISystemEventRepository
     /// The rows of <paramref name="originalIds"/> the unique <c>(tenant, original_id)</c> index holds that
     /// a history-clamped writer cannot see, tracked for the update the writer's event makes of them. The
     /// index spans the whole tenant, so an insert beside one fails with 23505 however the clamp reads. The
-    /// event overwrites every field the answer carries, so the answer is the writer's own event
-    /// (<see cref="SystemEventMapper.ToDomainModel(SystemEventEntity, DateTime?)"/>) and reveals nothing the
-    /// clamp hides.
+    /// event overwrites every field the answer carries but the source and the creation time, which are answered as
+    /// sent (<see cref="SystemEventMapper.ToDomainModel(SystemEventEntity, DateTime?, string?)"/>), so the answer
+    /// reveals nothing the clamp hides.
     /// </summary>
     private static async Task<List<SystemEventEntity>> HiddenRowsAsync(
         NocturneDbContext db,
@@ -268,6 +276,21 @@ public class SystemEventRepository : ISystemEventRepository
         db.SystemEvents.Remove(entity);
         var result = await db.SaveChangesAsync(cancellationToken);
         return result > 0;
+    }
+
+    /// <inheritdoc />
+    public async Task<int> DeleteFromSourceAsync(
+        string source,
+        IReadOnlyCollection<string> originalIds,
+        CancellationToken cancellationToken = default)
+    {
+        if (originalIds.Count == 0)
+            return 0;
+
+        await using var db = await _contexts.CreateAsync(cancellationToken);
+        return await db.SystemEvents
+            .Where(e => e.Source == source && originalIds.Contains(e.OriginalId!))
+            .ExecuteDeleteAsync(cancellationToken);
     }
 
     /// <summary>

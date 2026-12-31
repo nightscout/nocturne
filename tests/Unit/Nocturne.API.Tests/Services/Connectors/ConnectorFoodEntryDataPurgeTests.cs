@@ -1,7 +1,9 @@
+using Nocturne.API.Tests.TestDoubles;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Nocturne.API.Services;
 using Nocturne.API.Services.Audit;
 using Nocturne.API.Services.Connectors;
 using Nocturne.API.Services.Demo;
@@ -82,7 +84,7 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
         return new DataSourceService(
             data, data,
             new DemoDataPurgeRepository(_context.AsFactory(), _clock, Mock.Of<IServiceScopeFactory>(), Mock.Of<IStatusOverrideKeeper>()),
-            _configurations,
+            PurgingTreatments.Service, _configurations,
             Mock.Of<ISensorGlucoseRepository>(), Mock.Of<IMeterGlucoseRepository>(), Mock.Of<ICalibrationRepository>(),
             Mock.Of<ITherapySettingsRepository>(),
             Mock.Of<IRemoteControlRegistrationPurge>(), audit, Mock.Of<IConnectorConfigurationService>(),
@@ -91,7 +93,7 @@ public sealed class ConnectorFoodEntryDataPurgeTests : IDisposable
                 new MyFitnessPalFoodEntryDataPurge(_entries, foodEntries, _configurations, owners.Object, tenant),
                 new ConnectorFoodEntryDataPurge<GlookoConnectorConfiguration>(_entries, foodEntries, owners.Object, tenant),
             ],
-            _clock, NullLogger<DataSourceService>.Instance);
+            new TenantRunGuard(), tenant, _clock, NullLogger<DataSourceService>.Instance);
     }
 
     private static ConnectorFoodEntryImport Rice(

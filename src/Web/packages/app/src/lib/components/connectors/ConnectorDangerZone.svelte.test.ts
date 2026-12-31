@@ -65,6 +65,21 @@ describe("ConnectorDangerZone", () => {
     pageState.data = { effectivePermissions: ["tenant.settings"] };
   });
 
+  it("is where the link of the connector form goes", async () => {
+    await render(ConnectorDangerZone, {
+      props: {
+        connectorId: "librelinkup",
+        displayName: "LibreLinkUp",
+        hasExistingConfig: true,
+        hasData: true,
+        dataSummary: null,
+      },
+    });
+
+    const target = document.getElementById("connector-danger-zone");
+    expect(target?.textContent).toContain("Delete synced data");
+  });
+
   it("deletes synced data without allowing re-import by default", async () => {
     await attemptDeleteData();
 
@@ -324,7 +339,7 @@ describe("ConnectorDangerZone", () => {
     await attemptDeleteData();
 
     await expect
-      .element(page.getByText(/An import is in progress for this connector/))
+      .element(page.getByText(/An import or a delete is in progress for this connector/))
       .toBeInTheDocument();
   });
 });

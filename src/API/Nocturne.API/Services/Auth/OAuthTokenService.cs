@@ -88,6 +88,7 @@ public class OAuthTokenService : IOAuthTokenService
                 codeChallenge,
                 UtcNow.Add(AuthorizationCodeLifetime),
                 limitTo24Hours),
+            UtcNow,
             ct);
 
         _logger.LogDebug(
@@ -111,9 +112,9 @@ public class OAuthTokenService : IOAuthTokenService
     {
         var codeHash = _jwtService.HashRefreshToken(code);
 
-        // Claimed before anything else is checked, so a racing exchange of the same code fails here
-        // rather than after both have passed the checks.
-        if (!await _tokens.TryClaimAuthorizationCodeAsync(codeHash, UtcNow, ct))
+        var authCode = await _tokens.FindAuthorizationCodeAsync(codeHash, ct);
+
+        if (authCode is not { RedeemedAt: null } || authCode.ExpiresAt <= UtcNow)
         {
             // Unknown, expired and already-redeemed are one error: RFC 6749 Section 5.2 maps all
             // three to invalid_grant, and a single message tells a caller nothing about which code
@@ -123,18 +124,10 @@ public class OAuthTokenService : IOAuthTokenService
             return InvalidAuthorizationCodeFailure();
         }
 
-        var authCode = await _tokens.FindAuthorizationCodeAsync(codeHash, ct);
-
-        if (authCode == null)
-        {
-            // The row was claimed a moment ago, so this only happens if it was deleted meanwhile.
-            _logger.LogWarning("Authorization code exchange failed: claimed code no longer readable");
-            return InvalidAuthorizationCodeFailure();
-        }
-
         // Verify client_id matches
         if (authCode.ClientId != clientId)
         {
+            await _tokens.ExpireAuthorizationCodeAsync(codeHash, UtcNow, ct);
             _logger.LogWarning("Authorization code exchange failed: client_id mismatch");
             return OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "Client ID does not match.");
         }
@@ -142,6 +135,7 @@ public class OAuthTokenService : IOAuthTokenService
         // Verify redirect_uri matches
         if (authCode.RedirectUri != redirectUri)
         {
+            await _tokens.ExpireAuthorizationCodeAsync(codeHash, UtcNow, ct);
             _logger.LogWarning("Authorization code exchange failed: redirect_uri mismatch");
             return OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "Redirect URI does not match.");
         }
@@ -149,8 +143,17 @@ public class OAuthTokenService : IOAuthTokenService
         // Validate PKCE
         if (!PkceValidator.ValidateCodeChallenge(codeVerifier, authCode.CodeChallenge))
         {
+            await _tokens.ExpireAuthorizationCodeAsync(codeHash, UtcNow, ct);
             _logger.LogWarning("Authorization code exchange failed: PKCE validation failed");
             return OAuthTokenResult.Fail(OAuthErrorCode.InvalidGrant, "PKCE code_verifier validation failed.");
+        }
+
+        // Of exchanges that passed the checks at the same time, one claims the code. A code that failed
+        // them is not claimed: it gave no tokens, so presenting it again is no replay.
+        if (!await _tokens.TryClaimAuthorizationCodeAsync(codeHash, UtcNow, ct))
+        {
+            await RevokeGrantOnCodeReplayAsync(codeHash, ct);
+            return InvalidAuthorizationCodeFailure();
         }
 
         var subject = await _subjectService.GetSubjectByIdAsync(authCode.SubjectId);
@@ -183,7 +186,7 @@ public class OAuthTokenService : IOAuthTokenService
     }
 
     /// <summary>
-    /// Handles a failed claim on an authorization code. When the code exists and was already
+    /// Handles an authorization code that cannot be claimed. When the code exists and was already
     /// redeemed, the exchange is a replay: whoever holds the code is racing the legitimate client or
     /// replaying a stolen one, and the tokens issued from the first redemption can no longer be
     /// trusted, so the grant behind them is revoked. An unknown or merely expired code is nothing to
@@ -312,7 +315,7 @@ public class OAuthTokenService : IOAuthTokenService
         {
             Id = subject.Id,
             Name = subject.Name,
-            Email = subject.Email,
+            Email = OwnIdentityReads.Allowed(scopes) ? subject.Email : null,
         };
 
         var roles = await _subjectService.GetSubjectRolesAsync(subject.Id);
@@ -423,9 +426,14 @@ public class OAuthTokenService : IOAuthTokenService
 
         if (!await _tokens.RevokeRefreshTokenAsync(refreshToken.Id, UtcNow, ct))
         {
+            var standing = await _tokens.JudgeRefreshTokenAsync(refreshToken.Id, ReuseGrace, UtcNow, ct);
+
             // The client signing out holds a retired token, so another party holds the live one.
-            if (await _tokens.JudgeRefreshTokenAsync(refreshToken.Id, ReuseGrace, UtcNow, ct) != RefreshTokenStanding.Retired)
+            if (standing != RefreshTokenStanding.Retired)
             {
+                // Its replacement was used and stays signed in, but the phone that signs out must get no more pushes.
+                if (standing != RefreshTokenStanding.SignedOut)
+                    await _tokens.RemovePushTokensAsync(refreshToken.TenantId, refreshToken.GrantId, ct);
                 return false;
             }
 
@@ -439,8 +447,8 @@ public class OAuthTokenService : IOAuthTokenService
     }
 
     /// <summary>
-    /// Blocklists <paramref name="token"/> by its <c>jti</c> if it is a valid access-token JWT.
-    /// Returns whether it was. The blocklist entry lives only as long as the token would have,
+    /// Blocklists <paramref name="token"/> by its <c>jti</c> if it is a valid access-token JWT, and removes the push
+    /// tokens of its grant. Returns whether it was. The blocklist entry lives only as long as the token would have,
     /// which is all a stateless token needs.
     /// </summary>
     private async Task<bool> RevokeAsAccessTokenAsync(string token, CancellationToken ct)
@@ -464,6 +472,11 @@ public class OAuthTokenService : IOAuthTokenService
 
         var remainingLifetime = claims.ExpiresAt - _timeProvider.GetUtcNow();
         await _revocationCache.RevokeAsync(claims.JwtId, remainingLifetime, ct);
+
+        // After the blocklist, which a registration reads while it holds the grant: one that did not see it is
+        // removed here.
+        if (claims is { GrantId: { } grantId, TenantId: { } tenantId })
+            await _tokens.RemovePushTokensAsync(tenantId, grantId, ct);
 
         _logger.LogInformation(
             "OAuthAudit: {Event} jti={Jti} grant_id={GrantId}",

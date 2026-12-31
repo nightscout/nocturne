@@ -21,6 +21,9 @@ public interface IV4TreatmentWrites
     /// <summary>Says the foods of a carb intake were written, which no repository reports.</summary>
     void FoodsWritten(Guid carbIntakeId);
 
+    /// <summary>Says the site of a device event was written, which no repository reports with its event.</summary>
+    void SiteWritten(Guid deviceEventId);
+
     /// <summary>Ends what <see cref="Begin"/> started and sends what was kept. An upstream that is slow or gone holds it only shortly.</summary>
     Task EndAsync();
 }

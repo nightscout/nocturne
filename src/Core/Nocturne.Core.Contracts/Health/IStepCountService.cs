@@ -31,6 +31,21 @@ public interface IStepCountService
         CancellationToken cancellationToken = default
     );
 
+    /// <summary>
+    /// The number of records in <c>[from, to]</c>, a <see langword="null"/> bound being none: of every source when
+    /// <paramref name="everySource"/> is set, else those <see cref="GetStepCountsAsync"/> reads.
+    /// </summary>
+    Task<int> CountStepCountsAsync(DateTime? from, DateTime? to, bool everySource, CancellationToken cancellationToken = default);
+
+    /// <summary><see cref="GetStepCountsByDateRangeAsync"/> with the records of every source, as <see cref="GetStoredStepCountsAsync"/>.</summary>
+    Task<IEnumerable<StepCount>> GetStoredStepCountsByDateRangeAsync(
+        DateTime from,
+        DateTime to,
+        int count,
+        int skip,
+        CancellationToken cancellationToken = default
+    );
+
     /// <returns>
     /// The step count records from <paramref name="from"/> (inclusive) to <paramref name="to"/>
     /// (exclusive), ordered by timestamp ascending; every one of them when <paramref name="count"/> is
@@ -84,4 +99,11 @@ public interface IStepCountService
     /// </summary>
     /// <returns>True if deleted successfully, false otherwise</returns>
     Task<bool> DeleteStepCountAsync(string id, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Soft-deletes the live step counts of <paramref name="source"/> under <paramref name="ids"/>, which it deleted, as a
+    /// system delete, so a later sync may store them again.
+    /// </summary>
+    /// <returns>How many were deleted.</returns>
+    Task<int> WithdrawAsync(string source, IReadOnlyCollection<string> ids, CancellationToken cancellationToken = default);
 }

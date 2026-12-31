@@ -28,6 +28,7 @@ data:
     # The newlines at the end of a password, which a secret made from a file has,
     # are not part of it: the API's connection string cannot keep them. The shell
     # drops them here, and the API and the web app drop them too.
+    PGPASSWORD="$(printf %s "$PGPASSWORD")"
     MIGRATOR_PASSWORD="$(printf %s "${MIGRATOR_PASSWORD:-}")"
     APP_PASSWORD="$(printf %s "${APP_PASSWORD:-}")"
     WEB_PASSWORD="$(printf %s "${WEB_PASSWORD:-}")"
@@ -45,16 +46,17 @@ data:
 
     echo "Running Nocturne role bootstrap against ${PGHOST}:${PGPORT}/${PGDATABASE} as ${PGUSER}"
 
-    # Pass role names and passwords to psql as -v variables, never interpolated into SQL
-    # text, and never written to disk. files/bootstrap-roles.sql explains how
-    # they reach the DO block and why nothing it runs echoes them back. -X
-    # skips any psqlrc, which could otherwise turn on ECHO and print them.
+    # psql reads the passwords from its environment with \getenv: they are on
+    # no command line, in no SQL text and never written to disk.
+    # files/bootstrap-roles.sql explains how they and the role names reach the
+    # DO block and why nothing it runs echoes them back. -X skips any psqlrc,
+    # which could otherwise turn on ECHO and print them.
     exec psql -X -v ON_ERROR_STOP=1 \
       -v migrator_role="$MIGRATOR_ROLE" \
       -v app_role="$APP_ROLE" \
       -v web_role="$WEB_ROLE" \
-      -v migrator_password="$MIGRATOR_PASSWORD" \
-      -v app_password="$APP_PASSWORD" \
-      -v web_password="$WEB_PASSWORD" \
+      -c '\getenv migrator_password MIGRATOR_PASSWORD' \
+      -c '\getenv app_password APP_PASSWORD' \
+      -c '\getenv web_password WEB_PASSWORD' \
       -f /scripts/bootstrap-roles.sql
 {{- end }}

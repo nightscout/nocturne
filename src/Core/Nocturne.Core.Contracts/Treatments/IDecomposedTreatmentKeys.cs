@@ -15,6 +15,13 @@ public interface IDecomposedTreatmentKeys : IWriteBackSentRecords
     Task<HeldLegacyIds> GetHeldLegacyIdsAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
 
     /// <summary>
+    /// The ids among <paramref name="legacyIds"/> of treatments a person deleted after a write had replaced a row of them,
+    /// as a change of the event type does: no row is live, and the system deleted one, each of them before the person
+    /// did. A row it deleted after that is another part, whose own table says whether it may be sent again.
+    /// </summary>
+    Task<IReadOnlySet<string>> GetDeletedAfterReplacedAsync(IReadOnlyCollection<string> legacyIds, CancellationToken ct = default);
+
+    /// <summary>
     /// The rows that hold each of <paramref name="legacyIds"/> against a re-upload, as
     /// <see cref="GetHeldLegacyIdsAsync"/> finds them, each with the client ids it keeps.
     /// </summary>
@@ -188,10 +195,13 @@ public sealed record StoredTreatmentRecords(IReadOnlyList<Models.V4.IV4Record> R
 /// <summary>
 /// A live row a treatment was decomposed into, as the model type its table is served as, with the sync key
 /// <c>(data_source, sync_identifier)</c> it is stored under; <paramref name="SyncIdentifier"/> is null for a
-/// table that keeps none.
+/// table that keeps none. <paramref name="IsExtendedBolus"/> marks the extended part of a Combo Bolus
+/// (<see cref="Nocturne.Core.Models.V4.TempBasal.ExtendedBolusRate"/>), <paramref name="IsUploadedCalculation"/> a
+/// calculation that is no pump connector's (<see cref="TreatmentUploadedEventType.For(Nocturne.Core.Models.V4.BolusCalculation, Nocturne.Core.Models.V4.Bolus?)"/>).
 /// </summary>
 public sealed record StoredGroupRow(
-    Type Model, string LegacyId, Guid? CorrelationId, string? DataSource, string? SyncIdentifier);
+    Type Model, string LegacyId, Guid? CorrelationId, string? DataSource, string? SyncIdentifier, bool IsExtendedBolus = false,
+    bool IsUploadedCalculation = false);
 
 /// <summary>A treatment delivered under <paramref name="ClientId"/> with its own <paramref name="Id"/>.</summary>
 public sealed record ClientIdEquivalent(string ClientId, string Id, long Mills);

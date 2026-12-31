@@ -320,6 +320,24 @@ public class TeamStaffPostgresTests(TeamStaffPostgresTests.Database database)
         (await StoredInviteAsync(invite)).UseCount.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(false, TeamInviteRefusal.RemovedSince)]
+    [InlineData(true, null)]
+    public async Task A_staff_invite_made_before_the_person_was_removed_does_not_take_them_again(bool left, TeamInviteRefusal? refusal)
+    {
+        var (team, manager) = await TeamAsync();
+        var staff = await NewSubjectAsync();
+        var other = await NewSubjectAsync();
+        var (token, _) = await StaffInviteAsync(team, manager);
+        (await TeamWrites.JoinStaffAsync(Contexts(staff), token, staff, Now)).Refusal.Should().BeNull();
+        var by = left ? staff : manager;
+        (await TeamWrites.RemoveStaffAsync(Contexts(by), team, by, staff)).Should().BeTrue();
+
+        (await Teams().GetStaffInviteInfoAsync(token, staff, Now, default))!.Refusal.Should().Be(refusal);
+        (await TeamWrites.JoinStaffAsync(Contexts(staff), token, staff, Now)).Refusal.Should().Be(refusal);
+        (await TeamWrites.JoinStaffAsync(Contexts(other), token, other, Now)).Refusal.Should().BeNull();
+    }
+
     [Fact]
     public async Task A_staff_invite_whose_maker_no_longer_manages_the_team_adds_no_one()
     {
@@ -769,6 +787,91 @@ public class TeamStaffPostgresTests(TeamStaffPostgresTests.Database database)
 
         (await TeamWrites.UpdateStaffAsync(Contexts(manager), team, manager, staff, new TeamStaffNarrowing(RoleSeeds.Clinician, true, end), Now)).Should().Be(TeamStaffChange.Changed);
         (await Teams().GetAsync(team, manager, Now, default))!.Staff.Single().Narrowing.Should().Be(new TeamStaffNarrowing(RoleSeeds.Clinician, true, end));
+    }
+
+    public static TheoryData<TeamStaffNarrowing, TeamStaffNarrowing> EditsFromAnOldPage
+    {
+        get
+        {
+            var day = Now.Date.AddDays(9);
+            var stored = new TeamStaffNarrowing(RoleSeeds.Viewer, true, day);
+            return new()
+            {
+                { OldPage with { EndsAt = day.AddDays(1) }, stored with { EndsAt = day.AddDays(1) } },
+                { OldPage with { EndsAt = null }, stored with { EndsAt = null } },
+                { OldPage with { RoleCeilingSlug = RoleSeeds.Clinician }, stored with { RoleCeilingSlug = RoleSeeds.Clinician } },
+                { OldPage with { RoleCeilingSlug = null }, stored with { RoleCeilingSlug = null } },
+                { OldPage with { LimitTo24Hours = true }, stored },
+                { OldPage, stored },
+            };
+        }
+    }
+
+    private static readonly TeamStaffNarrowing OldPage = new(RoleSeeds.Caretaker, false, Now.Date.AddDays(3));
+
+    [Theory]
+    [MemberData(nameof(EditsFromAnOldPage))]
+    public async Task An_edit_from_an_old_page_changes_only_what_the_manager_changed(TeamStaffNarrowing wanted, TeamStaffNarrowing left)
+    {
+        var (team, manager) = await TeamAsync();
+        var staff = await JoinStaffAsync(team, manager, OldPage);
+        await TeamWrites.UpdateStaffAsync(
+            Contexts(manager), team, manager, staff, new TeamStaffNarrowing(RoleSeeds.Viewer, true, Now.Date.AddDays(9)), Now);
+
+        (await TeamWrites.UpdateStaffAsync(Contexts(manager), team, manager, staff, wanted, Now, read: OldPage))
+            .Should().Be(TeamStaffChange.Changed);
+
+        (await Teams().GetAsync(team, manager, Now, default))!.Staff.Single().Narrowing.Should().Be(left);
+    }
+
+    [Fact]
+    public async Task An_edit_from_an_old_page_that_gives_nothing_more_leaves_the_approval_of_a_site_that_decides()
+    {
+        var (team, manager) = await TeamAsync();
+        var (site, _) = await FollowAsync(team, manager, staffRule: TeamStaffRule.OwnerApproves);
+        var old = new TeamStaffNarrowing(null, false, Now.AddDays(5));
+        var staff = await JoinStaffAsync(team, manager, old);
+        await TeamWrites.UpdateStaffAsync(Contexts(manager), team, manager, staff, old with { LimitTo24Hours = true }, Now);
+        await ApproveEverySiteRowAsync(team);
+
+        await TeamWrites.UpdateStaffAsync(Contexts(manager), team, manager, staff, old with { EndsAt = Now.AddDays(4) }, Now, read: old);
+
+        (await SiteStaffAsync(team)).Should().Equal((site.Id, staff, TeamSiteStaffStatus.Approved));
+        (await Teams().GetAsync(team, manager, Now, default))!.Staff.Single().Narrowing
+            .Should().Be(new TeamStaffNarrowing(null, true, Now.AddDays(4)));
+    }
+
+    /// <summary>The page showed the end that has passed since, and someone moved it.</summary>
+    [Fact]
+    public async Task An_edit_from_an_old_page_keeps_an_end_moved_since_the_one_it_shows_passed()
+    {
+        var (team, manager) = await TeamAsync();
+        var old = new TeamStaffNarrowing(RoleSeeds.Viewer, false, Now.AddDays(1));
+        var staff = await JoinStaffAsync(team, manager, old);
+        var later = Now.AddDays(2);
+        await TeamWrites.UpdateStaffAsync(Contexts(manager), team, manager, staff, old with { EndsAt = Now.AddDays(9) }, later);
+
+        (await TeamWrites.UpdateStaffAsync(Contexts(manager), team, manager, staff, old with { LimitTo24Hours = true }, later, read: old))
+            .Should().Be(TeamStaffChange.Changed);
+
+        (await Teams().GetAsync(team, manager, later, default))!.Staff.Single().Narrowing
+            .Should().Be(new TeamStaffNarrowing(RoleSeeds.Viewer, true, Now.AddDays(9)));
+    }
+
+    /// <summary>What the caller says they saw widens nothing by itself.</summary>
+    [Fact]
+    public async Task An_edit_that_says_it_saw_what_was_not_there_sends_a_widening_back_to_the_site()
+    {
+        var (team, manager) = await TeamAsync();
+        var (site, _) = await FollowAsync(team, manager, staffRule: TeamStaffRule.OwnerApproves);
+        var staff = await JoinStaffAsync(team, manager, new TeamStaffNarrowing(RoleSeeds.Viewer, true, null));
+        await ApproveEverySiteRowAsync(team);
+
+        await TeamWrites.UpdateStaffAsync(
+            Contexts(manager), team, manager, staff, new TeamStaffNarrowing(null, false, null), Now,
+            read: new TeamStaffNarrowing(RoleSeeds.Caretaker, true, null));
+
+        (await SiteStaffAsync(team)).Should().Equal((site.Id, staff, TeamSiteStaffStatus.Pending));
     }
 
     [Fact]

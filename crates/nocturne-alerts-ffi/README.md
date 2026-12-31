@@ -233,7 +233,8 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
                  tracker {state, excursion?,
                           hysteresis_started_at?, awaiting_rearm?,
                           held_since?},
-                 auto_resolved?, acknowledgement_ended?, renotify?,
+                 auto_resolved?, acknowledgement_ended?, worse?, renotify?,
+                 temp_basal_aside?, answer_kept?,
                  timer_ops[], next_change_at?,
                  clock_anomaly?, met_by?, held_back_by? */ },
   "timers": { "sustained": "2026-01-05T12:00:00Z" },  // full post-state; persist verbatim
@@ -249,7 +250,8 @@ Unknown fields (e.g. the scenario `name`) are ignored, so a corpus
     "silenced_since": "…",                             // present only while silent (§6.5.6)
     "renotify_count": 1,                               // present once the open excursion has repeated (§6.5.7)
     "renotify_from": "…",                              // present while the open excursion has a repeat clock
-    "watched_until": "…"                               // present while an acknowledged excursion has a gap to measure (§6.5.8)
+    "watched_until": "…",                               // present while an acknowledged excursion has a gap to measure (§6.5.8)
+    "through_doubt": { /* … */ }                       // only for a rule with `temp_basal_unknown` (§6.6)
   }
 }
 ```
@@ -281,6 +283,20 @@ the context's reading, so a batch that arrives late fills the gap. A reading
 received more than 30 minutes after it was taken does not count, there or in the
 context (`latest_received_at`). A host that receives the sensor itself leaves it out. Additive, so
 `schema_version` stays 1.
+
+A rule may carry `"temp_basal_unknown": "not_met"` for a host that loses track of the
+temporary basal and prefers the alert (`docs/alerts/engine-semantics.md` §6.6). Any other word is an
+error, and without it nothing in this paragraph happens. Send `enabled_at` with it, which is how the
+engine sees that the rule was off in between. A root that is unknown under
+`on_unknown: "hold"` is then read once more with each unknown `temp_basal` leaf as not met; where that makes
+it true, `root` is true and the result carries `"temp_basal_aside": true`. The tracker carries
+`through_doubt`, one object: store it as it is, with an excursion open or not, and send it back. One the
+engine cannot read is as none, which sounds an alert too often and never too seldom. An opening that a
+doubt alone caused can carry `"answer_kept": true`: the returned tracker has the acknowledgement or the snooze
+of the excursion that a known temporary basal closed, and the host raises the excursion with them and
+sends nothing. When the glucose got worse since the answer, the result carries
+`"acknowledgement_ended": true` and `"worse": true`, the tracker has neither acknowledgement nor snooze, and `result.renotify` is
+`{"type": "renotify", "worse": true}`. `nocturne_alerts_tracker_process` drops `through_doubt`, since it judges no rule.
 
 A root or leaf that is unknown (`docs/alerts/engine-semantics.md` §2.4) reads
 `false` with `"unknown": true` beside it; the flag is absent otherwise, so a
@@ -471,7 +487,7 @@ context carries `delivered_at`.
   `active_excursion_ordinal`, `updated_at`, `hysteresis_started_at`,
   `awaiting_rearm`, `last_excursion_ordinal`, `held_since`, and the open
   excursion's `acknowledged_at`, `snoozed_until`, `snooze_count`,
-  `silenced_since`, `renotify_count`, `renotify_from` and `watched_until`) are the rule's
+  `silenced_since`, `renotify_count`, `renotify_from` and `watched_until`, and `through_doubt`) are the rule's
   alone: persist the response object and send it back on the rule's next
   evaluation. They are absent until the rule's first non-skipped evaluation.
   Dropping `held_since` starts the hold over, so its bound comes later. The
@@ -485,9 +501,13 @@ context carries `delivered_at`.
   `snoozed_until`, `snooze_count`, `silenced_since`, `renotify_count`,
   `renotify_from` and `watched_until` are present only while an excursion is open. A close clears
   them, and an open clears them except for the `silenced_since` of a silent
-  opening and the `renotify_from` an opening that is not silent starts. A
+  opening, the `renotify_from` an opening that is not silent starts, and those an
+  opening with `answer_kept` has from the excursion before it. A
   resume moves `renotify_from`, an evaluation's interval repeat counts, and an
-  evaluation moves `watched_until` and ends an acknowledgement after a long gap.
+  evaluation moves `watched_until` and ends an acknowledgement after a long gap, or
+  an acknowledgement and a snooze by worse glucose. `through_doubt` is present with an
+  excursion open or not, only for a rule with `temp_basal_unknown`; dropping it sounds the
+  next doubt.
   Dropping `watched_until` measures the next gap from the acknowledgement, which
   sends the alert again once the acknowledgement is more than 30 minutes old.
   Otherwise only `nocturne_alerts_tracker_act` sets them (see "Lifecycle").
@@ -1051,8 +1071,8 @@ Response:
 | `transition.type` | Also carries | Host does |
 |---|---|---|
 | `none` | | nothing: already acknowledged, or the snooze has not lapsed |
-| `acknowledged` | | stores `acknowledged_at` |
-| `snoozed` | | stores `snoozed_until` and `snooze_count` |
+| `acknowledged` | | stores `acknowledged_at` and `through_doubt` |
+| `snoozed` | | stores `snoozed_until`, `snooze_count` and `through_doubt` |
 | `snooze_extended` | `lapse` | stores them, only while its stored snooze is still the one that lapsed |
 | `snooze_ended` | `lapse`, `quiet` (`hysteresis`, `acknowledged` or `superseded`) | clears its stored snooze, and with `superseded` stores `silenced_since`; sends nothing |
 | `renotify` | `lapse`, `released: true` or `interval: true`; `count` and `level` above 0 | clears its stored snooze, or its stored silence, or stores the count, and re-notifies at `level` (below) |
@@ -1158,6 +1178,7 @@ Request:
     }
   ],
   "include_ticks": false,                   // optional; default false
+  "include_nodes": false,                   // optional; default false
   "until": "2026-01-06T00:00:00Z",          // optional; the window's end; see "Steps"
   "undelivered_rule_ids": [ "…" ]           // optional; see "Active alerts"
 }
@@ -1212,6 +1233,10 @@ Response:
     { "rule_id": "…", "leaves": [
         { "leaf_id": 0, "points": [ { "at_ms": 1767614400000, "value": true } ] } ] }  // a point's "unknown": true beside a false value marks an unknown leaf
   ],
+  "node_transitions": [                     // only with include_nodes; as leaf_transitions, for every node
+    { "rule_id": "…", "nodes": [
+        { "node_id": 0, "points": [ { "at_ms": 1767614400000, "value": true } ] } ] }
+  ],
   "ticks": [                                // only with include_ticks: every evaluation instant
     { "at": "2026-01-05T12:00:00Z", "rules": [
         { "rule_id": "…", "met": true, "firing": true },  // "unknown": true beside a false met marks an unknown root
@@ -1226,7 +1251,10 @@ hysteresis window ran out) or `auto_resolved`. An instant between ticks is on
 the engine's 100 ns grid, so it can carry a fraction in nanoseconds
 (`12:20:00.000000100Z`). The leaf log holds, per leaf id, the first observation
 and every flip, at unix milliseconds, so a flip at a tick and one at a step
-within the same millisecond share an `at_ms`. A tick entry lists the rules evaluated at that instant; `firing`
+within the same millisecond share an `at_ms`. The node log does the same for
+every node of the body, containers included, by its place in pre-order
+(engine-semantics.md §2.2): node 0 is the root, so the rule's own truth. It is
+additive, so `schema_version` stays 1. A tick entry lists the rules evaluated at that instant; `firing`
 is whether an excursion is open after it. Errors are an unusable envelope, an
 unknown `condition_type`, a rule id listed twice, a tick instant or `until`
 outside the supported range, or a rule past the step bound. The replay corpus

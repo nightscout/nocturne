@@ -68,8 +68,8 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
         await conn.ExecuteAsync("""
             DELETE FROM passkey_credentials WHERE subject_id IN
                 (SELECT subject_id FROM tenant_members WHERE tenant_id = @tenant);
-            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, claim_mappings, default_roles, created_at, updated_at)
-            VALUES (@provider, 'Setup proved IdP', @issuer, @client, true, 0, '["openid"]'::jsonb, '{}'::jsonb, '[]'::jsonb, now(), now());
+            INSERT INTO oidc_providers (id, name, issuer_url, client_id, is_enabled, display_order, scopes, default_roles, created_at, updated_at)
+            VALUES (@provider, 'Setup proved IdP', @issuer, @client, true, 0, '["openid"]'::jsonb, '[]'::jsonb, now(), now());
             """,
             ("tenant", Fixture.TenantId), ("provider", _providerId), ("issuer", _issuer),
             ("client", $"client-{_providerId:N}"));
@@ -225,7 +225,7 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
         var result = await CompleteSetupAsync(created, "held-sub");
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
         (await LinkedSubjectAsync("held-sub")).Should().Be(holder);
         (await OwnerSubjectIdsAsync()).Should().Equal(created);
         (await MemberUsernameAsync(holder)).Should().BeNull();
@@ -236,7 +236,6 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
     [InlineData("grant")]
     [InlineData("recovery code")]
     [InlineData("expired session")]
-    [InlineData("last login")]
     public async Task Setup_keeps_a_resumed_subject_that_holds_and_adopts_nothing(string held)
     {
         var holder = await SignInOnTheApexAsync("resumed-sub");
@@ -251,12 +250,27 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
         var result = await CompleteSetupAsync(resumed, "resumed-sub");
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
         (await SubjectExistsAsync(resumed)).Should().BeTrue();
         (await OwnerSubjectIdsAsync()).Should().Equal(resumed);
         (await MemberUsernameAsync(holder)).Should().BeNull();
         (await LinkedSubjectAsync("resumed-sub")).Should().Be(holder);
         (await RowsNamingAsync(resumed, held)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task Setup_does_not_open_again_once_the_owner_has_signed_in()
+    {
+        using var apex = Fixture.CreateApexClient();
+        await StartOwnerSetupAsync(apex, "operator", "The Operator");
+        var owner = (await OwnerSubjectIdsAsync()).Should().ContainSingle().Subject;
+        await GiveResumedAsync(owner, "last login");
+
+        using var response = await apex.PostAsJsonAsync(
+            "/api/v4/setup/owner/options", new { username = "someone", displayName = "Someone Else" });
+
+        response.StatusCode.Should().Be(HttpStatusCode.Conflict);
+        (await OwnerSubjectIdsAsync()).Should().Equal(owner);
     }
 
     [Theory]
@@ -276,7 +290,7 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
         var result = await CompleteSetupAsync(created, "shaped-sub");
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
         (await SubjectExistsAsync(created)).Should().BeTrue();
         (await MembershipCountAsync(holder)).Should().Be(0);
         (await LinkedSubjectAsync("shaped-sub")).Should().Be(holder);
@@ -294,7 +308,7 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
         var result = await CompleteSetupAsync(created, "tenantless-sub", tenantSlug: null);
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("identity_already_linked");
+        result.Error.Should().Be(AuthErrorCode.IdentityAlreadyLinked);
         (await SubjectExistsAsync(created)).Should().BeTrue();
         (await OwnerSubjectIdsAsync()).Should().Equal(created);
         (await MembershipCountAsync(holder)).Should().Be(0);
@@ -377,7 +391,7 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
         var result = await CompleteSetupAsync(created, "login-sub", intent: "login");
 
         result.Success.Should().BeFalse();
-        result.Error.Should().Be("invalid_intent");
+        result.Error.Should().Be(AuthErrorCode.InvalidIntent);
         (await OwnerSubjectIdsAsync()).Should().Equal(created);
         (await LinkedSubjectAsync("login-sub")).Should().Be(holder);
     }
@@ -466,16 +480,16 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
 
     private OidcAuthService.OidcStateData State(
         string intent, Guid? subjectId, string? tenantSlug = null, string? returnUrl = null) => new()
-    {
-        Intent = intent,
-        ProviderId = _providerId,
-        ReturnUrl = returnUrl ?? (intent == "setup" ? "/setup" : "/"),
-        Nonce = "nonce",
-        SubjectId = subjectId,
-        TenantSlug = tenantSlug,
-        CreatedAt = DateTimeOffset.UtcNow,
-        ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
-    };
+        {
+            Intent = intent,
+            ProviderId = _providerId,
+            ReturnUrl = returnUrl ?? (intent == "setup" ? "/setup" : "/"),
+            Nonce = "nonce",
+            SubjectId = subjectId,
+            TenantSlug = tenantSlug,
+            CreatedAt = DateTimeOffset.UtcNow,
+            ExpiresAt = DateTimeOffset.UtcNow.AddMinutes(5),
+        };
 
     private async Task GiveAsync(Guid subjectId, string held)
     {
@@ -630,7 +644,6 @@ public class SetupOwnerProvedIdentityIntegrationTests : ApiIntegrationTestBase
             "grant" => "SELECT count(*) FROM oauth_grants WHERE subject_id = @subject",
             "recovery code" => "SELECT count(*) FROM recovery_codes WHERE subject_id = @subject",
             "expired session" => "SELECT count(*) FROM refresh_tokens WHERE subject_id = @subject",
-            "last login" => "SELECT count(*) FROM subjects WHERE id = @subject AND last_login_at IS NOT NULL",
             _ => throw new ArgumentOutOfRangeException(nameof(held), held, null),
         };
         return await conn.ScalarAsync<long>(sql, ("subject", subjectId));

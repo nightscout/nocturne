@@ -221,7 +221,7 @@ public class ModelConventionTests
     [Fact]
     public void EverySourcedRecordTable_HasTheTenantDeviceSourceIndex() =>
         AssertFamily(
-            [.. V4RecordTables.All.Select(t => t.Entity).Where(typeof(ISourcedEntity).IsAssignableFrom)],
+            [.. V4RecordTables.Attributed.Select(t => t.Entity).Where(typeof(ISourcedEntity).IsAssignableFrom)],
             "_tenant_device_source",
             i => Columns(i).SequenceEqual([
                     nameof(ITenantScoped.TenantId),

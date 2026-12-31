@@ -105,8 +105,10 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     ConnectorSource,
                     (int)response.StatusCode,
                     body);
+                var leftOut = response.StatusCode == HttpStatusCode.Unauthorized
+                              && _apiSecretHash is null && config.LeavesOutInstanceSecrets;
                 TrackFailedAuthentication(
-                    SignInReasonFor(response.StatusCode),
+                    leftOut ? ConnectorSyncReason.OwnAddressNeedsOwnSecret : SignInReasonFor(response.StatusCode),
                     NightscoutMessages.ForStatus(
                         response.StatusCode, "the connection check", NightscoutRead.ConnectorProbe,
                         secretSent: _apiSecretHash is not null));
@@ -131,7 +133,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
         {
             TrackFailedAuthentication(
-                ex is OutboundRefusedException ? ConnectorSyncReason.RequestRefused : ConnectorSyncReason.SignInUnavailable,
+                ex is OutboundRefusedException refused ? ConnectorFaults.ReasonOf(refused) : ConnectorSyncReason.SignInUnavailable,
                 ex switch
                 {
                     OutboundRefusedException => ex.Message,
@@ -207,8 +209,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         CancellationToken cancellationToken)
     {
         var result = new SyncResult { Success = true };
-        _unreadable.Clear();
-        _unreadDoses.Clear();
         _movedFinds = new FindAllowance();
         _spanFinds = new FindAllowance();
         _lookups.Prune(LookupSource, Clock.GetUtcNow().UtcDateTime);
@@ -312,6 +312,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                     config, cancellationToken);
 
                 RecordPublishOutcome(result, SyncDataType.DeviceStatus, outcome);
+                await RecordAapsSettingsAsync(config, cancellationToken);
             }
             catch (Exception ex) when (CallerCancellation.IsNot(ex, cancellationToken))
             {
@@ -356,8 +357,6 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
             }
         }
 
-        result.ItemsUnreadable = _unreadable.Count;
-        result.DosesUnreadable = _unreadDoses.Count;
         return result;
     }
 
@@ -431,7 +430,7 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
     }
 
     private static DateTime? EntryTime(Entry entry) =>
-        entry.Mills > 0 ? entry.Mills.ToUtcDateTime() : null;
+        entry.Mills > 0 ? RepresentableInstant.Of(entry.Mills) : null;
 
     private static DateTime? OldestEntryTime(Entry[] page) => page.Select(EntryTime).Min();
 
@@ -1144,6 +1143,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         CountUnreadDoses([.. foundTreatments.Where(t => t.UnreadDoses != UnreadDoses.None)], "FollowMovedTreatments");
         var readable = foundTreatments.Where(t => t.UnreadDoses == UnreadDoses.None)
             .Select(t => LegacyIdCase.Stored(t.Id)!).ToHashSet(StringComparer.Ordinal);
+        foreach (var treatment in foundTreatments.Where(t => t.UnreadDoses == UnreadDoses.None && t.Id is not null))
+            Unread.AddRead(UnreadKeyOf<Treatment>(treatment.Id!));
         var followed = await PublishRecentAsync(found, config, cancellationToken);
         var left = recent is RecentRecords<Treatment> read
             ? await PublishRecentAsync(OtherDocuments(read, deleted: gone.Count > 0), config, cancellationToken)
@@ -1687,7 +1688,10 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
                 (path, ct) => path == NightscoutProfileHistory.UnpagedPath
                     ? FetchCollectionAsync(path, operation, ct)
                     : FetchProfilePageAsync(path, ct),
-                cancellationToken)
+                cancellationToken,
+                cutAt: count => _logger.LogWarning(
+                    "[{ConnectorSource}] Read the newest {Count} profile documents and left out the older ones",
+                    ConnectorSource, count))
             : await FetchCollectionAsync(NightscoutProfileHistory.LatestPath, operation, cancellationToken) is { } latest
                 ? new NightscoutProfileHistory.History(latest)
                 : null;
@@ -1775,9 +1779,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
         }
 
         var foods = ReadPublished(documents, operation, new NightscoutDocumentReader<Food>());
-        // The upstream document is whole: a field it no longer has is removed here too
         foreach (var food in foods)
-            food.ExtensionData ??= [];
+            food.AsWholeDocument();
 
         _logger.LogInformation(
             "[{ConnectorSource}] Retrieved {Count} food records from Nightscout",
@@ -1814,7 +1817,8 @@ public partial class NightscoutConnectorServiceBase<TConfig> : BaseConnectorServ
 
         await response.EnsureSuccessWithBodyAsync(cancellationToken);
 
-        return JsonSerializer.Deserialize<T>(await response.Content.ReadAsStringAsync(cancellationToken), UpstreamIdentityJson.ReadOptions);
+        await using var body = await response.Content.ReadAsStreamAsync(cancellationToken);
+        return await JsonSerializer.DeserializeAsync<T>(body, UpstreamIdentityJson.ReadOptions, cancellationToken);
     }
 
     private string BuildEntriesUrl(DateTime? from, DateTime? to, int count)

@@ -253,6 +253,16 @@ public class StateSpanService : IStateSpanService
         => _repository.GetDeletedPumpSuspensionsAsync(keys, cancellationToken);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<RestoredPumpSuspension>> RestoreEditedPumpSuspensionsAsync(
+        IReadOnlyCollection<string> keys, WriteOrigin origin, CancellationToken cancellationToken = default)
+        => _repository.RestoreEditedPumpSuspensionsAsync(keys, origin, cancellationToken);
+
+    /// <inheritdoc />
+    public Task<IReadOnlySet<Guid>> GetEndedByAPersonAsync(
+        IReadOnlyCollection<Guid> recordIds, CancellationToken cancellationToken = default)
+        => _repository.GetEndedByAPersonAsync(recordIds, cancellationToken);
+
+    /// <inheritdoc />
     public Task<bool> IsPumpSuspensionCorrectedAsync(
         IReadOnlyCollection<string> statusKeys, DateTime from, DateTime through, DateTime openSince, DateTime since,
         CancellationToken cancellationToken = default)
@@ -394,6 +404,10 @@ public class StateSpanService : IStateSpanService
 
         return activities;
     }
+
+    /// <inheritdoc />
+    public Task<int> CountActivitiesAsync(DateTime? from, DateTime? to, CancellationToken cancellationToken = default) =>
+        _repository.CountActivityStateSpansAsync(from, to, cancellationToken);
 
     /// <inheritdoc />
     public Task<DateTime?> GetLatestActivityTimestampAsync(

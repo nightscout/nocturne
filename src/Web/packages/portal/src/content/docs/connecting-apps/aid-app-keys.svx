@@ -81,16 +81,53 @@ It takes the key as its access token. Set these rows:
 
 <KnownClientScopeTable softwareId="info.nightscout.androidaps" />
 
-Leave all other rows at **No access**, with one exception for client control.
+Leave all other rows at **No access**, with two exceptions for client control.
 
 If this phone controls other AAPS phones, also set **Nightscout settings** to **Full access** on its key.
 The paired phones write their commands as settings, and this phone gets each command when it is written.
 Without this permission, the phone gets no commands and shows no error.
-This permission also shows the pairing keys of the paired phones. Give it only to the key of the phone that controls them.
+
+In **Connectors & apps**, the **Configure AndroidAPS** box can also make the key of this phone.
+Before you select **Create API token**, set **Let your AAPS phone get commands from paired phones** to on.
+That key has **All health data** set to **Read & write**, which is more than AAPS needs.
+
+A client phone that you pair with a PIN uploads no data, so its key needs different rows:
+
+- **All health data** set to **Read**.
+- **Therapy settings** set to **Read & write**.
+- **Nightscout settings** set to **Full access**. Without it, the phone cannot find the pairing or get the answers to its commands.
+
+The **Configure AndroidAPS** box also makes a QR code for a client phone.
+If **Let this phone send commands to your AAPS phone** is on, the token in the code has these permissions.
+If the phone cannot find the pairing with a token from an old code, make a new code and scan it. Then revoke the old token.
+
+**Full access** to **Nightscout settings** shows the pairing keys of all paired phones.
+Give it only to the phone that controls the others and to the phones that you pair with it.
 
 AAPS also calls `/api/v3/status` and `/api/v3/lastModified`.
 Any valid key can call both.
 The last-modified answer lists only the collections that the key can read.
+
+### Add a client phone with a QR code
+
+In AAPS, **Authorized clients** can show a QR code that sets up a client phone.
+To make this code, AAPS makes a token for the client phone. This needs a key with **All permissions**.
+With a different key, AAPS does not let you select the QR code options. It tells you that the token is not an admin token.
+
+1. Make a key with **All permissions**.
+2. Enter it as the access token in AAPS, on the phone that controls the others.
+3. In AAPS, open **Authorized clients** and add the client phone with a QR code.
+
+A key with **All permissions** can read and delete all data, and can make more tokens. Use it only on the phone that controls the others.
+
+The token that AAPS makes for the client phone can do these things:
+
+- Read your data and the pairing keys of all paired phones.
+- Send commands to the phone that controls the others.
+- Change and delete your therapy settings, for example profiles, your patient record, and the Nightscout settings that AAPS uses.
+- Silence an alarm for all members for a time.
+
+It cannot make tokens. It has its own entry in the **Connections** card. To stop the client phone, revoke that entry.
 
 ## iAPS and xDrip+
 
@@ -102,10 +139,54 @@ When you end an override early in Trio, Trio asks Nocturne to delete the old rec
 This key does not allow that request, so the old override can stay active until its planned end.
 To remove it, open the [Treatment log](/docs/reports/treatments), select **Overrides**, and delete it.
 
+## LoopFollow
+
+LoopFollow only reads. Set **All health data** to **No access** first, and then set these four to **Read**:
+
+- **Blood glucose**
+- **Treatments**
+- **Device status**
+- **Therapy settings**
+
+The first setup of LoopFollow asks only for the address of your site.
+After it, open **Menu**, then **Settings**, and select **Nightscout**. Enter the token as **Access Token**.
+LoopFollow says "OK" or "Connected" also when the token is wrong or missing. Make sure that it shows a glucose number.
+
+## Apps that make their own token
+
+An app can use a key with **All permissions** one time, to make a token of its own. Then it reads with that token.
+
+The token is separate from the key:
+
+- **The token continues to work after you revoke the key.** The app does not stop when you replace the key.
+- **To stop the token, revoke it.** See [Revoke a key or a token](#revoke-a-key-or-a-token).
+- **If somebody else got the key, revoke the key first. Then revoke the tokens of all apps.** A key with **All permissions** can read the token of each app, also of an app that used another key. Then do the setup of each app again with a new key.
+
+<Callout type="warning" title="A key can read these tokens">
+
+  Any key with **All permissions** can read the token of each app again. Keep such a key secret.
+
+</Callout>
+
 ## All permissions
 
-Do not set **All permissions** on a key for an app.
+Do not set **All permissions** on a key for an app that uploads.
 No upload needs it. It also lets the key delete all records of a data type at once.
+AAPS needs it only to make and remove the tokens of its client phones. See [Add a client phone with a QR code](#add-a-client-phone-with-a-qr-code).
+
+## Revoke a key or a token
+
+1. Open **Settings**, then **Connectors & apps**.
+2. In the **Connections** card, select the entry of the app. An entry that no app used recently is in the **Not in use** group.
+3. Select **Revoke**, and confirm.
+
+The app loses access immediately.
+
+An app can use your key to make a token of its own.
+That token has its own entry, and it continues to work after you revoke the key.
+When you select the entry, Nocturne shows the text **Belongs to this site**.
+To stop the app, revoke the token also.
+Only a person who can manage the members of the site sees all of these entries and can revoke them.
 
 ## If the key has too few permissions
 

@@ -58,13 +58,13 @@ public static class EntryResponseExtensions
     /// Formats Unix milliseconds to ISO 8601 date string.
     /// </summary>
     /// <param name="mills">Unix timestamp in milliseconds.</param>
-    /// <returns>An ISO 8601 formatted date string, or empty string if <paramref name="mills"/> is zero or negative.</returns>
+    /// <returns>An ISO 8601 formatted date string, or empty string if <paramref name="mills"/> is zero, negative or no time a date can hold.</returns>
     internal static string FormatDateString(long mills)
     {
-        if (mills <= 0)
+        if (mills <= 0 || RepresentableInstant.Of(mills) is not { } at)
             return string.Empty;
 
-        return IsoTimestamp.Format(DateTimeOffset.FromUnixTimeMilliseconds(mills));
+        return IsoTimestamp.Format(at);
     }
 }
 
@@ -87,6 +87,10 @@ public class EntryV1Response
     [JsonPropertyName("_id")]
     [JsonConverter(typeof(ObjectIdJsonConverter))]
     public string? Id => _entry.Id;
+
+    [JsonExtensionData]
+    public Dictionary<string, object>? ClientFields =>
+        EntryUploadedFields.ClientIdOf(_entry) is { } id ? new() { ["id"] = id } : null;
 
     [JsonPropertyName("date")]
     public long Date => _entry.Mills;
@@ -264,6 +268,10 @@ public class EntryV3Response
     [JsonPropertyName("_id")]
     [JsonConverter(typeof(ObjectIdJsonConverter))]
     public string? Id => _entry.Id;
+
+    [JsonExtensionData]
+    public Dictionary<string, object>? ClientFields =>
+        EntryUploadedFields.ClientIdOf(_entry) is { } id ? new() { ["id"] = id } : null;
 
     [JsonPropertyName("date")]
     public long Date => _entry.Mills;

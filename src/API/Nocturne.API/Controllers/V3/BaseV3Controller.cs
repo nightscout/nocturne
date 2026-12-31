@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Primitives;
@@ -31,6 +32,7 @@ namespace Nocturne.API.Controllers.V3;
 /// <seealso cref="V3FilterCriteria"/>
 [ApiController]
 [V3ParameterExceptionFilter]
+[HistoryClampHeader]
 public abstract class BaseV3Controller<T> : ControllerBase
     where T : class
 {
@@ -45,7 +47,11 @@ public abstract class BaseV3Controller<T> : ControllerBase
 
     private static readonly JsonSerializerOptions DocumentOptions = NightscoutJsonOptions.Create();
 
-    private static readonly JsonSerializerOptions FilterOptions = new(DocumentOptions) { DefaultIgnoreCondition = JsonIgnoreCondition.Never };
+    private static readonly JsonSerializerOptions FilterOptions = new(DocumentOptions)
+    {
+        DefaultIgnoreCondition = JsonIgnoreCondition.Never,
+        TypeInfoResolver = DocumentOptions.TypeInfoResolver!.WithAddedModifier(FoodAmounts.WriteAll),
+    };
 
     /// <summary>
     /// Initializes the base V3 controller with shared services.
@@ -1052,8 +1058,8 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// sets <c>Last-Modified</c> and <c>ETag</c> from the page's cursor, and answers with the
     /// V3 envelope around <paramref name="project"/>. AAPS advances its incremental-sync cursor
     /// from those headers; without them the cursor stays put and the same page is requested
-    /// repeatedly. The response sets no <c>Cache-Control</c>, so a client polling the cursor never
-    /// reads a stored page.
+    /// repeatedly. The response names no time a cache may keep it, so a client polling the cursor
+    /// never reads a stored page.
     /// </summary>
     /// <param name="collection">Collection name for the request log.</param>
     /// <param name="lastModified">
@@ -1114,7 +1120,7 @@ public abstract class BaseV3Controller<T> : ControllerBase
     /// </summary>
     private long? HeaderCursor() =>
         V3UploadTime.Read(Request.Headers.LastModified.ToString()) is { } time
-        && time.Mills <= DateTimeOffset.MaxValue.ToUnixTimeMilliseconds()
+        && RepresentableInstant.Holds(time.Mills)
             ? time.Mills - time.Mills % 1000 : null;
 
     /// <summary>
